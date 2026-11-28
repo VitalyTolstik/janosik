@@ -189,6 +189,14 @@ for (const width of [1440, 1024, 768, 390]) {
         "Retry-safe payments across the checkout.",
       );
       await addChildren(board, firstChild, columns, columns.label);
+      // A loose Backlog card keeps the column scrollable on 390 once the
+      // epic returns to the active rows.
+      await board.command({
+        type: "ADD_CARD",
+        newCardId: randomUUID(),
+        columnId: columns.backlog,
+        title: "Loose backlog card",
+      });
       await board.command({
         type: "UPDATE_EPIC",
         epicId: firstChild,
@@ -286,6 +294,20 @@ for (const width of [1440, 1024, 768, 390]) {
       await detail.getByTestId("epic-reopen").click();
       await expect(detail.getByTestId("epic-completed-open")).toHaveCount(0);
       await expect(detail.getByText("Active")).toBeVisible();
+      if (width === 390) {
+        // The detail can close while the Backlog still sits on the Completed
+        // fold offset: the restored active tile at the top is then above the
+        // scrollport. Reproduce that retained offset before closing.
+        const backlogScrollport = page
+          .locator('[data-testid="column-card-scroll"]')
+          .filter({ has: tile(page, firstChild) });
+        await backlogScrollport.evaluate((element) => {
+          element.scrollTop = 45;
+        });
+        expect(
+          await backlogScrollport.evaluate((element) => element.scrollTop),
+        ).toBeGreaterThan(0);
+      }
       await page.keyboard.press("Escape");
       await expect(detail).toBeHidden();
       const restoredTile = tile(page, firstChild);
