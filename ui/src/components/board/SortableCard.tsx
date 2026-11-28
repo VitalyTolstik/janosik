@@ -116,16 +116,12 @@ function SortableCardView({
       aria-label={card.title}
       data-card-selected={selected || undefined}
       onKeyDown={(event) => {
-        // dnd-kit's keyboard activator (Space) first; Enter on the focused
-        // card itself opens it — never a drag (a11y). Keys typed into the
-        // card's own controls are theirs.
+        // React also bubbles key presses from portaled menus and dialogs here.
+        if (event.target !== event.currentTarget) return;
+
+        // Space lifts the focused card, and Enter opens or selects it.
         listeners?.onKeyDown?.(event);
-        if (
-          event.defaultPrevented ||
-          event.key !== "Enter" ||
-          event.target !== event.currentTarget ||
-          isDragging
-        ) {
+        if (event.defaultPrevented || event.key !== "Enter" || isDragging) {
           return;
         }
         event.preventDefault();
