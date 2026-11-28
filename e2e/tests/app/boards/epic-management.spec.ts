@@ -288,10 +288,32 @@ for (const width of [1440, 1024, 768, 390]) {
       await expect(detail.getByText("Active")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(detail).toBeHidden();
-      await expect(
-        tile(page, firstChild).getByRole("button", { name: /Epic menu/ }),
-      ).toBeFocused();
-      await disclosure(tile(page, firstChild)).click();
+      const restoredTile = tile(page, firstChild);
+      const restoredMenu = restoredTile.getByRole("button", {
+        name: /Epic menu/,
+      });
+      await expect(restoredMenu).toBeFocused();
+      if (width === 390) {
+        // Reopen restores the active tile above the completed fold. Focusing
+        // with preventScroll left it clipped at the top of the backlog
+        // scrollport; the whole tile and its focused menu must be revealed.
+        const scrollport = page
+          .locator('[data-testid="column-card-scroll"]')
+          .filter({ has: restoredTile });
+        const scrollBox = (await scrollport.boundingBox())!;
+        const tileBox = (await restoredTile.boundingBox())!;
+        const menuBox = (await restoredMenu.boundingBox())!;
+        expect(tileBox.y).toBeGreaterThanOrEqual(scrollBox.y - 1);
+        expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(
+          scrollBox.y + scrollBox.height + 1,
+        );
+        expect(menuBox.y).toBeGreaterThanOrEqual(scrollBox.y - 1);
+        expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(
+          scrollBox.y + scrollBox.height + 1,
+        );
+      }
+      await capture(page, testInfo, `e4-${width}-${theme}-reopened.png`);
+      await disclosure(restoredTile).click();
       expect(
         await page.locator(`[data-epic-child="${firstChild}"]`).count(),
       ).toBe(2);

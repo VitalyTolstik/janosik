@@ -357,6 +357,10 @@ export function BoardSection() {
         tile?.querySelector<HTMLElement>("button[aria-expanded]");
       if (control !== null && control !== undefined) {
         control.focus({ preventScroll: true });
+        // The tile can be restored above the backlog scrollport: preventScroll
+        // keeps the old completed-fold offset, leaving the focused menu mostly
+        // clipped. Reveal the whole tile, then keep the control focused.
+        tile?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
         return;
       }
       restoreEpicFocus();

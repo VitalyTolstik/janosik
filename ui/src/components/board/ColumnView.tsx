@@ -5,7 +5,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronDown, GripVertical, Lock, Plus } from "lucide-react";
+import { ChevronDown, GripVertical, Lock } from "lucide-react";
 import {
   Fragment,
   memo,
@@ -854,7 +854,6 @@ function ColumnViewBody({
                 }
                 className="flex min-h-11 w-full items-center gap-1.5 rounded-md px-2 text-ui-label font-semibold text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                <Plus size={16} aria-hidden />
                 {t("epic.newAction")}
               </button>
             </div>

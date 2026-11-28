@@ -236,6 +236,10 @@ describe("E4 epic management", () => {
     expect(screen.queryByTestId("epic-list-trigger")).toBeNull();
     expect(screen.queryByTestId("backlog-epic")).toBeNull();
     const trigger = screen.getByTestId("epic-new-trigger");
+    // `epic.newAction` already starts with "+": the footer must not draw a
+    // second decorative plus in front of it.
+    expect(trigger.querySelector("svg")).toBeNull();
+    expect(trigger).toHaveTextContent(/^\+ New epic$/);
     await user.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "New epic" });
     await user.type(
