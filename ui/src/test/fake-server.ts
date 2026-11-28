@@ -897,6 +897,30 @@ export class FakeServer {
       const limit = clampPageLimit(searchParams.get("limit"));
       return json(200, this.readSummary(board, limit));
     }
+    const epicDetailMatch = /^\/api\/v1\/boards\/([^/]+)\/epics\/([^/]+)$/.exec(
+      path,
+    );
+    if (epicDetailMatch && method === "GET") {
+      const board = this.boards.get(epicDetailMatch[1]);
+      if (board === undefined) return json(404, { message: "Board not found" });
+      const epic = (board.epics ?? []).find(
+        (entry) => entry.id === epicDetailMatch[2],
+      );
+      if (epic === undefined) return json(404, { message: "Epic not found" });
+      const progress = boardEpicProgress(board).get(epic.id) ?? {
+        total: 0,
+        done: 0,
+        open: 0,
+      };
+      return json(200, {
+        boardId: board.id,
+        epic,
+        progress,
+        seq: this.seqOf(board.id),
+        atSeq: this.seqOf(board.id),
+        aggregateRevision: this.seqOf(board.id),
+      });
+    }
     const detailMatch = /^\/api\/v1\/boards\/([^/]+)\/cards\/([^/]+)$/.exec(
       path,
     );

@@ -43,7 +43,7 @@ function fakePrisma() {
       ),
     },
     label: { findMany: jest.fn().mockResolvedValue([]) },
-    epic: { findMany: jest.fn().mockResolvedValue([]) },
+    epic: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
     card: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn(),
@@ -150,5 +150,48 @@ describe("BoardReadModelService query budget", () => {
       service.detailsByIds("board-1", ["card-0", "missing"], budget),
     ).rejects.toThrow("Card not found");
     expect(tx.card.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads one epic's description and live progress", async () => {
+    const { tx, prisma } = fakePrisma();
+    const service = new BoardReadModelService(prisma as never);
+    const now = new Date("2026-01-01T00:00:00Z");
+    tx.epic.findFirst.mockResolvedValue({
+      id: "epic-1",
+      title: "Checkout reliability",
+      description: "Retry-safe payments.",
+      status: "active",
+      ownerId: null,
+      startDate: null,
+      dueDate: null,
+      completedAt: null,
+      position: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+    tx.column.findMany.mockResolvedValue([{ id: "col-0" }, { id: "col-1" }]);
+    tx.card.findMany.mockResolvedValue([
+      { columnId: "col-0" },
+      { columnId: "col-1" },
+    ]);
+
+    const detail = await service.epicDetail("board-1", "epic-1", budget);
+
+    expect(detail.epic.description).toBe("Retry-safe payments.");
+    expect(detail.progress).toEqual({ total: 2, done: 1, open: 1 });
+    expect(tx.epic.findFirst.mock.calls[0][0].select).toHaveProperty(
+      "description",
+      true,
+    );
+  });
+
+  it("answers 404 for a deleted or foreign epic", async () => {
+    const { tx, prisma } = fakePrisma();
+    const service = new BoardReadModelService(prisma as never);
+    tx.epic.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.epicDetail("board-1", "missing", budget),
+    ).rejects.toThrow("Epic not found");
   });
 });

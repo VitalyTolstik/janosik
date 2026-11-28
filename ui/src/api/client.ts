@@ -22,6 +22,7 @@ import type {
   BoardCardDetailsDto,
   BoardCardPageDto,
   BoardCardSearchResult,
+  BoardEpicDetailDto,
   BoardReadSummaryDto,
   BoardEnvelope,
   BoardInvitationDto,
@@ -1056,6 +1057,17 @@ export class ApiClient {
   ): Promise<LabelAssignment[]> {
     return this.request<LabelAssignment[]>(
       `/boards/${encodeURIComponent(boardId)}/labels/${encodeURIComponent(labelId)}/assignments`,
+      { headers: { "X-Janosik-Read-Model": "v1" } },
+    );
+  }
+
+  /** E4: one epic with its description (loaded lazily by the detail modal). */
+  getBoardEpicDetail(
+    boardId: string,
+    epicId: string,
+  ): Promise<BoardEpicDetailDto> {
+    return this.request<BoardEpicDetailDto>(
+      `/boards/${encodeURIComponent(boardId)}/epics/${encodeURIComponent(epicId)}`,
       { headers: { "X-Janosik-Read-Model": "v1" } },
     );
   }

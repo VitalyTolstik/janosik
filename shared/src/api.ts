@@ -15,6 +15,8 @@ import type {
   CardCover,
   CardPriority,
   CommentKind,
+  Epic,
+  EpicProgress,
   EpicSummary,
   IncomingCardLink,
   Label,
@@ -925,6 +927,20 @@ export interface BoardCardDetailDto {
    * for the source cards, so the detail read carries its own reverse side.
    */
   incomingLinks: IncomingCardLink[];
+  seq: number;
+  atSeq: number;
+  aggregateRevision: number;
+}
+
+/**
+ * `GET /boards/:id/epics/:epicId` — one epic with its description and live
+ * progress. The summary deliberately omits epic descriptions (they are a
+ * bounded read of their own); the detail modal loads this lazily.
+ */
+export interface BoardEpicDetailDto {
+  boardId: string;
+  epic: Epic;
+  progress: EpicProgress;
   seq: number;
   atSeq: number;
   aggregateRevision: number;

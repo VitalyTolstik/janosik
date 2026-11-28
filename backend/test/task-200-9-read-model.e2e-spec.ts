@@ -5,6 +5,7 @@ import type {
   BoardCardDetailDto,
   BoardCardDetailsDto,
   BoardCardPageDto,
+  BoardEpicDetailDto,
   BoardReadSummaryDto,
   CommandResponse,
 } from "@janosik/shared";
@@ -118,6 +119,26 @@ describe("Board read model v1 (e2e)", () => {
       type: "ARCHIVE_CARD",
       cardId: "card-archived",
     });
+    await command(boardId, {
+      type: "ADD_EPIC",
+      epic: {
+        id: "epic-1",
+        title: "Checkout reliability",
+        description: "Epic-only retry notes.",
+        color: "rose",
+        status: "active",
+        position: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    });
+    for (const cardId of ["card-2", "card-doing"] as const) {
+      await command(boardId, {
+        type: "SET_CARD_EPIC",
+        cardId,
+        epicId: "epic-1",
+      });
+    }
     await invite(viewerToken, boardId, VIEWER_EMAIL, "VIEWER");
 
     archivedBoardId = await createBoard("Archived read model");
@@ -246,9 +267,18 @@ describe("Board read model v1 (e2e)", () => {
     });
     // The whole payload never carries a description, checklist or link row.
     expect(JSON.stringify(body)).not.toContain("a searchable body");
+    expect(JSON.stringify(body)).not.toContain("Epic-only retry notes.");
     expect(card).not.toHaveProperty("description");
     expect(card).not.toHaveProperty("checklists");
     expect(card).not.toHaveProperty("links");
+    expect(body.epics).toEqual([
+      expect.objectContaining({
+        id: "epic-1",
+        title: "Checkout reliability",
+        progress: { total: 2, done: 1, open: 1 },
+      }),
+    ]);
+    expect(body.epics?.[0]).not.toHaveProperty("description");
 
     // Conditional validation: same representation, same validator, 304 with
     // no body but the SSE baseline.
@@ -441,6 +471,53 @@ describe("Board read model v1 (e2e)", () => {
       })
       .set(auth(adminToken))
       .expect(400);
+  });
+
+  it("returns one epic with its description and live progress", async () => {
+    const res = await server()
+      .get(`/api/v1/boards/${boardId}/epics/epic-1`)
+      .set(auth(adminToken))
+      .expect(200)
+      .expect("X-Board-Seq", /^\d+$/);
+    expect(res.headers["x-janosik-read-model"]).toBe("v1");
+    expect(res.headers["etag"]).toMatch(/^W\/"/);
+    const body = res.body as BoardEpicDetailDto;
+    expect(body.boardId).toBe(boardId);
+    expect(body.epic).toMatchObject({
+      id: "epic-1",
+      title: "Checkout reliability",
+      description: "Epic-only retry notes.",
+      color: "rose",
+      status: "active",
+    });
+    // card-2 (todo) is open, card-doing is in the workflow's done column.
+    expect(body.progress).toEqual({ total: 2, done: 1, open: 1 });
+    expect(body.aggregateRevision).toEqual(expect.any(Number));
+
+    await server()
+      .get(`/api/v1/boards/${boardId}/epics/epic-1`)
+      .set(auth(viewerToken))
+      .expect(200);
+    await server()
+      .get(`/api/v1/boards/${boardId}/epics/epic-1`)
+      .set(auth(outsiderToken))
+      .expect(403);
+    // A foreign or missing epic id is not an oracle either.
+    await server()
+      .get(`/api/v1/boards/${archivedBoardId}/epics/epic-1`)
+      .set(auth(adminToken))
+      .set("If-None-Match", "*")
+      .expect(404);
+    await server()
+      .get(`/api/v1/boards/${boardId}/epics/missing-epic`)
+      .set(auth(adminToken))
+      .set("If-None-Match", "*")
+      .expect(404);
+    await server()
+      .get(`/api/v1/boards/${boardId}/epics/epic-1`)
+      .set(auth(adminToken))
+      .set("If-None-Match", "*")
+      .expect(304);
   });
 
   it("keeps the legacy full read for old clients and gates it explicitly", async () => {

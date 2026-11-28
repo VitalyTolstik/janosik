@@ -40,6 +40,7 @@ import { isColumnFull } from "@janosik/shared";
 import { blockedMoveMessage, workflowBlockReason } from "@/utils/workflow";
 import { EPIC_THEME } from "@/components/board/epic-theme";
 import type { EpicCollapse } from "@/hooks/use-epic-collapse";
+import type { EpicSurfaceHandler } from "@/utils/epic-actions";
 import {
   buildBacklogRows,
   OTHER_CARDS_DROP_ID,
@@ -145,6 +146,8 @@ interface DndBoardProps {
   density?: BoardDensity;
   /** VIEWER mode (TASK-35): no drag, no composers, no add-column control. */
   readOnly?: boolean;
+  /** E4: open/edit/complete/delete from a tile or the Epics chip. */
+  onEpicAction?: EpicSurfaceHandler;
 }
 
 export function DndBoard({
@@ -159,6 +162,7 @@ export function DndBoard({
   onCardClick,
   density = "full",
   readOnly = false,
+  onEpicAction,
 }: DndBoardProps) {
   const { board, addColumn, moveCard, moveColumn } = useBoard();
   const { role } = useBoardAccess();
@@ -996,6 +1000,9 @@ export function DndBoard({
                 }
                 getCard={
                   columnId === backlogColumnId && backlog ? getCard : undefined
+                }
+                onEpicAction={
+                  columnId === backlogColumnId ? onEpicAction : undefined
                 }
                 linkIndex={linkIndex}
                 overridden={override !== undefined}

@@ -5,7 +5,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronDown, GripVertical, Lock } from "lucide-react";
+import { ChevronDown, GripVertical, Lock, Plus } from "lucide-react";
 import {
   Fragment,
   memo,
@@ -41,6 +41,7 @@ import { ColumnAccentPicker } from "@/components/board/ColumnAccentPicker";
 import { columnAccentVars } from "@/utils/column-accent";
 import { ColumnMenu } from "@/components/board/ColumnMenu";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
+import { EpicListPopover } from "@/components/board/EpicListPopover";
 import { RenameColumnDialog } from "@/components/board/RenameColumnDialog";
 import { SortableCard } from "@/components/board/SortableCard";
 import { WipLimitDialog } from "@/components/board/WipLimitDialog";
@@ -53,6 +54,7 @@ import {
 import type { BoardDensity } from "@/hooks/use-board-density";
 import { useDoubleTap } from "@/hooks/use-double-tap";
 import type { CardLinkIndex } from "@/utils/links";
+import type { EpicSurfaceHandler } from "@/utils/epic-actions";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { useBoardActions } from "@/store/BoardContext";
@@ -128,6 +130,7 @@ interface ColumnViewProps {
   isBacklog?: boolean;
   epicCollapse?: EpicCollapse;
   getCard?: (id: string) => Card | undefined;
+  onEpicAction?: EpicSurfaceHandler;
 }
 
 /**
@@ -165,6 +168,7 @@ function ColumnViewBody({
   isBacklog,
   epicCollapse,
   getCard,
+  onEpicAction,
 }: ColumnViewProps) {
   const {
     addCard,
@@ -385,6 +389,8 @@ function ColumnViewBody({
               entry={row.entry}
               getCard={getCard!}
               onCardClick={onCardClick}
+              onEpicAction={onEpicAction}
+              readOnly={readOnly}
               boardId={boardId}
               labels={resolveLabels(row.entry.labelIds)}
               compact={compact}
@@ -414,6 +420,7 @@ function ColumnViewBody({
               entry={row.entry}
               getCard={getCard!}
               onCardClick={onCardClick}
+              onEpicAction={onEpicAction}
               last={backlog?.rows[index + 1]?.kind !== "epic-add"}
             />
           </li>
@@ -497,6 +504,7 @@ function ColumnViewBody({
           <li key={row.key} style={{ height: row.height }} className="pt-1">
             <button
               type="button"
+              data-testid="epic-completed-fold"
               aria-expanded={epicCollapse?.completedOpen}
               className="flex h-11 w-full items-center gap-1.5 rounded-md px-1 text-left text-ui-label font-semibold text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
               onClick={epicCollapse?.toggleCompleted}
@@ -684,9 +692,12 @@ function ColumnViewBody({
                 ? `${visibleCount}/${wipLimit}`
                 : visibleCount}
             </span>
-            {backlog && backlog.epicCount > 0 ? (
-              <span
-                className="max-w-20 truncate rounded-full border border-(--epic-border) bg-(--epic-surface) px-1.5 text-ui-micro font-bold text-(--epic-ink)"
+            {backlog && backlog.epicCount > 0 && epics && isBacklog ? (
+              <EpicListPopover
+                entries={epics}
+                boardId={boardId!}
+                count={backlog.epicCount}
+                readOnly={readOnly}
                 title={
                   isFiltered
                     ? t("epic.filterHidden", {
@@ -696,9 +707,9 @@ function ColumnViewBody({
                       ? t("epic.hidden", { count: backlog.hiddenCount })
                       : undefined
                 }
-              >
-                {tp("epic.codeCount", backlog.epicCount)}
-              </span>
+                onOpenEpic={(id, focus) => onEpicAction?.("open", id, focus)}
+                onCreate={(focus) => onEpicAction?.("create", null, focus)}
+              />
             ) : null}
             {readOnly ? null : (
               <>
@@ -833,6 +844,21 @@ function ColumnViewBody({
               </ul>
             </SortableContext>
           )}
+          {isBacklog && !readOnly && !isFiltered ? (
+            <div className="px-1 pb-1">
+              <button
+                type="button"
+                data-testid="epic-new-trigger"
+                onClick={(event) =>
+                  onEpicAction?.("create", null, event.currentTarget)
+                }
+                className="flex min-h-11 w-full items-center gap-1.5 rounded-md px-2 text-ui-label font-semibold text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <Plus size={16} aria-hidden />
+                {t("epic.newAction")}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {readOnly || backlog ? null : (
