@@ -133,3 +133,30 @@ describe("TASK-185.4 comment history", () => {
     }
   });
 });
+
+describe("E4 epic management", () => {
+  const keys = Object.keys(en).filter((key) => key.startsWith("epic."));
+
+  function placeholders(value: string): string[] {
+    return [...value.matchAll(/\{\{(\w+)\}\}/g)]
+      .map((match) => match[1])
+      .sort();
+  }
+
+  it("has every epic surface string in EN and RU", () => {
+    expect(keys.length).toBeGreaterThan(50);
+    for (const key of keys) {
+      for (const [locale, catalog] of Object.entries(CATALOGS)) {
+        expect(catalog[key], `${locale}:${key}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("keeps the epic placeholders in sync", () => {
+    for (const key of keys) {
+      expect(placeholders(CATALOGS.en[key]), `en:${key}`).toEqual(
+        placeholders(CATALOGS.ru[key]),
+      );
+    }
+  });
+});

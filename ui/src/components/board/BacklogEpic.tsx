@@ -1,6 +1,6 @@
 import { useDroppable } from "@dnd-kit/core";
 import { ChevronDown, Ellipsis, Plus } from "lucide-react";
-import { memo, useId, useState } from "react";
+import { memo, useId, useRef, useState } from "react";
 import {
   LABEL_COLOR_CHIP,
   type Card,
@@ -24,6 +24,7 @@ import {
   OTHER_CARDS_DROP_ID,
   type BacklogEpic,
 } from "@/utils/backlog-rows";
+import type { EpicSurfaceHandler } from "@/utils/epic-actions";
 
 const TOUCH_TARGET =
   "min-h-11 min-w-11 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
@@ -33,36 +34,122 @@ interface EpicCardsProps {
   entry: BacklogEpic;
   getCard: (id: string) => Card | undefined;
   onCardClick?: (id: string) => void;
+  onEpicAction?: EpicSurfaceHandler;
 }
+
+const ACTION_ITEM =
+  "flex min-h-11 w-full items-center rounded-md px-2 text-left text-ui-label hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function EpicCardLinks({
   entry,
   getCard,
   onCardClick,
+  onEpicAction,
+  readOnly = false,
   menu,
-}: EpicCardsProps & { menu?: boolean }) {
+}: EpicCardsProps & { readOnly?: boolean; menu?: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const label = t("epic.cardsIn", { title: entry.epic.title });
+  if (!menu) {
+    return (
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={t("epic.showAllFor", { title: entry.epic.title })}
+        className={cn(
+          TOUCH_TARGET,
+          "shrink-0 px-1 text-ui-meta font-semibold text-(--epic-ink) hover:underline",
+        )}
+        onClick={() => onEpicAction?.("open", entry.epic.id, trigger.current)}
+      >
+        {t("epic.showAll")}
+      </button>
+    );
+  }
+  const run = (action: "open" | "edit" | "complete" | "reopen" | "delete") => {
+    setOpen(false);
+    onEpicAction?.(action, entry.epic.id, trigger.current);
+  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={trigger}
           type="button"
-          aria-label={t(menu ? "epic.menu" : "epic.showAllFor", {
-            title: entry.epic.title,
-          })}
+          aria-label={t("epic.menu", { title: entry.epic.title })}
+          data-testid="epic-tile-menu"
           className={cn(
             TOUCH_TARGET,
-            menu
-              ? "absolute right-0 top-0 grid place-items-center text-muted-foreground hover:text-foreground"
-              : "shrink-0 px-1 text-ui-meta font-semibold text-(--epic-ink) hover:underline",
+            "absolute right-0 top-0 grid place-items-center text-muted-foreground hover:text-foreground",
           )}
         >
-          {menu ? <Ellipsis size={16} aria-hidden /> : t("epic.showAll")}
+          <Ellipsis size={16} aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent aria-label={label} align="end" className="p-2">
+      <PopoverContent
+        aria-label={label}
+        align="end"
+        className="max-h-80 w-72 overflow-y-auto p-1"
+      >
+        <ul className="mb-1 border-b border-border pb-1">
+          <li>
+            <button
+              type="button"
+              className={ACTION_ITEM}
+              data-testid="epic-menu-open"
+              onClick={() => run("open")}
+            >
+              {t("epic.openDetail")}
+            </button>
+          </li>
+          {readOnly ? null : (
+            <>
+              <li>
+                <button
+                  type="button"
+                  className={ACTION_ITEM}
+                  data-testid="epic-menu-edit"
+                  onClick={() => run("edit")}
+                >
+                  {t("epic.editAction")}
+                </button>
+              </li>
+              <li>
+                {entry.epic.status === "active" ? (
+                  <button
+                    type="button"
+                    className={ACTION_ITEM}
+                    data-testid="epic-menu-complete"
+                    onClick={() => run("complete")}
+                  >
+                    {t("epic.completeAction")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={ACTION_ITEM}
+                    data-testid="epic-menu-reopen"
+                    onClick={() => run("reopen")}
+                  >
+                    {t("epic.reopen")}
+                  </button>
+                )}
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={cn(ACTION_ITEM, "text-(--chip-red)")}
+                  data-testid="epic-menu-delete"
+                  onClick={() => run("delete")}
+                >
+                  {t("epic.deleteAction")}
+                </button>
+              </li>
+            </>
+          )}
+        </ul>
         <EpicCardList
           label={label}
           entry={entry}
@@ -259,15 +346,17 @@ const EpicFace = memo(function EpicFace({
         >
           {done}/{total}
         </span>{" "}
-        <span
-          className={
-            completed && done < total
-              ? "text-(--chip-warning)"
-              : "text-muted-foreground"
-          }
-        >
-          {tp("epic.open", total - done)}
-        </span>
+        {total > 0 ? (
+          <span
+            className={
+              completed && done < total
+                ? "text-(--chip-warning)"
+                : "text-muted-foreground"
+            }
+          >
+            {tp("epic.open", total - done)}
+          </span>
+        ) : null}
       </span>{" "}
       {!compact && (ownerName || due || labels.length > 0) ? (
         <span className="flex h-4 min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-ui-micro text-muted-foreground">
@@ -314,6 +403,8 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   entry,
   getCard,
   onCardClick,
+  onEpicAction,
+  readOnly,
   boardId,
   labels,
   compact,
@@ -322,6 +413,7 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   filterExpanded,
   dropDisabled,
 }: EpicCardsProps & {
+  readOnly: boolean;
   boardId?: string;
   labels: Label[];
   compact: boolean;
@@ -407,6 +499,8 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
         entry={entry}
         getCard={getCard}
         onCardClick={onCardClick}
+        onEpicAction={onEpicAction}
+        readOnly={readOnly}
         menu
       />
     </div>
@@ -445,6 +539,7 @@ export function BacklogEpicFooter({
   entry,
   getCard,
   onCardClick,
+  onEpicAction,
   last,
 }: EpicCardsProps & { last: boolean }) {
   const { t, tp } = useI18n();
@@ -471,6 +566,7 @@ export function BacklogEpicFooter({
           entry={entry}
           getCard={getCard}
           onCardClick={onCardClick}
+          onEpicAction={onEpicAction}
         />
       )}
     </div>

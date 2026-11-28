@@ -28,6 +28,7 @@ import type {
   BoardCardDetailsDto,
   BoardCardPageDto,
   BoardCardSearchResult,
+  BoardEpicDetailDto,
   BoardImportPreviewDto,
   BoardMemberDto,
   BoardSummary,
@@ -90,10 +91,12 @@ import { ReadyService } from "./ready.service";
 import {
   BOARD_CARD_DETAIL_ROUTE,
   BOARD_CARDS_ROUTE,
+  BOARD_EPIC_DETAIL_ROUTE,
   BOARD_SUMMARY_ROUTE,
   BoardReadModelService,
   boardCardDetailProjection,
   boardCardDetailsProjection,
+  boardEpicDetailProjection,
   boardPageProjection,
   boardSummaryProjection,
   decodeBoardPageCursor,
@@ -751,11 +754,49 @@ export class BoardsController {
     });
   }
 
+  /** E4: one epic (description + live progress) for the detail modal. */
+  @UseGuards(MembershipGuard)
+  @Get(":id/epics/:epicId")
+  async epicDetail(
+    @Param("id") id: string,
+    @Param("epicId") epicId: string,
+    @CurrentMembership() membership: BoardMember,
+    @Headers("accept-encoding") acceptEncoding: string | undefined,
+    @Headers("if-none-match") ifNoneMatch: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.sendRead(res, {
+      request: {
+        boardId: id,
+        role: membership.role,
+        projection: boardEpicDetailProjection(epicId),
+        route: BOARD_EPIC_DETAIL_ROUTE,
+        acceptEncoding,
+        ifNoneMatch,
+        precheck: () => this.readModel.assertEpicInBoard(id, epicId),
+      },
+      deps: {
+        stamp: (budget) => this.boards.getReadStamp(id, budget),
+        build: async (budget) => {
+          const body: BoardEpicDetailDto = await this.readModel.epicDetail(
+            id,
+            epicId,
+            budget,
+          );
+          return {
+            body,
+            seq: body.seq,
+            revision: BigInt(body.aggregateRevision),
+          };
+        },
+      },
+      projection: BOARD_READ_MODEL_VERSION,
+    });
+  }
+
   /**
    * Full board aggregate with the TASK-200.6 read path: conditional `304`,
-   * single-flight, a bounded semaphore and negotiated gzip/Brotli.
-   *
-   * TASK-200.9 capability gate: a client that announces the read model
+   * single-flight, a bounded semaphore and negotiated gzip/Brotli.   * TASK-200.9 capability gate: a client that announces the read model
    * (`X-Janosik-Read-Model: v1`) is refused here unless it explicitly asks
    * for `?projection=full`. Old clients send no header and keep the exact
    * legacy behaviour; admin/export/internal callers ask explicitly.

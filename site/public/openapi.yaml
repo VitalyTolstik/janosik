@@ -826,6 +826,64 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/BoardReadUnavailable" }
+  /boards/{boardId}/epics/{epicId}:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+      - $ref: "#/components/parameters/EpicId"
+    get:
+      tags: [Boards]
+      operationId: getBoardEpicDetail
+      summary: Read one epic with its description and live progress
+      description: |
+        E4. The board summary carries epic headers and progress but omits the
+        description body (a board may hold up to 200 epics × 10k characters);
+        the epic detail modal reads exactly the epic the user opened. The
+        response includes the epic, its live `total`/`done`/`open` count and
+        the `seq`/`aggregateRevision` the snapshot reflects.
+
+        Membership is resolved against `:boardId`; an epic of another board
+        answers `404` (no id oracle). Same ETag/304, compression and
+        archived-board rules as the summary. The route is session-only and is
+        never exposed through a public share.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The epic and its live progress.
+          headers:
+            X-Board-Seq:
+              $ref: "#/components/headers/X-Board-Seq"
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Vary:
+              $ref: "#/components/headers/Vary"
+            Cache-Control:
+              $ref: "#/components/headers/PrivateNoStore"
+            X-Janosik-Read-Model:
+              description: Read-model capability, `v1`.
+              schema:
+                type: string
+                const: v1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardEpicDetail"
+        "304":
+          description: The epic still matches `If-None-Match`; body is empty.
+          headers:
+            X-Board-Seq:
+              $ref: "#/components/headers/X-Board-Seq"
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Vary:
+              $ref: "#/components/headers/Vary"
+            Cache-Control:
+              $ref: "#/components/headers/PrivateNoStore"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/BoardReadUnavailable" }
   /boards/{boardId}/ready:
     parameters:
       - $ref: "#/components/parameters/BoardId"
@@ -3649,6 +3707,13 @@ components:
       description: Card id.
       schema:
         type: string
+    EpicId:
+      name: epicId
+      in: path
+      required: true
+      description: Epic id.
+      schema:
+        type: string
     CommentId:
       name: commentId
       in: path
@@ -4946,6 +5011,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BoardCardDetail"
+        seq: { type: integer }
+        atSeq: { type: integer }
+        aggregateRevision: { type: integer }
+    BoardEpicDetail:
+      type: object
+      required: [boardId, epic, progress, seq, atSeq, aggregateRevision]
+      properties:
+        boardId: { type: string }
+        epic:
+          $ref: "#/components/schemas/Epic"
+        progress:
+          type: object
+          required: [total, done, open]
+          properties:
+            total: { type: integer, minimum: 0 }
+            done: { type: integer, minimum: 0 }
+            open: { type: integer, minimum: 0 }
         seq: { type: integer }
         atSeq: { type: integer }
         aggregateRevision: { type: integer }

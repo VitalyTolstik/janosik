@@ -13,6 +13,7 @@ import type {
   BoardCardDetailsDto,
   BoardCardPageDto,
   BoardCardSummaryDto,
+  BoardEpicDetailDto,
   BoardReadColumnDto,
   BoardReadMetaDto,
   BoardReadSummaryDto,
@@ -49,6 +50,7 @@ import type { BoardReadBuildBudget } from "@/common/board-read.service";
 export const BOARD_SUMMARY_ROUTE = "GET /boards/:id/summary";
 export const BOARD_CARDS_ROUTE = "GET /boards/:id/cards";
 export const BOARD_CARD_DETAIL_ROUTE = "GET /boards/:id/cards/:cardId";
+export const BOARD_EPIC_DETAIL_ROUTE = "GET /boards/:id/epics/:epicId";
 
 export function boardSummaryProjection(limit: number): string {
   return `board-summary:v2:limit=${limit}`;
@@ -71,6 +73,10 @@ export function boardPageProjection(input: {
 
 export function boardCardDetailProjection(cardId: string): string {
   return `board-card-detail:v2:card=${cardId}`;
+}
+
+export function boardEpicDetailProjection(epicId: string): string {
+  return `board-epic-detail:v1:epic=${epicId}`;
 }
 
 export function boardCardDetailsProjection(ids: readonly string[]): string {
@@ -592,6 +598,15 @@ export class BoardReadModelService {
     if (card === null) throw new NotFoundException("Card not found");
   }
 
+  /** Conditional-read precheck: an epic must exist on this board. */
+  async assertEpicInBoard(boardId: string, epicId: string): Promise<void> {
+    const epic = await this.prisma.epic.findFirst({
+      where: { id: epicId, boardId, deletedAt: null },
+      select: { id: true },
+    });
+    if (epic === null) throw new NotFoundException("Epic not found");
+  }
+
   /** Conditional-read precheck: a column must exist on this board. */
   async assertColumnInBoard(boardId: string, columnId: string): Promise<void> {
     const column = await this.prisma.column.findFirst({
@@ -695,6 +710,57 @@ export class BoardReadModelService {
         factsForCard,
         stamp,
       );
+    });
+  }
+
+  /**
+   * One epic with its description. The board summary omits descriptions on
+   * purpose (a board can hold up to 200 epics × 10k characters); the detail
+   * modal reads exactly the epic the user opened.
+   */
+  async epicDetail(
+    boardId: string,
+    epicId: string,
+    budget: BoardReadBuildBudget,
+  ): Promise<BoardEpicDetailDto> {
+    return this.readTransaction(budget, async (tx) => {
+      const board = await this.summaryRow(tx, boardId);
+      const [row, columns, placements, stamp] = await Promise.all([
+        tx.epic.findFirst({
+          where: { id: epicId, boardId, deletedAt: null },
+          select: { ...EPIC_HEADER_SELECT, description: true },
+        }),
+        tx.column.findMany({
+          where: { boardId, deletedAt: null },
+          orderBy: { position: "asc" },
+          select: { id: true },
+        }),
+        tx.card.findMany({
+          where: {
+            epicId,
+            column: { boardId, deletedAt: null },
+            deletedAt: null,
+            archivedAt: null,
+          },
+          select: { columnId: true },
+        }),
+        this.stamp(tx, boardId),
+      ]);
+      if (row === null) throw new NotFoundException("Epic not found");
+      const meta = toBoardAggregate(board, [], [], []);
+      const progress = countEpicProgress(
+        { columns, workflow: meta.workflow },
+        [epicId],
+        placements.map(({ columnId }) => ({ columnId, epicId })),
+      ).get(epicId)!;
+      return {
+        boardId,
+        epic: toEpic(row),
+        progress,
+        seq: stamp.seq,
+        atSeq: stamp.seq,
+        aggregateRevision: stamp.revision,
+      };
     });
   }
 

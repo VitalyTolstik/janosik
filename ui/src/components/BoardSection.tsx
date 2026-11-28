@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSearchParams } from "react-router-dom";
+import type { Epic } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
 import { FilterBar } from "@/components/board/FilterBar";
@@ -26,6 +27,10 @@ import {
   BoardSelectionToggle,
 } from "@/components/board/BulkActionBar";
 import { CardDialog } from "@/components/board/CardDialog";
+import { ConfirmDialog } from "@/components/board/ConfirmDialog";
+import { EpicCreateDialog } from "@/components/board/EpicCreateDialog";
+import { EpicDetailDialog } from "@/components/board/EpicDetailDialog";
+import type { EpicFormValues } from "@/components/board/EpicForm";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useBoardView } from "@/components/board/BoardViewProvider";
 import { ViewSwitcher } from "@/components/board/ViewSwitcher";
@@ -44,6 +49,8 @@ import { unhydratedEpicProgress } from "@/store/read-model";
 import { CardSelectionProvider } from "@/store/board-selection";
 import { boardBackgroundById } from "@/types/board-background";
 import { hasCard } from "@/utils/card-nav";
+import type { EpicSurfaceHandler } from "@/utils/epic-actions";
+import { createId } from "@/utils/id";
 import {
   filterCardIds,
   indexEpicTitlesByCard,
@@ -91,8 +98,15 @@ const SAVED_VIEWS_FALLBACK = (
  * duplicated here.
  */
 export function BoardSection() {
-  const { board, roleOf, loadCardDetail, readModelPartial, retryReadModel } =
-    useBoard();
+  const {
+    board,
+    roleOf,
+    loadCardDetail,
+    readModelPartial,
+    retryReadModel,
+    dispatch,
+    addCard,
+  } = useBoard();
   const { user } = useAuth();
   // Undefined until the roster loads — never `[]` as "loaded": the saved-view
   // drift pass would otherwise treat every assignee as deleted.
@@ -103,7 +117,7 @@ export function BoardSection() {
     [members],
   );
   const savedViewsUserId = user?.id ?? "local";
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { background } = useBoardBackground();
   // The filter lives in the URL (TASK-162 review, F-02): a reload, a shared
   // link and browser Back/Forward all carry the same filtered view. Writes
@@ -287,10 +301,227 @@ export function BoardSection() {
       readOnly,
     ],
   );
+  const [epicSurface, setEpicSurface] = useState<{
+    kind: "detail" | "create";
+    epicId?: string;
+    edit?: boolean;
+  } | null>(null);
+  const [epicConfirm, setEpicConfirm] = useState<{
+    kind: "complete" | "delete";
+    epicId: string;
+  } | null>(null);
+  const [epicBusy, setEpicBusy] = useState(false);
+  const epicFocus = useRef<HTMLElement | null>(null);
+  const epicConfirmFocus = useRef<HTMLElement | null>(null);
+
+  /**
+   * The tile (or its menu trigger) is unmounted when an epic moves to the
+   * collapsed Completed fold or is deleted, so a plain focus restore lands on
+   * `<body>`. Fall back to the surviving epic chrome nearest the change.
+   */
+  const restoreEpicFocus = useCallback(() => {
+    const target = epicConfirmFocus.current;
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    // A status change can replace the footer button that opened the confirm
+    // while the detail modal is still open. Keep focus inside that modal.
+    const detailDialog = document.querySelector<HTMLElement>(
+      '[data-testid="epic-detail-dialog"]',
+    );
+    const detailControl = detailDialog?.querySelector<HTMLElement>(
+      '[data-testid="dialog-close"]',
+    );
+    if (detailControl !== null && detailControl !== undefined) {
+      detailControl.focus({ preventScroll: true });
+      return;
+    }
+    const fallback =
+      document.querySelector<HTMLElement>(
+        '[data-testid="epic-completed-fold"]',
+      ) ??
+      document.querySelector<HTMLElement>('[data-testid="epic-new-trigger"]') ??
+      document.querySelector<HTMLElement>('[data-testid="epic-list-trigger"]');
+    fallback?.focus({ preventScroll: true });
+  }, []);
+
+  /** Return focus to an epic tile that survived a status change. */
+  const restoreEpicTileFocus = useCallback(
+    (epicId: string) => {
+      const tile = document.querySelector<HTMLElement>(
+        `[data-epic-id="${epicId}"]`,
+      );
+      const control =
+        tile?.querySelector<HTMLElement>('[data-testid="epic-tile-menu"]') ??
+        tile?.querySelector<HTMLElement>("button[aria-expanded]");
+      if (control !== null && control !== undefined) {
+        control.focus({ preventScroll: true });
+        // The tile can be restored above the backlog scrollport: preventScroll
+        // keeps the old completed-fold offset, leaving the focused menu mostly
+        // clipped. Reveal the whole tile, then keep the control focused.
+        tile?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        return;
+      }
+      restoreEpicFocus();
+    },
+    [restoreEpicFocus],
+  );
+
+  const requestEpicConfirm = useCallback(
+    (
+      kind: "complete" | "delete",
+      epicId: string,
+      focus?: HTMLElement | null,
+    ) => {
+      epicConfirmFocus.current =
+        focus ??
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null);
+      setEpicConfirm({ kind, epicId });
+    },
+    [],
+  );
+
+  const createEpic = useCallback(
+    async (values: EpicFormValues): Promise<boolean> => {
+      if (!board || readOnly) return false;
+      const at = Date.now();
+      const epic: Epic = {
+        id: createId(),
+        title: values.title,
+        color: "rose",
+        status: "active",
+        position: 0,
+        createdAt: at,
+        updatedAt: at,
+        ...(values.description !== undefined
+          ? { description: values.description }
+          : {}),
+        ...(values.ownerId !== undefined ? { ownerId: values.ownerId } : {}),
+        ...(values.startDate !== undefined
+          ? { startDate: values.startDate }
+          : {}),
+        ...(values.dueDate !== undefined ? { dueDate: values.dueDate } : {}),
+      };
+      setEpicBusy(true);
+      try {
+        const result = dispatch({
+          type: "ADD_EPIC",
+          boardId: board.id,
+          epic,
+          at,
+        });
+        const created = result === undefined ? true : await result;
+        if (!created) return false;
+        const firstColumn = board.columns[0];
+        if (values.firstSubtask && firstColumn) {
+          addCard(
+            firstColumn.id,
+            values.firstSubtask,
+            undefined,
+            undefined,
+            epic.id,
+          );
+        }
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setEpicBusy(false);
+      }
+    },
+    [addCard, board, dispatch, readOnly],
+  );
+
+  const saveEpic = useCallback(
+    async (epicId: string, values: EpicFormValues): Promise<boolean> => {
+      if (!board || readOnly) return false;
+      try {
+        const result = dispatch({
+          type: "UPDATE_EPIC",
+          boardId: board.id,
+          epicId,
+          title: values.title,
+          description: values.description ?? null,
+          ownerId: values.ownerId ?? null,
+          startDate: values.startDate ?? null,
+          dueDate: values.dueDate ?? null,
+          at: Date.now(),
+        });
+        return result === undefined ? true : await result;
+      } catch {
+        return false;
+      }
+    },
+    [board, dispatch, readOnly],
+  );
+
+  const setEpicStatus = useCallback(
+    (epicId: string, status: "active" | "completed") => {
+      if (!board || readOnly) return;
+      void dispatch({
+        type: "SET_EPIC_STATUS",
+        boardId: board.id,
+        epicId,
+        status,
+        at: Date.now(),
+      });
+    },
+    [board, dispatch, readOnly],
+  );
+
+  const deleteEpic = useCallback(
+    (epicId: string) => {
+      if (!board || readOnly) return;
+      setEpicSurface(null);
+      void dispatch({
+        type: "DELETE_EPIC",
+        boardId: board.id,
+        epicId,
+        at: Date.now(),
+      });
+    },
+    [board, dispatch, readOnly],
+  );
+
+  const handleEpicAction = useCallback<EpicSurfaceHandler>(
+    (action, epicId, focus) => {
+      if (focus) epicFocus.current = focus;
+      if (action === "create") {
+        if (!readOnly) setEpicSurface({ kind: "create" });
+        return;
+      }
+      if (epicId === null) return;
+      if (action === "open" || action === "edit") {
+        setEpicSurface({
+          kind: "detail",
+          epicId,
+          edit: action === "edit",
+        });
+        return;
+      }
+      if (readOnly) return;
+      if (action === "complete" || action === "delete") {
+        requestEpicConfirm(action, epicId, focus);
+        return;
+      }
+      if (action === "reopen") setEpicStatus(epicId, "active");
+    },
+    [readOnly, requestEpicConfirm, setEpicStatus],
+  );
+
+  const confirmEntry =
+    epicConfirm === null ? undefined : epics?.get(epicConfirm.epicId);
+  const detailEntry =
+    epicSurface?.kind === "detail" && epicSurface.epicId !== undefined
+      ? epics?.get(epicSurface.epicId)
+      : undefined;
+
   const matchCount = filteredIds
     ? Object.values(filteredIds).reduce((sum, ids) => sum + ids.length, 0)
-    : 0;
-  // Flat visual order of the cards the current projection shows, for
+    : 0; // Flat visual order of the cards the current projection shows, for
   // select-all and Shift ranges. Selection stays on the board/table; the
   // calendar and watch projections cannot host the bulk bar.
   const visibleCardIds = useMemo(
@@ -635,6 +866,7 @@ export function BoardSection() {
             onCardClick={handleCardClick}
             density={density}
             readOnly={readOnly}
+            onEpicAction={handleEpicAction}
           />
         ) : view === "watch" ? (
           <WatchView boardId={board.id} />
@@ -684,6 +916,88 @@ export function BoardSection() {
             }}
           />
         </ErrorBoundary>
+
+        {detailEntry ? (
+          <EpicDetailDialog
+            key={detailEntry.epic.id}
+            board={board}
+            entry={detailEntry}
+            members={members}
+            open={epicSurface?.kind === "detail"}
+            readOnly={readOnly}
+            initialEditing={
+              epicSurface?.kind === "detail" && epicSurface.edit === true
+            }
+            returnFocus={epicFocus}
+            onReturnFocus={() => restoreEpicTileFocus(detailEntry.epic.id)}
+            onOpenChange={(open) => {
+              if (!open) setEpicSurface(null);
+            }}
+            onCardOpen={handleCardClick}
+            onAddSubtask={(epicId, title) => {
+              const firstColumn = board.columns[0];
+              if (firstColumn)
+                addCard(firstColumn.id, title, undefined, undefined, epicId);
+            }}
+            onRequestComplete={(epicId) =>
+              requestEpicConfirm("complete", epicId)
+            }
+            onRequestReopen={(epicId) => setEpicStatus(epicId, "active")}
+            onRequestDelete={(epicId) => requestEpicConfirm("delete", epicId)}
+            onSave={saveEpic}
+          />
+        ) : null}
+
+        <EpicCreateDialog
+          open={epicSurface?.kind === "create"}
+          members={members}
+          busy={epicBusy}
+          returnFocus={epicFocus}
+          onOpenChange={(open) => {
+            if (!open) setEpicSurface(null);
+          }}
+          onCreate={createEpic}
+        />
+
+        {confirmEntry !== undefined && epicConfirm !== null ? (
+          <ConfirmDialog
+            open
+            title={
+              epicConfirm.kind === "delete"
+                ? t("epic.deleteTitle", { title: confirmEntry.epic.title })
+                : t("epic.completeTitle", { title: confirmEntry.epic.title })
+            }
+            description={
+              epicConfirm.kind === "delete"
+                ? `${tp("epic.deleteBody", confirmEntry.total)}${confirmEntry.total > confirmEntry.done ? ` ${tp("epic.deleteOpen", confirmEntry.total - confirmEntry.done)}` : ""}`
+                : confirmEntry.total > confirmEntry.done
+                  ? tp(
+                      "epic.completeOpen",
+                      confirmEntry.total - confirmEntry.done,
+                      {
+                        open: confirmEntry.total - confirmEntry.done,
+                        total: confirmEntry.total,
+                      },
+                    )
+                  : t("epic.completeAll")
+            }
+            confirmLabel={
+              epicConfirm.kind === "delete"
+                ? t("epic.deleteConfirm")
+                : t("epic.completeConfirm")
+            }
+            destructive={epicConfirm.kind === "delete"}
+            onOpenChange={(open) => {
+              if (!open) setEpicConfirm(null);
+            }}
+            onConfirm={() => {
+              if (epicConfirm.kind === "delete") deleteEpic(epicConfirm.epicId);
+              else setEpicStatus(epicConfirm.epicId, "completed");
+              window.setTimeout(restoreEpicFocus, 0);
+            }}
+            onClosed={restoreEpicFocus}
+          />
+        ) : null}
       </main>
     </CardSelectionProvider>
   );
