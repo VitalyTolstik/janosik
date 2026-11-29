@@ -369,7 +369,7 @@ that matter most:
 | `BOARD_READ_RETRY_AFTER_SECONDS` | `2` | `Retry-After` advertised when a full board read is refused. |
 | `BOARD_READ_COMPRESS_MIN_BYTES` | `1024` | Bodies below this size stay uncompressed on `GET /boards/:id`; larger ones negotiate gzip/Brotli and always send `Vary: Accept-Encoding`. |
 | `PORT` | `3000` | Host port to publish (container always listens on 3000). |
-| `JANOSIK_TAG` | `latest` | Image tag to run (e.g. `v0.2.0`). |
+| `JANOSIK_TAG` | `latest` | Image tag to run (e.g. `v0.3.0`). |
 | `SMTP_HOST` … `SMTP_PASS` | unset | Outgoing email. Password registration requires email delivery; production logs omit message contents. |
 | `PURGE_AFTER_DAYS` | `30` | Retention for the hourly soft-delete sweep and the command log (whole months past the window are dropped; fallback when the panel has no setting). |
 | `MAX_BOARDS_PER_USER` | `0` | Server-mode board cap per account; `0` = unlimited (product default). Local/offline mode keeps its 10-board localStorage guard. |
@@ -464,7 +464,7 @@ docker compose pull && docker compose up -d
 ```
 
 Migrations run automatically on container start, so no manual step is needed.
-To pin a version, set `JANOSIK_TAG=v0.2.0` in `.env`.
+To pin a version, set `JANOSIK_TAG=v0.3.0` in `.env`.
 
 Retention migrations add indexes for content and agent history. On an
 existing installation with a lot of data and a direct Node.js (`npm`)

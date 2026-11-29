@@ -247,6 +247,10 @@ for each subtask. Use `janosik_update_card` to assign an existing card or pass
 `janosik_get_board` using `epicId`, `detail: "summary"` and
 `response_format: "json"`. Use `janosik_update_epic` with `status: "completed"`
 to complete it or `status: "active"` to reopen it. Its cards keep their columns.
+The same read returns `columnWip` for every limited column, counting all active
+cards even when the read is scoped to one epic. Use `janosik_delete_epic` to
+soft-delete an epic; its cards keep their columns, and deletion needs approval
+by default.
 
 **Plan / apply (bulk or multi-step).** Build the commands, preview them, then
 apply exactly the returned commands and hash:

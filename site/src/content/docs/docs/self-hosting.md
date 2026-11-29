@@ -553,7 +553,7 @@ The compose file also reads variables that the API does not validate:
 | `POSTGRES_USER` | `janosik` in `.env.example` | Database user, created on first `up`. |
 | `POSTGRES_PASSWORD` | `change-me` in `.env.example` (required) | Database password. Pick a strong one: the container refuses to start while it is `change-me`. |
 | `POSTGRES_DB` | `janosik` in `.env.example` | Database name. |
-| `JANOSIK_TAG` | `latest` | Image tag to run, for example `v0.2.0`. |
+| `JANOSIK_TAG` | `latest` | Image tag to run, for example `v0.3.0`. |
 | `API_REPLICAS` | `3` | Replica count for the `docker-compose.scale.yml` overlay; `--scale app=N` overrides it for one run. |
 | `API_CPUS` / `API_MEMORY_LIMIT` | `1.0` / `1536M` | Per-replica CPU and memory ceilings in the scale overlay. Keep the V8 heap below the memory limit. |
 | `API_NOFILE` | `65536` | Per-replica `ulimits.nofile`. |
