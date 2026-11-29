@@ -449,7 +449,7 @@ test("creates an epic in the card dialog and undoes assignment and creation inde
   await picker.click();
   await expect(
     page.getByRole("option", { name: /Webhook recovery/ }),
-  ).toContainText("0/0");
+  ).toContainText("0 of 0 done");
   await picker.press("Escape");
   await dialog
     .getByRole("button", { name: "Close", exact: true })

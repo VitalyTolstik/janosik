@@ -130,10 +130,7 @@ for (const width of [390, 1440]) {
       const activeTile = tile(page, active.id);
       const toggle = disclosure(activeTile);
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(activeTile).toContainText("1/4");
-      await expect(activeTile).toContainText("3 open");
-      await expect(activeTile).toContainText("Anna Kowalska");
-      await expect(activeTile).toContainText("Dec 12");
+      await expect(activeTile).toContainText("1 of 4 done");
       await expect(
         activeTile.getByText(labelName, { exact: true }),
       ).toBeVisible();
@@ -168,18 +165,40 @@ for (const width of [390, 1440]) {
         (await children.getAttribute("id"))!,
       );
       await expect(page.getByText("Retry declined payments")).toBeVisible();
-      await expect(
-        page.getByText("1 in progress · 1 done in other columns"),
-      ).toBeVisible();
+      await expect(page.getByText("Doing 1 · Done 1")).toBeVisible();
       const menu = activeTile.getByRole("button", { name: /Epic menu/ });
       await menu.click();
+      const epicMenu = page.getByRole("dialog", { name: /Cards in Checkout/ });
       await expect(
-        page.getByRole("dialog", { name: /Cards in Checkout/ }),
-      ).toContainText("Document retry policy");
+        epicMenu.getByRole("button", { name: "Document retry policy" }),
+      ).toBeVisible();
+      await capture(page, testInfo, `backlog-${width}-${theme}-menu.png`);
       await page.keyboard.press("Escape");
       await expect(menu).toBeFocused();
+      if (width === 1440) {
+        const position = { x: 72, y: 24 };
+        const tileBox = (await activeTile.boundingBox())!;
+        await activeTile.click({ button: "right", position });
+        await expect(epicMenu.getByTestId("epic-menu-open")).toBeVisible();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        const menuBox = (await epicMenu.boundingBox())!;
+        expect(menuBox.x).toBeCloseTo(tileBox.x + position.x, -1);
+        expect(menuBox.y).toBeGreaterThan(tileBox.y + position.y);
+        await page.keyboard.press("Escape");
+        await expect(epicMenu).toBeHidden();
+      }
       const add = page.getByRole("button", { name: "Add subtask" });
-      expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      const addCard = page.locator("footer [data-composer-trigger]").first();
+      const newEpic = page.getByTestId("epic-new-trigger");
+      for (const action of [add, addCard, newEpic]) {
+        await expect(action).toHaveCSS(
+          "height",
+          width === 390 ? "44px" : "36px",
+        );
+        await expect(action).toHaveCSS("font-size", "14px");
+        await expect(action).toHaveCSS("font-weight", "500");
+        await expect(action).toHaveCSS("padding-inline-start", "8px");
+      }
       const scroller = page.getByTestId("column-card-scroll").first();
       expect(await scroller.evaluate((el) => el.scrollWidth)).toBe(
         await scroller.evaluate((el) => el.clientWidth),
@@ -189,13 +208,18 @@ for (const width of [390, 1440]) {
       await page.reload();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       await expect(page.getByText("Retry declined payments")).toBeVisible();
-      await toggle.click();
+      await activeTile.getByText("1 of 4 done").click();
       await page.reload();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      const fold = page.getByRole("button", { name: "Completed 1" });
+      const fold = page.getByRole("button", { name: "Completed epics (1)" });
       await fold.click();
-      await expect(tile(page, completed.id)).toContainText("1 open");
+      const completedTile = tile(page, completed.id);
+      await expect(completedTile).toContainText("1 open");
       await expect(page.getByText("Update tax help text")).toBeVisible();
+      if (width === 1440) {
+        await completedTile.click({ button: "right" });
+        await expect(page.getByTestId("epic-menu-reopen")).toBeVisible();
+      }
     });
   }
 }
@@ -362,7 +386,7 @@ test("an epic tile respects the Backlog WIP limit", async ({ page, board }) => {
       exact: true,
     }),
   ).toBeVisible();
-  await expect(tile(page, active.id)).toContainText("1/4");
+  await expect(tile(page, active.id)).toContainText("1 of 4 done");
   expect(commands).toEqual([]);
 });
 
@@ -384,14 +408,14 @@ for (const width of [390, 1440]) {
 
     const activeTile = tile(page, active.id);
     await disclosure(activeTile).click();
-    await page.getByRole("button", { name: "Completed 1" }).click();
+    await page.getByRole("button", { name: "Completed epics (1)" }).click();
     await expect(activeTile.locator("..")).toHaveCSS("height", "64px");
     await expect(
       page.locator(`[data-epic-child="${active.id}"]`).first(),
     ).toHaveCSS("height", "56px");
     await expect(
       page.getByRole("button", { name: "Add subtask" }).locator(".."),
-    ).toHaveCSS("height", "44px");
+    ).toHaveCSS("height", "52px");
     await expect(tile(page, completed.id).locator("..")).toHaveCSS(
       "height",
       "56px",
@@ -401,7 +425,7 @@ for (const width of [390, 1440]) {
       .getByText(active.title, { exact: true })
       .boundingBox())!;
     const progress = (await activeTile
-      .getByText("1/4", { exact: true })
+      .getByText("1 of 4 done", { exact: true })
       .boundingBox())!;
     const bounds = (await activeTile.boundingBox())!;
     expect(title.height).toBeLessThanOrEqual(24);
@@ -442,9 +466,17 @@ test("Backlog composers retain focus through rapid entry and keep drafts across 
     await board.card(backlog, `Filler card ${index}`);
   }
   await board.open(page);
-  const scroller = columnSection(page, "Backlog").getByTestId(
-    "column-card-scroll",
-  );
+  const backlogColumn = columnSection(page, "Backlog");
+  const scroller = backlogColumn.getByTestId("column-card-scroll");
+  const addCard = backlogColumn.locator("[data-composer-trigger]");
+  const newEpic = backlogColumn.getByTestId("epic-new-trigger");
+  await expect(addCard).toBeInViewport({ ratio: 1 });
+  await expect(newEpic).toBeInViewport({ ratio: 1 });
+  const addCardPosition = (await addCard.boundingBox())!;
+  const newEpicPosition = (await newEpic.boundingBox())!;
+  expect(addCardPosition.x).toBeLessThan(newEpicPosition.x);
+  expect(addCardPosition.y).toBe(newEpicPosition.y);
+
   await disclosure(tile(page, active.id)).click();
   const addSubtask = page.getByRole("button", { name: "Add subtask" });
   await addSubtask.click();
@@ -472,6 +504,8 @@ test("Backlog composers retain focus through rapid entry and keep drafts across 
   await expect(
     scroller.getByText("Filler card 40", { exact: true }),
   ).toBeInViewport();
+  expect(await addCard.boundingBox()).toEqual(addCardPosition);
+  expect(await newEpic.boundingBox()).toEqual(newEpicPosition);
   await expect(subtask).toHaveValue("Keep the subtask draft");
   await expect(subtask).toBeFocused();
   const subtaskAdd = nextCommand(page, "ADD_CARD");
@@ -597,7 +631,7 @@ test.describe("390px touch", () => {
 
     const attached = await drop(activeTile);
     expect(attached).toMatchObject({ toColumnId: backlog, epicId: active.id });
-    await expect(activeTile).toContainText("1/5");
+    await expect(activeTile).toContainText("1 of 5 done");
     await expect(source).toHaveCount(0);
     await disclosure(activeTile).tap();
     await expect(
@@ -613,7 +647,7 @@ test.describe("390px touch", () => {
     await scroller.evaluate((element) => {
       element.scrollTop = 0;
     });
-    await expect(activeTile).toContainText("1/4");
+    await expect(activeTile).toContainText("1 of 4 done");
     await expect(
       source.locator("xpath=ancestor::li[@data-epic-child]"),
     ).toHaveCount(0);

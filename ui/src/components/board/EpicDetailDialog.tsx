@@ -1,9 +1,21 @@
-import { CheckCircle2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Ellipsis,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { RefObject } from "react";
 import {
   LABEL_COLOR_CHIP,
   LIMITS,
+  workflowDoneColumnIds,
   type Board,
   type BoardMemberDto,
   type Card,
@@ -18,6 +30,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import {
@@ -25,7 +44,10 @@ import {
   EpicSubtaskForm,
   type EpicFormValues,
 } from "@/components/board/EpicForm";
+import { EpicLabelChips } from "@/components/board/EpicLabelChips";
+import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { EPIC_THEME } from "@/components/board/epic-theme";
+import { useCardLabels } from "@/hooks/use-card-labels";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
@@ -89,17 +111,25 @@ function ChildRow({
       <button
         type="button"
         onClick={() => onOpen(card.id)}
-        className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
         data-testid="epic-detail-child"
       >
-        <span className="min-w-0 flex-1 truncate text-ui-body">
+        <ArrowUpRight
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+        <span
+          className="min-w-0 flex-1 truncate text-ui-body"
+          title={card.title}
+        >
           {card.title}
         </span>
         {labels.slice(0, 2).map((label) => (
           <span
             key={label.id}
+            title={label.name}
             className={cn(
-              "shrink-0 rounded px-1 text-ui-micro font-medium",
+              "max-w-1/4 shrink-0 truncate rounded px-1 text-ui-micro font-medium",
               LABEL_COLOR_CHIP[label.color],
             )}
           >
@@ -117,9 +147,7 @@ function ChildRow({
 }
 
 /**
- * Epic detail (E4): a modal, not a page. Header summary, description and
- * children grouped by their real column on the left, metadata on the right,
- * actions in a footer that stays put on the 390 sheet. The description is
+ * Epic detail groups subtasks by their real board columns. The description is
  * fetched lazily through `GET /boards/:id/epics/:epicId` when the summary
  * did not carry it (server mode); local boards already have it.
  */
@@ -147,6 +175,9 @@ export function EpicDetailDialog({
   const bodyId = useId();
   const [editing, setEditing] = useState(initialEditing);
   const [adding, setAdding] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+    {},
+  );
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
   const [remote, setRemote] = useState<{
@@ -192,32 +223,19 @@ export function EpicDetailDialog({
     ? userLabel(activeOwner.displayName, activeOwner.email)
     : undefined;
 
-  const groups = useMemo(
-    () =>
-      board.columns
-        .map((column) => ({
-          column,
-          ids: entry.childIds.filter((id) => column.cardIds.includes(id)),
-        }))
-        .filter(({ ids }) => ids.length > 0),
-    [board.columns, entry.childIds],
+  const groups = entry.columns;
+  const backlogId = board.columns[0]?.id;
+  const doneColumns = useMemo(
+    () => new Set(workflowDoneColumnIds(board)),
+    [board],
   );
-
-  const labelIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const id of entry.childIds) {
-      const card = cardById(board.cards, id);
-      for (const labelId of card?.labelIds ?? []) ids.add(labelId);
-    }
-    return [...ids];
-  }, [board.cards, entry.childIds]);
-  const labels = labelIds
-    .map((id) => board.labels.find((label) => label.id === id))
-    .filter((label): label is Board["labels"][number] => label !== undefined);
-  const elsewhere = groups.filter(
-    ({ column }) => column.id !== board.columns[0]?.id,
-  );
+  const defaultGroupId =
+    groups.find(({ id }) => id !== backlogId && !doneColumns.has(id))?.id ??
+    groups[0]?.id;
+  const resolveLabels = useCardLabels(board.labels);
+  const labels = resolveLabels(entry.labelIds);
   const addDisabled =
+    backlogId === undefined ||
     (board.columns[0]?.cardIds.length ?? 0) >= LIMITS.cardsPerColumn;
 
   const closeAndOpenCard = (cardId: string) => {
@@ -253,19 +271,10 @@ export function EpicDetailDialog({
         className="max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-3xl max-sm:h-dvh max-sm:w-full max-[620px]:max-h-dvh"
       >
         <header
-          className="shrink-0 border-b border-border px-6 pb-4 pr-14"
+          className="relative shrink-0 border-b border-border px-6 pb-4"
           style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span
-              className="rounded-full border px-1.5 text-ui-micro font-bold text-(--epic-ink)"
-              style={{
-                borderColor: "var(--epic-border)",
-                backgroundColor: "var(--epic-track)",
-              }}
-            >
-              {t("epic.badge")}
-            </span>
+          <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2 pr-20">
             <span className="text-ui-meta text-muted-foreground">{code}</span>
             <span
               className={cn(
@@ -282,11 +291,66 @@ export function EpicDetailDialog({
               )}
             </span>
           </div>
+          {!readOnly && !editing ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute top-3 right-12 max-lg:size-11"
+                  aria-label={t("epic.actions")}
+                  data-testid="epic-detail-actions"
+                >
+                  <Ellipsis aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-40">
+                <DropdownMenuItem
+                  disabled={descriptionLoading || descriptionError}
+                  onSelect={() => setEditing(true)}
+                  data-testid="epic-edit"
+                >
+                  <Pencil className="text-muted-foreground" aria-hidden />
+                  {t("epic.editAction")}
+                </DropdownMenuItem>
+                {epic.status === "active" ? (
+                  <DropdownMenuItem
+                    onSelect={() => onRequestComplete(epic.id)}
+                    data-testid="epic-complete"
+                  >
+                    <CheckCircle2
+                      className="text-muted-foreground"
+                      aria-hidden
+                    />
+                    {t("epic.completeAction")}
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem
+                    onSelect={() => onRequestReopen(epic.id)}
+                    data-testid="epic-reopen"
+                  >
+                    <RotateCcw className="text-muted-foreground" aria-hidden />
+                    {t("epic.reopen")}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => onRequestDelete(epic.id)}
+                  data-testid="epic-delete"
+                >
+                  <Trash2 aria-hidden />
+                  {t("epic.deleteAction")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
           <DialogTitle className="mt-1.5 break-words text-ui-title leading-tight">
             {epic.title}
           </DialogTitle>
-          <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-label text-muted-foreground">
-            {ownerName ? (
+          <DialogDescription asChild>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ui-label text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 {activeOwner ? (
                   <UserAvatar
@@ -297,22 +361,32 @@ export function EpicDetailDialog({
                     avatarPath={activeOwner.avatarPath}
                     className="size-4 text-[8px]"
                   />
-                ) : null}
-                {ownerName}
+                ) : (
+                  <UserRound className="size-3.5" aria-hidden />
+                )}
+                {ownerName ?? t("epic.noOwner")}
               </span>
-            ) : (
-              <span>{t("epic.noOwner")}</span>
-            )}
-            <span>{formatDates(epic, lang, t)}</span>
-            <span className="font-semibold tabular-nums text-foreground">
-              {done}/{total}
-              {total > 0 ? <> · {tp("epic.open", openCount)}</> : null}
-            </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays className="size-3.5" aria-hidden />
+                {formatDates(epic, lang, t)}
+              </span>
+            </div>
           </DialogDescription>
-          <span
-            className="mt-2 block h-1 overflow-hidden rounded-full"
-            style={{ backgroundColor: "var(--epic-track)" }}
-            aria-hidden
+          <div className="mt-4 flex flex-wrap justify-between gap-x-2 text-ui-label">
+            <span className="text-muted-foreground">
+              {t("epic.progressLabel")}
+            </span>
+            <span className="font-medium tabular-nums">
+              {t("epic.progress", { done, total })}
+            </span>
+          </div>
+          <div
+            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border"
+            role="progressbar"
+            aria-label={t("epic.progressLabel")}
+            aria-valuenow={done}
+            aria-valuemax={Math.max(1, total)}
+            aria-valuetext={t("epic.progress", { done, total })}
           >
             <span
               className="block h-full rounded-full"
@@ -324,7 +398,7 @@ export function EpicDetailDialog({
                 width: `${total === 0 ? 0 : (done / total) * 100}%`,
               }}
             />
-          </span>
+          </div>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4">
@@ -385,8 +459,8 @@ export function EpicDetailDialog({
               />
             )
           ) : (
-            <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="min-w-0 space-y-5">
+            <div className="min-w-0 space-y-5">
+              {description || descriptionLoading || descriptionError ? (
                 <section aria-labelledby={`${bodyId}-description`}>
                   <h3
                     id={`${bodyId}-description`}
@@ -418,235 +492,127 @@ export function EpicDetailDialog({
                     <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
                       {description}
                     </p>
-                  ) : (
-                    <p className="text-ui-body text-muted-foreground">
-                      {t("epic.noDescription")}
-                    </p>
-                  )}
-                </section>
-
-                <section aria-labelledby={`${bodyId}-subtasks`}>
-                  <h3
-                    id={`${bodyId}-subtasks`}
-                    className="mb-1 flex items-center gap-2 text-ui-label font-semibold text-muted-foreground"
-                  >
-                    {t("epic.subtasksHeading")}
-                    <span className="font-normal tabular-nums">
-                      {tp("epic.childCount", total)}
-                    </span>
-                  </h3>
-                  {groups.length === 0 ? (
-                    <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-ui-label text-muted-foreground">
-                      {t("epic.noCards")}
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {groups.map(({ column, ids }) => (
-                        <div key={column.id} data-testid="epic-column-group">
-                          <p className="mb-0.5 flex items-center gap-1.5 text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                            <span>{column.title}</span>
-                            <span className="tabular-nums">{ids.length}</span>
-                          </p>
-                          <ul className="space-y-0.5">
-                            {ids.map((id) => {
-                              const card = cardById(board.cards, id);
-                              return card ? (
-                                <ChildRow
-                                  key={id}
-                                  card={card}
-                                  board={board}
-                                  onOpen={closeAndOpenCard}
-                                />
-                              ) : (
-                                <li key={id}>
-                                  <button
-                                    type="button"
-                                    data-testid="epic-detail-child-loading"
-                                    onClick={() => closeAndOpenCard(id)}
-                                    className="flex min-h-11 w-full items-center rounded-md px-2 text-left text-ui-label text-muted-foreground hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  >
-                                    {t("common.loading")}
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {adding && !readOnly ? (
-                    <div className="mt-3">
-                      <EpicSubtaskForm
-                        title={t("epic.newSubtask", { title: epic.title })}
-                        onSubmit={(value) => onAddSubtask(epic.id, value)}
-                        onCancel={() => setAdding(false)}
-                      />
-                    </div>
                   ) : null}
                 </section>
-              </div>
-
-              <aside className="min-w-0 space-y-4 border-t border-border pt-4 text-ui-label md:border-l md:border-t-0 md:pl-4">
-                <div>
-                  <p className="mb-0.5 font-semibold text-muted-foreground">
-                    {t("epic.owner")}
-                  </p>
-                  <p className="flex items-center gap-1.5">
-                    {activeOwner ? (
-                      <UserAvatar
-                        userId={activeOwner.userId}
-                        displayName={activeOwner.displayName}
-                        email={activeOwner.email}
-                        color={activeOwner.avatarColor}
-                        avatarPath={activeOwner.avatarPath}
-                        className="size-4 text-[8px]"
-                      />
-                    ) : null}
-                    <span className="min-w-0 break-words">
-                      {ownerName ?? t("epic.noOwner")}
-                    </span>
-                  </p>
+              ) : null}
+              <section aria-labelledby={bodyId + "-subtasks"}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3
+                    id={bodyId + "-subtasks"}
+                    className="text-ui-title font-semibold"
+                  >
+                    {t("epic.subtasksHeading")}
+                  </h3>
+                  {!readOnly ? (
+                    <button
+                      type="button"
+                      disabled={addDisabled}
+                      onClick={() => setAdding(true)}
+                      className={cn(
+                        BOARD_ADD_BUTTON,
+                        "bg-(--epic-surface) text-(--epic-ink) hover:bg-(--epic-track)",
+                      )}
+                      data-testid="epic-add-subtask"
+                    >
+                      <Plus aria-hidden />
+                      {t("epic.addSubtask")}
+                    </button>
+                  ) : null}
                 </div>
-                <div>
-                  <p className="mb-0.5 font-semibold text-muted-foreground">
-                    {t("epic.dates")}
+                {adding && !readOnly ? (
+                  <div className="mb-3">
+                    <EpicSubtaskForm
+                      title={t("epic.newSubtask", { title: epic.title })}
+                      onSubmit={(value) => {
+                        if (backlogId === undefined || addDisabled) return;
+                        setExpandedGroups((current) => ({
+                          ...current,
+                          [backlogId]: true,
+                        }));
+                        onAddSubtask(epic.id, value);
+                      }}
+                      onCancel={() => setAdding(false)}
+                    />
+                  </div>
+                ) : null}
+                {groups.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-ui-label text-muted-foreground">
+                    {t("epic.noCards")}
                   </p>
-                  <p>{formatDates(epic, lang, t)}</p>
-                </div>
-                <div>
-                  <p className="mb-1 font-semibold text-muted-foreground">
-                    {t("epic.labels")}
-                  </p>
-                  {labels.length > 0 ? (
-                    <p className="flex flex-wrap gap-1">
-                      {labels.map((label) => (
-                        <span
-                          key={label.id}
-                          className={cn(
-                            "rounded px-1 text-ui-micro font-medium",
-                            LABEL_COLOR_CHIP[label.color],
-                          )}
+                ) : (
+                  <div>
+                    {groups.map(({ id, title, cardIds }, index) => {
+                      const expanded =
+                        expandedGroups[id] ?? id === defaultGroupId;
+                      const listId = bodyId + "-column-" + index;
+                      return (
+                        <div
+                          key={id}
+                          className="border-t border-border"
+                          data-testid="epic-column-group"
                         >
-                          {label.name}
-                        </span>
-                      ))}
-                    </p>
-                  ) : (
-                    <p className="text-muted-foreground">
-                      {t("epic.noLabels")}
-                    </p>
-                  )}
-                </div>
-                {total === 0 ? null : (
-                  <div data-testid="epic-also-in">
-                    <p className="mb-0.5 font-semibold text-muted-foreground">
-                      {t("epic.alsoIn")}
-                    </p>
-                    {elsewhere.length > 0 ? (
-                      <ul className="space-y-0.5">
-                        {elsewhere.map(({ column, ids }) => (
-                          <li key={column.id} className="flex gap-1.5">
-                            <span className="min-w-0 truncate">
-                              {column.title}
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            aria-controls={listId}
+                            onClick={() =>
+                              setExpandedGroups((current) => ({
+                                ...current,
+                                [id]: !expanded,
+                              }))
+                            }
+                            className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-ui-body font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring max-lg:min-h-11"
+                          >
+                            <ChevronRight
+                              aria-hidden
+                              className={cn(
+                                "size-4 shrink-0 text-muted-foreground",
+                                expanded && "rotate-90",
+                              )}
+                            />
+                            <span className="min-w-0 break-words">{title}</span>
+                            <span className="shrink-0 text-ui-meta text-muted-foreground tabular-nums">
+                              {cardIds.length}
                             </span>
-                            <span className="tabular-nums text-muted-foreground">
-                              {ids.length}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="text-muted-foreground">
-                        {t("epic.allInBacklog")}
-                      </p>
-                    )}
+                          </button>
+                          <ul
+                            id={listId}
+                            hidden={!expanded}
+                            className="pb-1 pl-3"
+                          >
+                            {expanded &&
+                              cardIds.map((cardId) => {
+                                const card = cardById(board.cards, cardId);
+                                return card ? (
+                                  <ChildRow
+                                    key={cardId}
+                                    card={card}
+                                    board={board}
+                                    onOpen={closeAndOpenCard}
+                                  />
+                                ) : null;
+                              })}
+                          </ul>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-              </aside>
+              </section>
             </div>
           )}
+          {labels.length > 0 ? (
+            <section aria-labelledby={`${bodyId}-labels`} className="mt-5">
+              <h3
+                id={`${bodyId}-labels`}
+                className="mb-1 text-ui-label font-semibold text-muted-foreground"
+              >
+                {t("epic.labels")}
+              </h3>
+              <EpicLabelChips labels={labels} />
+            </section>
+          ) : null}
         </div>
-
-        {readOnly || editing ? null : (
-          <footer
-            className="flex shrink-0 flex-wrap items-center gap-1 border-t border-border bg-popover px-4 pt-2"
-            style={{
-              paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
-            }}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-lg:h-11"
-              onClick={() => {
-                setAdding(true);
-                requestAnimationFrame(() =>
-                  document
-                    .querySelector<HTMLElement>(
-                      '[data-testid="epic-subtask-input"]',
-                    )
-                    ?.focus(),
-                );
-              }}
-              disabled={addDisabled}
-              data-testid="epic-add-subtask"
-            >
-              <Plus aria-hidden />
-              {t("epic.addSubtask")}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-lg:h-11"
-              onClick={() => setEditing(true)}
-              disabled={descriptionLoading || descriptionError}
-              data-testid="epic-edit"
-            >
-              <Pencil aria-hidden />
-              {t("epic.editAction")}
-            </Button>
-            <span className="flex-1" />
-            {epic.status === "active" ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="max-lg:h-11"
-                onClick={() => onRequestComplete(epic.id)}
-                data-testid="epic-complete"
-              >
-                <CheckCircle2 aria-hidden />
-                {t("epic.completeAction")}
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="max-lg:h-11"
-                onClick={() => onRequestReopen(epic.id)}
-                data-testid="epic-reopen"
-              >
-                <RotateCcw aria-hidden />
-                {t("epic.reopen")}
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-(--chip-red) hover:bg-danger/10 hover:text-(--chip-red) max-lg:h-11"
-              onClick={() => onRequestDelete(epic.id)}
-              data-testid="epic-delete"
-            >
-              <Trash2 aria-hidden />
-              {t("epic.deleteAction")}
-            </Button>
-          </footer>
-        )}
       </DialogContent>
     </Dialog>
   );

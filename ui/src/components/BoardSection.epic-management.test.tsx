@@ -193,6 +193,17 @@ function disclosure(title: string) {
   });
 }
 
+async function selectDetailAction(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  name: string,
+) {
+  await user.click(
+    within(dialog).getByRole("button", { name: "Epic actions" }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
 async function openDetailFromMenu(
   user: ReturnType<typeof userEvent.setup>,
   title: string,
@@ -286,7 +297,7 @@ describe("E4 epic management", () => {
     mountedBoard(epicBoard());
     await user.click(disclosure("Checkout reliability"));
     const showAll = screen.getByRole("button", {
-      name: "Show all cards in Checkout reliability",
+      name: /Show all cards in Checkout reliability/,
     });
     expect(showAll).toBeVisible();
     await user.click(showAll);
@@ -294,7 +305,7 @@ describe("E4 epic management", () => {
       name: "Checkout reliability",
     });
     expect(within(detail).getByText("EP-1")).toBeVisible();
-    expect(within(detail).getByText("2/5 · 3 open")).toBeVisible();
+    expect(within(detail).getByText("2 of 5 done")).toBeVisible();
     expect(
       within(detail).getByText("Retry-safe payments across the checkout."),
     ).toBeVisible();
@@ -305,17 +316,18 @@ describe("E4 epic management", () => {
       expect.stringContaining("Done"),
     ]);
     expect(
+      within(groups[1]).getByRole("button", { name: /Doing/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+    await user.click(
+      within(groups[0]).getByRole("button", { name: /Backlog/ }),
+    );
+    expect(
       within(detail).getByRole("button", { name: /Retry declined payments/ }),
     ).toBeVisible();
-    expect(within(detail).getAllByText("Checkout").length).toBeGreaterThan(0);
-    expect(within(detail).getByTestId("epic-also-in")).toHaveTextContent(
-      "Doing1",
-    );
-    expect(within(detail).getByTestId("epic-also-in")).toHaveTextContent(
-      "Done2",
-    );
+    const labels = within(detail).getByRole("list", { name: "Labels" });
+    expect(within(labels).getAllByText("Checkout")).toHaveLength(1);
 
-    await user.click(within(detail).getByTestId("epic-complete"));
+    await selectDetailAction(user, detail, "Complete epic");
     const complete = await screen.findByRole("dialog", {
       name: "Complete Checkout reliability?",
     });
@@ -334,7 +346,7 @@ describe("E4 epic management", () => {
       expect(detail.contains(document.activeElement)).toBe(true),
     );
     expect(within(detail).getByText("Completed")).toBeVisible();
-    await user.click(within(detail).getByTestId("epic-reopen"));
+    await selectDetailAction(user, detail, "Reopen");
     await waitFor(() =>
       expect(
         within(detail).queryByTestId("epic-completed-open"),
@@ -380,7 +392,7 @@ describe("E4 epic management", () => {
     expect(
       document.querySelector('[data-card-href] [data-testid="card-epic-chip"]'),
     ).toBeTruthy();
-    const fold = screen.getByRole("button", { name: "Completed 2" });
+    const fold = screen.getByRole("button", { name: "Completed epics (2)" });
     await user.click(fold);
     expect(epicTile("Checkout reliability")).toHaveAttribute(
       "data-epic-completed",
@@ -391,7 +403,15 @@ describe("E4 epic management", () => {
   it("opens a child card from the detail and hands focus to its dialog", async () => {
     const user = userEvent.setup();
     mountedBoard(epicBoard());
-    const detail = await openDetailFromMenu(user, "Checkout reliability");
+    await user.click(
+      within(epicTile("Checkout reliability")).getByRole("button", {
+        name: "Checkout reliability",
+      }),
+    );
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    await user.click(within(detail).getByRole("button", { name: /Backlog/ }));
     await user.click(
       within(detail)
         .getAllByTestId("epic-detail-child")
@@ -446,7 +466,7 @@ describe("E4 epic management", () => {
     const user = userEvent.setup();
     mountedBoard(epicBoard());
     const detail = await openDetailFromMenu(user, "Checkout reliability");
-    await user.click(within(detail).getByTestId("epic-edit"));
+    await selectDetailAction(user, detail, "Edit epic");
     const title = within(detail).getByLabelText("Epic title");
     await user.clear(title);
     await user.type(title, "Checkout resilience");
@@ -495,7 +515,7 @@ describe("E4 epic management", () => {
     );
   });
 
-  it("handles a 0-child epic: 0/0, empty states and add subtask", async () => {
+  it("shows the empty state and opens Backlog when the first subtask is added", async () => {
     const user = userEvent.setup();
     const board = epicBoard();
     board.columns[0].cardIds = [];
@@ -513,9 +533,7 @@ describe("E4 epic management", () => {
     ];
     mountedBoard(board);
     const tile = epicTile("Empty epic");
-    expect(tile).toHaveTextContent("0/0");
-    await user.click(disclosure("Empty epic"));
-    expect(screen.getAllByText("No subtasks yet").length).toBeGreaterThan(0);
+    expect(tile).toHaveTextContent("0 of 0 done");
     const detail = await openDetailFromMenu(user, "Empty epic");
     expect(
       within(detail).getAllByText("No subtasks yet").length,
@@ -529,7 +547,7 @@ describe("E4 epic management", () => {
         (card) => card.title === "First task",
       )?.epicId,
     ).toBe("empty");
-    expect(within(detail).getByText("0/1 · 1 open")).toBeVisible();
+    expect(within(detail).getByText("0 of 1 done")).toBeVisible();
   });
 
   it("lists epics in a popover with tabs, search and a new-epic action", async () => {

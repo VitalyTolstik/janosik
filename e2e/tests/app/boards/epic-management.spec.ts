@@ -171,6 +171,66 @@ async function openDetail(page: Page, epicId: string, title: string) {
   return detail;
 }
 
+test("mobile epic detail keeps subtasks visible with many labels", async ({
+  page,
+  board,
+}) => {
+  const backlog = await board.column("Backlog");
+  const epic = {
+    id: randomUUID(),
+    title: "Release planning",
+    color: "rose",
+    status: "active",
+    position: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  await board.command({ type: "ADD_EPIC", epic });
+  for (let child = 0; child < 3; child++) {
+    const labelIds: string[] = [];
+    for (let index = 1; index <= 14; index++) {
+      const number = child * 14 + index;
+      labelIds.push(
+        await board.label(
+          `Release planning and implementation review ${number}`,
+        ),
+      );
+    }
+    await board.command({
+      type: "ADD_CARD",
+      newCardId: randomUUID(),
+      title: `Release subtask ${child + 1}`,
+      columnId: backlog,
+      epicId: epic.id,
+      labelIds,
+    });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.open(page);
+  const detail = await openDetail(page, epic.id, epic.title);
+  await expect(detail.getByTestId("epic-add-subtask")).toBeInViewport({
+    ratio: 1,
+  });
+  const firstSubtask = detail.getByTestId("epic-detail-child").first();
+  await expect(firstSubtask).toBeInViewport();
+  const firstTitle = firstSubtask.getByText("Release subtask 1", {
+    exact: true,
+  });
+  expect(
+    await firstTitle.evaluate((title) => title.clientWidth),
+  ).toBeGreaterThan(0);
+  expect(
+    await firstSubtask.evaluate((row) => row.scrollWidth <= row.clientWidth),
+  ).toBe(true);
+
+  const labels = detail.getByRole("list", { name: "Labels" });
+  await expect(labels.getByRole("listitem")).toHaveCount(42);
+  const lastLabel = labels.getByRole("listitem").last();
+  await lastLabel.scrollIntoViewIfNeeded();
+  await expect(lastLabel).toBeInViewport({ ratio: 1 });
+});
+
 for (const width of [1440, 1024, 768, 390]) {
   for (const theme of ["light", "dark"] as const) {
     test(`${width}px ${theme}: create, collapse, complete, reopen, edit, delete, popover and detail`, async ({
@@ -189,14 +249,11 @@ for (const width of [1440, 1024, 768, 390]) {
         "Retry-safe payments across the checkout.",
       );
       await addChildren(board, firstChild, columns, columns.label);
-      // A loose Backlog card keeps the column scrollable on 390 once the
-      // epic returns to the active rows.
-      await board.command({
-        type: "ADD_CARD",
-        newCardId: randomUUID(),
-        columnId: columns.backlog,
-        title: "Loose backlog card",
-      });
+      // Keep the shorter Backlog scrollable once the epic returns to the
+      // active rows so the mobile focus check can restore a clipped tile.
+      for (let index = 1; index <= 5; index++) {
+        await board.card(columns.backlog, "Loose backlog card " + index);
+      }
       await board.command({
         type: "UPDATE_EPIC",
         epicId: firstChild,
@@ -210,10 +267,7 @@ for (const width of [1440, 1024, 768, 390]) {
       await page.reload();
       const epicTile = tile(page, firstChild);
       await expect(epicTile).toBeVisible();
-      await expect(epicTile).toContainText("5/8");
-      await expect(epicTile).toContainText("3 open");
-      await expect(epicTile).toContainText("Anna Kowalska");
-      await expect(epicTile).toContainText("Dec 12");
+      await expect(epicTile).toContainText("5 of 8 done");
       await expect(epicTile).toContainText(labelName);
       await capture(page, testInfo, `e4-${width}-${theme}-tile.png`);
 
@@ -248,9 +302,8 @@ for (const width of [1440, 1024, 768, 390]) {
           `open work ${title} stays on the board`,
         ).toBeVisible();
       }
-      await page.getByRole("button", { name: "Completed 2" }).click();
+      await page.getByRole("button", { name: "Completed epics (2)" }).click();
       await expect(epicTile).toHaveAttribute("data-epic-completed");
-      await expect(epicTile).toContainText("5/8");
       await expect(epicTile).toContainText("3 open");
       await capture(page, testInfo, `e4-${width}-${theme}-completed.png`);
 
@@ -261,7 +314,7 @@ for (const width of [1440, 1024, 768, 390]) {
       await emptyTile.getByRole("button", { name: /Epic menu/ }).click();
       await page.getByTestId("epic-menu-open").click();
       const emptyDetail = page.getByRole("dialog", { name: completedTitle });
-      await expect(emptyDetail.getByText("0/0")).toBeVisible();
+      await expect(emptyDetail.getByText("0 of 0 done")).toBeVisible();
       await expect(
         emptyDetail.getByText("No subtasks yet").first(),
       ).toBeVisible();
@@ -275,7 +328,7 @@ for (const width of [1440, 1024, 768, 390]) {
       await expect(detail.getByTestId("epic-completed-open")).toHaveText(
         "Completed with 3 open subtasks",
       );
-      await expect(detail.getByText("5/8 · 3 open")).toBeVisible();
+      await expect(detail.getByText("5 of 8 done")).toBeVisible();
       await expect(detail.getByText(labelName).first()).toBeVisible();
       const groups = detail.getByTestId("epic-column-group");
       await expect(groups).toHaveCount(3);
@@ -290,8 +343,9 @@ for (const width of [1440, 1024, 768, 390]) {
       await axeBoard(page);
       await capture(page, testInfo, `e4-${width}-${theme}-detail.png`);
 
-      // Reopen from the detail footer regroups the children.
-      await detail.getByTestId("epic-reopen").click();
+      // Reopening from the detail menu regroups the children.
+      await detail.getByTestId("epic-detail-actions").click();
+      await page.getByTestId("epic-reopen").click();
       await expect(detail.getByTestId("epic-completed-open")).toHaveCount(0);
       await expect(detail.getByText("Active")).toBeVisible();
       if (width === 390) {
@@ -343,7 +397,8 @@ for (const width of [1440, 1024, 768, 390]) {
 
       // Edit is the same form in the detail modal, one UPDATE_EPIC.
       const editDetail = await openDetail(page, firstChild, mainTitle);
-      await editDetail.getByTestId("epic-edit").click();
+      await editDetail.getByTestId("epic-detail-actions").click();
+      await page.getByTestId("epic-edit").click();
       await editDetail.getByLabel("Epic title").fill(`${mainTitle} updated`);
       await editDetail
         .getByLabel("Description")
@@ -499,7 +554,7 @@ for (const width of [1440, 1024, 768, 390]) {
       await expect(
         detail.getByText("Retry-safe payments across the checkout."),
       ).toBeVisible();
-      await expect(detail.getByTestId("epic-edit")).toHaveCount(0);
+      await expect(detail.getByTestId("epic-detail-actions")).toHaveCount(0);
       await expect(detail.getByTestId("epic-add-subtask")).toHaveCount(0);
       await expect(detail.getByTestId("epic-complete")).toHaveCount(0);
       await expect(detail.getByTestId("epic-delete")).toHaveCount(0);
@@ -578,7 +633,9 @@ test("390px ru: epic surfaces are localized", async ({
   await expect(
     detail.getByRole("heading", { level: 3, name: /Подзадачи/ }),
   ).toBeVisible();
-  await expect(detail.getByTestId("epic-complete")).toContainText("Завершить");
+  await detail.getByTestId("epic-detail-actions").click();
+  await expect(page.getByTestId("epic-complete")).toContainText("Завершить");
+  await page.keyboard.press("Escape");
   await capture(page, testInfo, "e4-390-ru-detail.png");
   await axeBoard(page);
 });

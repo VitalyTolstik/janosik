@@ -1,24 +1,34 @@
 import { useDroppable } from "@dnd-kit/core";
-import { ChevronDown, Ellipsis, Plus } from "lucide-react";
-import { memo, useId, useRef, useState } from "react";
 import {
-  LABEL_COLOR_CHIP,
-  type Card,
-  type Epic,
-  type Label,
-} from "@janosik/shared";
+  ArrowUpRight,
+  ChevronDown,
+  CircleCheck,
+  Ellipsis,
+  Pencil,
+  Plus,
+  RotateCcw,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
+import { memo, useId, useMemo, useRef, useState } from "react";
+import type { Card, Epic, Label } from "@janosik/shared";
 
 import { CardComposer } from "@/components/board/CardComposer";
+import { EpicLabelChips } from "@/components/board/EpicLabelChips";
+import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
+import {
+  MENU_ITEM_DESTRUCTIVE_COLOR,
+  MENU_ITEM_ICON_COLOR,
+  MENU_ITEM_LAYOUT,
+} from "@/components/ui/menu-item-styles";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { UserAvatar } from "@/components/ui/user-avatar";
-import { formatDateOnly, useI18n } from "@/i18n";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useBoardMember } from "@/store/board-live";
-import { userLabel } from "@/utils/avatar";
 import {
   epicChildrenId,
   OTHER_CARDS_DROP_ID,
@@ -37,8 +47,14 @@ interface EpicCardsProps {
   onEpicAction?: EpicSurfaceHandler;
 }
 
-const ACTION_ITEM =
-  "flex min-h-11 w-full items-center rounded-md px-2 text-left text-ui-label hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+type EpicMenuPosition = "trigger" | { x: number; y: number } | null;
+
+const EPIC_MENU_ITEM = cn(
+  MENU_ITEM_LAYOUT,
+  "w-full text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground pointer-coarse:min-h-11",
+);
+const EPIC_MENU_ACTION = cn(EPIC_MENU_ITEM, MENU_ITEM_ICON_COLOR);
+const EPIC_MENU_SEPARATOR = "-mx-1 my-1 border-0 border-t border-border";
 
 function EpicCardLinks({
   entry,
@@ -47,33 +63,36 @@ function EpicCardLinks({
   onEpicAction,
   readOnly = false,
   menu,
-}: EpicCardsProps & { readOnly?: boolean; menu?: boolean }) {
+}: EpicCardsProps & {
+  readOnly?: boolean;
+  menu: {
+    position: EpicMenuPosition;
+    onOpenChange: (open: boolean) => void;
+  };
+}) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const { position } = menu;
+  const pointerAnchor = useMemo(
+    () =>
+      position && position !== "trigger"
+        ? {
+            current: {
+              getBoundingClientRect: () => new DOMRect(position.x, position.y),
+            },
+          }
+        : null,
+    [position],
+  );
   const label = t("epic.cardsIn", { title: entry.epic.title });
-  if (!menu) {
-    return (
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={t("epic.showAllFor", { title: entry.epic.title })}
-        className={cn(
-          TOUCH_TARGET,
-          "shrink-0 px-1 text-ui-meta font-semibold text-(--epic-ink) hover:underline",
-        )}
-        onClick={() => onEpicAction?.("open", entry.epic.id, trigger.current)}
-      >
-        {t("epic.showAll")}
-      </button>
-    );
-  }
   const run = (action: "open" | "edit" | "complete" | "reopen" | "delete") => {
-    setOpen(false);
+    menu.onOpenChange(false);
     onEpicAction?.(action, entry.epic.id, trigger.current);
   };
+  const active = entry.epic.status === "active";
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={menu.position !== null} onOpenChange={menu.onOpenChange}>
+      {pointerAnchor ? <PopoverAnchor virtualRef={pointerAnchor} /> : null}
       <PopoverTrigger asChild>
         <button
           ref={trigger}
@@ -82,7 +101,8 @@ function EpicCardLinks({
           data-testid="epic-tile-menu"
           className={cn(
             TOUCH_TARGET,
-            "absolute right-0 top-0 grid place-items-center text-muted-foreground hover:text-foreground",
+            "absolute right-0 grid place-items-center text-muted-foreground hover:text-foreground",
+            active ? "top-0" : "top-1/2 -translate-y-1/2",
           )}
         >
           <Ellipsis size={16} aria-hidden />
@@ -90,72 +110,61 @@ function EpicCardLinks({
       </PopoverTrigger>
       <PopoverContent
         aria-label={label}
-        align="end"
-        className="max-h-80 w-72 overflow-y-auto p-1"
+        align={pointerAnchor ? "start" : "end"}
+        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-48 overflow-auto p-1"
       >
-        <ul className="mb-1 border-b border-border pb-1">
-          <li>
+        <button
+          type="button"
+          className={EPIC_MENU_ACTION}
+          data-testid="epic-menu-open"
+          onClick={() => run("open")}
+        >
+          <SquarePen aria-hidden />
+          {t("epic.openDetail")}
+        </button>
+        {readOnly ? null : (
+          <>
+            <hr className={EPIC_MENU_SEPARATOR} />
             <button
               type="button"
-              className={ACTION_ITEM}
-              data-testid="epic-menu-open"
-              onClick={() => run("open")}
+              className={EPIC_MENU_ACTION}
+              data-testid="epic-menu-edit"
+              onClick={() => run("edit")}
             >
-              {t("epic.openDetail")}
+              <Pencil aria-hidden />
+              {t("epic.editAction")}
             </button>
-          </li>
-          {readOnly ? null : (
-            <>
-              <li>
-                <button
-                  type="button"
-                  className={ACTION_ITEM}
-                  data-testid="epic-menu-edit"
-                  onClick={() => run("edit")}
-                >
-                  {t("epic.editAction")}
-                </button>
-              </li>
-              <li>
-                {entry.epic.status === "active" ? (
-                  <button
-                    type="button"
-                    className={ACTION_ITEM}
-                    data-testid="epic-menu-complete"
-                    onClick={() => run("complete")}
-                  >
-                    {t("epic.completeAction")}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={ACTION_ITEM}
-                    data-testid="epic-menu-reopen"
-                    onClick={() => run("reopen")}
-                  >
-                    {t("epic.reopen")}
-                  </button>
-                )}
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className={cn(ACTION_ITEM, "text-(--chip-red)")}
-                  data-testid="epic-menu-delete"
-                  onClick={() => run("delete")}
-                >
-                  {t("epic.deleteAction")}
-                </button>
-              </li>
-            </>
-          )}
-        </ul>
+            <button
+              type="button"
+              className={EPIC_MENU_ACTION}
+              data-testid={active ? "epic-menu-complete" : "epic-menu-reopen"}
+              onClick={() => run(active ? "complete" : "reopen")}
+            >
+              {active ? <CircleCheck aria-hidden /> : <RotateCcw aria-hidden />}
+              {t(active ? "epic.completeAction" : "epic.reopen")}
+            </button>
+            <button
+              type="button"
+              className={cn(
+                EPIC_MENU_ITEM,
+                MENU_ITEM_DESTRUCTIVE_COLOR,
+                "hover:bg-danger/10 hover:text-(--chip-red) focus-visible:bg-danger/10 focus-visible:text-(--chip-red)",
+              )}
+              data-testid="epic-menu-delete"
+              onClick={() => run("delete")}
+            >
+              <Trash2 aria-hidden />
+              {t("epic.deleteAction")}
+            </button>
+          </>
+        )}
+        <hr className={EPIC_MENU_SEPARATOR} />
         <EpicCardList
           label={label}
           entry={entry}
           getCard={getCard}
           onCardClick={(id) => {
-            setOpen(false);
+            menu.onOpenChange(false);
             onCardClick?.(id);
           }}
         />
@@ -180,7 +189,7 @@ function EpicCardList({
   return (
     <>
       <p
-        className="mb-1 truncate px-2 text-ui-body font-semibold"
+        className="truncate px-2 py-1.5 text-ui-label font-medium text-muted-foreground"
         title={label}
       >
         {label}
@@ -190,20 +199,18 @@ function EpicCardList({
           {t("epic.noCards")}
         </p>
       ) : (
-        <ul className="max-h-64 overflow-y-auto">
+        <ul>
           {entry.childIds
             .slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
             .map((id) => (
               <li key={id}>
                 <button
                   type="button"
-                  className={cn(
-                    TOUCH_TARGET,
-                    "w-full truncate px-2 text-left text-ui-label hover:bg-hover",
-                  )}
+                  className={EPIC_MENU_ACTION}
                   onClick={() => onCardClick?.(id)}
                 >
-                  {getCard(id)?.title}
+                  <ArrowUpRight aria-hidden />
+                  <span className="min-w-0 truncate">{getCard(id)?.title}</span>
                 </button>
               </li>
             ))}
@@ -242,170 +249,12 @@ function EpicCardList({
   );
 }
 
-const EpicFace = memo(function EpicFace({
-  epic,
-  code,
-  labels,
-  boardId,
-  done,
-  total,
-  expanded,
-  compact,
-}: {
-  epic: Epic;
-  code: string;
-  labels: Label[];
-  boardId?: string;
-  done: number;
-  total: number;
-  expanded: boolean;
-  compact: boolean;
-}) {
-  const { lang, t, tp } = useI18n();
-  const owner = useBoardMember(boardId, epic.ownerId);
-  const ownerName = owner
-    ? userLabel(owner.displayName, owner.email)
-    : undefined;
-  const due =
-    epic.dueDate === undefined
-      ? undefined
-      : t("epic.due", { date: formatDateOnly(epic.dueDate, lang) });
-  const completed = epic.status === "completed";
-  return (
-    <>
-      <span
-        className={cn(
-          "flex min-w-0 items-center gap-1.5",
-          compact ? "pr-8" : "h-5",
-        )}
-      >
-        {completed ? null : (
-          <ChevronDown
-            aria-hidden
-            size={14}
-            className={cn(
-              "shrink-0 text-(--epic-ink)",
-              expanded && "rotate-180",
-            )}
-          />
-        )}
-        {compact ? null : (
-          <span
-            className="rounded-full border px-1.5 text-ui-micro font-bold text-(--epic-ink)"
-            style={{
-              borderColor: "var(--epic-border)",
-              backgroundColor: "var(--epic-track)",
-            }}
-          >
-            {t("epic.badge")}
-          </span>
-        )}
-        <span className="shrink-0 text-ui-meta text-muted-foreground">
-          {code}
-        </span>
-        {compact && (
-          <span
-            className="truncate text-ui-body font-semibold"
-            title={epic.title}
-          >
-            {epic.title}
-          </span>
-        )}
-      </span>
-      {compact ? null : (
-        <span
-          className="line-clamp-2 break-words pr-7 text-ui-body font-semibold leading-tight"
-          title={epic.title}
-        >
-          {epic.title}
-        </span>
-      )}
-      <span className="mt-auto flex items-center gap-1.5 text-ui-meta tabular-nums">
-        <span
-          className="h-1 min-w-4 flex-1 overflow-hidden rounded-full"
-          style={{
-            backgroundColor: completed ? "var(--border)" : "var(--epic-track)",
-          }}
-          aria-hidden
-        >
-          <span
-            className="block h-full rounded-full"
-            style={{
-              backgroundColor: completed
-                ? "var(--muted-foreground)"
-                : "var(--epic-accent)",
-              width: `${total === 0 ? 0 : (done / total) * 100}%`,
-            }}
-          />
-        </span>
-        <span
-          className={cn(
-            "font-bold",
-            completed ? "text-foreground" : "text-(--epic-ink)",
-          )}
-        >
-          {done}/{total}
-        </span>{" "}
-        {total > 0 ? (
-          <span
-            className={
-              completed && done < total
-                ? "text-(--chip-warning)"
-                : "text-muted-foreground"
-            }
-          >
-            {tp("epic.open", total - done)}
-          </span>
-        ) : null}
-      </span>{" "}
-      {!compact && (ownerName || due || labels.length > 0) ? (
-        <span className="flex h-4 min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-ui-micro text-muted-foreground">
-          {owner && ownerName ? (
-            <span
-              className="flex min-w-0 max-w-24 shrink items-center gap-1"
-              title={ownerName}
-            >
-              <UserAvatar
-                userId={owner.userId}
-                displayName={owner.displayName}
-                email={owner.email}
-                color={owner.avatarColor}
-                avatarPath={owner.avatarPath}
-                className="size-4 text-[8px]"
-              />
-              <span className="truncate">{ownerName}</span>
-            </span>
-          ) : null}
-          {due ? (
-            <span className="min-w-0 shrink-0 truncate" title={due}>
-              {due}
-            </span>
-          ) : null}
-          {labels.slice(0, 3).map((label) => (
-            <span
-              key={label.id}
-              title={label.name}
-              className={cn(
-                "min-w-0 truncate rounded px-1 font-medium",
-                LABEL_COLOR_CHIP[label.color],
-              )}
-            >
-              {label.name}
-            </span>
-          ))}
-        </span>
-      ) : null}
-    </>
-  );
-});
-
 export const BacklogEpicTile = memo(function BacklogEpicTile({
   entry,
   getCard,
   onCardClick,
   onEpicAction,
   readOnly,
-  boardId,
   labels,
   compact,
   expanded,
@@ -414,7 +263,6 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   dropDisabled,
 }: EpicCardsProps & {
   readOnly: boolean;
-  boardId?: string;
   labels: Label[];
   compact: boolean;
   expanded: boolean;
@@ -422,8 +270,9 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   filterExpanded: boolean;
   dropDisabled: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const progressId = useId();
+  const [menuPosition, setMenuPosition] = useState<EpicMenuPosition>(null);
   const { epic, code, dropId, done, total } = entry;
   const completed = epic.status === "completed";
   const { setNodeRef, isOver } = useDroppable({
@@ -431,20 +280,30 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
     data: { type: "epic", epicId: epic.id },
     disabled: completed || dropDisabled,
   });
-  const face = (
-    <EpicFace
-      epic={epic}
-      code={code}
-      labels={labels}
-      boardId={boardId}
-      done={done}
-      total={total}
-      expanded={expanded}
-      compact={compact || completed}
-    />
+  const openCount = Math.max(0, total - done);
+  const titleButton = (
+    <button
+      type="button"
+      title={epic.title}
+      onClick={(event) => onEpicAction?.("open", epic.id, event.currentTarget)}
+      className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left text-ui-body font-semibold leading-tight hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <span
+        className={cn(
+          "min-w-0",
+          compact || completed ? "truncate" : "line-clamp-2 break-words",
+        )}
+      >
+        {epic.title}
+      </span>
+      {!completed && (
+        <ArrowUpRight
+          aria-hidden
+          className="size-3 shrink-0 text-muted-foreground"
+        />
+      )}
+    </button>
   );
-  const faceClass =
-    "flex h-full w-full flex-col gap-0.5 rounded-lg px-3 py-1.5 text-left";
   return (
     <div
       ref={setNodeRef}
@@ -453,11 +312,39 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
       data-epic-id={epic.id}
       data-epic-over={isOver || undefined}
       data-epic-completed={completed || undefined}
+      onClick={(event) => {
+        const { target } = event;
+        if (
+          !completed &&
+          !filterExpanded &&
+          target instanceof Element &&
+          event.currentTarget.contains(target) &&
+          !target.closest("button")
+        ) {
+          toggle(epic.id);
+        }
+      }}
+      onContextMenu={(event) => {
+        // Portaled menu events also bubble through the React tree.
+        if (
+          event.defaultPrevented ||
+          !event.currentTarget.contains(event.target as Node)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setMenuPosition(
+          event.button === 2
+            ? { x: event.clientX, y: event.clientY }
+            : "trigger",
+        );
+      }}
       className={cn(
-        "relative h-full rounded-lg border",
+        "relative flex h-full min-w-0 flex-col justify-center gap-1 rounded-lg border px-2.5 py-1.5",
         completed
           ? "border-border"
-          : "border-(--epic-border) border-l-[3px] border-l-(--epic-accent) bg-(--epic-surface)",
+          : "border-(--epic-border) bg-(--epic-surface)",
+        !completed && !filterExpanded && "cursor-pointer",
       )}
       style={{
         backgroundColor: completed
@@ -470,30 +357,80 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
       }}
     >
       {completed ? (
-        <div className={faceClass}>{face}</div>
-      ) : (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-disabled={filterExpanded || undefined}
-          aria-controls={epicChildrenId(epic.id)}
-          aria-describedby={progressId}
-          onClick={filterExpanded ? undefined : () => toggle(epic.id)}
-          className={cn(
-            faceClass,
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          )}
-        >
-          <span className="sr-only">
-            {t(expanded ? "epic.collapse" : "epic.expand")}
+        <div className="flex min-w-0 items-center gap-1.5 pr-9">
+          <CircleCheck
+            className="size-3.5 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          <span className="shrink-0 text-ui-meta text-muted-foreground">
+            {code}
           </span>
-          {face}
-        </button>
-      )}
-      {!completed && (
-        <span id={progressId} hidden>
-          {t("epic.progress", { done, total })}
-        </span>
+          {titleButton}
+          {openCount > 0 ? (
+            <span className="shrink-0 text-ui-meta text-(--chip-warning)">
+              {tp("epic.open", openCount)}
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <div className="flex min-w-0 items-center gap-1.5 pr-9">
+            <button
+              type="button"
+              aria-label={
+                t(expanded ? "epic.collapse" : "epic.expand") + " " + epic.title
+              }
+              aria-expanded={expanded}
+              aria-disabled={filterExpanded || undefined}
+              aria-controls={epicChildrenId(epic.id)}
+              aria-describedby={progressId}
+              onClick={filterExpanded ? undefined : () => toggle(epic.id)}
+              className="grid size-6 shrink-0 place-items-center rounded-md text-(--epic-ink) hover:bg-(--epic-track) focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <ChevronDown
+                aria-hidden
+                size={14}
+                className={expanded ? "rotate-180" : undefined}
+              />
+            </button>
+            <span className="shrink-0 text-ui-meta text-muted-foreground">
+              {code}
+            </span>
+            {compact ? (
+              titleButton
+            ) : (
+              <span className="rounded bg-(--epic-track) px-1.5 text-ui-micro font-semibold text-(--epic-ink)">
+                {t("epic.statusActive")}
+              </span>
+            )}
+          </div>
+          {!compact && (
+            <div className="flex min-h-0 flex-1 items-center pr-9">
+              {titleButton}
+            </div>
+          )}
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              id={progressId}
+              className="shrink-0 text-ui-meta text-muted-foreground tabular-nums"
+            >
+              {t("epic.progress", { done, total })}
+            </span>
+            <span
+              className="h-1 min-w-3 flex-1 overflow-hidden rounded-full bg-(--epic-track)"
+              aria-hidden
+            >
+              <span
+                className="block h-full rounded-full bg-(--epic-accent)"
+                style={{
+                  width: String(total === 0 ? 0 : (done / total) * 100) + "%",
+                }}
+              />
+            </span>
+            {compact && <EpicLabelChips labels={labels} limit={1} />}
+          </div>
+          {!compact && <EpicLabelChips labels={labels} limit={2} />}
+        </>
       )}
       <EpicCardLinks
         entry={entry}
@@ -501,7 +438,10 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
         onCardClick={onCardClick}
         onEpicAction={onEpicAction}
         readOnly={readOnly}
-        menu
+        menu={{
+          position: menuPosition,
+          onOpenChange: (open) => setMenuPosition(open ? "trigger" : null),
+        }}
       />
     </div>
   );
@@ -537,13 +477,20 @@ export function BacklogOtherCards({
 
 export function BacklogEpicFooter({
   entry,
-  getCard,
-  onCardClick,
   onEpicAction,
   last,
-}: EpicCardsProps & { last: boolean }) {
-  const { t, tp } = useI18n();
-  const { elsewhereOpen, elsewhereDone } = entry;
+  columnId,
+}: Pick<EpicCardsProps, "entry" | "onEpicAction"> & {
+  last: boolean;
+  columnId: string;
+}) {
+  const { t } = useI18n();
+  const elsewhere = entry.columns
+    .filter(({ id }) => id !== columnId)
+    .map(({ title, cardIds }) =>
+      t("epic.columnCount", { column: title, count: cardIds.length }),
+    )
+    .join(" · ");
   return (
     <div
       className={cn(
@@ -551,24 +498,24 @@ export function BacklogEpicFooter({
         last && "rounded-b-lg border-b",
       )}
     >
-      <span className="min-w-0 flex-1 text-ui-meta leading-tight text-muted-foreground">
-        {entry.total === 0
-          ? t("epic.noCards")
-          : elsewhereOpen && elsewhereDone
-            ? t("epic.elsewhereProgress", {
-                open: elsewhereOpen,
-                done: elsewhereDone,
-              })
-            : tp("epic.elsewhere", elsewhereOpen + elsewhereDone)}
-      </span>
-      {entry.childIds.length > 0 && (
-        <EpicCardLinks
-          entry={entry}
-          getCard={getCard}
-          onCardClick={onCardClick}
-          onEpicAction={onEpicAction}
-        />
-      )}
+      {elsewhere ? (
+        <button
+          type="button"
+          title={elsewhere}
+          aria-label={
+            t("epic.showAllFor", { title: entry.epic.title }) +
+            " · " +
+            elsewhere
+          }
+          className="flex min-w-0 items-center gap-1 rounded-sm text-left text-ui-meta text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={(event) =>
+            onEpicAction?.("open", entry.epic.id, event.currentTarget)
+          }
+        >
+          <span className="truncate">{elsewhere}</span>
+          <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -607,15 +554,15 @@ export function BacklogCardComposer({
           title={disabled ? disabledReason : undefined}
           data-composer-trigger={columnId}
           className={cn(
-            TOUCH_TARGET,
-            "flex w-full items-center gap-1.5 px-2 text-ui-label font-semibold disabled:opacity-50",
+            BOARD_ADD_BUTTON,
+            "w-full",
             epic
-              ? "justify-center border border-dashed border-(--epic-border) text-(--epic-ink) hover:bg-(--epic-track)"
+              ? "border-dashed border-(--epic-border) text-(--epic-ink) hover:bg-(--epic-track)"
               : "text-muted-foreground hover:bg-hover hover:text-foreground",
           )}
         >
-          <Plus size={16} aria-hidden />
-          {label}
+          <Plus aria-hidden />
+          <span>{label}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label={title} className="p-2">

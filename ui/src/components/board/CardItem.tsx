@@ -350,9 +350,6 @@ function CardItemView({
           compact
             ? "flex h-12 items-center gap-2 px-3"
             : "flex h-[112px] flex-col gap-1 px-3 py-2",
-          epicChip &&
-            !epicChip.completed &&
-            "border-l-[3px] border-l-(--epic-accent)",
           (selectionMode || selected) && "pl-9 max-lg:pl-12",
           selected &&
             "border-primary/70 bg-primary/5 ring-1 ring-inset ring-primary/40",

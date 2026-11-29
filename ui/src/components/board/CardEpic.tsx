@@ -1,11 +1,13 @@
+import { Diamond } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { epicOf, LIMITS, type Board, type Card } from "@janosik/shared";
 
 import {
-  EpicDot,
   EpicOption,
   EpicTitleForm,
 } from "@/components/board/EpicAssignmentParts";
+import { EPIC_THEME } from "@/components/board/epic-theme";
+import { buttonVariants } from "@/components/ui/button";
 import { SelectField, type SelectOption } from "@/components/ui/select-field";
 import { useI18n } from "@/i18n";
 import { useBoardActions } from "@/store/BoardContext";
@@ -109,7 +111,21 @@ export function CardEpic({
             options={options}
             labelledBy={labelId}
             displayLabel={currentLabel}
-            leadingIcon={current?.status === "active" ? <EpicDot /> : undefined}
+            className={buttonVariants({
+              variant: "outline",
+              size: "sm",
+              className: "justify-start hover:border-input [&>span]:gap-2",
+            })}
+            chevronClassName="hidden"
+            leadingIcon={
+              <Diamond
+                aria-hidden
+                style={EPIC_THEME}
+                className={
+                  current?.status === "active" ? "text-(--epic-ink)" : undefined
+                }
+              />
+            }
             testId="card-epic"
             triggerRef={trigger}
             onCloseAutoFocus={(event) => {

@@ -37,11 +37,13 @@ import {
   type BacklogRows,
 } from "@/utils/backlog-rows";
 import { CardComposer } from "@/components/board/CardComposer";
+import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { ColumnAccentPicker } from "@/components/board/ColumnAccentPicker";
 import { columnAccentVars } from "@/utils/column-accent";
 import { ColumnMenu } from "@/components/board/ColumnMenu";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { EpicListPopover } from "@/components/board/EpicListPopover";
+import { EPIC_THEME } from "@/components/board/epic-theme";
 import { RenameColumnDialog } from "@/components/board/RenameColumnDialog";
 import { SortableCard } from "@/components/board/SortableCard";
 import { WipLimitDialog } from "@/components/board/WipLimitDialog";
@@ -69,7 +71,8 @@ import {
 
 /** Stable empty list for an empty column's SortableContext. */
 const NO_IDS: string[] = [];
-const EPIC_RAIL = "border-x border-(--epic-border) bg-(--epic-surface)";
+const EPIC_GROUP_SURFACE =
+  "border-x border-(--epic-border) bg-(--epic-surface)";
 
 interface ColumnViewProps {
   column: Column;
@@ -199,7 +202,7 @@ function ColumnViewBody({
   // null is the end of the column; undefined means the composer is closed.
   const [inlineAnchor, setInlineAnchor] = useState<string | null>();
   const [openEpicComposer, setOpenEpicComposer] = useState<string>();
-  const revealComposer = useRef<string>();
+  const revealRow = useRef<string>();
 
   // The card callbacks must keep their identity across renders, otherwise
   // `memo` on SortableCard/CardItem never holds (TASK-21.4). They take a
@@ -302,6 +305,7 @@ function ColumnViewBody({
   // active card-drag draft) and the column can still take cards.
   const inlineAddAllowed =
     !readOnly && !overridden && !isFiltered && !duplicateDisabled;
+  const showNewEpic = isBacklog && !isFiltered;
 
   const setNodeRef = (node: HTMLElement | null) => {
     setSortableRef(node);
@@ -341,7 +345,7 @@ function ColumnViewBody({
         onCardArchive={readOnly ? undefined : archiveCard}
         duplicateDisabled={duplicateDisabled}
         duplicateDisabledReason={duplicateDisabledReason}
-        compact={compact}
+        compact={compact || nested}
         readOnly={readOnly}
         selected={selection.selectedSet.has(card.id)}
         selectionMode={selection.enabled && selection.mode}
@@ -359,11 +363,12 @@ function ColumnViewBody({
     openEpicComposer,
   ];
   useLayoutEffect(() => {
-    const key = revealComposer.current;
-    if (!key) return;
-    revealComposer.current = undefined;
-    const index = backlog?.rows.findIndex((row) => row.key === key) ?? -1;
-    if (index >= 0) scrollToIndex(index);
+    const key = revealRow.current;
+    if (!key || !backlog) return;
+    revealRow.current = undefined;
+    const index = backlog.rows.findIndex((row) => row.key === key);
+    const target = key === "completed" ? index + 1 : index;
+    if (index >= 0 && target < backlog.rows.length) scrollToIndex(target);
   }, [backlog, scrollToIndex]);
 
   const renderGapComposer = (index: number, key?: string) => (
@@ -374,7 +379,7 @@ function ColumnViewBody({
       atIndex={index}
       onClose={() => setInlineAnchor(undefined)}
       onSubmit={(title, labelIds, at) => {
-        revealComposer.current = key;
+        revealRow.current = key;
         addCard(column.id, title, labelIds, at);
       }}
     />
@@ -391,7 +396,6 @@ function ColumnViewBody({
               onCardClick={onCardClick}
               onEpicAction={onEpicAction}
               readOnly={readOnly}
-              boardId={boardId}
               labels={resolveLabels(row.entry.labelIds)}
               compact={compact}
               expanded={row.expanded}
@@ -407,19 +411,31 @@ function ColumnViewBody({
           <li
             key={row.key}
             data-epic-child={row.entry.epic.id}
-            className={cn(EPIC_RAIL, "backlog-child pl-3.5 pr-1.5 pt-2")}
+            className={cn(EPIC_GROUP_SURFACE, "px-2 pt-2")}
           >
             {renderCard(card, true)}
           </li>
         ) : null;
       }
+      case "epic-children-heading":
+        return (
+          <li
+            key={row.key}
+            className={cn(
+              EPIC_GROUP_SURFACE,
+              "flex items-center px-2 text-ui-meta font-medium text-muted-foreground",
+            )}
+            style={{ height: row.height }}
+          >
+            {t("epic.columnCount", { column: column.title, count: row.count })}
+          </li>
+        );
       case "epic-footer":
         return (
           <li key={row.key} style={{ height: row.height }}>
             <BacklogEpicFooter
               entry={row.entry}
-              getCard={getCard!}
-              onCardClick={onCardClick}
+              columnId={column.id}
               onEpicAction={onEpicAction}
               last={backlog?.rows[index + 1]?.kind !== "epic-add"}
             />
@@ -429,7 +445,10 @@ function ColumnViewBody({
         return (
           <li
             key={row.key}
-            className={cn(EPIC_RAIL, "rounded-b-lg border-b px-2")}
+            className={cn(
+              EPIC_GROUP_SURFACE,
+              "flex items-center rounded-b-lg border-b px-2",
+            )}
             style={{ height: row.height }}
           >
             <BacklogCardComposer
@@ -441,7 +460,7 @@ function ColumnViewBody({
                 setOpenEpicComposer(open ? row.key : undefined)
               }
               onSubmit={(title, labelIds) => {
-                revealComposer.current = row.key;
+                revealRow.current = row.key;
                 addCard(
                   column.id,
                   title,
@@ -507,7 +526,10 @@ function ColumnViewBody({
               data-testid="epic-completed-fold"
               aria-expanded={epicCollapse?.completedOpen}
               className="flex h-11 w-full items-center gap-1.5 rounded-md px-1 text-left text-ui-label font-semibold text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
-              onClick={epicCollapse?.toggleCompleted}
+              onClick={() => {
+                if (!epicCollapse?.completedOpen) revealRow.current = row.key;
+                epicCollapse?.toggleCompleted();
+              }}
             >
               <ChevronDown
                 size={14}
@@ -768,19 +790,6 @@ function ColumnViewBody({
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               <ul className="py-1" data-testid="backlog-rows">
                 {renderBacklogRows(backlog)}
-                {readOnly || isFiltered ? null : (
-                  <li className="h-12 pt-1">
-                    <BacklogCardComposer
-                      columnId={column.id}
-                      labels={labels}
-                      disabled={duplicateDisabled}
-                      disabledReason={duplicateDisabledReason}
-                      onSubmit={(title, labelIds) =>
-                        addCard(column.id, title, labelIds)
-                      }
-                    />
-                  </li>
-                )}
               </ul>
             </SortableContext>
           ) : count === 0 && inlineAnchor === undefined ? (
@@ -844,45 +853,63 @@ function ColumnViewBody({
               </ul>
             </SortableContext>
           )}
-          {isBacklog && !readOnly && !isFiltered ? (
-            <div className="px-1 pb-1">
+        </div>
+
+        {!readOnly && (showNewEpic || !backlog) ? (
+          <footer
+            className={cn(
+              "shrink-0 px-2 pb-2 pt-1.5",
+              showNewEpic &&
+                "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 has-[textarea]:grid-cols-1",
+            )}
+          >
+            {backlog ? (
+              <BacklogCardComposer
+                columnId={column.id}
+                labels={labels}
+                disabled={duplicateDisabled}
+                disabledReason={duplicateDisabledReason}
+                onSubmit={(title, labelIds) =>
+                  addCard(column.id, title, labelIds)
+                }
+              />
+            ) : (
+              <CardComposer
+                columnId={column.id}
+                labels={labels}
+                disabled={
+                  column.cardIds.length >= LIMITS.cardsPerColumn || atWipLimit
+                }
+                disabledReason={
+                  column.cardIds.length >= LIMITS.cardsPerColumn
+                    ? t("limits.maxItems", { limit: LIMITS.cardsPerColumn })
+                    : atWipLimit
+                      ? t("column.wipLimitReached", { limit: wipLimit })
+                      : undefined
+                }
+                onSubmit={(title, labelIds) =>
+                  addCard(column.id, title, labelIds)
+                }
+              />
+            )}
+            {showNewEpic ? (
               <button
                 type="button"
                 data-testid="epic-new-trigger"
                 onClick={(event) =>
                   onEpicAction?.("create", null, event.currentTarget)
                 }
-                className="flex min-h-11 w-full items-center gap-1.5 rounded-md px-2 text-ui-label font-semibold text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                style={EPIC_THEME}
+                className={cn(
+                  BOARD_ADD_BUTTON,
+                  "justify-self-end whitespace-nowrap border-(--epic-border) bg-(--epic-surface) text-(--epic-ink) hover:bg-(--epic-track)",
+                )}
               >
                 {t("epic.newAction")}
               </button>
-            </div>
-          ) : null}
-        </div>
-
-        {readOnly || backlog ? null : (
-          <footer className="px-2 pb-2 pt-1.5">
-            <CardComposer
-              columnId={column.id}
-              labels={labels}
-              disabled={
-                column.cardIds.length >= LIMITS.cardsPerColumn || atWipLimit
-              }
-              disabledReason={
-                column.cardIds.length >= LIMITS.cardsPerColumn
-                  ? t("limits.maxItems", {
-                      limit: LIMITS.cardsPerColumn,
-                    })
-                  : atWipLimit
-                    ? t("column.wipLimitReached", { limit: wipLimit })
-                    : undefined
-              }
-              onSubmit={(title, labelIds) =>
-                addCard(column.id, title, labelIds)
-              }
-            />
+            ) : null}
           </footer>
-        )}
+        ) : null}
       </section>
 
       <RenameColumnDialog
