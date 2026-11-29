@@ -27,8 +27,7 @@ export interface BacklogEpic {
   total: number;
   labelIds: string[];
   done: number;
-  elsewhereDone: number;
-  elsewhereOpen: number;
+  columns: { id: string; title: string; cardIds: string[] }[];
 }
 
 export function collectBacklogEpics(
@@ -51,15 +50,14 @@ export function collectBacklogEpics(
       total: 0,
       labelIds: [],
       done: 0,
-      elsewhereDone: 0,
-      elsewhereOpen: 0,
+      columns: [],
     });
   });
   if (epics.size === 0) return epics;
   const doneColumns = new Set(workflowDoneColumnIds(board));
   const labels = new Map<BacklogEpic, Set<string>>();
   let incomplete = false;
-  for (const [index, column] of board.columns.entries()) {
+  for (const column of board.columns) {
     const done = doneColumns.has(column.id);
     for (const id of column.cardIds) {
       const card = Object.hasOwn(board.cards, id) ? board.cards[id] : undefined;
@@ -70,10 +68,12 @@ export function collectBacklogEpics(
       entry.childIds.push(id);
       entry.total++;
       if (done) entry.done++;
-      if (index !== 0) {
-        if (done) entry.elsewhereDone++;
-        else entry.elsewhereOpen++;
+      let placement = entry.columns.at(-1);
+      if (placement?.id !== column.id) {
+        placement = { id: column.id, title: column.title, cardIds: [] };
+        entry.columns.push(placement);
       }
+      placement.cardIds.push(id);
       let union = labels.get(entry);
       if (!union) labels.set(entry, (union = new Set()));
       for (const label of card.labelIds) union.add(label);
@@ -95,6 +95,7 @@ export function collectBacklogEpics(
 type BacklogRow = WindowRow &
   (
     | { kind: "epic"; entry: BacklogEpic; expanded: boolean }
+    | { kind: "epic-children-heading"; count: number }
     | { kind: "child"; cardId: string; entry: BacklogEpic }
     | { kind: "epic-footer"; entry: BacklogEpic }
     | { kind: "epic-add"; entry: BacklogEpic }
@@ -107,12 +108,14 @@ interface EpicGroup {
   entry: BacklogEpic;
   start: number;
   end: number;
+  cardIds: string[];
 }
 
 export interface BacklogRows {
   rows: BacklogRow[];
   groups: ReadonlyMap<number, EpicGroup>;
   cardIds: string[];
+  ungroupedCardIds: string[];
   epicCount: number;
   hiddenCount: number;
 }
@@ -178,13 +181,20 @@ export function buildBacklogRows(
     if (!expanded) {
       hiddenCount += group.length;
     } else {
+      if (group.length > 0)
+        rows.push({
+          kind: "epic-children-heading",
+          key: "epic-children-heading:" + id,
+          count: group.length,
+          height: 26,
+        });
       for (const cardId of group) {
         rows.push({
           kind: "child",
           key: `card:${cardId}`,
           cardId,
           entry,
-          height: cardHeight,
+          height: COMPACT_CARD_ROW_HEIGHT,
         });
         cardIds.push(cardId);
       }
@@ -192,17 +202,17 @@ export function buildBacklogRows(
         kind: "epic-footer",
         key: `epic-footer:${id}`,
         entry,
-        height: canAdd || compact ? 44 : 48,
+        height: entry.childIds.length > group.length ? 32 : 8,
       });
       if (canAdd)
         rows.push({
           kind: "epic-add",
           key: `epic-add:${id}`,
           entry,
-          height: compact ? 44 : 48,
+          height: 52,
         });
     }
-    const section = { entry, start, end: rows.length };
+    const section = { entry, start, end: rows.length, cardIds: group };
     for (let index = start; index < section.end; index++)
       groups.set(index, section);
   }
@@ -238,9 +248,16 @@ export function buildBacklogRows(
         key: `epic:${entry.epic.id}`,
         entry,
         expanded: false,
-        height: compact ? 56 : 72,
+        height: 56,
       });
     }
   }
-  return { rows, groups, cardIds, epicCount, hiddenCount };
+  return {
+    rows,
+    groups,
+    cardIds,
+    ungroupedCardIds: ordinary,
+    epicCount,
+    hiddenCount,
+  };
 }

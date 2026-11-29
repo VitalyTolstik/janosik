@@ -10,8 +10,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ComposerLabelPicker } from "@/components/board/ComposerLabelPicker";
+import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { LIMITS, type Label } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
+import { cn } from "@/lib/utils";
 
 interface CardComposerProps {
   /** Called with the trimmed title and the labels picked before adding. */
@@ -119,9 +121,15 @@ export function CardComposer({
         disabled={addCardDisabled}
         onClick={() => setComposing(true)}
         {...(columnId ? { "data-composer-trigger": columnId } : {})}
-        className="group flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-ui-body text-muted-foreground transition-colors hover:bg-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        className={cn(
+          BOARD_ADD_BUTTON,
+          "group w-full text-muted-foreground hover:bg-hover hover:text-foreground disabled:pointer-events-none",
+        )}
       >
-        <Plus className="h-4 w-4 transition-transform group-hover:scale-110" />
+        <Plus
+          className="transition-transform group-hover:scale-110"
+          aria-hidden
+        />
         <span>{t("composer.add")}</span>
       </button>
     );

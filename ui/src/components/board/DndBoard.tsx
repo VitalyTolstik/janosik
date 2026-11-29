@@ -22,7 +22,14 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 
 import { AddColumnControl } from "@/components/board/AddColumnControl";
 import { CardItem } from "@/components/board/CardItem";
@@ -277,9 +284,8 @@ export function DndBoard({
    * - Column drag: only column droppables are candidates (closestCenter).
    * - Card drag: prefer droppables under the POINTER (pointerWithin), fall
    *   back to rect intersection, and finally to the last matched target.
-   *   A hit on a column body narrows to the closest CARD inside it (Trello
-   *   slots are decided between cards); an EMPTY column stays the target so
-   *   cards can be dropped into it.
+   *   A hit on an ordinary column body narrows to the closest card. A hit
+   *   on the Backlog body outside an epic stays in the ungrouped Backlog.
    */
   const collisionDetectionStrategy = useCallback<CollisionDetection>(
     (args) => {
@@ -295,19 +301,53 @@ export function DndBoard({
         });
       }
 
-      const pointerIntersections = pointerWithin(args);
+      const pointer = args.pointerCoordinates;
+      const pointerIntersections = pointerWithin(args).filter(({ id }) => {
+        if (typeof id !== "number" || !pointer) return true;
+        const data = args.droppableContainers.find((c) => c.id === id)?.data
+          .current;
+        const scrollViewport = data?.scrollViewport as
+          RefObject<HTMLDivElement> | undefined;
+        const rect = scrollViewport?.current?.getBoundingClientRect();
+        // A long virtualized epic can extend beyond the visible scroller.
+        return !rect || (pointer.y >= rect.top && pointer.y <= rect.bottom);
+      });
       const intersections =
         pointerIntersections.length > 0
           ? pointerIntersections
-          : rectIntersection(args);
+          : rectIntersection(args).filter(
+              ({ id }) => !pointer || typeof id === "string",
+            );
       const specialTarget = pointerIntersections.find(
         ({ id }) => typeof id === "number",
       );
-      const firstHit =
-        specialTarget?.id ?? getFirstCollision(intersections, "id");
+      const pointerCard = pointerIntersections.find(
+        ({ id }) =>
+          typeof id === "string" &&
+          id !== args.active.id &&
+          !columnIds.includes(id),
+      );
+      const pointerInBacklog =
+        backlog !== undefined &&
+        pointerIntersections.some(({ id }) => id === backlogColumnId);
+      let firstHit = getFirstCollision(intersections, "id");
+      if (specialTarget?.id === OTHER_CARDS_DROP_ID) {
+        firstHit = specialTarget.id;
+      } else if (specialTarget || pointerInBacklog) {
+        const activeHit = pointerIntersections.find(
+          ({ id }) => id === args.active.id,
+        );
+        firstHit =
+          pointerCard?.id ??
+          specialTarget?.id ??
+          activeHit?.id ??
+          backlogColumnId ??
+          firstHit;
+      }
 
       if (firstHit != null) {
         const columnCards =
+          !pointerInBacklog &&
           current?.mode === "card" &&
           typeof firstHit === "string" &&
           Object.hasOwn(current.columns, firstHit)
@@ -333,7 +373,7 @@ export function DndBoard({
         ? []
         : [{ id: lastOverIdRef.current }];
     },
-    [board],
+    [board, backlog, backlogColumnId],
   );
 
   // Mouse + Touch are mutually exclusive (dnd-kit's recommended pairing):
@@ -381,7 +421,7 @@ export function DndBoard({
       if (!over) return;
       const activeId = active.id as string;
       const overId = over.id;
-      // The epic header and Other cards separator are commit-only targets.
+      // Epic groups and the Other cards separator are commit-only targets.
       // Reparenting into a collapsed group mid-drag would remove its node.
       if (typeof overId !== "string") {
         setBlockedNotice(null);
@@ -464,6 +504,10 @@ export function DndBoard({
         }
       }
       setBlockedNotice(null);
+      // The grouped Backlog cannot preview a new card in the right row
+      // until the drop determines its epic membership.
+      if (backlog !== undefined && toColId === backlogColumnId) return;
+
       // Cross-column hover (or a column body): insert next to the hovered
       // card using dnd-kit's canonical MultipleContainers rule — the dragged
       // card's TOP vs the hovered card's BOTTOM decides before/after. This
@@ -486,7 +530,7 @@ export function DndBoard({
       recentlyMovedRef.current = true;
       updateDraft({ ...current, columns: next });
     },
-    [board, updateDraft, role, t],
+    [board, backlog, backlogColumnId, updateDraft, role, t],
   );
 
   const handleDragEnd = useCallback(
@@ -657,18 +701,15 @@ export function DndBoard({
         epics &&
         dropCard &&
         overContainer === backlogColumnId &&
-        overId !== activeId &&
-        !Object.hasOwn(cols, overId)
+        overId !== activeId
       ) {
-        const hoveredEpicId = getCard(overId)?.epicId;
+        const hoveredEpicId = Object.hasOwn(cols, overId)
+          ? undefined
+          : getCard(overId)?.epicId;
         const hoveredEpic =
           hoveredEpicId === undefined ? undefined : epics.get(hoveredEpicId);
         if (hoveredEpic?.epic.status === "active") {
-          if (
-            fromColumn.id === backlogColumnId &&
-            dropCard.epicId !== hoveredEpicId
-          )
-            nextEpicId = hoveredEpicId;
+          if (dropCard.epicId !== hoveredEpicId) nextEpicId = hoveredEpicId;
         } else if (dropCard.epicId !== undefined) {
           nextEpicId = null;
         }

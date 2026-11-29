@@ -673,16 +673,6 @@ export function FilterBar({
               >
                 {t("epic.none")}
               </CheckRow>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="max-lg:min-h-11"
-                disabled={!hasEpicFacet(filter)}
-                onClick={clearEpicFacet}
-              >
-                {t("epic.reset")}
-              </Button>
             </div>
           </FilterSection>
           <FilterSection title={t("filter.links")}>

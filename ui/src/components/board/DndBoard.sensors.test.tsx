@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -100,6 +101,18 @@ describe("DndBoard sensor configuration (TASK-21.10)", () => {
     expect(descriptorFor(MouseSensor)).toBeDefined();
     expect(descriptorFor(TouchSensor)).toBeDefined();
     expect(descriptorFor(KeyboardSensor)).toBeDefined();
+  });
+
+  it("lifts the focused card on Space and cancels on Escape", async () => {
+    const user = userEvent.setup();
+    render(boardTree());
+
+    screen.getByRole("group", { name: "Card" }).focus();
+    await user.keyboard("[Space]");
+    expect(screen.getByTestId("card-drag-overlay")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("card-drag-overlay")).not.toBeInTheDocument();
   });
 
   it("starts a touch drag on a long press, not on a moving finger", () => {

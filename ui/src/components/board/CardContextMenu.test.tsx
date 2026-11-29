@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -134,15 +135,17 @@ describe("card context menu (right-click)", () => {
   });
 
   it("creates an epic from the menu and assigns only the originating card", async () => {
+    const user = userEvent.setup();
     await openMenuOnBoard();
     const submenu = await openSub("ctx-epic-trigger", "ctx-epic-content");
     fireEvent.click(
       within(submenu).getByRole("menuitem", { name: /New epic/ }),
     );
     const dialog = await screen.findByRole("dialog", { name: "New epic" });
-    fireEvent.change(within(dialog).getByRole("textbox"), {
-      target: { value: "Release readiness" },
-    });
+    const title = within(dialog).getByRole("textbox");
+    await user.type(title, "Release readiness");
+    expect(title).toHaveValue("Release readiness");
+    expect(screen.queryByTestId("card-drag-overlay")).not.toBeInTheDocument();
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create and assign" }),
     );

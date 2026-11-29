@@ -1273,6 +1273,7 @@ export function BulkActionBar() {
                 .map((entry) => (
                   <DropdownMenuItem
                     key={entry.epic.id}
+                    textValue={entry.epic.title}
                     className="max-lg:min-h-11"
                     onSelect={() => void applyEpic(entry.epic.id)}
                   >

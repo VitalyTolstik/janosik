@@ -185,6 +185,9 @@ for (const width of [390, 1024, 1440]) {
         await expect(
           listbox.getByRole("option", { name: /Checkout reliability/ }),
         ).toContainText("1/2");
+        await expect(
+          listbox.getByRole("option", { name: /Checkout reliability/ }),
+        ).toContainText("EP-1");
         await expect(listbox.getByText("Account cleanup")).toHaveCount(0);
         if (width === 390)
           expect((await picker.boundingBox())?.height).toBeGreaterThanOrEqual(
@@ -217,7 +220,7 @@ for (const width of [390, 1024, 1440]) {
         const submenu = page.getByTestId("ctx-epic-content");
         await expect(
           submenu.getByRole("menuitem", { name: /Checkout reliability/ }),
-        ).toBeVisible();
+        ).toContainText("EP-1");
         await capture(page, testInfo, "context");
         await audit(page);
         await submenu
@@ -252,6 +255,9 @@ for (const width of [390, 1024, 1440]) {
         await bulkEpic.click();
         const bulkMenu = page.getByTestId("bulk-epic-menu");
         await expect(bulkMenu).toBeVisible();
+        await expect(
+          bulkMenu.getByRole("menuitem", { name: /Checkout reliability/ }),
+        ).toContainText("EP-1");
         await capture(page, testInfo, "bulk");
         await audit(page);
         await bulkMenu
@@ -447,9 +453,11 @@ test("creates an epic in the card dialog and undoes assignment and creation inde
     .toBeUndefined();
   await card.getByTestId("card-title").click();
   await picker.click();
+  const emptyEpic = page.getByRole("option", { name: /Webhook recovery/ });
+  await expect(emptyEpic).toContainText("0/0");
   await expect(
-    page.getByRole("option", { name: /Webhook recovery/ }),
-  ).toContainText("0/0");
+    emptyEpic.getByLabel("0 of 0 done", { exact: true }),
+  ).toBeVisible();
   await picker.press("Escape");
   await dialog
     .getByRole("button", { name: "Close", exact: true })

@@ -23,6 +23,9 @@ export function EpicOption({ entry }: { entry: BacklogEpic }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2" style={EPIC_THEME}>
       <EpicDot />
+      <span className="shrink-0 text-ui-meta font-medium tabular-nums text-muted-foreground">
+        {entry.code}
+      </span>
       <span className="min-w-0 flex-1 truncate" title={entry.epic.title}>
         {entry.epic.title}
       </span>

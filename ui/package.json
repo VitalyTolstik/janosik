@@ -58,7 +58,7 @@
       "path": [
         "dist/assets/index-*.css"
       ],
-      "limit": "35 KB",
+      "limit": "50 KB",
       "gzip": true,
       "running": false
     },

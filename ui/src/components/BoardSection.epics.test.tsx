@@ -149,15 +149,13 @@ beforeEach(() => {
 it("navigates and selects the visible card projection and allows a completed child to open", () => {
   const { container } = mountedBoard();
   expect(screen.queryByText("Find me")).not.toBeInTheDocument();
-  const tile = screen.getByRole("button", {
-    name: /Active epic.*1 open/i,
-  });
-  expect(tile).toHaveAccessibleName(/^Expand.*Active epic.*1\/2.*1 open/);
-  expect(tile).toHaveAccessibleDescription("1 of 2 done");
-  const childrenId = tile.getAttribute("aria-controls");
+  const toggle = screen.getByRole("button", { name: "Expand Active epic" });
+  expect(toggle).toHaveAccessibleDescription("1 of 2 done");
+  const childrenId = toggle.getAttribute("aria-controls");
   expect(document.getElementById(childrenId!)).not.toBeVisible();
-  expect(tile).toHaveTextContent("Checkout");
-  expect(tile).toHaveTextContent("Due Dec 12");
+  expect(toggle.closest('[data-testid="backlog-epic"]')).toHaveTextContent(
+    "Checkout",
+  );
   expect(screen.getByTestId("backlog-other")).toHaveTextContent(
     "Other cards 2",
   );
@@ -174,14 +172,14 @@ it("navigates and selects the visible card projection and allows a completed chi
       .map((title) => title.textContent),
   ).toEqual(["Open from completed", "Ordinary", "Shipped"]);
 
-  fireEvent.click(tile);
+  fireEvent.click(toggle.closest('[data-testid="backlog-epic"]')!);
   const group = screen.getByRole("group", { name: "Subtasks of Active epic" });
   expect(group.id).toBe(childrenId);
   expect(within(group).getByText("Find me")).toBeVisible();
-  expect(tile).toHaveAccessibleName(/^Collapse.*Active epic.*1\/2.*1 open/);
+  expect(toggle).toHaveAccessibleName("Collapse Active epic");
   expect(
     within(group).getByRole("button", {
-      name: "Show all cards in Active epic",
+      name: /Show all cards in Active epic/,
     }),
   ).toBeVisible();
   expect(screen.getByText("Find me").closest("li")).toHaveAttribute(
@@ -193,7 +191,7 @@ it("navigates and selects the visible card projection and allows a completed chi
     container.querySelector('[data-card-cursor="true"]'),
   ).toHaveTextContent("Find me");
 
-  const fold = screen.getByRole("button", { name: "Completed 1" });
+  const fold = screen.getByRole("button", { name: "Completed epics (1)" });
   expect(fold).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(fold);
   expect(screen.getByText("Finished epic")).toBeVisible();
@@ -221,6 +219,21 @@ it("force-expands search matches and restores the stored collapse state when cle
     }),
   ).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText("Find me")).not.toBeInTheDocument();
+});
+
+it("clears an epic facet by unchecking it without an extra reset control", async () => {
+  const user = userEvent.setup();
+  mountedBoard();
+  await user.click(screen.getByTestId("filter-facets-trigger"));
+  const facet = within(screen.getByTestId("filter-epic"));
+  const onlyEpics = facet.getByRole("checkbox", { name: "Only epics" });
+  await user.click(onlyEpics);
+  expect(onlyEpics).toBeChecked();
+  expect(screen.queryByText("Ordinary")).not.toBeInTheDocument();
+  expect(facet.queryByRole("button", { name: "Reset epic filter" })).toBeNull();
+  await user.click(onlyEpics);
+  expect(onlyEpics).not.toBeChecked();
+  expect(screen.getByText("Ordinary")).toBeInTheDocument();
 });
 
 it("adds an epic child optimistically and undo removes the entire add", async () => {

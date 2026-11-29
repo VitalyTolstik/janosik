@@ -2,6 +2,11 @@ import * as React from "react";
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 
+import {
+  MENU_ITEM_DESTRUCTIVE_COLOR,
+  MENU_ITEM_ICON_COLOR,
+  MENU_ITEM_LAYOUT,
+} from "@/components/ui/menu-item-styles";
 import { cn } from "@/lib/utils";
 
 /**
@@ -116,9 +121,13 @@ function ContextMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-ui-body outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
+        MENU_ITEM_LAYOUT,
+        "data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[inset]:pl-8",
         variant === "destructive" &&
-          "text-(--chip-red) data-[highlighted]:bg-danger/10 data-[highlighted]:text-(--chip-red) [&_svg:not([class*='text-'])]:text-(--chip-red)",
+          "data-[highlighted]:bg-danger/10 data-[highlighted]:text-(--chip-red)",
+        variant === "destructive"
+          ? MENU_ITEM_DESTRUCTIVE_COLOR
+          : MENU_ITEM_ICON_COLOR,
         className,
       )}
       {...props}

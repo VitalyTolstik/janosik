@@ -94,8 +94,11 @@ describe("Backlog rows", () => {
     expect(epics.get("active")).toMatchObject({
       code: "EP-3",
       done: 1,
-      elsewhereDone: 1,
-      elsewhereOpen: 1,
+      columns: [
+        expect.objectContaining({ cardIds: ["active-child"] }),
+        expect.objectContaining({ cardIds: ["done-child"] }),
+        expect.objectContaining({ cardIds: ["doing-child"] }),
+      ],
       childIds: ["active-child", "done-child", "doing-child"],
       labelIds: ["first-label", "second-label"],
     });
@@ -125,10 +128,10 @@ describe("Backlog rows", () => {
       "epic:complete",
     ]);
     expect(model.rows[0]).toMatchObject({ expanded: true });
-    expect(rowOffsets(model.rows)).toEqual([0, 64, 108, 144, 200, 256]);
+    expect(rowOffsets(model.rows)).toEqual([0, 64, 96, 132, 188, 244]);
   });
 
-  it("uses compact heights for the header, children, composer and completed tile", () => {
+  it("preserves room for the composer in both densities", () => {
     const epics = collectBacklogEpics(board);
     const collapse = { expanded: new Set(["active"]), completedOpen: true };
     const build = (compact: boolean) =>
@@ -147,9 +150,11 @@ describe("Backlog rows", () => {
     expect(compact.get("epic:active")).toBe(64);
     expect(compact.get("card:active-child")).toBe(56);
     expect(compact.get("card:ordinary")).toBe(56);
-    expect(compact.get("epic-add:active")).toBe(44);
+    expect(compact.get("epic-add:active")).toBe(52);
     expect(compact.get("epic:complete")).toBe(56);
-    expect(build(false).get("epic:complete")).toBe(72);
+    expect(build(false).get("epic:complete")).toBe(56);
+    expect(build(false).get("card:active-child")).toBe(56);
+    expect(build(false).get("epic-add:active")).toBe(52);
   });
 
   it("assigns stable unique codes for duplicate positions regardless of input order", () => {
@@ -194,7 +199,7 @@ describe("Backlog rows", () => {
     const afterOffsets = rowOffsets(after);
     expect(
       anchoredScrollTop(before, beforeOffsets, after, afterOffsets, 300),
-    ).toBe(512);
+    ).toBe(466);
     expect(
       anchoredScrollTop(after, afterOffsets, before, beforeOffsets, 260),
     ).toBe(124);
