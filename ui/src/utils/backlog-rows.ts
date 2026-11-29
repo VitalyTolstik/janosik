@@ -108,12 +108,14 @@ interface EpicGroup {
   entry: BacklogEpic;
   start: number;
   end: number;
+  cardIds: string[];
 }
 
 export interface BacklogRows {
   rows: BacklogRow[];
   groups: ReadonlyMap<number, EpicGroup>;
   cardIds: string[];
+  ungroupedCardIds: string[];
   epicCount: number;
   hiddenCount: number;
 }
@@ -210,7 +212,7 @@ export function buildBacklogRows(
           height: 52,
         });
     }
-    const section = { entry, start, end: rows.length };
+    const section = { entry, start, end: rows.length, cardIds: group };
     for (let index = start; index < section.end; index++)
       groups.set(index, section);
   }
@@ -250,5 +252,12 @@ export function buildBacklogRows(
       });
     }
   }
-  return { rows, groups, cardIds, epicCount, hiddenCount };
+  return {
+    rows,
+    groups,
+    cardIds,
+    ungroupedCardIds: ordinary,
+    epicCount,
+    hiddenCount,
+  };
 }

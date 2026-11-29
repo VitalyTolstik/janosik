@@ -224,16 +224,32 @@ for (const width of [390, 1440]) {
   }
 }
 
-async function dragTo(page: Page, source: Locator, target: Locator) {
+async function hoverDrag(
+  page: Page,
+  source: Locator,
+  target: Locator,
+  targetHeightFraction = 0.5,
+) {
   await target.scrollIntoViewIfNeeded();
   await source.hover({ position: { x: 32, y: 18 } });
   const from = (await source.boundingBox())!;
   const to = (await target.boundingBox())!;
   await page.mouse.down();
   await page.mouse.move(from.x + 32, from.y + 26);
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
-    steps: 16,
-  });
+  await page.mouse.move(
+    to.x + to.width / 2,
+    to.y + to.height * targetHeightFraction,
+    { steps: 16 },
+  );
+}
+
+async function dragTo(
+  page: Page,
+  source: Locator,
+  target: Locator,
+  targetHeightFraction = 0.5,
+) {
+  await hoverDrag(page, source, target, targetHeightFraction);
   await page.mouse.up();
 }
 
@@ -333,6 +349,111 @@ test("drop on a tile, sort among siblings, drag out, and add a subtask in single
   await page.keyboard.press("Escape");
   await expect(rail).toHaveCount(4);
 });
+
+test("drop from another column into an expanded epic and back to ungrouped Backlog", async ({
+  page,
+  board,
+}) => {
+  const { active, backlog } = await seedEpics(board);
+  const aborted = await board.column("Aborted");
+  const title = "Retry a cancelled rollout";
+  const incoming = await board.card(aborted, title);
+  const secondTitle = "Check the rollback path";
+  const secondCard = await board.card(aborted, secondTitle);
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await board.open(page);
+  await disclosure(tile(page, active.id)).click();
+
+  const intoEpic = nextCommand(page, "MOVE_CARD");
+  await dragTo(page, card(page, title), card(page, "Retry declined payments"));
+  const moved = await intoEpic;
+  expect(moved.ok()).toBe(true);
+  expect(moved.request().postDataJSON().action).toMatchObject({
+    cardId: incoming,
+    fromColumnId: aborted,
+    toColumnId: backlog,
+    epicId: active.id,
+  });
+  const children = page.locator(`[data-epic-child="${active.id}"]`);
+  await expect(children.filter({ hasText: title })).toBeVisible();
+
+  const intoFooter = nextCommand(page, "MOVE_CARD");
+  await dragTo(
+    page,
+    card(page, secondTitle),
+    page.getByRole("button", { name: "Add subtask" }),
+  );
+  const footerDrop = await intoFooter;
+  expect(footerDrop.ok()).toBe(true);
+  expect(footerDrop.request().postDataJSON().action).toMatchObject({
+    cardId: secondCard,
+    toColumnId: backlog,
+    epicId: active.id,
+  });
+  await expect(children.filter({ hasText: secondTitle })).toBeVisible();
+
+  const toBacklog = nextCommand(page, "MOVE_CARD");
+  await dragTo(
+    page,
+    card(page, title),
+    columnSection(page, "Backlog").getByTestId("column-card-scroll"),
+    0.95,
+  );
+  const detached = await toBacklog;
+  expect(detached.ok()).toBe(true);
+  expect(detached.request().postDataJSON().action).toMatchObject({
+    cardId: incoming,
+    toColumnId: backlog,
+    epicId: null,
+  });
+
+  await page.reload();
+  await expect(children.filter({ hasText: title })).toHaveCount(0);
+  await expect(card(page, title)).toBeVisible();
+  await expect(children.filter({ hasText: secondTitle })).toBeVisible();
+});
+
+for (const sourceColumn of ["Backlog", "Doing"]) {
+  test(`hovering an expanded epic from ${sourceColumn} keeps its rows in place until drop`, async ({
+    page,
+    board,
+  }) => {
+    const { active } = await seedEpics(board);
+    const title =
+      sourceColumn === "Backlog"
+        ? "Review confirmation copy"
+        : "Indicate pending payments";
+    await page.setViewportSize({ width: 1440, height: 1024 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await board.open(page);
+    await disclosure(tile(page, active.id)).click();
+    const children = page.locator(`[data-epic-child="${active.id}"]`);
+    const firstChild = card(page, "Retry declined payments");
+    const secondChild = card(page, "Add a checkout timeout");
+    const source = columnSection(page, sourceColumn)
+      .locator("article")
+      .filter({
+        has: page.getByText(title, { exact: true }),
+      });
+    const positions = () =>
+      Promise.all(
+        [firstChild, secondChild, page.getByTestId("backlog-other")].map(
+          async (row) => (await row.boundingBox())?.y,
+        ),
+      );
+
+    const before = await positions();
+    await hoverDrag(page, source, firstChild);
+    try {
+      await expect(page.getByTestId("card-drag-overlay")).toBeVisible();
+      await expect(source).toHaveCount(1);
+      await expect.poll(positions).toEqual(before);
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(children.filter({ hasText: title })).toBeVisible();
+  });
+}
 
 test("keyboard drag sorts epic siblings", async ({ page, board }) => {
   const { active } = await seedEpics(board);

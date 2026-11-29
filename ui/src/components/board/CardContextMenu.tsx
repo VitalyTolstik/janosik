@@ -437,6 +437,7 @@ function CardContextMenuBody({
                 .map((entry) => (
                   <ContextMenuItem
                     key={entry.epic.id}
+                    label={entry.epic.title}
                     className="max-lg:min-h-11"
                     onClick={() => pickEpic(entry.epic.id)}
                   >

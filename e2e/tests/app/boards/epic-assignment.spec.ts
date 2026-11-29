@@ -185,6 +185,9 @@ for (const width of [390, 1024, 1440]) {
         await expect(
           listbox.getByRole("option", { name: /Checkout reliability/ }),
         ).toContainText("1/2");
+        await expect(
+          listbox.getByRole("option", { name: /Checkout reliability/ }),
+        ).toContainText("EP-1");
         await expect(listbox.getByText("Account cleanup")).toHaveCount(0);
         if (width === 390)
           expect((await picker.boundingBox())?.height).toBeGreaterThanOrEqual(
@@ -217,7 +220,7 @@ for (const width of [390, 1024, 1440]) {
         const submenu = page.getByTestId("ctx-epic-content");
         await expect(
           submenu.getByRole("menuitem", { name: /Checkout reliability/ }),
-        ).toBeVisible();
+        ).toContainText("EP-1");
         await capture(page, testInfo, "context");
         await audit(page);
         await submenu
@@ -252,6 +255,9 @@ for (const width of [390, 1024, 1440]) {
         await bulkEpic.click();
         const bulkMenu = page.getByTestId("bulk-epic-menu");
         await expect(bulkMenu).toBeVisible();
+        await expect(
+          bulkMenu.getByRole("menuitem", { name: /Checkout reliability/ }),
+        ).toContainText("EP-1");
         await capture(page, testInfo, "bulk");
         await audit(page);
         await bulkMenu

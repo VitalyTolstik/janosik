@@ -1,5 +1,9 @@
 import { useDroppable } from "@dnd-kit/core";
 import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import {
   ArrowUpRight,
   ChevronDown,
   CircleCheck,
@@ -10,7 +14,15 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { memo, useId, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { Card, Epic, Label } from "@janosik/shared";
 
 import { CardComposer } from "@/components/board/CardComposer";
@@ -249,6 +261,36 @@ function EpicCardList({
   );
 }
 
+export function BacklogEpicGroup({
+  entry,
+  cardIds,
+  disabled,
+  scrollViewport,
+  children,
+}: {
+  entry: BacklogEpic;
+  cardIds: string[];
+  disabled: boolean;
+  scrollViewport: RefObject<HTMLDivElement>;
+  children: (isOver: boolean) => ReactNode;
+}) {
+  const { setNodeRef, isOver, active, over } = useDroppable({
+    id: entry.dropId,
+    data: { type: "epic", scrollViewport },
+    disabled,
+  });
+  const overChild = typeof over?.id === "string" && cardIds.includes(over.id);
+  const activeChild =
+    typeof active?.id === "string" && cardIds.includes(active.id);
+  return (
+    <SortableContext items={cardIds} strategy={verticalListSortingStrategy}>
+      <li ref={setNodeRef}>
+        {children(isOver || (overChild && !activeChild))}
+      </li>
+    </SortableContext>
+  );
+}
+
 export const BacklogEpicTile = memo(function BacklogEpicTile({
   entry,
   getCard,
@@ -260,7 +302,7 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   expanded,
   toggle,
   filterExpanded,
-  dropDisabled,
+  isOver = false,
 }: EpicCardsProps & {
   readOnly: boolean;
   labels: Label[];
@@ -268,18 +310,13 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   expanded: boolean;
   toggle: (id: string) => void;
   filterExpanded: boolean;
-  dropDisabled: boolean;
+  isOver?: boolean;
 }) {
   const { t, tp } = useI18n();
   const progressId = useId();
   const [menuPosition, setMenuPosition] = useState<EpicMenuPosition>(null);
-  const { epic, code, dropId, done, total } = entry;
+  const { epic, code, done, total } = entry;
   const completed = epic.status === "completed";
-  const { setNodeRef, isOver } = useDroppable({
-    id: dropId,
-    data: { type: "epic", epicId: epic.id },
-    disabled: completed || dropDisabled,
-  });
   const openCount = Math.max(0, total - done);
   const titleButton = (
     <button
@@ -306,7 +343,6 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   );
   return (
     <div
-      ref={setNodeRef}
       data-testid="backlog-epic"
       data-epic-expanded={expanded}
       data-epic-id={epic.id}

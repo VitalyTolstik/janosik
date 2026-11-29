@@ -22,6 +22,7 @@ import { AddCardZone } from "@/components/board/AddCardZone";
 import {
   BacklogCardComposer,
   BacklogEpicFooter,
+  BacklogEpicGroup,
   BacklogEpicTile,
   BacklogOtherCards,
 } from "@/components/board/BacklogEpic";
@@ -385,7 +386,11 @@ function ColumnViewBody({
     />
   );
 
-  function renderBacklogRow(row: BacklogRows["rows"][number], index: number) {
+  function renderBacklogRow(
+    row: BacklogRows["rows"][number],
+    index: number,
+    isEpicOver = false,
+  ) {
     switch (row.kind) {
       case "epic":
         return (
@@ -401,7 +406,7 @@ function ColumnViewBody({
               expanded={row.expanded}
               toggle={epicCollapse!.toggleEpic}
               filterExpanded={isFiltered}
-              dropDisabled={isFiltered || readOnly}
+              isOver={isEpicOver}
             />
           </div>
         );
@@ -604,17 +609,27 @@ function ColumnViewBody({
       }
       children.push(spacer(next, group.end));
       content.push(
-        <li key={`group:${entry.epic.id}`}>
-          {header && renderBacklogRow(row, index)}
-          <div
-            id={epicChildrenId(entry.epic.id)}
-            role="group"
-            aria-label={t("epic.subtasks", { title: entry.epic.title })}
-            hidden={group.end === group.start + 1}
-          >
-            <ul>{children}</ul>
-          </div>
-        </li>,
+        <BacklogEpicGroup
+          key={`group:${entry.epic.id}`}
+          entry={entry}
+          cardIds={group.cardIds}
+          disabled={isFiltered || readOnly}
+          scrollViewport={scrollRef}
+        >
+          {(isOver) => (
+            <>
+              {header && renderBacklogRow(row, index, isOver)}
+              <div
+                id={epicChildrenId(entry.epic.id)}
+                role="group"
+                aria-label={t("epic.subtasks", { title: entry.epic.title })}
+                hidden={group.end === group.start + 1}
+              >
+                <ul>{children}</ul>
+              </div>
+            </>
+          )}
+        </BacklogEpicGroup>,
       );
       start = group.end;
     }
@@ -787,13 +802,16 @@ function ColumnViewBody({
           style={backlog && { overflowAnchor: "none" }}
         >
           {backlog && backlog.rows.length > 0 ? (
-            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            <SortableContext
+              items={backlog.ungroupedCardIds}
+              strategy={verticalListSortingStrategy}
+            >
               <ul className="py-1" data-testid="backlog-rows">
                 {renderBacklogRows(backlog)}
               </ul>
             </SortableContext>
           ) : count === 0 && inlineAnchor === undefined ? (
-            <ul className="flex flex-col">
+            <ul className="flex flex-col pt-3">
               <li className="flex h-24 items-center justify-center rounded-lg border border-dashed border-border text-ui-body text-muted-foreground">
                 {isFiltered && filterPending && column.cardIds.length > 0
                   ? t("filter.searchingServer")
