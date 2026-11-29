@@ -230,6 +230,24 @@ Tool arguments are ordinary JSON; your client displays the result as text plus
 release and `apiVersion: "1"`. `create_card` returns `{ ok: true, resourceId,
 seq, runId }`; `resourceId` is the new card id.
 
+**Agent sessions.** Before writing on a board, start a session with
+`janosik_start_session` on the same MCP connection. Send
+`janosik_heartbeat` with `sessionId`, `currentCardId` and progress about once a
+minute. Finish with `janosik_end_session`. Use a stable `idempotencyKey` to
+retry an uncertain start. Servers can enable `AGENT_REQUIRE_SESSION=true`
+after upgrading clients. With that setting, `agent_session_required`
+means start on the target board and `agent_session_stale` means refresh the
+open session. Reads and previews remain available within the token's scope.
+Create or import a new board in the browser.
+
+**Epics and subtasks.** Create an epic with `janosik_create_epic`. Pass its
+returned `resourceId` as `epicId` to `janosik_create_card` and choose a column
+for each subtask. Use `janosik_update_card` to assign an existing card or pass
+`epicId: null` to detach it. Read the epic's progress and current subtasks with
+`janosik_get_board` using `epicId`, `detail: "summary"` and
+`response_format: "json"`. Use `janosik_update_epic` with `status: "completed"`
+to complete it or `status: "active"` to reopen it. Its cards keep their columns.
+
 **Plan / apply (bulk or multi-step).** Build the commands, preview them, then
 apply exactly the returned commands and hash:
 
@@ -248,7 +266,7 @@ apply exactly the returned commands and hash:
 ```
 
 The preview returns `planHash`, `plan`, `diff`, `warnings`, `conflicts` and
-`canApply`. Pass the same `commands` and `planHash` to `apply_plan`; add
+`canApply`. Pass `plan.commands` and `planHash` from the JSON preview to `apply_plan`; add
 `approvalId` if the preview says approval is required. The apply returns
 `{ seq, runId, planHash, results }`.
 

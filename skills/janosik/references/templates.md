@@ -4,6 +4,16 @@ Copy-ready shapes for the things you write on a board. They are starting points,
 not forms — drop the sections that do not apply, and keep them short enough that
 a busy person reads them.
 
+## Built-in checklist for every new work card
+
+Use the checklist tools in [recipes.md](recipes.md) to save these as open
+items. A small fix can have one item, such as `Confirm the epic picker accepts
+a multiword title`. For a larger feature, group checkable steps by purpose.
+For CSV export, use `Export a filtered board and compare the row count`,
+`Open the CSV with Cyrillic headers` and `Verify a viewer cannot export` where
+those expectations are in scope. Mark each item after its check passes. The
+task contract sets the result the reviewer should accept.
+
 ## Card: feature
 
 **Title** — verb + object: `Add CSV export to the board menu`.
@@ -26,9 +36,9 @@ The exact check that proves it: `npm run test -w ui`, a curl, a link.
 
 Then set the **task contract** with `janosik_set_card_task_spec`:
 `acceptanceCriteria` and `definitionOfDone`, each a list of short strings (the
-machine-readable "done when"). A `Definition of Done` checklist may mirror
-`definitionOfDone` for a visible progress bar, plus a second checklist for the
-steps (discovery, build, test, docs), ticked as you go.
+machine-readable "done when"). Add the built-in work checklist with open
+implementation and verification items. A `Definition of Done` checklist may
+mirror the contract when that suits the board's handoff rules.
 
 ## Card: bug
 

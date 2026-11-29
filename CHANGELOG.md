@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Agent sessions can be required for API-token board writes with
+  `AGENT_REQUIRE_SESSION=true`. Upgrade the MCP client before enabling the
+  server flag. Starting a session accepts an idempotency key, and the MCP
+  client explains how to recover from a missing or stale session.
+- The Janosik skill requires a built-in work checklist with actionable
+  items on every new work card and checks the configured workflow before moving it.
+
 - TASK-200.10 per-board aggregate cache: `CommandsService`, plans, approvals
   and the legacy `GET /boards/:id` now share one process-wide LRU of full
   `BoardAggregate` snapshots, keyed and validated by

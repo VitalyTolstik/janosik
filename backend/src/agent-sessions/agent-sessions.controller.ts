@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -19,6 +20,12 @@ import { TokenScope } from "@/auth/token-scope.decorator";
 import { CurrentUser } from "@/auth/current-user.decorator";
 import { BoardRoles } from "@/common/board-roles.decorator";
 import { CurrentMembership } from "@/common/current-membership.decorator";
+import {
+  hashIdempotentRequest,
+  idempotencyActorKey,
+  IdempotencyService,
+  normalizeIdempotencyKey,
+} from "@/common/idempotency.service";
 import { MembershipGuard } from "@/common/membership.guard";
 import { AgentSessionsService } from "./agent-sessions.service";
 import { AgentPauseDto } from "./dto/agent-pause.dto";
@@ -38,16 +45,35 @@ import {
 @UseGuards(MembershipGuard)
 @TokenScope("observer")
 export class AgentSessionsController {
-  constructor(private readonly sessions: AgentSessionsService) {}
+  constructor(
+    private readonly sessions: AgentSessionsService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
 
   @Post()
-  start(
+  async start(
     @Param("id") boardId: string,
     @CurrentUser() user: AuthUser,
     @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @Body() dto: CreateAgentSessionDto,
+    @Headers("idempotency-key") rawKey?: string,
   ): Promise<AgentSessionDto> {
-    return this.sessions.start(boardId, user.id, principal, dto);
+    const outcome = await this.idempotency.run({
+      scope: "start_agent_session",
+      key: normalizeIdempotencyKey(rawKey),
+      actorKey: idempotencyActorKey(user.id, principal),
+      requestHash: hashIdempotentRequest({ boardId, ...dto }),
+      run: async () => {
+        const session = await this.sessions.start(
+          boardId,
+          user.id,
+          principal,
+          dto,
+        );
+        return { body: session, status: 201, resourceId: session.id };
+      },
+    });
+    return outcome.body;
   }
 
   @Post(":sessionId/heartbeat")

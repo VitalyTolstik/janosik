@@ -73,6 +73,29 @@ independent work, but leave completed implementation in Review with a clear
 handoff and release the lease until the review policy is resolved. A timeout or
 silence is not approval. Reuse the user's answer for subsequent cards in scope.
 
+## Start a session before writing
+
+Open a board-scoped session with `janosik_start_session` before the first
+board write, including a claim, comment, checklist or approval request. Use the
+same MCP connection for later writes. It attaches the session for that board.
+Read-only work needs no session. For a new board on a server that requires
+sessions, have the user create or import it in the browser, then start there.
+
+Keep the returned session ID. Call `janosik_heartbeat` about once a minute and
+at task changes or when returning from a wait. Set `currentCardId` and a short
+`summary`, and use `waiting_approval` while waiting for a human decision. An
+open session becomes stale after five minutes. Use a heartbeat on
+`agent_session_stale` and start on the intended board for
+`agent_session_required`. A closed session needs a new start only if work is
+still authorized. After an uncertain start, retry with the same
+`idempotencyKey` and arguments. For `agent_paused` or a revoked token, report
+the blocker and wait for the operator. Starting another session cannot
+substitute for resolving a pause.
+
+Release claims and finish required board writes before calling
+`janosik_end_session` with `completed`, `failed` or `cancelled` and a short
+outcome. This ends the agent run. Card acceptance follows the review workflow.
+
 ## Find and claim work
 
 `janosik_list_ready_cards` finds unassigned, unblocked cards with no live claim
@@ -115,8 +138,14 @@ needs without replacing useful content with a template:
 - `janosik_set_card_task_spec` for `acceptanceCriteria` and `definitionOfDone`
   lists. Omitted fields stay unchanged; `[]` clears a field. Do not weaken a
   contract to pass completion checks.
-- Checklists for meaningful steps, ticked after verification. A checklist titled
-  `Definition of Done` can mirror the completion contract visibly.
+- Every new work card needs at least one built-in checklist with a meaningful
+  open item. For an existing work card you take on, reuse its work checklist or
+  add one if it lacks actionable items. Use `janosik_add_checklist`,
+  `janosik_add_checklist_item` and `janosik_set_checklist_item_done`. Re-read
+  the card before reporting it ready. If a checklist call failed partway,
+  finish the missing steps on that same card. Tick only verified items.
+  Description, acceptance criteria and a Markdown checkbox are separate from
+  built-in checklist items. See [recipes.md](references/recipes.md).
 - Existing labels, priority and due date as relevant. `agent:blocked`,
   `agent:needs-human` and `agent:verified` are optional conventions, not reserved
   application states or labels to create on every board.
@@ -149,7 +178,12 @@ admin enabled it, a built-in state machine and permission boundary. Read
 roles, conditions, and the initial and done columns. A `409` with
 `conflict: "workflow"` is a rule, not a transient error: choose an allowed
 column, satisfy the named condition, or leave the card in place and report the
-blocker. Unarchive and restore are column changes too: they may return the card
+blocker. A transition with `requireChecklistsDone` checks every built-in
+checklist on the card, even on a move into an intermediate column. Check
+open items before moving and report what is unfinished. Empty or missing
+checklists pass that server predicate and still need a meaningful work item
+under this skill. Follow the board's actual assignee, due date, description
+and role rules as well. Unarchive and restore are column changes too: they may return the card
 to its original column, and any other target needs an allowed transition. Never
 try to bypass the workflow by clearing a task contract, changing the workflow
 or importing a board. Follow the user's

@@ -983,12 +983,14 @@ export class JanosikClient {
   async startSession(
     boardId: string,
     body: CreateAgentSessionRequest = {},
+    idempotencyKey: string = newIdempotencyKey(),
   ): Promise<AgentSessionDto> {
     // Keep the previous board session if this request fails; replace it only
     // after the server accepted the start.
+    const headers = idempotencyHeaders(idempotencyKey);
     const session = await this.request<AgentSessionDto>(
       apiPath`/boards/${boardId}/agent-sessions`,
-      { method: "POST", body },
+      { method: "POST", body, ...(headers !== undefined ? { headers } : {}) },
     );
     this.agentSessions.set(boardId, session.id);
     return session;

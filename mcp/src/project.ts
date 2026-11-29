@@ -110,8 +110,8 @@ export function summarizeCard(
 export function summarizeBoard(
   board: Board,
   progress = boardEpicProgress(board),
+  blocked = blockedIds(board),
 ): BoardSummary {
-  const blocked = blockedIds(board);
   const columnOf = new Map<string, string>();
   for (const column of board.columns) {
     for (const cardId of column.cardIds) columnOf.set(cardId, column.id);

@@ -1,6 +1,10 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
-import type { ApiTokenIdentityDto } from "@janosik/shared";
+import {
+  AGENT_SESSION_STALE_MS,
+  type ApiTokenIdentityDto,
+} from "@janosik/shared";
+import { env } from "@/config/env";
 import type { AuthPrincipal } from "./auth-principal";
 import type { LifecycleAction } from "./token-scope";
 
@@ -44,13 +48,24 @@ export function isWriteMethod(method: string | undefined): boolean {
   return WRITE_METHODS.has((method ?? "GET").toUpperCase());
 }
 
+/**
+ * These endpoints only preview. The generic run revert route rejects a
+ * PAT if the body requests a real revert.
+ */
+export function isBoardPreviewPath(path: string): boolean {
+  return /^\/api\/v1\/boards\/[^/]+\/(?:plans|runs\/[^/]+\/revert(?:\/preview)?)\/?$/.test(
+    path,
+  );
+}
+
 /** Is this one of the control-plane routes pause must not block? */
 export function isPauseExemptPath(path: string | undefined): boolean {
   const clean = (path ?? "").split("?")[0];
   return (
     PAUSE_EXEMPT.test(clean) ||
     AGENT_CONTROL_EXEMPT.test(clean) ||
-    TOKEN_CONTROL_EXEMPT.test(clean)
+    TOKEN_CONTROL_EXEMPT.test(clean) ||
+    (env.AGENT_REQUIRE_SESSION && isBoardPreviewPath(clean))
   );
 }
 
@@ -123,6 +138,40 @@ export function assertAgentNotPaused(snapshot: AgentPauseSnapshot): void {
   if (pause !== null) throw agentPausedError(pause);
 }
 
+/** Enforce presence and freshness after ownership, closure and pause checks. */
+export function assertRequiredAgentSession(
+  session: { id: string; lastHeartbeatAt: Date } | null | undefined,
+): void {
+  if (!session) {
+    throw new ForbiddenException({
+      code: "agent_session_required",
+      message: "Start an agent session on this board before writing",
+      retryable: false,
+    });
+  }
+  if (Date.now() - session.lastHeartbeatAt.getTime() > AGENT_SESSION_STALE_MS) {
+    throw new ForbiddenException({
+      code: "agent_session_stale",
+      message: "Refresh the agent session with a heartbeat before writing",
+      sessionId: session.id,
+      retryable: false,
+    });
+  }
+}
+
+export function assertPatMayCreateBoard(
+  principal: AuthPrincipal | undefined,
+): void {
+  if (env.AGENT_REQUIRE_SESSION && principal?.via === "pat") {
+    throw new ForbiddenException({
+      code: "pat_forbidden",
+      message:
+        "Create or import a new board in the browser, then start a session on it",
+      retryable: false,
+    });
+  }
+}
+
 const TERMINAL_SESSION_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 /**
@@ -138,6 +187,7 @@ export async function assertAgentCanWriteInTransaction(
   boardId: string,
   principal: AuthPrincipal | undefined,
   sessionId: string | null | undefined,
+  requireSession = env.AGENT_REQUIRE_SESSION,
 ): Promise<void> {
   if (principal?.via !== "pat" || principal.apiTokenId === undefined) return;
   const token = await assertAgentTokenCanWriteInTransaction(tx, principal);
@@ -153,10 +203,18 @@ export async function assertAgentCanWriteInTransaction(
   });
   if (pause !== null) throw agentPausedError(pause);
 
-  if (sessionId === null || sessionId === undefined) return;
+  if (sessionId == null) {
+    if (requireSession) assertRequiredAgentSession(null);
+    return;
+  }
+  if (requireSession) {
+    await tx.$queryRaw`SELECT id FROM "AgentSession" WHERE id = ${sessionId} FOR UPDATE`;
+  }
   const session = await tx.agentSession.findUnique({
     where: { id: sessionId },
     select: {
+      id: true,
+      lastHeartbeatAt: true,
       pausedAt: true,
       endedAt: true,
       status: true,
@@ -191,6 +249,7 @@ export async function assertAgentCanWriteInTransaction(
       at: session.pausedAt.getTime(),
     });
   }
+  if (requireSession) assertRequiredAgentSession(session);
 }
 
 /** Lock the token before the final check, serializing writes with revoke/pause. */

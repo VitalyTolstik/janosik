@@ -57,18 +57,20 @@ request.
   Create/import are separate REST operations; inspect state before repeating
   them after an ambiguous failure.
 - Create, rename, move, duplicate or sort columns as requested. Column order
-  affects first-column work discovery and the last-column MCP Done check.
+  affects discovery and the MCP Done check when the board has no configured workflow.
   `janosik_set_column_wip_limit` changes a column setting; do not infer from the
   limit that a task is complete or that a move was rejected. Read the result.
 - `janosik_move_card` covers moving between columns and ordering within a column.
   Use actual destination ids and its position parameter. Read the card and task
-  contract before moving it into the last column.
+  contract and named transition conditions before moving it into a done column.
 - Duplicate only when a separate card or column is wanted. Duplication is not a
   substitute for moving or unarchiving, and repeated duplicate calls create copies.
 - Group a plan in a board epic with `janosik_create_epic`. Pass the epic id
   as `epicId` to card create or update, or null on update to clear membership.
-  Read board-wide progress with `janosik_get_board`. Complete or reopen with
-  `janosik_update_epic`. Deletion requires an admin token and keeps the cards.
+  Read progress with `janosik_get_board` using `detail: "summary"`. Pass
+  `epicId` to see its subtasks and their columns. Complete or reopen with
+  `janosik_update_epic`. Deletion requires an admin token, follows the
+  board's destructive policy, and keeps the cards in their columns.
 - Manage existing labels with create/rename/color tools; use
   `janosik_set_card_label` for card membership. Deleting a board label affects
   cards using it. Do not treat label deletion as removing it from one card.
@@ -117,8 +119,11 @@ task-setup steps.
   Inviting, updating or removing a member is destructive and needs approval
   unless the key is trusted CI; a board `destructive: "deny"` policy blocks it.
 - `sessions`: start a board-scoped agent session, heartbeat it and end it. A
-  session adds attribution and pause context; it grants no rights beyond the
-  token. Start/heartbeat are PAT-only.
+  session adds attribution and pause context within the token's rights. Start
+  before a write. Start/heartbeat are PAT-only. On servers with required
+  sessions, a missing session returns `agent_session_required` and an expired
+  heartbeat returns `agent_session_stale`. See
+  [the session lifecycle](../SKILL.md#start-a-session-before-writing).
 - `account`: `janosik_whoami` identifies the token owner and its scope. Profile
   writes, invitations, avatar upload, password, email and API keys are not
   exposed; those routes are session-only.

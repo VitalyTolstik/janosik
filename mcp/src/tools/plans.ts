@@ -95,7 +95,7 @@ function renderPreview(preview: PlanPreviewDto): string {
       ),
     ),
     "",
-    "Apply with janosik_apply_plan using exactly these commands and this planHash.",
+    "Apply with janosik_apply_plan using plan.commands and planHash from the JSON preview.",
   ].join("\n");
 }
 
@@ -121,7 +121,7 @@ export function registerPlanTools(server: McpServer, client: JanosikClient) {
     {
       title: "Preview a plan (dry run)",
       description:
-        "Dry-run a multi-step or bulk edit: validates every command with the same rules as /commands/batch, replays the board reducer in memory and returns the canonical planHash, a before/after diff, warnings and conflicts. Writes nothing and creates no run. Bulk work goes through this pair; 50 card creates = up to 100 commands, the per-plan limit. Include ADD_EPIC before any cards that reference its id. Pass the returned commands and planHash unchanged to janosik_apply_plan.",
+        "Dry-run a multi-step or bulk edit: validates every command with the same rules as /commands/batch, replays the board reducer in memory and returns the canonical planHash, a before/after diff, warnings and conflicts. Writes nothing and creates no run. Bulk work goes through this pair; 50 card creates = up to 100 commands, the per-plan limit. Include ADD_EPIC before any cards that reference its id. Read the JSON preview and pass its plan.commands and planHash unchanged to janosik_apply_plan.",
       inputSchema: {
         boardId: z.string().describe("Board id."),
         commands: z
@@ -154,7 +154,7 @@ export function registerPlanTools(server: McpServer, client: JanosikClient) {
     {
       title: "Apply a previewed plan",
       description:
-        "Apply exactly the commands and planHash returned by janosik_plan_changes, atomically in one board transaction. A changed plan gets 409 approval_mismatch; a destructive plan without approval gets 409 approval_required with an approvalId — wait for a human, then repeat the identical call with that approvalId. The result includes the highest command sequence and the run id. A human can inspect or revert the run.",
+        "Apply exactly plan.commands and planHash from the JSON returned by janosik_plan_changes, atomically in one board transaction. A changed plan gets 409 approval_mismatch; a destructive plan without approval gets 409 approval_required with an approvalId — wait for a human, then repeat the identical call with that approvalId. The result includes the highest command sequence and the run id. A human can inspect or revert the run.",
       inputSchema: {
         boardId: z.string().describe("Board id."),
         planHash: z
@@ -165,12 +165,12 @@ export function registerPlanTools(server: McpServer, client: JanosikClient) {
           .array(PLAN_COMMAND_SCHEMA)
           .min(1)
           .max(1_000)
-          .describe("The exact commands from the preview, unchanged."),
+          .describe("The preview's plan.commands array, unchanged."),
         approvalId: z
           .string()
           .optional()
           .describe(
-            "Approved request id; sent as X-Approval-Id. Required to apply a destructive plan.",
+            "Approved request id; sent as X-Approval-Id. Required when the board policy requires human approval.",
           ),
         clientRunId: z
           .string()

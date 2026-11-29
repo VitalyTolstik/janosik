@@ -33,7 +33,14 @@ existing task's scope gets its own card; a failed criterion stays on that task.
 
 Creating a board uses a REST route: after an uncertain response, inspect boards
 before repeating it. For card/column creates, reuse a unique client id and the
-original payload on retry. Keep secrets and irrelevant chat content out of cards.
+original payload on retry. Add a built-in checklist with at least one open,
+testable work item as part of creating the card. Re-read to verify both the
+card and its items. See [recipes.md](recipes.md) for retries.
+
+Before writing on the board, start or reuse your active session on the same
+MCP connection. Keep it fresh while working and end it once final board writes
+and lease release are complete. See [SKILL.md](../SKILL.md#start-a-session-before-writing).
+Keep secrets and irrelevant chat content out of cards.
 
 ## Reuse the board, complete its missing structure
 
@@ -82,6 +89,23 @@ missing state/capability. Use an existing equivalent only if its meaning fits.
 Otherwise leave the task in its current valid state, record the intended next
 state if writes are available, and request the missing setup. Do not report a
 transition that was never performed. Do not unarchive a board automatically.
+
+## Check the intended transition
+
+Read `janosik_get_workflow` for the source, destination, allowed role and
+conditions. Only an enabled workflow enforces its listed transitions. Check
+the actual card for `requireAssignee`, `requireDueDate`, `requireDescription`
+and `requireChecklistsDone` when present. An assignee or due date must reflect
+a real decision. The checklist condition covers all built-in items, including
+any reviewer items. If they are expected to remain open until Review, leave
+those checks in the task contract or handoff and use the actual board rules.
+Respect any existing open items. Leave the card in place and identify the
+exact items or fields that still block it. Preserve the checklist and the gate.
+
+Separately, the MCP move into a Done column checks the applicable
+`Definition of Done` checklist and a structured `kind: "evidence"` comment.
+Post evidence before attempting that move. See
+[the MCP Done check](../SKILL.md#what-the-mcp-done-check-actually-guarantees).
 
 ## Decide who reviews before the handoff
 

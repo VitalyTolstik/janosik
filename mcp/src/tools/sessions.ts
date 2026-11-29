@@ -12,7 +12,7 @@ import { z } from "zod";
 import type { AgentSessionDto } from "@janosik/shared";
 import type { JanosikClient } from "../client.js";
 import { formatTimestamp, respond } from "../format.js";
-import { responseFormatSchema } from "../schemas.js";
+import { idempotencyKeySchema, responseFormatSchema } from "../schemas.js";
 import { WRITE, defineTool } from "./helpers.js";
 
 function renderSession(session: AgentSessionDto): string {
@@ -56,16 +56,28 @@ export function registerSessionTools(server: McpServer, client: JanosikClient) {
           .optional()
           .describe("Client/agent product name."),
         model: z.string().max(100).optional().describe("Model identifier."),
+        idempotencyKey: idempotencyKeySchema,
         response_format: responseFormatSchema,
       },
       annotations: WRITE,
     },
-    async ({ boardId, name, clientName, model, response_format }) => {
-      const session = await client.startSession(boardId, {
-        ...(name !== undefined ? { name } : {}),
-        ...(clientName !== undefined ? { clientName } : {}),
-        ...(model !== undefined ? { model } : {}),
-      });
+    async ({
+      boardId,
+      name,
+      clientName,
+      model,
+      idempotencyKey,
+      response_format,
+    }) => {
+      const session = await client.startSession(
+        boardId,
+        {
+          ...(name !== undefined ? { name } : {}),
+          ...(clientName !== undefined ? { clientName } : {}),
+          ...(model !== undefined ? { model } : {}),
+        },
+        idempotencyKey,
+      );
       return respond(
         response_format,
         { session, ok: true, resourceId: session.id },

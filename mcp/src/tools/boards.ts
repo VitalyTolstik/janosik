@@ -12,7 +12,7 @@ import type { JanosikClient } from "../client.js";
 import { CHARACTER_LIMIT } from "../constants.js";
 import { commandFields, errorResult, respond, textOnly } from "../format.js";
 import { writeSandboxedFile, type FsOptions } from "../fs-policy.js";
-import { summarizeBoard } from "../project.js";
+import { blockedIds, summarizeBoard } from "../project.js";
 import { renderBoard, renderBoardSummaries } from "../render.js";
 import {
   approvalIdSchema,
@@ -21,6 +21,7 @@ import {
   detailSchema,
   expectedVersionSchema,
   idempotencyKeySchema,
+  idSchema,
   responseFormatSchema,
 } from "../schemas.js";
 import { DESTRUCTIVE, READ, WRITE, defineTool } from "./helpers.js";
@@ -34,19 +35,37 @@ function sliceBoard(
   board: Board,
   columnId: string | undefined,
   includeArchived: boolean,
+  epicId?: string,
 ): Board | null {
-  const columns =
+  const inEpic = (cardId: string) =>
+    epicId === undefined || board.cards[cardId]?.epicId === epicId;
+  let columns =
     columnId === undefined
       ? board.columns
       : board.columns.filter((column) => column.id === columnId);
   if (columnId !== undefined && columns.length === 0) return null;
+  if (epicId !== undefined) {
+    columns = columns.map((column) => ({
+      ...column,
+      cardIds: column.cardIds.filter(inEpic),
+    }));
+  }
   const keep = new Set(columns.flatMap((column) => column.cardIds));
   const cards = Object.fromEntries(
     Object.entries(board.cards).filter(([id, card]) =>
-      card.archivedAt !== undefined ? includeArchived : keep.has(id),
+      card.archivedAt !== undefined
+        ? includeArchived && inEpic(id)
+        : keep.has(id),
     ),
   );
-  return { ...board, columns, cards };
+  return {
+    ...board,
+    columns,
+    cards,
+    ...(epicId === undefined
+      ? {}
+      : { epics: board.epics?.filter((epic) => epic.id === epicId) }),
+  };
 }
 
 export function registerBoardTools(
@@ -84,16 +103,22 @@ export function registerBoardTools(
         "epics, label set and the board version (`seq`). Card and column ids returned " +
         "here are what the other tools expect; pass `seq` as a write's " +
         "expectedVersion to refuse a write that would clobber a concurrent " +
-        "change. On a large board pass columnId to read one column; archived " +
-        "cards are listed only with include_archived; when columnId is set, " +
-        "archived cards still come from the whole board because they have " +
-        "no active column. Pass detail='summary' to " +
+        "change. Pass epicId to read that epic and its subtasks across columns, " +
+        "or columnId to read a single column. Archived cards have no active " +
+        "column and are included only with include_archived. The columnWip field " +
+        "reports current occupancy and limit for each returned column with a WIP " +
+        "limit, including cards outside the epic filter. Pass detail='summary' to " +
         "skip each card's description and checklists.",
       inputSchema: {
         boardId: boardIdSchema,
         columnId: columnIdSchema
           .optional()
           .describe("Read only this column (and its cards)."),
+        epicId: idSchema
+          .optional()
+          .describe(
+            "Read only this epic and its cards. Combine with columnId to narrow the result.",
+          ),
         include_archived: z
           .boolean()
           .default(false)
@@ -116,12 +141,22 @@ export function registerBoardTools(
     async ({
       boardId,
       columnId,
+      epicId,
       include_archived,
       detail,
       response_format,
     }) => {
       const { board: full, seq } = await client.getBoardWithSeq(boardId);
-      const board = sliceBoard(full, columnId, include_archived);
+      if (
+        epicId !== undefined &&
+        !full.epics?.some((epic) => epic.id === epicId)
+      ) {
+        return errorResult(
+          `Error: epic ${epicId} is not on board ${boardId}. ` +
+            "Call janosik_get_board for current epic ids.",
+        );
+      }
+      const board = sliceBoard(full, columnId, include_archived, epicId);
       if (board === null) {
         return errorResult(
           `Error: column ${columnId} is not on board ${boardId}. Call ` +
@@ -129,18 +164,35 @@ export function registerBoardTools(
         );
       }
       const progress = boardEpicProgress(full);
-      const markdown = renderBoard(board, progress);
-      const hint = "Pass columnId to read one column at a time.";
+      const columnWip = Object.fromEntries(
+        full.columns.flatMap(({ id, cardIds, wipLimit }) =>
+          wipLimit !== undefined && (columnId === undefined || id === columnId)
+            ? [[id, { current: cardIds.length, limit: wipLimit }] as const]
+            : [],
+        ),
+      );
+      const wipFields = Object.keys(columnWip).length > 0 ? { columnWip } : {};
+      const markdown = renderBoard(board, progress, columnWip);
+      const hint = "Pass columnId or epicId to narrow the board read.";
       if (detail === "summary") {
         return respond(
           response_format,
-          { board: summarizeBoard(board, progress), seq },
+          {
+            board: summarizeBoard(board, progress, blockedIds(full)),
+            seq,
+            ...wipFields,
+          },
           `${markdown}\n\n_(summary: descriptions and checklists ` +
             "omitted — read a card with janosik_get_card for the full text.)_",
           hint,
         );
       }
-      return respond(response_format, { board, seq }, markdown, hint);
+      return respond(
+        response_format,
+        { board, seq, ...wipFields },
+        markdown,
+        hint,
+      );
     },
   );
 

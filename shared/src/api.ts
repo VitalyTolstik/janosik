@@ -432,6 +432,7 @@ export const IDEMPOTENCY_TTL_HOURS = 24;
  * Command writes are idempotent through `CommandRequest.commandId` instead.
  */
 export type IdempotencyScope =
+  | "start_agent_session"
   | "create_board"
   | "import_boards"
   | "duplicate_card"

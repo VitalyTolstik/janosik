@@ -11,6 +11,8 @@ import { Role } from "@prisma/client";
 import type { ScopePreset } from "@janosik/shared";
 import {
   assertAgentNotPaused,
+  assertRequiredAgentSession,
+  isBoardPreviewPath,
   isPauseExemptPath,
   isWriteMethod,
 } from "@/auth/agent-pause";
@@ -32,6 +34,7 @@ import {
 import { resolveAgentSessionHeader } from "@/agent-sessions/agent-session-context";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { env } from "@/config/env";
 import { BOARD_ROLES_KEY } from "./board-roles.decorator";
 import { setBoardWriteContext } from "./request-context";
 
@@ -216,7 +219,11 @@ export class MembershipGuard extends JwtAuthGuard implements CanActivate {
     // header so a new run can begin, and heartbeat/end must stay idempotent
     // on an already closed session. Query strings are stripped first — a
     // cache-buster must not change route matching.
-    if (write && !SESSION_HEADER_EXEMPT.test(path)) {
+    const checksSession =
+      write &&
+      !SESSION_HEADER_EXEMPT.test(path) &&
+      !(env.AGENT_REQUIRE_SESSION && isBoardPreviewPath(path));
+    if (checksSession) {
       const header = headerValue(request.headers?.["x-agent-session"]);
       const session = await resolveAgentSessionHeader(
         this.prisma,
@@ -322,6 +329,13 @@ export class MembershipGuard extends JwtAuthGuard implements CanActivate {
         board.agentPolicy,
         LIFECYCLE_ACTIONS[agentAction],
       );
+    }
+    if (
+      env.AGENT_REQUIRE_SESSION &&
+      checksSession &&
+      request.auth?.via === "pat"
+    ) {
+      assertRequiredAgentSession(request.agentSession);
     }
     if (write)
       setBoardWriteContext(boardId, user.id, membership.id, membership.role);

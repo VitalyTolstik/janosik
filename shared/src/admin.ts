@@ -1,5 +1,5 @@
 import type { OAuthProviderId } from "./api";
-import type { CommentKind } from "./types/kanban";
+import type { CommentKind, EpicProgress, EpicStatus } from "./types/kanban";
 import type { BoardAction } from "./store/board-reducer";
 import type {
   AnnouncementFallbackPolicy,
@@ -1196,6 +1196,17 @@ export interface AdminBoardWorkflowSummaryDto {
   doneColumnIds: string[];
 }
 
+export interface AdminBoardEpicRowDto extends EpicProgress {
+  id: string;
+  title: string;
+  status: EpicStatus;
+  ownerEmail: string | null;
+  cardCount: number;
+  createdAt: number;
+  completedAt: number | null;
+  health: "ok" | "empty" | "completed_with_open";
+}
+
 export interface AdminBoardDetailDto {
   board: AdminBoardRowDto & {
     version: number;
@@ -1204,6 +1215,7 @@ export interface AdminBoardDetailDto {
       columns: number;
       cards: number;
       labels: number;
+      epics: number;
       links: number;
       comments: number;
       attachments: number;
@@ -1214,6 +1226,7 @@ export interface AdminBoardDetailDto {
   members: AdminBoardMemberRowDto[];
   columns: AdminColumnRowDto[];
   labels: AdminLabelRowDto[];
+  epics: AdminBoardEpicRowDto[];
   /** Snapshot of the board's optional workflow (master-panel panel). */
   workflowSummary: AdminBoardWorkflowSummaryDto;
 }

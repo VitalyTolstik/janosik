@@ -352,7 +352,7 @@ export function registerCardTools(
           columnId: location?.column.id ?? null,
           columnTitle: location?.column.title ?? null,
         },
-        () => renderCard(card, board.labels),
+        () => renderCard(card, board),
       );
     },
   );

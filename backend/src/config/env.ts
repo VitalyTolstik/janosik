@@ -316,6 +316,10 @@ export const env = cleanEnv(process.env, {
   // proxy, so `req.ip` is the socket address. Behind one nginx set it to the
   // exact hop count: the throttler, the admin IP allowlist and the session
   // audit then key on the real client address instead of the proxy's.
+  AGENT_REQUIRE_SESSION: bool({
+    default: false,
+    desc: "Require a fresh board-scoped session for personal API token writes",
+  }),
   TRUST_PROXY: num({
     desc: "Number of trusted reverse-proxy hops; 0 = trust none",
     default: 0,

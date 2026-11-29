@@ -218,6 +218,29 @@
   }
 }
 
+@media (640px <= width <= 1150px) {
+  .admin-epics-table .admin-table {
+    width: 100%;
+    table-layout: fixed;
+  }
+  .admin-epics-table :is(th, td) {
+    padding-inline: 8px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .admin-epics-table td :is(button, span) {
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 639px) {
+  .admin-epics-table td.admin-epics-no-action {
+    display: none;
+  }
+}
+
 /* --------------------------------------------------------------- login ---- */
 
 .admin-login {
