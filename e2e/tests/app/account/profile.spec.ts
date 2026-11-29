@@ -104,7 +104,12 @@ test("turning off digest emails persists after a reload", async ({
   const digest = dialog.getByTestId("account-notify-digest");
   await expect(digest).toBeChecked();
 
-  await digest.uncheck();
+  await dialog.getByText("Send scheduled digests and due reminders").click();
+  await expect(digest).not.toBeChecked();
+  await digest.press("Space");
+  await expect(digest).toBeChecked();
+  await digest.press("Space");
+  await expect(digest).not.toBeChecked();
   await dialog.getByTestId("account-profile-save").click();
   await expect(page.getByText("Profile updated")).toBeVisible();
 
