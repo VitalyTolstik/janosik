@@ -87,7 +87,9 @@ function disclosure(epicTile: Locator) {
 
 function card(page: Page, title: string) {
   return page.locator("article[data-card-href]").filter({
-    has: page.getByTestId("card-title").filter({ hasText: title }),
+    has: page
+      .getByTestId("card-title")
+      .and(page.getByText(title, { exact: true })),
   });
 }
 

@@ -453,9 +453,11 @@ test("creates an epic in the card dialog and undoes assignment and creation inde
     .toBeUndefined();
   await card.getByTestId("card-title").click();
   await picker.click();
+  const emptyEpic = page.getByRole("option", { name: /Webhook recovery/ });
+  await expect(emptyEpic).toContainText("0/0");
   await expect(
-    page.getByRole("option", { name: /Webhook recovery/ }),
-  ).toContainText("0 of 0 done");
+    emptyEpic.getByLabel("0 of 0 done", { exact: true }),
+  ).toBeVisible();
   await picker.press("Escape");
   await dialog
     .getByRole("button", { name: "Close", exact: true })
