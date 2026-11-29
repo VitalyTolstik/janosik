@@ -58,6 +58,7 @@ import {
   Th,
 } from "./ui";
 import { AdminDetailSkeleton } from "./skeletons";
+import { BoardEpicsPanel } from "./BoardEpicsPanel";
 import { fieldError } from "./validation";
 
 /**
@@ -342,7 +343,7 @@ export function BoardDetailPage() {
       </Panel>
 
       <Panel
-        className="grid grid-cols-3 gap-3 p-3 sm:grid-cols-5 lg:grid-cols-9"
+        className="grid grid-cols-3 gap-3 p-3 sm:grid-cols-5 lg:grid-cols-10"
         data-testid="admin-board-detail-counters"
       >
         <CountItem
@@ -362,6 +363,10 @@ export function BoardDetailPage() {
         <CountItem
           label={t("admin.boardDetail.count.labels")}
           value={board.counts.labels}
+        />
+        <CountItem
+          label={t("admin.boardDetail.count.epics")}
+          value={board.counts.epics ?? 0}
         />
         <CountItem
           label={t("admin.boardDetail.count.links")}
@@ -419,6 +424,18 @@ export function BoardDetailPage() {
           </Link>
         </Button>
       </Panel>
+
+      <BoardEpicsPanel
+        key={board.id}
+        boardId={board.id}
+        epics={detail.epics ?? []}
+        canCleanUp={
+          board.archivedAt === null &&
+          board.deletedAt === null &&
+          board.userId !== null
+        }
+        onReload={reload}
+      />
 
       <Panel data-testid="admin-board-detail-members">
         <div className="flex items-center justify-between px-3 pt-2.5">

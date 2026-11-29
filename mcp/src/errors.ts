@@ -444,6 +444,12 @@ function describeApiErrorBody(error: ApiError): string {
       "blocker instead of looking for another route."
     );
   }
+  if (code === "agent_session_required") {
+    return "Error: call janosik_start_session on this board before retrying the write.";
+  }
+  if (code === "agent_session_stale") {
+    return "Error: send janosik_heartbeat for the existing session, then retry the write.";
+  }
   if (code === "agent_session_closed" || code === "agent_session_invalid") {
     return (
       "Error: the agent session is closed or does not belong to this token " +

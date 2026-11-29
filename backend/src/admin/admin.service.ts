@@ -1131,6 +1131,29 @@ export class AdminService {
           // returned from the idempotency lookup above and must keep its
           // stored result.
           switch (dto.action.type) {
+            case "DELETE_EPIC": {
+              const { epicId } = dto.action;
+              const epic = await tx.epic.findFirst({
+                where: { id: epicId, boardId, deletedAt: null },
+                select: { status: true },
+              });
+              if (!epic) throw new NotFoundException("Epic not found");
+              const liveChild = await tx.card.findFirst({
+                where: {
+                  epicId,
+                  deletedAt: null,
+                  archivedAt: null,
+                  column: { boardId, deletedAt: null },
+                },
+                select: { id: true },
+              });
+              if (epic.status !== "active" || liveChild) {
+                throw new ConflictException(
+                  "Only empty active epics can be cleaned up",
+                );
+              }
+              return;
+            }
             case "UPDATE_CARD":
             case "MOVE_CARD":
             case "SET_CARD_ASSIGN":

@@ -1878,6 +1878,9 @@ paths:
         PAT only, board-scoped. The returned id is sent as `X-Agent-Session`
         on later writes to attribute commands, comments and attachments to
         this token and session. The session grants no rights beyond the token.
+        Reuse the same idempotency key and request body after an uncertain start.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -3818,7 +3821,11 @@ components:
         The server verifies that the session belongs to the same user, token
         and board and is not closed; it stamps attribution on the write. A
         mismatch is `403 agent_session_invalid`, a closed session
-        `403 agent_session_closed`.
+        `403 agent_session_closed`. With AGENT_REQUIRE_SESSION enabled,
+        API-key writes without a session return `403 agent_session_required`.
+        A heartbeat older than five minutes returns `403 agent_session_stale`.
+        Read operations, plan preview, and session lifecycle calls do not need
+        this header. Create and import boards with a browser sign-in.
       schema:
         type: string
     Cursor:

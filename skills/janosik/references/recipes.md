@@ -3,6 +3,25 @@
 Use actual board columns and available tools. These sequences are for task
 execution; a simple edit or status report does not require the full lifecycle.
 
+## Create a work card with a checklist
+
+1. Open the agent session and read the board and its workflow. Use
+   `janosik_create_card` with the actual `boardId` and `columnId`. Supply a
+   unique `cardId` for retry and keep the returned ID.
+2. Call `janosik_add_checklist` with `boardId`, `cardId`, a unique
+   `checklistId` and a title such as `Implementation and verification`.
+3. Call `janosik_add_checklist_item` with those IDs, a unique `itemId` and
+   the text of each step. Items start open. A small fix may need one item:
+   `Verify that the CSV opens with Cyrillic headers in Excel`.
+4. Re-read using `janosik_get_card`. If a write failed or its result is
+   uncertain, identify the missing items on the same card. Reuse the original
+   IDs for identical retries. If you correct a rejected payload, use a fresh
+   client ID for the missing item after checking it was not created. Report a
+   partial result if still blocked.
+5. After verifying a step, set `done: true` using
+   `janosik_set_checklist_item_done` with `boardId`, `cardId`,
+   `checklistId` and `itemId`.
+
 ## Execute a feature
 
 1. Find the board, read its snapshot and target card, comments and activity.
@@ -10,18 +29,20 @@ execution; a simple edit or status report does not require the full lifecycle.
    then read the candidate. Discovery does not reserve it.
    Follow [workflow.md](workflow.md) to reuse/create missing states and identify
    the reviewer; do not wait until closing to discover nobody can accept it.
-2. Claim with `janosik_claim_card`, respecting existing assignments and leases.
+2. Start the board session and set the current card in a heartbeat. Claim with
+   `janosik_claim_card`, respecting existing assignments and leases.
    Self-assign only if appropriate and you know your real user id. The optional
    account/member tools need not be available for claiming.
 3. Fill missing context and criteria, preserve existing useful content, add
-   checklists as needed, move to the work column and comment pickup with
+   or reuse a built-in work checklist with meaningful items, verify the workflow
+   conditions, move to the work column and comment pickup with
    `kind: "status"`.
 4. Execute and verify meaningful steps, tick their checklist items and report
-   progress or changed assumptions. Renew the lease before expiry.
+   progress or changed assumptions. Send heartbeats and renew the lease before expiry.
 5. Post actual verification results with `kind: "evidence"`. Move to Review,
    post `kind: "handoff"` naming the reviewer and checks
    for the reviewer and release your lease. Handle the assignee according to
-   board convention; release alone does not unassign.
+   board convention. End the session when you finish your board work.
 6. The designated reviewer accepts the identified revision and moves it to Done.
    They may explicitly delegate applying that accepted state to the executor.
    Otherwise the executor closes their own work only under explicit self-verification
@@ -33,7 +54,7 @@ execution; a simple edit or status report does not require the full lifecycle.
 1. Read the card, contract, comments and activity. Inspect the result independently
    where possible; an evidence comment's existence is not proof of correctness.
 2. For a report-only review, return findings without modifying the board.
-3. If asked to conduct the board review and update it, claim before changing
+3. If asked to conduct the board review and update it, start a session and claim before changing
    task state, respecting another user's live claim and existing assignment.
 4. On success, post what you verified and explicit acceptance of the current
    revision with `kind: "evidence"`, then move to Done as designated reviewer.
@@ -46,8 +67,8 @@ execution; a simple edit or status report does not require the full lifecycle.
    `kind: "blocker"` when it prevents completing this task.
 2. For an in-scope failure, add or update the fix checklist item and move back
    to Bugs, In Progress (fixing now) or Backlog (needs scheduling).
-3. For an independent defect, create a separate card with reproduction and a
-   contract. Link it once: `relates_to` for context, or source bug → target
+3. For an independent defect, create a separate card with reproduction, a
+   built-in checklist and a contract. Link it once: `relates_to` for context, or source bug → target
    dependent card with `blocks` when it truly prevents completion. Do not create
    reciprocal blocking links. Comment on affected cards as useful.
 4. Tick the fix item after verification; post fresh evidence before closing.

@@ -361,8 +361,16 @@ tool-call retry returns the first result instead of creating a second one.
 
 **Epics** (boards toolset) — `janosik_create_epic`, `janosik_update_epic`
 (edit, complete or reopen), `janosik_delete_epic` (soft delete, admin preset).
-Read epics with `janosik_get_board`. Set `epicId` on card create or update,
-or pass null on update to clear membership.
+Use `janosik_get_board` with `detail: "summary"` and `response_format: "json"`
+to read epic IDs and board-wide progress. Pass `epicId` to read one epic and
+its cards across columns. The `columnWip` response field contains `current` and
+`limit` for columns with a WIP limit. It counts all active cards in each column
+even when reading one epic. Set `epicId` on card create or update, or pass null on
+update to clear membership. A card's raw JSON can keep the epic ID after a
+soft delete. Resolve membership against the live `board.epics` list.
+Deletion keeps the cards in their columns and
+requires human approval by default. An admin token marked Trusted CI can
+skip approval when the board policy allows it.
 
 **Labels** — `janosik_list_labels`, `janosik_create_label`,
 `janosik_rename_label`, `janosik_set_label_color`, `janosik_delete_label`,
@@ -390,7 +398,10 @@ or pass null on update to clear membership.
 `janosik_download_attachment`, `janosik_delete_attachment`
 
 **Agent sessions** — `janosik_start_session`, `janosik_heartbeat`,
-`janosik_end_session`
+`janosik_end_session`. Start before the first write and keep using the same
+MCP connection. Send a heartbeat about once a minute with the current card
+and progress. End the session after your final writes. For an uncertain
+start, repeat it with the same arguments and `idempotencyKey`.
 
 **Approvals** — `janosik_request_approval`, `janosik_list_approvals`,
 `janosik_get_approval`, `janosik_wait_for_decision`,
@@ -463,9 +474,9 @@ and hash:
 ```
 
 `plan_changes` returns `planHash`, `plan`, `diff`, `warnings`, `conflicts` and
-`canApply`, and writes nothing. `apply_plan` with the same `commands` and
-`planHash` returns `{ seq, runId, planHash, results }`. Add `approvalId` when the
-preview requires approval.
+`canApply` and writes nothing. Pass the JSON preview's `plan.commands` and
+`planHash` to `apply_plan`, which returns `{ seq, runId, planHash, results }`.
+Add `approvalId` when the preview requires approval.
 
 **Approval.**
 
@@ -614,6 +625,20 @@ pause/resume routes. A PAT receives `403 pat_forbidden`.
   normal board access and should be used when removal is specifically wanted;
   `janosik_delete_column` also removes the cards it contains. Comments have
   no archive action, so avoid deleting them as a cleanup step.
+
+## Servers that require agent sessions
+
+After upgrading board clients, operators may enable `AGENT_REQUIRE_SESSION=true`
+on the API server. An API key then needs a fresh session on the target board
+for mutations, including approval requests and plan apply. Read operations
+and plan previews have no session requirement. Create and import boards in the
+browser. The browser can still read and write with its own sign-in session.
+
+On `agent_session_required`, start on that board. On `agent_session_stale`,
+send a heartbeat for the existing open session and retry the same intended
+write. A session becomes stale after five minutes without heartbeat.
+For `agent_paused`, wait for the operator to resume. A session grants no
+additional permissions.
 
 ## Filesystem tools
 

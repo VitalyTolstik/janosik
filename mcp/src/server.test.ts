@@ -40,6 +40,7 @@ let searchFailure: number | null;
 let archivedBoard: boolean;
 let boardWorkflow: unknown;
 let boardEpics: unknown[];
+let todoWipLimit: number | undefined;
 let approvalStatus:
   "pending" | "approved" | "rejected" | "expired" | "cancelled" | "consumed";
 /** Command action type that answers 409 approval_required without a header. */
@@ -66,9 +67,10 @@ function board(cards: Record<string, unknown> = {}) {
         id: "col1",
         title: "Todo",
         cardIds: ["k1", "k2", "k3", "k4"],
+        wipLimit: todoWipLimit,
         createdAt: 1,
       },
-      { id: "col2", title: "Done", cardIds: [], createdAt: 1 },
+      { id: "col2", title: "Done", cardIds: [] as string[], createdAt: 1 },
     ],
     cards: {
       k1: {
@@ -1010,6 +1012,7 @@ beforeEach(() => {
   archivedBoard = false;
   boardWorkflow = null;
   boardEpics = [];
+  todoWipLimit = undefined;
   approvalStatus = "pending";
   approvalRequiredFor = null;
   readyEndpointMissing = false;
@@ -1054,7 +1057,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("janosik MCP server", () => {
-  it("keeps epic membership and board-wide progress in a sliced summary", async () => {
+  it("preserves board-wide progress and WIP when reading one epic", async () => {
+    todoWipLimit = 4;
     boardEpics = [
       {
         id: "epic-1",
@@ -1067,7 +1071,14 @@ describe("janosik MCP server", () => {
         updatedAt: 1,
       },
     ];
-    cardOverrides = { k1: { ...board().cards.k1, epicId: "epic-1" } };
+    const before = board();
+    cardOverrides = {
+      k1: { ...before.cards.k1, epicId: "epic-1" },
+      k2: {
+        ...before.cards.k2,
+        links: [{ id: "link-1", type: "blocks", targetCardId: "k1" }],
+      },
+    };
     const client = await connect();
     const result = await client.callTool({
       name: "janosik_get_board",
@@ -1082,12 +1093,57 @@ describe("janosik MCP server", () => {
     expect(result.structuredContent).toMatchObject({
       board: {
         epics: [{ id: "epic-1", progress: { total: 1, done: 0, open: 1 } }],
-        cards: { k1: { epicId: "epic-1" } },
+        cards: { k1: { epicId: "epic-1", blocked: true } },
       },
     });
     expect(JSON.stringify(result.structuredContent)).not.toContain(
       "Full notes",
     );
+
+    const epic = await client.callTool({
+      name: "janosik_get_board",
+      arguments: {
+        boardId: "b1",
+        epicId: "epic-1",
+        detail: "summary",
+        response_format: "json",
+      },
+    });
+    expect(epic.isError).toBeFalsy();
+    expect(epic.structuredContent).toMatchObject({
+      columnWip: { col1: { current: 4, limit: 4 } },
+      board: {
+        epics: [{ id: "epic-1", progress: { total: 1, done: 0, open: 1 } }],
+        cards: { k1: { epicId: "epic-1" } },
+      },
+    });
+    const scoped = epic.structuredContent as {
+      board: {
+        cards: Record<string, unknown>;
+        columns: { cardIds: string[] }[];
+      };
+    };
+    expect(Object.keys(scoped.board.cards)).toEqual(["k1"]);
+    expect(scoped.board.columns.flatMap((column) => column.cardIds)).toEqual([
+      "k1",
+    ]);
+    const markdown = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", epicId: "epic-1", columnId: "col1" },
+    });
+    expect(firstText(markdown)).toContain("Todo — WIP 4/4");
+    expect(firstText(markdown)).not.toContain("Widget task");
+    const missing = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", epicId: "epic-missing" },
+    });
+    expect(missing.isError).toBe(true);
+    expect(firstText(missing)).toContain("epic epic-missing is not on board");
+    const card = await client.callTool({
+      name: "janosik_get_card",
+      arguments: { boardId: "b1", cardId: "k1" },
+    });
+    expect(firstText(card)).toContain("- epic: Launch (`epic-1`)");
     await client.close();
   });
 
@@ -1195,6 +1251,18 @@ describe("janosik MCP server", () => {
     expect(names.length).toBe(87);
     expect(names).toContain("janosik_list_boards");
     expect(names).toContain("janosik_create_card");
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "janosik_get_board",
+        "janosik_create_epic",
+        "janosik_update_epic",
+        "janosik_delete_epic",
+      ]),
+    );
+    expect(
+      tools.find((tool) => tool.name === "janosik_delete_epic")?.annotations
+        ?.destructiveHint,
+    ).toBe(true);
     expect(names).toContain("janosik_request_approval");
     expect(names).toContain("janosik_get_approval");
     expect(names).toContain("janosik_wait_for_decision");
@@ -3001,11 +3069,19 @@ describe("janosik MCP server", () => {
     );
     expect(previewCall?.body).toMatchObject({ commands });
 
-    const previewHash = (preview.structuredContent as { planHash: string })
-      .planHash;
+    const { planHash: previewHash, plan } = preview.structuredContent as {
+      planHash: string;
+      plan: { commands: typeof commands };
+    };
+    expect(plan.commands).toEqual(commands);
+    expect(firstText(preview)).toContain("plan.commands");
     const applied = await client.callTool({
       name: "janosik_apply_plan",
-      arguments: { boardId: "b1", planHash: previewHash, commands },
+      arguments: {
+        boardId: "b1",
+        planHash: previewHash,
+        commands: plan.commands,
+      },
     });
     expect(applied.isError).toBeFalsy();
     expect(applied.structuredContent).toMatchObject({

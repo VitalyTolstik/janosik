@@ -194,7 +194,7 @@ it("navigates and selects the visible card projection and allows a completed chi
   const fold = screen.getByRole("button", { name: "Completed epics (1)" });
   expect(fold).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(fold);
-  expect(screen.getByText("Finished epic")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Finished epic" })).toBeVisible();
   expect(
     within(
       screen.getByText("Open from completed").closest("article")!,
@@ -272,7 +272,9 @@ it("shows normal empty filters and counts matching cards and completed epics", a
   const backlog = within(screen.getAllByTestId("column-card-scroll")[0]);
   const query = screen.getByTestId("filter-search-input");
   await user.type(query, "Open from completed");
-  await expect(screen.findByText("Finished epic")).resolves.toBeVisible();
+  await expect(
+    screen.findByRole("button", { name: "Finished epic" }),
+  ).resolves.toBeVisible();
   expect(screen.getAllByTestId("column-wip")[0]).toHaveTextContent("1");
   expect(screen.getByText("1 EPIC")).toHaveAttribute(
     "title",

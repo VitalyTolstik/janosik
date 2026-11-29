@@ -5,6 +5,7 @@ import type {
   AdminAnnouncementDto,
   AdminAttachmentRowDto,
   AdminBoardDetailDto,
+  AdminBoardEpicRowDto,
   AdminBoardMemberRowDto,
   AdminCardDetailDto,
   AdminCardLabelRowDto,
@@ -28,6 +29,7 @@ import type {
 import {
   ADMIN_DETAIL_LIMITS,
   ADMIN_PAGE_LIMITS,
+  countEpicProgress,
   readBoardWorkflow,
 } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
@@ -1941,7 +1943,7 @@ export class AdminEntitiesService {
     };
   }
 
-  /** `GET /admin/boards/:id/meta` — counts, members, columns, labels. */
+  /** `GET /admin/boards/:id/meta` — counts, members, columns, labels and epics. */
   async boardDetail(boardId: string): Promise<AdminBoardDetailDto> {
     const board = await this.prisma.board.findUnique({
       where: { id: boardId },
@@ -2008,6 +2010,18 @@ export class AdminEntitiesService {
             },
           },
         },
+        epics: {
+          where: { deletedAt: null },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            owner: { select: { email: true } },
+            createdAt: true,
+            completedAt: true,
+          },
+        },
         _count: {
           select: {
             members: true,
@@ -2047,6 +2061,54 @@ export class AdminEntitiesService {
         }),
       ]);
     const workflow = readBoardWorkflow(board.workflow);
+    const epicIds = board.epics.map(({ id }) => id);
+    const placements = epicIds.length
+      ? await this.prisma.card.groupBy({
+          by: ["epicId", "columnId"],
+          where: {
+            epicId: { in: epicIds },
+            deletedAt: null,
+            archivedAt: null,
+            column: { boardId, deletedAt: null },
+          },
+          _count: { _all: true },
+        })
+      : [];
+    const progress = countEpicProgress(
+      {
+        workflow,
+        columns: board.columns.filter(({ deletedAt }) => deletedAt === null),
+      },
+      epicIds,
+      placements.map(({ epicId, columnId, _count }) => ({
+        epicId,
+        columnId,
+        count: _count._all,
+      })),
+    );
+    const epics: AdminBoardEpicRowDto[] = board.epics.map((epic) => {
+      const counts = progress.get(epic.id) ?? { total: 0, done: 0, open: 0 };
+      const status = epic.status === "completed" ? "completed" : "active";
+      const health =
+        status === "completed"
+          ? counts.open > 0
+            ? "completed_with_open"
+            : "ok"
+          : counts.total === 0
+            ? "empty"
+            : "ok";
+      return {
+        id: epic.id,
+        title: epic.title,
+        status,
+        ownerEmail: epic.owner?.email ?? null,
+        ...counts,
+        cardCount: counts.total,
+        createdAt: epic.createdAt.getTime(),
+        completedAt: MS(epic.completedAt),
+        health,
+      };
+    });
 
     return {
       board: {
@@ -2058,6 +2120,7 @@ export class AdminEntitiesService {
           columns: board._count.columns,
           cards: cardCount,
           labels: board._count.labels,
+          epics: epics.length,
           links: board._count.cardLinks,
           comments: commentCount,
           attachments: attachmentCount,
@@ -2105,6 +2168,7 @@ export class AdminEntitiesService {
         deletedAt: MS(label.deletedAt),
         version: label.version,
       })),
+      epics,
       workflowSummary: {
         present: workflow !== undefined,
         enabled: workflow?.enabled ?? false,

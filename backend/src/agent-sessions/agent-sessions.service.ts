@@ -84,7 +84,13 @@ export class AgentSessionsService {
           select: { id: true, agentsPausedAt: true },
         });
         if (!board) throw new NotFoundException("Board not found");
-        await assertAgentCanWriteInTransaction(tx, boardId, principal, null);
+        await assertAgentCanWriteInTransaction(
+          tx,
+          boardId,
+          principal,
+          null,
+          false,
+        );
         const row = await tx.agentSession.create({
           data: {
             userId,

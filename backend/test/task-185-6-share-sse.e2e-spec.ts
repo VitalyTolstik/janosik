@@ -203,12 +203,17 @@ describe("Public share comment SSE (TASK-185.6, e2e)", () => {
     close: () => void;
   }
 
-  function openStream(path: string): Stream {
+  function openStream(path: string, token?: string): Stream {
     const frames: Stream["frames"] = [];
     let buffer = "";
     const req = http.get(
       `${baseUrl}${path}`,
-      { headers: { Accept: "text/event-stream" } },
+      {
+        headers: {
+          Accept: "text/event-stream",
+          ...(token ? auth(token) : {}),
+        },
+      },
       (res) => {
         if (res.statusCode !== 200) {
           throw new Error(`SSE status ${res.statusCode ?? 0}`);
@@ -394,6 +399,69 @@ describe("Public share comment SSE (TASK-185.6, e2e)", () => {
         .delete(`/api/v1/boards/${boardId}/shares/${share.id}`)
         .set(auth(owner.token))
         .expect(200);
+    }
+  });
+
+  it("streams epic touches to members and sends only a resync to the public share", async () => {
+    const { boardId, cardId } = await newBoard("epic");
+    const epicId = randomUUID();
+    await command(boardId, {
+      type: "ADD_EPIC",
+      epic: {
+        id: epicId,
+        title: "Internal planning",
+        color: "rose",
+        status: "active",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+    await command(boardId, { type: "SET_CARD_EPIC", cardId, epicId });
+    const share = await createShare(boardId, { mode: "live" });
+    const sharePath = "/api/v1/share/" + share.token;
+    const initial = await server().get(sharePath).expect(200);
+    const since = initial.body.seq as number;
+    const publicStream = openStream(sharePath + "/events?since=" + since);
+    const memberStream = openStream(
+      "/api/v1/boards/" + boardId + "/events?presence=0&since=" + since,
+      owner.token,
+    );
+    const title = "Internal planning update";
+    try {
+      await command(boardId, {
+        type: "RENAME_BOARD",
+        title: "Public planning",
+      });
+      const commands = (entry: { type?: string }) => entry.type === "command";
+      await Promise.all([
+        publicStream.waitFor(commands),
+        memberStream.waitFor(commands),
+      ]);
+      await command(boardId, { type: "UPDATE_EPIC", epicId, title });
+      const [resync, update] = await Promise.all([
+        publicStream.waitFor((entry) => entry.type === "resync"),
+        memberStream.waitFor(
+          (entry) =>
+            (entry.action as { type?: string } | undefined)?.type ===
+            "UPDATE_EPIC",
+        ),
+      ]);
+      expect(resync).toEqual({ type: "resync" });
+      expect(update).toMatchObject({
+        type: "command",
+        action: { type: "UPDATE_EPIC", epicId, title },
+        touches: expect.arrayContaining(["epic:" + epicId]),
+      });
+      expect(JSON.stringify(publicStream.frames)).not.toContain(epicId);
+      const refreshed = await server().get(sharePath).expect(200);
+      expect(refreshed.body.seq).toBeGreaterThan(since);
+      expect(refreshed.body.board).not.toHaveProperty("epics");
+      expect(refreshed.body.board.cards[cardId]).not.toHaveProperty("epicId");
+      expect(refreshed.text).not.toContain(title);
+    } finally {
+      publicStream.close();
+      memberStream.close();
     }
   });
 

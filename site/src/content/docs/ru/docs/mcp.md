@@ -239,6 +239,27 @@ MCP-инструмент не может откатить run (ADR D17). Есл�
 сервера и `apiVersion: "1"`. `create_card` возвращает `{ ok: true,
 resourceId, seq, runId }`, где `resourceId` — id новой карточки.
 
+**Агентские сессии.** Перед первой записью откройте сессию на нужной доске
+через `janosik_start_session` и сохраняйте то же MCP-подключение. Примерно раз
+в минуту обновляйте её через `janosik_heartbeat` с `sessionId`, текущей
+карточкой и прогрессом. После последней записи вызовите
+`janosik_end_session`. При повторе старта используйте прежний
+`idempotencyKey` и те же аргументы. После обновления клиентов оператор может
+включить `AGENT_REQUIRE_SESSION=true`. Ошибка `agent_session_required`
+означает, что нужно открыть сессию на этой доске, а
+`agent_session_stale` — обновить существующую через heartbeat. Чтение и
+предпросмотр доступны в пределах прав ключа. Создавайте и импортируйте
+новые доски в браузере.
+
+**Эпики и подзадачи.** Создайте эпик через `janosik_create_epic`. Передайте
+полученный `resourceId` в поле `epicId` вызова `janosik_create_card` и укажите
+колонку для подзадачи. Чтобы привязать существующую карточку, вызовите
+`janosik_update_card` с `epicId`. Значение `epicId: null` снимает привязку.
+Прогресс и подзадачи эпика вернёт `janosik_get_board` с `epicId`,
+`detail: "summary"` и `response_format: "json"`. Через
+`janosik_update_epic` задайте `status: "completed"`, чтобы завершить эпик,
+или `status: "active"`, чтобы открыть заново. Карточки сохранят свои колонки.
+
 **План и применение (пакет или несколько шагов).** Соберите команды,
 посмотрите preview, затем примените ровно те команды и тот хеш:
 
@@ -257,7 +278,8 @@ resourceId, seq, runId }`, где `resourceId` — id новой карточк�
 ```
 
 Preview возвращает `planHash`, `plan`, `diff`, `warnings`, `conflicts` и
-`canApply`. Передайте те же `commands` и `planHash` в `apply_plan`; добавьте
+`canApply`. Передайте `plan.commands` и `planHash` из JSON-превью в
+`apply_plan`. Добавьте
 `approvalId`, если preview сообщает о необходимости подтверждения. Apply
 возвращает `{ seq, runId, planHash, results }`.
 

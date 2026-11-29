@@ -50,6 +50,7 @@ import {
   isValidTemplateUtcOffsetMinutes,
 } from "@janosik/shared";
 import type { AuthUser } from "@/auth/auth.types";
+import { assertPatMayCreateBoard } from "@/auth/agent-pause";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import {
   actorTypeOf,
@@ -237,6 +238,7 @@ export class BoardsController {
     // Board creation is account-wide `admin` (TASK-166): a board-scoped or
     // worker/reviewer token cannot mint boards outside its mandate.
     assertAccountWidePreset(principal, "board.create");
+    assertPatMayCreateBoard(principal);
     // `@IsOptional()` lets a JSON null through, so normalize it before any
     // lookup. A locale without a template would silently do nothing; every
     // curated template and the legacy starter accept one.
@@ -384,6 +386,7 @@ export class BoardsController {
     if (preview) {
       return this.boards.previewImport(user.id, body);
     }
+    assertPatMayCreateBoard(principal);
     const outcome = await this.idempotency.run({
       scope: "import_boards",
       key: normalizeIdempotencyKey(rawKey),

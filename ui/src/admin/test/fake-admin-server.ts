@@ -2273,6 +2273,7 @@ export class FakeAdminServer {
             columns: 0,
             cards: 0,
             labels: 0,
+            epics: 0,
             links: 0,
             comments: 0,
             attachments: 0,
@@ -2283,6 +2284,7 @@ export class FakeAdminServer {
         members: this.boardMembers[board.id] ?? [],
         columns: this.boardColumns[board.id] ?? [],
         labels: this.boardLabels[board.id] ?? [],
+        epics: [],
         workflowSummary: {
           present: false,
           enabled: false,

@@ -144,7 +144,7 @@ async function openContext(page: Page, title: string, touch: boolean) {
   await expect(page.getByTestId("card-context-menu")).toBeVisible();
 }
 
-for (const width of [390, 1024, 1440]) {
+for (const width of [390, 1024, 1440, 1920, 2560]) {
   for (const theme of ["light", "dark"] as const) {
     test.describe(`${width}px ${theme} epic assignment`, () => {
       test.use({
@@ -227,9 +227,26 @@ for (const width of [390, 1024, 1440]) {
           .getByRole("menuitem", { name: /Checkout reliability/ })
           .click();
         await expect(page.getByTestId("card-context-menu")).toBeHidden();
-        await expect(alphaCard.getByTestId("card-epic-chip")).toContainText(
-          epicTitle,
-        );
+        const epicChip = alphaCard.getByTestId("card-epic-chip");
+        await expect(epicChip).toContainText(epicTitle);
+        if (width === 1440) {
+          await epicChip.hover();
+          await expect(
+            page.getByRole("tooltip", { name: epicTitle }),
+          ).toBeVisible();
+          await expect(epicChip).not.toHaveAttribute("title");
+          await page.mouse.move(0, 0);
+          await page.keyboard.press("Escape");
+          const tooltip = page.getByRole("tooltip", { name: epicTitle });
+          await expect(tooltip).toBeHidden();
+          await expect(epicChip).toHaveAttribute("tabindex", "0");
+          await epicChip.focus();
+          await expect(epicChip).toBeFocused();
+          await expect(tooltip).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(tooltip).toBeHidden();
+          await expect(epicChip).toBeFocused();
+        }
         await expect(
           face(page, "Refresh profile settings").getByTestId("card-epic-chip"),
         ).toHaveCount(0);

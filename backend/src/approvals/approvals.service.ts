@@ -16,6 +16,8 @@ import type {
 } from "@janosik/shared";
 import { BoardAggregateLoader } from "@/boards/board-aggregate-loader";
 import type { PreparedCommand } from "@/commands/command-validation";
+import { assertAgentCanWriteInTransaction } from "@/auth/agent-pause";
+import { env } from "@/config/env";
 import type { AuthPrincipal } from "@/auth/auth-principal";
 import {
   effectiveTokenScope,
@@ -339,10 +341,23 @@ export class ApprovalsService {
     if (row.status !== "pending") throw this.notPending(row);
 
     const now = new Date();
-    const changed = await this.prisma.approvalRequest.updateMany({
-      where: { id: row.id, status: "pending" },
-      data: { status: "cancelled", decidedAt: now },
-    });
+    const write = (tx: Prisma.TransactionClient) =>
+      tx.approvalRequest.updateMany({
+        where: { id: row.id, status: "pending" },
+        data: { status: "cancelled", decidedAt: now },
+      });
+    const changed =
+      env.AGENT_REQUIRE_SESSION && byToken
+        ? await this.prisma.$transaction(async (tx) => {
+            await assertAgentCanWriteInTransaction(
+              tx,
+              boardId,
+              principal,
+              principal.agentSessionId,
+            );
+            return write(tx);
+          })
+        : await write(this.prisma);
     if (changed.count === 0) {
       const fresh = await this.load(boardId, approvalId);
       if (fresh.status === "expired") throw this.expired(fresh);
@@ -846,6 +861,14 @@ export class ApprovalsService {
         `${params.boardId}:${params.principal.apiTokenId}:` +
         `${params.agentSessionId ?? "no-session"}:${planHash}`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      if (env.AGENT_REQUIRE_SESSION) {
+        await assertAgentCanWriteInTransaction(
+          tx,
+          params.boardId,
+          params.principal,
+          params.agentSessionId,
+        );
+      }
       const token = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "ApiToken"
         WHERE id = ${params.principal.apiTokenId!} AND "revokedAt" IS NULL

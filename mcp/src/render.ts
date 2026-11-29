@@ -19,6 +19,7 @@ import {
   boardEpicProgress,
   DEFAULT_CARD_PRIORITY,
   DEFAULT_COMMENT_KIND,
+  epicOf,
 } from "@janosik/shared";
 
 import { bullets, code, formatTimestamp } from "./format.js";
@@ -76,6 +77,7 @@ export function renderBoardSummaries(boards: BoardSummary[]): string {
 export function renderBoard(
   board: Board,
   progress = boardEpicProgress(board),
+  columnWip: Readonly<Record<string, { current: number }>> = {},
 ): string {
   const labels = labelsById(board.labels);
   const epics = new Map(board.epics?.map((epic) => [epic.id, epic]));
@@ -90,7 +92,7 @@ export function renderBoard(
   const columns = board.columns.map((column) => {
     const wip =
       column.wipLimit !== undefined
-        ? ` — WIP ${column.cardIds.length}/${column.wipLimit}`
+        ? ` — WIP ${columnWip[column.id]?.current ?? column.cardIds.length}/${column.wipLimit}`
         : "";
     const cards = column.cardIds
       .map((id) => board.cards[id])
@@ -99,7 +101,7 @@ export function renderBoard(
         const epic =
           card.epicId === undefined ? undefined : epics.get(card.epicId);
         const membership = epic ? ` [epic: ${epic.title}]` : "";
-        return `- ${card.title}${cardBadges(card, labels)}${membership} — ${code(card.id)}`;
+        return `${card.title}${cardBadges(card, labels)}${membership} — ${code(card.id)}`;
       });
     return `## ${column.title}${wip}\n${code(column.id)}\n\n${bullets(cards, "_(empty)_")}`;
   });
@@ -133,8 +135,12 @@ export function renderBoard(
 }
 
 /** A single card in full: fields, description, checklists and links. */
-export function renderCard(card: Card, labels: Label[]): string {
-  const byId = labelsById(labels);
+export function renderCard(
+  card: Card,
+  board: Pick<Board, "labels" | "epics">,
+): string {
+  const byId = labelsById(board.labels);
+  const epic = epicOf(board, card.epicId);
   const lines: string[] = [
     `# ${card.title}`,
     "",
@@ -155,6 +161,7 @@ export function renderCard(card: Card, labels: Label[]): string {
     `- created: ${formatTimestamp(card.createdAt)}`,
     `- updated: ${formatTimestamp(card.updatedAt)}`,
   ];
+  if (epic) lines.push(`- epic: ${epic.title} (${code(epic.id)})`);
   if (card.archivedAt !== undefined) lines.push("- archived: yes");
   if (card.description) lines.push("", "## Description", "", card.description);
 

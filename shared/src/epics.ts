@@ -82,24 +82,28 @@ export function normalizeEpic(value: unknown, index: number): Epic | undefined {
   return epic;
 }
 
-/** Roll up a stream of active card placements in one pass. */
+/** Roll up active card placements, including pre-aggregated column counts. */
 export function countEpicProgress(
   board: Pick<Board, "workflow"> & { columns: readonly { id: string }[] },
   epicIds: readonly string[],
-  placements: Iterable<{ columnId: string; epicId?: string | null }>,
+  placements: Iterable<{
+    columnId: string;
+    epicId?: string | null;
+    count?: number;
+  }>,
 ): Map<string, EpicProgress> {
   const progress = new Map(
     epicIds.map((id) => [id, { total: 0, done: 0, open: 0 }]),
   );
   if (progress.size === 0) return progress;
   const doneColumns = new Set(workflowDoneColumnIds(board));
-  for (const { columnId, epicId } of placements) {
+  for (const { columnId, epicId, count = 1 } of placements) {
     if (epicId == null) continue;
-    const count = progress.get(epicId);
-    if (!count) continue;
-    count.total++;
-    if (doneColumns.has(columnId)) count.done++;
-    else count.open++;
+    const epic = progress.get(epicId);
+    if (!epic) continue;
+    epic.total += count;
+    if (doneColumns.has(columnId)) epic.done += count;
+    else epic.open += count;
   }
   return progress;
 }

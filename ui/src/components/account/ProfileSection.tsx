@@ -6,6 +6,7 @@ import { api, ApiError } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
 import { EmailChangeDialog } from "@/components/account/EmailChangeDialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/Toast";
@@ -261,35 +262,51 @@ export function ProfileSection() {
           </p>
         </div>
 
-        <label className="flex items-start gap-2 text-ui-label text-muted-foreground max-lg:min-h-11 max-lg:items-center">
-          <input
-            type="checkbox"
+        <label
+          htmlFor="account-notify-digest"
+          className="flex cursor-pointer items-start gap-2 text-ui-label text-muted-foreground max-lg:min-h-11 max-lg:items-center"
+        >
+          <Checkbox
+            id="account-notify-digest"
             data-testid="account-notify-digest"
-            className="mt-0.5 h-3.5 w-3.5 rounded border-border"
+            aria-label={t("account.profile.digest")}
+            aria-describedby="account-notify-digest-hint"
+            className="mt-0.5 disabled:opacity-50"
             checked={digest}
             disabled={saving}
-            onChange={(event) => setDigest(event.target.checked)}
+            onCheckedChange={setDigest}
           />
           <span>
             {t("account.profile.digest")}
-            <span className="block text-ui-meta text-muted-foreground">
+            <span
+              id="account-notify-digest-hint"
+              className="block text-ui-meta text-muted-foreground"
+            >
               {t("account.profile.digestHint")}
             </span>
           </span>
         </label>
 
-        <label className="flex items-start gap-2 text-ui-label text-muted-foreground max-lg:min-h-11 max-lg:items-center">
-          <input
-            type="checkbox"
+        <label
+          htmlFor="account-notify-attention"
+          className="flex cursor-pointer items-start gap-2 text-ui-label text-muted-foreground max-lg:min-h-11 max-lg:items-center"
+        >
+          <Checkbox
+            id="account-notify-attention"
             data-testid="account-notify-attention"
-            className="mt-0.5 h-3.5 w-3.5 rounded border-border"
+            aria-label={t("account.profile.attention")}
+            aria-describedby="account-notify-attention-hint"
+            className="mt-0.5 disabled:opacity-50"
             checked={attention}
             disabled={saving}
-            onChange={(event) => setAttention(event.target.checked)}
+            onCheckedChange={setAttention}
           />
           <span>
             {t("account.profile.attention")}
-            <span className="block text-ui-meta text-muted-foreground">
+            <span
+              id="account-notify-attention-hint"
+              className="block text-ui-meta text-muted-foreground"
+            >
               {t("account.profile.attentionHint")}
             </span>
           </span>

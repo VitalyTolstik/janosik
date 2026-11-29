@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { test, expect } from "@/fixtures/admin.js";
 import type { BoardFixture } from "@/fixtures/board.js";
 import { appLink, boardLink, signInAt } from "@/helpers/navigation.js";
@@ -98,6 +101,7 @@ test("B6: board detail shows meta, counters, members, columns and labels", async
     "Members",
     "Columns",
     "Cards",
+    "Epics",
     "Labels",
     "Links",
     "Comments",
@@ -120,6 +124,140 @@ test("B6: board detail shows meta, counters, members, columns and labels", async
       .getByTestId("admin-board-detail-members")
       .getByRole("link", { name: board.email, exact: true }),
   ).toBeVisible();
+});
+
+test("shows epic health and audits cleanup of a still-empty epic", async ({
+  page,
+  admin,
+  board,
+}) => {
+  const backlog = await board.column("Backlog");
+  const done = await board.column("Done");
+  const healthy = randomUUID();
+  const empty = randomUUID();
+  const completed = randomUUID();
+  for (const [position, [id, title]] of [
+    [healthy, "Healthy epic"],
+    [empty, "Empty epic"],
+    [completed, "Completed epic"],
+  ].entries()) {
+    await board.command({
+      type: "ADD_EPIC",
+      epic: {
+        id,
+        title,
+        position,
+        color: "rose",
+        status: "active",
+        ownerId: board.userId,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+  }
+  const finished = await board.card(done, "Finished task");
+  const secondFinished = await board.card(done, "Another finished task");
+  const open = await board.card(backlog, "Open task");
+  const archived = await board.card(backlog, "Archived task");
+  const late = await board.card(backlog, "Late task");
+  for (const [epicId, cardId] of [
+    [healthy, finished],
+    [healthy, secondFinished],
+    [completed, open],
+    [empty, archived],
+  ]) {
+    await board.command({ type: "SET_CARD_EPIC", epicId, cardId });
+  }
+  await board.command({ type: "ARCHIVE_CARD", cardId: archived });
+  await board.command({
+    type: "SET_EPIC_STATUS",
+    epicId: completed,
+    status: "completed",
+  });
+
+  await loginAsMaster(page, ownerCredentials());
+  await page.goto(adminPath("boards/" + board.id));
+  const panel = page.getByTestId("admin-board-detail-epics");
+  const row = (name: string) =>
+    panel.getByRole("row").filter({ hasText: name });
+  await expect(panel.getByRole("row")).toHaveCount(4);
+  await expect(row("Healthy epic")).toContainText(board.email);
+  await expect(row("Healthy epic")).toContainText("2/2 done · 0 open");
+  await expect(row("Healthy epic")).toContainText("OK");
+  await expect(row("Completed epic")).toContainText(
+    "Completed with open cards",
+  );
+  await expect(row("Completed epic")).toContainText("0/1 done · 1 open");
+
+  const cleanup = panel.getByRole("button", { name: "Delete empty epic" });
+  await expect(cleanup).toHaveCount(1);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const epicTable = panel.getByTestId("admin-table-scroll");
+  await expect
+    .poll(() =>
+      epicTable.evaluate((table) => table.scrollWidth - table.clientWidth),
+    )
+    .toBe(0);
+  await cleanup.click();
+  await board.command({ type: "SET_CARD_EPIC", epicId: empty, cardId: late });
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expectToast(page, "The epic changed. Review its current state.");
+  await expect(row("Empty epic")).toContainText("0/1 done · 1 open");
+  await expect(cleanup).toHaveCount(0);
+
+  await board.command({ type: "SET_CARD_EPIC", epicId: null, cardId: late });
+  await page.reload();
+  await cleanup.click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expectToast(page, "Empty epic deleted");
+  await expect(row("Empty epic")).toHaveCount(0);
+  await expect(panel.getByRole("row")).toHaveCount(3);
+  await expectAudit(admin, {
+    action: "board.command",
+    targetId: board.id,
+    detailsText: "DELETE_EPIC",
+  });
+  await expectAudit(admin, {
+    action: "board.command",
+    targetId: board.id,
+    detailsText: board.email,
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("janosik-theme", "dark"));
+  await page.goto(adminPath("boards/" + board.id + "?lng=ru"));
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(panel.getByRole("heading", { name: "Эпики" })).toBeVisible();
+  await expect(panel.getByText("Готово 2 из 2, открыто 0")).toBeVisible();
+  await expect(panel.locator("td.admin-epics-no-action")).toHaveCount(2);
+  for (const cell of await panel.locator("td.admin-epics-no-action").all()) {
+    await expect(cell).toBeHidden();
+  }
+  await expect(
+    panel.getByText("Завершён с открытыми карточками"),
+  ).toBeVisible();
+  const axeSource = readFileSync(
+    createRequire(import.meta.url).resolve("axe-core"),
+    "utf8",
+  );
+  await page.evaluate(axeSource as unknown as () => void);
+  const violations = await panel.evaluate(async (region) => {
+    const { axe } = window as unknown as { axe: typeof import("axe-core") };
+    const result = await axe.run(region, {
+      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+    });
+    return result.violations.map(({ id, nodes }) => ({
+      id,
+      targets: nodes.map(({ target }) => target),
+    }));
+  });
+  expect(violations).toEqual([]);
 });
 
 test("admin content and boards navigation keep the app base", async ({
