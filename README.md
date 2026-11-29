@@ -1,6 +1,6 @@
 # Janosik
 
-A self-hosted **Kanban board for teams and AI agents**. Server mode provides accounts, shared boards and realtime sync. The UI and API share one pure reducer and a command log; the installable PWA can reopen cached pages offline.
+A self-hosted **Kanban board for teams and AI agents**. Server mode provides accounts, shared boards, realtime sync and **board epics** with progress, subtasks and a detail view. The UI and API share one pure reducer and a command log; the installable PWA can reopen cached pages offline; the bundled MCP server lets compatible agents drive the same board through a scoped API key.
 
 [![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -10,23 +10,25 @@ A self-hosted **Kanban board for teams and AI agents**. Server mode provides acc
 [![CI](https://github.com/VitalyTolstik/janosik/actions/workflows/ci.yml/badge.svg)](https://github.com/VitalyTolstik/janosik/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE)
 
+**Current release:** app **v0.3.0** · MCP **`@janosik/mcp` 0.6.0** · self-host image `ghcr.io/vitalytolstik/janosik`.
+
 > Janosik runs in **server mode** in development and production. The UI applies edits optimistically, then sends them to the API as commands (`POST /boards/:id/commands`); the UI and API use the same `boardReducer`. Unit tests can exercise the reducer without an API. The PWA caches its app shell and assets, so previously loaded pages can reopen offline, but saving changes requires a server connection. Realtime updates use SSE and resume from `?since=` after a dropped connection. See [ROADMAP.md §7](./ROADMAP.md) for the architecture history.
 
 ---
 
 ## Repository layout — the workspaces
 
-This is an **npm workspaces monorepo** with one root lockfile. `ui`, `shared` and `backend` make up the application; `brand`, `site`, `video` and `mcp` support its design system, website, media and agent integrations; `e2e` holds browser-test infrastructure. Install dependencies once with `npm install` from the repository root.
+This is an **npm workspaces monorepo** with one root lockfile. `ui`, `shared` and `backend` make up the application; `brand`, `site`, `video`, `mcp` and `skills` support its design system, website, media and agent integrations; `e2e` holds the Playwright browser suite and its isolated Docker runner. Install dependencies once with `npm install` from the repository root.
 
 | Workspace | npm name | What it is | How it runs |
 | --- | --- | --- | --- |
 | **`ui/`** | `@janosik/ui` | The **frontend**: the whole single-page app — board/calendar/table/watch views, drag & drop, card dialog, search, settings, i18n, PWA service worker, the login screen and the master panel. It talks to the backend over `fetch`. | Vite dev server (`npm run dev`, master panel at `/admin`) or static files from `ui/dist` (master panel at `/app/admin` in the self-host image) |
-| **`shared/`** | `@janosik/shared` | A **TypeScript library with no build step and no runtime of its own**: the domain model (`Board`/`Column`/`Card`/`Label`), the pure `boardReducer` (the single implementation of every board operation), its inverse for undo, command validation, export/import serialization, storage keys — plus the **typed API contracts** (user and admin DTOs). | Nothing to run. `ui` and `backend` import its `.ts` sources directly through aliases, so client and server literally share the same types and the same reducer logic |
+| **`shared/`** | `@janosik/shared` | A **TypeScript library with no build step and no runtime of its own**: the domain model (`Board`/`Column`/`Card`/`Label`/`Epic`), the pure `boardReducer` (the single implementation of every board operation), its inverse for undo, command validation, export/import serialization, storage keys — plus the **typed API contracts** (user and admin DTOs). | Nothing to run. `ui` and `backend` import its `.ts` sources directly through aliases, so client and server literally share the same types and the same reducer logic |
 | **`backend/`** | `@janosik/backend` | The **server**: a NestJS API on PostgreSQL — auth (JWT + refresh rotation + argon2id), boards/members, the command log that persists UI actions, comments/activity, and the isolated master-admin contour (`/api/v1/admin/*`). | Node process (`npm run build:backend` + `npm run start -w backend`); dev DB via Docker Compose |
 | **`brand/`** | `@janosik/brand` | Shared brand assets and design tokens. | Imported by the UI and site; has its own tests and lint script. |
 | **`site/`** | `@janosik/site` | Astro marketing site and Starlight documentation, with English and Russian content. | `npm run dev:site` or `npm run build:site`. |
 | **`video/`** | `@janosik/video` | Remotion scenes and scripts for recording and rendering product clips. | `npm run studio -w video` or `npm run render -w video`. |
-| **`mcp/`** | `@janosik/mcp` | MCP server that lets compatible AI clients work with Janosik through scoped API keys. | `npm run dev -w mcp`, or use the published `@janosik/mcp` package. |
+| **`mcp/`** | `@janosik/mcp` | MCP server (87 tools in 16 groups) for boards, epics, cards, sessions, plans, approvals and runs, over stdio or Streamable HTTP, through scoped API keys. | `npm run dev -w mcp`, or use the published `@janosik/mcp` 0.6.0 package. |
 
 Why `shared` matters: a board mutation is written **once** (in the reducer), executed in the browser for instant feedback and on the server when the command arrives — so a card can never move differently in the UI and in the database. The same applies to validation and to DTO types: change a field in `shared/src/admin.ts` and both sides fail to compile until they agree.
 
@@ -35,7 +37,7 @@ janosik/                        # npm workspaces root (one package-lock.json)
 ├─ ui/                          # @janosik/ui — the React PWA (see tree below)
 ├─ shared/                      # @janosik/shared — the domain library
 │  └─ src/
-│     ├─ types/kanban.ts        # Board / Column / Card / Label + LIMITS
+│     ├─ types/kanban.ts        # Board / Column / Card / Label / Epic + LIMITS
 │     ├─ store/
 │     │  ├─ board-reducer.ts    # the pure reducer — every board action
 │     │  ├─ invert.ts           # inverse actions for undo/redo
@@ -57,7 +59,7 @@ janosik/                        # npm workspaces root (one package-lock.json)
 ├─ site/                        # @janosik/site — marketing site and documentation
 ├─ video/                       # @janosik/video — product demo clips
 ├─ mcp/                         # @janosik/mcp — the MCP server: the board as agent tools
-│  ├─ src/                      # client + 16 tool groups (87 tools), toolset gating
+│  ├─ src/                      # client + 16 tool groups (87 tools), epics, sessions, toolset gating
 │  ├─ server.json               # MCP Registry metadata (published as io.github.vitalytolstik/janosik)
 │  └─ scripts/smoke.mjs         # live smoke test against a running instance
 ├─ skills/janosik/              # workflow guidance for AI agents using the MCP tools
@@ -82,13 +84,14 @@ janosik/                        # npm workspaces root (one package-lock.json)
 ## Highlights
 
 - **Four board views** — Kanban, **Calendar** (drag deadlines, "unscheduled" panel, week/month, day panel), **Table** (sorting, inline editing, configurable columns) and **Watch** (a read-only status view with a live activity feed and 20/50/100-item pages).
+- **Board epics** — the **Backlog** holds epics in the same mixed row window as cards. Create an epic from the column footer, drag cards in or assign them from the card dialog, and see subtask progress on the collapsed tile. The epic detail shows status, owner, dates and every subtask across columns; edit, complete, reopen or soft-delete it without moving its cards. Epics survive export/import, support undo and SSE, appear in filters and the board-wide `Epics N` list, and are exposed over MCP and the master panel.
 - **Card density** — a `Simplify design` toggle switches every card to a compact one-line tile (title, label dots, blocked marker, checklist progress, priority and assignee) with far fewer elements; the full face stays one click away in the card dialog.
 - **Drag & drop** — move cards within/between columns and reorder columns (`@dnd-kit`), inline Trello-style "+" zones, keyboard sensor and drag overlay.
 - **Rich card content** — WYSIWYG description (MDXEditor) that is the card's document (up to 64k characters), checklists with progress badges (items up to 500 characters), due dates with overdue/soon badges, color/gradient covers, 14-color labels, and a machine-readable acceptance-criteria / definition-of-done contract that agents write over MCP and board members can edit in the card dialog.
 - **Attachments** — paste files into descriptions or add them directly; description uploads follow edits and undo/redo. Video uploads can be processed in the background for browser playback; see the [card guide](./site/src/content/docs/docs/user-guide/cards.md#attachments) for limits and retention.
 - **Card & board archive** — Trello-style archiving with restore (WIP-aware), plus retention-based soft delete and a `Recently deleted` restore view; board archive with admin restore.
-- **Multi-boards** — switcher, create/rename/archive/delete, deep links `/board/:id`, global search across boards with snippets.
-- **Search & filters** — by title/description/labels, label ANY/ALL matching, due status, creation date; hotkeys `/` and `Ctrl/Cmd+K`, match counter.
+- **Multi-boards** — switcher, create (blank, from a template or an example board), rename/archive/delete, deep links `/board/:id`, global search across boards with snippets.
+- **Search & filters** — by title/description/labels/epic, label ANY/ALL matching, due status, creation date; hotkeys `/` and `Ctrl/Cmd+K`, match counter.
 - **WIP limits** — per-column caps with counters, blocked composers/drags and toasts.
 - **Activity feed** — per-card event history covering every board action, with relative timestamps and an "Agent" badge on entries an agent's API token caused.
 - **Keyboard-first** — shortcut palette (`?`), `j/k` cursor navigation, `n`/`c` composers, `e`/`Enter` edit.
@@ -97,11 +100,12 @@ janosik/                        # npm workspaces root (one package-lock.json)
 - **Server mode** — sign in to work with boards stored in PostgreSQL. The UI applies edits optimistically and sends each one through the command log (`POST /boards/:id/commands`); rejected edits roll back with a message. Per-entity version checks protect typed text from a stale undo. A request already in flight can finish during a reload. The no-API local-only mode is used by unit tests; development and production builds require the API.
 - **Realtime** — a `GET /boards/:id/events` SSE stream carries every committed command (`{type, seq, action, actorId}`) and the client replays foreign actions through the very same reducer. Edits appear in other browsers with no reload; a dropped stream resumes exactly where it stopped (`?since=`) and window focus remains the fallback. Your own commands are never applied twice, and a stale undo still refuses to clobber someone else's text.
 - **Shared boards** — a **Members (N)** dialog in the header: admins invite by email, switch roles (`ADMIN`/`MEMBER`/`VIEWER`), bound a viewer's access with an expiry date ("access expired" badge) and remove members — the last admin can never be demoted or removed. Invitations are **opt-in**: the invitee gets a badge on the header bell and accepts or declines there; nothing is shared until they accept. Everyone else sees the same member list read-only, and a `VIEWER` gets a genuinely read-only board: no drag, no composers, no menus, no inline editors, a read-only card dialog — while the server independently answers 403 to every mutation.
-- **Master panel** — a separate `/app/admin` area for the platform operator: metrics, all users and boards, command log, audit trail and moderation (block a user and their sessions die instantly, revoke API tokens, archive/soft-delete a board, create accounts with a one-time password). Master accounts live outside the user table, have their own login, cookie and JWT audience, and are created only by the server CLI (`npm run admin:create -w backend`); `OWNER` can add more masters, `OPERATOR` cannot. Panel tables are **schema-first**: columns are named after Prisma fields (`Board.id`, `BoardMember.userId`, `Card.columnId`, `Comment.authorId`, …), foreign keys are shown as copyable IDs (title/email only as a caption) and search matches those IDs — a row can be traced to its parents even when names are not unique.
-- **AI agents (MCP + skill)** — `@janosik/mcp` gives compatible clients (Claude, Cursor, VS Code, opencode and Codex) access to board tools through a personal API key. The `janosik` skill provides workflow guidance: claim a card under a temporary lease, keep its description, checklist and comments structured, and return blocked work with evidence. Keys can be scoped to one board, made read-only and rate-limited. Commands retain actor attribution, history and undo. See [Drive it from an AI agent](#drive-it-from-an-ai-agent-mcp--skill).
-- **Performance** — the editor and calendar load on demand; vendor libraries use separate cacheable chunks, and board rows and cards are memoized. Performance measurements and their test conditions are recorded in [docs/PERF-BASELINE.md](./docs/PERF-BASELINE.md).
+- **Master panel** — a separate `/app/admin` area for the platform operator: metrics, all users and boards, board epics with progress/health and safe cleanup, command log, audit trail and moderation (block a user and their sessions die instantly, revoke API tokens, archive/soft-delete a board, create accounts with a one-time password). Master accounts live outside the user table, have their own login, cookie and JWT audience, and are created only by the server CLI (`npm run admin:create -w backend`); `OWNER` can add more masters, `OPERATOR` cannot. Panel tables are **schema-first**: columns are named after Prisma fields (`Board.id`, `BoardMember.userId`, `Card.columnId`, `Comment.authorId`, …), foreign keys are shown as copyable IDs (title/email only as a caption) and search matches those IDs — a row can be traced to its parents even when names are not unique.
+- **AI agents (MCP + skill)** — `@janosik/mcp` 0.6.0 gives compatible clients (Claude, Cursor, VS Code, opencode and Codex) 87 tools in 16 groups through a personal API key: boards, epics, cards, checklists, comments, plans, approvals, runs, agent sessions and more. The same package ships a shared Streamable HTTP gateway for agent fleets, and operators can require a live agent session for API-token writes. The `janosik` skill provides workflow guidance: claim a card under a temporary lease, keep its description, checklist and comments structured, check the workflow gates and return blocked work with evidence. Keys can be scoped to one board, made read-only and rate-limited. Commands retain actor attribution, history and undo. See [Drive it from an AI agent](#drive-it-from-an-ai-agent-mcp--skill).
+- **Performance & scale** — the board read model serves a summary plus paged card detail with ETag/304 and gzip/Brotli, an aggregate cache absorbs repeated reads, the Backlog virtualizes mixed epic/card rows, and the editor and calendar load on demand. For larger installations, `docker-compose.scale.yml` runs 2–4 API replicas behind the bundled nginx/Caddy overlays with SSE resume and shared Redis budgets. Performance measurements and their test conditions are recorded in [docs/PERF-BASELINE.md](./docs/PERF-BASELINE.md).
 - **Data safety** — debounced saves, JSON export/import (25 MB import/export envelope, 10 MB command bodies), automatic local backups in the no-API build (20 snapshots, rotated; server mode deliberately does not create backups), self-service export/delete, error boundary + toasts, input/collection limits everywhere.
 - **Themes & polish** — dark/light with no-flash preflight, four board backgrounds, adjustable column glass, `prefers-reduced-motion`, custom scrollbars.
+- **Accessibility & touch** — a 14px body scale across board, card, admin and account surfaces; 44px touch targets; visible focus rings and keyboard access to board and epic tiles, menus and dialogs; axe-checked layouts at 390/768/1024/1440 in light and dark.
 - **i18n** — English & Russian with type-safe keys and pluralization; 12h/24h time format toggle.
 - **Brand** — Space Grotesk wordmark (self-hosted) + animated "Перо Яношика" feather logo.
 
@@ -113,22 +117,23 @@ janosik/                        # npm workspaces root (one package-lock.json)
 | --- | --- |
 | UI | React 18, TypeScript 5.9 (strict) |
 | Build | Vite 8 (Rolldown), Tailwind CSS v4 (CSS-first, `@theme inline`) |
-| Components | shadcn/ui + Radix primitives (dialog, dropdown, popover, tooltip, slot) |
+| Components | Base UI + Radix primitives (dialog, dropdown, popover, tooltip, context menu, slot); local shadcn-style wrappers |
 | Rich text | `@mdxeditor/editor` (WYSIWYG description, hardened import pipeline) |
 | Drag & drop | `@dnd-kit/core` + `@dnd-kit/sortable` (board), native HTML5 DnD (calendar) |
 | Calendar | `react-day-picker` (lazy-loaded, locale on demand), `date-fns` |
-| State | React `useReducer` (pure reducer in `shared`, 30+ actions) + context |
+| State | React `useReducer` (pure reducer in `shared`, 50+ actions) + context, command log and optimistic server sync |
 | Router | `react-router-dom` (`BrowserRouter`, `/board/:id`, `?card=` deep links; SPA-fallback: `deploy/nginx.conf`) |
 | PWA | Hand-rolled service worker + web manifest (zero extra deps) |
 | i18n | `i18next`, `react-i18next`, `i18next-browser-languagedetector` |
 | Fonts | `@fontsource/space-grotesk` (self-hosted, no CDN) |
 | Shared | `@janosik/shared` — domain model, reducer + inverse, validation, DTO contracts (imported as TS source, no build step) |
 | Backend | NestJS 11, Prisma 6, PostgreSQL 16, JWT (`@nestjs/jwt`) + refresh rotation, argon2id, helmet, rate limiting |
-| Tests | Vitest + React Testing Library (UI, shared, brand, site and MCP); Jest + Supertest (backend unit and API end-to-end tests against PostgreSQL) |
+| Tests | Vitest + React Testing Library (UI, shared, brand, site and MCP); Jest + Supertest (backend unit and API end-to-end tests against PostgreSQL); Playwright + Google Chrome for the browser suite |
+| Agent protocol | MCP over stdio or Streamable HTTP (`@janosik/mcp` 0.6.0, 87 tools in 16 groups) |
 
-Browser E2E infrastructure uses Playwright with Google Chrome and an isolated
-self-host stack. See [e2e/README.md](./e2e/README.md) for setup and commands;
-the browser scenarios are being added under TASK-162.
+Browser E2E uses Playwright with Google Chrome and an isolated self-host stack,
+sharded across eight CI jobs (board, admin, no-mail, security). See
+[e2e/README.md](./e2e/README.md) for setup and commands.
 
 ---
 
@@ -384,17 +389,20 @@ Rules worth knowing:
 Janosik lets AI agents and people work on shared boards. The MCP server provides
 the tools; the skill describes a consistent workflow for using them:
 
-- **`@janosik/mcp` — the tools.** An MCP server (87 tools across 16 groups)
-  for boards, columns, cards, labels, checklists, links, comments, activity,
-  attachments, agent sessions, approvals and run inspection. Optional toolsets add members,
-  share links and account identity. Any compatible MCP client can connect with a personal
-  API key (`jnk_…`) whose scope preset decides what it may read and write.
-  Writes use the same command log as the UI, so they can be
-  undone and stream live to other board members.
+- **`@janosik/mcp` 0.6.0 — the tools.** An MCP server (87 tools across 16
+  groups) for boards, **epics**, columns, cards, labels, checklists, links,
+  comments, activity, attachments, agent sessions, approvals, plans and run
+  inspection. Optional toolsets add members, share links and account identity.
+  Any compatible MCP client can connect with a personal API key (`jnk_…`)
+  whose scope preset decides what it may read and write. Writes use the same
+  command log as the UI, so they can be undone and stream live to other board
+  members. The same package ships `janosik-mcp-http`, a shared Streamable HTTP
+  gateway for agent fleets.
 - **`skills/janosik` — workflow guidance.** It tells the agent to read before
-  writing, claim a card under a time-limited lease, keep its description,
-  checklist and comments structured, use reserved `agent:*` labels, and return
-  blocked work with evidence instead of marking it Done.
+  writing, start and heartbeat an agent session, claim a card under a
+  time-limited lease, keep its description, checklist and comments structured,
+  use reserved `agent:*` labels, check the configured workflow before a move,
+  and return blocked work with evidence instead of marking it Done.
 
 ### 1. Get an API key
 
@@ -443,6 +451,15 @@ tools; member, share and account-identity tools are opt-in
 (`observer`, `worker`, `reviewer`, `admin`) and an optional `trustedCi` flag;
 destructive actions need a human approval unless the key is trusted CI.
 
+**Agent sessions.** Before the first write, call `janosik_start_session` on the
+target board and keep using the same MCP connection; send
+`janosik_heartbeat` with the current card and progress about once a minute, and
+finish with `janosik_end_session`. Operators can require a live session for
+API-token board writes with `AGENT_REQUIRE_SESSION=true`. The MCP client
+explains how to recover from `agent_session_required` (start on that board) and
+`agent_session_stale` (heartbeat and retry), while reads and plan previews stay
+available.
+
 ### 3. Add the skill
 
 Drop `skills/janosik/` into your harness's skills directory — Claude Code:
@@ -456,7 +473,10 @@ configuration; it provides Janosik-specific guidance for working with cards.
 The agent claims a card under an **atomic lease** (`janosik_claim_card`, released with
 `janosik_release_card`): the server refuses a claim while another member still
 holds a live lease, and the lease expires automatically if an agent stops
-responding. It comments as it goes, fills the description and checklist, moves
+responding. For a multi-card feature it can create an epic with
+`janosik_create_epic`, attach each card through `epicId`, read the epic's
+progress with `janosik_get_board` and complete it with `janosik_update_epic`.
+It comments as it goes, fills the description and checklist, moves
 it **In Progress → Review → Done**, and on a bug moves it **back** (to Bugs /
 In Progress) with a comment describing the defect — so a reviewer sees the card
 travel forward, back and forward again, with a reason at every turn. That
@@ -526,22 +546,22 @@ Workspace-specific extras worth knowing:
 ui/
 ├─ public/                  # PWA: manifest, icons
 ├─ src/
-│  ├─ admin/                # master panel: pages, admin-client, i18n, fake API
+│  ├─ admin/                # master panel: pages (including epics), admin-client, i18n, fake API
 │  ├─ api/                  # fetch client (tokens, auth-lost callback, keepalive commands)
 │  ├─ auth/                 # AuthContext (session, login/register/logout)
 │  ├─ components/
-│  │  ├─ board/             # Columns, cards, card dialog, filters, views (board/calendar/table/watch)
+│  │  ├─ board/             # Columns, cards, epics, card dialog, filters, views (board/calendar/table/watch)
 │  │  ├─ auth/              # LoginPage, logout confirmation
 │  │  ├─ account/           # personal panel: profile, password, API keys, preferences
 │  │  ├─ editor/            # MDXEditor description editor (plugins, code blocks, i18n)
-│  │  └─ ui/                # shadcn/ui + Radix primitives
+│  │  └─ ui/                # Base UI + Radix primitives and local wrappers
 │  ├─ hooks/                # theme, board background, column glass, card labels
 │  ├─ i18n/                 # i18next setup (keys typed from the EN catalog), time format
 │  ├─ locales/              # en/ru translation.json
 │  ├─ pwa/                  # service worker + its registration (production only)
-│  ├─ store/                # BoardContext, history, server-sync, persistence adapters
+│  ├─ store/                # BoardContext, summary/detail read model, history, server-sync, persistence
 │  ├─ types/                # UI-only types (domain model lives in @janosik/shared)
-│  ├─ utils/                # storage, persistence, backups, serialization, dnd, filter, due dates
+│  ├─ utils/                # storage, persistence, backups, serialization, dnd, backlog rows, filter, due dates
 │  ├─ App.tsx               # Provider tree + layout (+ lazy master panel route)
 │  ├─ main.tsx              # Theme preflight + SW registration + entry point
 │  └─ index.css             # Design tokens (Tailwind v4 @theme)
@@ -556,11 +576,12 @@ ui/
 
 ## Architecture (30 seconds)
 
-- **Normalized data model** — a `Board` holds ordered `Column[]`, a `Record<string, Card>` and `Label[]`. Reordering = reordering id arrays. Archived cards stay in the map with `archivedAt` and are dropped from `column.cardIds` until restored.
-- **Pure reducer in `shared`** — `boardReducer` (30+ actions) is a pure function; every action returns a new board, which makes undo/redo, coalescing and testing trivial. The backend executes the identical reducer when a command reaches the command log, so UI and server can never diverge.
+- **Normalized data model** — a `Board` holds ordered `Column[]`, a `Record<string, Card>`, `Label[]` and `Epic[]`. Reordering = reordering id arrays. Archived cards stay in the map with `archivedAt` and are dropped from `column.cardIds` until restored.
+- **Board epics** — an epic is a board-scoped record with a title, status and dates; a card carries an optional `epicId`. `ADD_EPIC`/`UPDATE_EPIC`/`SET_EPIC_STATUS`/`DELETE_EPIC` go through the same reducer and command log as card actions, so undo, SSE, history and MCP all see them. The Backlog row model interleaves epic tiles and cards; a soft-deleted epic leaves its cards in place.
+- **Pure reducer in `shared`** — `boardReducer` (50+ actions) is a pure function; every action returns a new board, which makes undo/redo, coalescing and testing trivial. The backend executes the identical reducer when a command reaches the command log, so UI and server can never diverge.
 - **One provider, three contexts** — `BoardProvider` owns state, debounced persistence (400 ms), per-board history, hotkeys and auto-backups in local mode. It publishes the board data, the actions (assembled once, so write-only components never re-render) and undo availability separately. Components only call typed convenience actions (`addCard`, `moveCard`, …).
 - **Persistence is swappable — and was swapped** — the `DebouncedPersistence` interface wraps `localStorage` for the local mode; server mode adds a fetch adapter (`ui/src/api/client.ts` + `ui/src/store/server-sync.ts`) that ships the same actions to the command log **without touching the reducer or the UI** (optimistic updates on top of the same actions). In server mode board data is deliberately not mirrored into `localStorage` (accounts on a shared browser must not see each other's boards).
-- **Performance** — the MDXEditor description editor and the calendar are lazy-loaded on first use; vendor libraries are split into stable chunks that the service worker caches; columns, cards, insert zones and table rows are memoized, so typing in one card re-renders only its own column (or table row) — the cost per keystroke no longer grows with the board.
+- **Performance** — the board shell hydrates from a summary plus paged card detail (`GET /boards/:id/summary` and `/cards`, with ETag/304 and gzip/Brotli), then streams the remaining summaries in the background; an aggregate cache serves repeated board reads. The MDXEditor description editor and the calendar are lazy-loaded on first use; vendor libraries are split into stable chunks that the service worker caches; the Backlog virtualizer handles mixed epic/card rows; columns, cards, insert zones and table rows are memoized, so typing in one card re-renders only its own column (or table row) — the cost per keystroke no longer grows with the board.
 
 See [ROADMAP.md](./ROADMAP.md) for project priorities, architecture decisions and task status.
 
@@ -576,12 +597,12 @@ See [ROADMAP.md](./ROADMAP.md) for project priorities, architecture decisions an
    npm run format:check
    npm test
    npm run test:backend   # needs the PostgreSQL test database running
-   npm run test:docker -w e2e -- --pass-with-no-tests # Docker + Google Chrome
+   npm run test:docker -w e2e -- tests/app  # Docker + Google Chrome
    npm run build
    npm run size
    ```
 
-3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Google Chrome Playwright job against the Docker stack; browser scenarios are tracked in [ROADMAP.md](./ROADMAP.md) under TASK-162. Until the first scenario lands, an empty browser suite is allowed.
+3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Google Chrome Playwright suites against disposable Docker stacks, sharded across board, admin, no-mail and security jobs. New browser coverage goes in `e2e/tests/app` or `e2e/tests/admin`; see [e2e/README.md](./e2e/README.md).
 4. New UI strings land in both `src/locales/en` and `src/locales/ru` synchronously; colors come only from the design tokens in `src/index.css`.
 5. Change the data model, a board operation, validation or an API contract in `@janosik/shared` first — both `ui` and `backend` compile against it.
 6. The backend follows the fixed stack in `ROADMAP.md` §7 (NestJS/Prisma/PostgreSQL/JWT) and its iteration order.

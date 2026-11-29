@@ -6,8 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Added
 
+- Board epics: the Backlog holds epics in the same mixed row window as cards,
+  with create/edit/complete/reopen/delete, drag-in and card-dialog assignment,
+  progress on the collapsed tile, an epic detail across columns, filters,
+  optimistic command-log updates, undo, SSE and a read endpoint. Export,
+  share and viewer surfaces keep their existing contracts.
+- Epic administration: the master panel lists epics with progress and health,
+  records epic changes in the audit trail and safely cleans up empty epics.
+- MCP 0.6.0: `janosik_create_epic`, `janosik_update_epic` and
+  `janosik_delete_epic`, epic-scoped `janosik_get_board` reads, board-wide
+  `columnWip` counts and an opt-in `AGENT_REQUIRE_SESSION` mode. The Janosik
+  skill requires a work checklist and checks workflow gates before a move.
 - Agent sessions can be required for API-token board writes with
   `AGENT_REQUIRE_SESSION=true`. Upgrade the MCP client before enabling the
   server flag. Starting a session accepts an idempotency key, and the MCP

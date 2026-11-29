@@ -15,6 +15,28 @@ specific release, set `JANOSIK_TAG` in `.env` (see
 
 ## Unreleased
 
+## 0.3.0 - 2026-11-30
+
+### Added
+
+- **Board epics.** The Backlog now holds epics next to cards. Create one from
+  the column footer, drag cards in or assign them from the card dialog, and
+  see subtask progress on the collapsed tile. The epic detail shows status,
+  owner, dates and every subtask across columns; edit, complete, reopen or
+  soft-delete it without moving its cards. Epics have filters, a board-wide
+  `Epics N` list, table/calendar/watch presence, command-log undo, realtime
+  updates and MCP tools.
+- **Epic administration.** The master panel lists epics with progress and
+  health, records changes in the audit trail and safely removes empty epics.
+- **Agent workflow.** MCP 0.6.0 adds the epic tools above, epic-scoped reads
+  and board-wide WIP counts. Operators can require a live agent session
+  (`AGENT_REQUIRE_SESSION=true`) for API-token board writes; the Janosik skill
+  now checks workflow gates and a work checklist. The shared MCP HTTP gateway
+  serves many agent sessions from one image.
+- **Faster boards.** The board read model serves a summary plus paged card
+  detail with ETag/304, gzip/Brotli, server-side search and an aggregate
+  cache; the Backlog is virtualized and the API can run as 2–4 replicas
+  behind the bundled nginx/Caddy overlay.
 - Self-hosting can scale the API horizontally: the optional
   `docker-compose.scale.yml` overlay runs 2–4 replicas behind nginx or Caddy,
   with a shared uploads volume, one-shot migrations, health-gated rollout and a
@@ -78,6 +100,25 @@ specific release, set `JANOSIK_TAG` in `.env` (see
 - Export schema v3 includes board policy; old clients reject v3. Board exports omit
   uploads and agent-control history. See the [runbook](/docs/runbooks/) for
   backup, restore drill and rollback.
+
+### Changed
+
+- The interface uses a 14px body scale, a priority-based header and 44px touch
+  targets; contrast, focus rings, keyboard access and the 390/768/1024 layouts
+  were rechecked across board, card, admin and account surfaces. The right
+  inspector is gone, and saved views, filters, bulk actions and the `⌘K`
+  palette share one state.
+- The board switcher can start from a template or an example board, and the
+  card dialog keeps epic, labels and properties together.
+
+### Fixed
+
+- Reopening an epic from its detail reveals the restored Backlog tile inside
+  the scrollport at 390px; the footer shows one `+ New epic` action.
+- Deep links open the card editor even before the read model has loaded the
+  card, and a stale page no longer hides a card that another member moved.
+- Undo after another member's move no longer overwrites newer board state;
+  comments keep their edit history and kind filters after a reload.
 
 ## 0.2.0 - 2026-11-08
 

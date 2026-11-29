@@ -563,7 +563,7 @@ Compose также читает переменные, которые API не п
 | `POSTGRES_USER` | `janosik` в `.env.example` | Пользователь базы данных, создаётся при первом `up`. |
 | `POSTGRES_PASSWORD` | `change-me` в `.env.example` (обязательна) | Пароль базы данных. Задайте надёжный: пока он равен `change-me`, контейнер не запускается. |
 | `POSTGRES_DB` | `janosik` в `.env.example` | Имя базы данных. |
-| `JANOSIK_TAG` | `latest` | Тег образа для запуска, например `v0.2.0`. |
+| `JANOSIK_TAG` | `latest` | Тег образа для запуска, например `v0.3.0`. |
 | `API_REPLICAS` | `3` | Число реплик для overlay `docker-compose.scale.yml`; `--scale app=N` переопределяет его на один запуск. |
 | `API_CPUS` / `API_MEMORY_LIMIT` | `1.0` / `1536M` | Лимиты CPU и памяти на реплику в scale-overlay. Куча V8 должна быть меньше лимита памяти. |
 | `API_NOFILE` | `65536` | `ulimits.nofile` на реплику. |
