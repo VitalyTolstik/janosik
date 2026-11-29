@@ -383,7 +383,10 @@ describe("E4 epic management", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByText("Checkout reliability"),
+        screen.queryByRole("button", {
+          name: "Checkout reliability",
+          exact: true,
+        }),
       ).not.toBeInTheDocument(),
     );
     expect(screen.getByText("Retry declined payments")).toBeVisible();
