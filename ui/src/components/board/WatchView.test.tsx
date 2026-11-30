@@ -686,6 +686,13 @@ describe("WatchView (TASK-142)", () => {
     expect(
       docsEntry?.querySelector('[data-testid="watch-entry-actor-owner"]'),
     ).toHaveTextContent("Grace");
+    // The accessible tooltip names both the token and its owner.
+    expect(
+      qaEntry?.querySelector('[data-testid="watch-entry-actor"]'),
+    ).toHaveAttribute("title", "QA agent · Owner: Grace");
+    expect(
+      qaEntry?.querySelector('[data-testid="watch-entry-actor-owner"]'),
+    ).toHaveAttribute("title", "Owner: Grace");
     expect(
       qaEntry?.querySelector('[data-testid="actor-agent-badge"]'),
     ).toHaveTextContent("AI");
@@ -735,6 +742,41 @@ describe("WatchView (TASK-142)", () => {
     expect(
       entry.querySelector('[data-testid="agent-attribution-session"]'),
     ).toHaveAttribute("title", "session: session-legacy");
+  });
+
+  it("treats a whitespace-only agent name as a legacy row", async () => {
+    hoisted.enabled.value = true;
+    hoisted.boardActivity.mockResolvedValue({
+      items: [
+        {
+          source: "activity",
+          id: "blank-agent-name",
+          at: Date.now(),
+          type: "comment_added",
+          actorId: "u-2",
+          actorType: "agent",
+          apiTokenId: "token-blank",
+          agentName: "   ",
+          cardId: "card-1",
+          changes: [{ field: "comment", from: null, to: "Blank name" }],
+        },
+      ],
+      nextCursor: null,
+    });
+
+    renderWatch();
+
+    const entry = await screen.findByTestId("watch-entry");
+    // A whitespace snapshot must not create an empty author cell.
+    expect(
+      entry.querySelector('[data-testid="watch-entry-actor-name"]'),
+    ).toHaveTextContent("Grace");
+    expect(
+      entry.querySelector('[data-testid="watch-entry-actor-owner"]'),
+    ).toBeNull();
+    expect(
+      entry.querySelector('[data-testid="actor-agent-badge"]'),
+    ).toHaveTextContent("AI");
   });
 
   it("keeps human and administrator author labels unchanged", async () => {
@@ -844,6 +886,15 @@ describe("WatchView (TASK-142)", () => {
       "Grace",
     );
     expect(screen.getByTestId("actor-agent-badge")).toHaveTextContent("AI");
+    // Session/run attribution must survive on an older page too.
+    expect(screen.getByTestId("agent-attribution-token")).toHaveAttribute(
+      "title",
+      "token: token-history",
+    );
+    expect(screen.getByTestId("agent-attribution-session")).toHaveAttribute(
+      "title",
+      "session: session-history",
+    );
   });
 
   it("uses the token name for a new live event", async () => {
