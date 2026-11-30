@@ -2723,6 +2723,27 @@ export interface AttentionNotificationListQuery {
   limit?: number;
 }
 
+/** Body of `POST /users/me/notifications/read-all`. */
+export interface AttentionNotificationReadAllRequest {
+  /** Restrict to one board; requires live membership. */
+  boardId?: string;
+  /**
+   * Restrict the update to one tab. Defaults to `all`; unknown values are
+   * rejected with 400. Counts in the response still cover every category.
+   */
+  category?: NotificationCategoryFilter;
+}
+
+/**
+ * Result of `POST /users/me/notifications/read-all`. `updated` is the number
+ * of rows that changed from unread to read (0 on a repeated call); `counts` is
+ * the remaining unread breakdown for the request's board scope.
+ */
+export interface AttentionNotificationReadAllResponse {
+  updated: number;
+  counts: AttentionNotificationCounts;
+}
+
 /** Per-account notification switches used by the attention/digest flows. */
 export interface NotificationSettingsDto {
   /** Scheduled board digests and due reminders (existing TASK-72 switch). */
