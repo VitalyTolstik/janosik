@@ -162,7 +162,10 @@ install option to add it; the app has no separate install button.
 
 The cached app shell can open offline, but loading boards and saving changes
 require a connection. Previously loaded data remains visible in an open tab.
-Offline edits are not saved, and reloading loses unsaved changes.
+Offline edits are not saved, and reloading loses unsaved changes. If a reload
+cannot reach the server, the app says so and offers **Retry** instead of
+pretending you were signed out; the session is restored when the connection
+returns.
 
 ## Data and backups
 

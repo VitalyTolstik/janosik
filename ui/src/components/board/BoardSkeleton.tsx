@@ -1,5 +1,6 @@
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 export interface BoardShellSkeletonProps {
   /**
@@ -22,7 +23,8 @@ export function BoardShellSkeleton({
   label,
   testId = "board-shell-skeleton",
 }: BoardShellSkeletonProps = {}) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const ru = lang.startsWith("ru");
   const columns = [0, 1, 2, 3];
 
   return (
@@ -36,10 +38,12 @@ export function BoardShellSkeleton({
       {/* Header: on phones it is two rows (primary + actions), from `sm` up
           one 52 px row. Matching both heights keeps the board below in place
           when the real `Header` takes over. */}
-      <header className="flex min-h-[105px] shrink-0 flex-col gap-1 border-b bg-background/80 px-3 py-1.5 sm:h-[52px] sm:min-h-[52px] sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:px-6 sm:py-0">
-        <div className="flex h-11 w-full min-w-0 items-center gap-1 sm:w-auto sm:flex-1 sm:gap-2">
-          <Skeleton variant="circle" width={32} height={32} />
-          <Skeleton className="h-4 w-28 sm:w-40" />
+      <header className="flex min-h-[105px] shrink-0 flex-col gap-1 border-b bg-background/80 bg-gradient-to-br from-primary/15 via-secondary/10 to-transparent py-1.5 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-md max-sm:pt-[max(0.375rem,env(safe-area-inset-top))] sm:h-[calc(52px_+_env(safe-area-inset-top))] sm:min-h-[calc(52px_+_env(safe-area-inset-top))] sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:pb-0 sm:pt-[env(safe-area-inset-top)] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))]">
+        <div className="flex h-11 w-full min-w-0 items-center gap-1 sm:w-auto sm:flex-1 lg:gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center lg:h-8 lg:w-8">
+            <Skeleton variant="circle" width={32} height={32} />
+          </div>
+          <Skeleton className="h-4 w-36 sm:w-40" />
           <div className="flex items-center gap-1 sm:gap-2">
             {[0, 1, 2].map((index) => (
               <Skeleton
@@ -74,10 +78,27 @@ export function BoardShellSkeleton({
           <div className="min-w-0 flex-1 basis-56">
             <Skeleton className="h-11 w-full rounded-lg lg:h-9" />
           </div>
-          <Skeleton className="h-11 w-28 rounded-md lg:h-8" />
+          {/* The real controls size themselves from their localized labels;
+              at 1024 RU the appearance menu is the item that wraps. */}
+          <Skeleton
+            className={cn(
+              "h-11 rounded-md lg:h-8",
+              ru ? "w-[131.1px]" : "w-28",
+            )}
+          />
           <Skeleton className="h-11 w-11 rounded-md lg:h-9 lg:w-9" />
-          <Skeleton className="h-[50px] w-[188px] rounded-lg sm:h-[54px] sm:w-[337px] lg:h-[37px]" />
-          <Skeleton className="h-11 w-[87px] rounded-md lg:h-9" />
+          <Skeleton
+            className={cn(
+              "h-[50px] w-[188px] rounded-lg sm:h-[54px] lg:h-[36.8px]",
+              ru ? "sm:w-[411.5px]" : "sm:w-[337px]",
+            )}
+          />
+          <Skeleton
+            className={cn(
+              "h-11 rounded-md lg:h-9",
+              ru ? "w-[104.4px]" : "w-[87px]",
+            )}
+          />
           <Skeleton className="h-11 w-11 rounded-md lg:h-8 lg:w-8" />
         </div>
 
@@ -94,10 +115,13 @@ export function BoardShellSkeleton({
                 (index === 3 ? " hidden lg:flex" : " flex")
               }
             >
-              <div className="flex h-10 items-center px-3">
+              {/* Real column header: py-2.5 around 44 px touch controls until
+                  `lg`, 24–32 px controls after; 64/44 px total. */}
+              <div className="flex h-16 items-center px-3 lg:h-11">
                 <Skeleton className="h-4 w-28" />
               </div>
-              <div className="space-y-2 px-2 pb-2">
+              {/* 1 px column border + ul py-1 (4) + first 8 px insert zone. */}
+              <div className="space-y-2 px-2 pb-2 pt-3">
                 {[0, 1, 2].map((card) => (
                   <Skeleton
                     key={card}

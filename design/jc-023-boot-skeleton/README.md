@@ -13,12 +13,16 @@ during `POST /auth/refresh` with a layout-matched skeleton.
   anonymous. `ApiClient` records the failure cause:
   - `401/403` → login;
   - transport failure → offline state;
-  - `5xx/429` → server-unavailable state;
+  - `5xx/408/429` → server-unavailable state;
   - 10 s boot deadline → timeout state.
   The late refresh answer still resolves the gate (200 → board, 401 → login).
-- `BoardShellSkeleton` geometry was re-derived from the current shell: the
-  phone header is two rows, the toolbar wraps into the same responsive rows,
-  and column positions now match `getBoundingClientRect()` exactly.
+- `BoardShellSkeleton` geometry was re-derived from the current shell:
+  - phone header is two rows (105 px); `sm+` is
+    `calc(52px + env(safe-area-inset-top))` with the same safe-area padding;
+  - the toolbar uses the real localized control widths, so its 154/106/36.8 px
+    (EN) and 76.8 px two-row (RU at 1024) layouts wrap exactly like the board;
+  - column header is 64 px below `lg`, 44 px at `lg+`; the 12 px list lead-in
+    (4 px list padding + 8 px insert zone) puts the first card on the real Y.
 - Session hint lifecycle: set on login/register/boot success, cleared on
   logout/401/session loss, kept on transport/5xx failure.
 
@@ -26,36 +30,48 @@ during `POST /auth/refresh` with a layout-matched skeleton.
 
 | | |
 |---|---|
-| ![before](before-splash-1440-light.png) | ![after](boot-app-1440-light.png) |
+| ![before](before-splash-1440-light.png) | ![after](boot-app-1440-light-en.png) |
 | old splash, 1440 light | boot skeleton, 1440 light |
 
-![boot skeleton 1440 dark](boot-app-1440-dark.png)
+## Full matrix
 
-![boot skeleton 390 dark](boot-app-390-dark.png)
+All cells are 390×844, 768×1024, 1024×768 and 1440×900; light/dark; EN/RU.
+Each pair is skeleton → the same viewport after the board loads.
 
-![boot skeleton 768 light RU](boot-app-768-light-ru.png)
+| Width | Theme | EN skeleton / board | RU skeleton / board |
+|---|---|---|---|
+| 390 | light | [skeleton](boot-app-390-light-en.png) / [board](board-390-light-en.png) | [skeleton](boot-app-390-light-ru.png) / [board](board-390-light-ru.png) |
+| 390 | dark | [skeleton](boot-app-390-dark-en.png) / [board](board-390-dark-en.png) | [skeleton](boot-app-390-dark-ru.png) / [board](board-390-dark-ru.png) |
+| 768 | light | [skeleton](boot-app-768-light-en.png) / [board](board-768-light-en.png) | [skeleton](boot-app-768-light-ru.png) / [board](board-768-light-ru.png) |
+| 768 | dark | [skeleton](boot-app-768-dark-en.png) / [board](board-768-dark-en.png) | [skeleton](boot-app-768-dark-ru.png) / [board](board-768-dark-ru.png) |
+| 1024 | light | [skeleton](boot-app-1024-light-en.png) / [board](board-1024-light-en.png) | [skeleton](boot-app-1024-light-ru.png) / [board](board-1024-light-ru.png) |
+| 1024 | dark | [skeleton](boot-app-1024-dark-en.png) / [board](board-1024-dark-en.png) | [skeleton](boot-app-1024-dark-ru.png) / [board](board-1024-dark-ru.png) |
+| 1440 | light | [skeleton](boot-app-1440-light-en.png) / [board](board-1440-light-en.png) | [skeleton](boot-app-1440-light-ru.png) / [board](board-1440-light-ru.png) |
+| 1440 | dark | [skeleton](boot-app-1440-dark-en.png) / [board](board-1440-dark-en.png) | [skeleton](boot-app-1440-dark-ru.png) / [board](board-1440-dark-ru.png) |
 
-![neutral first visit 390 dark](boot-neutral-390-dark.png)
+Extra states:
 
-![offline state 390 dark RU](boot-offline-390-dark-ru.png)
-
-![board after skeleton 1440 light](after-board-1440-light.png)
-
-All screenshots: 390×844, 768×1024, 1440×900; light/dark; EN/RU. The other
-matrix cells were captured locally with the same harness and are omitted here
-to keep the folder small.
+- [neutral first visit, 390 dark](boot-neutral-390-dark-en.png)
+- [neutral first visit, 1440 light RU](boot-neutral-1440-light-ru.png)
+- [offline boot, 390 dark RU](boot-offline-390-dark-ru.png)
+- [offline boot, 1024 light EN](boot-offline-1024-light-en.png)
+- [reduced motion, 390](boot-app-390-reduce-motion.png)
+- [reduced motion, 1440](boot-app-1440-reduce-motion.png)
 
 ## Geometry (no layout shift)
 
-Measured in Chromium against the real board at the same viewport. Skeleton and
-board values are identical:
+Measured in Chromium with `getBoundingClientRect()` against the real board in
+the same viewport. Skeleton and board values are identical in all 16 cells:
 
-| Width | Header (real/skeleton) | Toolbar (real/skeleton) | First column Y (real/skeleton) |
-|---|---|---|---|
-| 390 | 105 / 105 px | 154 / 154 px | 287 / 287 px |
-| 768 | 52 / 52 px | 106 / 106 px | 186 / 186 px |
-| 1024 | 52 / 52 px | 37 / 37 px | 117 / 117 px |
-| 1440 | 52 / 52 px | 37 / 37 px | 117 / 117 px |
+| Width | Header | Toolbar | Column header | First column Y | First card Y |
+|---|---|---|---|---|---|
+| 390 | 105 | 154 | 64 | 287 | 364 |
+| 768 | 52 | 106 | 64 | 186 | 263 |
+| 1024 EN | 52 | 36.8 | 44 | 116.8 | 173.8 |
+| 1024 RU | 52 | 76.8 (two rows) | 44 | 156.8 | 213.8 |
+| 1440 EN/RU | 52 | 36.8 | 44 | 116.8 | 173.8 |
+
+Values in px.
 
 ## Timing
 
@@ -79,17 +95,18 @@ dominated by the two API round-trips. The session check itself is unchanged.
 
 | | Before (main 660c80c0) | After | Limit |
 |---|---|---|---|
-| Critical path | 285.38 kB | 286.31 kB | 300 kB |
+| Critical path | 285.38 kB | 286.49 kB | 300 kB |
 
-Delta: **+0.93 kB (+0.33%)**, within budget.
+Delta: **+1.11 kB (+0.39%)**, within budget.
 
 ## Accessibility / motion
 
-- `axe-core` in real Chromium: 0 violations on the app skeleton, neutral
-  skeleton and offline state at 390/768/1440 (light/EN and dark/RU sampled;
-  full 12-cell matrix captured).
-- Skeleton region: `aria-busy="true"`, one `role="status"` "Loading…", one
-  sr-only `h1`, no focusable descendants, no focus capture.
+- `axe-core` in real Chromium: 0 violations on the app skeleton at 390/768/
+  1024/1440 in light/EN and dark/RU, and on the offline state at 390/dark/RU
+  and 1024/light/EN.
+- Skeleton region: `aria-busy="true"`, one `role="status"` "Loading…" with
+  `aria-busy="false"` so the announcement is not withheld, one sr-only `h1`
+  "Loading your workspace", no focusable descendants, no focus capture.
 - `prefers-reduced-motion: reduce`: skeleton shimmer and reveal animations
   report `animation: none` / `display: none`; layout is unchanged.
 - Boot error: `role="alert"`, h1, retry button; AA contrast on the action
@@ -107,3 +124,7 @@ coverage lives in:
 - `ui/src/auth/session-hint.test.ts`
 - `ui/src/components/auth/BootSkeleton.test.tsx`
 - `ui/src/api/client.test.ts`
+- `e2e/tests/app/a11y/boot-skeleton.spec.ts` (real-browser axe: skeleton and
+  offline boot, light/dark)
+- `e2e/tests/app/pwa/offline.spec.ts` and `service-worker.spec.ts` (offline
+  reload expects the offline state + Retry, not the sign-in screen)

@@ -22,7 +22,7 @@ export function AppBootSkeleton({ variant }: { variant: "app" | "neutral" }) {
 
   // The skeleton's own header/main are aria-hidden bars, so the accessible
   // page needs its landmark and one heading outside that hidden subtree.
-  const accessibleName = <h1 className="sr-only">{t("common.loading")}</h1>;
+  const accessibleName = <h1 className="sr-only">{t("auth.bootLoading")}</h1>;
 
   if (variant === "app") {
     return (

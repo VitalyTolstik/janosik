@@ -656,6 +656,7 @@
   "archive.nextPage": "Next page",
   "auth.accountDisabled": "This account is disabled. Contact your administrator.",
   "auth.backToSite": "Back to site",
+  "auth.bootLoading": "Loading your workspace",
   "auth.bootOffline": "Can't reach the server",
   "auth.bootOfflineHint": "Check your connection and try again. Your session is kept while the server is unreachable.",
   "auth.bootServer": "The server is temporarily unavailable",

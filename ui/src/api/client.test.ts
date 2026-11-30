@@ -353,8 +353,23 @@ describe("ApiClient", () => {
         reason: "server",
       },
       {
+        name: "request timeout",
+        response: async () => json({ message: "timeout" }, 408),
+        reason: "server",
+      },
+      {
+        name: "rate limited",
+        response: async () => json({ message: "too many" }, 429),
+        reason: "server",
+      },
+      {
         name: "no session",
         response: async () => json({ message: "Unauthorized" }, 401),
+        reason: "anonymous",
+      },
+      {
+        name: "forbidden/disabled account",
+        response: async () => json({ message: "Forbidden" }, 403),
         reason: "anonymous",
       },
     ];

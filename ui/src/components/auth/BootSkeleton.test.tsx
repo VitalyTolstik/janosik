@@ -43,11 +43,16 @@ describe("AppBootSkeleton", () => {
     const skeleton = screen.getByTestId("app-boot-skeleton");
     expect(skeleton).toHaveAttribute("data-variant", "app");
     expect(
-      screen.getByRole("heading", { level: 1, name: "Loading…" }),
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Loading your workspace",
+      }),
     ).toBeInTheDocument();
     const region = screen.getByTestId("app-boot-skeleton-region");
     expect(region).toHaveAttribute("aria-busy", "true");
-    expect(within(region).getByRole("status")).toHaveTextContent("Loading…");
+    const status = within(region).getByRole("status");
+    expect(status).toHaveTextContent("Loading…");
+    expect(status).toHaveAttribute("aria-busy", "false");
     expect(screen.getAllByTestId("board-skeleton-column")).toHaveLength(4);
     expectNoFocusableContent(region);
     expect(await axeViolations(skeleton)).toEqual([]);

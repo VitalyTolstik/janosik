@@ -971,7 +971,7 @@ export class ApiClient {
       if (error instanceof ApiError) {
         this.refreshFailure = error.offline
           ? "offline"
-          : error.status >= 500 || error.status === 429
+          : error.status >= 500 || error.status === 408 || error.status === 429
             ? "server"
             : "anonymous";
       } else {

@@ -54,11 +54,16 @@ test("serves the app shell and entry assets from cache on an offline boot", asyn
     await page.reload({ waitUntil: "domcontentloaded" });
 
     // The shell boots from the worker; the session bootstrap still needs the
-    // API, so an offline reload lands on the sign-in screen (the documented
-    // behaviour: only the shell is cached, boards require a connection).
-    await expect(page.getByTestId("login-email")).toBeVisible({
-      timeout: 15_000,
-    });
+    // API. The transport failure renders the offline boot state (not the
+    // sign-in screen), and the cached shell remains visible.
+    const unavailable = page.getByTestId("app-boot-unavailable");
+    await expect(unavailable).toBeVisible({ timeout: 15_000 });
+    await expect(
+      unavailable.getByRole("heading", { name: "Can't reach the server" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("app-boot-retry")).toBeVisible();
+    await expect(page.getByTestId("login-email")).toHaveCount(0);
+    await expect(page.getByTestId("account-trigger")).toHaveCount(0);
     await expect(page.locator("#root > *").first()).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(
       new URL(`board/${board.id}`, pwaScope).pathname,

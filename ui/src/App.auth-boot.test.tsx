@@ -97,7 +97,7 @@ describe("App boot gate", () => {
       ),
     ).toHaveLength(0);
     // The old splash and the login screen must not paint during boot.
-    expect(screen.queryByText("Restoring session…")).toBeNull();
+    expect(screen.queryByTestId("app-boot-splash")).toBeNull();
     expect(screen.queryByTestId("login-submit")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Board" })).toBeNull();
 
@@ -120,7 +120,7 @@ describe("App boot gate", () => {
 
     const skeleton = screen.getByTestId("app-boot-skeleton");
     expect(skeleton).toHaveAttribute("data-variant", "neutral");
-    expect(screen.queryByText("Restoring session…")).toBeNull();
+    expect(screen.queryByTestId("app-boot-splash")).toBeNull();
     expect(screen.queryByTestId("login-submit")).toBeNull();
 
     act(() => release());
@@ -129,6 +129,31 @@ describe("App boot gate", () => {
     expect(screen.queryByTestId("app-boot-skeleton")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Board" })).toBeNull();
     // A confirmed 401 clears the hint so the next boot starts neutral again.
+    expect(hasSessionHint()).toBe(false);
+  });
+
+  it("treats a stale returning-profile hint as anonymous, never boards", async () => {
+    setSessionHint(true);
+    const server = new FakeServer([seedBoard()]);
+    server.refreshValid = false;
+    const release = gatedRefresh(server);
+
+    render(<App router={createAppRouter()} />);
+
+    // The hint only chooses the skeleton shape: the expired cookie still
+    // resolves to the sign-in screen.
+    expect(screen.getByTestId("app-boot-skeleton")).toHaveAttribute(
+      "data-variant",
+      "app",
+    );
+    expect(screen.queryByTestId("board-title")).toBeNull();
+
+    act(() => release());
+
+    expect(await screen.findByTestId("login-submit")).toBeInTheDocument();
+    expect(screen.queryByTestId("app-boot-skeleton")).toBeNull();
+    expect(screen.queryByTestId("board-title")).toBeNull();
+    expect(screen.queryByTestId("app-boot-splash")).toBeNull();
     expect(hasSessionHint()).toBe(false);
   });
 
