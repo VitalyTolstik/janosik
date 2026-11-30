@@ -808,6 +808,13 @@ test.describe("390px touch", () => {
     ).toHaveCount(0);
     await disclosure(activeTile).tap();
 
+    // The detach can place the card in the first row after the mounted
+    // window at 390 (the list is virtualized), so Playwright cannot scroll to
+    // a locator that is not in the DOM yet. Nudge the column down one row to
+    // mount it, then let Playwright reveal it.
+    await scroller.evaluate((element) => {
+      element.scrollTop = 72;
+    });
     await source.scrollIntoViewIfNeeded();
     const before = await scroller.evaluate((element) => element.scrollTop);
     const scrollBox = (await scroller.boundingBox())!;
