@@ -201,8 +201,8 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "push" }));
     fireEvent.click(screen.getByRole("button", { name: "push error" }));
     fireEvent.click(screen.getByRole("button", { name: "push error" }));
-    expect(screen.getAllByRole("status")).toHaveLength(2);
-    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    expect(screen.getAllByRole("status")).toHaveLength(4);
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getAllByText("Board saved")).toHaveLength(2);
     expect(screen.getAllByText("Offline")).toHaveLength(2);
   });

@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, CircleX, Info, X } from "lucide-react";
 import type { ReactNode } from "react";
-import type { AnnouncementLevel } from "@janosik/shared";
+import { isAnnouncementLink, type AnnouncementLevel } from "@janosik/shared";
 
 import { cn } from "@/lib/utils";
 
@@ -87,6 +87,9 @@ export function AnnouncementCard({
     ? level
     : "info";
   const tone = TONE_STYLES[toneLevel];
+  // Server data is re-validated at the DOM boundary: only absolute http(s)
+  // links become an href, so javascript:/data:/relative values cannot execute.
+  const ctaHref = isAnnouncementLink(linkUrl) ? linkUrl.trim() : null;
   // Errors and warnings interrupt a screen reader; info/success are polite.
   const role =
     toneLevel === "danger" || toneLevel === "warning" ? "alert" : "status";
@@ -126,9 +129,9 @@ export function AnnouncementCard({
         >
           {body}
         </p>
-        {linkUrl ? (
+        {ctaHref ? (
           <a
-            href={linkUrl}
+            href={ctaHref}
             target="_blank"
             rel="noopener noreferrer"
             data-testid={ctaTestId}

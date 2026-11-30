@@ -212,6 +212,10 @@ describe("announcements", () => {
     expect(isAnnouncementLink(" https://example.com ")).toBe(true);
     expect(isAnnouncementLink("ftp://example.com/notes")).toBe(false);
     expect(isAnnouncementLink("javascript:alert(1)")).toBe(false);
+    expect(isAnnouncementLink("data:text/html,<script>alert(1)</script>")).toBe(
+      false,
+    );
+    expect(isAnnouncementLink("//evil.example/notes")).toBe(false);
     expect(isAnnouncementLink("example.com/notes")).toBe(false);
     expect(isAnnouncementLink("https://example.com/" + "a".repeat(2048))).toBe(
       false,
