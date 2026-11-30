@@ -575,6 +575,55 @@ export class ApiTokenService {
   }
 
   /**
+   * `DELETE /users/me/tokens/:id/permanent` — remove a revoked key's record.
+   *
+   * A token is a credential, so its row may only be deleted after revocation:
+   * an active key must be killed first, and a foreign id is indistinguishable
+   * from a missing one (`404`). History tables store `apiTokenId` as a scalar
+   * without an FK (ADR §6.1), so commands, sessions, runs and the security
+   * audit trail survive this hard delete. The audit row records what was
+   * removed; the plaintext and hash are never included.
+   */
+  async deleteRevoked(userId: string, tokenId: string): Promise<void> {
+    const token = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "ApiToken" WHERE id = ${tokenId} AND "userId" = ${userId} FOR UPDATE`;
+      const owned = await tx.apiToken.findFirst({
+        where: { id: tokenId, userId },
+      });
+      if (!owned) throw new NotFoundException("API token not found");
+      if (owned.revokedAt === null) {
+        throw new ConflictException({
+          message: "Revoke the token before deleting it",
+          code: "token_active",
+        });
+      }
+      await tx.apiToken.delete({ where: { id: tokenId } });
+      return owned;
+    });
+    // A revoked key is already uncacheable, but another replica may still hold
+    // a positive resolution from before the revoke frame reached it.
+    this.hotPathCache.invalidatePat(tokenId);
+    await this.securityAudit.record({
+      userId,
+      actorId: userId,
+      action: "token.deleted",
+      targetType: "api_token",
+      targetId: tokenId,
+      details: {
+        name: token.name,
+        scopePreset: readScopePreset(token.scopePreset),
+        trustedCi: token.trustedCi,
+        boardId: token.boardId,
+        readOnly: token.readOnly,
+        rateLimitPerMinute: token.rateLimitPerMinute,
+        createdAt: token.createdAt.toISOString(),
+        revokedAt: token.revokedAt?.toISOString() ?? null,
+        lastUsedAt: token.lastUsedAt?.toISOString() ?? null,
+      },
+    });
+  }
+
+  /**
    * `POST /users/me/tokens/:id/pause` — the token's own pause source.
    * `resume-all` deliberately does not clear it (ADR §9.1).
    */

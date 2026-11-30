@@ -424,6 +424,191 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     expect(screen.queryByTestId("token-revoke")).toBeNull();
   });
 
+  it("offers Delete only for a revoked key", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token(),
+      token({
+        id: "token-2",
+        name: "Old laptop",
+        revokedAt: Date.UTC(2026, 0, 2),
+      }),
+    );
+    renderTokens(server);
+
+    const rows = await screen.findAllByTestId("token-row");
+    const active = rows.find((row) =>
+      row.textContent?.includes("Release bot"),
+    )!;
+    const revoked = rows.find((row) =>
+      row.textContent?.includes("Old laptop"),
+    )!;
+    expect(within(active).queryByTestId("token-delete")).toBeNull();
+    expect(within(active).getByTestId("token-revoke")).toBeInTheDocument();
+    expect(within(revoked).queryByTestId("token-revoke")).toBeNull();
+    const remove = within(revoked).getByTestId("token-delete");
+    expect(remove).toHaveAccessibleName("Delete: Old laptop");
+    expect(remove).toHaveClass("max-lg:min-h-11", "max-lg:min-w-11");
+  });
+
+  it("deletes a revoked key after confirmation and keeps it gone", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token({
+        id: "token-1",
+        name: "Old laptop",
+        revokedAt: Date.UTC(2026, 0, 2),
+      }),
+    );
+    const view = renderTokens(server);
+
+    await userEvent.click(await screen.findByTestId("token-delete"));
+    const confirm = await screen.findByRole("dialog", {
+      name: "Delete this revoked key?",
+    });
+    expect(confirm).toHaveTextContent("Old laptop");
+    expect(confirm).toHaveTextContent("audit trail stay readable");
+    expect(
+      server.requests.some(
+        (entry) =>
+          entry.method === "DELETE" && entry.path.endsWith("/permanent"),
+      ),
+    ).toBe(false);
+
+    await userEvent.click(
+      within(confirm).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("token-delete")).toHaveFocus(),
+    );
+
+    await userEvent.click(screen.getByTestId("token-delete"));
+    await userEvent.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "Delete this revoked key?",
+        }),
+      ).getByRole("button", { name: "Delete" }),
+    );
+
+    await waitFor(() =>
+      expect(server.requests).toContainEqual({
+        method: "DELETE",
+        path: "/api/v1/users/me/tokens/token-1/permanent",
+        body: {},
+      }),
+    );
+    expect(await screen.findByText("Revoked API key deleted")).toBeVisible();
+    await waitFor(() => expect(screen.queryByTestId("token-row")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByTestId("account-tokens-heading")).toHaveFocus(),
+    );
+    expect(server.apiTokens).toHaveLength(0);
+
+    view.unmount();
+    renderTokens(server);
+    expect(await screen.findByText("No API keys yet")).toBeInTheDocument();
+  });
+
+  it("restores the row and reports an error when delete fails", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token({
+        id: "token-1",
+        name: "Old laptop",
+        revokedAt: Date.UTC(2026, 0, 2),
+      }),
+    );
+    const handler: FetchHandler = async (input, init) => {
+      const url =
+        input instanceof URL
+          ? input.href
+          : typeof input === "string"
+            ? input
+            : input.url;
+      if (url.endsWith("/permanent") && init?.method === "DELETE") {
+        return new Response(
+          JSON.stringify({ message: "API token not found" }),
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderTokens(server, handler);
+
+    await userEvent.click(await screen.findByTestId("token-delete"));
+    await userEvent.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "Delete this revoked key?",
+        }),
+      ).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(await screen.findByText("Could not delete the key")).toBeVisible();
+    expect(await screen.findByTestId("token-delete")).toBeInTheDocument();
+    expect(server.apiTokens).toHaveLength(1);
+  });
+
+  it("keeps the row when both delete and the follow-up list fail", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token({
+        id: "token-1",
+        name: "Old laptop",
+        revokedAt: Date.UTC(2026, 0, 2),
+      }),
+    );
+    let deleteAttempted = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url =
+        input instanceof URL
+          ? input.href
+          : typeof input === "string"
+            ? input
+            : input.url;
+      if (url.endsWith("/permanent") && init?.method === "DELETE") {
+        deleteAttempted = true;
+        return new Response(JSON.stringify({ message: "Server error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (
+        deleteAttempted &&
+        url.endsWith("/users/me/tokens") &&
+        (init?.method ?? "GET") === "GET"
+      ) {
+        return new Response(JSON.stringify({ message: "Server error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return server.handle(input, init);
+    };
+    renderTokens(server, handler);
+
+    await userEvent.click(await screen.findByTestId("token-delete"));
+    await userEvent.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "Delete this revoked key?",
+        }),
+      ).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(await screen.findByText("Could not delete the key")).toBeVisible();
+    expect(screen.getByTestId("token-row")).toHaveTextContent("Old laptop");
+    expect(screen.getByTestId("token-delete")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Could not load your API keys"),
+    ).toBeVisible();
+    expect(server.apiTokens).toHaveLength(1);
+  });
+
   it("names the icon-only token actions and sizes them for touch", async () => {
     const server = new FakeServer();
     server.apiTokens.push(token());

@@ -592,6 +592,11 @@ keep-alive PAT-поток получает
 (legacy-claim'ы без id токена ждут истечения lease) и закрывает SSE токена на
 следующем тике. Новые запросы с ключом получают `401`.
 
+`DELETE /users/me/tokens/:id/permanent` удаляет запись уже отозванного ключа
+из списка аккаунта. Пока ключ активен, ответ — `409 token_active`; чужой или
+несуществующий id — `404`. Команды, сессии агентов, запуски, активность и
+строка аудита `token.deleted` сохраняют id токена и остаются читаемыми.
+
 ## Области токена и destructive gate
 
 У каждого PAT есть пресет области. По умолчанию новые ключи получают
@@ -649,6 +654,7 @@ keep-alive PAT-поток получает
 | `POST` | `/users/me/tokens` | `CreateUserTokenDto` | `{ token, apiToken }` |
 | `PATCH` | `/users/me/tokens/:id` | `UpdateUserTokenDto` | `UserTokenDto` |
 | `DELETE` | `/users/me/tokens/:id` | — | `{ status: "ok" }` |
+| `DELETE` | `/users/me/tokens/:id/permanent` | — | `{ status: "ok" }` |
 | `POST` | `/users/me/tokens/:id/pause` | `AgentPauseDto` | `UserTokenDto` |
 | `POST` | `/users/me/tokens/:id/resume` | `AgentPauseDto` | `UserTokenDto` |
 

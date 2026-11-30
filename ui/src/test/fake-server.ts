@@ -657,6 +657,24 @@ export class FakeServer {
       token.revokedAt = Date.now();
       return json(200, { status: "ok" });
     }
+    const tokenPermanentMatch =
+      /^\/api\/v1\/users\/me\/tokens\/([^/]+)\/permanent$/.exec(path);
+    if (tokenPermanentMatch && method === "DELETE") {
+      const index = this.apiTokens.findIndex(
+        (item) => item.id === tokenPermanentMatch[1],
+      );
+      if (index === -1) {
+        return json(404, { message: "API token not found" });
+      }
+      if (this.apiTokens[index].revokedAt === null) {
+        return json(409, {
+          code: "token_active",
+          message: "Revoke the token before deleting it",
+        });
+      }
+      this.apiTokens.splice(index, 1);
+      return json(200, { status: "ok" });
+    }
     const tokenPauseMatch =
       /^\/api\/v1\/users\/me\/tokens\/([^/]+)\/(pause|resume)$/.exec(path);
     if (tokenPauseMatch && method === "POST") {

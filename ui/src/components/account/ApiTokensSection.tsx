@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  Ban,
   Check,
   ChevronDown,
   CirclePause,
@@ -104,12 +111,19 @@ export function ApiTokensSection() {
   const [reveal, setReveal] = useState<CreateUserTokenResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<UserTokenDto | null>(null);
+  // JC-088: a revoked key's record can be removed once it is inert.
+  const [deleteTarget, setDeleteTarget] = useState<UserTokenDto | null>(null);
   // TASK-166.15 owner edit: scope/limits of an existing key.
   const [editTarget, setEditTarget] = useState<UserTokenDto | null>(null);
   // TASK-166.3 pause controls: one token or the account-wide "stop all".
   const [pauseTarget, setPauseTarget] = useState<UserTokenDto | null>(null);
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
+  // JC-088 focus handling: the Delete opener disappears with the row, so the
+  // section heading (or the restored opener on cancel) receives focus instead.
+  const tokensHeadingRef = useRef<HTMLHeadingElement>(null);
+  const deleteConfirmedRef = useRef(false);
+  const deleteTargetIdRef = useRef<string | null>(null);
   // `trustedCi` is meaningless for an observer/read-only key: scope is checked
   // before the destructive gate, so it cannot raise the preset.
   const trustedCiDisabled = readOnly || scopePreset === "observer";
@@ -227,6 +241,36 @@ export function ApiTokensSection() {
     }
   };
 
+  /**
+   * Remove a revoked key from the list (JC-088). The row disappears
+   * optimistically, then the server list reconciles. A failure restores the
+   * captured row locally even when the follow-up list request also fails, so
+   * the UI never hides a row after an unconfirmed delete. History and the
+   * `token.deleted` security-audit row stay readable server-side.
+   */
+  const deleteRevokedToken = async (token: UserTokenDto) => {
+    setTokens((current) =>
+      current === null
+        ? current
+        : current.filter((entry) => entry.id !== token.id),
+    );
+    try {
+      await api.deleteTokenRecord(token.id);
+      toast.success(t("account.tokens.deletedToast"));
+      await load();
+    } catch {
+      setTokens((current) => {
+        if (current === null || current.some((entry) => entry.id === token.id))
+          return current;
+        return [...current, token].sort(
+          (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+        );
+      });
+      toast.error(t("account.tokens.deleteError"));
+      await load();
+    }
+  };
+
   const pauseToken = async (token: UserTokenDto, reason: string) => {
     setAgentBusy(true);
     try {
@@ -300,7 +344,12 @@ export function ApiTokensSection() {
     >
       <header className="flex items-start justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="flex items-center gap-2 text-ui-heading font-semibold">
+          <h3
+            ref={tokensHeadingRef}
+            tabIndex={-1}
+            data-testid="account-tokens-heading"
+            className="flex items-center gap-2 text-ui-heading font-semibold focus:outline-none"
+          >
             <KeyRound className="h-4 w-4 text-primary" aria-hidden />
             {t("account.tokens.title")}
           </h3>
@@ -430,6 +479,11 @@ export function ApiTokensSection() {
               onPause={() => setPauseTarget(token)}
               onResume={() => void resumeToken(token)}
               onRevoke={() => setRevokeTarget(token)}
+              onDelete={() => {
+                deleteTargetIdRef.current = token.id;
+                deleteConfirmedRef.current = false;
+                setDeleteTarget(token);
+              }}
               onEdit={() => setEditTarget(token)}
             />
           ))}
@@ -758,6 +812,39 @@ export function ApiTokensSection() {
         }}
       />
 
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("account.tokens.deleteConfirmTitle")}
+        description={t("account.tokens.deleteConfirmDescription", {
+          name: deleteTarget?.name ?? "",
+        })}
+        confirmLabel={t("account.tokens.delete")}
+        destructive
+        onConfirm={() => {
+          if (deleteTarget === null) return;
+          deleteConfirmedRef.current = true;
+          deleteTargetIdRef.current = deleteTarget.id;
+          void deleteRevokedToken(deleteTarget);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        onClosed={() => {
+          if (deleteConfirmedRef.current) {
+            tokensHeadingRef.current?.focus();
+          } else {
+            const id = deleteTargetIdRef.current;
+            const row = [
+              ...document.querySelectorAll<HTMLElement>("[data-token-id]"),
+            ].find((element) => element.dataset.tokenId === id);
+            row
+              ?.querySelector<HTMLButtonElement>('[data-testid="token-delete"]')
+              ?.focus();
+          }
+          deleteConfirmedRef.current = false;
+        }}
+      />
+
       <Dialog
         open={pauseTarget !== null}
         onOpenChange={(open) => {
@@ -810,6 +897,7 @@ function TokenRow({
   onPause,
   onResume,
   onRevoke,
+  onDelete,
   onEdit,
 }: {
   token: UserTokenDto;
@@ -818,6 +906,7 @@ function TokenRow({
   onPause: () => void;
   onResume: () => void;
   onRevoke: () => void;
+  onDelete: () => void;
   onEdit: () => void;
 }) {
   const { t } = useI18n();
@@ -946,70 +1035,89 @@ function TokenRow({
           ) : null}
         </p>
       </div>
-      {token.revokedAt === null ? (
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            data-testid="token-edit"
-            aria-label={`${t("account.tokens.edit")}: ${token.name}`}
-            disabled={busy}
-            onClick={onEdit}
-            className="max-lg:min-h-11 max-lg:min-w-11"
-          >
-            <Pencil className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">{t("account.tokens.edit")}</span>
-          </Button>
-          {individual ? (
+      <div className="flex shrink-0 items-center gap-0.5">
+        {token.revokedAt === null ? (
+          <>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              data-testid="token-resume"
-              aria-label={`${t("account.tokens.resume")}: ${token.name}`}
+              data-testid="token-edit"
+              aria-label={`${t("account.tokens.edit")}: ${token.name}`}
               disabled={busy}
-              onClick={onResume}
+              onClick={onEdit}
               className="max-lg:min-h-11 max-lg:min-w-11"
             >
-              <CirclePlay className="h-4 w-4" aria-hidden />
+              <Pencil className="h-4 w-4" aria-hidden />
               <span className="hidden sm:inline">
-                {t("account.tokens.resume")}
+                {t("account.tokens.edit")}
               </span>
             </Button>
-          ) : stoppedByAll ? null : (
+            {individual ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="token-resume"
+                aria-label={`${t("account.tokens.resume")}: ${token.name}`}
+                disabled={busy}
+                onClick={onResume}
+                className="max-lg:min-h-11 max-lg:min-w-11"
+              >
+                <CirclePlay className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">
+                  {t("account.tokens.resume")}
+                </span>
+              </Button>
+            ) : stoppedByAll ? null : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="token-pause"
+                aria-label={`${t("account.tokens.pause")}: ${token.name}`}
+                disabled={busy}
+                onClick={onPause}
+                className="max-lg:min-h-11 max-lg:min-w-11"
+              >
+                <CirclePause className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">
+                  {t("account.tokens.pause")}
+                </span>
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              data-testid="token-pause"
-              aria-label={`${t("account.tokens.pause")}: ${token.name}`}
-              disabled={busy}
-              onClick={onPause}
-              className="max-lg:min-h-11 max-lg:min-w-11"
+              data-testid="token-revoke"
+              aria-label={`${t("account.tokens.revoke")}: ${token.name}`}
+              className="text-danger hover:bg-danger/10 hover:text-(--chip-red) max-lg:min-h-11 max-lg:min-w-11"
+              onClick={onRevoke}
             >
-              <CirclePause className="h-4 w-4" aria-hidden />
+              <Ban className="h-4 w-4" aria-hidden />
               <span className="hidden sm:inline">
-                {t("account.tokens.pause")}
+                {t("account.tokens.revoke")}
               </span>
             </Button>
-          )}
+          </>
+        ) : (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            data-testid="token-revoke"
-            aria-label={`${t("account.tokens.revoke")}: ${token.name}`}
+            data-testid="token-delete"
+            aria-label={`${t("account.tokens.delete")}: ${token.name}`}
             className="text-danger hover:bg-danger/10 hover:text-(--chip-red) max-lg:min-h-11 max-lg:min-w-11"
-            onClick={onRevoke}
+            onClick={onDelete}
           >
             <Trash2 className="h-4 w-4" aria-hidden />
             <span className="hidden sm:inline">
-              {t("account.tokens.revoke")}
+              {t("account.tokens.delete")}
             </span>
           </Button>
-        </div>
-      ) : null}
+        )}
+      </div>
     </li>
   );
 }
