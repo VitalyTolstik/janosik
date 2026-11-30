@@ -79,16 +79,24 @@ test("the notifications bell is reachable on the phone board", async ({
   await expect(panel).toBeVisible();
   await expectInsideViewport(panel, "notifications panel");
 
-  // The two-row phone header must end above the panel: a hard-coded offset
-  // measured from the first-row bell would cover the account trigger.
-  const headerBox = await page.locator("header").first().boundingBox();
-  const panelBox = await panel.boundingBox();
-  expect(headerBox).not.toBeNull();
-  expect(panelBox).not.toBeNull();
-  expect(panelBox!.y).toBeGreaterThanOrEqual(
-    headerBox!.y + headerBox!.height - 1,
-  );
-  const covered = await page
+  // INBOX-03: the phone bell is a modal bottom sheet, not a floating
+  // popover. Its scrim owns the page while open; focus stays inside. Unlike
+  // the old popover it may cover the two-row header on short viewports; the
+  // contract is focus containment, Escape and returning to the bell.
+  await expect(panel).toHaveAttribute("role", "dialog");
+  await expect(panel).toHaveAttribute("aria-modal", "true");
+  await expect(page.getByTestId("inbox-sheet-handle")).toBeVisible();
+  for (let i = 0; i < 5; i += 1) {
+    await page.keyboard.press("Tab");
+    expect(
+      await panel.evaluate((dialog) => dialog.contains(document.activeElement)),
+    ).toBe(true);
+  }
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  const reachable = await page
     .getByTestId("account-trigger")
     .evaluate((trigger) => {
       const rect = trigger.getBoundingClientRect();
@@ -96,9 +104,9 @@ test("the notifications bell is reachable on the phone board", async ({
         rect.left + rect.width / 2,
         rect.top + rect.height / 2,
       );
-      return hit !== null && !trigger.contains(hit);
+      return hit !== null && (hit === trigger || trigger.contains(hit));
     });
-  expect(covered).toBe(false);
+  expect(reachable).toBe(true);
 });
 
 test("header, filters and view controls fit a phone without sideways scroll", async ({

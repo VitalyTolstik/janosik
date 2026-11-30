@@ -69,3 +69,146 @@ describe("attention-nav card.assigned", () => {
     ).toBeNull();
   });
 });
+
+describe("attention-nav approvals (INBOX-03)", () => {
+  const location = { pathname: "/board/b-1", search: "" };
+  const approval = (
+    boardId: string | null = "b-1",
+  ): Pick<AttentionNotificationDto, "type" | "boardId" | "data"> => ({
+    type: "approval.requested",
+    boardId,
+    data: { approvalId: "apr-1" },
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("sends an ADMIN to the exact Agents Attention request", async () => {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    const { attentionTarget } = await import("./attention-nav");
+    expect(attentionTarget(approval(), location, "ADMIN")).toEqual({
+      kind: "approval",
+      path: "/agents?section=attention&board=b-1&approval=apr-1",
+      href: "/app/agents?section=attention&board=b-1&approval=apr-1",
+    });
+  });
+
+  it("sends a non-admin to the board instead of an admin-only queue", async () => {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    const { attentionTarget } = await import("./attention-nav");
+    expect(attentionTarget(approval(), location, "MEMBER")).toEqual({
+      kind: "board",
+      path: "/board/b-1",
+      href: "/app/board/b-1",
+    });
+  });
+
+  it("has no approval target without a board", async () => {
+    const { attentionTarget } = await nav();
+    expect(attentionTarget(approval(null), location, "ADMIN")).toBeNull();
+  });
+
+  it("opens the Agents queue without an approval id", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        { type: "approval.requested", boardId: "b-1", data: {} },
+        location,
+        "ADMIN",
+      ),
+    ).toEqual({
+      kind: "approval",
+      path: "/agents?section=attention&board=b-1",
+      href: "/app/agents?section=attention&board=b-1",
+    });
+  });
+
+  async function nav() {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    return import("./attention-nav");
+  }
+});
+
+describe("attention-nav account and card targets (INBOX-03)", () => {
+  const location = { pathname: "/board/b-1", search: "" };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  async function nav() {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    return import("./attention-nav");
+  }
+
+  it("opens the exact comment for a mention", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "comment.mention",
+          boardId: "b-1",
+          data: { cardId: "c-1", commentId: "m-1" },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "card",
+      path: "/board/b-1?card=c-1&comment=m-1",
+      href: "/app/board/b-1?card=c-1&comment=m-1",
+    });
+  });
+
+  it("opens a quota warning on its board", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        { type: "quota.exceeded", boardId: "b-1", data: { limit: 2 } },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1",
+      href: "/app/board/b-1",
+    });
+  });
+
+  it("sends an account-level quota warning to the profile", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        { type: "quota.exceeded", boardId: null, data: { limit: 2 } },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "account",
+      path: "/board/b-1?account=profile",
+      href: "/app/board/b-1?account=profile",
+    });
+  });
+
+  it("sends a revoked token to the token section", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        { type: "token.revoked", boardId: null, data: { tokenId: "t-1" } },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "account",
+      path: "/board/b-1?account=tokens",
+      href: "/app/board/b-1?account=tokens",
+    });
+  });
+});
