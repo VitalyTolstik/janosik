@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from "react";
-import { Eye, Globe2, Languages, Megaphone } from "lucide-react";
+import { Eye, Globe2, Languages } from "lucide-react";
 import {
+  ANNOUNCEMENT_LINK_MAX_LENGTH,
   ANNOUNCEMENT_LOCALES,
   announcementFallbackNotice,
   announcementFallbackSubjectPrefix,
   completeness,
+  isAnnouncementLink,
   resolveAnnouncementContent,
   type AdminAnnouncementDto,
   type AdminCreateAnnouncementRequest,
@@ -12,6 +14,7 @@ import {
   type AnnouncementFallbackPolicy,
   type AnnouncementLocale,
 } from "@janosik/shared";
+import { AnnouncementCard } from "@/components/announcements/AnnouncementCard";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,7 +26,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Notice } from "@/components/notifications/Notice";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate, useI18n } from "@/i18n";
@@ -138,6 +140,7 @@ export function AnnouncementEditorDialog({
   const [level, setLevel] = useState<AdminAnnouncementDto["level"]>(
     announcement?.level ?? "info",
   );
+  const [linkUrl, setLinkUrl] = useState(announcement?.linkUrl ?? "");
   const [audience, setAudience] = useState<AdminAnnouncementDto["audience"]>(
     announcement?.audience ?? "all",
   );
@@ -219,12 +222,19 @@ export function AnnouncementEditorDialog({
     startsAt.trim() !== "" &&
     endsAt.trim() !== "" &&
     (fromLocalInput(startsAt) ?? 0) >= (fromLocalInput(endsAt) ?? 0);
+  const trimmedLink = linkUrl.trim();
+  const linkInvalid =
+    trimmedLink !== "" &&
+    (trimmedLink.length > ANNOUNCEMENT_LINK_MAX_LENGTH ||
+      !isAnnouncementLink(trimmedLink));
+  const previewLink = isAnnouncementLink(trimmedLink) ? trimmedLink : null;
 
   const blockingReason = (() => {
     if (!hasContent) return t("admin.comms.validation.content");
     if (hasPartial) return t("admin.comms.validation.content");
     if (partialLocale) return t("admin.comms.validation.content");
     if (windowInvalid) return t("admin.comms.validation.window");
+    if (linkInvalid) return t("admin.comms.validation.link");
     // A legacy row has no known source language yet; the backend keeps its
     // legacy escape hatch until an admin explicitly migrates it.
     if (legacy && sourceLocale === "") return null;
@@ -251,6 +261,7 @@ export function AnnouncementEditorDialog({
     if (hasPartial) return t("admin.comms.validation.content");
     if (partialLocale) return t("admin.comms.validation.content");
     if (windowInvalid) return t("admin.comms.validation.window");
+    if (linkInvalid) return t("admin.comms.validation.link");
     if (legacy && sourceLocale === "") return null;
     if (sourceLocale === "" || !complete[sourceLocale]) {
       return t("admin.comms.validation.source");
@@ -364,6 +375,7 @@ export function AnnouncementEditorDialog({
       const common = {
         fallbackPolicy,
         level,
+        linkUrl: trimmedLink === "" ? null : trimmedLink,
         audience,
         segment: audience === "segment" ? recipients.join(",") : null,
         active,
@@ -786,6 +798,10 @@ export function AnnouncementEditorDialog({
                       label: t("admin.comms.level.warning"),
                     },
                     { value: "danger", label: t("admin.comms.level.danger") },
+                    {
+                      value: "success",
+                      label: t("admin.comms.level.success"),
+                    },
                   ]}
                 />
               </Field>
@@ -806,6 +822,44 @@ export function AnnouncementEditorDialog({
                 />
               </Field>
             </div>
+
+            <Field
+              htmlFor="admin-announcement-link"
+              label={t("admin.comms.field.linkUrl")}
+            >
+              <Input
+                id="admin-announcement-link"
+                type="url"
+                inputMode="url"
+                value={linkUrl}
+                maxLength={ANNOUNCEMENT_LINK_MAX_LENGTH}
+                disabled={readOnly}
+                placeholder="https://"
+                aria-invalid={linkInvalid || undefined}
+                aria-describedby="admin-announcement-link-hint"
+                data-testid="admin-announcement-link"
+                onChange={(event) => {
+                  setLinkUrl(event.target.value);
+                  setValidation(null);
+                }}
+              />
+              <p
+                id="admin-announcement-link-hint"
+                className="mt-1 text-ui-body leading-relaxed text-muted-foreground"
+              >
+                {t("admin.comms.field.linkUrl.hint")}
+              </p>
+              {linkInvalid ? (
+                <p
+                  role="alert"
+                  data-testid="admin-announcement-link-error"
+                  className="mt-1 text-ui-body leading-relaxed text-danger"
+                >
+                  {t("admin.comms.validation.link")}
+                </p>
+              ) : null}
+            </Field>
+
             {audience === "segment" ? (
               <RecipientPicker
                 recipients={recipients}
@@ -933,31 +987,41 @@ export function AnnouncementEditorDialog({
                 })}
               </p>
             ) : previewContent ? (
-              <Notice
-                tone={level}
-                icon={Megaphone}
-                eyebrow={t("admin.comms.preview.banner")}
-                title={previewContent.title}
-                body={previewContent.body}
-                contentLang={previewContent.contentLocale}
-                bodyClassName="whitespace-pre-line"
-                animate={false}
-                testId="announcement-preview-banner"
-                notice={
-                  previewFallback ? (
-                    <p
-                      lang={previewLocale}
-                      className="flex items-start gap-1.5 rounded border border-primary/25 bg-primary/10 px-1.5 py-1 text-ui-label leading-snug text-(--agent-tone-primary)"
-                    >
-                      <Globe2
-                        className="mt-px h-2.5 w-2.5 shrink-0"
-                        aria-hidden
-                      />
-                      {previewFallbackText}
-                    </p>
-                  ) : null
-                }
-              />
+              <div
+                data-testid="announcement-preview-surface"
+                className="relative flex min-h-[190px] w-full items-end justify-end overflow-hidden rounded-xl border border-border bg-background/60 p-3"
+              >
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,var(--border)_1px,transparent_0)] opacity-60 [background-size:14px_14px]"
+                />
+                <div className="relative w-full max-w-[380px] sm:ml-auto">
+                  <AnnouncementCard
+                    level={level}
+                    title={previewContent.title}
+                    body={previewContent.body}
+                    contentLang={previewContent.contentLocale}
+                    linkUrl={previewLink}
+                    ctaLabel={t("admin.comms.preview.cta")}
+                    ctaTestId="announcement-preview-cta"
+                    testId="announcement-preview-banner"
+                    fallbackNotice={
+                      previewFallback ? (
+                        <p
+                          lang={previewLocale}
+                          className="flex items-start gap-1.5 rounded border border-primary/25 bg-primary/10 px-1.5 py-1 text-ui-label leading-snug text-(--agent-tone-primary)"
+                        >
+                          <Globe2
+                            className="mt-px h-2.5 w-2.5 shrink-0"
+                            aria-hidden
+                          />
+                          {previewFallbackText}
+                        </p>
+                      ) : null
+                    }
+                  />
+                </div>
+              </div>
             ) : null}
 
             {sendEmail ? (

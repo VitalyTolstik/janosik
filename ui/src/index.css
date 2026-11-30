@@ -709,6 +709,36 @@ html.light {
       color var(--janosik-duration-fast) var(--janosik-ease-out);
   }
 }
+/* The announcement corner shell is capped against the measured toast bottom
+ * (and the header/board-toolbar top) so the two floating surfaces never
+ * overlap. When many cards do not fit, the inner stack scrolls with the newest
+ * card closest to the corner and an explicit "Earlier announcements" control.
+ * The shell stays at z-45, below toasts (60) and modals (50). */
+.janosik-announcement-shell {
+  max-height: calc(
+    100vh -
+      max(
+        var(--janosik-toast-stack-bottom, 0px),
+        var(--janosik-toast-top-base, 0px)
+      ) -
+      2rem - env(safe-area-inset-bottom) - var(--janosik-bulk-bar-inset, 0px)
+  );
+  max-height: calc(
+    100dvh -
+      max(
+        var(--janosik-toast-stack-bottom, 0px),
+        var(--janosik-toast-top-base, 0px)
+      ) -
+      2rem - env(safe-area-inset-bottom) - var(--janosik-bulk-bar-inset, 0px)
+  );
+}
+
+.janosik-announcement-scrollable {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+}
+
 /* Toast entrance — slides in from the bottom-right with a soft scale. */
 .janosik-toast {
   animation: janosik-toast-in var(--janosik-duration-slow)
@@ -736,7 +766,7 @@ html.light {
 @keyframes janosik-toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateY(-10px) scale(0.97);
   }
   to {
     opacity: 1;

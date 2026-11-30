@@ -246,6 +246,65 @@ describe("Announcements (e2e)", () => {
     });
   });
 
+  it("accepts success and a validated CTA link, then clears it on update", async () => {
+    const link = "https://example.com/releases/1.17";
+    const created = await postAnnouncement({
+      sourceLocale: "en",
+      fallbackPolicy: "require_all",
+      translations: both,
+      level: "success",
+      linkUrl: `  ${link}  `,
+      active: true,
+    }).expect(201);
+    expect(created.body).toMatchObject({ level: "success", linkUrl: link });
+
+    const en = await active(enToken, "?locale=en").expect(200);
+    expect(en.body[0]).toMatchObject({
+      id: created.body.id,
+      level: "success",
+      linkUrl: link,
+    });
+
+    const list = await server()
+      .get("/api/v1/admin/announcements")
+      .set(admin())
+      .expect(200);
+    const row = list.body.find(
+      (item: { id: string }) => item.id === created.body.id,
+    );
+    expect(row.linkUrl).toBe(link);
+
+    const cleared = await patchAnnouncement(created.body.id as string, {
+      linkUrl: "",
+      version: created.body.version,
+    }).expect(200);
+    expect(cleared.body.linkUrl).toBeNull();
+
+    // `danger` stays the wire value for the UI's "Error" level.
+    const danger = await patchAnnouncement(created.body.id as string, {
+      level: "danger",
+      version: cleared.body.version,
+    }).expect(200);
+    expect(danger.body.level).toBe("danger");
+  });
+
+  it("rejects non-http(s) and overlong CTA links", async () => {
+    for (const linkUrl of [
+      "ftp://example.com/notes",
+      "example.com/notes",
+      `https://example.com/${"a".repeat(2048)}`,
+      123,
+    ]) {
+      await postAnnouncement({
+        sourceLocale: "en",
+        fallbackPolicy: "allow_fallback",
+        translations: { en: both.en },
+        linkUrl,
+        active: false,
+      }).expect(400);
+    }
+  });
+
   it("uses the account locale before Accept-Language and accepts an explicit query", async () => {
     const created = await postAnnouncement({
       sourceLocale: "en",
@@ -337,6 +396,7 @@ describe("Announcements (e2e)", () => {
       title: "Старое объявление",
       body: "Без известного языка",
       level: "info",
+      linkUrl: null,
       contentLocale: null,
       requestedLocale: "en",
       isFallback: false,

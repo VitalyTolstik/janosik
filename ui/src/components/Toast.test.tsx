@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider, useToast } from "@/components/Toast";
@@ -24,6 +24,12 @@ function Trigger() {
       </button>
       <button type="button" onClick={() => toast.error("Offline")}>
         push error
+      </button>
+      <button type="button" onClick={() => toast.warning("Careful")}>
+        push warning
+      </button>
+      <button type="button" onClick={() => toast.info("FYI")}>
+        push info
       </button>
     </>
   );
@@ -56,20 +62,90 @@ describe("Toast", () => {
       screen.getByRole("region", { name: "Notifications" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Board saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Success");
+    // The empty region area and gaps stay click-through; cards are interactive.
+    expect(
+      screen.getByRole("region", { name: "Notifications" }).className,
+    ).toContain("pointer-events-none");
+    expect(screen.getByTestId("toast").className).toContain(
+      "pointer-events-auto",
+    );
   });
 
-  it("exposes the region the agent sheet lifts above its footer", () => {
+  it("renders all four tone titles with the caller's message", () => {
+    renderToasts();
+    fireEvent.click(screen.getByRole("button", { name: "push" }));
+    fireEvent.click(screen.getByRole("button", { name: "push error" }));
+    fireEvent.click(screen.getByRole("button", { name: "push warning" }));
+    fireEvent.click(screen.getByRole("button", { name: "push info" }));
+
+    expect(
+      screen.getByRole("heading", { name: "Success" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Error" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Warning" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Info" })).toBeInTheDocument();
+    // Every card keeps the historic status role so existing board/e2e
+    // helpers find it; errors/warnings still interrupt via assertive live.
+    expect(screen.getAllByRole("status")).toHaveLength(4);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByText("Offline").closest("[role=status]"),
+    ).toHaveAttribute("data-variant", "error");
+    expect(
+      screen.getByText("Offline").closest("[role=status]"),
+    ).toHaveAttribute("aria-live", "assertive");
+    expect(
+      screen.getByText("Board saved").closest("[role=status]"),
+    ).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("puts the newest toast first so the stack grows downward", () => {
+    renderToasts();
+    fireEvent.click(screen.getByRole("button", { name: "push info" }));
+    fireEvent.click(screen.getByRole("button", { name: "push" }));
+
+    const region = screen.getByRole("region", { name: "Notifications" });
+    const cards = within(region).getAllByTestId("toast");
+    expect(cards[0]).toHaveTextContent("Board saved");
+    expect(cards[1]).toHaveTextContent("FYI");
+  });
+
+  it("anchors the stack top-right below the header and the phone sheet close button", () => {
     renderToasts();
 
     const region = screen.getByRole("region", { name: "Notifications" });
     expect(region.className).toContain("janosik-toast-region");
+    expect(region.className).toContain("fixed");
+    expect(region.className).toContain("right-");
+    expect(region.className).toContain("flex-col");
+    expect(region.className).toContain("z-[60]");
     expect(region.className).toContain(
-      "bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))]",
+      "left-[max(1rem,env(safe-area-inset-left))]",
     );
-    // The surface-aware offset is a bottom lift, not a top move: staying at
-    // the top covered the phone sheet's close button.
-    expect(region.className).not.toContain("max-md:top-");
-    expect(region.className).not.toContain("max-md:bottom-auto");
+    expect(region.className).toContain(
+      "right-[max(1rem,env(safe-area-inset-right))]",
+    );
+    expect(region.className).not.toContain("bottom-");
+    // The top offset follows the measured header + board toolbar, with the
+    // agent sheet header as a larger inset when the sheet is open.
+    expect(region.style.top).toContain("1rem");
+    expect(region.style.top).toContain("env(safe-area-inset-top)");
+    expect(region.style.top).toContain("var(--janosik-toast-top-base");
+    expect(region.style.top).toContain("var(--janosik-toast-top-inset");
+    // The short-viewport cap leaves a compact announcement pill below the
+    // scrolling toast stack.
+    expect(region.style.maxHeight).toContain("4.5rem");
+    expect(region.style.maxHeight).toContain("100dvh");
+    // The provider publishes the measured chrome bottom for the announcement
+    // stack and for the toast's own top: no hard-coded 232/112 px.
+    expect(
+      document.documentElement.style.getPropertyValue(
+        "--janosik-toast-top-base",
+      ),
+    ).toMatch(/px$/);
   });
 
   it("auto-dismisses after 4.5 seconds", () => {
@@ -126,6 +202,7 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "push error" }));
     fireEvent.click(screen.getByRole("button", { name: "push error" }));
     expect(screen.getAllByRole("status")).toHaveLength(4);
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getAllByText("Board saved")).toHaveLength(2);
     expect(screen.getAllByText("Offline")).toHaveLength(2);
   });

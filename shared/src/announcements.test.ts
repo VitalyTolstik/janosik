@@ -6,7 +6,9 @@ import {
   announcementPrimaryContent,
   completeness,
   isAnnouncementFallbackPolicy,
+  isAnnouncementLink,
   isAnnouncementLocale,
+  normalizeAnnouncementLink,
   resolveAnnouncementContent,
   translationComplete,
   type AnnouncementTranslationLike,
@@ -201,6 +203,28 @@ describe("announcements", () => {
     );
     expect(announcementFallbackSubjectPrefix("ru", "en")).toBe(
       "Объявление (только на английском): ",
+    );
+  });
+
+  it("accepts only bounded absolute http(s) CTA links", () => {
+    expect(isAnnouncementLink("https://example.com/release-notes")).toBe(true);
+    expect(isAnnouncementLink("http://localhost:4321/notes")).toBe(true);
+    expect(isAnnouncementLink(" https://example.com ")).toBe(true);
+    expect(isAnnouncementLink("ftp://example.com/notes")).toBe(false);
+    expect(isAnnouncementLink("javascript:alert(1)")).toBe(false);
+    expect(isAnnouncementLink("data:text/html,<script>alert(1)</script>")).toBe(
+      false,
+    );
+    expect(isAnnouncementLink("//evil.example/notes")).toBe(false);
+    expect(isAnnouncementLink("example.com/notes")).toBe(false);
+    expect(isAnnouncementLink("https://example.com/" + "a".repeat(2048))).toBe(
+      false,
+    );
+    expect(isAnnouncementLink(null)).toBe(false);
+    expect(normalizeAnnouncementLink("  ")).toBeNull();
+    expect(normalizeAnnouncementLink(undefined)).toBeNull();
+    expect(normalizeAnnouncementLink("  https://example.com  ")).toBe(
+      "https://example.com",
     );
   });
 });

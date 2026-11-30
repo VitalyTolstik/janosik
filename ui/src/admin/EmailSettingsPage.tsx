@@ -224,6 +224,7 @@ export function EmailSettingsPage() {
     try {
       const result = await adminApi.testEmailSettings({ to: testTo });
       setTestResult(result);
+      if (result.ok) toast.success(t("admin.email.test.ok"));
       const fresh = await adminApi.getEmailSettings();
       setSettings(fresh);
     } catch (cause) {

@@ -1458,4 +1458,39 @@ describe("agent control (TASK-166.14)", () => {
       ),
     ).toBeNull();
   });
+
+  it("keeps the phone sheet close button clear of the top-right toast stack", async () => {
+    const headRect = {
+      x: 0,
+      y: 9,
+      top: 9,
+      bottom: 97,
+      left: 0,
+      right: 390,
+      width: 390,
+      height: 88,
+      toJSON: () => ({}),
+    } as DOMRect;
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.classList.contains("ac-head")) return headRect;
+        return original.call(this);
+      },
+    );
+
+    renderDialog();
+
+    // A wrapped phone header is 97 px tall; the stack starts at 105 px, i.e.
+    // below the 44 px close target at top 8 px, and the X stays clickable.
+    await waitFor(() =>
+      expect(
+        document.documentElement.style.getPropertyValue(
+          "--janosik-toast-top-inset",
+        ),
+      ).toBe("105px"),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });

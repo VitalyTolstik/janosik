@@ -5,9 +5,8 @@ import { test, expect } from "@/fixtures/board.js";
 /**
  * The global toast stack is portalled next to the body, so it cannot rely on
  * the agent sheet's stacking context. These browser checks pin the actual
- * geometry: a phone/tablet toast must clear both the sheet close control and
- * the Live footer action, and the Runs footer reserve must survive the
- * cascade that sets the 50 px base.
+ * geometry: the top-right toast must clear the sheet close control, the sheet
+ * publishes `--janosik-toast-top-inset`, and the Live footer stays clear.
  */
 
 async function openControl(page: Page) {
@@ -54,13 +53,16 @@ async function expectToastClear(page: Page, dialog: Locator, toast: Locator) {
 
   const state = await page.evaluate(() => ({
     open: document.documentElement.dataset.agentControlOpen ?? null,
-    offset: getComputedStyle(document.documentElement).getPropertyValue(
-      "--agent-control-toast-offset",
+    inset: getComputedStyle(document.documentElement).getPropertyValue(
+      "--janosik-toast-top-inset",
     ),
-    bottom: getComputedStyle(
+    top: getComputedStyle(
       document.querySelector<HTMLElement>(".janosik-toast-region")!,
-    ).bottom,
+    ).top,
   }));
+  expect(state.inset.trim()).not.toBe("");
+  expect(Number.parseFloat(state.inset)).toBeGreaterThan(0);
+  expect(Number.parseFloat(state.top)).toBeGreaterThan(0);
   expect(intersect(toastBox!, closeBox!), `toast ∩ close ${state.open}`).toBe(
     false,
   );

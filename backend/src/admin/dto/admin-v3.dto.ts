@@ -10,6 +10,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -20,7 +21,10 @@ import {
 } from "class-validator";
 import {
   ANNOUNCEMENT_FALLBACK_POLICIES,
+  ANNOUNCEMENT_LEVELS,
+  ANNOUNCEMENT_LINK_MAX_LENGTH,
   ANNOUNCEMENT_LOCALES,
+  normalizeAnnouncementLink,
 } from "@janosik/shared";
 import { MAINTENANCE_JOBS } from "@/ops/maintenance.service";
 
@@ -221,8 +225,22 @@ export class AdminCreateAnnouncementDto {
   translations?: Record<string, { title: string; body: string } | null>;
 
   @IsOptional()
-  @IsIn(["info", "warning", "danger"])
-  level?: "info" | "warning" | "danger";
+  @IsIn(ANNOUNCEMENT_LEVELS)
+  level?: (typeof ANNOUNCEMENT_LEVELS)[number];
+
+  /** Optional "View details" CTA; empty input means no CTA. */
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === "string" ? normalizeAnnouncementLink(value) : value,
+  )
+  @IsString()
+  @MaxLength(ANNOUNCEMENT_LINK_MAX_LENGTH)
+  @IsUrl({
+    protocols: ["http", "https"],
+    require_protocol: true,
+    require_tld: false,
+  })
+  linkUrl?: string | null;
 
   @IsOptional()
   @IsIn(["all", "segment"])
@@ -280,8 +298,22 @@ export class AdminUpdateAnnouncementDto {
   translations?: Record<string, { title: string; body: string } | null>;
 
   @IsOptional()
-  @IsIn(["info", "warning", "danger"])
-  level?: "info" | "warning" | "danger";
+  @IsIn(ANNOUNCEMENT_LEVELS)
+  level?: (typeof ANNOUNCEMENT_LEVELS)[number];
+
+  /** Optional "View details" CTA; empty input means no CTA. */
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === "string" ? normalizeAnnouncementLink(value) : value,
+  )
+  @IsString()
+  @MaxLength(ANNOUNCEMENT_LINK_MAX_LENGTH)
+  @IsUrl({
+    protocols: ["http", "https"],
+    require_protocol: true,
+    require_tld: false,
+  })
+  linkUrl?: string | null;
 
   @IsOptional()
   @IsIn(["all", "segment"])

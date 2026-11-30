@@ -3,6 +3,7 @@ import type { CommentKind, EpicProgress, EpicStatus } from "./types/kanban";
 import type { BoardAction } from "./store/board-reducer";
 import type {
   AnnouncementFallbackPolicy,
+  AnnouncementLevel,
   AnnouncementLocale,
   AnnouncementTranslationOrigin,
 } from "./announcements";
@@ -1603,7 +1604,9 @@ export interface AdminAnnouncementDto {
   fallbackPolicy: AnnouncementFallbackPolicy;
   translations: AdminAnnouncementTranslationDto[];
   completeness: Record<AnnouncementLocale, boolean>;
-  level: "info" | "warning" | "danger";
+  level: AnnouncementLevel;
+  /** Optional "View details" CTA; validated http(s) URL or null. */
+  linkUrl: string | null;
   audience: "all" | "segment";
   segment: string | null;
   active: boolean;
@@ -1636,7 +1639,9 @@ export interface AdminCreateAnnouncementRequest {
   translations?: Partial<
     Record<AnnouncementLocale, AdminAnnouncementTranslationInput>
   >;
-  level?: "info" | "warning" | "danger";
+  level?: AnnouncementLevel;
+  /** Optional "View details" CTA; empty string normalizes to null. */
+  linkUrl?: string | null;
   audience?: "all" | "segment";
   segment?: string | null;
   active?: boolean;
@@ -1665,7 +1670,9 @@ export interface AdminUpdateAnnouncementRequest {
   translations?: Partial<
     Record<AnnouncementLocale, AdminAnnouncementTranslationInput | null>
   >;
-  level?: "info" | "warning" | "danger";
+  level?: AnnouncementLevel;
+  /** Optional "View details" CTA; empty string normalizes to null. */
+  linkUrl?: string | null;
   audience?: "all" | "segment";
   segment?: string | null;
   active?: boolean;
@@ -1714,12 +1721,14 @@ export interface AdminUpdateEmailTemplateRequest {
   bodyHtml: string;
 }
 
-/** Active announcement shown to a signed-in user (app banner). */
+/** Active announcement shown to a signed-in user (corner card). */
 export interface AnnouncementDto {
   id: string;
   title: string;
   body: string;
-  level: "info" | "warning" | "danger";
+  level: AnnouncementLevel;
+  /** Optional "View details" CTA; validated http(s) URL or null. */
+  linkUrl: string | null;
   /** Language of the returned text; `null` for a legacy row. */
   contentLocale: AnnouncementLocale | null;
   /** Language the client asked for (query, profile or Accept-Language). */

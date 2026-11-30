@@ -316,7 +316,10 @@ describe("CardAttachments", () => {
         type: "application/octet-stream",
       }),
     );
-    await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument());
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("25");
+    expect(toast).toHaveAttribute("data-variant", "error");
+    expect(toast).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByTestId("card-attachments-empty")).toBeInTheDocument();
   });
 
