@@ -386,6 +386,7 @@ export class PlansService {
     // `running`, matching the soft-deleted row apply still sees.
     const parentage = createEntityParentageLedger();
     recordBoardParentage(parentage, running);
+    const plannedRows = { card: new Set<string>(), column: new Set<string>() };
 
     for (let index = 0; index < params.prepared.length; index += 1) {
       const entry = params.prepared[index]!;
@@ -433,6 +434,7 @@ export class PlansService {
           entry,
           board: running,
           versionOffset: index,
+          hasPlannedRow: (kind, id) => plannedRows[kind].has(id),
         });
       } catch (error) {
         const conflict = planConflictOf(error, index, commandId);
@@ -462,6 +464,27 @@ export class PlansService {
         boardReducer([running], entry.action, {
           withActivity: false,
         })[0] ?? running;
+      // Earlier writes in this preview would still have rows after a soft delete.
+      if (!failed.has(index) && next !== running) {
+        const action = entry.action;
+        if (
+          "newColumnId" in action &&
+          next.columns.some((column) => column.id === action.newColumnId)
+        ) {
+          plannedRows.column.add(action.newColumnId);
+        }
+        if (
+          "newCardId" in action &&
+          Object.hasOwn(next.cards, action.newCardId)
+        ) {
+          plannedRows.card.add(action.newCardId);
+        }
+        if (action.type === "DUPLICATE_COLUMN") {
+          for (const id of action.newCardIds) {
+            if (Object.hasOwn(next.cards, id)) plannedRows.card.add(id);
+          }
+        }
+      }
       if (!failed.has(index) && boardsEqual(running, next)) {
         warnings.push({
           index,

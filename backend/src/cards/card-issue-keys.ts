@@ -158,12 +158,23 @@ export async function allocateCardIssueKeys(
   } = {},
 ): Promise<string[]> {
   if (count <= 0) return [];
-  const namespace = await ensureCardKeyNamespace(tx, boardId, title);
-
   // A backfill owns its own ordered batch and marker; no extra NULL scan.
   if (options.allowIncompleteBackfill === true) {
+    await ensureCardKeyNamespace(tx, boardId, title);
     return incrementCardIssueKeys(tx, boardId, count);
   }
+  await catchUpCardIssueKeys(tx, boardId, options.issued, title);
+  return incrementCardIssueKeys(tx, boardId, count);
+}
+
+/** Fill legacy rows in allocation order without reserving a new-card number. */
+export async function catchUpCardIssueKeys(
+  tx: Tx,
+  boardId: string,
+  issued?: Record<string, string>,
+  title?: string,
+): Promise<void> {
+  const namespace = await ensureCardKeyNamespace(tx, boardId, title);
 
   // Always look for NULL keys, even after `backfillCompletedAt`. A rolling
   // deploy can run an old backend that creates a card without the column;
@@ -206,7 +217,7 @@ export async function allocateCardIssueKeys(
       await tx.$executeRaw`
         UPDATE "Card" SET "issueKey" = ${key} WHERE "id" = ${card.id}
       `;
-      if (options.issued !== undefined) options.issued[card.id] = key;
+      if (issued !== undefined) issued[card.id] = key;
     }
     if (namespace.backfillCompletedAt === null) {
       await tx.boardCardKeyNamespace.update({
@@ -222,8 +233,6 @@ export async function allocateCardIssueKeys(
       data: { backfillCompletedAt: new Date() },
     });
   }
-
-  return incrementCardIssueKeys(tx, boardId, count);
 }
 
 /** The current prefix for a board, or null when the board has no registry. */

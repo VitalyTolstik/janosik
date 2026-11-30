@@ -1,5 +1,9 @@
 import { CARD_ATTACHMENT_WHERE } from "@/attachments/card-attachments";
-import { allocateCardIssueKeys } from "@/cards/card-issue-keys";
+import {
+  allocateCardIssueKeys,
+  catchUpCardIssueKeys,
+} from "@/cards/card-issue-keys";
+import { restoreTargetMissing } from "./restore-targets";
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type {
@@ -473,11 +477,24 @@ async function resolveCardIssueKey(
   cardId: string,
   issued?: Record<string, string>,
   reserved?: string,
+  restoreOnly = false,
 ): Promise<string> {
   const existing = await tx.card.findUnique({
     where: { id: cardId },
     select: { issueKey: true },
   });
+  if (existing === null && restoreOnly) throw restoreTargetMissing("card");
+  if (existing?.issueKey === null) {
+    await catchUpCardIssueKeys(tx, boardId, issued);
+    const updated = await tx.card.findUniqueOrThrow({
+      where: { id: cardId },
+      select: { issueKey: true },
+    });
+    if (updated.issueKey === null) {
+      throw new Error(`Card ${cardId} is missing its allocated issue key`);
+    }
+    return updated.issueKey;
+  }
   const issueKey =
     existing?.issueKey ??
     reserved ??
@@ -498,6 +515,7 @@ async function upsertCard(
     issued?: Record<string, string>;
     /** One key reserved by the caller's batch range. */
     issueKey?: string;
+    restoreOnly?: boolean;
   } = {},
 ): Promise<void> {
   // TASK-149 (B11): the denormalized attachment badge is not part of the
@@ -514,24 +532,30 @@ async function upsertCard(
     card.id,
     options.issued,
     options.issueKey,
+    options.restoreOnly,
   );
+  const where = { id: card.id };
+  const update = {
+    ...cardUpdateData(card, actorId),
+    columnId,
+    position,
+    deletedAt: null,
+    version: { increment: 1 },
+    attachmentCount: liveAttachments,
+  };
+  if (options.restoreOnly === true) {
+    const { count } = await tx.card.updateMany({ where, data: update });
+    if (count === 0) throw restoreTargetMissing("card");
+    return;
+  }
   await tx.card.upsert({
-    where: { id: card.id },
+    where,
     create: {
       ...cardCreateData(card, columnId, position, actorId),
       issueKey,
       attachmentCount: liveAttachments,
     },
-    update: {
-      ...cardUpdateData(card, actorId),
-      columnId,
-      position,
-      deletedAt: null,
-      version: { increment: 1 },
-      attachmentCount: liveAttachments,
-      // Keep a previously issued key untouched; only fill a missing one.
-      issueKey,
-    },
+    update,
   });
 }
 
@@ -669,30 +693,32 @@ async function upsertColumn(
   column: Board["columns"][number],
   position: number,
   at: number,
+  restoreOnly = false,
 ): Promise<void> {
+  const where = { id: column.id };
+  const fields = {
+    title: column.title,
+    wipLimit: column.wipLimit ?? null,
+    accentType: column.accent?.type ?? null,
+    accentValue: column.accent?.value ?? null,
+    position,
+    updatedAt: new Date(at),
+  };
+  const update = { ...fields, deletedAt: null, version: { increment: 1 } };
+  if (restoreOnly) {
+    const { count } = await tx.column.updateMany({ where, data: update });
+    if (count === 0) throw restoreTargetMissing("column");
+    return;
+  }
   await tx.column.upsert({
-    where: { id: column.id },
+    where,
     create: {
       id: column.id,
       boardId,
-      title: column.title,
-      wipLimit: column.wipLimit ?? null,
-      accentType: column.accent?.type ?? null,
-      accentValue: column.accent?.value ?? null,
-      position,
       createdAt: new Date(column.createdAt),
-      updatedAt: new Date(at),
+      ...fields,
     },
-    update: {
-      title: column.title,
-      wipLimit: column.wipLimit ?? null,
-      accentType: column.accent?.type ?? null,
-      accentValue: column.accent?.value ?? null,
-      position,
-      deletedAt: null,
-      updatedAt: new Date(at),
-      version: { increment: 1 },
-    },
+    update,
   });
 }
 
@@ -896,7 +922,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       const column = columnOf(after, action.newColumnId);
       if (!column) return [boardTouch];
       const position = after.columns.findIndex((c) => c.id === column.id);
-      await upsertColumn(tx, boardId, column, position, ctx.at);
+      await upsertColumn(tx, boardId, column, position, ctx.at, action.redo);
       return [boardTouch, touch.column(column.id)];
     }
 
@@ -987,6 +1013,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         copy,
         after.columns.findIndex((c) => c.id === copy.id),
         ctx.at,
+        action.redo,
       );
       for (const [position, column] of after.columns.entries()) {
         if (column.id === copy.id) continue;
@@ -998,16 +1025,16 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       // One range reservation for the whole copy instead of one counter
       // update per card. A redo after undo finds the rows already keyed and
       // reserves only the ones that still need a number.
-      const existingKeys = new Map(
+      const existingIds = new Set(
         (
           await tx.card.findMany({
             where: { id: { in: copy.cardIds } },
-            select: { id: true, issueKey: true },
+            select: { id: true },
           })
-        ).map((row) => [row.id, row.issueKey]),
+        ).map((row) => row.id),
       );
       const missingKeys = copy.cardIds.filter(
-        (cardId) => existingKeys.get(cardId) == null,
+        (cardId) => !existingIds.has(cardId),
       );
       const reserved = await allocateCardIssueKeys(
         tx,
@@ -1024,6 +1051,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         if (!card) continue;
         await upsertCard(tx, boardId, card, copy.id, position, ctx.actorId, {
           issued: ctx.issuedCardKeys,
+          restoreOnly: action.redo,
           ...(reservedByCard.has(cardId)
             ? { issueKey: reservedByCard.get(cardId)! }
             : {}),
@@ -1107,7 +1135,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         column.id,
         column.cardIds.indexOf(card.id),
         ctx.actorId,
-        { issued: ctx.issuedCardKeys },
+        { issued: ctx.issuedCardKeys, restoreOnly: action.redo },
       );
       await writeCardLabels(tx, boardId, card.id, card.labelIds);
       await writeCardPositions(tx, column.id, column.cardIds);
@@ -1250,7 +1278,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           column.id,
           column.cardIds.indexOf(card.id),
           ctx.actorId,
-          { issued: ctx.issuedCardKeys },
+          { issued: ctx.issuedCardKeys, restoreOnly: true },
         );
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         await writeChecklists(tx, card.id, card.checklists);
@@ -1270,6 +1298,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       const orphanId = await ensureOrphanColumn(tx, boardId, ctx.at);
       await upsertCard(tx, boardId, card, orphanId, 0, ctx.actorId, {
         issued: ctx.issuedCardKeys,
+        restoreOnly: true,
       });
       await writeCardLabels(tx, boardId, card.id, card.labelIds);
       await writeChecklists(tx, card.id, card.checklists);
@@ -1285,30 +1314,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       const position = after.columns.findIndex(
         (c) => c.id === action.column.id,
       );
-      await tx.column.upsert({
-        where: { id: action.column.id },
-        create: {
-          id: action.column.id,
-          boardId,
-          title: action.column.title,
-          wipLimit: action.column.wipLimit ?? null,
-          accentType: action.column.accent?.type ?? null,
-          accentValue: action.column.accent?.value ?? null,
-          position,
-          createdAt: new Date(action.column.createdAt),
-          updatedAt: new Date(ctx.at),
-        },
-        update: {
-          title: action.column.title,
-          wipLimit: action.column.wipLimit ?? null,
-          accentType: action.column.accent?.type ?? null,
-          accentValue: action.column.accent?.value ?? null,
-          position,
-          deletedAt: null,
-          updatedAt: new Date(ctx.at),
-          version: { increment: 1 },
-        },
-      });
+      await upsertColumn(tx, boardId, action.column, position, ctx.at, true);
       await writeColumnPositions(tx, after.columns);
       const touchList = [boardTouch, touch.column(action.column.id)];
       for (const card of action.cards) {
@@ -1322,7 +1328,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           action.column.id,
           cardPosition,
           ctx.actorId,
-          { issued: ctx.issuedCardKeys },
+          { issued: ctx.issuedCardKeys, restoreOnly: true },
         );
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         await writeChecklists(tx, card.id, card.checklists);
@@ -1356,7 +1362,7 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           cardPosition < 0 ? orphanId! : column.id,
           cardPosition < 0 ? 0 : cardPosition,
           ctx.actorId,
-          { issued: ctx.issuedCardKeys },
+          { issued: ctx.issuedCardKeys, restoreOnly: true },
         );
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         await writeChecklists(tx, card.id, card.checklists);
@@ -1752,7 +1758,7 @@ async function writeCardAction(
       column.id,
       column.cardIds.indexOf(copy.id),
       ctx.actorId,
-      { issued: ctx.issuedCardKeys },
+      { issued: ctx.issuedCardKeys, restoreOnly: action.redo },
     );
     await writeCardLabels(tx, boardId, copy.id, copy.labelIds);
     await writeChecklists(tx, copy.id, copy.checklists);
@@ -1863,6 +1869,16 @@ async function writeCardAction(
     case "UNARCHIVE_CARD": {
       const column = after.columns.find((c) => c.cardIds.includes(card.id));
       if (!column) return [boardTouch, touch.card(card.id)];
+      if (card.issueKey === undefined) {
+        await resolveCardIssueKey(
+          tx,
+          boardId,
+          card.id,
+          ctx.issuedCardKeys,
+          undefined,
+          true,
+        );
+      }
       await tx.card.update({
         where: { id: card.id },
         data: {

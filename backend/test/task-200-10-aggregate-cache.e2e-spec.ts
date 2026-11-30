@@ -1012,7 +1012,7 @@ describe("Board aggregate cache (e2e)", () => {
       updatedAt: now,
       archivedAt: now,
     };
-    await command(boardId, {
+    const restore = {
       type: "RESTORE_COLUMN",
       column: {
         ...doomedColumn,
@@ -1020,7 +1020,24 @@ describe("Board aggregate cache (e2e)", () => {
       },
       index: 0,
       cards: [...doomedCards, archivedCard],
+    };
+    await expect(command(boardId, restore)).rejects.toThrow(
+      "restore_target_missing",
+    );
+    await expectCacheMatchesDatabase(boardId, "after missing-card refusal");
+    expect(await prisma.card.count({ where: { id: archivedCardId } })).toBe(0);
+
+    await prisma.card.create({
+      data: {
+        id: archivedCardId,
+        columnId: firstColumn,
+        title: archivedCard.title,
+        position: 0,
+        archivedAt: new Date(now),
+        deletedAt: new Date(now),
+      },
     });
+    await command(boardId, restore);
     await expectCacheMatchesDatabase(boardId, "after crafted column restore");
 
     const restored = (await loader.loadWithRevision(prisma, boardId))!.board;
