@@ -8,6 +8,9 @@ async function boardWithLinks(board: {
   command: (action: Record<string, unknown>) => Promise<void>;
 }) {
   const todo = await board.column("Todo");
+  // The last column is Done under the fallback rule; keep the blockers in
+  // the non-Done Todo column.
+  await board.column("Done");
   const blocker = await board.card(todo, "Blocker card");
   const blocked = await board.card(todo, "Blocked card");
   await board.card(todo, "Unrelated card");
