@@ -15,6 +15,7 @@ import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { backfillCardIssueKeys } from "@/cards/card-issue-key-backfill";
+import { CardIssueKeyRepairService } from "@/cards/card-issue-key-repair.service";
 
 const OWNER_EMAIL = "issue-key-owner@example.com";
 const OUTSIDER_EMAIL = "issue-key-outsider@example.com";
@@ -643,7 +644,11 @@ describe("Card issue keys (e2e)", () => {
       columnId: "col-lk",
       title: "New backend",
     });
-    expect(created.issueKeys).toEqual({ "card-lk2": "LK-003" });
+    expect(created.issueKeys).toEqual({
+      "card-legacy": "LK-002",
+      "card-lk2": "LK-003",
+    });
+    expect(created.versions).toHaveProperty("card:card-legacy");
     const rows = await prisma.card.findMany({
       where: { id: { in: ["card-legacy", "card-lk2"] } },
       select: { id: true, issueKey: true },
@@ -654,6 +659,64 @@ describe("Card issue keys (e2e)", () => {
       "card-legacy": "LK-002",
       "card-lk2": "LK-003",
     });
+
+    const delta = await server()
+      .get(`/api/v1/boards/${board.id}/commands?since=0`)
+      .set(auth())
+      .expect(200)
+      .then(
+        (res) =>
+          res.body as Array<{
+            action: { newCardId?: string };
+            issueKeys?: Record<string, string>;
+          }>,
+      );
+    expect(
+      delta.find((entry) => entry.action.newCardId === "card-lk2")?.issueKeys,
+    ).toEqual({
+      "card-legacy": "LK-002",
+      "card-lk2": "LK-003",
+    });
+  });
+
+  it("repairs the last legacy NULL without waiting for a new allocation", async () => {
+    const board = await createBoard("Gap keys");
+    await addColumn(board.id, "col-rp");
+    await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-rp1",
+      columnId: "col-rp",
+      title: "First",
+    });
+    await prisma.card.create({
+      data: {
+        id: "card-rp-last",
+        columnId: "col-rp",
+        title: "Last card from old backend",
+        position: 1,
+      },
+    });
+    expect(
+      await prisma.card.findUniqueOrThrow({
+        where: { id: "card-rp-last" },
+        select: { issueKey: true },
+      }),
+    ).toMatchObject({ issueKey: null });
+
+    await app.get(CardIssueKeyRepairService).repair();
+
+    expect(
+      await prisma.card.findUniqueOrThrow({
+        where: { id: "card-rp-last" },
+        select: { issueKey: true },
+      }),
+    ).toEqual({ issueKey: "GK-002" });
+    // No command/new card was needed for the repair.
+    expect(
+      await prisma.card.count({
+        where: { column: { boardId: board.id } },
+      }),
+    ).toBe(2);
   });
 
   it("backfills deterministically, idempotently and without consuming on dry-run", async () => {

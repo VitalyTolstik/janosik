@@ -23,6 +23,13 @@ const PREFIX_LOCK_NAMESPACE = "janosik:board-card-key-prefix";
 /** Stable error code returned while a board's old range is being backfilled. */
 export const CARD_KEYS_BACKFILLING_CODE = "card_keys_backfilling";
 
+/**
+ * How many old NULL rows one live allocation catches up before issuing the
+ * new key. The periodic repair service sweeps the rest; bounding the read
+ * keeps an old rolling-deploy burst from holding the board lock too long.
+ */
+export const CARD_KEY_CATCHUP_BATCH = 200;
+
 export interface CardKeyNamespace {
   id: string;
   prefix: string;
@@ -139,29 +146,36 @@ export async function allocateCardIssueKeys(
   options: {
     /**
      * Only the backfill itself may allocate while the board still has
-     * unkeyed cards. It stamps `backfillCompletedAt` in the final batch.
+     * unkeyed cards. It stamps `backfillCompletedAt` in the final batch and
+     * does not need the catch-up lookup (it already has its own batch).
      */
     allowIncompleteBackfill?: boolean;
+    /** Sink receiving caught-up key pairs (`cardId → JC-002`). */
+    issued?: Record<string, string>;
   } = {},
 ): Promise<string[]> {
   if (count <= 0) return [];
   const namespace = await ensureCardKeyNamespace(tx, boardId, title);
 
+  // A backfill owns its own ordered batch and marker; no extra NULL scan.
+  if (options.allowIncompleteBackfill === true) {
+    return incrementCardIssueKeys(tx, boardId, count);
+  }
+
   // Always look for NULL keys, even after `backfillCompletedAt`. A rolling
   // deploy can run an old backend that creates a card without the column;
   // that card must not stay keyless, and the live number must not jump over
-  // it. The lookup is ordered and uses the unique `issueKey` index.
+  // it. The lookup is bounded and ordered; the periodic repair service
+  // finishes any remainder.
   const missing = await tx.card.findMany({
     where: { issueKey: null, column: { boardId } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: CARD_KEY_CATCHUP_BATCH,
     select: { id: true },
   });
 
   if (missing.length > 0) {
-    if (
-      namespace.backfillCompletedAt === null &&
-      options.allowIncompleteBackfill !== true
-    ) {
+    if (namespace.backfillCompletedAt === null) {
       // The initial backfill still owns the old range. Refuse to issue a
       // live number ahead of it; the operator must finish the backfill.
       throw new ConflictException({
@@ -170,21 +184,18 @@ export async function allocateCardIssueKeys(
         retryable: true,
       });
     }
-    if (options.allowIncompleteBackfill !== true) {
-      // Completed board with a NULL created by an old writer during the
-      // rolling deploy: catch those cards up now, in creation order, then
-      // issue this live number after them.
-      const keys = await incrementCardIssueKeys(tx, boardId, missing.length);
-      for (const [index, card] of missing.entries()) {
-        await tx.$executeRaw`
-          UPDATE "Card" SET "issueKey" = ${keys[index]!} WHERE "id" = ${card.id}
-        `;
-      }
+    // Completed board with a NULL created by an old writer during the
+    // rolling deploy: catch those cards up now, in creation order, then
+    // issue this live number after them.
+    const keys = await incrementCardIssueKeys(tx, boardId, missing.length);
+    for (const [index, card] of missing.entries()) {
+      const key = keys[index]!;
+      await tx.$executeRaw`
+        UPDATE "Card" SET "issueKey" = ${key} WHERE "id" = ${card.id}
+      `;
+      if (options.issued !== undefined) options.issued[card.id] = key;
     }
-  } else if (
-    namespace.backfillCompletedAt === null &&
-    options.allowIncompleteBackfill !== true
-  ) {
+  } else if (namespace.backfillCompletedAt === null) {
     // A board with no missing cards (empty, or all rows already keyed) is
     // complete lazily without consuming a number.
     await tx.boardCardKeyNamespace.update({

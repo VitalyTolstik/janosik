@@ -481,7 +481,7 @@ async function resolveCardIssueKey(
   const issueKey =
     existing?.issueKey ??
     reserved ??
-    (await allocateCardIssueKeys(tx, boardId, 1))[0]!;
+    (await allocateCardIssueKeys(tx, boardId, 1, undefined, { issued }))[0]!;
   if (issued !== undefined) issued[cardId] = issueKey;
   return issueKey;
 }
@@ -1013,6 +1013,8 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         tx,
         boardId,
         missingKeys.length,
+        undefined,
+        { issued: ctx.issuedCardKeys },
       );
       const reservedByCard = new Map(
         missingKeys.map((cardId, index) => [cardId, reserved[index]!]),
@@ -2011,7 +2013,13 @@ export async function applyCommandWrites(
       version: { increment: 1 },
     },
   });
-  return [...new Set([touch.board(ctx.boardId), ...touches])];
+  // Old-writer NULL cards repaired as a side effect are real writes: expose
+  // them in `touches` so the board cache/versions rebuild them and the UI can
+  // invalidate their entity state. The matching keys ride in `issueKeys`.
+  const issuedTouches = Object.keys(ctx.issuedCardKeys ?? {}).map((id) =>
+    touch.card(id),
+  );
+  return [...new Set([touch.board(ctx.boardId), ...touches, ...issuedTouches])];
 }
 
 /** Read back the version of every touched entity for the `200` response. */
