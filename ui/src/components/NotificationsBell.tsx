@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type {
   AttentionNotificationCounts,
@@ -9,10 +10,7 @@ import type {
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
-import {
-  InboxPanel,
-  type InboxTab,
-} from "@/components/notifications/InboxPanel";
+import { InboxPanel } from "@/components/notifications/InboxPanel";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
@@ -24,7 +22,9 @@ import {
 } from "@/components/ui/popover";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { routes } from "@/routes";
 import { useBoardActions } from "@/store/BoardContext";
+import type { InboxTab } from "@/utils/inbox-tab";
 
 /**
  * The header bell is a preview of the personal inbox (INBOX-03). Desktop
@@ -65,6 +65,7 @@ function decrementCategory(
 export function NotificationsBell() {
   const { t } = useI18n();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { roleOf, refreshBoards } = useBoardActions();
   const toast = useToast();
   const mobile = useMediaQuery("(max-width: 1023px)");
@@ -357,6 +358,10 @@ export function NotificationsBell() {
         onAccept: (invitation) => void handleAccept(invitation),
         onDecline: (invitation) => void handleDecline(invitation),
         onRetry: () => void loadInvitations(),
+      }}
+      onOpenInbox={() => {
+        setOpen(false);
+        navigate(routes.inbox);
       }}
     />
   );

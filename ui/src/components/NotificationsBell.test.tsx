@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notificationCategory } from "@janosik/shared";
@@ -45,6 +45,13 @@ type FetchHandler = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+  );
+}
+
 function renderBell(server: FakeServer, handler: FetchHandler = server.handle) {
   vi.stubGlobal("fetch", handler);
   return render(
@@ -57,6 +64,7 @@ function renderBell(server: FakeServer, handler: FetchHandler = server.handle) {
                 <ToastProvider>
                   <AuthProvider>
                     <BoardProvider>
+                      <LocationProbe />
                       <NotificationsBell />
                     </BoardProvider>
                   </AuthProvider>
@@ -203,6 +211,23 @@ describe("NotificationsBell (INBOX-03)", () => {
     expect(screen.getByText("Anna mentioned you")).toBeVisible();
     expect(screen.getByText("Approval requested")).toBeVisible();
     expect(screen.getByTestId("inbox-mark-all")).toBeVisible();
+  });
+
+  it("navigates to the real /inbox page from the footer", async () => {
+    const server = new FakeServer();
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+    );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await userEvent.click(bell);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open inbox" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/inbox"),
+    );
   });
 
   it("caps the badge at 99+ while keeping the true aria count", async () => {

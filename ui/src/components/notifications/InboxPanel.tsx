@@ -13,8 +13,11 @@ import {
   AtSign,
   Bell,
   Check,
+  Link2,
   Mail,
+  MoreHorizontal,
   ShieldAlert,
+  Undo2,
   X,
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -27,6 +30,12 @@ import type {
 } from "@janosik/shared";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   formatDateOnly,
@@ -42,6 +51,7 @@ import {
   type AttentionLinkTarget,
 } from "@/utils/attention-nav";
 import { shouldLeaveToBrowser } from "@/utils/card-nav";
+import type { InboxTab } from "@/utils/inbox-tab";
 
 /**
  * The shared personal inbox surface. INBOX-03 mounts it in the bell; the
@@ -49,9 +59,6 @@ import { shouldLeaveToBrowser } from "@/utils/card-nav";
  * It is deliberately presentational: the caller owns fetching, optimistic
  * read state, invitation mutations and navigation closing.
  */
-export type InboxTab =
-  "all" | "mentions" | "invitations" | "approvals" | "system";
-
 const TABS: ReadonlyArray<{
   id: InboxTab;
   labelKey: MessageKey;
@@ -131,6 +138,14 @@ export interface InboxPanelProps {
   invitationActions: InboxInvitationActions;
   /** INBOX-04 wires this to the full page; the bell leaves it out for now. */
   onOpenInbox?: () => void;
+  /**
+   * Page-only row actions (INBOX-04). The bell keeps its preview compact;
+   * the full page exposes the documented "Mark unread" / "Copy link" menu.
+   */
+  onMarkUnread?: (item: AttentionNotificationDto) => void;
+  onCopyLink?: (path: string) => void;
+  /** Page-only empty-state settings link (`?account=preferences`). */
+  settingsHref?: string;
 }
 
 function categoryCount(
@@ -170,6 +185,9 @@ export function InboxPanel({
   invitations,
   invitationActions,
   onOpenInbox,
+  onMarkUnread,
+  onCopyLink,
+  settingsHref,
 }: InboxPanelProps) {
   const { t, lang } = useI18n();
   const hour12 = useHour12();
@@ -292,29 +310,43 @@ export function InboxPanel({
               id={tabId(tab.id)}
               aria-controls={bodyId}
               aria-selected={selected}
+              aria-current={selected ? "page" : undefined}
               tabIndex={selected ? 0 : -1}
               data-testid={`inbox-tab-${tab.id}`}
               onClick={() => onTabChange(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cn(
-                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[10px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[10px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11",
                 selected
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
-              <span className={cn("truncate", tab.shortKey && "max-lg:hidden")}>
+              <span
+                className={cn(
+                  "truncate",
+                  tab.shortKey &&
+                    (compact ? "max-lg:hidden" : "max-[560px]:hidden"),
+                )}
+              >
                 {t(tab.labelKey)}
               </span>
               {tab.shortKey ? (
-                <span className="truncate lg:hidden">{t(tab.shortKey)}</span>
+                <span
+                  className={cn(
+                    "truncate",
+                    compact ? "lg:hidden" : "min-[561px]:hidden",
+                  )}
+                >
+                  {t(tab.shortKey)}
+                </span>
               ) : null}
               {count > 0 ? (
                 <span
                   className={cn(
                     "inline-flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded-full px-0.5 text-[9px] tabular-nums",
                     tab.id === "invitations"
-                      ? "bg-warning/15 text-warning"
+                      ? "bg-warning/15 text-(--chip-warning)"
                       : "bg-primary/10 text-primary",
                   )}
                   data-testid={`inbox-tab-count-${tab.id}`}
@@ -349,6 +381,8 @@ export function InboxPanel({
             invitations={invitations}
             actions={invitationActions}
             now={now}
+            mode={mode}
+            settingsHref={settingsHref}
           />
         ) : page === null ? (
           unavailable ? null : (
@@ -363,9 +397,13 @@ export function InboxPanel({
             lang={lang}
             hour12={hour12}
             compact={compact}
+            mode={mode}
+            settingsHref={settingsHref}
             roleOf={roleOf}
             onNavigate={onNavigate}
             onMarkRead={onMarkRead}
+            onMarkUnread={onMarkUnread}
+            onCopyLink={onCopyLink}
             onTabChange={onTabChange}
             empty={
               invitations !== null &&
@@ -391,9 +429,13 @@ export function InboxPanel({
             lang={lang}
             hour12={hour12}
             compact={compact}
+            mode={mode}
+            settingsHref={settingsHref}
             roleOf={roleOf}
             onNavigate={onNavigate}
             onMarkRead={onMarkRead}
+            onMarkUnread={onMarkUnread}
+            onCopyLink={onCopyLink}
             loading={loading}
           />
         )}
@@ -443,9 +485,13 @@ function AllTab({
   lang,
   hour12,
   compact,
+  mode,
+  settingsHref,
   roleOf,
   onNavigate,
   onMarkRead,
+  onMarkUnread,
+  onCopyLink,
   onTabChange,
   empty,
 }: {
@@ -456,14 +502,20 @@ function AllTab({
   lang: ReturnType<typeof useI18n>["lang"];
   hour12: boolean;
   compact: boolean;
+  mode: "bell" | "page";
+  settingsHref?: string;
   roleOf: (boardId: string) => BoardRole | undefined;
   onNavigate: () => void;
   onMarkRead: (item: AttentionNotificationDto) => void;
+  onMarkUnread?: (item: AttentionNotificationDto) => void;
+  onCopyLink?: (path: string) => void;
   onTabChange: (tab: InboxTab) => void;
   empty: boolean;
 }) {
   const { t } = useI18n();
-  if (empty) return <InboxEmpty tab="all" />;
+  if (empty) {
+    return <InboxEmpty tab="all" mode={mode} settingsHref={settingsHref} />;
+  }
 
   const unread = items.filter((item) => item.readAt === null);
   const mentions = unread.filter((item) => item.category === "mention");
@@ -522,6 +574,8 @@ function AllTab({
         roleOf={roleOf}
         onNavigate={onNavigate}
         onMarkRead={onMarkRead}
+        onMarkUnread={onMarkUnread}
+        onCopyLink={onCopyLink}
         onTabChange={onTabChange}
       />
       <CategorySection
@@ -535,6 +589,8 @@ function AllTab({
         roleOf={roleOf}
         onNavigate={onNavigate}
         onMarkRead={onMarkRead}
+        onMarkUnread={onMarkUnread}
+        onCopyLink={onCopyLink}
         onTabChange={onTabChange}
       />
       <CategorySection
@@ -548,6 +604,8 @@ function AllTab({
         roleOf={roleOf}
         onNavigate={onNavigate}
         onMarkRead={onMarkRead}
+        onMarkUnread={onMarkUnread}
+        onCopyLink={onCopyLink}
         onTabChange={onTabChange}
       />
       {earlier.length > 0 ? (
@@ -564,6 +622,8 @@ function AllTab({
             roleOf={roleOf}
             onNavigate={onNavigate}
             onMarkRead={onMarkRead}
+            onMarkUnread={onMarkUnread}
+            onCopyLink={onCopyLink}
           />
         </Section>
       ) : null}
@@ -582,6 +642,8 @@ function CategorySection({
   roleOf,
   onNavigate,
   onMarkRead,
+  onMarkUnread,
+  onCopyLink,
   onTabChange,
 }: {
   title: string;
@@ -594,6 +656,8 @@ function CategorySection({
   roleOf: (boardId: string) => BoardRole | undefined;
   onNavigate: () => void;
   onMarkRead: (item: AttentionNotificationDto) => void;
+  onMarkUnread?: (item: AttentionNotificationDto) => void;
+  onCopyLink?: (path: string) => void;
   onTabChange: (tab: InboxTab) => void;
 }) {
   if (items.length === 0) return null;
@@ -610,6 +674,8 @@ function CategorySection({
         roleOf={roleOf}
         onNavigate={onNavigate}
         onMarkRead={onMarkRead}
+        onMarkUnread={onMarkUnread}
+        onCopyLink={onCopyLink}
       />
       {items.length > visible.length ? (
         <MoreButton
@@ -628,9 +694,13 @@ function CategoryTab({
   lang,
   hour12,
   compact,
+  mode,
+  settingsHref,
   roleOf,
   onNavigate,
   onMarkRead,
+  onMarkUnread,
+  onCopyLink,
   loading,
 }: {
   tab: Exclude<InboxTab, "all" | "invitations">;
@@ -639,9 +709,13 @@ function CategoryTab({
   lang: ReturnType<typeof useI18n>["lang"];
   hour12: boolean;
   compact: boolean;
+  mode: "bell" | "page";
+  settingsHref?: string;
   roleOf: (boardId: string) => BoardRole | undefined;
   onNavigate: () => void;
   onMarkRead: (item: AttentionNotificationDto) => void;
+  onMarkUnread?: (item: AttentionNotificationDto) => void;
+  onCopyLink?: (path: string) => void;
   loading: boolean;
 }) {
   const { t } = useI18n();
@@ -655,7 +729,7 @@ function CategoryTab({
         loading ? (
           <InboxSkeleton label={t("notifications.inbox.loading")} />
         ) : (
-          <InboxEmpty tab={tab} />
+          <InboxEmpty tab={tab} mode={mode} settingsHref={settingsHref} />
         )
       ) : (
         <>
@@ -673,6 +747,8 @@ function CategoryTab({
                 roleOf={roleOf}
                 onNavigate={onNavigate}
                 onMarkRead={onMarkRead}
+                onMarkUnread={onMarkUnread}
+                onCopyLink={onCopyLink}
               />
             </Section>
           ) : null}
@@ -690,6 +766,8 @@ function CategoryTab({
                 roleOf={roleOf}
                 onNavigate={onNavigate}
                 onMarkRead={onMarkRead}
+                onMarkUnread={onMarkUnread}
+                onCopyLink={onCopyLink}
               />
             </Section>
           ) : null}
@@ -703,10 +781,14 @@ function InvitationsTab({
   invitations,
   actions,
   now,
+  mode,
+  settingsHref,
 }: {
   invitations: BoardInvitationDto[] | null;
   actions: InboxInvitationActions;
   now: number;
+  mode: "bell" | "page";
+  settingsHref?: string;
 }) {
   const { t } = useI18n();
   if (invitations === null) {
@@ -736,7 +818,7 @@ function InvitationsTab({
         {t("notifications.inbox.invitationsNote")}
       </p>
       {invitations.length === 0 ? (
-        <InboxEmpty tab="invitations" />
+        <InboxEmpty tab="invitations" mode={mode} settingsHref={settingsHref} />
       ) : (
         <ul className="space-y-2" data-testid="notifications-list">
           {invitations.map((invitation) => (
@@ -767,9 +849,9 @@ function Section({
   return (
     <section className="pt-2">
       <div className="flex items-center gap-2 px-4 py-1.5">
-        <h3 className="text-ui-micro font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <h2 className="text-ui-micro font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           {title}
-        </h3>
+        </h2>
         <span className="text-ui-micro tabular-nums text-muted-foreground/80">
           {count}
         </span>
@@ -809,6 +891,8 @@ function NotificationList({
   roleOf,
   onNavigate,
   onMarkRead,
+  onMarkUnread,
+  onCopyLink,
 }: {
   items: AttentionNotificationDto[];
   now: number;
@@ -818,6 +902,8 @@ function NotificationList({
   roleOf: (boardId: string) => BoardRole | undefined;
   onNavigate: () => void;
   onMarkRead: (item: AttentionNotificationDto) => void;
+  onMarkUnread?: (item: AttentionNotificationDto) => void;
+  onCopyLink?: (path: string) => void;
 }) {
   return (
     <ul className="divide-y divide-border/60" data-testid="inbox-list">
@@ -832,6 +918,8 @@ function NotificationList({
           roleOf={roleOf}
           onNavigate={onNavigate}
           onMarkRead={onMarkRead}
+          onMarkUnread={onMarkUnread}
+          onCopyLink={onCopyLink}
         />
       ))}
     </ul>
@@ -847,6 +935,8 @@ function NotificationRow({
   roleOf,
   onNavigate,
   onMarkRead,
+  onMarkUnread,
+  onCopyLink,
 }: {
   item: AttentionNotificationDto;
   now: number;
@@ -856,6 +946,8 @@ function NotificationRow({
   roleOf: (boardId: string) => BoardRole | undefined;
   onNavigate: () => void;
   onMarkRead: (item: AttentionNotificationDto) => void;
+  onMarkUnread?: (item: AttentionNotificationDto) => void;
+  onCopyLink?: (path: string) => void;
 }) {
   const { t } = useI18n();
   const location = useLocation();
@@ -878,6 +970,10 @@ function NotificationRow({
             ? "notifications.inbox.hint.account"
             : "notifications.inbox.hint.board";
   const label = t(labelKeyFor(item));
+  const showRowMenu =
+    !compact &&
+    ((!unread && onMarkUnread !== undefined) ||
+      (target !== null && onCopyLink !== undefined));
 
   const follow = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -947,8 +1043,10 @@ function NotificationRow({
           <span
             className={cn(
               "shrink-0 rounded-full px-1.5 py-0.5 font-semibold",
-              item.category === "mention" && "bg-primary/10 text-primary",
-              item.category === "approval" && "bg-warning/15 text-warning",
+              item.category === "mention" &&
+                "bg-primary/10 text-(--agent-tone-primary)",
+              item.category === "approval" &&
+                "bg-warning/15 text-(--chip-warning)",
               item.category === "system" && "bg-muted text-muted-foreground",
             )}
           >
@@ -966,6 +1064,7 @@ function NotificationRow({
 
   const rowClass = cn(
     "flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors",
+    showRowMenu && "pr-12",
     unread ? "bg-primary/[0.045] hover:bg-primary/[0.07]" : "hover:bg-hover",
   );
 
@@ -975,6 +1074,7 @@ function NotificationRow({
       data-category={item.category}
       data-attention-type={item.type}
       data-unread={unread ? "true" : "false"}
+      className="relative"
     >
       {target ? (
         <a
@@ -994,6 +1094,44 @@ function NotificationRow({
       ) : (
         <div className={rowClass}>{content}</div>
       )}
+      {showRowMenu ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("notifications.inbox.rowActions", {
+                title: item.title,
+              })}
+              data-testid="inbox-row-actions"
+              className="absolute right-1.5 top-1.5 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:h-11 max-lg:w-11"
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            {!unread && onMarkUnread !== undefined ? (
+              <DropdownMenuItem
+                onSelect={() => onMarkUnread(item)}
+                data-testid="inbox-row-mark-unread"
+                className="max-lg:min-h-11"
+              >
+                <Undo2 aria-hidden="true" />
+                {t("notifications.inbox.markUnread")}
+              </DropdownMenuItem>
+            ) : null}
+            {target !== null && onCopyLink !== undefined ? (
+              <DropdownMenuItem
+                onSelect={() => onCopyLink(target.path)}
+                data-testid="inbox-row-copy-link"
+                className="max-lg:min-h-11"
+              >
+                <Link2 aria-hidden="true" />
+                {t("notifications.inbox.copyLink")}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </li>
   );
 }
@@ -1025,13 +1163,13 @@ function InvitationCard({
     >
       <div className="flex items-start gap-3">
         <span
-          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-ui-label font-bold text-primary"
+          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-ui-label font-bold text-(--agent-tone-primary)"
           aria-hidden="true"
         >
           {boardInitials(invitation.boardTitle)}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 text-ui-micro font-semibold uppercase tracking-[0.07em] text-primary">
+          <p className="flex items-center gap-1 text-ui-micro font-semibold uppercase tracking-[0.07em] text-(--agent-tone-primary)">
             <Mail className="h-3 w-3" aria-hidden="true" />
             {t("notifications.inbox.invitationKicker")}
           </p>
@@ -1057,13 +1195,13 @@ function InvitationCard({
           </p>
         </div>
       </div>
-      <div className="mt-2 flex items-stretch gap-2">
+      <div className="mt-2 flex items-stretch gap-2 max-[560px]:flex-col">
         <Button
           size="sm"
           data-testid="invitation-accept"
           disabled={busy || expired}
           onClick={() => onAccept(invitation)}
-          className="h-8 flex-1 gap-1.5 text-ui-label max-lg:min-h-11"
+          className="h-8 flex-1 gap-1.5 px-4 text-ui-label max-lg:min-h-11 max-[560px]:w-full max-[560px]:flex-none lg:flex-none"
         >
           <Check className="h-3.5 w-3.5" />
           {t("notifications.accept")}
@@ -1074,7 +1212,7 @@ function InvitationCard({
           data-testid="invitation-decline"
           disabled={busy}
           onClick={() => onDecline(invitation)}
-          className="h-8 flex-1 gap-1.5 text-ui-label text-muted-foreground hover:text-foreground max-lg:min-h-11"
+          className="h-8 flex-1 gap-1.5 px-4 text-ui-label text-muted-foreground hover:text-foreground max-lg:min-h-11 max-[560px]:w-full max-[560px]:flex-none lg:flex-none"
         >
           <X className="h-3.5 w-3.5" />
           {t("notifications.decline")}
@@ -1155,8 +1293,33 @@ function InboxSkeleton({ label }: { label: string }) {
   );
 }
 
-function InboxEmpty({ tab }: { tab: InboxTab }) {
+const EMPTY_ACTION_KEYS = {
+  all: "notifications.inbox.empty.all.action",
+  mentions: "notifications.inbox.empty.mentions.action",
+  invitations: "notifications.inbox.empty.invitations.action",
+  approvals: "notifications.inbox.empty.approvals.action",
+  system: "notifications.inbox.empty.system.action",
+} satisfies Record<InboxTab, MessageKey>;
+
+const EMPTY_ACTION_TARGETS = {
+  all: routes.home,
+  mentions: routes.home,
+  invitations: routes.home,
+  approvals: routes.agents,
+  system: routes.home,
+} satisfies Record<InboxTab, string>;
+
+function InboxEmpty({
+  tab,
+  mode = "bell",
+  settingsHref,
+}: {
+  tab: InboxTab;
+  mode?: "bell" | "page";
+  settingsHref?: string;
+}) {
   const { t } = useI18n();
+  const showActions = mode === "page" && settingsHref !== undefined;
   return (
     <div
       className="flex flex-col items-center px-6 py-8 text-center"
@@ -1165,12 +1328,30 @@ function InboxEmpty({ tab }: { tab: InboxTab }) {
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Check className="h-5 w-5" aria-hidden="true" />
       </span>
-      <h3 className="mt-3 text-ui-body font-semibold">
+      <h2 className="mt-3 text-ui-body font-semibold">
         {t(`notifications.inbox.empty.${tab}.title` as MessageKey)}
-      </h3>
+      </h2>
       <p className="mt-1 max-w-[19rem] text-ui-label text-muted-foreground">
         {t(`notifications.inbox.empty.${tab}.body` as MessageKey)}
       </p>
+      {showActions ? (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <Link
+            to={EMPTY_ACTION_TARGETS[tab]}
+            data-testid="inbox-empty-action"
+            className="inline-flex min-h-9 items-center rounded-md bg-primary px-3 text-ui-label font-semibold text-primary-foreground transition-colors hover:bg-[#1d4ed8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover max-lg:min-h-11"
+          >
+            {t(EMPTY_ACTION_KEYS[tab])}
+          </Link>
+          <Link
+            to={settingsHref}
+            data-testid="inbox-empty-settings"
+            className="inline-flex min-h-9 items-center text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+          >
+            {t("notifications.inbox.empty.settings")}
+          </Link>
+        </div>
+      ) : null}
     </div>
   );
 }

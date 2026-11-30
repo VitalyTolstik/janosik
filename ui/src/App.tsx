@@ -30,6 +30,7 @@ import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header } from "@/components/Header";
+import { InboxPage } from "@/components/notifications/InboxPage";
 import { NoticeStack } from "@/components/notifications/NoticeStack";
 import {
   UpdateAvailabilityProvider,
@@ -372,6 +373,7 @@ function BoardShell() {
         <Routes>
           <Route path={routes.home} element={<NoBoardRoute />} />
           <Route path={routes.boardPattern} element={<BoardRoute />} />
+          <Route path={routes.inbox} element={<InboxPage />} />
           <Route path={routes.agents} element={<AgentsPage />} />
           <Route path={routes.agentPattern} element={<AgentDetailPage />} />
           {/* The support "view as" entry (U-8): the token was taken from
