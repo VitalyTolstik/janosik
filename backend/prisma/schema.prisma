@@ -1221,7 +1221,9 @@ model Announcement {
   // require_all | allow_fallback. New rows default to the strict policy;
   // legacy rows were backfilled to allow_fallback by the migration.
   fallbackPolicy String                    @default("require_all")
-  level          String                    @default("info") // info | warning | danger
+  level          String                    @default("info") // info | warning | danger | success
+  // Optional "View details" CTA on the in-app card. Absolute http(s) URL.
+  linkUrl        String?
   audience       String                    @default("all") // all | segment
   segment        String? // CSV of user emails when audience = segment
   active         Boolean                   @default(true)

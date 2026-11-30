@@ -391,7 +391,8 @@ const en = {
   "admin.comms.policy.fallbackExample":
     "Example: “This announcement is available in Russian only.”",
   "admin.comms.preview.title": "Preview",
-  "admin.comms.preview.banner": "Banner",
+  "admin.comms.preview.banner": "Corner card",
+  "admin.comms.preview.cta": "View details",
   "admin.comms.preview.email": "Email",
   "admin.comms.preview.viewAs": "View as",
   "admin.comms.preview.blocked": "Publishing is blocked: fill {locale}.",
@@ -469,8 +470,14 @@ const en = {
   "admin.comms.col.created": "Created",
   "admin.comms.level.info": "Info",
   "admin.comms.level.warning": "Warning",
-  "admin.comms.level.danger": "Alert",
+  "admin.comms.level.danger": "Error",
+  "admin.comms.level.success": "Success",
   "admin.comms.field.level": "Level",
+  "admin.comms.field.linkUrl": "Details link (optional)",
+  "admin.comms.field.linkUrl.hint":
+    "Shown as “View details” on the card. Only http(s) links are accepted.",
+  "admin.comms.validation.link":
+    "The details link must be a valid http(s) URL.",
   "admin.comms.field.recipients": "Recipients",
   "admin.comms.recipients.placeholder": "Search users by name or email…",
 
@@ -2028,7 +2035,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.comms.policy.fallbackExample":
     "Пример: «Это объявление доступно только на русском.»",
   "admin.comms.preview.title": "Предпросмотр",
-  "admin.comms.preview.banner": "Баннер",
+  "admin.comms.preview.banner": "Карточка в углу",
+  "admin.comms.preview.cta": "Подробнее",
   "admin.comms.preview.email": "Письмо",
   "admin.comms.preview.viewAs": "Глазами",
   "admin.comms.preview.blocked":
@@ -2110,8 +2118,14 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.comms.col.created": "Создано",
   "admin.comms.level.info": "Инфо",
   "admin.comms.level.warning": "Предупреждение",
-  "admin.comms.level.danger": "Важно",
+  "admin.comms.level.danger": "Ошибка",
+  "admin.comms.level.success": "Успех",
   "admin.comms.field.level": "Уровень",
+  "admin.comms.field.linkUrl": "Ссылка «Подробнее» (необязательно)",
+  "admin.comms.field.linkUrl.hint":
+    "Показывается на карточке как «Подробнее». Принимаются только ссылки http(s).",
+  "admin.comms.validation.link":
+    "Ссылка «Подробнее» должна быть корректным URL http(s).",
   "admin.comms.field.recipients": "Получатели",
   "admin.comms.recipients.placeholder":
     "Поиск пользователей по имени или email…",

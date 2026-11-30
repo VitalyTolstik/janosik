@@ -34,7 +34,8 @@ function announcement(
     id: string;
     title: string;
     body: string;
-    level: "info" | "warning" | "danger";
+    level: "info" | "warning" | "danger" | "success";
+    linkUrl: string | null;
     contentLocale: "en" | "ru" | null;
     requestedLocale: "en" | "ru";
     isFallback: boolean;
@@ -46,6 +47,7 @@ function announcement(
     title: "Maintenance",
     body: "Tonight",
     level: "info" as const,
+    linkUrl: null as string | null,
     contentLocale: "en" as const,
     requestedLocale: "en" as const,
     isFallback: false,
@@ -76,7 +78,7 @@ afterEach(async () => {
 });
 
 describe("AnnouncementBanner", () => {
-  it("maps announcement levels onto info, warning and danger tones", async () => {
+  it("maps all four announcement levels onto their tone cards", async () => {
     activeAnnouncements.mockResolvedValue([
       announcement({ id: "a-info", title: "Info", body: "Info body" }),
       announcement({
@@ -90,6 +92,12 @@ describe("AnnouncementBanner", () => {
         title: "Danger",
         body: "Danger body",
         level: "danger",
+      }),
+      announcement({
+        id: "a-success",
+        title: "Success",
+        body: "Success body",
+        level: "success",
       }),
     ]);
 
@@ -105,9 +113,71 @@ describe("AnnouncementBanner", () => {
     expect(banner.querySelector('[data-tone="danger"]')).toHaveTextContent(
       "Danger",
     );
-    // Warnings and errors interrupt; the info card is a polite status.
+    expect(banner.querySelector('[data-tone="success"]')).toHaveTextContent(
+      "Success",
+    );
+    // Warnings and errors interrupt; info/success are polite statuses.
     expect(within(banner).getAllByRole("alert")).toHaveLength(2);
-    expect(within(banner).getAllByRole("status")).toHaveLength(1);
+    expect(within(banner).getAllByRole("status")).toHaveLength(2);
+  });
+
+  it("renders a fixed bottom-right stack that ignores clicks outside the cards", async () => {
+    activeAnnouncements.mockResolvedValue([
+      announcement({ id: "a-1", title: "First" }),
+      announcement({ id: "a-2", title: "Second" }),
+      announcement({ id: "a-3", title: "Third" }),
+    ]);
+
+    renderBanner();
+
+    const banner = await screen.findByTestId("announcement-banner");
+    expect(banner.className).toContain("fixed");
+    expect(banner.className).toContain(
+      "bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))]",
+    );
+    expect(banner.className).toContain("flex-col-reverse");
+    expect(banner.className).toContain("pointer-events-none");
+    expect(banner.className).toContain("sm:right-4");
+    expect(banner.querySelectorAll("[data-tone]")).toHaveLength(3);
+    for (const card of banner.querySelectorAll("[data-tone]")) {
+      expect(card.className).toContain("pointer-events-auto");
+    }
+  });
+
+  it("does not auto-hide an announcement", async () => {
+    activeAnnouncements.mockResolvedValue([
+      announcement({ id: "a-1", title: "Persistent" }),
+    ]);
+    renderBanner();
+    await screen.findByText("Persistent");
+
+    vi.useFakeTimers();
+    try {
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(screen.getByText("Persistent")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders the CTA only when a link is present and opens it safely", async () => {
+    activeAnnouncements.mockResolvedValue([
+      announcement({
+        id: "a-cta",
+        title: "Release notes",
+        linkUrl: "https://example.com/releases/1.17",
+      }),
+      announcement({ id: "a-plain", title: "No CTA" }),
+    ]);
+    renderBanner();
+
+    const cta = await screen.findByTestId("announcement-cta-a-cta");
+    expect(cta).toHaveTextContent("View details");
+    expect(cta).toHaveAttribute("href", "https://example.com/releases/1.17");
+    expect(cta).toHaveAttribute("target", "_blank");
+    expect(cta.getAttribute("rel")).toContain("noopener");
+    expect(cta.getAttribute("rel")).toContain("noreferrer");
+    expect(screen.queryByTestId("announcement-cta-a-plain")).toBeNull();
   });
 
   it("shows the localized fallback notice and tags the content language", async () => {

@@ -307,12 +307,16 @@ function BoardRoute() {
  */
 function BoardNotices() {
   return (
-    <NoticeStack>
-      <ImpersonationBanner />
+    <>
+      <NoticeStack>
+        <ImpersonationBanner />
+        <DataSafetyBanner />
+        <UpdatePrompt variant="inline" />
+      </NoticeStack>
+      {/* Floating corner surface: it must not reserve a slot in the notice
+          stack, which stays a single top-of-page column. */}
       <AnnouncementBanner />
-      <DataSafetyBanner />
-      <UpdatePrompt variant="inline" />
-    </NoticeStack>
+    </>
   );
 }
 

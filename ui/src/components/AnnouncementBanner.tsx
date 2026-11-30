@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Globe2, Megaphone } from "lucide-react";
+import { Globe2 } from "lucide-react";
 import type { AnnouncementDto } from "@janosik/shared";
 import { api, isApiEnabled } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
-import { Notice, type NoticeTone } from "@/components/notifications/Notice";
+import { AnnouncementCard } from "@/components/announcements/AnnouncementCard";
 import { useI18n } from "@/i18n";
 
 /**
@@ -13,19 +13,13 @@ import { useI18n } from "@/i18n";
  */
 const LEGACY_DISMISS_KEY = "janosik.announcements.dismissed";
 
-const TONE_BY_LEVEL: Record<AnnouncementDto["level"], NoticeTone> = {
-  info: "info",
-  warning: "warning",
-  danger: "danger",
-};
-
 /**
  * In-app announcements (TASK-62) — news/updates the master panel broadcasts
- * to everyone or a chosen segment. Shown as quiet glass cards under the
- * header. Read state is per user on the server (`AnnouncementDismissal`), so
- * a dismissal survives a new device and never leaks to another account in
- * the same browser; editing an announcement bumps its version and shows it
- * again.
+ * to everyone or a chosen segment. Shown as floating cards in the bottom-right
+ * corner: no backdrop, no auto-hide, stacking upward from the corner. Read
+ * state is per user on the server (`AnnouncementDismissal`), so a dismissal
+ * survives a new device and never leaks to another account in the same
+ * browser; editing an announcement bumps its version and shows it again.
  */
 export function AnnouncementBanner() {
   const { status } = useAuth();
@@ -111,13 +105,16 @@ export function AnnouncementBanner() {
   };
 
   return (
-    <div className="contents" data-testid="announcement-banner">
+    <div
+      className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))] z-[45] flex flex-col-reverse items-stretch gap-3 sm:inset-x-auto sm:right-4 sm:w-[380px]"
+      data-testid="announcement-banner"
+    >
       {visible.map((item) => {
         const fallbackNotice = item.isFallback ? (
           <p
             lang={lang}
             data-testid={`announcement-fallback-${item.id}`}
-            className="flex items-start gap-1.5 rounded-md border border-primary/25 bg-primary/10 px-2 py-1.5 text-ui-body leading-snug text-primary"
+            className="flex items-start gap-1.5 rounded-md border border-primary/25 bg-primary/10 px-2 py-1.5 text-ui-label leading-snug text-primary"
           >
             <Globe2 className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
             {item.contentLocale === "ru"
@@ -126,21 +123,19 @@ export function AnnouncementBanner() {
           </p>
         ) : null;
         return (
-          <Notice
+          <AnnouncementCard
             key={item.id}
-            tone={TONE_BY_LEVEL[item.level]}
-            icon={Megaphone}
-            eyebrow={t("announcement.eyebrow")}
+            level={item.level}
             title={item.title}
             body={item.body}
             contentLang={item.contentLocale}
-            notice={fallbackNotice}
-            bodyClassName="whitespace-pre-line"
-            close={{
-              onClick: () => dismiss(item),
-              label: t("announcement.dismiss"),
-              testId: `announcement-dismiss-${item.id}`,
-            }}
+            linkUrl={item.linkUrl}
+            ctaLabel={t("announcement.cta")}
+            ctaTestId={`announcement-cta-${item.id}`}
+            fallbackNotice={fallbackNotice}
+            onDismiss={() => dismiss(item)}
+            dismissLabel={t("announcement.dismiss")}
+            dismissTestId={`announcement-dismiss-${item.id}`}
           />
         );
       })}

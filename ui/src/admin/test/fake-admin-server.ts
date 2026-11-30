@@ -1868,6 +1868,7 @@ export class FakeAdminServer {
           Record<"en" | "ru", { title: string; body: string } | null>
         >;
         level?: string;
+        linkUrl?: string | null;
         audience?: "all" | "segment";
         segment?: string | null;
         sendEmail?: boolean;
@@ -1921,6 +1922,7 @@ export class FakeAdminServer {
         translations,
         completeness: completeness(translations),
         level: (payload.level as AdminAnnouncementDto["level"]) ?? "info",
+        linkUrl: payload.linkUrl ?? null,
         audience: payload.audience ?? "all",
         segment: payload.segment ?? null,
         active: payload.active ?? true,
@@ -1951,6 +1953,7 @@ export class FakeAdminServer {
         title?: string;
         body?: string;
         level?: AdminAnnouncementDto["level"];
+        linkUrl?: string | null;
         audience?: AdminAnnouncementDto["audience"];
         segment?: string | null;
         active?: boolean;

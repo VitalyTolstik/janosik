@@ -12,6 +12,7 @@ import {
   completeness,
   isAnnouncementFallbackPolicy,
   isAnnouncementLocale,
+  normalizeAnnouncementLink,
   resolveAnnouncementContent,
   type AdminAnnouncementDto,
   type AdminAnnouncementTranslationDto,
@@ -119,6 +120,7 @@ export class CommsService {
       translations,
       completeness: completeness(translations),
       level: row.level as AdminAnnouncementDto["level"],
+      linkUrl: row.linkUrl,
       audience: row.audience as AdminAnnouncementDto["audience"],
       segment: row.segment,
       active: row.active,
@@ -221,6 +223,7 @@ export class CommsService {
             sourceLocale: parsed.sourceLocale,
             fallbackPolicy: parsed.fallbackPolicy,
             level: dto.level ?? "info",
+            linkUrl: normalizeAnnouncementLink(dto.linkUrl),
             audience,
             segment,
             active,
@@ -539,6 +542,10 @@ export class CommsService {
       sourceLocale,
       fallbackPolicy,
       level: dto.level ?? exists.level,
+      linkUrl:
+        dto.linkUrl !== undefined
+          ? normalizeAnnouncementLink(dto.linkUrl)
+          : exists.linkUrl,
       audience,
       segment,
       active,
@@ -715,6 +722,7 @@ export class CommsService {
             title: content.title,
             body: content.body,
             level: row.level as AnnouncementDto["level"],
+            linkUrl: row.linkUrl,
             contentLocale: content.contentLocale,
             requestedLocale,
             isFallback: content.isFallback,

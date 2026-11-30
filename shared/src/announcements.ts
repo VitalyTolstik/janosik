@@ -14,6 +14,46 @@ export const ANNOUNCEMENT_LOCALES = ["en", "ru"] as const;
 export type AnnouncementLocale = (typeof ANNOUNCEMENT_LOCALES)[number];
 
 /**
+ * Visual levels of the announcement card. `danger` stays the wire value for
+ * backwards compatibility; the UI labels it "Error".
+ */
+export const ANNOUNCEMENT_LEVELS = [
+  "info",
+  "warning",
+  "danger",
+  "success",
+] as const;
+export type AnnouncementLevel = (typeof ANNOUNCEMENT_LEVELS)[number];
+
+/** Longest accepted "View details" link; keeps the DTO bounded. */
+export const ANNOUNCEMENT_LINK_MAX_LENGTH = 2048;
+
+/**
+ * The optional CTA link must be an absolute http(s) URL. Empty input means
+ * "no CTA" and normalizes to null, never to an empty string in the database.
+ */
+export function normalizeAnnouncementLink(
+  value: string | null | undefined,
+): string | null {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed === "" ? null : trimmed;
+}
+
+export function isAnnouncementLink(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > ANNOUNCEMENT_LINK_MAX_LENGTH) {
+    return false;
+  }
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * `require_all` (default) refuses to publish until both EN and RU exist.
  * `allow_fallback` intentionally publishes a single language and shows the
  * explicit fallback notice to everyone whose language is missing.

@@ -8445,6 +8445,7 @@ components:
           title,
           body,
           level,
+          linkUrl,
           contentLocale,
           requestedLocale,
           isFallback,
@@ -8459,7 +8460,11 @@ components:
           type: string
         level:
           type: string
-          enum: [info, warning, danger]
+          enum: [info, warning, danger, success]
+        linkUrl:
+          type: [string, "null"]
+          format: uri
+          description: Optional "View details" CTA; null when the card has none.
         contentLocale:
           type: [string, "null"]
           enum: [en, ru, null]

@@ -75,6 +75,7 @@ function announcement(
     ],
     completeness: { en: true, ru: true },
     level: "info",
+    linkUrl: null,
     audience: "all",
     segment: null,
     active: true,
@@ -342,6 +343,81 @@ describe("AnnouncementEditorDialog", () => {
     expect(screen.getByTestId("admin-announcement-level")).toHaveTextContent(
       "Warning",
     );
+  });
+
+  it("previews the same corner card in a constrained faux corner", () => {
+    vi.stubGlobal("fetch", new FakeAdminServer().fetchImpl);
+    renderEditor({ announcement: announcement() });
+
+    const preview = screen.getByTestId("announcement-preview-surface");
+    expect(preview.className).toContain("min-h-[190px]");
+    const card = screen.getByTestId("announcement-preview-banner");
+    expect(card.className).toContain("pointer-events-auto");
+    expect(card.parentElement?.className).toContain("max-w-[380px]");
+    // The preview X is presentational: no dialog action is attached.
+    expect(
+      screen.getByTestId("announcement-preview-close"),
+    ).toBeInTheDocument();
+  });
+
+  it("switches the preview to the success tone", () => {
+    vi.stubGlobal("fetch", new FakeAdminServer().fetchImpl);
+    renderEditor({ announcement: announcement() });
+    fireEvent.click(screen.getByTestId("admin-announcement-level"));
+    fireEvent.click(
+      screen.getByTestId("admin-announcement-level-option-success"),
+    );
+
+    expect(screen.getByTestId("announcement-preview-banner")).toHaveAttribute(
+      "data-tone",
+      "success",
+    );
+    expect(screen.getByTestId("admin-announcement-level")).toHaveTextContent(
+      "Success",
+    );
+  });
+
+  it("validates the details link and renders its CTA only when valid", () => {
+    vi.stubGlobal("fetch", new FakeAdminServer().fetchImpl);
+    renderEditor({ announcement: announcement() });
+    const link = screen.getByTestId("admin-announcement-link");
+    const publish = screen.getByTestId(
+      "admin-announcement-edit-save",
+    ) as HTMLButtonElement;
+
+    fireEvent.change(link, { target: { value: "ftp://example.com/notes" } });
+    expect(
+      screen.getByTestId("admin-announcement-link-error"),
+    ).toHaveTextContent("valid http(s) URL");
+    expect(publish.disabled).toBe(true);
+    expect(screen.queryByTestId("announcement-preview-cta")).toBeNull();
+
+    fireEvent.change(link, {
+      target: { value: "https://example.com/releases/1.17" },
+    });
+    expect(
+      screen.queryByTestId("admin-announcement-link-error"),
+    ).not.toBeInTheDocument();
+    expect(publish.disabled).toBe(false);
+    const cta = screen.getByTestId("announcement-preview-cta");
+    expect(cta).toHaveTextContent("View details");
+    expect(cta).toHaveAttribute("href", "https://example.com/releases/1.17");
+  });
+
+  it("saves the optionally cleared link with the announcement", async () => {
+    const seeded = { ...announcement(), active: false, linkUrl: null };
+    const server = new FakeAdminServer();
+    server.announcements.push(seeded);
+    vi.stubGlobal("fetch", server.fetchImpl);
+    const onDone = vi.fn();
+    renderEditor({ announcement: seeded, onDone });
+
+    fireEvent.change(screen.getByTestId("admin-announcement-link"), {
+      target: { value: "https://example.com/notes" },
+    });
+    fireEvent.click(screen.getByTestId("admin-announcement-edit-save"));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(server.announcements[0]?.linkUrl).toBe("https://example.com/notes");
   });
 
   it("renders a read-only operator view without save actions", () => {
