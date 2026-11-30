@@ -1,0 +1,20 @@
+Running one project: e2e
+  console.log
+    ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/blocked-done.e2e-spec.ts (5.881 s)
+  Blocked by Done sources (e2e)
+    ✓ reads the initial two-blocker state (89 ms)
+    ✓ clears only the moved blocker and exposes the target to ready work (279 ms)
+    ✓ unblocks a target only once every blocker is Done (274 ms)
+    ✓ follows the configured Done list, not the column title (289 ms)
+    ✓ reactivates when the fallback last column changes (261 ms)
+    ✓ still ignores archived and deleted sources (637 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        6.086 s, estimated 8 s
+Ran all test suites matching /test\/blocked-done.e2e-spec.ts/i.

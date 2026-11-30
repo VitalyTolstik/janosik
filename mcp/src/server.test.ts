@@ -2140,6 +2140,41 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("projects a Done source as no longer blocking", async () => {
+    cardOverrides = {
+      k2: {
+        id: "k2",
+        title: "Widget task",
+        labelIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        links: [{ id: "lk", type: "blocks", targetCardId: "k1" }],
+      },
+    };
+    boardWorkflow = {
+      schemaVersion: 1,
+      enabled: false,
+      initialColumnId: "col1",
+      doneColumnIds: ["col1"],
+      transitions: [],
+    };
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", detail: "summary", response_format: "json" },
+    });
+    expect(result.isError).toBeFalsy();
+    const summary = (
+      result.structuredContent as {
+        board: { cards: Record<string, { blocked: boolean }> };
+      }
+    ).board;
+    // k2 sits in the configured Done column, so its stored row no longer
+    // lights k1's blocked flag.
+    expect(summary.cards.k1!.blocked).toBe(false);
+    await client.close();
+  });
+
   it("adds a description snippet in full search mode", async () => {
     const client = await connect();
     const result = await client.callTool({

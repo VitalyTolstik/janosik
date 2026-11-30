@@ -80,6 +80,7 @@ import {
   withCardIssueKeys,
 } from "@/store/read-model";
 import { hasCard } from "@/utils/card-nav";
+import { affectsBlockedFacts } from "@/utils/links";
 import {
   ServerSync,
   textEntityKey,
@@ -2119,6 +2120,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           break;
         }
       }
+      stale ||= affectsBlockedFacts(board, action);
       if (stale) scheduleRefetch(boardId);
     },
     [scheduleRefetch],
@@ -2533,6 +2535,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           // refetch without the one-behind the optimistic bump has.
           live.commits.publish(boardId, touchedIds);
           realtimeRef.current?.settled(boardId, outcome.seq);
+          // A Done transition can change a summary target's `blocked` fact
+          // the local rows cannot derive (its blocker is not loaded). Pull
+          // one fresh summary; the server recomputes it from the done list.
+          const settledBoard = stateRef.current.find(
+            (entry) => entry.id === boardId,
+          );
+          if (
+            settledBoard !== undefined &&
+            affectsBlockedFacts(settledBoard, scoped)
+          ) {
+            scheduleRefetch(boardId);
+          }
           drainRefetch(boardId);
           return true;
         }

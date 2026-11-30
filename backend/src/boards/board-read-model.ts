@@ -44,6 +44,7 @@ import {
   toCard,
   toEpic,
 } from "./board-aggregate";
+import { doneColumnIdsFor } from "./done-columns";
 import type { BoardReadBuildBudget } from "@/common/board-read.service";
 
 /** ETag projections (part of the TASK-200.6 validator and single-flight key). */
@@ -346,10 +347,15 @@ export class BoardReadModelService {
         select: CARD_SUMMARY_SELECT,
       });
 
-      const decorated = await this.decorate(tx, boardId, [
-        ...firstPages.flatMap((page) => page.rows),
-        ...archivedPageRows,
-      ]);
+      const doneColumnIds = new Set(
+        doneColumnIdsFor({ workflow: board.workflow, columns }),
+      );
+      const decorated = await this.decorate(
+        tx,
+        boardId,
+        [...firstPages.flatMap((page) => page.rows), ...archivedPageRows],
+        doneColumnIds,
+      );
 
       const readColumns: BoardReadColumnDto[] = columns.map((column) => {
         const page = firstPages.find((entry) => entry.columnId === column.id);
@@ -485,7 +491,7 @@ export class BoardReadModelService {
     }
     const limit = Math.max(1, Math.min(query.limit, BOARD_CARD_PAGE_LIMIT_MAX));
     return this.readTransaction(budget, async (tx) => {
-      await this.summaryRow(tx, boardId);
+      const board = await this.summaryRow(tx, boardId);
       if (query.columnId !== null) {
         const column = await tx.column.findFirst({
           where: { id: query.columnId, boardId, deletedAt: null },
@@ -535,7 +541,7 @@ export class BoardReadModelService {
                 }
               : {}),
           };
-      const [rows, total, stamp] = await Promise.all([
+      const [rows, total, stamp, columns] = await Promise.all([
         tx.card.findMany({
           where,
           orderBy: query.archived
@@ -558,10 +564,20 @@ export class BoardReadModelService {
               },
         }),
         this.stamp(tx, boardId),
+        tx.column.findMany({
+          where: { boardId, deletedAt: null },
+          orderBy: { position: "asc" },
+          select: { id: true },
+        }),
       ]);
       const hasMore = rows.length > limit;
       const visible = hasMore ? rows.slice(0, limit) : rows;
-      const decorated = await this.decorate(tx, boardId, visible);
+      const decorated = await this.decorate(
+        tx,
+        boardId,
+        visible,
+        new Set(doneColumnIdsFor({ workflow: board.workflow, columns })),
+      );
       const last = visible[visible.length - 1];
       return {
         boardId,
@@ -684,8 +700,16 @@ export class BoardReadModelService {
     budget: BoardReadBuildBudget,
   ): Promise<BoardCardDetailDto> {
     return this.readTransaction(budget, async (tx) => {
-      await this.summaryRow(tx, boardId);
+      const board = await this.summaryRow(tx, boardId);
       const card = await this.loadCard(tx, boardId, cardId);
+      const columns = await tx.column.findMany({
+        where: { boardId, deletedAt: null },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+      const doneColumnIds = new Set(
+        doneColumnIdsFor({ workflow: board.workflow, columns }),
+      );
       const [links, incoming, labels, facts, stamp] = await Promise.all([
         tx.cardLink.findMany({
           where: { fromCardId: cardId, boardId, deletedAt: null },
@@ -703,14 +727,16 @@ export class BoardReadModelService {
             id: true,
             type: true,
             fromCardId: true,
-            fromCard: { select: { archivedAt: true } },
+            fromCard: {
+              select: { archivedAt: true, columnId: true },
+            },
           },
         }),
         tx.label.findMany({
           where: { boardId, deletedAt: null },
           select: { id: true },
         }),
-        this.linkFacts(tx, boardId, [cardId]),
+        this.linkFacts(tx, boardId, [cardId], doneColumnIds),
         this.stamp(tx, boardId),
       ]);
       const labelIds = new Set(labels.map((label) => label.id));
@@ -720,7 +746,7 @@ export class BoardReadModelService {
         card,
         card.columnId,
         links,
-        this.incomingDtos(incoming),
+        this.incomingDtos(incoming, doneColumnIds),
         labelIds,
         factsForCard,
         stamp,
@@ -794,13 +820,21 @@ export class BoardReadModelService {
       );
     }
     return this.readTransaction(budget, async (tx) => {
-      await this.summaryRow(tx, boardId);
+      const board = await this.summaryRow(tx, boardId);
       const rows = await this.loadCards(tx, boardId, unique);
       // All-or-nothing, like the per-id read: a partial batch would silently
       // hide a deleted/foreign card from a destructive preimage request.
       if (rows.length !== unique.length) {
         throw new NotFoundException("Card not found");
       }
+      const columns = await tx.column.findMany({
+        where: { boardId, deletedAt: null },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+      const doneColumnIds = new Set(
+        doneColumnIdsFor({ workflow: board.workflow, columns }),
+      );
       const [links, incoming, labels, facts, stamp] = await Promise.all([
         tx.cardLink.findMany({
           where: { fromCardId: { in: unique }, boardId, deletedAt: null },
@@ -819,14 +853,16 @@ export class BoardReadModelService {
             type: true,
             fromCardId: true,
             toCardId: true,
-            fromCard: { select: { archivedAt: true } },
+            fromCard: {
+              select: { archivedAt: true, columnId: true },
+            },
           },
         }),
         tx.label.findMany({
           where: { boardId, deletedAt: null },
           select: { id: true },
         }),
-        this.linkFacts(tx, boardId, unique),
+        this.linkFacts(tx, boardId, unique, doneColumnIds),
         this.stamp(tx, boardId),
       ]);
       const linksByCard = new Map<string, CardLinkRow[]>();
@@ -838,7 +874,7 @@ export class BoardReadModelService {
       const incomingByCard = new Map<string, IncomingCardLink[]>();
       for (const link of incoming) {
         const list = incomingByCard.get(link.toCardId) ?? [];
-        list.push(...this.incomingDtos([link]));
+        list.push(...this.incomingDtos([link], doneColumnIds));
         incomingByCard.set(link.toCardId, list);
       }
       const labelIds = new Set(labels.map((label) => label.id));
@@ -898,8 +934,9 @@ export class BoardReadModelService {
       id: string;
       type: string;
       fromCardId: string;
-      fromCard: { archivedAt: Date | null };
+      fromCard: { archivedAt: Date | null; columnId: string };
     }>,
+    doneColumnIds: ReadonlySet<string>,
   ): IncomingCardLink[] {
     return links
       .filter((link) => isCardLinkType(link.type))
@@ -908,6 +945,7 @@ export class BoardReadModelService {
         type: link.type as CardLink["type"],
         fromCardId: link.fromCardId,
         fromArchived: link.fromCard.archivedAt !== null,
+        fromDone: doneColumnIds.has(link.fromCard.columnId),
       }));
   }
 
@@ -947,6 +985,7 @@ export class BoardReadModelService {
     tx: Prisma.TransactionClient,
     boardId: string,
     rows: CardSummaryRow[],
+    doneColumnIds: ReadonlySet<string>,
   ): Promise<Map<string, BoardCardSummaryDto>> {
     const result = new Map<string, BoardCardSummaryDto>();
     if (rows.length === 0) return result;
@@ -958,7 +997,7 @@ export class BoardReadModelService {
         select: { cardId: true, labelId: true },
       }),
       this.checklistCounts(tx, ids),
-      this.linkFacts(tx, boardId, ids),
+      this.linkFacts(tx, boardId, ids, doneColumnIds),
     ]);
     const labelsByCard = new Map<string, string[]>();
     for (const link of labels) {
@@ -1043,12 +1082,13 @@ export class BoardReadModelService {
   /**
    * Degree (live relations in both directions) and the blocked flag for a
    * bounded id set. Mirrors the client's `cardLinkIndex`: dangling rows do
-   * not count, archived blockers do not block.
+   * not count, archived blockers and blockers in Done columns do not block.
    */
   private async linkFacts(
     tx: Prisma.TransactionClient,
     boardId: string,
     ids: string[],
+    doneColumnIds: ReadonlySet<string>,
   ): Promise<Map<string, LinkFacts>> {
     const result = new Map<string, LinkFacts>();
     if (ids.length === 0) return result;
@@ -1062,7 +1102,9 @@ export class BoardReadModelService {
         fromCardId: true,
         toCardId: true,
         type: true,
-        fromCard: { select: { deletedAt: true, archivedAt: true } },
+        fromCard: {
+          select: { deletedAt: true, archivedAt: true, columnId: true },
+        },
         toCard: { select: { deletedAt: true } },
       },
     });
@@ -1078,7 +1120,12 @@ export class BoardReadModelService {
       }
       if (wanted.has(link.toCardId) && link.fromCard.deletedAt === null) {
         facts(link.toCardId).degree += 1;
-        if (link.type === "blocks" && link.fromCard.archivedAt === null) {
+        if (
+          link.type === "blocks" &&
+          link.fromCard.deletedAt === null &&
+          link.fromCard.archivedAt === null &&
+          !doneColumnIds.has(link.fromCard.columnId)
+        ) {
           facts(link.toCardId).blocked = true;
         }
       }

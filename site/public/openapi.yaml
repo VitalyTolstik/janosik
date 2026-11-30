@@ -5095,6 +5095,11 @@ components:
           enum: [blocks, relates_to, duplicates]
         fromCardId: { type: string }
         fromArchived: { type: boolean }
+        fromDone:
+          type: boolean
+          description: >-
+            The source card sat in a Done column when the row was read, so
+            its `blocks` link is not active. Optional for older servers.
     BoardCardDetail:
       type: object
       required:

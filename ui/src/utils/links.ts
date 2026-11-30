@@ -1,8 +1,17 @@
-import type { Board, Card, CardLink, CardLinkType } from "@janosik/shared";
+import type {
+  Board,
+  BoardAction,
+  Card,
+  CardLink,
+  CardLinkType,
+} from "@janosik/shared";
 import {
   blocksReaches,
   hasLinkedPair,
+  isActiveBlocksSource,
   linkedNeighbourIds,
+  linkScopeDoneColumnIds,
+  workflowDoneColumnIds,
 } from "@janosik/shared";
 
 /**
@@ -72,30 +81,121 @@ interface FactsDraft {
   liveOutgoing: number;
   incoming: IncomingLink[];
   blocked: boolean;
+  /**
+   * True when this card's reverse set is complete (full aggregate or a
+   * detail read), so `blocked` can be derived from rows instead of seeded
+   * from the server's conservative summary fact.
+   */
+  authoritative: boolean;
 }
 
-const indexCache = new WeakMap<Board["cards"], CardLinkIndex>();
+/** Board fields that decide which `blocks` rows are active. */
+export interface CardLinkIndexScope {
+  columns: readonly { id: string; cardIds: readonly string[] }[];
+  workflow?: Board["workflow"];
+}
+
+interface LinkLayout {
+  done: Set<string>;
+  columnOf: Map<string, string>;
+  key: string;
+}
+
+const layoutCache = new WeakMap<
+  Board["cards"],
+  {
+    columns: CardLinkIndexScope["columns"] | undefined;
+    workflow: Board["workflow"] | undefined;
+    layout: LinkLayout;
+  }
+>();
+
+/**
+ * Done membership of every card for a `board.cards` snapshot. The key is
+ * part of the index/signature cache so a move into or out of Done (or a
+ * fallback change caused by column order) rebuilds the facts even though
+ * `board.cards` itself is unchanged. Cached on the same identities so the
+ * per-render ask stays O(1) until the cards or the column layout changes.
+ */
+function linkLayout(
+  cards: Board["cards"],
+  scope: CardLinkIndexScope | undefined,
+): LinkLayout {
+  const cached = layoutCache.get(cards);
+  if (
+    cached !== undefined &&
+    cached.columns === scope?.columns &&
+    cached.workflow === scope?.workflow
+  ) {
+    return cached.layout;
+  }
+  const done = scope
+    ? linkScopeDoneColumnIds({
+        columns: scope.columns,
+        workflow: scope.workflow,
+      })
+    : new Set<string>();
+  const columnOf = new Map<string, string>();
+  if (scope) {
+    for (const column of scope.columns) {
+      for (const cardId of column.cardIds) columnOf.set(cardId, column.id);
+    }
+  }
+  const membership: string[] = [];
+  for (const id of Object.keys(cards).sort()) {
+    const columnId = columnOf.get(id);
+    membership.push(columnId !== undefined && done.has(columnId) ? "1" : "0");
+  }
+  const layout: LinkLayout = {
+    done,
+    columnOf,
+    key: `${[...done].sort().join(",")}|${membership.join("")}`,
+  };
+  layoutCache.set(cards, {
+    columns: scope?.columns,
+    workflow: scope?.workflow,
+    layout,
+  });
+  return layout;
+}
+
+const indexCache = new WeakMap<Board["cards"], Map<string, CardLinkIndex>>();
 
 /**
  * The link index of one `board.cards` snapshot — one scan per version,
  * shared by every consumer (WeakMap-cached). Dangling rows stay in
  * `outgoing` (the dialog must be able to remove them) but are excluded from
  * `degree`, `incoming` and `blocked`.
+ *
+ * The optional scope is the board's columns/workflow. Without it the index
+ * knows only about archived sources; with it a source in a Done column is
+ * still stored but no longer blocks, exactly like the server read model.
  */
-export function cardLinkIndex(cards: Board["cards"]): CardLinkIndex {
-  const cached = indexCache.get(cards);
+export function cardLinkIndex(
+  cards: Board["cards"],
+  scope?: CardLinkIndexScope,
+): CardLinkIndex {
+  const layout = linkLayout(cards, scope);
+  const cached = indexCache.get(cards)?.get(layout.key);
   if (cached) return cached;
 
   const drafts = new Map<string, FactsDraft>();
   const draftOf = (cardId: string): FactsDraft => {
     let draft = drafts.get(cardId);
     if (!draft) {
-      draft = { outgoing: [], liveOutgoing: 0, incoming: [], blocked: false };
+      draft = {
+        outgoing: [],
+        liveOutgoing: 0,
+        incoming: [],
+        blocked: false,
+        authoritative: false,
+      };
       drafts.set(cardId, draft);
     }
     return draft;
   };
   const incomingIds = new Map<string, Set<string>>();
+  const activeIncoming = new Set<string>();
   const addIncoming = (
     cardId: string,
     fromCardId: string,
@@ -108,18 +208,37 @@ export function cardLinkIndex(cards: Board["cards"]): CardLinkIndex {
     draftOf(cardId).incoming.push({ fromCardId, link });
   };
 
+  // A source is live unless it is archived or sits in a Done column. The
+  // shared helper is the same rule the reducer, MCP and server use.
+  const sourceIsActive = (card: Card): boolean => {
+    if (card.archivedAt !== undefined) return false;
+    if (scope === undefined) return true;
+    return isActiveBlocksSource(
+      { cards, columns: scope.columns, workflow: scope.workflow },
+      card.id,
+      layout.done,
+    );
+  };
+
   // TASK-200.9 summary cards carry the server's complete relation count and
   // blocked flag instead of their link rows. Seed those, then still collect
   // every row a fully loaded card contributes — the count is not summed from
   // the partial rows.
   const readModelCards = new Set<string>();
+  const hasReadModels = Object.values(cards).some(
+    (card) => card.readModel !== undefined,
+  );
   for (const card of Object.values(cards)) {
     const readModel = card.readModel;
-    if (readModel === undefined) continue;
+    if (readModel === undefined) {
+      draftOf(card.id).authoritative = !hasReadModels;
+      continue;
+    }
     readModelCards.add(card.id);
     const draft = draftOf(card.id);
     draft.liveOutgoing = readModel.linkCount;
     draft.blocked = readModel.blocked;
+    draft.authoritative = readModel.detailLoaded === true;
   }
 
   for (const card of Object.values(cards)) {
@@ -132,9 +251,13 @@ export function cardLinkIndex(cards: Board["cards"]): CardLinkIndex {
         type: incoming.type,
         targetCardId: card.id,
       });
-      if (incoming.type === "blocks" && !incoming.fromArchived) {
-        draftOf(card.id).blocked = true;
-      }
+      if (incoming.type !== "blocks" || incoming.fromArchived) continue;
+      const source = cards[incoming.fromCardId];
+      const active =
+        source !== undefined
+          ? sourceIsActive(source)
+          : incoming.fromDone !== true;
+      if (active) activeIncoming.add(card.id);
     }
     for (const link of card.links ?? []) {
       // The outgoing side is stored on the card itself — kept whether or
@@ -147,8 +270,8 @@ export function cardLinkIndex(cards: Board["cards"]): CardLinkIndex {
       // its loaded rows only populate `outgoing`/`incoming` for the UI.
       if (!readModelCards.has(card.id)) draft.liveOutgoing += 1;
       addIncoming(target.id, card.id, link);
-      if (link.type === "blocks" && card.archivedAt === undefined) {
-        draftOf(target.id).blocked = true;
+      if (link.type === "blocks" && sourceIsActive(card)) {
+        activeIncoming.add(target.id);
       }
     }
   }
@@ -161,39 +284,53 @@ export function cardLinkIndex(cards: Board["cards"]): CardLinkIndex {
       degree: readModelCards.has(cardId)
         ? draft.liveOutgoing
         : draft.liveOutgoing + draft.incoming.length,
-      blocked: draft.blocked,
+      blocked: draft.authoritative
+        ? activeIncoming.has(cardId)
+        : draft.blocked || activeIncoming.has(cardId),
     });
   }
 
   const index: CardLinkIndex = {
     factsOf: (cardId: string) => facts.get(cardId) ?? EMPTY_FACTS,
   };
-  indexCache.set(cards, index);
+  let cache = indexCache.get(cards);
+  if (cache === undefined) {
+    cache = new Map();
+    indexCache.set(cards, cache);
+  }
+  cache.set(layout.key, index);
   return index;
 }
 
-const signatureCache = new WeakMap<Board["cards"], string>();
+const signatureCache = new WeakMap<Board["cards"], Map<string, string>>();
 
 /**
  * A change signature of everything the link facts derive from: each card's
- * link rows, its archived flag (an archived blocker stops counting) and
- * the card id set (a deletion dangles rows). Ordinary edits — a title, a
- * description, a due date — leave it untouched, so callers can hold one
- * index object stable across them and memoized card fronts keep their
- * render isolation (TASK-21.4.1).
+ * link rows, its archived flag (an archived blocker stops counting), its
+ * Done membership (a Done blocker stops counting too) and the card id set
+ * (a deletion dangles rows). Ordinary edits — a title, a description, a due
+ * date — leave it untouched, so callers can hold one index object stable
+ * across them and memoized card fronts keep their render isolation
+ * (TASK-21.4.1).
  *
- * Cached per `board.cards` snapshot (TASK-150, C7): building it sorts every
- * id and concatenates every link row, and callers ask on every render. The
- * WeakMap makes repeat asks O(1) while a new snapshot starts a fresh entry.
+ * Cached per `board.cards` snapshot keyed by the Done layout (TASK-150, C7):
+ * building it sorts every id and concatenates every link row, and callers
+ * ask on every render. The WeakMap makes repeat asks O(1) while a new
+ * snapshot or a Done change starts a fresh entry.
  */
-export function linkSignature(cards: Board["cards"]): string {
-  const cached = signatureCache.get(cards);
+export function linkSignature(
+  cards: Board["cards"],
+  scope?: CardLinkIndexScope,
+): string {
+  const layout = linkLayout(cards, scope);
+  const cached = signatureCache.get(cards)?.get(layout.key);
   if (cached !== undefined) return cached;
 
   let signature = "";
   for (const id of Object.keys(cards).sort()) {
     const card = cards[id];
-    signature += `${id}${card.archivedAt !== undefined ? "!" : ""}`;
+    const done = layout.done.has(layout.columnOf.get(id) ?? "");
+    signature += `${id}${card.archivedAt !== undefined ? "!" : ""}${done ? "@" : ""}`;
     if (card.readModel !== undefined) {
       signature += `#${card.readModel.linkCount}:${card.readModel.blocked ? 1 : 0}`;
     }
@@ -201,12 +338,51 @@ export function linkSignature(cards: Board["cards"]): string {
       signature += `|${link.id}:${link.type}:${link.targetCardId}`;
     }
     for (const link of card.incomingLinks ?? []) {
-      signature += `^${link.id}:${link.type}:${link.fromCardId}:${link.fromArchived ? 1 : 0}`;
+      signature += `^${link.id}:${link.type}:${link.fromCardId}:${link.fromArchived ? 1 : 0}:${link.fromDone ? 1 : 0}`;
     }
     signature += ";";
   }
-  signatureCache.set(cards, signature);
+  let cache = signatureCache.get(cards);
+  if (cache === undefined) {
+    cache = new Map();
+    signatureCache.set(cards, cache);
+  }
+  cache.set(layout.key, signature);
   return signature;
+}
+
+/**
+ * Can this command change which `blocks` rows are active, in a way the
+ * local reducer may not be able to settle from loaded rows alone? The
+ * caller refetches one board summary after the command commits so a summary
+ * target (whose source rows are not loaded) gets the server's fresh
+ * `blocked` fact. `board` is the state after the action.
+ */
+export function affectsBlockedFacts(
+  board: Board,
+  action: BoardAction,
+): boolean {
+  switch (action.type) {
+    case "MOVE_CARD": {
+      const done = new Set(workflowDoneColumnIds(board));
+      return done.has(action.fromColumnId) !== done.has(action.toColumnId);
+    }
+    case "ADD_COLUMN":
+    case "DELETE_COLUMN":
+    case "MOVE_COLUMN":
+    case "DUPLICATE_COLUMN":
+    case "RESTORE_COLUMN":
+    case "SET_BOARD_WORKFLOW":
+    case "DELETE_CARD":
+    case "ARCHIVE_CARD":
+    case "UNARCHIVE_CARD":
+    case "ARCHIVE_COLUMN_CARDS":
+    case "RESTORE_CARD":
+    case "RESTORE_COLUMN_CARDS":
+      return true;
+    default:
+      return false;
+  }
 }
 
 /**

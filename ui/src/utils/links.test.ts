@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Board, Card } from "@janosik/shared";
+import type { Board, BoardAction, Card } from "@janosik/shared";
 
 import {
+  affectsBlockedFacts,
   cardLinkIndex,
   isPairLinked,
   linkRowGroups,
@@ -87,6 +88,66 @@ describe("cardLinkIndex", () => {
     const next = { ...cards };
     expect(cardLinkIndex(next)).not.toBe(first);
   });
+
+  it("clears the badge when the blocker moves to Done", () => {
+    const { cards } = fixture();
+    const board = {
+      columns: [
+        { id: "todo", cardIds: ["c-1", "c-2"] },
+        { id: "done", cardIds: [] as string[] },
+      ],
+    };
+    expect(cardLinkIndex(cards, board).factsOf("c-2").blocked).toBe(true);
+
+    // Same cards object: only the column layout changed.
+    board.columns = [
+      { id: "todo", cardIds: ["c-2"] },
+      { id: "done", cardIds: ["c-1"] },
+    ];
+    expect(cardLinkIndex(cards, board).factsOf("c-2").blocked).toBe(false);
+  });
+
+  it("uses the last column when no Done list is configured", () => {
+    const { cards } = fixture();
+    const board = {
+      columns: [
+        { id: "todo", cardIds: ["c-2"] },
+        { id: "last", cardIds: ["c-1"] },
+      ],
+    };
+    expect(cardLinkIndex(cards, board).factsOf("c-2").blocked).toBe(false);
+  });
+
+  it("trusts fromDone on a detail reverse row without the source card", () => {
+    const cards: Board["cards"] = {
+      "c-2": card("c-2", "Alpha", {
+        readModel: {
+          descriptionChars: 0,
+          checklistItemCount: 0,
+          checklistDoneCount: 0,
+          linkCount: 1,
+          blocked: true,
+          detailLoaded: true,
+        },
+        incomingLinks: [
+          {
+            id: "lk-1",
+            type: "blocks",
+            fromCardId: "c-9",
+            fromArchived: false,
+            fromDone: true,
+          },
+        ],
+      }),
+    };
+    const board = {
+      columns: [
+        { id: "todo", cardIds: ["c-2"] },
+        { id: "done", cardIds: [] },
+      ],
+    };
+    expect(cardLinkIndex(cards, board).factsOf("c-2").blocked).toBe(false);
+  });
 });
 
 describe("linkRowGroups", () => {
@@ -158,6 +219,82 @@ describe("linkSignature", () => {
     });
     expect(linkSignature(restored)).not.toBe(first);
     expect(linkSignature(restored)).toContain("lk-9:duplicates:c-4");
+  });
+
+  it("changes when a blocker moves into Done without a new cards map", () => {
+    const { cards } = fixture();
+    const board = {
+      columns: [
+        { id: "todo", cardIds: ["c-1", "c-2"] },
+        { id: "done", cardIds: [] as string[] },
+      ],
+    };
+    const first = linkSignature(cards, board);
+    board.columns = [
+      { id: "todo", cardIds: ["c-2"] },
+      { id: "done", cardIds: ["c-1"] },
+    ];
+    expect(linkSignature(cards, board)).not.toBe(first);
+  });
+});
+
+describe("affectsBlockedFacts", () => {
+  const board = {
+    id: "b",
+    title: "Board",
+    columns: [
+      { id: "todo", title: "Todo", cardIds: ["a", "b"], createdAt: 1 },
+      { id: "done", title: "Done", cardIds: [], createdAt: 1 },
+    ],
+    cards: {},
+    labels: [],
+    createdAt: 1,
+    updatedAt: 1,
+  } as Board;
+
+  it("flags only a move that crosses the Done boundary", () => {
+    expect(
+      affectsBlockedFacts(board, {
+        type: "MOVE_CARD",
+        boardId: "b",
+        at: 1,
+        cardId: "a",
+        fromColumnId: "todo",
+        fromIndex: 0,
+        toColumnId: "done",
+        toIndex: 0,
+      }),
+    ).toBe(true);
+    expect(
+      affectsBlockedFacts(board, {
+        type: "MOVE_CARD",
+        boardId: "b",
+        at: 2,
+        cardId: "a",
+        fromColumnId: "todo",
+        fromIndex: 0,
+        toColumnId: "todo",
+        toIndex: 1,
+      }),
+    ).toBe(false);
+  });
+
+  it("flags Done configuration and column-order changes", () => {
+    expect(
+      affectsBlockedFacts(board, {
+        type: "SET_BOARD_WORKFLOW",
+      } as BoardAction),
+    ).toBe(true);
+    expect(
+      affectsBlockedFacts(board, {
+        type: "MOVE_COLUMN",
+        boardId: "b",
+        at: 3,
+        columnId: "done",
+        fromIndex: 1,
+        toIndex: 0,
+      }),
+    ).toBe(true);
   });
 });
 

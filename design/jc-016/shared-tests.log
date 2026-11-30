@@ -1,0 +1,36 @@
+
+> @janosik/shared@0.3.0 test
+> vitest run --run
+
+
+ RUN  v5.0.1 /home/vital/dev/janosik-unblock-done/shared
+
+ ✓ src/announcements.test.ts (12 tests) 22ms
+ ✓ src/mentions.test.ts (22 tests) 38ms
+ ✓ src/workflow.test.ts (28 tests) 25ms
+ ✓ src/store/card-links.test.ts (16 tests) 31ms
+ ✓ src/store/migrate.test.ts (29 tests) 70ms
+ ✓ src/utils/board-serialization.workflow.test.ts (7 tests) 15ms
+ ✓ src/store/board-reducer.workflow.test.ts (9 tests) 38ms
+ ✓ src/admin.test.ts (27 tests) 85ms
+ ✓ src/utils/board-serialization.test.ts (31 tests) 160ms
+ ✓ src/epics.test.ts (10 tests) 70ms
+ ✓ src/store/validate.test.ts (142 tests) 107ms
+ ✓ src/store/board-reducer.read-model.test.ts (47 tests) 66ms
+ ✓ src/board-starter.test.ts (3 tests) 30ms
+ ✓ src/utils/column-limits.test.ts (4 tests) 31ms
+ ✓ src/store/invert.test.ts (104 tests) 281ms
+ ✓ src/notifications.test.ts (14 tests) 17ms
+ ✓ src/store/validate.workflow.test.ts (7 tests) 34ms
+ ✓ src/card-keys.test.ts (5 tests) 23ms
+ ✓ src/store/board-reducer.test.ts (206 tests) 358ms
+ ✓ src/board-templates.test.ts (7 tests) 78ms
+
+ Test Files  20 passed (20)
+      Tests  730 passed (730)
+   Start at  23:16:22
+   Duration  1.90s (transform 78%, import 11%, tests 9%, worker 2%)
+
+  Transform  transforming modules took 14.33s · 78% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns

@@ -1078,13 +1078,23 @@ describe("card link facets (TASK-46)", () => {
       "c-2": card("c-2", "Target", []),
       "c-3": card("c-3", "Lonely", []),
     };
-    const columns = { col: ["c-1", "c-2", "c-3"] };
+    const columns = { todo: ["c-1", "c-2", "c-3"], done: [] };
     expect(
       filterCardIds(columns, cards, { ...EMPTY_FILTER, blocked: true }, NOW),
-    ).toEqual({ col: ["c-2"] });
+    ).toEqual({ todo: ["c-2"], done: [] });
     expect(
       filterCardIds(columns, cards, { ...EMPTY_FILTER, hasLinks: true }, NOW),
-    ).toEqual({ col: ["c-1", "c-2"] });
+    ).toEqual({ todo: ["c-1", "c-2"], done: [] });
+
+    // The last column is the fallback Done: a blocker there is not active.
+    expect(
+      filterCardIds(
+        { todo: ["c-2"], done: ["c-1"] },
+        cards,
+        { ...EMPTY_FILTER, blocked: true },
+        NOW,
+      ),
+    ).toEqual({ todo: [], done: [] });
   });
 
   it("counts each link facet in isFilterActive/activeFacetCount", () => {

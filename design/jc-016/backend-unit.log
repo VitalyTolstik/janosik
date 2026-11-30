@@ -1,0 +1,905 @@
+
+> @janosik/backend@0.3.0 test:unit
+> jest --selectProjects unit
+
+Running one project: unit
+PASS unit src/common/agent-rate-limit.interceptor.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/realtime/sse-frames.spec.ts
+PASS unit src/common/board-rate-limit.spec.ts
+PASS unit src/commands/command-details.spec.ts
+PASS unit src/ops/comms-scheduler.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/auth/token-scope.spec.ts
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms digest: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms digest: 2 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms digest: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 1 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 0 letter(s) queued
+[Nest] 921796  - 11/30/2026, 11:16:24 PM     LOG [CommsSchedulerService] comms due-reminders: 0 letter(s) queued
+PASS unit src/common/membership.guard.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921717  - 11/30/2026, 11:16:24 PM   ERROR [MaintenanceService] maintenance ensure-command-partitions failed: default partition wedged
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance ensure-command-key-index: removed 0 (created CommandKey_boardId_idx concurrently)
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-comment-history: removed 0 (0 comments reconciled; 0 Activity links filled; 0 snapshots stripped)
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance purge-soft-deleted: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-codes: removed 3
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-tokens: removed 5
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-shares: removed 3
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-invitations: removed 5
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-claims: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-exports: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-commands: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance ensure-command-partitions: removed 0 (partitions up to date)
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-runs: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-agent-sessions: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-approvals: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-reminders: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-activity: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-audit: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-accounts: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-unverified-users: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-orphan-boards: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-security-audit: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-orphan-blobs: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-idempotency: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-attention: removed 0
+[Nest] 921717  - 11/23/2026, 3:00:00 PM    WARN [MaintenanceService] maintenance ensure-command-partitions skipped default-partition rows: 2026-10-01 Command_default=2;
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance ensure-command-key-index: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-comment-history: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance purge-soft-deleted: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-codes: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-tokens: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-shares: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-invitations: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-claims: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-exports: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-commands: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-runs: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-agent-sessions: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-approvals: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-reminders: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-activity: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-audit: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-accounts: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-unverified-users: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-orphan-boards: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-security-audit: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-orphan-blobs: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-idempotency: removed 0
+[Nest] 921717  - 11/30/2026, 11:16:24 PM     LOG [MaintenanceService] maintenance sweep-attention: removed 0
+PASS unit src/notifications/attention.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/events.controller.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/oauth/oauth.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/commands.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [AttentionService] attention approval.requested attention failed (ignored): db down
+[Nest] 921736  - 11/30/2026, 11:16:25 PM     LOG [OAuthService] OAuth login (google) created account user-2
+[Nest] 921736  - 11/30/2026, 11:16:25 PM    WARN [OAuthService] OAuth claimed unverified account user-1: password cleared, sessions and API tokens revoked
+[Nest] 921736  - 11/30/2026, 11:16:25 PM     LOG [OAuthService] OAuth login (google) linked into account user-1
+[Nest] 921736  - 11/30/2026, 11:16:25 PM     LOG [OAuthService] OAuth login (google) linked into account user-1
+[Nest] 921736  - 11/30/2026, 11:16:25 PM    WARN [OAuthService] OAuth claimed unverified account user-1: password cleared, sessions and API tokens revoked
+[Nest] 921736  - 11/30/2026, 11:16:25 PM     LOG [OAuthService] OAuth login (yandex) linked into account user-1
+PASS unit src/mailer/templates.spec.ts
+PASS unit src/share/share.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/notifications/attention-list.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/ops/maintenance.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/auth/api-token.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/agent-sessions/agent-sessions.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921717  - 11/30/2026, 11:16:25 PM    WARN [MaintenanceService] purge-board: CommandKey_boardId_idx is absent; skipping the defensive board key orphan pass
+[Nest] 921717  - 11/30/2026, 11:16:25 PM    WARN [MaintenanceService] purge-board: CommandKey_boardId_idx is invalid; skipping the defensive board key orphan pass
+PASS unit src/boards/boards.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board board-1: transient conflict (attempt 1/5), retrying in 16ms
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board board-1: transient conflict (attempt 2/5), retrying in 22ms
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board board-1: transient conflict (attempt 1/5), retrying in 17ms
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board board-1: transient conflict (attempt 2/5), retrying in 33ms
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: smtp.gmail.com:465 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board board-1: transient conflict (attempt 3/5), retrying in 70ms
+PASS unit src/admin/security.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/mailer/email-settings.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/realtime/presence.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/board-read.service.spec.ts
+PASS unit src/notifications/attention-read.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: smtp.gmail.com:465 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: smtp.gmail.com:465 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] [mail suppressed] to=owner@example.com subject="Janosik: confirmation code 449858"
+Confirm your email
+
+Your code: 449858
+
+The code expires in 15 minutes and works once.
+If you did not create an account, ignore this message.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] [mail suppressed] to=owner@example.com subject="Janosik: confirmation code 288862"
+Confirm your email
+
+Your code: 288862
+
+The code expires in 15 minutes and works once.
+If you did not create an account, ignore this message.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] [mail suppressed] to=owner@example.com subject="Janosik: код подтверждения 759078"
+Подтверждение email
+
+Ваш код: 759078
+
+Код действует 15 минут и работает один раз.
+Если вы не создавали аккаунт — просто проигнорируйте это письмо.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] [mail suppressed] to=owner@example.com subject="Janosik: confirmation code 919148"
+Confirm your email
+
+Your code: 919148
+
+The code expires in 15 minutes and works once.
+If you did not create an account, ignore this message.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: localhost:1025 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: localhost:1025 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: smtp.gmail.com:465 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [MailerService] SMTP transport ready: smtp.gmail.com:465 (configured from the master panel)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM     LOG [EmailSettingsService] Saved mail settings applied: gmail (smtp.gmail.com:465)
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921725  - 11/30/2026, 11:16:25 PM    WARN [MailerService] Mail transport disabled — outgoing emails are logged to the server log, never sent.
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board board-1: transient conflict (attempt 4/5), retrying in 97ms
+PASS unit src/ops/broadcast-queue.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/runs/runs.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921870  - 11/30/2026, 11:16:25 PM    WARN [NotificationDeliveryService] Reconciliation failed: Error: enqueue reply lost
+[Nest] 921768  - 11/30/2026, 11:16:25 PM     LOG [StorageService] Blob storage root: /tmp/janosik-avatar-KAoPrA
+PASS unit src/users/users.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/board-write.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/stream-access.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921768  - 11/30/2026, 11:16:25 PM     LOG [StorageService] Blob storage root: /tmp/janosik-avatar-xQevtM
+[Nest] 921746  - 11/30/2026, 11:16:25 PM    WARN [BoardWriteService] board b1: transaction timed out (Transaction already closed)
+PASS unit src/common/idempotency.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/share/share.service.cache.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/boards/done-columns.spec.ts
+PASS unit src/common/request-log.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/attachments/attachments.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921809  - 11/30/2026, 11:16:25 PM     LOG [StorageService] Blob storage root: /tmp/janosik-attachments-ejSY6I
+[Nest] 921809  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-attachments-NJfw1r
+[Nest] 921809  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-attachments-pBWODh
+[Nest] 921809  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-attachments-PR3yIX
+PASS unit src/common/hot-path-cache.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/admin/admin-cache-invalidation.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/users/account-deletion.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921880  - 11/30/2026, 11:16:26 PM    WARN [ExportsService] Export exp-1 failed (attempt 1/3): Error: db hiccup
+[Nest] 921880  - 11/30/2026, 11:16:26 PM    WARN [ExportsService] Export exp-1 failed (attempt 3/3): Error: db hiccup
+[Nest] 921880  - 11/30/2026, 11:16:26 PM    WARN [ExportsService] Export exp-1 failed (attempt 1): Error: db hiccup
+[Nest] 921725  - 11/30/2026, 11:16:26 PM    WARN [AccountDeletionService] Account deletion could not remove empty board board-1 (attempt 1): still busy
+[Nest] 921725  - 11/30/2026, 11:16:26 PM    WARN [AccountDeletionService] Account deletion could not remove empty board board-1 (attempt 2): still busy
+[Nest] 921725  - 11/30/2026, 11:16:26 PM    WARN [AccountDeletionService] Orphan-board reaper could not delete board-1: still busy
+[Nest] 921880  - 11/30/2026, 11:16:26 PM    WARN [ExportsService] Export exp-1 failed (attempt 1/3): PayloadTooLargeException: too large
+[Nest] 921880  - 11/30/2026, 11:16:26 PM    WARN [ExportsService] Export exp-1 failed (attempt 1): Error: db hiccup
+PASS unit src/admin/exports.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/ops/recurring-schedule.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/auth/agent-pause.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921894  - 11/30/2026, 11:16:26 PM    WARN [MaintenanceQueueService] Reconciliation failed: Error: Redis unavailable
+[Nest] 921894  - 11/30/2026, 11:16:26 PM    WARN [CommsSchedulerService] Reconciliation failed: Error: Redis unavailable
+[Nest] 921894  - 11/30/2026, 11:17:56 PM    WARN [CommsSchedulerService] Reconciliation failed: Error: Redis unavailable
+[Nest] 921894  - 11/30/2026, 11:16:26 PM    WARN [CommsSchedulerService] Reconciliation failed: Error: DB unavailable
+[Nest] 921894  - 11/30/2026, 11:16:26 PM    WARN [MaintenanceQueueService] Reconciliation failed: Error: DB unavailable
+PASS unit src/realtime/realtime.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/admin/admin-membership-lock.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/approvals/approval-plan.spec.ts
+PASS unit src/users/account-data.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921763  - 11/30/2026, 11:16:26 PM    WARN [RealtimeService] SSE stream refused (user limit 32); live connections: 32, boards: 0
+[Nest] 921894  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-storage-kav6Zq
+[Nest] 921796  - 11/30/2026, 11:16:26 PM     LOG [ThrottleSettingsService] Saved rate limit applied: 123/min
+[Nest] 921796  - 11/30/2026, 11:16:26 PM     LOG [ThrottleSettingsService] Saved rate limit applied: 123/min
+[Nest] 921894  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-storage-0faQUp
+[Nest] 921894  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-storage-54xvXA
+PASS unit src/attachments/storage.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/notifications/notifications.controller.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/admin/dto/admin-list-query.dto.spec.ts
+PASS unit src/attachments/transcode.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/share/share.controller.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/admin/throttle-settings.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921715  - 11/30/2026, 11:16:26 PM    WARN [AuthService] Bootstrap account created for first@example.com; set ALLOW_BOOTSTRAP_USER=false
+[Nest] 921894  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-storage-WCIuyH
+[Nest] 921894  - 11/30/2026, 11:16:26 PM     LOG [StorageService] Blob storage root: /tmp/janosik-storage-8HVQlC
+[Nest] 921725  - 11/30/2026, 11:16:26 PM     LOG [TranscodeService] Encoded a: 0.0 MB mp4
+[Nest] 921725  - 11/30/2026, 11:16:26 PM     LOG [TranscodeService] Encoded a: 0.0 MB mp4
+[Nest] 921796  - 11/30/2026, 11:16:26 PM     LOG [ThrottleSettingsService] Saved rate limit applied: 456/min
+PASS unit src/admin/demo.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/rate-limit.spec.ts
+PASS unit src/ops/feature-flags.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/command-writers.spec.ts
+PASS unit src/queues/queues.module.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/traffic.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/share/share-throttler.guard.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/attachments/queue-attribution.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921768  - 11/30/2026, 11:16:26 PM   ERROR [SecurityEventsService] Unable to record admin security event
+[Nest] 921725  - 11/30/2026, 11:16:26 PM   ERROR [ApiExceptionFilter] request unknown failed with 503: ServiceUnavailableException: busy
+    at Object.<anonymous> (/home/vital/dev/janosik-unblock-done/backend/src/common/api-exception.filter.spec.ts:63:7)
+    at Promise.then.completed (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/utils.js:298:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/utils.js:231:10)
+    at _callCircusTest (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:316:40)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at _runTest (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:252:3)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:126:9)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:121:9)
+    at run (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:71:3)
+    at runAndTransformResultsToJestFormat (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)
+    at jestAdapter (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)
+    at runTestInternal (/home/vital/dev/janosik-unblock-done/node_modules/jest-runner/build/runTest.js:367:16)
+    at runTest (/home/vital/dev/janosik-unblock-done/node_modules/jest-runner/build/runTest.js:444:34)
+    at Object.worker (/home/vital/dev/janosik-unblock-done/node_modules/jest-runner/build/testWorker.js:106:12)
+[Nest] 921768  - 11/30/2026, 11:16:26 PM   ERROR [SecurityEventsService] Error: offline
+    at Object.<anonymous> (/home/vital/dev/janosik-unblock-done/backend/src/admin/security-events.service.spec.ts:40:45)
+    at Promise.then.completed (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/utils.js:298:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/utils.js:231:10)
+    at _callCircusTest (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:316:40)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at _runTest (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:252:3)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:126:9)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:121:9)
+    at run (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/run.js:71:3)
+    at runAndTransformResultsToJestFormat (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)
+    at jestAdapter (/home/vital/dev/janosik-unblock-done/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)
+    at runTestInternal (/home/vital/dev/janosik-unblock-done/node_modules/jest-runner/build/runTest.js:367:16)
+    at runTest (/home/vital/dev/janosik-unblock-done/node_modules/jest-runner/build/runTest.js:444:34)
+    at Object.worker (/home/vital/dev/janosik-unblock-done/node_modules/jest-runner/build/testWorker.js:106:12)
+PASS unit src/admin/security-events.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/auth/security-stamp.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/api-exception.filter.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/api-error.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/ops/email-template.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/review-regressions.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/command-stream.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/app-setup.spec.ts
+PASS unit src/share/share-public-sanitize.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/auth/login-backoff.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/invitations/invitations.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/mailer/mail-queue.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/boards/board-aggregate-cache.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/health/health.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/boards/board-limits.spec.ts
+PASS unit src/boards/board-templates.spec.ts
+PASS unit src/agents/agents-overview.model.spec.ts
+PASS unit src/boards/board-aggregate-loader.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/realtime/realtime.replicas.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/throttle-tracker.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921861  - 11/30/2026, 11:16:27 PM    WARN [MailQueueService] Mail to user@example.com failed: smtp down
+[Nest] 921763  - 11/30/2026, 11:16:27 PM     LOG [RealtimeService] Realtime fan-out via Redis pub/sub
+[Nest] 921763  - 11/30/2026, 11:16:27 PM     LOG [RealtimeService] Realtime fan-out via Redis pub/sub
+[Nest] 921763  - 11/30/2026, 11:16:27 PM     LOG [RealtimeService] Realtime fan-out via Redis pub/sub
+[Nest] 921763  - 11/30/2026, 11:16:27 PM     LOG [RealtimeService] Realtime fan-out via Redis pub/sub
+PASS unit src/common/http-compression.spec.ts
+PASS unit src/common/read-semaphore.spec.ts
+PASS unit src/mailer/mailer.service.spec.ts
+PASS unit src/commands/command-validation.spec.ts
+PASS unit src/boards/ready.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/token-rate-limit.spec.ts
+PASS unit src/config/env.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/ops/ops-settings.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/targeted-board.spec.ts
+PASS unit src/admin/observability-command-log.spec.ts
+PASS unit src/realtime/cache-invalidation.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[Nest] 921725  - 11/30/2026, 11:16:27 PM    WARN [MailerService] SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.
+[Nest] 921768  - 11/30/2026, 11:16:27 PM    WARN [RealtimeService] Ignoring cache invalidation with unsupported version 2
+PASS unit src/comments/comment-revisions.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/ops/per-user-rate-limit.interceptor.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/admin/export-budget.spec.ts
+PASS unit src/common/command-cost.spec.ts
+PASS unit src/ops/queue-core.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/ttl-cache.spec.ts
+PASS unit src/admin/audit-actions-docs.spec.ts
+PASS unit src/commands/catch-up-budget.spec.ts
+PASS unit src/common/prisma/prisma.service.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/auth/impersonation-policy.spec.ts
+PASS unit src/common/shared-throttler.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/boards/board-aggregate.spec.ts
+PASS unit src/common/single-flight.spec.ts
+PASS unit src/common/runtime-site.spec.ts
+PASS unit src/common/redis-throttler-storage.spec.ts
+PASS unit src/comments/comment-history.spec.ts
+PASS unit src/plans/plan-diff.spec.ts
+PASS unit src/config/rate-limit.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/attachments/upload-storage.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/config/demo-reset-env.spec.ts
+PASS unit src/attachments/mime-family.spec.ts
+PASS unit src/auth/token-revocation.spec.ts
+PASS unit src/realtime/sse-timing.spec.ts
+PASS unit src/share/share-aggregate-cache.spec.ts
+PASS unit src/common/board-read-etag.spec.ts
+PASS unit src/attachments/upload-limiter.spec.ts
+PASS unit src/boards/board-read-model.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/commands/parse-since.spec.ts
+PASS unit src/common/request-context.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/serial-queue.spec.ts
+PASS unit src/mailer/secret-box.spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS unit src/common/board-read-db-errors.spec.ts
+PASS unit src/realtime/keep-alive.spec.ts
+[Nest] 921763  - 11/30/2026, 11:16:27 PM    WARN [RedisThrottlerStorage] Redis throttler storage unavailable, counting in-process: down
+PASS unit src/common/csp.spec.ts
+PASS unit src/commands/command-log-partitions.spec.ts
+PASS unit src/notifications/mention-attention.spec.ts
+PASS unit src/common/membership.spec.ts
+PASS unit src/cards/backfill-cli-args.spec.ts
+PASS unit src/common/redis-shutdown.spec.ts
+PASS unit src/config/security.spec.ts
+PASS unit src/config/self-host-defaults.spec.ts
+[Nest] 921715  - 11/30/2026, 11:16:27 PM    WARN [AuthService] Refresh token reuse detected for user user-1: all sessions revoked
+[Nest] 921715  - 11/30/2026, 11:16:27 PM     LOG [AuthService] Refresh token race for user user-1 (revoked 1s ago) — rejecting without session revocation
+PASS unit src/auth/auth.service.spec.ts (5.935 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+
+Test Suites: 130 passed, 130 total
+Tests:       1089 passed, 1089 total
+Snapshots:   0 total
+Time:        7.245 s, estimated 8 s
+Ran all test suites.
