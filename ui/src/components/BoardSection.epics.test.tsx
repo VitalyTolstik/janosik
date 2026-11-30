@@ -276,7 +276,7 @@ it("shows normal empty filters and counts matching cards and completed epics", a
     screen.findByRole("button", { name: "Finished epic" }),
   ).resolves.toBeVisible();
   expect(screen.getAllByTestId("column-wip")[0]).toHaveTextContent("1");
-  expect(screen.getByText("1 EPIC")).toHaveAttribute(
+  expect(screen.getByTestId("epic-list-trigger")).toHaveAttribute(
     "title",
     "Cards hidden in this column by filters: 2",
   );
