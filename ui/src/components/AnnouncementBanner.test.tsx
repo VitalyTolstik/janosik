@@ -80,6 +80,18 @@ afterEach(async () => {
 });
 
 describe("AnnouncementBanner", () => {
+  it("keeps a fitting announcement stack out of a scroll container", async () => {
+    activeAnnouncements.mockResolvedValue([announcement()]);
+    renderBanner();
+
+    await screen.findByRole("status");
+    const stack = document.querySelector(".janosik-announcement-stack");
+    expect(stack).not.toBeNull();
+    // `overflow-y-auto` clipped the bottom corners of the last card; only
+    // scroll when the cards truly do not fit.
+    expect(stack!.className).not.toContain("overflow-y-auto");
+  });
+
   it("maps all four announcement levels onto their tone cards", async () => {
     activeAnnouncements.mockResolvedValue([
       announcement({ id: "a-info", title: "Info", body: "Info body" }),
@@ -148,9 +160,11 @@ describe("AnnouncementBanner", () => {
     expect(banner.className).toContain(
       "right-[max(1rem,env(safe-area-inset-right))]",
     );
+    // A fitting stack must stay overflow-visible: a scroll container clipped
+    // the bottom corners of the last card.
     expect(
       banner.querySelector(".janosik-announcement-stack")?.className,
-    ).toContain("overflow-y-auto");
+    ).not.toContain("overflow-y-auto");
     // The server returns newest first; the render reverses it so the newest
     // card is the last DOM child at the bottom corner.
     const cards = banner.querySelectorAll("[data-tone]");
