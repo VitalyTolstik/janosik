@@ -2,12 +2,11 @@ import { test, expect } from "@/fixtures/board.js";
 import { createAgentSession } from "@/helpers/agents.js";
 
 /**
- * TASK-177.6: the attention inbox is not a read-only log. Each board-scoped
- * row must carry the same real deep link people share by hand, so following
- * a blocked-agent letter lands on the exact card; read and read-all stay
- * explicit actions and never fire as a side effect of navigation.
+ * INBOX-03: the bell is a preview of the shared inbox panel. A plain row
+ * click marks read then follows the deep link; modifier/middle click leaves
+ * the row unread. Approvals stay in Agents and the phone surface is a sheet.
  */
-test("attention rows deep-link to the card and mark read explicitly", async ({
+test("attention rows deep-link, mark read on plain click and keep modifier clicks unread", async ({
   page,
   board,
   playwright,
@@ -31,21 +30,28 @@ test("attention rows deep-link to the card and mark read explicitly", async ({
 
     await board.open(page);
     const bell = page.getByTestId("notifications-bell");
-    await expect(bell).toHaveAccessibleName("Notifications (2 unread)");
+    await expect(bell).toHaveAccessibleName(
+      "Inbox, 2 new: 2 unread updates · 0 invitations",
+    );
     await bell.click();
 
-    const rows = page.getByTestId("attention-item");
+    const panel = page.getByTestId("invitations-panel");
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId("inbox-tabs")).toBeVisible();
+    const rows = page.getByTestId("inbox-row");
     await expect(rows).toHaveCount(2);
-    const link = rows.first().getByTestId("attention-link");
+    await expect(page.getByTestId("inbox-tab-count-all")).toHaveText("2");
+    await expect(page.getByTestId("inbox-tab-count-approvals")).toHaveText("2");
+
+    const link = rows.first().getByTestId("inbox-row-link");
     await expect(link).toHaveAttribute(
       "href",
       new RegExp(`/board/${board.id}\\?card=${card}$`),
     );
 
-    // Following the link opens the card dialog and closes the popover; the
-    // row itself is still unread because opening is not acknowledgement.
+    // Plain click: mark read, then the existing card deep link.
     await link.click();
-    await expect(page.getByTestId("invitations-panel")).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeVisible();
@@ -54,19 +60,73 @@ test("attention rows deep-link to the card and mark read explicitly", async ({
     await expect(
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeHidden();
+    await expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 1 unread update · 0 invitations",
+    );
 
+    // Approvals tab is an update list with a link to the decision surface.
     await bell.click();
-    await page
-      .getByTestId("attention-item")
-      .first()
-      .getByRole("button", { name: "Mark as read" })
-      .click();
-    await expect(bell).toHaveAccessibleName("Notifications (1 unread)");
+    await page.getByTestId("inbox-tab-approvals").click();
+    await expect(
+      page.getByText("Approval decisions happen in Agents"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Open Agents" }),
+    ).toHaveAttribute("href", /\/agents$/);
 
-    await page.getByRole("button", { name: "Mark all as read" }).click();
-    await expect(bell).toHaveAccessibleName("Notifications");
+    // Modifier click opens the browser tab without marking the row read.
+    await page.getByTestId("inbox-tab-all").click();
+    const unreadLink = page
+      .getByTestId("inbox-row")
+      .filter({ has: page.getByTestId("inbox-unread-dot") })
+      .first()
+      .getByTestId("inbox-row-link");
+    const [popup] = await Promise.all([
+      page.context().waitForEvent("page"),
+      unreadLink.click({ modifiers: ["Control"] }),
+    ]);
+    await popup.close();
+    await expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 1 unread update · 0 invitations",
+    );
+
+    // Mark-all is the active tab's scope; All clears the remaining update.
+    await bell.click();
+    await page.getByTestId("inbox-mark-all").click();
+    await expect(bell).toHaveAccessibleName("Inbox");
     await expect(page.getByTestId("notifications-badge")).toHaveCount(0);
   } finally {
     await agent.dispose();
   }
+});
+
+test.describe("390 px inbox sheet", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("opens as a bottom sheet, traps focus and closes on Escape", async ({
+    page,
+    board,
+  }) => {
+    await board.open(page);
+    const bell = page.getByTestId("notifications-bell");
+    await bell.tap();
+
+    const sheet = page.getByTestId("invitations-panel");
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveClass(/max-h-\[92dvh\]/);
+    await expect(page.getByTestId("inbox-sheet-handle")).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-all")).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-mentions")).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-invitations")).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-approvals")).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-system")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(bell).toBeFocused();
+  });
 });
