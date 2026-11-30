@@ -554,6 +554,12 @@ describe("E4 epic management", () => {
     const user = userEvent.setup();
     mountedBoard(epicBoard());
     const trigger = screen.getByTestId("epic-list-trigger");
+    // The 44px mobile/tablet hit area must not inflate the visible pill border.
+    expect(trigger.className).toContain("max-lg:min-h-11");
+    expect(trigger.className).not.toContain("border-(--epic-border)");
+    const pill = within(trigger).getByTestId("epic-list-pill");
+    expect(pill.className).toContain("border-(--epic-border)");
+    expect(pill.className).toContain("h-5");
     await user.click(trigger);
     const popover = await screen.findByRole("dialog", { name: "Epics" });
     expect(within(popover).getAllByTestId("epic-list-row")).toHaveLength(2);

@@ -279,9 +279,16 @@ export function EpicListPopover({
         count,
       })}`}
       title={title ?? tp("epic.codeCount", count)}
-      className="inline-flex max-w-24 shrink-0 items-center justify-center truncate rounded-full border border-(--epic-border) bg-(--epic-surface) px-1.5 text-ui-micro font-bold text-(--epic-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11 max-lg:min-w-11"
+      className="group inline-flex max-w-24 shrink-0 items-center justify-center text-ui-micro font-bold text-(--epic-ink) focus-visible:outline-none max-lg:min-h-11 max-lg:min-w-11"
     >
-      {tp("epic.codeCount", count)}
+      {/* The 44px touch target stays on the button; the visible pill must not
+          stretch with it, or its rounded border becomes an oval on tablets. */}
+      <span
+        data-testid="epic-list-pill"
+        className="inline-flex h-5 max-w-full items-center justify-center truncate rounded-full border border-(--epic-border) bg-(--epic-surface) px-1.5 group-focus-visible:ring-2 group-focus-visible:ring-ring"
+      >
+        {tp("epic.codeCount", count)}
+      </span>
     </button>
   );
 
