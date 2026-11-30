@@ -36,6 +36,8 @@ export interface CardKeyNamespace {
   boardId: string | null;
   lastNumber: number;
   backfillCompletedAt: Date | null;
+  /** Transient: this call created the row (the board had no registry). */
+  createdNow: boolean;
 }
 
 /**
@@ -64,7 +66,7 @@ export async function ensureCardKeyNamespace(
   const existing = await tx.boardCardKeyNamespace.findUnique({
     where: { boardId },
   });
-  if (existing !== null) return existing;
+  if (existing !== null) return { ...existing, createdNow: false };
 
   const boardTitle =
     title ??
@@ -85,7 +87,7 @@ export async function ensureCardKeyNamespace(
   const raced = await tx.boardCardKeyNamespace.findUnique({
     where: { boardId },
   });
-  if (raced !== null) return raced;
+  if (raced !== null) return { ...raced, createdNow: false };
 
   const base = normalizeCardKeyPrefix(boardTitle);
   for (let suffix = 1; ; suffix += 1) {
@@ -96,7 +98,7 @@ export async function ensureCardKeyNamespace(
       select: { id: true },
     });
     if (taken !== null) continue;
-    return tx.boardCardKeyNamespace.create({
+    const created = await tx.boardCardKeyNamespace.create({
       data: {
         boardId,
         prefix: candidate,
@@ -105,6 +107,7 @@ export async function ensureCardKeyNamespace(
           options.backfillCompleted === true ? new Date() : null,
       },
     });
+    return { ...created, createdNow: true };
   }
 }
 
@@ -165,19 +168,29 @@ export async function allocateCardIssueKeys(
   // Always look for NULL keys, even after `backfillCompletedAt`. A rolling
   // deploy can run an old backend that creates a card without the column;
   // that card must not stay keyless, and the live number must not jump over
-  // it. The lookup is bounded and ordered; the periodic repair service
-  // finishes any remainder.
+  // it. Fetch one extra row so an oversized backlog is refused instead of
+  // being partially caught up ahead of the live number; the periodic repair
+  // service/backfill owns that case.
   const missing = await tx.card.findMany({
     where: { issueKey: null, column: { boardId } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: CARD_KEY_CATCHUP_BATCH,
+    take: CARD_KEY_CATCHUP_BATCH + 1,
     select: { id: true },
   });
+  if (missing.length > CARD_KEY_CATCHUP_BATCH) {
+    throw new ConflictException({
+      message: "Card keys are being backfilled; retry shortly",
+      code: CARD_KEYS_BACKFILLING_CODE,
+      retryable: true,
+    });
+  }
 
   if (missing.length > 0) {
-    if (namespace.backfillCompletedAt === null) {
-      // The initial backfill still owns the old range. Refuse to issue a
-      // live number ahead of it; the operator must finish the backfill.
+    // A newly created namespace on a board whose rows predate the registry
+    // (admin/test fixtures, a legacy self-host) may catch up a small board
+    // inline. An existing namespace with the marker still NULL is a partial
+    // operator backfill and must not be completed out of band.
+    if (namespace.backfillCompletedAt === null && !namespace.createdNow) {
       throw new ConflictException({
         message: "Card keys are being backfilled; retry shortly",
         code: CARD_KEYS_BACKFILLING_CODE,
@@ -185,8 +198,8 @@ export async function allocateCardIssueKeys(
       });
     }
     // Completed board with a NULL created by an old writer during the
-    // rolling deploy: catch those cards up now, in creation order, then
-    // issue this live number after them.
+    // rolling deploy (or a new registry for a small existing board): catch
+    // those cards up now, in creation order, then issue the live number.
     const keys = await incrementCardIssueKeys(tx, boardId, missing.length);
     for (const [index, card] of missing.entries()) {
       const key = keys[index]!;
@@ -194,6 +207,12 @@ export async function allocateCardIssueKeys(
         UPDATE "Card" SET "issueKey" = ${key} WHERE "id" = ${card.id}
       `;
       if (options.issued !== undefined) options.issued[card.id] = key;
+    }
+    if (namespace.backfillCompletedAt === null) {
+      await tx.boardCardKeyNamespace.update({
+        where: { boardId },
+        data: { backfillCompletedAt: new Date() },
+      });
     }
   } else if (namespace.backfillCompletedAt === null) {
     // A board with no missing cards (empty, or all rows already keyed) is

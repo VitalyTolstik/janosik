@@ -39,6 +39,11 @@ export class CardIssueKeyRepairService
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit(): void {
+    // E2E suites create boards, cards and admin fixtures directly through
+    // Prisma between assertions; a background writer in the same test
+    // database would race those fixtures. The repair path stays callable
+    // explicitly (`repair()`); production (and browser-e2e) keeps the timer.
+    if (process.env.NODE_ENV === "test") return;
     this.loop.start(CARD_KEY_REPAIR_INTERVAL_MS);
   }
 
