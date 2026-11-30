@@ -80,7 +80,9 @@ test("the notifications bell is reachable on the phone board", async ({
   await expectInsideViewport(panel, "notifications panel");
 
   // INBOX-03: the phone bell is a modal bottom sheet, not a floating
-  // popover. Its scrim owns the page while open; focus stays inside.
+  // popover. Its scrim owns the page while open; focus stays inside. Unlike
+  // the old popover it may cover the two-row header on short viewports; the
+  // contract is focus containment, Escape and returning to the bell.
   await expect(panel).toHaveAttribute("role", "dialog");
   await expect(panel).toHaveAttribute("aria-modal", "true");
   await expect(page.getByTestId("inbox-sheet-handle")).toBeVisible();

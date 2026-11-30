@@ -369,9 +369,10 @@ export function InboxPanel({
             onTabChange={onTabChange}
             empty={
               invitations !== null &&
-              unreadUpdates === 0 &&
               invitationCount === 0 &&
-              !loading
+              !invitationActions.unavailable &&
+              !loading &&
+              (compact ? unreadUpdates === 0 : page.items.length === 0)
             }
           />
         ) : (
@@ -645,11 +646,12 @@ function CategoryTab({
 }) {
   const { t } = useI18n();
   const unread = items.filter((item) => item.readAt === null);
-  const earlier = items.filter((item) => item.readAt !== null);
+  const earlier = compact ? [] : items.filter((item) => item.readAt !== null);
+  const showEmpty = items.length === 0 || (compact && unread.length === 0);
   return (
     <div className="pb-2">
       {tab === "approvals" ? <ApprovalNote onNavigate={onNavigate} /> : null}
-      {items.length === 0 ? (
+      {showEmpty ? (
         loading ? (
           <InboxSkeleton label={t("notifications.inbox.loading")} />
         ) : (
@@ -719,7 +721,10 @@ function InvitationsTab({
     );
   }
   return (
-    <div className="px-4 pb-4 pt-3" data-testid="inbox-invitations">
+    <div
+      className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
+      data-testid="inbox-invitations"
+    >
       {actions.unavailable ? (
         <InlineError
           message={t("notifications.invitationsUnavailable")}
@@ -954,9 +959,6 @@ function NotificationRow({
               {t(hintKey)}
             </span>
           ) : null}
-          <span className="sr-only">
-            {unread ? t("notifications.inbox.unread") : ""}
-          </span>
         </span>
       </span>
     </>

@@ -404,6 +404,50 @@ describe("NotificationsBell (INBOX-03)", () => {
     expect(screen.getByText("Fresh approval")).toBeVisible();
   });
 
+  it("fetches a coherent unread preview when the newest 20 rows are read", async () => {
+    const server = new FakeServer();
+    const readRows = Array.from({ length: 20 }, (_, index) =>
+      item({
+        id: `read-${index}`,
+        type: "comment.mention",
+        title: `Read row ${index}`,
+        readAt: 1_700_000_000_001,
+      }),
+    );
+    const unread = item({
+      id: "older-unread",
+      type: "comment.mention",
+      title: "Older unread mention",
+    });
+    const requests: URLSearchParams[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname !== "/api/v1/users/me/notifications") {
+        return server.handle(input, init);
+      }
+      requests.push(url.searchParams);
+      if (url.searchParams.get("unreadOnly") === "true") {
+        return Response.json(page([unread]));
+      }
+      // Simulates the newest page being read-only; a mixed All preview would
+      // render blank even though counts.all is 1.
+      return Response.json(page(readRows, { all: 1, mentions: 1 }));
+    };
+    renderBell(server, handler);
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    expect(requests.some((params) => params.get("unreadOnly") === "true")).toBe(
+      true,
+    );
+
+    await userEvent.click(bell);
+    expect(await screen.findByText("Older unread mention")).toBeVisible();
+    expect(screen.queryByText("You’re all caught up")).not.toBeInTheDocument();
+  });
+
   it("scopes mark-all to the active tab", async () => {
     const server = new FakeServer();
     const bodies: unknown[] = [];
@@ -476,6 +520,7 @@ describe("NotificationsBell (INBOX-03)", () => {
     await userEvent.click(bell);
     const sheet = await screen.findByTestId("invitations-panel");
     expect(sheet).toHaveAttribute("role", "dialog");
+    expect(sheet).toHaveAttribute("aria-modal", "true");
     expect(screen.getByTestId("inbox-sheet-handle")).toBeVisible();
     expect(sheet).toHaveClass("max-h-[92dvh]");
     for (let index = 0; index < 5; index += 1) {

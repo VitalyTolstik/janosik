@@ -409,6 +409,9 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByTestId("invitation-accept")).toBeDisabled();
     expect(screen.getByText(/expired/i)).toBeVisible();
     expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByTestId("inbox-invitations")).toHaveClass(
+      "pb-[max(1rem,env(safe-area-inset-bottom))]",
+    );
   });
 
   it("renders page mode without bell chrome and uses instance-unique ids", () => {
@@ -421,6 +424,25 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
     first.unmount();
+  });
+
+  it("shows Earlier history in page mode when everything is read", () => {
+    const read = item({
+      id: "old-mention",
+      type: "comment.mention",
+      title: "Read history",
+      readAt: NOW + 1,
+    });
+    renderPanel({
+      mode: "page",
+      page: page([read]),
+      counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+      invitations: [],
+    });
+
+    expect(screen.getByText("Earlier")).toBeVisible();
+    expect(screen.getByText("Read history")).toBeVisible();
+    expect(screen.queryByText("You’re all caught up")).not.toBeInTheDocument();
   });
 
   it("keeps All on unread metrics and moves read rows to Earlier on page mode", () => {

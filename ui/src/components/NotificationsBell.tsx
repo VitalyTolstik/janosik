@@ -108,6 +108,7 @@ export function NotificationsBell() {
     try {
       const next = await api.listAttentionNotifications({
         category: tab === "all" || tab === "invitations" ? undefined : tab,
+        unreadOnly: true,
         limit: 20,
       });
       // A response for a tab the user already left must not repaint the new
@@ -366,6 +367,7 @@ export function NotificationsBell() {
         <DialogTrigger asChild>{trigger}</DialogTrigger>
         <DialogContent
           hideClose
+          aria-modal="true"
           aria-describedby={undefined}
           data-testid="invitations-panel"
           aria-label={t("notifications.inbox.title")}
