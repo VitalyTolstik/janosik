@@ -556,6 +556,7 @@ describe("E4 epic management", () => {
     const trigger = screen.getByTestId("epic-list-trigger");
     // The 44px mobile/tablet hit area must not inflate the visible pill border.
     expect(trigger.className).toContain("max-lg:min-h-11");
+    expect(trigger.className).toContain("cursor-pointer");
     expect(trigger.className).not.toContain("border-(--epic-border)");
     const pill = within(trigger).getByTestId("epic-list-pill");
     expect(pill.className).toContain("border-(--epic-border)");

@@ -279,7 +279,7 @@ export function EpicListPopover({
         count,
       })}`}
       title={title ?? tp("epic.codeCount", count)}
-      className="group inline-flex max-w-24 shrink-0 items-center justify-center text-ui-micro font-bold text-(--epic-ink) focus-visible:outline-none max-lg:min-h-11 max-lg:min-w-11"
+      className="group inline-flex max-w-24 shrink-0 cursor-pointer items-center justify-center text-ui-micro font-bold text-(--epic-ink) focus-visible:outline-none max-lg:min-h-11 max-lg:min-w-11"
     >
       {/* The 44px touch target stays on the button; the visible pill must not
           stretch with it, or its rounded border becomes an oval on tablets. */}
