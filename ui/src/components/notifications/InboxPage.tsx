@@ -48,6 +48,10 @@ import {
   isInboxTab,
   type InboxTab,
 } from "@/utils/inbox-tab";
+import {
+  announceInvitationsChanged,
+  onInvitationsChanged,
+} from "@/utils/invitations-events";
 
 /**
  * `/inbox` — the full personal inbox (INBOX-04).
@@ -158,6 +162,8 @@ export function InboxPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pageRequest = useRef(0);
   const invitationRequest = useRef(0);
+  // Stable identity for the cross-surface invitation-change signal.
+  const invitationChangeSource = useMemo(() => ({}), []);
   const focusedTab = useRef<InboxTab>(activeTab);
   // Handlers started under one filter may finish after the user switched
   // tabs or pressed "Unread only". Their finally-refetch must read the live
@@ -227,6 +233,19 @@ export function InboxPage() {
       if (request === invitationRequest.current) setInvitationsError(true);
     }
   }, [serverMode]);
+
+  useEffect(() => {
+    if (!serverMode) return;
+    return onInvitationsChanged(invitationChangeSource, (removedId) => {
+      if (removedId !== undefined) {
+        setInvitations(
+          (current) =>
+            current?.filter((row) => row.id !== removedId) ?? current,
+        );
+      }
+      void loadInvitations();
+    });
+  }, [invitationChangeSource, loadInvitations, serverMode]);
 
   const loadPage = useCallback(
     async (tab: InboxTab, soft = false) => {
@@ -394,6 +413,11 @@ export function InboxPage() {
     setInvitationBusyId(invitation.id);
     try {
       await api.acceptInvitation(invitation.id);
+      setInvitations(
+        (current) =>
+          current?.filter((row) => row.id !== invitation.id) ?? current,
+      );
+      announceInvitationsChanged(invitationChangeSource, invitation.id);
       toast.success(
         t("notifications.accepted", { title: invitation.boardTitle }),
       );
@@ -412,6 +436,11 @@ export function InboxPage() {
     setInvitationBusyId(invitation.id);
     try {
       await api.declineInvitation(invitation.id);
+      setInvitations(
+        (current) =>
+          current?.filter((row) => row.id !== invitation.id) ?? current,
+      );
+      announceInvitationsChanged(invitationChangeSource, invitation.id);
       toast.info(t("notifications.declined", { title: invitation.boardTitle }));
       await loadInvitations();
       reloadCurrentPage();

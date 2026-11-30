@@ -465,7 +465,7 @@ export function InboxPanel({
             <button
               type="button"
               onClick={onOpenInbox}
-              className="inline-flex min-h-8 items-center gap-1 text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-8 items-center gap-1 text-ui-label font-semibold text-(--tab-text) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t("notifications.inbox.openInbox")}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -874,7 +874,7 @@ function MoreButton({
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex min-h-8 items-center text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-h-8 items-center text-ui-label font-semibold text-(--tab-text) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {t("notifications.inbox.more", { count })}
       </button>
