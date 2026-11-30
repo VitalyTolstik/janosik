@@ -1495,6 +1495,28 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("passes the priority criterion to SORT_COLUMN", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_sort_column",
+      arguments: {
+        boardId: "b1",
+        columnId: "col1",
+        sortBy: "priority",
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls.at(-1)?.body).toMatchObject({
+      action: {
+        type: "SORT_COLUMN",
+        columnId: "col1",
+        sortBy: "priority",
+      },
+    });
+    expect(firstText(result)).toContain("by priority");
+    await client.close();
+  });
+
   it("reads the workflow and validates a card's moves", async () => {
     boardWorkflow = {
       schemaVersion: 1,

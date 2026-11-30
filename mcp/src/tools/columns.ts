@@ -226,7 +226,12 @@ export function registerColumnTools(server: McpServer, client: JanosikClient) {
       inputSchema: {
         boardId: boardIdSchema,
         columnId: columnIdSchema,
-        sortBy: z.enum(["createdAt", "dueDate", "title"]).describe("Sort key."),
+        sortBy: z
+          .enum(["createdAt", "dueDate", "title", "priority"])
+          .describe(
+            "Sort key. `priority` orders blocker → lowest and treats a " +
+              "missing priority as medium.",
+          ),
         expectedVersion: expectedVersionSchema,
       },
       annotations: WRITE,
