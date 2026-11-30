@@ -9,6 +9,7 @@ import {
   isNotificationCategoryFilter,
   notificationCategory,
   notificationFilterCategory,
+  type AttentionNotificationReadAllRequest,
   type AttentionNotificationType,
   type NotificationCategory,
 } from "./api";
@@ -129,5 +130,14 @@ describe("attention notification categories (INBOX-01)", () => {
     expect(notificationFilterCategory("mentions")).toBe("mention");
     expect(notificationFilterCategory("approvals")).toBe("approval");
     expect(notificationFilterCategory("system")).toBe("system");
+  });
+
+  it("reuses the list filters for the read-all body", () => {
+    const request: AttentionNotificationReadAllRequest = {
+      boardId: "board-1",
+      category: "approvals",
+    };
+    expect(request.category).toBeDefined();
+    expect(isNotificationCategoryFilter(request.category!)).toBe(true);
   });
 });

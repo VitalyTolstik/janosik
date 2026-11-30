@@ -19,6 +19,7 @@ import type {
   AttentionNotificationDto,
   AttentionNotificationListQuery,
   AttentionNotificationPage,
+  AttentionNotificationReadAllResponse,
   AttentionNotificationType,
   NotificationCategory,
   NotificationCategoryFilter,
@@ -835,12 +836,7 @@ export class AttentionService {
     // narrowed by the selected category, cursor or `unreadOnly` toggle: every
     // tab needs the full unread breakdown, and `counts.all` stays equal to
     // `unreadCount` when no category is selected. One groupBy feeds all four.
-    const countsWhere: Prisma.AttentionNotificationWhereInput = {
-      userId,
-      ...boardFilter,
-      readAt: null,
-    };
-    const [rows, categoryUnreadCount, grouped] = await Promise.all([
+    const [rows, categoryUnreadCount, counts] = await Promise.all([
       this.prisma.attentionNotification.findMany({
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -860,16 +856,11 @@ export class AttentionService {
               ...(categoryFilter ?? {}),
             },
           }),
-      this.prisma.attentionNotification.groupBy({
-        by: ["type"],
-        where: countsWhere,
-        _count: { _all: true },
-      }),
+      this.unreadCounts(userId, boardFilter),
     ]);
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
     const last = page[page.length - 1];
-    const counts = countCategories(grouped);
     return {
       items: page.map(toAttentionDto),
       nextCursor:
@@ -885,6 +876,81 @@ export class AttentionService {
     userId: string,
     id: string,
   ): Promise<AttentionNotificationDto> {
+    const existing = await this.findReadableNotification(userId, id);
+    // One timestamp for the write and the optimistic response: a repeated
+    // read then returns exactly the value persisted by the first call.
+    const now = new Date();
+    if (existing.readAt === null) {
+      await this.prisma.attentionNotification.updateMany({
+        where: { id, userId, readAt: null },
+        data: { readAt: now },
+      });
+    }
+    return toAttentionDto(
+      existing.readAt === null ? { ...existing, readAt: now } : existing,
+    );
+  }
+
+  /** Undo of markRead; idempotent and blocked for inaccessible rows. */
+  async markUnread(
+    userId: string,
+    id: string,
+  ): Promise<AttentionNotificationDto> {
+    const existing = await this.findReadableNotification(userId, id);
+    if (existing.readAt !== null) {
+      await this.prisma.attentionNotification.updateMany({
+        where: { id, userId, readAt: { not: null } },
+        data: { readAt: null },
+      });
+    }
+    return toAttentionDto(
+      existing.readAt !== null ? { ...existing, readAt: null } : existing,
+    );
+  }
+
+  async markAllRead(
+    userId: string,
+    boardId?: string,
+    category: NotificationCategoryFilter = "all",
+  ): Promise<AttentionNotificationReadAllResponse> {
+    if (!isNotificationCategoryFilter(category)) {
+      throw new BadRequestException(
+        `category must be one of ${NOTIFICATION_CATEGORY_FILTERS.join(", ")}`,
+      );
+    }
+    const explicit = boardId !== undefined && boardId !== "";
+    const accessible = await this.accessibleBoardIds(userId);
+    if (explicit && !accessible.has(boardId)) {
+      throw new ForbiddenException({
+        message: "You are not a member of this board",
+        code: "scope_denied",
+        requiredRoles: ["ADMIN", "MEMBER", "VIEWER"],
+        retryable: false,
+      });
+    }
+    const boardFilter: Prisma.AttentionNotificationWhereInput = explicit
+      ? { boardId }
+      : { OR: [{ boardId: null }, { boardId: { in: [...accessible] } }] };
+    const categoryFilter = categoryTypeFilter(category);
+    const result = await this.prisma.attentionNotification.updateMany({
+      where: {
+        userId,
+        readAt: null,
+        ...boardFilter,
+        ...(categoryFilter ?? {}),
+      },
+      data: { readAt: new Date() },
+    });
+    return {
+      updated: result.count,
+      // Counts are the remaining unread badges for the same board scope, not
+      // the selected category: the other tabs must stay accurate after a
+      // scoped "mark all read".
+      counts: await this.unreadCounts(userId, boardFilter),
+    };
+  }
+
+  private async findReadableNotification(userId: string, id: string) {
     const existing = await this.prisma.attentionNotification.findFirst({
       where: { id, userId },
     });
@@ -896,44 +962,20 @@ export class AttentionService {
       // A board the user left must not resurface through a read-by-id call.
       throw this.notFound(id);
     }
-    if (existing.readAt === null) {
-      await this.prisma.attentionNotification.updateMany({
-        where: { id, userId, readAt: null },
-        data: { readAt: new Date() },
-      });
-    }
-    return toAttentionDto(
-      existing.readAt === null ? { ...existing, readAt: new Date() } : existing,
-    );
+    return existing;
   }
 
-  async markAllRead(
+  /** One grouped query for all four unread tab badges. */
+  private async unreadCounts(
     userId: string,
-    boardId?: string,
-  ): Promise<{ updated: number }> {
-    const explicit = boardId !== undefined && boardId !== "";
-    const accessible = await this.accessibleBoardIds(userId);
-    if (explicit && !accessible.has(boardId)) {
-      throw new ForbiddenException({
-        message: "You are not a member of this board",
-        code: "scope_denied",
-        requiredRoles: ["ADMIN", "MEMBER", "VIEWER"],
-        retryable: false,
-      });
-    }
-    const result = await this.prisma.attentionNotification.updateMany({
-      where: {
-        userId,
-        readAt: null,
-        ...(explicit
-          ? { boardId }
-          : {
-              OR: [{ boardId: null }, { boardId: { in: [...accessible] } }],
-            }),
-      },
-      data: { readAt: new Date() },
+    boardFilter: Prisma.AttentionNotificationWhereInput,
+  ): Promise<AttentionNotificationCounts> {
+    const grouped = await this.prisma.attentionNotification.groupBy({
+      by: ["type"],
+      where: { userId, ...boardFilter, readAt: null },
+      _count: { _all: true },
     });
-    return { updated: result.count };
+    return countCategories(grouped);
   }
 
   async settings(userId: string): Promise<NotificationSettingsDto> {

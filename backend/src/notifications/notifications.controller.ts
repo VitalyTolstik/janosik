@@ -18,6 +18,8 @@ import {
 import type {
   AttentionNotificationDto,
   AttentionNotificationPage,
+  AttentionNotificationReadAllRequest,
+  AttentionNotificationReadAllResponse,
   NotificationCategoryFilter,
   NotificationSettingsDto,
 } from "@janosik/shared";
@@ -65,11 +67,12 @@ export class NotificationsController {
   @HttpCode(HttpStatus.OK)
   readAll(
     @CurrentUser() user: AuthUser,
-    @Body() body: { boardId?: string },
-  ): Promise<{ updated: number }> {
+    @Body() body: AttentionNotificationReadAllRequest,
+  ): Promise<AttentionNotificationReadAllResponse> {
     return this.attention.markAllRead(
       user.id,
       typeof body?.boardId === "string" ? body.boardId : undefined,
+      body?.category === undefined ? "all" : parseCategory(body.category),
     );
   }
 
@@ -80,6 +83,15 @@ export class NotificationsController {
     @Param("id") id: string,
   ): Promise<AttentionNotificationDto> {
     return this.attention.markRead(user.id, id);
+  }
+
+  @Post("notifications/:id/unread")
+  @HttpCode(HttpStatus.OK)
+  unread(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+  ): Promise<AttentionNotificationDto> {
+    return this.attention.markUnread(user.id, id);
   }
 
   @Get("notification-settings")
@@ -96,10 +108,10 @@ export class NotificationsController {
   }
 }
 
-function parseCategory(raw: string | string[]): NotificationCategoryFilter {
-  // A repeated `?category=` reaches Nest as an array. Neither an array nor a
-  // blank value is a valid filter, so both take the same 400 path as an
-  // unknown string.
+function parseCategory(raw: unknown): NotificationCategoryFilter {
+  // A repeated `?category=` reaches Nest as an array, and a JSON body can
+  // carry any type. Neither an array nor a blank value is a valid filter, so
+  // both take the same 400 path as an unknown string.
   if (typeof raw === "string" && isNotificationCategoryFilter(raw)) return raw;
   throw new BadRequestException(
     `category must be one of ${NOTIFICATION_CATEGORY_FILTERS.join(", ")}`,
