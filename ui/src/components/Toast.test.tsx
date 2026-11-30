@@ -63,6 +63,13 @@ describe("Toast", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Board saved");
     expect(screen.getByRole("status")).toHaveTextContent("Success");
+    // The empty region area and gaps stay click-through; cards are interactive.
+    expect(
+      screen.getByRole("region", { name: "Notifications" }).className,
+    ).toContain("pointer-events-none");
+    expect(screen.getByTestId("toast").className).toContain(
+      "pointer-events-auto",
+    );
   });
 
   it("renders all four tone titles with the caller's message", () => {

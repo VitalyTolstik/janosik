@@ -320,10 +320,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         // stack scrolls inside the short-viewport cap, so its last card and X
         // stay reachable. Side insets follow safe-area-left/right.
         className={cn(
-          "janosik-toast-region fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 overscroll-contain sm:left-auto sm:w-80",
-          toasts.length > 0
-            ? "pointer-events-auto overflow-y-auto"
-            : "pointer-events-none overflow-visible",
+          // The region itself stays click-through, like the announcement
+          // stack; each card (and its X) gets pointer-events:auto. Wheel/touch
+          // over a card still scrolls this region.
+          "janosik-toast-region pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 overscroll-contain sm:left-auto sm:w-80",
+          toasts.length > 0 ? "overflow-y-auto" : "overflow-visible",
         )}
         style={{
           top: "max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px))",
