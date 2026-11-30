@@ -60,6 +60,31 @@ describe("TASK-156 conflict and access announcements", () => {
   });
 });
 
+describe("INBOX-03 inbox panel", () => {
+  const keys = Object.keys(en).filter((key) =>
+    key.startsWith("notifications.inbox."),
+  );
+
+  it("has the inbox catalog in EN and RU", () => {
+    expect(keys.length).toBeGreaterThan(30);
+    for (const key of keys) {
+      for (const [locale, catalog] of Object.entries(CATALOGS)) {
+        expect(catalog[key], `${locale}:${key}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("keeps inbox placeholders in sync", () => {
+    for (const key of keys) {
+      const placeholders = (value: string) =>
+        [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
+      expect(placeholders(CATALOGS.en[key]), `en:${key}`).toEqual(
+        placeholders(CATALOGS.ru[key]),
+      );
+    }
+  });
+});
+
 describe("TASK-177.20 saved views", () => {
   const keys = Object.keys(en).filter((key) => key.startsWith("savedViews."));
 
