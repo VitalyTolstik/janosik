@@ -329,8 +329,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           top: "max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px))",
           // Reserve the announcement stack under the toasts on short
           // landscape viewports; the toast stack scrolls inside the rest.
+          // Clamp at zero so an extremely short viewport cannot produce a
+          // negative max-height.
           maxHeight:
-            "calc(100dvh - max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px)) - 1rem - 4.5rem)",
+            "max(0px, calc(100dvh - max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px)) - 1rem - 4.5rem))",
         }}
         role="region"
         aria-label={t("common.notifications")}

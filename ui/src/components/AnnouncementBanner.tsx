@@ -14,6 +14,15 @@ import { cn } from "@/lib/utils";
  */
 const LEGACY_DISMISS_KEY = "janosik.announcements.dismissed";
 
+/** Inline Earlier is a 44 px button plus the 8 px shell gap. */
+const EARLIER_BLOCK = 52;
+/**
+ * Show the inline control only when removing its own block still leaves a
+ * useful 80 px scroll window. Below that, use an absolute compact handle that
+ * does not change the stack's height.
+ */
+const EARLIER_INLINE_MIN = 80 + EARLIER_BLOCK;
+
 /**
  * In-app announcements (TASK-62) — news/updates the master panel broadcasts
  * to everyone or a chosen segment. Shown as floating cards in the bottom-right
@@ -29,11 +38,13 @@ export function AnnouncementBanner() {
   const [itemsLocale, setItemsLocale] = useState<string | null>(null);
   const [overflowing, setOverflowing] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
+  const [showCompactEarlier, setShowCompactEarlier] = useState(false);
   // The layout effect measures after mount. Keep the last published values in
   // refs so an unchanged measurement is not a state update (which would also
   // run outside `act` in tests).
   const overflowingRef = useRef(false);
   const showEarlierRef = useRef(false);
+  const showCompactEarlierRef = useRef(false);
   const stackRef = useRef<HTMLDivElement>(null);
   const earlierInteractionRef = useRef<() => void>(() => {});
   // Every load takes a sequence number. A response from an older language,
@@ -107,6 +118,9 @@ export function AnnouncementBanner() {
     let interactedAt = Number.NEGATIVE_INFINITY;
     const markInteraction = () => {
       interactedAt = performance.now();
+      // Any explicit scroll intent stops automatic re-pinning, even when a
+      // smooth scroll takes longer than the scroll-event detection window.
+      wasAtBottom = false;
     };
     earlierInteractionRef.current = markInteraction;
     const measure = () => {
@@ -115,12 +129,23 @@ export function AnnouncementBanner() {
         overflowingRef.current = overflows;
         setOverflowing(overflows);
       }
-      // A 44 px Earlier control only fits when the scroll window itself can
-      // still show a meaningful slice of the newest card.
-      const canShowEarlier = overflows && element.clientHeight >= 80;
+      // The inline Earlier button takes its 52 px from this same stack. Recover
+      // that height while it is mounted, otherwise the button would hide
+      // itself and the ResizeObserver would oscillate in the 80–131 px range.
+      const available =
+        element.clientHeight + (showEarlierRef.current ? EARLIER_BLOCK : 0);
+      const canShowEarlier = overflows && available >= EARLIER_INLINE_MIN;
       if (showEarlierRef.current !== canShowEarlier) {
         showEarlierRef.current = canShowEarlier;
         setShowEarlier(canShowEarlier);
+      }
+      // Below the inline threshold keep a compact, absolutely positioned
+      // handle. It does not take layout from the stack, so 56–131 px windows
+      // still have a discoverable, clickable Earlier affordance.
+      const canShowCompact = overflows && !canShowEarlier;
+      if (showCompactEarlierRef.current !== canShowCompact) {
+        showCompactEarlierRef.current = canShowCompact;
+        setShowCompactEarlier(canShowCompact);
       }
     };
     const pinToCorner = () => {
@@ -145,6 +170,7 @@ export function AnnouncementBanner() {
       }
     };
     const update = () => {
+      if (cancelled) return;
       const overflows = element.scrollHeight > element.clientHeight + 1;
       // The first layout after items/language changes must anchor the newest
       // card even if the tab is in the background (rAF is throttled there).
@@ -199,6 +225,11 @@ export function AnnouncementBanner() {
     });
   };
 
+  const scrollToEarlier = () => {
+    earlierInteractionRef.current();
+    stackRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
     <div
       // `janosik-announcement-shell` caps the height against the measured
@@ -210,10 +241,7 @@ export function AnnouncementBanner() {
       {showEarlier ? (
         <button
           type="button"
-          onClick={() => {
-            earlierInteractionRef.current();
-            stackRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onClick={scrollToEarlier}
           data-testid="announcement-earlier"
           className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 self-end rounded-lg border border-border bg-card px-2.5 text-ui-meta font-medium text-muted-foreground shadow-sm transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -260,6 +288,19 @@ export function AnnouncementBanner() {
           );
         })}
       </div>
+
+      {showCompactEarlier ? (
+        <button
+          type="button"
+          onClick={scrollToEarlier}
+          aria-label={t("announcement.earlier")}
+          title={t("announcement.earlier")}
+          data-testid="announcement-earlier-compact"
+          className="pointer-events-auto absolute bottom-1 left-1 z-10 grid h-9 w-9 place-items-center rounded-full border border-border bg-card/95 text-muted-foreground shadow-md transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+        >
+          <ChevronUp className="h-4 w-4" aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }

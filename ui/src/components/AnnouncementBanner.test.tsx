@@ -169,7 +169,7 @@ describe("AnnouncementBanner", () => {
     const clientHeight = vi
       .spyOn(Element.prototype, "clientHeight", "get")
       .mockImplementation(function (this: Element) {
-        return this.classList.contains("janosik-announcement-stack") ? 120 : 0;
+        return this.classList.contains("janosik-announcement-stack") ? 160 : 0;
       });
     const scrollHeight = vi
       .spyOn(Element.prototype, "scrollHeight", "get")
@@ -204,6 +204,105 @@ describe("AnnouncementBanner", () => {
       await userEvent.click(earlier);
       expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
     } finally {
+      clientHeight.mockRestore();
+      scrollHeight.mockRestore();
+    }
+  });
+
+  it("switches between inline and compact Earlier without a feedback loop", async () => {
+    let baseHeight = 128;
+    let resizeCallback: (() => void) | null = null;
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class CapturingResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver =
+      CapturingResizeObserver as unknown as typeof ResizeObserver;
+    const clientHeight = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockImplementation(function (this: Element) {
+        if (!this.classList.contains("janosik-announcement-stack")) return 0;
+        const inlineMounted =
+          document.querySelector('[data-testid="announcement-earlier"]') !==
+          null;
+        return Math.max(0, baseHeight - (inlineMounted ? 52 : 0));
+      });
+    const scrollHeight = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockImplementation(function (this: Element) {
+        return this.classList.contains("janosik-announcement-stack") ? 400 : 0;
+      });
+    try {
+      activeAnnouncements.mockResolvedValue([
+        announcement({ id: "a-1", title: "First" }),
+        announcement({ id: "a-2", title: "Second" }),
+        announcement({ id: "a-3", title: "Third" }),
+        announcement({ id: "a-4", title: "Fourth" }),
+      ]);
+      await act(async () => {
+        renderBanner();
+        await Promise.resolve();
+      });
+
+      const measureAt = async (height: number) => {
+        baseHeight = height;
+        await act(async () => {
+          resizeCallback?.();
+          await Promise.resolve();
+        });
+      };
+
+      // 128 px leaves room for the stack plus the 52 px inline block only
+      // below the threshold; the compact overlay is shown instead.
+      const compactButton = await screen.findByTestId(
+        "announcement-earlier-compact",
+      );
+      expect(compactButton).toBeInTheDocument();
+      expect(compactButton.className).toContain("pointer-events-auto");
+      expect(screen.queryByTestId("announcement-earlier")).toBeNull();
+      for (const height of [56, 76, 80, 128]) {
+        await measureAt(height);
+        expect(
+          screen.getByTestId("announcement-earlier-compact"),
+        ).toBeInTheDocument();
+        expect(screen.queryByTestId("announcement-earlier")).toBeNull();
+      }
+
+      await measureAt(132);
+      expect(screen.getByTestId("announcement-earlier")).toBeInTheDocument();
+      expect(screen.queryByTestId("announcement-earlier-compact")).toBeNull();
+      // While inline is mounted the stack measures 80 px. Recovering the
+      // 52 px block keeps the state stable instead of hiding the button.
+      await act(async () => {
+        resizeCallback?.();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("announcement-earlier")).toBeInTheDocument();
+      expect(screen.queryByTestId("announcement-earlier-compact")).toBeNull();
+
+      await measureAt(131);
+      expect(
+        screen.getByTestId("announcement-earlier-compact"),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("announcement-earlier")).toBeNull();
+
+      // The compact handle is click-through-safe (pointer-events auto on the
+      // button only) and scrolls the stack to the oldest card.
+      const banner = screen.getByTestId("announcement-banner");
+      const stack = banner.querySelector<HTMLElement>(
+        ".janosik-announcement-stack",
+      );
+      const scrollTo = vi.fn();
+      if (stack !== null) stack.scrollTo = scrollTo;
+      await userEvent.click(screen.getByTestId("announcement-earlier-compact"));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
       clientHeight.mockRestore();
       scrollHeight.mockRestore();
     }

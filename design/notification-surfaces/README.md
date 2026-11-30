@@ -23,6 +23,14 @@ git-ignored `.artifacts/visual-review/README.md` of the delivering worktree.
   The stack is bounded to the remaining space; its top is pinned so the newest
   title and X stay visible even when the full card does not fit. No expand
   panel, no z-index exception: the stack stays at z-45 below modals and toasts.
+- `landscape-844x390-{1-toast,4-toasts}-earlier-light.png` — the compact
+  36×36 **Earlier** handle shown when the stack is below the inline threshold;
+  clicking it scrolls the 76/56 px window to the oldest success card, whose
+  44×44 X is then hit-testable.
+- `threshold-390x780-4-toasts-light.png`,
+  `threshold-390x844-4-toasts-light.png` — the 127/139 px boundary. At 127 px
+  the absolute compact handle is used and 12 repeated samples kept one stable
+  state; at 139 px the inline Earlier button is used.
 - `pointer-390-no-toast-light.png`, `pointer-390-4-toasts-light.png` — the
   click-through check. At 390 no-toast a gap click hits the board card
   `Polish release notes card`; `pointer-390-no-toast-after-gap-click.png`
@@ -42,13 +50,15 @@ admin page header, top-of-viewport sticky table head) and is clamped so at
 least one toast card plus the announcement reserve remains on screen.
 Below-fold tables cannot push a toast off-screen. The announcement shell caps
 itself against the measured toast bottom and chrome top, keeps the newest card
-at the corner, and exposes **Earlier announcements** when the scroll window is
-tall enough. The compact/expand disclosure was removed: the shell stays at
-`z-45`, below modals (`50`) and toasts (`60`), and there is no focus transfer or
-`aria-expanded` state to manage. The scroll container remains
-`pointer-events: none`; cards are interactive and wheel/touch over a card
-scrolls the stack. Browser hit-tests in the 390 no-toast and 4-toast gaps land
-on the board, not the announcement stack.
+at the corner, and exposes **Earlier announcements**: inline above 132 px of
+stack, and as an absolute compact handle below it. The compact handle does not
+change the stack height, so the 80–131 px feedback range is stable. The
+compact/expand disclosure was removed: the shell stays at `z-45`, below modals
+(`50`) and toasts (`60`), and there is no focus transfer or `aria-expanded`
+state to manage. The scroll container remains `pointer-events: none`; cards and
+the compact handle are interactive, and wheel/touch over a card scrolls the
+stack. Browser hit-tests in the 390 no-toast and 4-toast gaps land on the
+board, not the announcement stack.
 
 Admin 390: the page header/search/filters are clear; a toast may cover the
 first data row (non-blocking). Admin 768: table header is clear.

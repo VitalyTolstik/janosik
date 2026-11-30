@@ -1,5 +1,5 @@
 {
-  "capturedOn": "feat/notification-surfaces after the r3 review fixes (no expand panel)",
+  "capturedOn": "feat/notification-surfaces after the r4 Earlier fixes (inline/compact threshold)",
   "unit": "CSS pixels",
   "board": [
     {
@@ -38,7 +38,8 @@
       "stackClientHeight": 139,
       "stackScrollTop": 408,
       "earlierButton": true,
-      "overlap": false
+      "overlap": false,
+      "earlierMode": "inline"
     },
     {
       "viewport": "768x1024",
@@ -65,11 +66,12 @@
       "toastBottom": 540.63,
       "announcementTop": 557,
       "announcementHeight": 451,
-      "stackScrollHeight": 543,
+      "stackScrollHeight": 521,
       "stackClientHeight": 399,
-      "stackScrollTop": 144,
+      "stackScrollTop": 122,
       "earlierButton": true,
-      "overlap": false
+      "overlap": false,
+      "earlierMode": "inline"
     },
     {
       "viewport": "1024x900",
@@ -95,11 +97,12 @@
       "toastBottom": 471.63,
       "announcementTop": 488,
       "announcementHeight": 396,
-      "stackScrollHeight": 543,
+      "stackScrollHeight": 521,
       "stackClientHeight": 344,
-      "stackScrollTop": 199,
+      "stackScrollTop": 177,
       "earlierButton": true,
-      "overlap": false
+      "overlap": false,
+      "earlierMode": "inline"
     },
     {
       "viewport": "1440x900",
@@ -125,11 +128,12 @@
       "toastBottom": 471.63,
       "announcementTop": 488,
       "announcementHeight": 396,
-      "stackScrollHeight": 543,
+      "stackScrollHeight": 521,
       "stackClientHeight": 344,
-      "stackScrollTop": 199,
+      "stackScrollTop": 177,
       "earlierButton": true,
-      "overlap": false
+      "overlap": false,
+      "earlierMode": "inline"
     },
     {
       "viewport": "2560x1440",
@@ -154,10 +158,11 @@
       "announcementTop": 198,
       "announcementBottom": 374,
       "announcementHeight": 176,
-      "stackScrollHeight": 543,
+      "stackScrollHeight": 521,
       "stackClientHeight": 124,
-      "stackScrollTop": 419,
-      "earlierButton": true
+      "stackScrollTop": 397,
+      "earlierButton": true,
+      "earlierMode": "inline"
     },
     {
       "viewport": "844x390",
@@ -167,13 +172,14 @@
       "announcementTop": 298,
       "announcementBottom": 374,
       "announcementHeight": 76,
-      "stackScrollHeight": 543,
+      "stackScrollHeight": 521,
       "stackClientHeight": 76,
-      "stackScrollTop": 408,
+      "stackScrollTop": 407,
       "earlierButton": false,
       "newestTitleTop": 297,
       "newestXTop": 298,
-      "overlap": false
+      "overlap": false,
+      "compactEarlier": true
     },
     {
       "viewport": "844x390",
@@ -186,13 +192,14 @@
       "announcementTop": 318,
       "announcementBottom": 374,
       "announcementHeight": 56,
-      "stackScrollHeight": 543,
+      "stackScrollHeight": 521,
       "stackClientHeight": 56,
-      "stackScrollTop": 408,
+      "stackScrollTop": 407,
       "earlierButton": false,
       "newestTitleTop": 317,
       "newestXTop": 318,
-      "overlap": false
+      "overlap": false,
+      "compactEarlier": true
     }
   ],
   "highChrome": {
@@ -204,7 +211,10 @@
     "toastScrollHeight": 359,
     "toastScrollTop": 279,
     "toastX": "44x44 at 209-253; center hit-tested and clicked, 4 toasts -> 3",
-    "announcementHeight": 56
+    "announcementHeight": 56,
+    "stackScrollHeight": 521,
+    "stackScrollTop": 407,
+    "compactEarlier": true
   },
   "admin": [
     {
@@ -261,7 +271,9 @@
   ],
   "scrollChecks": {
     "landscape4Toasts": "toast region scrollTop 239; Success X 44x44 at 767,209-811,253 inside the 120 px scroll window; clicking it left 3 toasts",
-    "noToast390": "Earlier announcements scrolls the 555 px stack from scrollTop 78 to 0; the oldest success card is fully visible at 351-446.5 and its 44x44 X is hit-tested."
+    "noToast390": "Earlier announcements scrolls the 555 px stack from scrollTop 78 to 0; the oldest success card is fully visible at 351-446.5 and its 44x44 X is hit-tested.",
+    "landscapeEarlier": "At 844x390 the compact Earlier handle is shown for 1 and 4 toasts; clicking it scrolls the 521 px stack from scrollTop 407 to 0, and the oldest success X (44x44) is visible and hit-testable.",
+    "threshold390x780": "4 toasts leave a 127 px stack; the compact handle stays mounted across 12 samples (one unique state), with pointer-events:none on the stack and auto on the 36 px button."
   },
   "pointerChecks": {
     "390-no-toast": {
@@ -302,5 +314,36 @@
     "afterScrollTop": 0,
     "oldestTone": "success",
     "oldestX": "44x44 at 329,352-373,396; center hit-tested inside the button"
+  },
+  "thresholdCheck": {
+    "state": "390x780 with 4 toasts",
+    "toastBottom": 620.5,
+    "shellHeight": 127,
+    "stackClientHeight": 127,
+    "stackScrollHeight": 555,
+    "inlineEarlier": false,
+    "compactEarlier": true,
+    "compactButton": "36x36 at 20,724-56,760, pointer-events:auto",
+    "samples": 12,
+    "uniqueStates": 1,
+    "note": "The compact handle is absolute and does not shrink the stack; repeated ResizeObserver samples kept the same state."
+  },
+  "earlierScrollChecks": {
+    "844x390-1-toast": {
+      "stackClientHeight": 76,
+      "scrollTopBefore": 407,
+      "scrollTopAfter": 0,
+      "compactButton": "36x36 at 452,334-488,370",
+      "oldestCard": "success 448,298-828,393.5 (bottom clipped by the 76 px window)",
+      "oldestX": "44x44 at 783,299-827,343; center hit-tested inside the card"
+    },
+    "844x390-4-toasts": {
+      "stackClientHeight": 56,
+      "scrollTopBefore": 407,
+      "scrollTopAfter": 0,
+      "compactButton": "36x36 at 452,334-488,370",
+      "oldestCard": "success 448,318-828,413.5 (bottom clipped by the 56 px window)",
+      "oldestX": "44x44 at 783,319-827,363; center hit-tested inside the card"
+    }
   }
 }
