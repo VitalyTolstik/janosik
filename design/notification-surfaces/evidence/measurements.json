@@ -201,7 +201,11 @@
       "panelHeight": 358,
       "cards": 4,
       "collapseButton": true,
-      "scrollHeight": 564
+      "earlierButton": true,
+      "stackScrollHeight": 564,
+      "stackClientHeight": 236,
+      "stackScrollTop": 328,
+      "stackPointerEvents": "auto"
     }
   ],
   "admin": [

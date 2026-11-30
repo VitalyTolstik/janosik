@@ -151,7 +151,7 @@ export function AnnouncementBanner() {
       element.removeEventListener("pointerdown", markInteraction);
       element.removeEventListener("keydown", markInteraction);
     };
-  }, [items, itemsLocale, lang]);
+  }, [items, itemsLocale, lang, mode.compact, mode.expanded]);
 
   useEffect(() => {
     const root = document.documentElement;
