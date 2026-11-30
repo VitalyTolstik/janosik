@@ -840,20 +840,26 @@ export class AttentionService {
       ...boardFilter,
       readAt: null,
     };
-    const [rows, unreadCount, grouped] = await Promise.all([
+    const [rows, categoryUnreadCount, grouped] = await Promise.all([
       this.prisma.attentionNotification.findMany({
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: limit + 1,
       }),
-      this.prisma.attentionNotification.count({
-        where: {
-          userId,
-          ...boardFilter,
-          readAt: null,
-          ...(categoryFilter ?? {}),
-        },
-      }),
+      // The All tab takes its unread count from the same grouped result below,
+      // so `counts.all` and `unreadCount` cannot disagree if a row is marked
+      // read between the two statements. Other categories still need the
+      // narrower count because the grouped result is not category-scoped.
+      category === "all"
+        ? Promise.resolve(null)
+        : this.prisma.attentionNotification.count({
+            where: {
+              userId,
+              ...boardFilter,
+              readAt: null,
+              ...(categoryFilter ?? {}),
+            },
+          }),
       this.prisma.attentionNotification.groupBy({
         by: ["type"],
         where: countsWhere,
@@ -863,14 +869,15 @@ export class AttentionService {
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
     const last = page[page.length - 1];
+    const counts = countCategories(grouped);
     return {
       items: page.map(toAttentionDto),
       nextCursor:
         hasMore && last !== undefined
           ? `${last.createdAt.getTime()}:${last.id}`
           : null,
-      unreadCount,
-      counts: countCategories(grouped),
+      unreadCount: category === "all" ? counts.all : (categoryUnreadCount ?? 0),
+      counts,
     };
   }
 

@@ -76,13 +76,13 @@ const BOARD_FILTER = {
 
 describe("AttentionService list categories and counts (INBOX-01)", () => {
   it("returns every visible row by default and derives categories", async () => {
-    const { prisma } = makePrisma({
+    const { prisma, count } = makePrisma({
       rows: [
         row("n1", "comment.mention"),
         row("n2", "approval.requested"),
         row("n3", "quota.exceeded", { boardId: null }),
       ],
-      unread: 3,
+      unread: 4,
       grouped: [
         { type: "comment.mention", _count: { _all: 2 } },
         { type: "approval.requested", _count: { _all: 1 } },
@@ -105,8 +105,11 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
       approvals: 1,
       system: 1,
     });
-    expect(page.unreadCount).toBe(3);
+    expect(page.unreadCount).toBe(4);
+    expect(page.unreadCount).toBe(page.counts.all);
     expect(page.nextCursor).toBeNull();
+    // The All tab derives unreadCount from groupBy instead of a second count.
+    expect(count).not.toHaveBeenCalled();
 
     const query = (prisma.attentionNotification.findMany as jest.Mock).mock
       .calls[0]![0] as Prisma.AttentionNotificationFindManyArgs;
@@ -119,7 +122,12 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
   });
 
   it.each([
-    ["mentions", { type: { in: ["comment.mention"] } }],
+    [
+      "mentions",
+      { type: { in: ["comment.mention"] } },
+      "comment.mention",
+      { all: 1, mentions: 1, approvals: 0, system: 0 },
+    ],
     [
       "approvals",
       {
@@ -135,6 +143,8 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
           ],
         },
       },
+      "approval.requested",
+      { all: 1, mentions: 0, approvals: 1, system: 0 },
     ],
     [
       "system",
@@ -152,14 +162,16 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
           ],
         },
       },
+      "card.assigned",
+      { all: 1, mentions: 0, approvals: 0, system: 1 },
     ],
   ])(
     "applies the %s filter to items and unreadCount but not counts",
-    async (category, expectedTypeFilter) => {
+    async (category, expectedTypeFilter, rowType, expectedCounts) => {
       const { prisma, findMany, count, groupBy } = makePrisma({
-        rows: [row("n1", "comment.mention")],
+        rows: [row("n1", rowType)],
         unread: 1,
-        grouped: [{ type: "comment.mention", _count: { _all: 1 } }],
+        grouped: [{ type: rowType, _count: { _all: 1 } }],
       });
       const service = makeService(prisma);
 
@@ -170,12 +182,8 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
       const query = findMany.mock
         .calls[0]![0] as Prisma.AttentionNotificationFindManyArgs;
       expect(query.where?.AND).toEqual([BOARD_FILTER, expectedTypeFilter]);
-      expect(page.counts).toEqual({
-        all: 1,
-        mentions: 1,
-        approvals: 0,
-        system: 0,
-      });
+      expect(page.counts).toEqual(expectedCounts);
+      expect(page.unreadCount).toBe(1);
 
       const unreadQuery = count.mock.calls[0]![0] as {
         where: Record<string, unknown>;
@@ -214,17 +222,20 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
     expect(countsQuery.where).not.toHaveProperty("type");
   });
 
-  it("rejects an unknown category with 400", async () => {
-    const { prisma, findMany, count, groupBy } = makePrisma({});
-    const service = makeService(prisma);
+  it.each(["approval", ""])(
+    "rejects an unknown category %s with 400",
+    async (category) => {
+      const { prisma, findMany, count, groupBy } = makePrisma({});
+      const service = makeService(prisma);
 
-    await expect(
-      service.list("user-1", { category: "approval" as never }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    expect(findMany).not.toHaveBeenCalled();
-    expect(count).not.toHaveBeenCalled();
-    expect(groupBy).not.toHaveBeenCalled();
-  });
+      await expect(
+        service.list("user-1", { category: category as never }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(findMany).not.toHaveBeenCalled();
+      expect(count).not.toHaveBeenCalled();
+      expect(groupBy).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses an explicit board the user cannot access", async () => {
     const { prisma, findMany, count, groupBy } = makePrisma({
@@ -258,13 +269,7 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
       approvals: 0,
       system: 0,
     });
-    expect(count).toHaveBeenCalledWith({
-      where: {
-        userId: "user-1",
-        OR: [{ boardId: null }, { boardId: { in: [] } }],
-        readAt: null,
-      },
-    });
+    expect(count).not.toHaveBeenCalled();
     const countsQuery = groupBy.mock.calls[0]![0] as {
       where: Record<string, unknown>;
     };
@@ -302,7 +307,7 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
 
     expect(page.items.map((item) => item.id)).toEqual(["n3", "n2"]);
     expect(page.nextCursor).toBe(`${Date.UTC(2026, 10, 30, 12, 0, 2)}:n2`);
-    expect(page.unreadCount).toBe(7);
+    expect(page.unreadCount).toBe(3);
     expect(page.counts.all).toBe(3);
     expect(findMany.mock.calls[0]![0]).toEqual(
       expect.objectContaining({ take: 3 }),
@@ -311,7 +316,7 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
       where: Record<string, unknown>;
     };
     expect(countsQuery.where).not.toHaveProperty("AND");
-    expect(count).toHaveBeenCalledTimes(1);
+    expect(count).not.toHaveBeenCalled();
   });
 
   it("keeps counts unread and unchanged by unreadOnly or category", async () => {
@@ -321,6 +326,7 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
       {},
     ]) {
       const { prisma, groupBy } = makePrisma({
+        unread: 1,
         grouped: [{ type: "comment.mention", _count: { _all: 1 } }],
       });
 
@@ -341,6 +347,7 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
         approvals: 0,
         system: 0,
       });
+      expect(page.unreadCount).toBe(1);
     }
   });
 
@@ -361,5 +368,6 @@ describe("AttentionService list categories and counts (INBOX-01)", () => {
       approvals: 0,
       system: 1,
     });
+    expect(page.unreadCount).toBe(1);
   });
 });

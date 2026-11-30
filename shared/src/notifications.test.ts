@@ -60,6 +60,16 @@ describe("attention notification categories (INBOX-01)", () => {
     expect(notificationCategory("")).toBe("system");
   });
 
+  it.each([
+    "constructor",
+    "toString",
+    "__proto__",
+    "hasOwnProperty",
+    "valueOf",
+  ])("does not return an inherited property for %s", (type) => {
+    expect(notificationCategory(type)).toBe("system");
+  });
+
   it("groups every type under exactly one category", () => {
     const seen: AttentionNotificationType[] = [];
     for (const category of NOTIFICATION_CATEGORIES) {

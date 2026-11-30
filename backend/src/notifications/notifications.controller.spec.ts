@@ -46,12 +46,25 @@ describe("NotificationsController category query (INBOX-01)", () => {
     expect(list).toHaveBeenCalledWith("user-1", {});
   });
 
-  it("treats an empty category as the default filter", async () => {
+  it("rejects a blank category with 400", async () => {
     const { controller, list } = makeController();
 
-    await controller.list(USER, undefined, undefined, undefined, undefined, "");
+    expect(() =>
+      controller.list(USER, undefined, undefined, undefined, undefined, ""),
+    ).toThrow(BadRequestException);
+    expect(list).not.toHaveBeenCalled();
+  });
 
-    expect(list).toHaveBeenCalledWith("user-1", {});
+  it("rejects a repeated category parameter (array) with 400", async () => {
+    const { controller, list } = makeController();
+
+    expect(() =>
+      controller.list(USER, undefined, undefined, undefined, undefined, [
+        "mentions",
+        "mentions",
+      ]),
+    ).toThrow(BadRequestException);
+    expect(list).not.toHaveBeenCalled();
   });
 
   it.each(["approval", "mention", "bogus", "Mentions", "approvals,system"])(

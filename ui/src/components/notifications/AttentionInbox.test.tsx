@@ -44,15 +44,17 @@ function page(
   items: AttentionNotificationDto[],
   patch: Partial<AttentionNotificationPage> = {},
 ): AttentionNotificationPage {
+  const unreadItems = items.filter((row) => row.readAt === null);
   return {
     items,
     nextCursor: null,
-    unreadCount: items.filter((row) => row.readAt === null).length,
+    unreadCount: unreadItems.length,
     counts: {
-      all: items.length,
-      mentions: items.filter((row) => row.category === "mention").length,
-      approvals: items.filter((row) => row.category === "approval").length,
-      system: items.filter((row) => row.category === "system").length,
+      all: unreadItems.length,
+      mentions: unreadItems.filter((row) => row.category === "mention").length,
+      approvals: unreadItems.filter((row) => row.category === "approval")
+        .length,
+      system: unreadItems.filter((row) => row.category === "system").length,
     },
     ...patch,
   };

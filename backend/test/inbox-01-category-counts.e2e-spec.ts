@@ -148,7 +148,7 @@ describe("Inbox category counts (INBOX-01, e2e)", () => {
   async function seed(
     userId: string,
     scope: string | null,
-    type: AttentionNotificationType,
+    type: string,
     options: { readAt?: Date | null; createdAt?: Date } = {},
   ): Promise<void> {
     const createdAt =
@@ -259,6 +259,19 @@ describe("Inbox category counts (INBOX-01, e2e)", () => {
       .expect(400);
   });
 
+  it("rejects blank and repeated category parameters with 400", async () => {
+    await server()
+      .get("/api/v1/users/me/notifications")
+      .set(auth(ownerSession))
+      .query("category=")
+      .expect(400);
+    await server()
+      .get("/api/v1/users/me/notifications")
+      .set(auth(ownerSession))
+      .query("category=mentions&category=mentions")
+      .expect(400);
+  });
+
   it("keeps cursor pagination stable across category counts", async () => {
     const seen = new Set<string>();
     const pages: AttentionNotificationPage[] = [];
@@ -287,6 +300,38 @@ describe("Inbox category counts (INBOX-01, e2e)", () => {
     expect(pages.map((page) => page.items.length)).toEqual([5, 5, 2]);
     expect(seen.size).toBe(12);
     expect(pages.at(-1)!.nextCursor).toBeNull();
+  });
+
+  it("paginates a category filter without gaps", async () => {
+    const seen = new Set<string>();
+    const lengths: number[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await list(ownerSession, {
+        boardId,
+        category: "approvals",
+        limit: "3",
+        ...(cursor === null ? {} : { cursor }),
+      });
+      lengths.push(page.items.length);
+      for (const item of page.items) {
+        expect(item.category).toBe("approval");
+        expect(APPROVAL_TYPES).toContain(item.type);
+        expect(seen.has(item.id)).toBe(false);
+        seen.add(item.id);
+      }
+      expect(page.unreadCount).toBe(7);
+      expect(page.counts).toEqual({
+        all: 12,
+        mentions: 1,
+        approvals: 7,
+        system: 4,
+      });
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+
+    expect(lengths).toEqual([3, 3, 1]);
+    expect(seen.size).toBe(7);
   });
 
   it("keeps counts unread and scopes them to live membership", async () => {
@@ -352,6 +397,32 @@ describe("Inbox category counts (INBOX-01, e2e)", () => {
       system: 5,
     });
     expect(global.unreadCount).toBe(11);
+  });
+
+  it("returns prototype-key persisted types through the system filter", async () => {
+    const inherited = ["constructor", "toString", "__proto__"];
+    for (const type of inherited) {
+      await seed(ownerId, boardId, type);
+    }
+
+    const system = await list(ownerSession, {
+      boardId,
+      category: "system",
+      limit: "100",
+    });
+
+    expect(system.items).toHaveLength(7);
+    expect(system.items.every((row) => row.category === "system")).toBe(true);
+    expect(
+      system.items.filter((row) => inherited.includes(row.type)),
+    ).toHaveLength(3);
+    expect(system.counts).toEqual({
+      all: 13,
+      mentions: 0,
+      approvals: 6,
+      system: 7,
+    });
+    expect(system.unreadCount).toBe(7);
   });
 
   it("hides rows and counts after membership removal", async () => {

@@ -2637,12 +2637,12 @@ export const NOTIFICATION_TYPES_BY_CATEGORY: Readonly<
  * disappear from the inbox, so an unknown persisted type falls back to
  * `system` instead of throwing.
  */
-export function notificationCategory(
-  type: AttentionNotificationType | string,
-): NotificationCategory {
-  return (
-    NOTIFICATION_CATEGORY_BY_TYPE[type as AttentionNotificationType] ?? "system"
-  );
+export function notificationCategory(type: string): NotificationCategory {
+  // `Object.hasOwn` rejects inherited prototype keys such as `constructor`,
+  // `toString` and `__proto__`; a plain lookup would return their inherited
+  // values and leak a non-category into the DTO.
+  if (!Object.hasOwn(NOTIFICATION_CATEGORY_BY_TYPE, type)) return "system";
+  return NOTIFICATION_CATEGORY_BY_TYPE[type as AttentionNotificationType];
 }
 
 /** The category behind a public filter value; `all` has no category. */

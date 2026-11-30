@@ -478,6 +478,26 @@ npm run db:indexes --workspace backend
 Compose users get the same statements inline on first start; schedule that
 upgrade during a quiet period on a large installation.
 
+INBOX-01 adds `AttentionNotification_userId_type_createdAt_idx`. Build it
+before this release's `prisma migrate deploy`, not after: the entrypoint
+migrates on boot and the inline migration takes a lock on a large inbox. On a
+direct Node.js deployment the exact order is:
+
+```bash
+npm run db:indexes -w backend
+npm run prisma:deploy -w backend
+```
+
+On Compose, the same prebuild is available without starting the API:
+
+```bash
+docker compose run --rm --entrypoint node app scripts/db-indexes.cjs
+docker compose up -d
+```
+
+If the prebuild is skipped, the index is still created by the migration, but
+the first boot waits for the scan; schedule it in a quiet window.
+
 ### Command log growth and retention
 
 The board's command log is a monthly partitioned PostgreSQL table
