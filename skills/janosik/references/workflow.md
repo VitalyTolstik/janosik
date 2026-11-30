@@ -57,6 +57,31 @@ original payload on retry. Add a built-in checklist with at least one open,
 testable work item as part of creating the card. Re-read to verify both the
 card and its items. See [recipes.md](recipes.md) for retries.
 
+## One outcome, several cards: use an epic
+
+A card is an executable unit; an epic is an outcome that spans several units.
+When a request arrives as "make a card" but contains 3+ independent
+deliverables, stages or reviewable pieces — or the user asks for a roadmap or
+several cards — create an epic and put the cards under it. Do not create one
+mega-card with a long checklist, and do not scatter orphan cards that lose the
+common goal.
+
+Use one card when:
+
+- the work is a single change/commit/PR with a checklist of steps;
+- the "subtasks" are verification steps, not separately shippable outcomes;
+- the user explicitly wants one card. Follow that, but say the scope looks
+  epic-sized and offer to split it.
+
+Before creating, search the board's epics for the same outcome and reuse it;
+also check the backlog. Title the epic with the outcome, not "Epic". Put the
+why, acceptance and links in the epic description; each card keeps its own
+description, task contract and checklist. Pass `epicId` on card create/update.
+Read `janosik_get_board` with `epicId` to see subtasks across columns, and
+complete or reopen the epic with `janosik_update_epic` only when the outcome is
+actually done. Do not use an epic as a folder for unrelated cards, and do not
+delete cards to tidy the epic.
+
 Before writing on the board, start or reuse your active session on the same
 MCP connection. Keep it fresh while working and end it once final board writes
 and lease release are complete. See [SKILL.md](../SKILL.md#start-a-session-before-writing).

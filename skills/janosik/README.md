@@ -4,8 +4,8 @@ A behaviour playbook for AI agents working a [Janosik](../../README.md) board
 through the [`@janosik/mcp`](../../mcp) MCP server. The MCP tools are the agent's
 _hands_ on the board; this skill is its _manners_ — how to claim a card before
 working it, when to comment, how to fill a card so it stands on its own, how the
-columns flow, and what to do when a bug turns up (return the card with the
-evidence, keep the history).
+columns flow, when a many-subtask request becomes an epic, and what to do when a
+bug turns up (return the card with the evidence, keep the history).
 
 It is plain markdown with a `SKILL.md` frontmatter, so any harness that speaks
 Agent Skills can load it. It **references the MCP tools by name** and never

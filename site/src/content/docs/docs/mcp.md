@@ -418,6 +418,8 @@ card’s progress clear to other team members:
   comments and activity before touching anything.
 - **Claim and fill the card** — assign it to itself, move it to *In Progress*,
   and write a description and checklist that stand on their own.
+- **Group multi-step work** — when one request has several independent
+  subtasks, create an epic and put the cards under it instead of one mega-card.
 - **Comment at every step** — a short note when it picks the card up, when a
   step is done, and when it hands the card over. The comment thread is the
   card's story.

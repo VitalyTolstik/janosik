@@ -85,8 +85,10 @@ request.
   contract and named transition conditions before moving it into a done column.
 - Duplicate only when a separate card or column is wanted. Duplication is not a
   substitute for moving or unarchiving, and repeated duplicate calls create copies.
-- Group a plan in a board epic with `janosik_create_epic`. Pass the epic id
-  as `epicId` to card create or update, or null on update to clear membership.
+- Group a multi-card outcome in an epic with `janosik_create_epic`: 3+ independent
+  subtasks, a roadmap, or several reviewable cards. A single change stays one
+  card. Pass the epic id as `epicId` to card create or update, or null on update
+  to clear membership.
   Read progress with `janosik_get_board` using `detail: "summary"`. Pass
   `epicId` to see its subtasks and their columns. Complete or reopen with
   `janosik_update_epic`. Deletion requires an admin token, follows the

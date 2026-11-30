@@ -2,8 +2,9 @@
 name: janosik
 description: >-
   Work with Janosik boards through janosik_* MCP tools: find and claim work,
-  maintain cards and task contracts, record evidence, review, archive, and
-  manage board structure. Use when the user asks to operate or report on a
+  maintain cards and task contracts, group multi-step work in epics, record
+  evidence, review, archive, and manage board structure. Use when the user asks
+  to operate or report on a
   Janosik board, card, or task queue. Does not apply to unrelated Kanban tools
   or to implementing Janosik's application code.
 ---
@@ -104,6 +105,22 @@ or whether they explicitly permit self-verification for this work. Continue
 independent work, but leave completed implementation in Review with a clear
 handoff and release the lease until the review policy is resolved. A timeout or
 silence is not approval. Reuse the user's answer for subsequent cards in scope.
+
+### Many subtasks? Use an epic
+
+A card is one executable outcome, not a container for a project. When the user
+asks for a card and the work decomposes into 3+ independently deliverable
+subtasks, or asks for a roadmap/several cards, create an epic for the outcome
+and one card per executable subtask under it (`epicId`). Do not create one
+mega-card with a long checklist, and do not scatter orphan cards that lose the
+common goal. Reuse an existing epic with the same outcome first.
+
+Keep one card when the subtasks are checklist steps toward the same change (one
+commit/PR) or when the user explicitly wants one card; say that the scope looks
+epic-sized and offer to split it. Read the epic with `janosik_get_board`
+(`epicId`) and complete it with `janosik_update_epic` only when every subtask is
+actually done. See
+[references/workflow.md](references/workflow.md#one-outcome-several-cards-use-an-epic).
 
 If `janosik_get_workflow` reports `enabled: true`, the board's **Control
 transitions between columns** is on. A controlled edge is a human gate, not an
