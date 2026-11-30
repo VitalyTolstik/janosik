@@ -216,14 +216,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="janosik-toast-region pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] z-[60] flex w-[calc(100vw-2rem)] flex-col gap-2 sm:w-80"
-        // Below the app header (105 px on a 390 px phone) and the board/admin
-        // toolbar beneath it, plus safe-area. When the agent sheet is open its
-        // measured header band can be taller, so `max()` keeps the sheet's
-        // close button clickable.
-        style={{
-          top: "max(calc(7rem + env(safe-area-inset-top)), var(--janosik-toast-top-inset, 0px))",
-        }}
+        // On a 390 px phone the header occupies 105 px and the search/view
+        // toolbar ends at ~223 px, so the stack starts at 232 px; from `sm`
+        // up the single-row header + toolbar end at 104 px and 7rem suffices.
+        // When the agent sheet is open its measured header band can be
+        // taller, so `max()` keeps the sheet's close button clickable.
+        className="janosik-toast-region pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] top-[max(calc(14.5rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))] z-[60] flex w-[calc(100vw-2rem)] flex-col gap-2 sm:top-[max(calc(7rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))] sm:w-80"
         role="region"
         aria-label={t("common.notifications")}
       >

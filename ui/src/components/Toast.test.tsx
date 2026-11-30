@@ -109,13 +109,17 @@ describe("Toast", () => {
     expect(region.className).toContain("right-");
     expect(region.className).toContain("flex-col");
     expect(region.className).not.toContain("bottom-");
-    // 7rem clears the 390 px phone header (105 px), the 52 px desktop header
-    // plus the board toolbar under it, and the 44 px admin top bar; the sheet
-    // publishes the bottom of its wrapped header when that is taller, keeping
-    // the phone close button (top 8 + 44 px) clickable.
-    expect(region.style.top).toContain("7rem");
-    expect(region.style.top).toContain("env(safe-area-inset-top)");
-    expect(region.style.top).toContain("var(--janosik-toast-top-inset");
+    // The phone offset (14.5rem) clears the 105 px header and the search/view
+    // toolbar ending at ~223 px; `sm` drops to 7rem for the 52 px desktop
+    // header plus toolbar. The sheet publishes the bottom of its wrapped
+    // header when that is taller, keeping the phone close button (top 8 +
+    // 44 px) clickable.
+    expect(region.className).toContain(
+      "top-[max(calc(14.5rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))]",
+    );
+    expect(region.className).toContain(
+      "sm:top-[max(calc(7rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))]",
+    );
   });
 
   it("auto-dismisses after 4.5 seconds", () => {
