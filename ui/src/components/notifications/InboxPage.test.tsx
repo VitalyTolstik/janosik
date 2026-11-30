@@ -20,6 +20,7 @@ import type {
 
 import { api } from "@/api/client";
 import { AuthProvider } from "@/auth/AuthContext";
+import { NotificationsBell } from "@/components/NotificationsBell";
 import { InboxPage } from "@/components/notifications/InboxPage";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -162,6 +163,7 @@ function renderPage(
   server: FakeServer,
   handler: FetchHandler = server.handle,
   entry = "/inbox",
+  withBell = false,
 ) {
   vi.stubGlobal("fetch", handler);
   return render(
@@ -174,6 +176,7 @@ function renderPage(
                 <ToastProvider>
                   <AuthProvider>
                     <BoardProvider>
+                      {withBell ? <NotificationsBell /> : null}
                       <LocationProbe />
                       <InboxPage />
                     </BoardProvider>
@@ -395,6 +398,7 @@ describe("InboxPage (INBOX-04)", () => {
     ).toBeNull();
     expect(screen.queryByTestId("inbox-page-unread-only")).toBeNull();
     expect(screen.queryByTestId("inbox-page-mark-all")).toBeNull();
+    expect(screen.queryByTestId("inbox-row")).toBeNull();
     expect(screen.getByTestId("inbox-page-settings")).toBeVisible();
     expect(
       within(screen.getByTestId("invitation-row")).getByTestId(
@@ -866,6 +870,8 @@ describe("InboxPage (INBOX-04)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("invitation-row")).not.toBeInTheDocument(),
     );
+    expect(screen.queryByTestId("inbox-tab-count-invitations")).toBeNull();
+    expect(screen.queryByTestId("inbox-tab-count-all")).toBeNull();
     await waitFor(() =>
       expect(
         server.requests.filter(
@@ -874,6 +880,30 @@ describe("InboxPage (INBOX-04)", () => {
         ).length,
       ).toBeGreaterThan(boardReadsBefore),
     );
+  });
+
+  it("refreshes the bell badge after a page invitation decision", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([])),
+      "/inbox?tab=invitations",
+      true,
+    );
+
+    await waitForPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    const card = await screen.findByTestId("invitation-row");
+    await userEvent.click(within(card).getByTestId("invitation-accept"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+    expect(screen.queryByTestId("invitation-row")).toBeNull();
   });
 
   it("declines an invitation from the page, toasts and removes it", async () => {
@@ -895,6 +925,8 @@ describe("InboxPage (INBOX-04)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("invitation-row")).not.toBeInTheDocument(),
     );
+    expect(screen.queryByTestId("inbox-tab-count-invitations")).toBeNull();
+    expect(screen.queryByTestId("inbox-tab-count-all")).toBeNull();
   });
 
   it.each([
