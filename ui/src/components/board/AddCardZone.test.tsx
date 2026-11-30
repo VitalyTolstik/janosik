@@ -46,6 +46,23 @@ describe("AddCardZone", () => {
     expect(onInsert).toHaveBeenCalledWith(3);
   });
 
+  it("expands the gap on hover instead of overlaying the next card", () => {
+    render(
+      <I18nProvider>
+        <ul>
+          <AddCardZone index={4} onInsert={vi.fn()} />
+        </ul>
+      </I18nProvider>,
+    );
+
+    const zone = screen.getByTestId("card-insert-zone-4");
+    const button = screen.getByTestId("card-insert-4");
+    // The strip grows to the 32px ghost and pushes the next card down; an
+    // absolutely positioned ghost in an 8px strip covered the Backlog card.
+    expect(zone.className).toContain("hover:h-8");
+    expect(button.className).not.toContain("absolute");
+  });
+
   it("keeps the hover ghost out of the tab order (TASK-152, C16)", () => {
     render(
       <I18nProvider>

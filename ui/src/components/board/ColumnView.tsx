@@ -494,7 +494,6 @@ function ColumnViewBody({
           <Fragment key={row.key}>
             <AddCardZone
               index={at}
-              fixedHeight
               interactive={inlineAddAllowed}
               onInsert={handleInsertAt}
             />
