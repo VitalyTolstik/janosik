@@ -69,3 +69,52 @@ describe("attention-nav card.assigned", () => {
     ).toBeNull();
   });
 });
+
+describe("attention-nav approvals (INBOX-03)", () => {
+  const location = { pathname: "/board/b-1", search: "" };
+  const approval = (
+    boardId: string | null = "b-1",
+  ): Pick<AttentionNotificationDto, "type" | "boardId" | "data"> => ({
+    type: "approval.requested",
+    boardId,
+    data: { approvalId: "apr-1" },
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("sends an ADMIN to the exact Agents Attention request", async () => {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    const { attentionTarget } = await import("./attention-nav");
+    expect(attentionTarget(approval(), location, "ADMIN")).toEqual({
+      kind: "approval",
+      path: "/agents?section=attention&board=b-1&approval=apr-1",
+      href: "/app/agents?section=attention&board=b-1&approval=apr-1",
+    });
+  });
+
+  it("sends a non-admin to the board instead of an admin-only queue", async () => {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    const { attentionTarget } = await import("./attention-nav");
+    expect(attentionTarget(approval(), location, "MEMBER")).toEqual({
+      kind: "board",
+      path: "/board/b-1",
+      href: "/app/board/b-1",
+    });
+  });
+
+  it("has no approval target without a board", async () => {
+    const { attentionTarget } = await nav();
+    expect(attentionTarget(approval(null), location, "ADMIN")).toBeNull();
+  });
+
+  async function nav() {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    return import("./attention-nav");
+  }
+});

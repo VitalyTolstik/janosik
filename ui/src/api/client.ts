@@ -28,6 +28,8 @@ import type {
   BoardInvitationDto,
   AttentionNotificationDto,
   AttentionNotificationPage,
+  AttentionNotificationReadAllRequest,
+  AttentionNotificationReadAllResponse,
   BoardMemberDto,
   BoardPendingInvitationDto,
   BoardShareDto,
@@ -50,6 +52,7 @@ import type {
   EndAgentSessionRequest,
   InviteMemberRequest,
   LabelAssignment,
+  NotificationCategoryFilter,
   NotificationSettingsDto,
   RequestAccountDeletionCodeRequest,
   RequestAccountDeletionCodeResponse,
@@ -1299,10 +1302,23 @@ export class ApiClient {
   }
 
   listAttentionNotifications(
-    cursor?: string,
+    options: {
+      cursor?: string;
+      boardId?: string;
+      category?: NotificationCategoryFilter;
+      unreadOnly?: boolean;
+      limit?: number;
+    } = {},
   ): Promise<AttentionNotificationPage> {
-    const query = new URLSearchParams({ limit: "20" });
-    if (cursor !== undefined) query.set("cursor", cursor);
+    const query = new URLSearchParams({
+      limit: String(options.limit ?? 20),
+    });
+    if (options.cursor !== undefined) query.set("cursor", options.cursor);
+    if (options.boardId !== undefined) query.set("boardId", options.boardId);
+    if (options.category !== undefined && options.category !== "all") {
+      query.set("category", options.category);
+    }
+    if (options.unreadOnly === true) query.set("unreadOnly", "true");
     return this.request<AttentionNotificationPage>(
       `/users/me/notifications?${query}`,
     );
@@ -1315,12 +1331,21 @@ export class ApiClient {
     );
   }
 
-  markAllAttentionRead(): Promise<{ updated: number }> {
-    return this.request<{ updated: number }>(
+  markAttentionUnread(id: string): Promise<AttentionNotificationDto> {
+    return this.request<AttentionNotificationDto>(
+      `/users/me/notifications/${encodeURIComponent(id)}/unread`,
+      { method: "POST" },
+    );
+  }
+
+  markAllAttentionRead(
+    request: AttentionNotificationReadAllRequest = {},
+  ): Promise<AttentionNotificationReadAllResponse> {
+    return this.request<AttentionNotificationReadAllResponse>(
       "/users/me/notifications/read-all",
       {
         method: "POST",
-        body: {},
+        body: request,
       },
     );
   }
