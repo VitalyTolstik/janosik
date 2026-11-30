@@ -1,0 +1,1190 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  AtSign,
+  Bell,
+  Check,
+  Mail,
+  ShieldAlert,
+  X,
+} from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import type {
+  AttentionNotificationCounts,
+  AttentionNotificationDto,
+  AttentionNotificationPage,
+  BoardInvitationDto,
+  BoardRole,
+} from "@janosik/shared";
+
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  formatDateOnly,
+  formatRelative,
+  useHour12,
+  useI18n,
+  type MessageKey,
+} from "@/i18n";
+import { cn } from "@/lib/utils";
+import { routes } from "@/routes";
+import {
+  attentionTarget,
+  type AttentionLinkTarget,
+} from "@/utils/attention-nav";
+import { shouldLeaveToBrowser } from "@/utils/card-nav";
+
+/**
+ * The shared personal inbox surface. INBOX-03 mounts it in the bell; the
+ * `/inbox` page (INBOX-04) reuses the same tabs, grouping and row markup.
+ * It is deliberately presentational: the caller owns fetching, optimistic
+ * read state, invitation mutations and navigation closing.
+ */
+export type InboxTab =
+  "all" | "mentions" | "invitations" | "approvals" | "system";
+
+const TABS: ReadonlyArray<{
+  id: InboxTab;
+  labelKey: MessageKey;
+  shortKey?: MessageKey;
+}> = [
+  {
+    id: "all",
+    labelKey: "notifications.inbox.tab.all",
+    shortKey: "notifications.inbox.tab.allShort",
+  },
+  {
+    id: "mentions",
+    labelKey: "notifications.inbox.tab.mentions",
+    shortKey: "notifications.inbox.tab.mentionsShort",
+  },
+  {
+    id: "invitations",
+    labelKey: "notifications.inbox.tab.invitations",
+    shortKey: "notifications.inbox.tab.invitationsShort",
+  },
+  {
+    id: "approvals",
+    labelKey: "notifications.inbox.tab.approvals",
+    shortKey: "notifications.inbox.tab.approvalsShort",
+  },
+  {
+    id: "system",
+    labelKey: "notifications.inbox.tab.system",
+    shortKey: "notifications.inbox.tab.systemShort",
+  },
+];
+
+const ROLE_KEYS = {
+  ADMIN: "board.members.role.admin",
+  MEMBER: "board.members.role.member",
+  VIEWER: "board.members.role.viewer",
+} satisfies Record<BoardRole, MessageKey>;
+
+const CATEGORY_PILL_KEYS = {
+  mention: "notifications.inbox.pill.mention",
+  approval: "notifications.inbox.pill.approval",
+  system: "notifications.inbox.pill.system",
+} satisfies Record<AttentionNotificationDto["category"], MessageKey>;
+
+const CATEGORY_ICONS = {
+  mention: AtSign,
+  approval: ShieldAlert,
+  system: Bell,
+} as const;
+
+export interface InboxInvitationActions {
+  busyId: string | null;
+  unavailable: boolean;
+  onAccept: (invitation: BoardInvitationDto) => void;
+  onDecline: (invitation: BoardInvitationDto) => void;
+  onRetry: () => void;
+}
+
+export interface InboxPanelProps {
+  mode?: "bell" | "page";
+  /** Render the drag handle used by the phone bottom sheet. */
+  sheet?: boolean;
+  activeTab: InboxTab;
+  onTabChange: (tab: InboxTab) => void;
+  page: AttentionNotificationPage | null;
+  counts: AttentionNotificationCounts | null;
+  loading: boolean;
+  unavailable: boolean;
+  onRetry: () => void;
+  busy: boolean;
+  onMarkRead: (item: AttentionNotificationDto) => void;
+  onMarkAllRead: () => void;
+  onNavigate: () => void;
+  onClose?: () => void;
+  roleOf: (boardId: string) => BoardRole | undefined;
+  invitations: BoardInvitationDto[] | null;
+  invitationActions: InboxInvitationActions;
+  /** INBOX-04 wires this to the full page; the bell leaves it out for now. */
+  onOpenInbox?: () => void;
+}
+
+function categoryCount(
+  counts: AttentionNotificationCounts | null,
+  tab: Exclude<InboxTab, "all" | "invitations">,
+): number {
+  if (counts === null) return 0;
+  if (tab === "mentions") return counts.mentions;
+  if (tab === "approvals") return counts.approvals;
+  return counts.system;
+}
+
+function pluralCount(
+  t: ReturnType<typeof useI18n>["t"],
+  key: "notifications.inbox.unreadUpdates" | "notifications.inbox.invitations",
+  count: number,
+): string {
+  return t(key, { count });
+}
+
+export function InboxPanel({
+  mode = "bell",
+  sheet = false,
+  activeTab,
+  onTabChange,
+  page,
+  counts,
+  loading,
+  unavailable,
+  onRetry,
+  busy,
+  onMarkRead,
+  onMarkAllRead,
+  onNavigate,
+  onClose,
+  roleOf,
+  invitations,
+  invitationActions,
+  onOpenInbox,
+}: InboxPanelProps) {
+  const { t, lang } = useI18n();
+  const hour12 = useHour12();
+  const panelId = useId();
+  const bodyId = `${panelId}-panel`;
+  const tabId = (tab: InboxTab) => `${panelId}-tab-${tab}`;
+  const [now, setNow] = useState(() => Date.now());
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const invitationCount = invitations?.length ?? 0;
+  const unreadUpdates = counts?.all ?? 0;
+  const compact = mode === "bell";
+  const showFooter =
+    compact && (activeTab !== "invitations" || onOpenInbox !== undefined);
+  const tabUnread =
+    activeTab === "all"
+      ? unreadUpdates
+      : activeTab === "invitations"
+        ? 0
+        : categoryCount(counts, activeTab);
+  const summary = `${pluralCount(t, "notifications.inbox.unreadUpdates", unreadUpdates)} · ${pluralCount(
+    t,
+    "notifications.inbox.invitations",
+    invitationCount,
+  )}`;
+
+  const tabCount = (tab: InboxTab): number => {
+    if (tab === "all") return unreadUpdates + invitationCount;
+    if (tab === "invitations") return invitationCount;
+    return categoryCount(counts, tab);
+  };
+
+  // The bell is a short-lived preview, but /inbox stays open: relative times
+  // must not freeze at first paint there.
+  useEffect(() => {
+    if (mode !== "page") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [mode]);
+
+  useEffect(() => {
+    if (scrollRef.current !== null) scrollRef.current.scrollTop = 0;
+  }, [activeTab]);
+
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let next: number;
+    if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
+    else if (event.key === "ArrowLeft")
+      next = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = TABS.length - 1;
+    else return;
+    event.preventDefault();
+    const tab = TABS[next]!;
+    onTabChange(tab.id);
+    tabRefs.current[next]?.focus();
+  };
+
+  return (
+    <div
+      className={cn(
+        "flex min-h-0 flex-col bg-popover text-foreground",
+        compact ? "min-h-0 flex-1" : "",
+      )}
+      data-testid="inbox-panel"
+    >
+      {sheet ? (
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-border"
+          data-testid="inbox-sheet-handle"
+        />
+      ) : null}
+
+      {compact ? (
+        <div className="flex shrink-0 items-start justify-between gap-3 px-4 pb-2 pt-3">
+          <div className="min-w-0">
+            <h2 className="text-ui-title font-semibold">
+              {t("notifications.inbox.title")}
+            </h2>
+            <p className="mt-0.5 text-ui-label text-muted-foreground">
+              {summary}
+            </p>
+          </div>
+          {onClose ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("notifications.inbox.close")}
+              data-testid="inbox-close"
+              onClick={onClose}
+              className="-mr-2 -mt-1 h-10 w-10 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        role="tablist"
+        aria-label={t("notifications.inbox.tabListLabel")}
+        className="flex shrink-0 items-end gap-0.5 border-b border-border/70 px-2"
+        data-testid="inbox-tabs"
+      >
+        {TABS.map((tab, index) => {
+          const selected = tab.id === activeTab;
+          const count = tabCount(tab.id);
+          return (
+            <button
+              key={tab.id}
+              ref={(node) => {
+                tabRefs.current[index] = node;
+              }}
+              type="button"
+              role="tab"
+              id={tabId(tab.id)}
+              aria-controls={bodyId}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              data-testid={`inbox-tab-${tab.id}`}
+              onClick={() => onTabChange(tab.id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+              className={cn(
+                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[10px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                selected
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span className={cn("truncate", tab.shortKey && "max-lg:hidden")}>
+                {t(tab.labelKey)}
+              </span>
+              {tab.shortKey ? (
+                <span className="truncate lg:hidden">{t(tab.shortKey)}</span>
+              ) : null}
+              {count > 0 ? (
+                <span
+                  className={cn(
+                    "inline-flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded-full px-0.5 text-[9px] tabular-nums",
+                    tab.id === "invitations"
+                      ? "bg-warning/15 text-warning"
+                      : "bg-primary/10 text-primary",
+                  )}
+                  data-testid={`inbox-tab-count-${tab.id}`}
+                >
+                  {count}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        ref={scrollRef}
+        id={bodyId}
+        role="tabpanel"
+        aria-labelledby={tabId(activeTab)}
+        tabIndex={0}
+        data-testid="inbox-scroll"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none"
+      >
+        {unavailable ? (
+          <InlineError
+            message={t("notifications.inbox.loadError")}
+            retryLabel={t("notifications.inbox.retry")}
+            onRetry={onRetry}
+          />
+        ) : null}
+
+        {activeTab === "invitations" ? (
+          <InvitationsTab
+            invitations={invitations}
+            actions={invitationActions}
+            now={now}
+          />
+        ) : page === null ? (
+          unavailable ? null : (
+            <InboxSkeleton label={t("notifications.inbox.loading")} />
+          )
+        ) : activeTab === "all" ? (
+          <AllTab
+            items={page.items}
+            invitations={invitations}
+            invitationActions={invitationActions}
+            now={now}
+            lang={lang}
+            hour12={hour12}
+            compact={compact}
+            roleOf={roleOf}
+            onNavigate={onNavigate}
+            onMarkRead={onMarkRead}
+            onTabChange={onTabChange}
+            empty={
+              invitations !== null &&
+              invitationCount === 0 &&
+              !invitationActions.unavailable &&
+              !loading &&
+              (compact ? unreadUpdates === 0 : page.items.length === 0)
+            }
+          />
+        ) : (
+          <CategoryTab
+            tab={activeTab}
+            items={page.items.filter(
+              (item) =>
+                item.category ===
+                (activeTab === "mentions"
+                  ? "mention"
+                  : activeTab === "approvals"
+                    ? "approval"
+                    : "system"),
+            )}
+            now={now}
+            lang={lang}
+            hour12={hour12}
+            compact={compact}
+            roleOf={roleOf}
+            onNavigate={onNavigate}
+            onMarkRead={onMarkRead}
+            loading={loading}
+          />
+        )}
+      </div>
+
+      {showFooter ? (
+        <div
+          data-testid="inbox-footer"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-border/75 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+        >
+          {activeTab === "invitations" ? (
+            <span />
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy || tabUnread === 0}
+              onClick={onMarkAllRead}
+              data-testid="inbox-mark-all"
+              className="h-8 gap-1.5 px-2 text-ui-label max-lg:min-h-11"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {t("notifications.inbox.markAll")}
+            </Button>
+          )}
+          {onOpenInbox ? (
+            <button
+              type="button"
+              onClick={onOpenInbox}
+              className="inline-flex min-h-8 items-center gap-1 text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t("notifications.inbox.openInbox")}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AllTab({
+  items,
+  invitations,
+  invitationActions,
+  now,
+  lang,
+  hour12,
+  compact,
+  roleOf,
+  onNavigate,
+  onMarkRead,
+  onTabChange,
+  empty,
+}: {
+  items: AttentionNotificationDto[];
+  invitations: BoardInvitationDto[] | null;
+  invitationActions: InboxInvitationActions;
+  now: number;
+  lang: ReturnType<typeof useI18n>["lang"];
+  hour12: boolean;
+  compact: boolean;
+  roleOf: (boardId: string) => BoardRole | undefined;
+  onNavigate: () => void;
+  onMarkRead: (item: AttentionNotificationDto) => void;
+  onTabChange: (tab: InboxTab) => void;
+  empty: boolean;
+}) {
+  const { t } = useI18n();
+  if (empty) return <InboxEmpty tab="all" />;
+
+  const unread = items.filter((item) => item.readAt === null);
+  const mentions = unread.filter((item) => item.category === "mention");
+  const approvals = unread.filter((item) => item.category === "approval");
+  const system = unread.filter((item) => item.category === "system");
+  const earlier = compact ? [] : items.filter((item) => item.readAt !== null);
+  const invitationLimit = compact ? 1 : (invitations?.length ?? 0);
+  const visibleInvitations = invitations?.slice(0, invitationLimit) ?? [];
+  const hiddenInvitations =
+    (invitations?.length ?? 0) - visibleInvitations.length;
+
+  return (
+    <div className="pb-2">
+      {invitationActions.unavailable ? (
+        <InlineError
+          message={t("notifications.invitationsUnavailable")}
+          retryLabel={t("notifications.retryInvitations")}
+          onRetry={invitationActions.onRetry}
+        />
+      ) : null}
+
+      {visibleInvitations.length > 0 ? (
+        <Section
+          title={t("notifications.inbox.sections.waiting")}
+          count={invitations?.length ?? 0}
+        >
+          <ul className="space-y-2 px-4 pb-1">
+            {visibleInvitations.map((invitation) => (
+              <InvitationCard
+                key={invitation.id}
+                invitation={invitation}
+                busy={invitationActions.busyId === invitation.id}
+                now={now}
+                onAccept={invitationActions.onAccept}
+                onDecline={invitationActions.onDecline}
+              />
+            ))}
+          </ul>
+          {hiddenInvitations > 0 ? (
+            <MoreButton
+              count={hiddenInvitations}
+              onClick={() => onTabChange("invitations")}
+            />
+          ) : null}
+        </Section>
+      ) : null}
+
+      <CategorySection
+        title={t("notifications.inbox.sections.mentions")}
+        items={mentions}
+        tab="mentions"
+        compact={compact}
+        now={now}
+        lang={lang}
+        hour12={hour12}
+        roleOf={roleOf}
+        onNavigate={onNavigate}
+        onMarkRead={onMarkRead}
+        onTabChange={onTabChange}
+      />
+      <CategorySection
+        title={t("notifications.inbox.sections.approvals")}
+        items={approvals}
+        tab="approvals"
+        compact={compact}
+        now={now}
+        lang={lang}
+        hour12={hour12}
+        roleOf={roleOf}
+        onNavigate={onNavigate}
+        onMarkRead={onMarkRead}
+        onTabChange={onTabChange}
+      />
+      <CategorySection
+        title={t("notifications.inbox.sections.updates")}
+        items={system}
+        tab="system"
+        compact={compact}
+        now={now}
+        lang={lang}
+        hour12={hour12}
+        roleOf={roleOf}
+        onNavigate={onNavigate}
+        onMarkRead={onMarkRead}
+        onTabChange={onTabChange}
+      />
+      {earlier.length > 0 ? (
+        <Section
+          title={t("notifications.inbox.sections.earlier")}
+          count={earlier.length}
+        >
+          <NotificationList
+            items={earlier}
+            now={now}
+            lang={lang}
+            hour12={hour12}
+            compact={compact}
+            roleOf={roleOf}
+            onNavigate={onNavigate}
+            onMarkRead={onMarkRead}
+          />
+        </Section>
+      ) : null}
+    </div>
+  );
+}
+
+function CategorySection({
+  title,
+  items,
+  tab,
+  compact,
+  now,
+  lang,
+  hour12,
+  roleOf,
+  onNavigate,
+  onMarkRead,
+  onTabChange,
+}: {
+  title: string;
+  items: AttentionNotificationDto[];
+  tab: Exclude<InboxTab, "all" | "invitations">;
+  compact: boolean;
+  now: number;
+  lang: ReturnType<typeof useI18n>["lang"];
+  hour12: boolean;
+  roleOf: (boardId: string) => BoardRole | undefined;
+  onNavigate: () => void;
+  onMarkRead: (item: AttentionNotificationDto) => void;
+  onTabChange: (tab: InboxTab) => void;
+}) {
+  if (items.length === 0) return null;
+  const limit = compact ? 3 : items.length;
+  const visible = items.slice(0, limit);
+  return (
+    <Section title={title} count={items.length}>
+      <NotificationList
+        items={visible}
+        now={now}
+        lang={lang}
+        hour12={hour12}
+        compact={compact}
+        roleOf={roleOf}
+        onNavigate={onNavigate}
+        onMarkRead={onMarkRead}
+      />
+      {items.length > visible.length ? (
+        <MoreButton
+          count={items.length - visible.length}
+          onClick={() => onTabChange(tab)}
+        />
+      ) : null}
+    </Section>
+  );
+}
+
+function CategoryTab({
+  tab,
+  items,
+  now,
+  lang,
+  hour12,
+  compact,
+  roleOf,
+  onNavigate,
+  onMarkRead,
+  loading,
+}: {
+  tab: Exclude<InboxTab, "all" | "invitations">;
+  items: AttentionNotificationDto[];
+  now: number;
+  lang: ReturnType<typeof useI18n>["lang"];
+  hour12: boolean;
+  compact: boolean;
+  roleOf: (boardId: string) => BoardRole | undefined;
+  onNavigate: () => void;
+  onMarkRead: (item: AttentionNotificationDto) => void;
+  loading: boolean;
+}) {
+  const { t } = useI18n();
+  const unread = items.filter((item) => item.readAt === null);
+  const earlier = compact ? [] : items.filter((item) => item.readAt !== null);
+  const showEmpty = items.length === 0 || (compact && unread.length === 0);
+  return (
+    <div className="pb-2">
+      {tab === "approvals" ? <ApprovalNote onNavigate={onNavigate} /> : null}
+      {showEmpty ? (
+        loading ? (
+          <InboxSkeleton label={t("notifications.inbox.loading")} />
+        ) : (
+          <InboxEmpty tab={tab} />
+        )
+      ) : (
+        <>
+          {unread.length > 0 ? (
+            <Section
+              title={t("notifications.inbox.sections.new")}
+              count={unread.length}
+            >
+              <NotificationList
+                items={unread}
+                now={now}
+                lang={lang}
+                hour12={hour12}
+                compact={compact}
+                roleOf={roleOf}
+                onNavigate={onNavigate}
+                onMarkRead={onMarkRead}
+              />
+            </Section>
+          ) : null}
+          {earlier.length > 0 ? (
+            <Section
+              title={t("notifications.inbox.sections.earlier")}
+              count={earlier.length}
+            >
+              <NotificationList
+                items={earlier}
+                now={now}
+                lang={lang}
+                hour12={hour12}
+                compact={compact}
+                roleOf={roleOf}
+                onNavigate={onNavigate}
+                onMarkRead={onMarkRead}
+              />
+            </Section>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+function InvitationsTab({
+  invitations,
+  actions,
+  now,
+}: {
+  invitations: BoardInvitationDto[] | null;
+  actions: InboxInvitationActions;
+  now: number;
+}) {
+  const { t } = useI18n();
+  if (invitations === null) {
+    return actions.unavailable ? (
+      <InlineError
+        message={t("notifications.invitationsUnavailable")}
+        retryLabel={t("notifications.retryInvitations")}
+        onRetry={actions.onRetry}
+      />
+    ) : (
+      <InboxSkeleton label={t("notifications.loading")} />
+    );
+  }
+  return (
+    <div
+      className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
+      data-testid="inbox-invitations"
+    >
+      {actions.unavailable ? (
+        <InlineError
+          message={t("notifications.invitationsUnavailable")}
+          retryLabel={t("notifications.retryInvitations")}
+          onRetry={actions.onRetry}
+        />
+      ) : null}
+      <p className="mb-3 text-ui-label text-muted-foreground">
+        {t("notifications.inbox.invitationsNote")}
+      </p>
+      {invitations.length === 0 ? (
+        <InboxEmpty tab="invitations" />
+      ) : (
+        <ul className="space-y-2" data-testid="notifications-list">
+          {invitations.map((invitation) => (
+            <InvitationCard
+              key={invitation.id}
+              invitation={invitation}
+              busy={actions.busyId === invitation.id}
+              now={now}
+              onAccept={actions.onAccept}
+              onDecline={actions.onDecline}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Section({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="pt-2">
+      <div className="flex items-center gap-2 px-4 py-1.5">
+        <h3 className="text-ui-micro font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          {title}
+        </h3>
+        <span className="text-ui-micro tabular-nums text-muted-foreground/80">
+          {count}
+        </span>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function MoreButton({
+  count,
+  onClick,
+}: {
+  count: number;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="px-4 pb-1.5">
+      <button
+        type="button"
+        onClick={onClick}
+        className="inline-flex min-h-8 items-center text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {t("notifications.inbox.more", { count })}
+      </button>
+    </div>
+  );
+}
+
+function NotificationList({
+  items,
+  now,
+  lang,
+  hour12,
+  compact,
+  roleOf,
+  onNavigate,
+  onMarkRead,
+}: {
+  items: AttentionNotificationDto[];
+  now: number;
+  lang: ReturnType<typeof useI18n>["lang"];
+  hour12: boolean;
+  compact: boolean;
+  roleOf: (boardId: string) => BoardRole | undefined;
+  onNavigate: () => void;
+  onMarkRead: (item: AttentionNotificationDto) => void;
+}) {
+  return (
+    <ul className="divide-y divide-border/60" data-testid="inbox-list">
+      {items.map((item) => (
+        <NotificationRow
+          key={item.id}
+          item={item}
+          now={now}
+          lang={lang}
+          hour12={hour12}
+          compact={compact}
+          roleOf={roleOf}
+          onNavigate={onNavigate}
+          onMarkRead={onMarkRead}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function NotificationRow({
+  item,
+  now,
+  lang,
+  hour12,
+  compact,
+  roleOf,
+  onNavigate,
+  onMarkRead,
+}: {
+  item: AttentionNotificationDto;
+  now: number;
+  lang: ReturnType<typeof useI18n>["lang"];
+  hour12: boolean;
+  compact: boolean;
+  roleOf: (boardId: string) => BoardRole | undefined;
+  onNavigate: () => void;
+  onMarkRead: (item: AttentionNotificationDto) => void;
+}) {
+  const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const target = attentionTarget(
+    item,
+    location,
+    item.boardId === null ? undefined : roleOf(item.boardId),
+  );
+  const unread = item.readAt === null;
+  const Icon = CATEGORY_ICONS[item.category];
+  const hintKey =
+    item.type === "comment.mention"
+      ? "notifications.inbox.hint.comment"
+      : target?.kind === "approval"
+        ? "notifications.inbox.hint.approval"
+        : target?.kind === "card"
+          ? "notifications.inbox.hint.card"
+          : target?.kind === "account"
+            ? "notifications.inbox.hint.account"
+            : "notifications.inbox.hint.board";
+  const label = t(labelKeyFor(item));
+
+  const follow = (
+    event: MouseEvent<HTMLAnchorElement>,
+    link: AttentionLinkTarget,
+  ) => {
+    if (shouldLeaveToBrowser(event)) {
+      onNavigate();
+      return;
+    }
+    event.preventDefault();
+    onMarkRead(item);
+    onNavigate();
+    navigate(link.path);
+  };
+
+  const content = (
+    <>
+      {unread ? (
+        <span className="sr-only">{t("notifications.inbox.unreadAria")}. </span>
+      ) : null}
+      <span
+        className={cn(
+          "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+          item.category === "mention" && "bg-primary/10 text-primary",
+          item.category === "approval" && "bg-warning/15 text-warning",
+          item.category === "system" && "bg-muted text-muted-foreground",
+        )}
+        aria-hidden="true"
+      >
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-start gap-2">
+          <span
+            className={cn(
+              "line-clamp-2 min-w-0 flex-1 break-words text-ui-body",
+              unread ? "font-semibold" : "font-medium",
+            )}
+          >
+            {item.title}
+          </span>
+          <time
+            className="shrink-0 pt-0.5 text-ui-micro text-muted-foreground tabular-nums"
+            dateTime={new Date(item.createdAt).toISOString()}
+          >
+            {formatRelative(item.createdAt, lang, now, hour12)}
+          </time>
+          {unread ? (
+            <span
+              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+              data-testid="inbox-unread-dot"
+              aria-hidden="true"
+            />
+          ) : null}
+        </span>
+        {item.body ? (
+          <span
+            className={cn(
+              "mt-0.5 block break-words text-ui-label text-muted-foreground",
+              compact ? "line-clamp-1" : "line-clamp-2",
+            )}
+          >
+            {item.body}
+          </span>
+        ) : null}
+        <span className="mt-1 flex min-w-0 items-center gap-2 text-ui-micro">
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-1.5 py-0.5 font-semibold",
+              item.category === "mention" && "bg-primary/10 text-primary",
+              item.category === "approval" && "bg-warning/15 text-warning",
+              item.category === "system" && "bg-muted text-muted-foreground",
+            )}
+          >
+            {label}
+          </span>
+          {target ? (
+            <span className="truncate font-medium text-muted-foreground">
+              {t(hintKey)}
+            </span>
+          ) : null}
+        </span>
+      </span>
+    </>
+  );
+
+  const rowClass = cn(
+    "flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors",
+    unread ? "bg-primary/[0.045] hover:bg-primary/[0.07]" : "hover:bg-hover",
+  );
+
+  return (
+    <li
+      data-testid="inbox-row"
+      data-category={item.category}
+      data-attention-type={item.type}
+      data-unread={unread ? "true" : "false"}
+    >
+      {target ? (
+        <a
+          href={target.href}
+          data-testid="inbox-row-link"
+          className={cn(
+            rowClass,
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          )}
+          onClick={(event) => follow(event, target)}
+          onAuxClick={(event) => {
+            if (event.button === 1) onNavigate();
+          }}
+        >
+          {content}
+        </a>
+      ) : (
+        <div className={rowClass}>{content}</div>
+      )}
+    </li>
+  );
+}
+
+function InvitationCard({
+  invitation,
+  busy,
+  now,
+  onAccept,
+  onDecline,
+}: {
+  invitation: BoardInvitationDto;
+  busy: boolean;
+  now: number;
+  onAccept: (invitation: BoardInvitationDto) => void;
+  onDecline: (invitation: BoardInvitationDto) => void;
+}) {
+  const { t, lang } = useI18n();
+  const expired = invitation.expiresAt !== null && invitation.expiresAt <= now;
+  const inviter =
+    invitation.invitedByName ??
+    invitation.invitedByEmail ??
+    t("notifications.someone");
+  return (
+    <li
+      data-testid="invitation-row"
+      data-role={invitation.role}
+      className="rounded-lg border border-primary/25 border-l-2 border-l-primary bg-primary/[0.035] px-3 py-2.5"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-ui-label font-bold text-primary"
+          aria-hidden="true"
+        >
+          {boardInitials(invitation.boardTitle)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1 text-ui-micro font-semibold uppercase tracking-[0.07em] text-primary">
+            <Mail className="h-3 w-3" aria-hidden="true" />
+            {t("notifications.inbox.invitationKicker")}
+          </p>
+          <p
+            className="line-clamp-2 break-words text-ui-body font-semibold"
+            title={invitation.boardTitle}
+          >
+            {invitation.boardTitle}
+          </p>
+          <p className="mt-0.5 text-ui-meta text-muted-foreground">
+            {t("notifications.invitedBy", { name: inviter })}
+            {" · "}
+            {t(ROLE_KEYS[invitation.role])}
+            {invitation.role === "VIEWER" && invitation.expiresAt !== null ? (
+              <span className={cn(expired && "text-danger")}>
+                {" · "}
+                {t("notifications.expires", {
+                  date: formatDateOnly(invitation.expiresAt, lang),
+                })}
+                {expired ? ` (${t("notifications.expired")})` : ""}
+              </span>
+            ) : null}
+          </p>
+        </div>
+      </div>
+      <div className="mt-2 flex items-stretch gap-2">
+        <Button
+          size="sm"
+          data-testid="invitation-accept"
+          disabled={busy || expired}
+          onClick={() => onAccept(invitation)}
+          className="h-8 flex-1 gap-1.5 text-ui-label max-lg:min-h-11"
+        >
+          <Check className="h-3.5 w-3.5" />
+          {t("notifications.accept")}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="invitation-decline"
+          disabled={busy}
+          onClick={() => onDecline(invitation)}
+          className="h-8 flex-1 gap-1.5 text-ui-label text-muted-foreground hover:text-foreground max-lg:min-h-11"
+        >
+          <X className="h-3.5 w-3.5" />
+          {t("notifications.decline")}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function ApprovalNote({ onNavigate }: { onNavigate: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="mx-4 mb-2 mt-2 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/[0.06] px-3 py-2 text-ui-label text-muted-foreground">
+      <ShieldAlert
+        className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+        aria-hidden="true"
+      />
+      <div className="min-w-0">
+        <p className="font-semibold text-foreground">
+          {t("notifications.inbox.approvalsNote")}
+        </p>
+        <p className="mt-0.5">{t("notifications.inbox.approvalsBody")}</p>
+        <Link
+          to={routes.agents}
+          onClick={onNavigate}
+          className="mt-1 inline-flex items-center gap-1 font-semibold text-primary underline-offset-2 hover:underline"
+        >
+          {t("notifications.inbox.openAgents")}
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function InlineError({
+  message,
+  retryLabel,
+  onRetry,
+}: {
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="space-y-1.5 px-4 py-2 text-center">
+      <p role="alert" className="text-ui-label text-danger">
+        {message}
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onRetry}
+        className="h-8 text-ui-label"
+      >
+        {retryLabel}
+      </Button>
+    </div>
+  );
+}
+
+function InboxSkeleton({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      data-testid="inbox-skeleton"
+      className="divide-y divide-border/60"
+    >
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="space-y-2 px-4 py-3">
+          <Skeleton className="h-3.5 w-3/4" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-2/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InboxEmpty({ tab }: { tab: InboxTab }) {
+  const { t } = useI18n();
+  return (
+    <div
+      className="flex flex-col items-center px-6 py-8 text-center"
+      data-testid="inbox-empty"
+    >
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Check className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <h3 className="mt-3 text-ui-body font-semibold">
+        {t(`notifications.inbox.empty.${tab}.title` as MessageKey)}
+      </h3>
+      <p className="mt-1 max-w-[19rem] text-ui-label text-muted-foreground">
+        {t(`notifications.inbox.empty.${tab}.body` as MessageKey)}
+      </p>
+    </div>
+  );
+}
+
+function labelKeyFor(item: AttentionNotificationDto): MessageKey {
+  return CATEGORY_PILL_KEYS[item.category];
+}
+
+function boardInitials(title: string): string {
+  const initials = title
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+  return initials === "" ? "?" : initials;
+}

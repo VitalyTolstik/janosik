@@ -38,18 +38,17 @@ function stringField(
 }
 
 /**
- * Board approvals surface: the header opens its agent-control dialog from
- * `?agents=inbox` (the approvals tab), and the approvals panel reads an
- * optional `?approval=` id to focus one request. Both params already exist;
- * this builder only composes them.
+ * Approvals authority is the `/agents` Attention queue (INBOX-03): the board
+ * scope narrows it to this board, and an optional approval id focuses the
+ * exact request. The inbox never duplicates approve/reject controls.
  */
 export function approvalPath(
   boardId: string,
   approvalId: string | null,
 ): string {
-  const search = new URLSearchParams({ agents: "inbox" });
+  const search = new URLSearchParams({ section: "attention", board: boardId });
   if (approvalId !== null) search.set("approval", approvalId);
-  return `${routes.board(boardId)}?${search.toString()}`;
+  return `${routes.agents}?${search.toString()}`;
 }
 
 function cardTarget(

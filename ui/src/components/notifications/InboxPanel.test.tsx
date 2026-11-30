@@ -1,0 +1,474 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { notificationCategory } from "@janosik/shared";
+import type {
+  AttentionNotificationCounts,
+  AttentionNotificationDto,
+  AttentionNotificationPage,
+  BoardInvitationDto,
+  BoardRole,
+} from "@janosik/shared";
+
+import {
+  InboxPanel,
+  type InboxPanelProps,
+  type InboxTab,
+} from "@/components/notifications/InboxPanel";
+import { I18nProvider } from "@/i18n";
+
+const NOW = 1_700_000_000_000;
+
+const INVITATION: BoardInvitationDto = {
+  id: "inv-1",
+  boardId: "b-1",
+  boardTitle: "Design System",
+  role: "MEMBER",
+  expiresAt: null,
+  createdAt: NOW,
+  invitedByName: "Anna Meyer",
+  invitedByEmail: "anna@example.com",
+};
+
+function item(
+  patch: Partial<AttentionNotificationDto> &
+    Pick<AttentionNotificationDto, "id" | "type">,
+): AttentionNotificationDto {
+  return {
+    boardId: "b-1",
+    category: notificationCategory(patch.type),
+    title: "Needs attention",
+    body: null,
+    data: null,
+    readAt: null,
+    createdAt: NOW,
+    ...patch,
+  };
+}
+
+function page(
+  items: AttentionNotificationDto[],
+  counts?: Partial<AttentionNotificationCounts>,
+): AttentionNotificationPage {
+  const unread = items.filter((row) => row.readAt === null);
+  return {
+    items,
+    nextCursor: null,
+    unreadCount: unread.length,
+    counts: {
+      all: unread.length,
+      mentions: unread.filter((row) => row.category === "mention").length,
+      approvals: unread.filter((row) => row.category === "approval").length,
+      system: unread.filter((row) => row.category === "system").length,
+      ...counts,
+    },
+  };
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+  );
+}
+
+function renderPanel(
+  overrides: Partial<InboxPanelProps> = {},
+  entry = "/board/b-1",
+) {
+  const onMarkRead = vi.fn();
+  const onMarkAllRead = vi.fn();
+  const onNavigate = vi.fn();
+  const onTabChange = vi.fn();
+  const onRetry = vi.fn();
+  const onAccept = vi.fn();
+  const onDecline = vi.fn();
+  const onRetryInvitations = vi.fn();
+  const roleOf = vi.fn<(boardId: string) => BoardRole | undefined>(
+    () => "ADMIN",
+  );
+  const props: InboxPanelProps = {
+    activeTab: "all",
+    onTabChange,
+    page: page([]),
+    counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+    loading: false,
+    unavailable: false,
+    onRetry,
+    busy: false,
+    onMarkRead,
+    onMarkAllRead,
+    onNavigate,
+    roleOf,
+    invitations: [],
+    invitationActions: {
+      busyId: null,
+      unavailable: false,
+      onAccept,
+      onDecline,
+      onRetry: onRetryInvitations,
+    },
+    ...overrides,
+  };
+  const result = render(
+    <I18nProvider>
+      <MemoryRouter initialEntries={[entry]}>
+        <LocationProbe />
+        <InboxPanel {...props} />
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+  return {
+    ...result,
+    props,
+    onMarkRead,
+    onMarkAllRead,
+    onNavigate,
+    onTabChange,
+    onRetry,
+    onAccept,
+    onDecline,
+    onRetryInvitations,
+  };
+}
+
+function tab(id: InboxTab) {
+  return screen.getByTestId(`inbox-tab-${id}`);
+}
+
+describe("InboxPanel (INBOX-03)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders five tabs with honest notification + invitation counts", () => {
+    renderPanel({
+      page: page([
+        item({ id: "m1", type: "comment.mention" }),
+        item({ id: "a1", type: "approval.requested" }),
+        item({ id: "s1", type: "card.assigned", readAt: NOW + 1 }),
+      ]),
+      counts: { all: 2, mentions: 1, approvals: 1, system: 0 },
+      invitations: [INVITATION],
+    });
+
+    expect(tab("all")).toHaveTextContent("3");
+    expect(tab("mentions")).toHaveTextContent("1");
+    expect(tab("invitations")).toHaveTextContent("1");
+    expect(tab("approvals")).toHaveTextContent("1");
+    expect(screen.queryByTestId("inbox-tab-count-system")).toBeNull();
+    expect(screen.getByText("2 unread updates · 1 invitation")).toBeVisible();
+    expect(
+      screen.getByRole("tablist", { name: "Inbox filters" }),
+    ).toBeVisible();
+  });
+
+  it("groups All in the documented order with invitations pinned", () => {
+    renderPanel({
+      page: page([
+        item({ id: "m1", type: "comment.mention", title: "Mention row" }),
+        item({ id: "a1", type: "approval.requested", title: "Approval row" }),
+        item({ id: "s1", type: "card.assigned", title: "System row" }),
+      ]),
+      counts: { all: 3, mentions: 1, approvals: 1, system: 1 },
+      invitations: [INVITATION],
+    });
+
+    const headings = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      "Waiting for you",
+      "Mentions",
+      "Approvals & agents",
+      "Updates",
+    ]);
+    expect(screen.getByTestId("invitation-row")).toHaveTextContent(
+      "Design System",
+    );
+    expect(screen.getByText("Mention row")).toBeVisible();
+    expect(screen.getByText("Approval row")).toBeVisible();
+    expect(screen.getByText("System row")).toBeVisible();
+  });
+
+  it("switches tabs and supports roving keyboard focus", async () => {
+    const { onTabChange } = renderPanel();
+    await userEvent.click(tab("mentions"));
+    expect(onTabChange).toHaveBeenCalledWith("mentions");
+
+    tab("all").focus();
+    fireEvent.keyDown(tab("all"), { key: "ArrowRight" });
+    expect(onTabChange).toHaveBeenLastCalledWith("mentions");
+    expect(tab("mentions")).toHaveFocus();
+    fireEvent.keyDown(tab("mentions"), { key: "End" });
+    expect(onTabChange).toHaveBeenLastCalledWith("system");
+    expect(tab("system")).toHaveFocus();
+    fireEvent.keyDown(tab("system"), { key: "Home" });
+    expect(onTabChange).toHaveBeenLastCalledWith("all");
+    expect(tab("all")).toHaveFocus();
+  });
+
+  it("shows category-specific lists and empty states", () => {
+    const { rerender } = renderPanel({
+      activeTab: "mentions",
+      page: page([item({ id: "m1", type: "comment.mention" })]),
+      counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+    });
+    expect(screen.getByTestId("inbox-list")).toBeVisible();
+    expect(screen.queryByTestId("inbox-tab-count-system")).toBeNull();
+
+    rerender(
+      <I18nProvider>
+        <MemoryRouter initialEntries={["/board/b-1"]}>
+          <InboxPanel
+            activeTab="approvals"
+            onTabChange={vi.fn()}
+            page={page([])}
+            counts={{ all: 0, mentions: 0, approvals: 0, system: 0 }}
+            loading={false}
+            unavailable={false}
+            onRetry={vi.fn()}
+            busy={false}
+            onMarkRead={vi.fn()}
+            onMarkAllRead={vi.fn()}
+            onNavigate={vi.fn()}
+            roleOf={() => "ADMIN"}
+            invitations={[]}
+            invitationActions={{
+              busyId: null,
+              unavailable: false,
+              onAccept: vi.fn(),
+              onDecline: vi.fn(),
+              onRetry: vi.fn(),
+            }}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByText("No approval updates")).toBeVisible();
+    expect(
+      screen.getByText("Approval decisions happen in Agents"),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Agents" })).toHaveAttribute(
+      "href",
+      "/agents",
+    );
+  });
+
+  it("marks read on a plain row click, then navigates", async () => {
+    const row = item({
+      id: "blocked",
+      type: "agent.blocked",
+      title: "Agent blocked",
+      body: "Review the card",
+      data: { cardId: "c-1" },
+    });
+    const { onMarkRead, onNavigate } = renderPanel({
+      page: page([row]),
+      counts: { all: 1, mentions: 0, approvals: 1, system: 0 },
+    });
+
+    const link = screen.getByTestId("inbox-row-link");
+    expect(link).toHaveAccessibleName(
+      /Unread\..*Agent blocked.*Review the card.*Approval.*Open card/s,
+    );
+    expect(link).toHaveAttribute("href", "/board/b-1?card=c-1");
+    await userEvent.click(link);
+
+    expect(onMarkRead).toHaveBeenCalledWith(row);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/board/b-1?card=c-1",
+    );
+    expect(screen.getByTestId("inbox-unread-dot")).toBeInTheDocument();
+  });
+
+  it("leaves the row unread on modifier and middle click", () => {
+    const { onMarkRead, onNavigate } = renderPanel({
+      page: page([
+        item({
+          id: "blocked",
+          type: "agent.blocked",
+          title: "Agent blocked",
+          data: { cardId: "c-1" },
+        }),
+      ]),
+      counts: { all: 1, mentions: 0, approvals: 1, system: 0 },
+    });
+    const link = screen.getByTestId("inbox-row-link");
+
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onMarkRead).not.toHaveBeenCalled();
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+
+    fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+    expect(onMarkRead).not.toHaveBeenCalled();
+  });
+
+  it("scopes mark-all to the active tab and hides it on invitations", async () => {
+    const first = renderPanel({
+      page: page([item({ id: "m1", type: "comment.mention" })]),
+      counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+    });
+    expect(screen.getByTestId("inbox-mark-all")).toHaveClass("max-lg:min-h-11");
+    await userEvent.click(screen.getByTestId("inbox-mark-all"));
+    expect(first.onMarkAllRead).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    renderPanel({
+      activeTab: "invitations",
+      invitations: [INVITATION],
+      counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+    });
+    expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
+    expect(screen.queryByTestId("inbox-footer")).toBeNull();
+    expect(screen.getByText("Separate from notifications")).toBeVisible();
+  });
+
+  it("renders approval updates without approve/reject controls", () => {
+    renderPanel({
+      activeTab: "approvals",
+      page: page([
+        item({ id: "a1", type: "approval.requested", title: "Approval row" }),
+      ]),
+      counts: { all: 1, mentions: 0, approvals: 1, system: 0 },
+    });
+
+    expect(screen.getByText("Approval row")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /reject/i })).toBeNull();
+  });
+
+  it("retries a failed load and a failed invitation load", async () => {
+    const first = renderPanel({
+      page: null,
+      counts: null,
+      loading: false,
+      unavailable: true,
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not load the inbox.",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry loading the inbox" }),
+    );
+    expect(first.onRetry).toHaveBeenCalledTimes(1);
+
+    first.unmount();
+    const retryInvitations = vi.fn();
+    renderPanel({
+      activeTab: "invitations",
+      invitations: null,
+      invitationActions: {
+        busyId: null,
+        unavailable: true,
+        onAccept: vi.fn(),
+        onDecline: vi.fn(),
+        onRetry: retryInvitations,
+      },
+    });
+    expect(screen.getByRole("alert")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry loading invitations" }),
+    );
+    expect(retryInvitations).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs invitation accept/decline and shows no read state", async () => {
+    const { onAccept, onDecline } = renderPanel({
+      activeTab: "invitations",
+      invitations: [INVITATION],
+    });
+    const card = screen.getByTestId("invitation-row");
+    expect(card).not.toHaveAttribute("data-unread");
+    await userEvent.click(within(card).getByTestId("invitation-accept"));
+    expect(onAccept).toHaveBeenCalledWith(INVITATION);
+    await userEvent.click(within(card).getByTestId("invitation-decline"));
+    expect(onDecline).toHaveBeenCalledWith(INVITATION);
+  });
+
+  it("disables an expired invitation and keeps the retained list on error", () => {
+    renderPanel({
+      activeTab: "invitations",
+      invitations: [{ ...INVITATION, role: "VIEWER", expiresAt: NOW - 1 }],
+      invitationActions: {
+        busyId: null,
+        unavailable: true,
+        onAccept: vi.fn(),
+        onDecline: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+
+    expect(screen.getByTestId("invitation-row")).toBeVisible();
+    expect(screen.getByTestId("invitation-accept")).toBeDisabled();
+    expect(screen.getByText(/expired/i)).toBeVisible();
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByTestId("inbox-invitations")).toHaveClass(
+      "pb-[max(1rem,env(safe-area-inset-bottom))]",
+    );
+  });
+
+  it("renders page mode without bell chrome and uses instance-unique ids", () => {
+    const first = renderPanel({ mode: "page" });
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.id).not.toBe("inbox-panel-body");
+    const tab = screen.getByTestId("inbox-tab-all");
+    expect(tab.id).not.toBe("inbox-tab-all");
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
+    first.unmount();
+  });
+
+  it("shows Earlier history in page mode when everything is read", () => {
+    const read = item({
+      id: "old-mention",
+      type: "comment.mention",
+      title: "Read history",
+      readAt: NOW + 1,
+    });
+    renderPanel({
+      mode: "page",
+      page: page([read]),
+      counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+      invitations: [],
+    });
+
+    expect(screen.getByText("Earlier")).toBeVisible();
+    expect(screen.getByText("Read history")).toBeVisible();
+    expect(screen.queryByText("You’re all caught up")).not.toBeInTheDocument();
+  });
+
+  it("keeps All on unread metrics and moves read rows to Earlier on page mode", () => {
+    const unread = item({
+      id: "new-mention",
+      type: "comment.mention",
+      title: "New mention",
+    });
+    const read = item({
+      id: "old-mention",
+      type: "comment.mention",
+      title: "Old mention",
+      readAt: NOW + 1,
+    });
+    const data = page([unread, read]);
+    const counts = { all: 1, mentions: 1, approvals: 0, system: 0 };
+
+    const bell = renderPanel({ page: data, counts, invitations: [] });
+    expect(screen.getByText("New mention")).toBeVisible();
+    expect(screen.queryByText("Old mention")).not.toBeInTheDocument();
+    expect(screen.queryByText("Earlier")).not.toBeInTheDocument();
+    bell.unmount();
+
+    renderPanel({ mode: "page", page: data, counts, invitations: [] });
+    expect(screen.getByText("New mention")).toBeVisible();
+    expect(screen.getByText("Old mention")).toBeVisible();
+    expect(screen.getByText("Earlier")).toBeVisible();
+  });
+});

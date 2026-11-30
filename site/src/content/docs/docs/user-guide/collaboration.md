@@ -67,21 +67,26 @@ fail to load, use **Retry loading invitations** in the bell.
 
 ## Attention inbox
 
-Open the bell in the header to see attention notifications and pending board
-invitations. The badge counts unread attention notifications and pending
-invitations. You can browse older notifications and mark one or all as read.
+Open the bell in the header to see the personal inbox preview: tabs for All,
+Mentions, Invitations, Approvals and System, with unread counts. The badge
+counts unread attention notifications plus pending invitations. The preview
+lists the newest items; **Mark all read** applies to the active tab, and
+invitations keep their own accept/decline lifecycle.
 
 Each attention row with a destination is a real link to the place that needs
 you: a blocked or handed-off card opens its card dialog, an approval opens the
-board's approvals tab for a board admin (the exact request when it is known),
+Agents Attention queue for a board admin (the exact request when it is known),
 while other recipients land on the board, a board limit opens that board, and a
 revoked API key opens **Account → API keys**. An assignment notification opens
 the card when one card was assigned, or the board filtered to your cards
 (`f.assignee`) when a batch was assigned; assigning a card to yourself does not
 notify you. An account-level limit opens the
-account panel. Rows without a target stay plain text. Links work with the
-keyboard, middle-click and Cmd/Ctrl-click, and opening a row does not mark it
-read — use **Mark as read** or **Mark all as read** explicitly.
+account panel. Rows without a target stay plain text.
+
+A plain left click marks the row read and then opens its destination. If the
+read request fails, navigation still proceeds and the next refresh reconciles
+the row. Cmd/Ctrl-click and middle-click intentionally leave the row unread
+while opening it in a new browser tab, so you can read it there later.
 
 To stop immediate emails for these events, open **Account → Profile** and turn
 off **Attention emails**. You can still read events in the bell. Scheduled
