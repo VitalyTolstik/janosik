@@ -1007,6 +1007,7 @@
   "card.archiveConfirmYes": "Да, архивировать",
   "card.assignee.assignedTo": "Исполнитель: {{name}}",
   "card.assignee.empty": "Никого не найдено",
+  "card.assignee.none": "Исполнитель: Нет",
   "card.assignee.searchPlaceholder": "Поиск людей…",
   "card.assignee.unassigned": "Не назначен",
   "card.assigneeLabel": "Исполнитель",

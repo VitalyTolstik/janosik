@@ -37,6 +37,8 @@ interface SortableCardProps {
   compact?: boolean;
   /** VIEWER mode: the card's context menu keeps read-only actions only. */
   readOnly?: boolean;
+  /** JC-025: this caller may assign (MEMBER/ADMIN, editable board). */
+  canAssign?: boolean;
   /** True while the card is part of a bulk selection. */
   selected?: boolean;
   /** Checkbox mode: a plain click toggles the selection. */
@@ -67,6 +69,7 @@ function SortableCardView({
   duplicateDisabledReason,
   compact = false,
   readOnly = false,
+  canAssign = false,
   selected = false,
   selectionMode = false,
   onToggleSelect,
@@ -151,6 +154,7 @@ function SortableCardView({
         duplicateDisabledReason={duplicateDisabledReason}
         compact={compact}
         readOnly={readOnly}
+        canAssign={canAssign}
         selected={selected}
         selectionMode={selectionMode}
         onToggleSelect={onToggleSelect}

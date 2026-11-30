@@ -35,6 +35,13 @@ describe("common notification labels (H-1)", () => {
   });
 });
 
+describe("JC-025 empty assignee avatar", () => {
+  it("localizes the assignee-none trigger in EN and RU", () => {
+    expect(CATALOGS.en["card.assignee.none"]).toBe("Assignee: None");
+    expect(CATALOGS.ru["card.assignee.none"]).toBe("Исполнитель: Нет");
+  });
+});
+
 describe("TASK-156 conflict and access announcements", () => {
   it("resolves the title-conflict and deleted-board strings in both locales", () => {
     for (const key of [

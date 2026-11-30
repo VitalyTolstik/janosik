@@ -121,6 +121,8 @@ describe("BoardSection role wiring (TASK-35)", () => {
     ).toBeInTheDocument();
     expect(container.querySelector("[data-composer-trigger]")).toBeNull();
     expect(container.querySelector("[data-add-column-trigger]")).toBeNull();
+    // JC-025: the empty assignee picker is an editing affordance.
+    expect(screen.queryByTestId("card-empty-assignee")).toBeNull();
     // The members dialog is available to every role (read-only for a VIEWER),
     // behind the single People entry (H1).
     fireEvent.pointerDown(screen.getByTestId("people-trigger"), {
@@ -143,6 +145,10 @@ describe("BoardSection role wiring (TASK-35)", () => {
     ).toBeInTheDocument();
     expect(container.querySelector("[data-composer-trigger]")).not.toBeNull();
     expect(container.querySelector("[data-add-column-trigger]")).not.toBeNull();
+    // JC-025: an ADMIN may assign from an unassigned card.
+    expect(
+      await screen.findByTestId("card-empty-assignee"),
+    ).toBeInTheDocument();
   });
 
   it("opens an archived board's card deep link as a read-only view", async () => {
