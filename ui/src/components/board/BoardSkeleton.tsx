@@ -1,50 +1,84 @@
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useI18n } from "@/i18n";
 
+export interface BoardShellSkeletonProps {
+  /**
+   * Assistive label. The authenticated shell says "Loading boards…"; the
+   * pre-auth boot boundary is generic because the session is not known yet.
+   */
+  label?: string;
+  /** Root test id, so the boot skeleton is not mistaken for the board one. */
+  testId?: string;
+}
+
 /**
  * First-paint board shell (SKELETON-AUDIT §4.2). The geometry follows the
- * real shell — `Header` is h-14, `BoardSection` pads px-4/pt-4/sm:px-6,
+ * real shell — `Header` is 105 px on phones and 52 px from `sm`, the toolbar
+ * wraps into 154/106/37 px rows, `BoardSection` pads px-4/pt-4/sm:px-6,
  * `ColumnView` is w-[80vw]/sm:w-72 and a full card is h-[132px] — so replacing
  * this block with the board does not shift the page.
  */
-export function BoardShellSkeleton() {
+export function BoardShellSkeleton({
+  label,
+  testId = "board-shell-skeleton",
+}: BoardShellSkeletonProps = {}) {
   const { t } = useI18n();
   const columns = [0, 1, 2, 3];
 
   return (
     <SkeletonRegion
-      label={t("sync.loading")}
-      testId="board-shell-skeleton"
+      label={label ?? t("sync.loading")}
+      testId={testId}
       className="flex min-h-0 flex-1 flex-col"
       contentClassName="flex min-h-0 flex-1 flex-col"
       delayMs={150}
     >
-      {/* Header: brand mark, title, then the right-hand action cluster. */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b bg-background/80 px-4 sm:px-6">
-        <div className="flex items-center gap-2 sm:gap-3">
+      {/* Header: on phones it is two rows (primary + actions), from `sm` up
+          one 52 px row. Matching both heights keeps the board below in place
+          when the real `Header` takes over. */}
+      <header className="flex min-h-[105px] shrink-0 flex-col gap-1 border-b bg-background/80 px-3 py-1.5 sm:h-[52px] sm:min-h-[52px] sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:px-6 sm:py-0">
+        <div className="flex h-11 w-full min-w-0 items-center gap-1 sm:w-auto sm:flex-1 sm:gap-2">
           <Skeleton variant="circle" width={32} height={32} />
-          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-4 w-28 sm:w-40" />
+          <div className="flex items-center gap-1 sm:gap-2">
+            {[0, 1, 2].map((index) => (
+              <Skeleton
+                key={index}
+                className="h-11 w-11 rounded-md sm:h-8 sm:w-8"
+              />
+            ))}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {[0, 1, 2, 3].map((index) => (
+        <div className="ml-auto flex h-11 w-full items-center justify-end gap-0.5 sm:h-auto sm:w-auto sm:gap-1">
+          {[0, 1, 2].map((index) => (
             <Skeleton
               key={index}
-              width={32}
-              height={32}
-              className="rounded-md"
+              className="h-11 w-11 rounded-md sm:h-8 sm:w-8"
             />
           ))}
+          <Skeleton className="h-11 w-11 rounded-full sm:h-8 sm:w-8" />
         </div>
       </header>
 
-      <main className="flex min-h-0 w-full flex-1 flex-col px-4 pb-4 pt-4 sm:px-6">
-        {/* Match FilterBar: p-2 + h-9 input + border ≈ 54 px. */}
-        <div className="mb-3 w-full rounded-xl border border-border bg-card/60 p-2 backdrop-blur-sm">
-          <Skeleton className="h-9 w-full rounded-lg" />
-        </div>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <Skeleton width={180} height={32} className="rounded-lg" />
-          <Skeleton width={96} height={32} className="rounded-lg" />
+      {/* A div, not <main>: the boot gate owns the accessible landmark and
+          this whole subtree is aria-hidden. Nested <main> elements are
+          invalid HTML even when hidden. */}
+      <div className="flex min-h-0 w-full flex-1 flex-col px-4 pb-4 pt-4 sm:px-6">
+        {/* The real toolbar wraps exactly like this: search flex-1/basis-56,
+            filters, saved views, view switcher, select, appearance. The
+            responsive widths and heights reproduce its 154/106/37 px rows. */}
+        <div
+          data-testid="board-skeleton-toolbar"
+          className="mb-3 flex min-w-0 flex-wrap items-center gap-2"
+        >
+          <div className="min-w-0 flex-1 basis-56">
+            <Skeleton className="h-11 w-full rounded-lg lg:h-9" />
+          </div>
+          <Skeleton className="h-11 w-28 rounded-md lg:h-8" />
+          <Skeleton className="h-11 w-11 rounded-md lg:h-9 lg:w-9" />
+          <Skeleton className="h-[50px] w-[188px] rounded-lg sm:h-[54px] sm:w-[337px] lg:h-[37px]" />
+          <Skeleton className="h-11 w-[87px] rounded-md lg:h-9" />
+          <Skeleton className="h-11 w-11 rounded-md lg:h-8 lg:w-8" />
         </div>
 
         <div
@@ -75,7 +109,7 @@ export function BoardShellSkeleton() {
             </div>
           ))}
         </div>
-      </main>
+      </div>
     </SkeletonRegion>
   );
 }

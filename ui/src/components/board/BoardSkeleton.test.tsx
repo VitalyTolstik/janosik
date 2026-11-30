@@ -30,6 +30,7 @@ describe("BoardShellSkeleton", () => {
     expect(within(shell).getByRole("status")).toHaveTextContent(
       "Loading boards…",
     );
+    expect(screen.getByTestId("board-skeleton-toolbar")).toBeInTheDocument();
     expect(screen.getAllByTestId("board-skeleton-column")).toHaveLength(4);
     expect(screen.getAllByTestId("board-skeleton-card")).toHaveLength(12);
     expect(screen.getByText("Loading boards…")).toHaveClass("sr-only");

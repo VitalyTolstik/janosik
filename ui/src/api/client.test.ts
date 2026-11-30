@@ -334,6 +334,72 @@ describe("ApiClient", () => {
     expect(client.getAccessToken()).toBe("login-token");
   });
 
+  it("classifies a failed boot refresh by cause", async () => {
+    const cases: Array<{
+      name: string;
+      response: () => Promise<Response>;
+      reason: "anonymous" | "offline" | "server";
+    }> = [
+      {
+        name: "transport failure",
+        response: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+        reason: "offline",
+      },
+      {
+        name: "gateway failure",
+        response: async () => json({ message: "down" }, 503),
+        reason: "server",
+      },
+      {
+        name: "no session",
+        response: async () => json({ message: "Unauthorized" }, 401),
+        reason: "anonymous",
+      },
+    ];
+
+    for (const entry of cases) {
+      const client = new ApiClient({
+        baseUrl: "/api/v1",
+        fetchImpl: entry.response,
+      });
+      await expect(client.refreshSession()).resolves.toBeNull();
+      expect(client.getRefreshFailure(), entry.name).toBe(entry.reason);
+    }
+
+    // A later successful refresh clears the previous failure.
+    const client = new ApiClient({
+      baseUrl: "/api/v1",
+      fetchImpl: async () => json({ accessToken: "fresh", user }),
+    });
+    await expect(client.refreshSession()).resolves.toMatchObject({
+      accessToken: "fresh",
+    });
+    expect(client.getRefreshFailure()).toBeNull();
+  });
+
+  it("does not misreport a boot refresh superseded by a newer session", async () => {
+    const pending: { resolve?: (response: Response) => void } = {};
+    const client = new ApiClient({
+      baseUrl: "/api/v1",
+      fetchImpl: () =>
+        new Promise<Response>((resolve) => {
+          pending.resolve = resolve;
+        }),
+    });
+
+    const boot = client.refreshSession();
+    await vi.waitFor(() => expect(pending.resolve).toBeDefined());
+    // A login that landed while the refresh was in flight owns the epoch.
+    client.setAccessToken("login-token");
+    pending.resolve?.(json({ message: "Unauthorized" }, 401));
+
+    await expect(boot).resolves.toBeNull();
+    expect(client.getAccessToken()).toBe("login-token");
+    expect(client.getRefreshFailure()).toBeNull();
+  });
+
   it("serializes a refresh before an account switch and keeps the new session", async () => {
     const pending: { resolve?: (response: Response) => void } = {};
     const client = new ApiClient({
