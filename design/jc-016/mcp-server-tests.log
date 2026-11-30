@@ -5,59 +5,58 @@
 
  RUN  v5.0.1 /home/vital/dev/janosik-unblock-done/mcp
 
- ✓ src/registry.test.ts (5 tests) 9ms
- ✓ src/config.test.ts (12 tests) 13ms
- ✓ src/errors.test.ts (33 tests) 18ms
- ✓ src/http-admission.test.ts (6 tests) 16ms
- ✓ src/http-log.test.ts (3 tests) 16ms
- ✓ src/http-config.test.ts (12 tests) 21ms
- ✓ src/format.test.ts (10 tests) 15ms
- ✓ src/http-session.test.ts (8 tests) 51ms
- ✓ src/http-wiring.test.ts (4 tests) 19ms
- ✓ src/project.test.ts (8 tests) 7ms
- ✓ src/http-client-address.test.ts (6 tests) 18ms
- ✓ src/fs-policy.test.ts (11 tests | 1 skipped) 1302ms
-   ✓ confined file publication (2)
-     ✓ leaves no file after a partial write fails 401ms
- ✓ src/catalog.test.ts (5 tests) 183ms
+ ✓ src/http-wiring.test.ts (4 tests) 10ms
+ ✓ src/config.test.ts (12 tests) 14ms
+ ✓ src/http-admission.test.ts (6 tests) 13ms
+ ✓ src/errors.test.ts (33 tests) 28ms
+ ✓ src/format.test.ts (10 tests) 8ms
+ ✓ src/http-config.test.ts (12 tests) 79ms
+ ✓ src/registry.test.ts (5 tests) 28ms
+ ✓ src/http-log.test.ts (3 tests) 27ms
+ ✓ src/http-session.test.ts (8 tests) 32ms
+ ✓ src/project.test.ts (8 tests) 23ms
+ ✓ src/fs-policy.test.ts (11 tests | 1 skipped) 1239ms
+   ✓ unconfined file publication (2)
+     ✓ leaves no file after a partial write fails 378ms
+ ✓ src/http-client-address.test.ts (6 tests) 33ms
+ ✓ src/catalog.test.ts (5 tests) 335ms
 janosik-mcp: connected to http://127.0.0.1:1
- ✓ src/index.test.ts (2 tests) 1150ms
+ ✓ src/index.test.ts (2 tests) 948ms
    ✓ stdio entry point (2)
-     ✓ still starts the desktop transport and registers the catalog 1136ms
- ✓ src/client.test.ts (35 tests) 2112ms
-   ✓ rate-limit retries (TASK-200.3) (5)
-     ✓ stops after a bounded number of 429 attempts 549ms
+     ✓ still starts the desktop transport and registers the catalog 944ms
 stdout | src/http-server.test.ts > MCP Streamable HTTP gateway > streams large results without retaining completed POST streams
 [stream-smoke] 20 MiB of SSE results: heap +0.4 MB
 
- ✓ src/server.test.ts (96 tests) 3201ms
+ ✓ src/client.test.ts (35 tests) 2456ms
+   ✓ rate-limit retries (TASK-200.3) (5)
+     ✓ stops after a bounded number of 429 attempts 871ms
+ ✓ src/server.test.ts (96 tests) 3748ms
    ✓ janosik MCP server (96)
-     ✓ reports search API failures instead of silently omitting comment matches 626ms
-     ✓ retries a transient network failure inside the long-poll deadline 384ms
-     ✓ retries cross-board network and capacity failures inside the deadline 582ms
+     ✓ reports search API failures instead of silently omitting comment matches 830ms
+     ✓ retries a transient network failure inside the long-poll deadline 307ms
+     ✓ retries cross-board network and capacity failures inside the deadline 603ms
 stdout | src/http-server.test.ts > MCP Streamable HTTP gateway > bounds retained 12 MiB bodies for one token during slow calls
-[retained-bodies] 8 × 12 MiB, cap 4: heap +22.2 MB
+[retained-bodies] 8 × 12 MiB, cap 4: heap +22.6 MB
 
 stdout | src/http-server.test.ts > MCP Streamable HTTP gateway > keeps 100 and then 500 sessions in one process
-[http-sessions] 500 sessions: heap +363.9 MB, RSS 796.1 MB
+[http-sessions] 500 sessions: heap +262.3 MB, RSS 758.2 MB
 
- ✓ src/http-server.test.ts (33 tests) 13515ms
+ ✓ src/http-server.test.ts (33 tests) 15434ms
    ✓ MCP Streamable HTTP gateway (33)
-     ✓ handshakes, lists tools and reports health/readiness 310ms
-     ✓ works with the official Streamable HTTP client 1177ms
-     ✓ streams large results without retaining completed POST streams 912ms
-     ✓ keeps GET SSE alive, stops an idle sweep and closes on DELETE 1507ms
-     ✓ bounds retained 12 MiB bodies for one token during slow calls 1942ms
-     ✓ holds slots across aborted slow-handler waves until they finish 2935ms
-     ✓ reserves the session body gate from a cross-IP initialize flood 354ms
-     ✓ closes an open GET SSE stream during drain 1162ms
-     ✓ keeps 100 and then 500 sessions in one process 1375ms
+     ✓ streams large results without retaining completed POST streams 616ms
+     ✓ keeps GET SSE alive, stops an idle sweep and closes on DELETE 1442ms
+     ✓ bounds retained 12 MiB bodies for one token during slow calls 3291ms
+     ✓ holds slots across aborted slow-handler waves until they finish 2870ms
+     ✓ reserves the session body gate from a cross-IP initialize flood 379ms
+     ✓ takes the per-IP body slot before charging initialize buckets 309ms
+     ✓ closes an open GET SSE stream during drain 1181ms
+     ✓ keeps 100 and then 500 sessions in one process 2872ms
 
  Test Files  17 passed (17)
       Tests  288 passed | 1 skipped (289)
-   Start at  23:16:22
-   Duration  15.26s (tests 62%, transform 27%, import 10%)
+   Start at  00:16:35
+   Duration  17.63s (tests 62%, transform 28%, import 10%)
 
-  Transform  transforming modules took 9.38s · 27% of tracked time, re-done on every run
+  Transform  transforming modules took 11.18s · 28% of tracked time, re-done on every run
              persist transforms across runs with fsModuleCache: true
              learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns

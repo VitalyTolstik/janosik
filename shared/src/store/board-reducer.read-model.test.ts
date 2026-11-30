@@ -299,7 +299,11 @@ describe("HYDRATE_CARDS", () => {
       40,
     );
     expect(next.cards["card-a"]?.description).toBe("body");
-    expect(next.cards["card-a"]?.incomingLinks).toBeUndefined();
+    // Rows stay on screen until the detail refetch; the stale flag makes the
+    // link index fall back to the fresh server blocked fact.
+    expect(next.cards["card-a"]?.incomingLinks).toEqual([
+      expect.objectContaining({ id: "l1", fromCardId: "card-b" }),
+    ]);
     expect(next.cards["card-a"]?.readModel?.reverseLinksStale).toBe(true);
   });
 
@@ -995,6 +999,95 @@ describe("blocked facts across the Done boundary", () => {
 
     const second = reduce(first, move("card-other", "col-backlog", "col-done"));
     expect(second.cards["card-target"]?.readModel?.blocked).toBe(false);
+  });
+
+  it("counts the target's own outgoing relation in the degree check", () => {
+    const source = card("card-source", {
+      links: [{ id: "l1", type: "blocks", targetCardId: "card-target" }],
+      readModel: meta({ linkCount: 1 }),
+    });
+    const other = card("card-other", { readModel: meta({ linkCount: 1 }) });
+    const target = card("card-target", {
+      links: [{ id: "l2", type: "relates_to", targetCardId: "card-other" }],
+      readModel: meta({ detailLoaded: true, linkCount: 2, blocked: true }),
+      incomingLinks: [
+        {
+          id: "l1",
+          type: "blocks",
+          fromCardId: "card-source",
+          fromArchived: false,
+        },
+      ],
+    });
+    const initial = board([source, other, target]);
+
+    const moved = reduce(
+      initial,
+      move("card-source", "col-backlog", "col-done"),
+    );
+    // Both directions are now accounted for: only the unrelated outgoing
+    // row remains, so the target is no longer blocked.
+    expect(moved.cards["card-target"]?.readModel?.blocked).toBe(false);
+  });
+
+  it("uses the board layout for a loaded summary source, not stale fromDone", () => {
+    const source = card("card-source", { readModel: meta({ linkCount: 1 }) });
+    const target = card("card-target", {
+      readModel: meta({ detailLoaded: true, linkCount: 1, blocked: true }),
+      incomingLinks: [
+        {
+          id: "l1",
+          type: "blocks",
+          fromCardId: "card-source",
+          fromArchived: false,
+          fromDone: false,
+        },
+      ],
+    });
+    const initial = board([source, target]);
+    const action = move("card-source", "col-backlog", "col-done");
+
+    const moved = reduce(initial, action);
+    expect(moved.cards["card-target"]?.readModel?.blocked).toBe(false);
+
+    const undone = reduce(
+      moved,
+      invert(initial, action as BoardAction)! as unknown as Record<
+        string,
+        unknown
+      >,
+    );
+    expect(undone.cards["card-target"]?.readModel?.blocked).toBe(true);
+  });
+
+  it("drops a deleted summary source's reverse row immediately", () => {
+    const source = card("card-source", { readModel: meta({ linkCount: 1 }) });
+    const target = card("card-target", {
+      readModel: meta({
+        detailLoaded: true,
+        linkCount: 1,
+        blocked: true,
+      }),
+      incomingLinks: [
+        {
+          id: "l1",
+          type: "blocks",
+          fromCardId: "card-source",
+          fromArchived: false,
+        },
+      ],
+    });
+    const initial = board([source, target]);
+
+    const next = reduce(initial, {
+      type: "DELETE_CARD",
+      cardId: "card-source",
+    });
+    expect(next.cards["card-target"]?.incomingLinks).toBeUndefined();
+    expect(next.cards["card-target"]?.readModel).toMatchObject({
+      linkCount: 0,
+      blocked: false,
+    });
   });
 
   it("recomputes when a configured Done list changes", () => {

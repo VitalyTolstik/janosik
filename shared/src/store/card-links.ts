@@ -69,6 +69,23 @@ export interface CardLinkScope {
   columns: readonly { id: string; cardIds: readonly string[] }[];
   workflow?: Board["workflow"];
   doneColumnIds?: readonly string[];
+  /**
+   * Optional `cardId → columnId` index. Callers that test many sources (a
+   * reducer recompute over 12k cards) build it once instead of scanning
+   * every column's `cardIds` per card.
+   */
+  columnByCard?: ReadonlyMap<string, string>;
+}
+
+/** One `cardId → columnId` map for a board layout. */
+export function cardColumnMap(
+  columns: CardLinkScope["columns"],
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const column of columns) {
+    for (const cardId of column.cardIds) map.set(cardId, column.id);
+  }
+  return map;
 }
 
 /** The column that currently lists `cardId`, if any. */
@@ -102,7 +119,9 @@ export function isActiveBlocksSource(
   // With a card map, an absent id is a deleted/unknown card, not a blocker.
   if (cards !== undefined && source === undefined) return false;
   if (source?.archivedAt !== undefined) return false;
-  const columnId = cardColumnId(scope.columns, sourceCardId);
+  const columnId =
+    scope.columnByCard?.get(sourceCardId) ??
+    cardColumnId(scope.columns, sourceCardId);
   return columnId !== undefined && !doneColumnIds.has(columnId);
 }
 
@@ -118,9 +137,13 @@ export function blockedCardIds(
   scope: CardLinkScope & { cards: Board["cards"] },
 ): Set<string> {
   const doneColumnIds = linkScopeDoneColumnIds(scope);
+  const indexed: CardLinkScope = {
+    ...scope,
+    columnByCard: scope.columnByCard ?? cardColumnMap(scope.columns),
+  };
   const blocked = new Set<string>();
   for (const source of Object.values(scope.cards)) {
-    if (!isActiveBlocksSource(scope, source.id, doneColumnIds)) continue;
+    if (!isActiveBlocksSource(indexed, source.id, doneColumnIds)) continue;
     for (const link of source.links ?? []) {
       if (link.type !== "blocks" || link.targetCardId === source.id) continue;
       if (Object.hasOwn(scope.cards, link.targetCardId)) {
@@ -129,25 +152,19 @@ export function blockedCardIds(
     }
   }
   // A paged/detail read can carry the complete reverse set without loading
-  // every source card. Use it only for sources this node cannot resolve.
+  // every source card. For a loaded source, ask the board columns — its
+  // summary may not carry rows, and `fromDone` can be stale after a move.
   for (const target of Object.values(scope.cards)) {
     for (const incoming of target.incomingLinks ?? []) {
-      if (
-        incoming.type !== "blocks" ||
-        incoming.fromArchived ||
-        incoming.fromDone === true
-      ) {
-        continue;
-      }
+      if (incoming.type !== "blocks" || incoming.fromArchived) continue;
       const source = Object.hasOwn(scope.cards, incoming.fromCardId)
         ? scope.cards[incoming.fromCardId]
         : undefined;
-      // A full/detail source is already covered by the outgoing scan; a
-      // summary source has no rows to scan, so trust the server flags.
-      if (
-        source === undefined ||
-        (source.readModel !== undefined && !source.readModel.detailLoaded)
-      ) {
+      if (source !== undefined) {
+        if (isActiveBlocksSource(indexed, source.id, doneColumnIds)) {
+          blocked.add(target.id);
+        }
+      } else if (incoming.fromDone !== true) {
         blocked.add(target.id);
       }
     }

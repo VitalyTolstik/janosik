@@ -230,6 +230,19 @@ describe("Blocked by Done sources (e2e)", () => {
       }),
     ]);
 
+    const batch = await server()
+      .get(`/api/v1/boards/${boardId}/cards`)
+      .query({ ids: "card-d", detail: "full" })
+      .set(auth())
+      .expect(200);
+    expect(batch.body.cards[0].incomingLinks).toEqual([
+      expect.objectContaining({
+        id: "link-ad",
+        fromCardId: "card-a",
+        fromDone: true,
+      }),
+    ]);
+
     // Undo restores the pre-move state and the block becomes active again.
     await move(boardId, "card-a", "col-done", "col-todo");
     flags = await blockedFlags();

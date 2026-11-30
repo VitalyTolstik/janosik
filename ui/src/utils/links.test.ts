@@ -118,6 +118,100 @@ describe("cardLinkIndex", () => {
     expect(cardLinkIndex(cards, board).factsOf("c-2").blocked).toBe(false);
   });
 
+  it("keeps the server blocked fact on a stale detail with no rows", () => {
+    const cards: Board["cards"] = {
+      "c-a": card("c-a", "Blocker A", {
+        readModel: {
+          descriptionChars: 0,
+          checklistItemCount: 0,
+          checklistDoneCount: 0,
+          linkCount: 1,
+          blocked: false,
+          detailLoaded: false,
+        },
+      }),
+      "c-c": card("c-c", "Blocker C", {
+        readModel: {
+          descriptionChars: 0,
+          checklistItemCount: 0,
+          checklistDoneCount: 0,
+          linkCount: 1,
+          blocked: false,
+          detailLoaded: false,
+        },
+      }),
+      "c-b": card("c-b", "Blocked B", {
+        readModel: {
+          descriptionChars: 0,
+          checklistItemCount: 0,
+          checklistDoneCount: 0,
+          linkCount: 2,
+          blocked: true,
+          detailLoaded: true,
+          reverseLinksStale: true,
+        },
+      }),
+    };
+    const board = {
+      columns: [
+        { id: "todo", cardIds: ["c-b", "c-c"] },
+        { id: "done", cardIds: ["c-a"] },
+      ],
+    };
+    // A stale detail cannot prove the absence of C; the server fact wins.
+    expect(cardLinkIndex(cards, board).factsOf("c-b").blocked).toBe(true);
+
+    const unblocked = {
+      ...cards,
+      "c-b": {
+        ...cards["c-b"]!,
+        readModel: { ...cards["c-b"]!.readModel!, blocked: false },
+      },
+    };
+    expect(cardLinkIndex(unblocked, board).factsOf("c-b").blocked).toBe(false);
+  });
+
+  it("treats a loaded summary source by its column, not stale fromDone", () => {
+    const cards: Board["cards"] = {
+      "c-a": card("c-a", "Blocker A", {
+        readModel: {
+          descriptionChars: 0,
+          checklistItemCount: 0,
+          checklistDoneCount: 0,
+          linkCount: 1,
+          blocked: false,
+          detailLoaded: false,
+        },
+      }),
+      "c-b": card("c-b", "Blocked B", {
+        readModel: {
+          descriptionChars: 0,
+          checklistItemCount: 0,
+          checklistDoneCount: 0,
+          linkCount: 1,
+          blocked: false,
+          detailLoaded: true,
+        },
+        incomingLinks: [
+          {
+            id: "lk-ab",
+            type: "blocks",
+            fromCardId: "c-a",
+            fromArchived: false,
+            fromDone: false,
+          },
+        ],
+      }),
+    };
+    const board = {
+      columns: [
+        { id: "todo", cardIds: ["c-b"] },
+        { id: "done", cardIds: ["c-a"] },
+      ],
+    };
+    expect(cardLinkIndex(cards, board).factsOf("c-b").blocked).toBe(false);
+  });
+
   it("trusts fromDone on a detail reverse row without the source card", () => {
     const cards: Board["cards"] = {
       "c-2": card("c-2", "Alpha", {

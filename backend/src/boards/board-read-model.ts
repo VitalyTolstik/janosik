@@ -945,7 +945,12 @@ export class BoardReadModelService {
         type: link.type as CardLink["type"],
         fromCardId: link.fromCardId,
         fromArchived: link.fromCard.archivedAt !== null,
-        fromDone: doneColumnIds.has(link.fromCard.columnId),
+        // Optional: only the active transition adds noise. A missing flag
+        // means "not Done", so older readers and the common path stay
+        // byte-identical.
+        ...(doneColumnIds.has(link.fromCard.columnId)
+          ? { fromDone: true }
+          : {}),
       }));
   }
 

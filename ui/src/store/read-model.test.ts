@@ -787,7 +787,11 @@ describe("read-model adapters (TASK-200.9)", () => {
       detailLoaded: true,
       reverseLinksStale: true,
     });
-    expect(next.cards["c-1"].incomingLinks).toBeUndefined();
+    // Keep the last complete reverse view until the detail refetch; the
+    // stale flag stops the index from treating it as authoritative.
+    expect(next.cards["c-1"].incomingLinks).toEqual([
+      expect.objectContaining({ id: "l-old", fromCardId: "source-old" }),
+    ]);
     expect(next.cards["c-1"].description).toBe("body");
   });
 

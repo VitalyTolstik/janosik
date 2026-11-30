@@ -210,14 +210,18 @@ export function cardLinkIndex(
 
   // A source is live unless it is archived or sits in a Done column. The
   // shared helper is the same rule the reducer, MCP and server use.
+  const activeScope = scope
+    ? {
+        cards,
+        columns: scope.columns,
+        workflow: scope.workflow,
+        columnByCard: layout.columnOf,
+      }
+    : undefined;
   const sourceIsActive = (card: Card): boolean => {
     if (card.archivedAt !== undefined) return false;
-    if (scope === undefined) return true;
-    return isActiveBlocksSource(
-      { cards, columns: scope.columns, workflow: scope.workflow },
-      card.id,
-      layout.done,
-    );
+    if (activeScope === undefined) return true;
+    return isActiveBlocksSource(activeScope, card.id, layout.done);
   };
 
   // TASK-200.9 summary cards carry the server's complete relation count and
@@ -238,7 +242,10 @@ export function cardLinkIndex(
     const draft = draftOf(card.id);
     draft.liveOutgoing = readModel.linkCount;
     draft.blocked = readModel.blocked;
-    draft.authoritative = readModel.detailLoaded === true;
+    // Reverse rows that may be stale cannot prove the absence of a blocker;
+    // keep the server fact authoritative until the detail refetch lands.
+    draft.authoritative =
+      readModel.detailLoaded === true && readModel.reverseLinksStale !== true;
   }
 
   for (const card of Object.values(cards)) {

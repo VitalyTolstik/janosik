@@ -1294,6 +1294,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // Same post-commit signal as dispatch: undo/redo writes history rows.
         live.commits.publish(boardId, cardIdsTouchedBy(action));
         realtimeRef.current?.settled(boardId, outcome.seq);
+        // Mirrors dispatch: a Done-boundary change can leave a summary
+        // target's `blocked` fact stale. Deferred MOVE_CARD/UNARCHIVE_CARD
+        // are applied locally just after this send resolves, but their Done
+        // membership comes from the same board columns, so the pre-apply
+        // board answers `affectsBlockedFacts` correctly.
+        const settledBoard = stateRef.current.find(
+          (entry) => entry.id === boardId,
+        );
+        if (
+          settledBoard !== undefined &&
+          affectsBlockedFacts(settledBoard, action)
+        ) {
+          refetchWantedRef.current.add(boardId);
+          drainRefetchRef.current(boardId);
+        }
       } else if (outcome.uncertainCommandId === undefined) {
         realtimeRef.current?.settled(boardId);
       }

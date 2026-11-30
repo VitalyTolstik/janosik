@@ -22,6 +22,7 @@ import {
 } from "../types/kanban";
 import {
   cardColumnId,
+  cardColumnMap,
   hasLinkedPair,
   isActiveBlocksSource,
   isCardLinkType,
@@ -1271,6 +1272,9 @@ function deleteCard(board: Board, action: DeleteCardAction): Board {
   const cards = { ...board.cards };
   delete cards[action.cardId];
   detachSourceLinks(board, source, cards);
+  // A summary source has no rows to walk, but detail targets know its
+  // reverse row. Remove it (and its degree) even before the refetch.
+  dropIncomingSourceRows(source.id, cards);
   detachIncomingLinks(source, cards);
   const columns = board.columns.map((col) => ({
     ...col,
@@ -1331,7 +1335,12 @@ function archiveCard(
 
 /** The link scope of a reducer board plus a maybe-updated card map. */
 function linkScope(board: Board, cards: Board["cards"]): CardLinkScope {
-  return { cards, columns: board.columns, workflow: board.workflow };
+  return {
+    cards,
+    columns: board.columns,
+    workflow: board.workflow,
+    columnByCard: cardColumnMap(board.columns),
+  };
 }
 
 /**
@@ -1367,12 +1376,12 @@ function hasActiveIncomingBlock(
       continue;
     }
     const source = scope.cards?.[entry.fromCardId];
-    if (
-      source !== undefined &&
-      (source.readModel === undefined || source.readModel.detailLoaded)
-    ) {
+    if (source !== undefined) {
+      // Loaded summary or detail: the board layout is fresher than
+      // `fromDone`, which a move can leave behind.
       if (isActiveBlocksSource(scope, source.id)) return true;
     } else {
+      // The early guard already dropped archived and Done rows.
       return true;
     }
   }
@@ -1410,6 +1419,10 @@ function recomputeBlockedFacts(board: Board): Board["cards"] {
       ) {
         continue;
       }
+      // `linkCount` is the server's degree in BOTH directions. The row
+      // counts once towards the source's outgoing side and once towards
+      // the target's incoming side.
+      relationOf(source.id).ids.add(link.id);
       const relation = relationOf(link.targetCardId);
       relation.ids.add(link.id);
       if (link.type === "blocks" && active) relation.activeBlocks = true;
@@ -1422,12 +1435,14 @@ function recomputeBlockedFacts(board: Board): Board["cards"] {
       relation.ids.add(incoming.id);
       if (incoming.type !== "blocks") continue;
       const source = board.cards[incoming.fromCardId];
-      const resolved =
-        source !== undefined &&
-        (source.readModel === undefined || source.readModel.detailLoaded);
-      const active = resolved
-        ? isActiveBlocksSource(scope, source.id, doneColumnIds)
-        : !incoming.fromArchived && incoming.fromDone !== true;
+      // A loaded source — summary or detail — gets its liveness and Done
+      // membership from the board layout, never from a possibly stale
+      // `fromDone` flag. Only a source this node never loaded falls back to
+      // the server flags.
+      const active =
+        source !== undefined
+          ? isActiveBlocksSource(scope, source.id, doneColumnIds)
+          : !incoming.fromArchived && incoming.fromDone !== true;
       if (active) relation.activeBlocks = true;
     }
   }
@@ -1533,6 +1548,36 @@ function detachSourceLinks(
           }
         : {}),
     };
+  }
+}
+
+/**
+ * Drop every detail reverse row held by `sourceId`. Used when a deleted
+ * source is a summary and its row list is not loaded: the target's reverse
+ * set still names the card and must not keep it active until a refetch.
+ */
+function dropIncomingSourceRows(sourceId: string, cards: Board["cards"]): void {
+  for (const card of Object.values(cards)) {
+    if (!card.incomingLinks?.some((entry) => entry.fromCardId === sourceId)) {
+      continue;
+    }
+    const remaining = card.incomingLinks.filter(
+      (entry) => entry.fromCardId !== sourceId,
+    );
+    const removed = card.incomingLinks.length - remaining.length;
+    const next: Card = { ...card };
+    if (remaining.length > 0) next.incomingLinks = remaining;
+    else delete next.incomingLinks;
+    if (card.readModel !== undefined) {
+      next.readModel = {
+        ...card.readModel,
+        linkCount: Math.max(0, card.readModel.linkCount - removed),
+        // The rows just changed without a detail read; the open dialog must
+        // refresh them on its next load.
+        ...(card.readModel.detailLoaded ? { reverseLinksStale: true } : {}),
+      };
+    }
+    cards[card.id] = next;
   }
 }
 
@@ -3551,7 +3596,13 @@ function mergeFreshLinkFacts(
   return merged;
 }
 
-/** Mark cached detail's reverse rows stale without dropping the body. */
+/**
+ * Mark cached detail's reverse rows stale without dropping the body or the
+ * rows. The dialog keeps its last complete view (no empty intermediate
+ * flash); the link index treats the stale detail as non-authoritative and
+ * keeps the fresh server `blocked` fact, and the next detail read replaces
+ * the rows.
+ */
 function markReverseLinksStale(existing: Card): Card {
   if (
     existing.readModel === undefined ||
@@ -3564,17 +3615,27 @@ function markReverseLinksStale(existing: Card): Card {
     ...existing,
     readModel: { ...existing.readModel, reverseLinksStale: true },
   };
-  delete merged.incomingLinks;
   return merged;
 }
 
-/** Identity of the reverse relation set (ids, types, sources, archive state). */
+/**
+ * Identity of the reverse relation set (ids, types, sources, archive/Done
+ * state) plus the server's fresh degree and blocked fact. A summary refresh
+ * can change Done membership without a new `updatedAt`; keeping those facts
+ * in the identity prevents the hydration from being discarded.
+ */
 function sameIncomingLinks(left: Card, right: Card): boolean {
+  if (
+    left.readModel?.linkCount !== right.readModel?.linkCount ||
+    left.readModel?.blocked !== right.readModel?.blocked
+  ) {
+    return false;
+  }
   const key = (card: Card) =>
     (card.incomingLinks ?? [])
       .map(
         (link) =>
-          `${link.id}:${link.type}:${link.fromCardId}:${link.fromArchived ? 1 : 0}`,
+          `${link.id}:${link.type}:${link.fromCardId}:${link.fromArchived ? 1 : 0}:${link.fromDone ? 1 : 0}`,
       )
       .sort()
       .join("|");

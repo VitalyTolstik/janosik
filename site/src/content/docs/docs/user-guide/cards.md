@@ -117,7 +117,11 @@ from `blocks`, `is blocked by`, `relates to`, `duplicates` or `is duplicated
 by`, then search for a card and press Enter. The editor closes after you add a
 link, press `Cancel`, or click outside it; existing links stay listed. A link
 row opens the linked card; a remove button appears on hover. A `blocks` link
-that would create a circular dependency is refused.
+that would create a circular dependency is refused. A blocker that reaches a
+Done column stops blocking (the row stays and becomes active again if the card
+leaves Done). Done is the board's configured Done columns, or its last column
+when none is configured; a one-column board therefore treats that column as
+Done.
 
 ### Cover
 
