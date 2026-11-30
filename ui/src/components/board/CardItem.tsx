@@ -287,6 +287,9 @@ function CardItemView({
   // deliberately absent — not merely disabled — for VIEWERs, archived and
   // public boards.
   const canAssignHere = canAssign && !readOnly && boardId !== undefined;
+  // The empty avatar's 44 px touch target reaches up from the footer into
+  // the labels row. Reserve its lane there so no chip sits under the control.
+  const showEmptyAssignee = canAssignHere && card.assigneeId === undefined;
 
   function cardFace(open: (anchor?: Element | null) => void) {
     return (
@@ -594,7 +597,7 @@ function CardItemView({
               <PriorityBadge priority={priority} />
               {card.assigneeId ? (
                 <AssigneeBadge assigneeId={card.assigneeId} boardId={boardId} />
-              ) : canAssignHere ? (
+              ) : showEmptyAssignee ? (
                 <CardAssignee
                   boardId={boardId}
                   cardId={card.id}
@@ -668,7 +671,14 @@ function CardItemView({
               <div
                 data-testid="card-labels"
                 aria-label={labels.map((label) => label.name).join(", ")}
-                className="flex h-[19px] shrink-0 flex-wrap content-start items-center gap-1 overflow-hidden"
+                className={cn(
+                  "flex h-[19px] shrink-0 flex-wrap content-start items-center gap-1 overflow-hidden",
+                  showEmptyAssignee && "pr-12 lg:pr-9",
+                  // A three-label card keeps all chips on their one visible
+                  // row: they shrink/ellipsize instead of wrapping under the
+                  // empty avatar's reserved lane.
+                  showEmptyAssignee && labels.length <= 3 && "flex-nowrap",
+                )}
               >
                 {labels.map((label) => (
                   <span
@@ -769,7 +779,7 @@ function CardItemView({
                     assigneeId={card.assigneeId}
                     boardId={boardId}
                   />
-                ) : canAssignHere ? (
+                ) : showEmptyAssignee ? (
                   <CardAssignee
                     boardId={boardId}
                     cardId={card.id}

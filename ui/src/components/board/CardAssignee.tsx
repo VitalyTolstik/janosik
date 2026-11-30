@@ -159,7 +159,7 @@ export function CardAssignee({
                   onTouchStart={(event) => event.stopPropagation()}
                   onClick={(event) => event.stopPropagation()}
                   className={cn(
-                    "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2 max-lg:focus-visible:ring-inset max-lg:focus-visible:ring-offset-0",
+                    "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2 max-lg:-translate-y-px max-lg:after:hidden max-lg:focus-visible:ring-inset max-lg:focus-visible:ring-offset-0",
                     compact && "mr-10",
                   )}
                 >

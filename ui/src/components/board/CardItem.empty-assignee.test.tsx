@@ -20,7 +20,7 @@ import {
   createBoardLive,
   type BoardLive,
 } from "@/store/board-live";
-import type { Card } from "@janosik/shared";
+import type { Card, Label } from "@janosik/shared";
 
 const setCardAssign = vi.hoisted(() => vi.fn());
 
@@ -63,6 +63,7 @@ const baseCard: Card = {
 
 function renderCard({
   card = baseCard,
+  labels = [],
   canAssign = true,
   readOnly = false,
   compact = false,
@@ -71,6 +72,7 @@ function renderCard({
   live,
 }: {
   card?: Card;
+  labels?: Label[];
   canAssign?: boolean;
   readOnly?: boolean;
   compact?: boolean;
@@ -86,7 +88,7 @@ function renderCard({
         <BoardLiveProvider live={live}>
           <CardItem
             card={card}
-            labels={[]}
+            labels={labels}
             boardId="b-1"
             canAssign={canAssign}
             readOnly={readOnly}
@@ -178,6 +180,26 @@ describe("empty assignee avatar (JC-025)", () => {
     expect(emptyAvatar().classList.contains("mr-10")).toBe(true);
   });
 
+  it("keeps the labels row clear of the 44px empty avatar", () => {
+    // jsdom has no layout; the geometry contract is the reserved right lane
+    // plus a 44px-only hit box at <=lg (the pseudo hit area is disabled).
+    const labels: Label[] = [
+      { id: "l-1", name: "Design", color: "blue" },
+      { id: "l-2", name: "Backend", color: "green" },
+      { id: "l-3", name: "Urgent", color: "red" },
+    ];
+    renderCard({ labels });
+
+    const labelRow = screen.getByTestId("card-labels");
+    expect(labelRow.classList.contains("pr-12")).toBe(true);
+    expect(labelRow.classList.contains("lg:pr-9")).toBe(true);
+    expect(labelRow.classList.contains("flex-nowrap")).toBe(true);
+    expect(emptyAvatar().classList.contains("max-lg:after:hidden")).toBe(true);
+    expect(emptyAvatar().classList.contains("max-lg:-translate-y-px")).toBe(
+      true,
+    );
+  });
+
   it("shows the localized tooltip", async () => {
     renderCard();
     const user = userEvent.setup();
@@ -216,7 +238,13 @@ describe("empty assignee avatar (JC-025)", () => {
     const user = userEvent.setup();
 
     await user.click(emptyAvatar());
-    expect(await screen.findByTestId("card-assignee-input")).toBeVisible();
+    const input = await screen.findByTestId("card-assignee-input");
+    expect(input).toBeVisible();
+
+    // Pointerdown inside the portaled content must not leave Radix's
+    // "pointer inside" flag set for the next gesture.
+    await user.click(input);
+    expect(input).toHaveFocus();
 
     await user.click(screen.getByTestId("card-title"));
 
