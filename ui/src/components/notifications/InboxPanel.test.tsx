@@ -15,9 +15,9 @@ import type {
 import {
   InboxPanel,
   type InboxPanelProps,
-  type InboxTab,
 } from "@/components/notifications/InboxPanel";
 import { I18nProvider } from "@/i18n";
+import type { InboxTab } from "@/utils/inbox-tab";
 
 const NOW = 1_700_000_000_000;
 
@@ -177,9 +177,10 @@ describe("InboxPanel (INBOX-03)", () => {
     });
 
     const headings = screen
-      .getAllByRole("heading", { level: 3 })
+      .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
+      "Inbox",
       "Waiting for you",
       "Mentions",
       "Approvals & agents",

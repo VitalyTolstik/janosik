@@ -55,6 +55,19 @@ describe("BrowserRouter routing", () => {
     ).toBeDefined();
   });
 
+  it("opens the real /inbox route and its tab deep links", async () => {
+    visit("/inbox?tab=invitations");
+    expect(
+      await screen.findByRole("heading", { name: "Inbox" }, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(screen.getByTestId("inbox-tab-invitations")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("Personal inbox")).toBeVisible();
+    expect(screen.queryByText("Page not found")).toBeNull();
+  });
+
   it("returns from agents to the board through the brand link", async () => {
     localStorage.setItem(
       "janosik-boards",

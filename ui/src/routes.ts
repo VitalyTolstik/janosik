@@ -18,6 +18,8 @@ export const routes = {
   impersonate: "/impersonate",
   /** Agents console (TASK-166.13) — sessions across the caller's boards. */
   agents: "/agents",
+  /** Personal inbox page (INBOX-04) — bell preview plus read history. */
+  inbox: "/inbox",
   /** Detail of one agent token and its sessions. */
   agentPattern: "/agents/:tokenId",
   agent: (tokenId: string) => `/agents/${encodeURIComponent(tokenId)}`,
