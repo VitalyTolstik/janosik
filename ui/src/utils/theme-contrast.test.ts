@@ -169,6 +169,43 @@ describe.each(themes)("$name theme contrast pairs", ({ name, css, ui }) => {
     }
   });
 
+  it("INBOX-04 count badges clear AA on the 10% primary tint", () => {
+    const text = ui["--tab-text"];
+    expect(text, "--tab-text is defined").toBeTruthy();
+    for (const surface of surfaces) {
+      expect(
+        contrast(text, tint(css["--primary"], surface.value, 0.1)),
+        `inbox count badge on ${surface.token}`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("INBOX-04 empty-state CTA uses the readable action fill", () => {
+    const background = ui["--action-primary"];
+    const foreground = css["--primary-foreground"];
+    expect(background, "--action-primary is defined").toBeTruthy();
+    expect(foreground, "--primary-foreground is defined").toBeTruthy();
+    expect(
+      contrast(foreground, background),
+      "empty-state CTA foreground on action-primary",
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("INBOX-04 text links clear AA on surfaces and the approvals tint", () => {
+    const text = ui["--tab-text"];
+    expect(text, "--tab-text is defined").toBeTruthy();
+    for (const surface of surfaces) {
+      expect(
+        contrast(text, surface.value),
+        `inbox link on ${surface.token}`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(text, tint(css["--warning"], surface.value, 0.06)),
+        `approvals banner link on ${surface.token}`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("avatar initials clear AA on every palette hue", () => {
     const ink = ui["--avatar-ink"];
     const inverse = ui["--avatar-ink-inverse"];
@@ -367,6 +404,8 @@ describe("tinted-state classes in components", () => {
     "components/board/WatchView.tsx",
     "components/board/workflow/TransitionList.tsx",
     "components/board/UserProfileDialog.tsx",
+    "components/notifications/InboxPanel.tsx",
+    "components/notifications/InboxPage.tsx",
   ] as const;
 
   const TINTED_TEXT_RULES = [
@@ -406,5 +445,23 @@ describe("tinted-state classes in components", () => {
         "text-(--tab-text)",
       );
     }
+  });
+
+  it("keeps INBOX-04 counts and links on tint-safe tokens", () => {
+    const panel = read("components/notifications/InboxPanel.tsx");
+    const page = read("components/notifications/InboxPage.tsx");
+    // Tab and rail count badges share the 10% primary tint.
+    expect(panel).toContain("bg-primary/10 text-(--tab-text)");
+    expect(page).toContain("bg-primary/10 text-(--tab-text)");
+    // The Approvals banner link sits on a warning tint.
+    expect(panel).toContain(
+      "font-semibold text-(--tab-text) underline-offset-2 hover:underline",
+    );
+    // Both empty-state links use the tab token; the CTA itself is the default
+    // Button (action-primary fill), never a raw `bg-primary` fill.
+    expect(panel).toContain(
+      "font-semibold text-(--tab-text) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11",
+    );
+    expect(panel).toContain('<Button asChild className="max-lg:min-h-11">');
   });
 });
