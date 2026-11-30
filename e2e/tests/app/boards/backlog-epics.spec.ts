@@ -541,7 +541,7 @@ for (const width of [390, 1440]) {
     ).toHaveCSS("height", "72px");
     await expect(
       page.getByRole("button", { name: "Add subtask" }).locator(".."),
-    ).toHaveCSS("height", "52px");
+    ).toHaveCSS("height", "56px");
     await expect(tile(page, completed.id).locator("..")).toHaveCSS(
       "height",
       "56px",

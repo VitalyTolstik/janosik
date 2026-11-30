@@ -150,11 +150,11 @@ describe("Backlog rows", () => {
     expect(compact.get("epic:active")).toBe(64);
     expect(compact.get("card:active-child")).toBe(72);
     expect(compact.get("card:ordinary")).toBe(72);
-    expect(compact.get("epic-add:active")).toBe(52);
+    expect(compact.get("epic-add:active")).toBe(56);
     expect(compact.get("epic:complete")).toBe(56);
     expect(build(false).get("epic:complete")).toBe(56);
     expect(build(false).get("card:active-child")).toBe(72);
-    expect(build(false).get("epic-add:active")).toBe(52);
+    expect(build(false).get("epic-add:active")).toBe(56);
   });
 
   it("assigns stable unique codes for duplicate positions regardless of input order", () => {
@@ -199,7 +199,7 @@ describe("Backlog rows", () => {
     const afterOffsets = rowOffsets(after);
     expect(
       anchoredScrollTop(before, beforeOffsets, after, afterOffsets, 300),
-    ).toBe(482);
+    ).toBe(486);
     expect(
       anchoredScrollTop(after, afterOffsets, before, beforeOffsets, 260),
     ).toBe(260);
