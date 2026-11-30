@@ -17,7 +17,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { clampToastTopBase } from "@/components/announcements/announcement-layout";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 /**
  * Lightweight toast notifications — a fixed top-right stack of surface cards
@@ -182,9 +184,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Publish the chrome and toast geometry for the other notification surface.
-  // The toast top offset follows the real header and board toolbar, so admin,
-  // agents and the board do not share a hard-coded 232/112 px guess. The
-  // announcement stack reads the toast bottom to cap itself above it.
+  // Only explicit top chrome is measured: the app/admin header, the board
+  // toolbar, the admin page header and a genuinely sticky admin table head
+  // whose top is at the top of the viewport. Arbitrary below-fold headings or
+  // tables must never push the toast stack off-screen.
   useEffect(() => {
     const root = document.documentElement;
     const region = regionRef.current;
@@ -193,29 +196,38 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     let lastBottom = -1;
     let regionObserver: ResizeObserver | null = null;
     const sync = () => {
-      // The toast must clear whatever chrome currently sits at the top of this
-      // surface: the app header, the board toolbar, an admin page title, an
-      // admin table header or an agents tab strip. Measuring first matches is
-      // enough — they are the topmost ones in the document.
-      const chromeCandidates = [
-        "header",
-        '[data-testid="board-toolbar"]',
-        '#admin-main [data-testid="admin-page-header"]',
-        "#admin-main h1",
-        "#admin-main thead",
-        "main h1",
-        'main [role="tablist"]',
-      ];
+      const topLimit = Math.min(window.innerHeight * 0.45, 360);
       let chromeBottom = 0;
-      for (const selector of chromeCandidates) {
-        const rect = document
-          .querySelector<HTMLElement>(selector)
-          ?.getBoundingClientRect();
-        if (rect !== undefined && rect.height > 0) {
-          chromeBottom = Math.max(chromeBottom, rect.bottom);
+      const consider = (element: Element | null) => {
+        if (element === null) return;
+        const rect = element.getBoundingClientRect();
+        if (
+          rect.height <= 0 ||
+          rect.top < 0 ||
+          rect.top > topLimit ||
+          rect.bottom > window.innerHeight
+        ) {
+          return;
+        }
+        chromeBottom = Math.max(chromeBottom, rect.bottom);
+      };
+      consider(document.querySelector("header"));
+      consider(document.querySelector('[data-testid="board-toolbar"]'));
+      consider(
+        document.querySelector('#admin-main [data-testid="admin-page-header"]'),
+      );
+      for (const th of document.querySelectorAll<HTMLElement>(
+        "#admin-main th",
+      )) {
+        if (window.getComputedStyle(th).position === "sticky") {
+          consider(th);
         }
       }
-      const base = Math.ceil(chromeBottom + 8);
+      // Keep at least one toast card visible even if chrome is unexpectedly
+      // tall; the short-viewport cap below handles the rest.
+      const base = Math.ceil(
+        clampToastTopBase(chromeBottom, window.innerHeight) + 8,
+      );
       if (base !== lastBase) {
         lastBase = base;
         root.style.setProperty("--janosik-toast-top-base", `${base}px`);
@@ -243,14 +255,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       regionObserver.observe(region);
     }
     const mutation = new MutationObserver(schedule);
-    mutation.observe(document.body, { childList: true, subtree: true });
+    mutation.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "lang", "dir"],
+    });
     window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    void document.fonts?.ready.then(schedule);
     return () => {
       bodyObserver.disconnect();
       regionObserver?.disconnect();
       mutation.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
       root.style.removeProperty("--janosik-toast-top-base");
       root.style.removeProperty("--janosik-toast-stack-bottom");
     };
@@ -294,11 +315,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         ref={regionRef}
         // The measured header + board toolbar keep the stack below real
-        // controls; the sheet adds its own header inset when open. Side insets
-        // follow safe-area-left/right in landscape.
-        className="janosik-toast-region pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 sm:left-auto sm:w-80"
+        // controls; the sheet adds its own header inset when open. The
+        // stack scrolls inside the short-viewport cap, so its last card and X
+        // stay reachable. Side insets follow safe-area-left/right.
+        className={cn(
+          "janosik-toast-region fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 overscroll-contain sm:left-auto sm:w-80",
+          toasts.length > 0
+            ? "pointer-events-auto overflow-y-auto"
+            : "pointer-events-none overflow-visible",
+        )}
         style={{
           top: "max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px))",
+          // Reserve a compact announcement pill under the stack on short
+          // landscape viewports; the stack scrolls inside the rest.
+          maxHeight:
+            "calc(100dvh - max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px)) - 1rem - 4.5rem)",
         }}
         role="region"
         aria-label={t("common.notifications")}

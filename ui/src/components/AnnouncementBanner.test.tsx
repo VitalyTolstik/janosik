@@ -135,10 +135,9 @@ describe("AnnouncementBanner", () => {
     expect(banner.className).toContain(
       "bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))]",
     );
-    expect(banner.className).toContain("flex-col-reverse");
+    expect(banner.className).toContain("flex-col");
     expect(banner.className).toContain("pointer-events-none");
-    expect(banner.className).toContain("janosik-announcement-stack");
-    expect(banner.className).toContain("overflow-y-auto");
+    expect(banner.className).toContain("janosik-announcement-shell");
     expect(banner.className).toContain("z-[45]");
     expect(banner.className).toContain("sm:w-[380px]");
     expect(banner.className).toContain(
@@ -147,11 +146,15 @@ describe("AnnouncementBanner", () => {
     expect(banner.className).toContain(
       "right-[max(1rem,env(safe-area-inset-right))]",
     );
-    // The server returns newest first; column-reverse paints that order from
-    // the bottom corner upward.
+    expect(
+      banner.querySelector(".janosik-announcement-stack")?.className,
+    ).toContain("overflow-y-auto");
+    // The server returns newest first; the render reverses it so the newest
+    // card is the last DOM child at the bottom corner.
     const cards = banner.querySelectorAll("[data-tone]");
     expect(cards).toHaveLength(3);
-    expect(cards[0]).toHaveTextContent("First");
+    expect(cards[0]).toHaveTextContent("Third");
+    expect(cards[cards.length - 1]).toHaveTextContent("First");
     for (const card of cards) {
       expect(card.className).toContain("pointer-events-auto");
     }
@@ -199,6 +202,37 @@ describe("AnnouncementBanner", () => {
     expect(cta.getAttribute("rel")).toContain("noopener");
     expect(cta.getAttribute("rel")).toContain("noreferrer");
     expect(screen.queryByTestId("announcement-cta-a-plain")).toBeNull();
+  });
+
+  it("collapses to an explicit button on a short viewport and expands again", async () => {
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(390);
+    const root = document.documentElement;
+    root.style.setProperty("--janosik-toast-top-base", "182px");
+    root.style.setProperty("--janosik-toast-stack-bottom", "302px");
+    try {
+      activeAnnouncements.mockResolvedValue([
+        announcement({ id: "a-1", title: "First" }),
+        announcement({ id: "a-2", title: "Second" }),
+        announcement({ id: "a-3", title: "Third" }),
+        announcement({ id: "a-4", title: "Fourth" }),
+      ]);
+      renderBanner();
+
+      const expand = await screen.findByTestId("announcement-expand");
+      expect(expand).toHaveTextContent("Announcements (4)");
+      await userEvent.click(expand);
+
+      expect(
+        await screen.findByTestId("announcement-collapse"),
+      ).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(
+        4,
+      );
+    } finally {
+      height.mockRestore();
+      root.style.removeProperty("--janosik-toast-top-base");
+      root.style.removeProperty("--janosik-toast-stack-bottom");
+    }
   });
 
   it("falls back to the info tone for an unknown wire level", async () => {

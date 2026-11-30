@@ -502,3 +502,38 @@ test("B15/ADM-X12: board detail archive is confirmed and delete ends in an error
   await expectAudit(admin, { action: "board.unarchive", targetId: board.id });
   await expectAudit(admin, { action: "board.delete", targetId: board.id });
 });
+
+test("toast top inset ignores below-fold tables on board and card detail", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Inset column");
+  const cardId = await board.card(column, "Inset card");
+  await loginAsMaster(page, ownerCredentials());
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const path of [`boards/${board.id}`, `cards/${cardId}`]) {
+      await page.goto(adminPath(path), { waitUntil: "domcontentloaded" });
+      await expect(page.locator("main").first()).toBeVisible();
+      const state = await page.evaluate(() => {
+        const base = Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue(
+            "--janosik-toast-top-base",
+          ),
+        );
+        const region = document.querySelector<HTMLElement>(
+          ".janosik-toast-region",
+        );
+        return { base, top: region?.getBoundingClientRect().top ?? null };
+      });
+      // Chrome offset is clamped to innerHeight - 120 before the 8 px gap.
+      expect(state.base).toBeLessThanOrEqual(viewport.height - 112);
+      expect(state.top).not.toBeNull();
+      expect(state.top!).toBeLessThan(viewport.height);
+    }
+  }
+});

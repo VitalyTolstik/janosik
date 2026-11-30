@@ -122,6 +122,10 @@ describe("Toast", () => {
     expect(region.style.top).toContain("env(safe-area-inset-top)");
     expect(region.style.top).toContain("var(--janosik-toast-top-base");
     expect(region.style.top).toContain("var(--janosik-toast-top-inset");
+    // The short-viewport cap leaves a compact announcement pill below the
+    // scrolling toast stack.
+    expect(region.style.maxHeight).toContain("4.5rem");
+    expect(region.style.maxHeight).toContain("100dvh");
     // The provider publishes the measured chrome bottom for the announcement
     // stack and for the toast's own top: no hard-coded 232/112 px.
     expect(

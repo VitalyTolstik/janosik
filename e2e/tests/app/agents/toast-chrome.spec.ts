@@ -60,6 +60,9 @@ async function expectToastClear(page: Page, dialog: Locator, toast: Locator) {
       document.querySelector<HTMLElement>(".janosik-toast-region")!,
     ).top,
   }));
+  expect(state.inset.trim()).not.toBe("");
+  expect(Number.parseFloat(state.inset)).toBeGreaterThan(0);
+  expect(Number.parseFloat(state.top)).toBeGreaterThan(0);
   expect(intersect(toastBox!, closeBox!), `toast ∩ close ${state.open}`).toBe(
     false,
   );

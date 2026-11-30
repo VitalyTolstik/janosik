@@ -83,7 +83,9 @@ export function AnnouncementCard({
 }: AnnouncementCardProps) {
   // The backend casts a free-form DB string; an unknown legacy value must not
   // crash the whole announcement stack.
-  const toneLevel: AnnouncementLevel = level in TONE_STYLES ? level : "info";
+  const toneLevel: AnnouncementLevel = Object.hasOwn(TONE_STYLES, level)
+    ? level
+    : "info";
   const tone = TONE_STYLES[toneLevel];
   // Errors and warnings interrupt a screen reader; info/success are polite.
   const role =

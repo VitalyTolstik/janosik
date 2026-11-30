@@ -709,11 +709,12 @@ html.light {
       color var(--janosik-duration-fast) var(--janosik-ease-out);
   }
 }
-/* The announcement corner stack is capped against the measured toast bottom
+/* The announcement corner shell is capped against the measured toast bottom
  * (and the header/board-toolbar top) so the two floating surfaces never
- * overlap. When many cards do not fit, the stack scrolls with the newest card
- * closest to the corner. */
-.janosik-announcement-stack {
+ * overlap. When many cards do not fit, the inner stack scrolls with the newest
+ * card closest to the corner and an explicit "Earlier announcements" control.
+ * The short-viewport collapse raises this shell above the transient toasts. */
+.janosik-announcement-shell {
   max-height: calc(
     100vh -
       max(
@@ -730,6 +731,23 @@ html.light {
       ) -
       2rem - env(safe-area-inset-bottom) - var(--janosik-bulk-bar-inset, 0px)
   );
+}
+
+.janosik-announcement-shell--expanded {
+  max-height: calc(100vh - 2rem - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-bottom));
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: color-mix(in oklab, var(--card) 94%, transparent);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.18);
+  backdrop-filter: blur(12px);
+}
+
+.janosik-announcement-scrollable {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
 }
 
 /* Toast entrance — slides in from the bottom-right with a soft scale. */
@@ -759,7 +777,7 @@ html.light {
 @keyframes janosik-toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateY(-10px) scale(0.97);
   }
   to {
     opacity: 1;
