@@ -4,6 +4,8 @@ The saved PostgreSQL card row is the authority for `issueKey`. Recovery keeps an
 
 The card purge cutoff is `deletedAt <= now - retentionDays`. The window comes from saved Ops settings, then `PURGE_AFTER_DAYS` (30 days by default). An owner-triggered purge can supply a 1–3,650 day override for that sweep. Scheduled maintenance runs every 60 minutes by default and can be rescheduled or disabled. A row can therefore remain past the cutoff until a sweep actually deletes it. Archiving alone leaves `deletedAt` null and starts no purge clock.
 
+Demo cleanup can remove recorded demo rows immediately under the board lock when a demo stops or provisioning rolls back. That purge has no time window and the same missing-target rule applies.
+
 | Entry point | Saved row still exists | Row physically purged |
 | --- | --- | --- |
 | `RESTORE_CARD` via command, batch or plan, including undo of `DELETE_CARD` | Uses the stored key. A live destination is required when the snapshot names a column. | `404 restore_target_missing` |
