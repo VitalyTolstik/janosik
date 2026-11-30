@@ -105,6 +105,18 @@ independent work, but leave completed implementation in Review with a clear
 handoff and release the lease until the review policy is resolved. A timeout or
 silence is not approval. Reuse the user's answer for subsequent cards in scope.
 
+If `janosik_get_workflow` reports `enabled: true`, the board's **Control
+transitions between columns** is on. A controlled edge is a human gate, not an
+auto-approval: ask the user for an explicit "yes" before moving a card across
+it, naming the source, target and rule. Do not infer consent from a general
+"do the task". If the move is refused, tell the user how to resolve it: move
+the card in the browser with an account that has the allowed role, or ask a
+board admin to change the rule in **Board settings → Workflow → Control
+transitions between columns**. Never disable control or edit the workflow to
+get past a rule. A destructive tool's `approval_required` is approved in
+**Agent control → Inbox** on the board; repeat the identical call with the
+returned `approvalId` only after that.
+
 ## Start a session before writing
 
 Open a board-scoped session with `janosik_start_session` before the first

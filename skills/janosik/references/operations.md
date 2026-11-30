@@ -63,7 +63,8 @@ key aimed at another board, or a session-only route. Destructive tools answer
 409 `approval_required` without a trusted-CI key. That response carries the
 created `approvalId`, `planHash` and `expiresAt`; use
 `janosik_get_approval`/`janosik_wait_for_decision`, let a human board ADMIN
-decide in the browser, then repeat the identical call with its `approvalId`.
+decide in **Agent control → Inbox** on the board, then repeat the identical
+call with its `approvalId`.
 `janosik_cancel_approval` withdraws your own pending request. Never self-approve
 or change the plan between request and apply. A missing tool can indicate a
 disabled group or MCP read-only mode.

@@ -90,6 +90,12 @@ For a writer subagent, give it its own Worker key and a paste-ready prompt:
 Read the prompt before launching the subagent; adjust the card id and scope.
 Never put the key in a card, comment or report.
 
+If the board has **Control transitions between columns** enabled, the agent asks
+for an explicit confirmation before moving a card across a rule. You can move the
+card yourself in the browser, or ask a board admin to change the rule in
+**Board settings → Workflow**. Destructive actions are approved in **Agent
+control → Inbox** on the board, not in a chat reply.
+
 ## Files
 
 - `SKILL.md` — the behaviour (read this; it is what a harness loads).

@@ -147,6 +147,12 @@ For a writer subagent, create a second **Worker** key and paste this prompt
 Presets limit a key; they never raise the user's board role. Never put a key in
 a card, comment, report or pull request.
 
+If the board has **Control transitions between columns** enabled, the agent asks
+for an explicit confirmation before moving a card across a rule; you can move
+the card yourself in the browser or change the rule in **Board settings →
+Workflow**. Destructive actions are approved in **Agent control → Inbox** on the
+board, not in a chat reply.
+
 ## Tools
 
 Tools come in groups. By default the server registers the groups that work

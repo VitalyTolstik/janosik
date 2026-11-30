@@ -11,6 +11,26 @@ condition, or leave the card where it is and report the blocker. An admin can
 change the rules; an agent cannot. The initial/done columns in the workflow also
 replace the "first column" queue and "last column Done" conventions used below.
 
+## Control is enabled: the user confirms the edge
+
+An enabled workflow is the board's **Control transitions between columns**
+switch. Treat a controlled edge as an explicit human gate:
+
+- Before moving a card across it, ask the user for an explicit "yes" and name
+  the source column, target column and rule. A general "do the task" is not
+  confirmation of a specific transition.
+- If the move is refused, give the user the exact resolution: move the card in
+  the browser with an account that has the allowed role, or ask a board admin to
+  change the rule in **Board settings → Workflow → Control transitions between
+  columns**. Never disable control or rewrite the workflow to get past a rule.
+- A destructive tool's `approval_required` is a different gate: the user opens
+  **Agent control → Inbox** on the board, reviews the exact plan and approves
+  it; you then repeat the identical call with the returned `approvalId`.
+  Never self-approve.
+
+If control is disabled, the server does not enforce the listed transitions, but
+the review policy still does. Do not enable control on your own.
+
 ## Find or create the board and task
 
 Use `janosik_list_boards` and the user's project context to find the intended
