@@ -50,7 +50,9 @@ export async function persistBoard(
   // Imports create a brand-new board, so it gets a fresh prefix and fresh
   // keys — an exported `issueKey` is informational only and is never trusted
   // as an identity (a second import of the same file must not collide).
-  await ensureCardKeyNamespace(tx, created.id, board.title);
+  await ensureCardKeyNamespace(tx, created.id, board.title, {
+    backfillCompleted: true,
+  });
   await tx.boardMember.create({
     data: {
       boardId: created.id,

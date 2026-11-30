@@ -248,13 +248,17 @@ model Board {
 // (`allocateCardIssueKeys`), which is already serialized by the per-board
 // advisory lock; a rollback therefore rolls the counter back with it.
 model BoardCardKeyNamespace {
-  id         String   @id @default(cuid())
-  prefix     String   @unique @db.VarChar(12)
-  boardId    String?  @unique
-  board      Board?   @relation(fields: [boardId], references: [id], onDelete: SetNull)
-  lastNumber Int      @default(0)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id                  String    @id @default(cuid())
+  prefix              String    @unique @db.VarChar(12)
+  boardId             String?   @unique
+  board               Board?    @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  lastNumber          Int       @default(0)
+  // NULL = the board still has cards without keys. Live allocation refuses
+  // to run until the backfill has assigned the whole old range and stamps
+  // this marker, so a new card can never take JC-001 ahead of old cards.
+  backfillCompletedAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 // Public read-only board link (TASK-58, §7.9). A share is its own entity —

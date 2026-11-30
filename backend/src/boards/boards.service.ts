@@ -430,7 +430,9 @@ export class BoardsService {
             // Reserve the board's card-key prefix in the same transaction as
             // the board itself. A collision with an existing (or deleted)
             // board is resolved with a numeric suffix under a global lock.
-            await ensureCardKeyNamespace(tx, created.id, title);
+            await ensureCardKeyNamespace(tx, created.id, title, {
+              backfillCompleted: true,
+            });
             await tx.boardMember.create({
               data: {
                 boardId: created.id,

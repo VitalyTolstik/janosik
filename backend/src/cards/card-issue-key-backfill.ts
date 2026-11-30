@@ -84,20 +84,33 @@ export async function backfillCardIssueKeys(
           // Same advisory lock key as BoardWriteService: never hand out a key
           // while a writer is editing the same board.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${board.id}, 0))`;
+          const namespace = await ensureCardKeyNamespace(
+            tx,
+            board.id,
+            board.title,
+          );
           const missing = await tx.card.findMany({
             where: { issueKey: null, column: { boardId: board.id } },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             take: remaining,
             select: { id: true },
           });
-          if (missing.length === 0) return { count: 0 };
+          if (missing.length === 0) {
+            if (namespace.backfillCompletedAt === null) {
+              await tx.boardCardKeyNamespace.update({
+                where: { boardId: board.id },
+                data: { backfillCompletedAt: new Date() },
+              });
+            }
+            return { count: 0 };
+          }
 
-          await ensureCardKeyNamespace(tx, board.id, board.title);
           const keys = await allocateCardIssueKeys(
             tx,
             board.id,
             missing.length,
             board.title,
+            { allowIncompleteBackfill: true },
           );
           // One UPDATE per row keeps the statement simple and bounded; the
           // batch size caps it. `updatedAt` is intentionally untouched: the
@@ -107,6 +120,15 @@ export async function backfillCardIssueKeys(
             await tx.$executeRaw`
             UPDATE "Card" SET "issueKey" = ${keys[index]!} WHERE "id" = ${card.id}
           `;
+          }
+          const stillMissing = await tx.card.count({
+            where: { issueKey: null, column: { boardId: board.id } },
+          });
+          if (stillMissing === 0) {
+            await tx.boardCardKeyNamespace.update({
+              where: { boardId: board.id },
+              data: { backfillCompletedAt: new Date() },
+            });
           }
           return { count: missing.length };
         },

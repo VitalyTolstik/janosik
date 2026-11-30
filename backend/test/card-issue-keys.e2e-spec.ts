@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import type {
-  Board,
-  BoardCardSearchResult,
-  CommandResponse,
-  WorkspaceSearchResult,
+import {
+  invert,
+  type Board,
+  type BoardAction,
+  type BoardCardSearchResult,
+  type CommandResponse,
+  type WorkspaceSearchResult,
 } from "@janosik/shared";
 import request from "supertest";
 import { AppModule } from "@/app.module";
@@ -66,18 +68,26 @@ describe("Card issue keys (e2e)", () => {
       .then((res) => res.body as Board);
   }
 
-  async function command(
+  function commandRequest(
     boardId: string,
     action: Record<string, unknown>,
     commandId = randomUUID(),
-  ): Promise<CommandResponse> {
+  ) {
     return server()
       .post(`/api/v1/boards/${boardId}/commands`)
       .set(auth())
       .send({
         commandId,
         action: { boardId, at: Date.now(), ...action },
-      })
+      });
+  }
+
+  async function command(
+    boardId: string,
+    action: Record<string, unknown>,
+    commandId = randomUUID(),
+  ): Promise<CommandResponse> {
+    return commandRequest(boardId, action, commandId)
       .expect(200)
       .then((res) => res.body as CommandResponse);
   }
@@ -149,6 +159,47 @@ describe("Card issue keys (e2e)", () => {
     await prisma.board.delete({ where: { id: first.id } });
     const third = await createBoard("Twin board");
     expect(third.cardKeyPrefix).toBe("TB3");
+  });
+
+  it("reserves distinct prefixes for concurrent same-title board creation", async () => {
+    const [first, second] = await Promise.all([
+      createBoard("Race board"),
+      createBoard("Race board"),
+    ]);
+    expect(new Set([first.cardKeyPrefix, second.cardKeyPrefix])).toEqual(
+      new Set(["RB", "RB2"]),
+    );
+  });
+
+  it("keys starter and template cards through the normal command batch", async () => {
+    const starter = await server()
+      .post("/api/v1/boards")
+      .set(auth())
+      .send({ title: "Boilerplate board", template: "starter" })
+      .expect(201)
+      .then((res) => res.body as Board);
+    expect(starter.cardKeyPrefix).toBe("BB");
+    const starterCards = Object.values(starter.cards);
+    expect(starterCards.length).toBeGreaterThan(0);
+    expect(
+      starterCards.every((card) => /^BB-\d{3,}$/.test(card.issueKey ?? "")),
+    ).toBe(true);
+    expect(new Set(starterCards.map((card) => card.issueKey)).size).toBe(
+      starterCards.length,
+    );
+
+    const template = await server()
+      .post("/api/v1/boards")
+      .set(auth())
+      .send({ title: "Sprint demo", template: "sprint" })
+      .expect(201)
+      .then((res) => res.body as Board);
+    expect(template.cardKeyPrefix).toBe("SD");
+    expect(
+      Object.values(template.cards).every((card) =>
+        /^SD-\d{3,}$/.test(card.issueKey ?? ""),
+      ),
+    ).toBe(true);
   });
 
   it("retries idempotently without consuming a number", async () => {
@@ -322,6 +373,43 @@ describe("Card issue keys (e2e)", () => {
     expect(row.issueKey).toBe("RC-001");
   });
 
+  it("keeps the key through the ADD_CARD inverse and its redo", async () => {
+    const board = await createBoard("Undo keys");
+    await addColumn(board.id, "col-u");
+    const before = await aggregate(board.id);
+    const action = {
+      type: "ADD_CARD",
+      newCardId: "card-u",
+      columnId: "col-u",
+      title: "Undo me",
+      boardId: board.id,
+      at: Date.now(),
+    } as unknown as BoardAction;
+    const created = await command(
+      board.id,
+      action as unknown as Record<string, unknown>,
+    );
+    expect(created.issueKeys).toEqual({ "card-u": "UK-001" });
+
+    const inverse = invert(before, action);
+    if (inverse === null) throw new Error("ADD_CARD has no inverse");
+    await command(board.id, inverse as unknown as Record<string, unknown>);
+    const rowAfterUndo = await prisma.card.findUniqueOrThrow({
+      where: { id: "card-u" },
+      select: { issueKey: true, deletedAt: true },
+    });
+    expect(rowAfterUndo.issueKey).toBe("UK-001");
+    expect(rowAfterUndo.deletedAt).not.toBeNull();
+
+    const redo = await command(
+      board.id,
+      action as unknown as Record<string, unknown>,
+    );
+    expect(redo.issueKeys).toEqual({ "card-u": "UK-001" });
+    const restored = await aggregate(board.id);
+    expect(restored.cards["card-u"]?.issueKey).toBe("UK-001");
+  });
+
   it("assigns fresh keys on import and ignores the exported key", async () => {
     const source = await createBoard("Imported keys");
     await addColumn(source.id, "col-i");
@@ -429,6 +517,78 @@ describe("Card issue keys (e2e)", () => {
     expect(outsiderSearch.matches).toHaveLength(0);
   });
 
+  it("scopes exact-key search to a board-scoped API token", async () => {
+    const scoped = await createBoard("Search keys");
+    await addColumn(scoped.id, "col-scope");
+    await command(scoped.id, {
+      type: "ADD_CARD",
+      newCardId: "card-scope",
+      columnId: "col-scope",
+      title: "Scoped",
+    });
+    const other = await createBoard("Other keys");
+    await addColumn(other.id, "col-other");
+    await command(other.id, {
+      type: "ADD_CARD",
+      newCardId: "card-other",
+      columnId: "col-other",
+      title: "Other",
+    });
+
+    const token = await server()
+      .post("/api/v1/users/me/tokens")
+      .set(auth())
+      .send({
+        name: "issue-key-scope",
+        boardId: scoped.id,
+        scopePreset: "worker",
+      })
+      .expect(201)
+      .then((res) => res.body.token as string);
+
+    const own = await server()
+      .get("/api/v1/boards/search?q=SK2-001")
+      .set({ Authorization: `Bearer ${token}` })
+      .expect(200)
+      .then((res) => res.body as WorkspaceSearchResult);
+    expect(own.matches).toContainEqual(
+      expect.objectContaining({ boardId: scoped.id, matchIn: "issueKey" }),
+    );
+    const foreign = await server()
+      .get("/api/v1/boards/search?q=OK-001")
+      .set({ Authorization: `Bearer ${token}` })
+      .expect(200)
+      .then((res) => res.body as WorkspaceSearchResult);
+    expect(foreign.matches).toHaveLength(0);
+  });
+
+  it("strips keys and the prefix from live and snapshot public routes", async () => {
+    const board = await createBoard("Share keys");
+    await addColumn(board.id, "col-sh");
+    await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-sh",
+      columnId: "col-sh",
+      title: "Shared card",
+    });
+
+    for (const mode of ["live", "snapshot"] as const) {
+      const share = await server()
+        .post(`/api/v1/boards/${board.id}/shares`)
+        .set(auth())
+        .send({ mode })
+        .expect(201)
+        .then((res) => res.body as { token: string });
+      const publicBoard = await server()
+        .get(`/api/v1/share/${share.token}`)
+        .expect(200)
+        .then((res) => res.body.board as Board);
+      expect(publicBoard.cardKeyPrefix).toBeUndefined();
+      expect(publicBoard.cards["card-sh"]?.issueKey).toBeUndefined();
+      expect(publicBoard.cards["card-sh"]?.title).toBe("Shared card");
+    }
+  });
+
   it("backfills deterministically, idempotently and without consuming on dry-run", async () => {
     const board = await createBoard("Backfill keys");
     await addColumn(board.id, "col-b");
@@ -480,6 +640,107 @@ describe("Card issue keys (e2e)", () => {
 
     const again = await backfillCardIssueKeys(prisma, { boardId: board.id });
     expect(again.cards).toBe(0);
+  });
+
+  it("refuses live allocation while a partial backfill still owns the old range", async () => {
+    const board = await createBoard("Pending keys");
+    await addColumn(board.id, "col-p");
+    await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-p1",
+      columnId: "col-p",
+      title: "Old one",
+    });
+    await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-p2",
+      columnId: "col-p",
+      title: "Old two",
+    });
+    await prisma.card.updateMany({
+      where: { column: { boardId: board.id } },
+      data: { issueKey: null },
+    });
+    await prisma.boardCardKeyNamespace.deleteMany({
+      where: { boardId: board.id },
+    });
+
+    // One batch, one card: the namespace still has a missing key and the
+    // live allocator must not issue PK-002 ahead of it.
+    const partial = await backfillCardIssueKeys(prisma, {
+      boardId: board.id,
+      batchSize: 1,
+      limit: 1,
+    });
+    expect(partial.cards).toBe(1);
+
+    const refused = await commandRequest(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-p3",
+      columnId: "col-p",
+      title: "Too early",
+    }).expect(409);
+    expect(refused.body).toMatchObject({ code: "card_keys_backfilling" });
+
+    const rest = await backfillCardIssueKeys(prisma, { boardId: board.id });
+    expect(rest.cards).toBe(1);
+    const created = await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-p3",
+      columnId: "col-p",
+      title: "After backfill",
+    });
+    expect(created.issueKeys).toEqual({ "card-p3": "PK-003" });
+  });
+
+  it("backfills archived and soft-deleted cards", async () => {
+    const board = await createBoard("Trash keys");
+    await addColumn(board.id, "col-t");
+    for (const id of ["card-t1", "card-t2", "card-t3"]) {
+      await command(board.id, {
+        type: "ADD_CARD",
+        newCardId: id,
+        columnId: "col-t",
+        title: id,
+      });
+    }
+    await command(board.id, { type: "ARCHIVE_CARD", cardId: "card-t2" });
+    await command(board.id, { type: "DELETE_CARD", cardId: "card-t3" });
+    await prisma.card.updateMany({
+      where: { column: { boardId: board.id } },
+      data: { issueKey: null },
+    });
+    await prisma.boardCardKeyNamespace.deleteMany({
+      where: { boardId: board.id },
+    });
+
+    const run = await backfillCardIssueKeys(prisma, { boardId: board.id });
+    expect(run.cards).toBe(3);
+    const rows = await prisma.card.findMany({
+      where: { column: { boardId: board.id } },
+      select: { issueKey: true, archivedAt: true, deletedAt: true },
+    });
+    expect(rows.every((row) => /^TK-\d{3,}$/.test(row.issueKey ?? ""))).toBe(
+      true,
+    );
+    expect(rows.some((row) => row.archivedAt !== null)).toBe(true);
+    expect(rows.some((row) => row.deletedAt !== null)).toBe(true);
+  });
+
+  it("creates a namespace for an empty old board and completes it without numbers", async () => {
+    const board = await createBoard("Empty keys");
+    await prisma.boardCardKeyNamespace.deleteMany({
+      where: { boardId: board.id },
+    });
+    const run = await backfillCardIssueKeys(prisma, { boardId: board.id });
+    expect(run.cards).toBe(0);
+    const namespace = await prisma.boardCardKeyNamespace.findUniqueOrThrow({
+      where: { boardId: board.id },
+      select: { prefix: true, lastNumber: true, backfillCompletedAt: true },
+    });
+    expect(namespace.prefix).toBe("EK");
+    expect(namespace.lastNumber).toBe(0);
+    expect(namespace.backfillCompletedAt).not.toBeNull();
   });
 
   async function wipe(db: PrismaService): Promise<void> {

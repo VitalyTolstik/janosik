@@ -19,6 +19,9 @@ const STATEMENTS = [
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Board_deletedAt_idx" ON "Board"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Column_deletedAt_idx" ON "Column"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Card_deletedAt_idx" ON "Card"("deletedAt")`,
+  // Card keys: the migration defers this unique index on a large Card table
+  // so boot cannot take a SHARE lock; run this before `prisma migrate deploy`.
+  `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "Card_issueKey_key" ON "Card"("issueKey")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "CardLink_deletedAt_idx" ON "CardLink"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Label_deletedAt_idx" ON "Label"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Checklist_deletedAt_idx" ON "Checklist"("deletedAt")`,

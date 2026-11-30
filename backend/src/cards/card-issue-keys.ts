@@ -1,3 +1,4 @@
+import { ConflictException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import {
   cardKeyPrefixWithSuffix,
@@ -19,11 +20,15 @@ type Tx = Prisma.TransactionClient;
  */
 const PREFIX_LOCK_NAMESPACE = "janosik:board-card-key-prefix";
 
+/** Stable error code returned while a board's old range is being backfilled. */
+export const CARD_KEYS_BACKFILLING_CODE = "card_keys_backfilling";
+
 export interface CardKeyNamespace {
   id: string;
   prefix: string;
   boardId: string | null;
   lastNumber: number;
+  backfillCompletedAt: Date | null;
 }
 
 /**
@@ -40,6 +45,14 @@ export async function ensureCardKeyNamespace(
   tx: Tx,
   boardId: string,
   title?: string,
+  options: {
+    /**
+     * The caller is creating a board/import that fills every card in the same
+     * transaction, so the old numbering is already complete. Old boards use
+     * the default `false` and must pass the backfill before allocation.
+     */
+    backfillCompleted?: boolean;
+  } = {},
 ): Promise<CardKeyNamespace> {
   const existing = await tx.boardCardKeyNamespace.findUnique({
     where: { boardId },
@@ -77,7 +90,13 @@ export async function ensureCardKeyNamespace(
     });
     if (taken !== null) continue;
     return tx.boardCardKeyNamespace.create({
-      data: { boardId, prefix: candidate, lastNumber: 0 },
+      data: {
+        boardId,
+        prefix: candidate,
+        lastNumber: 0,
+        backfillCompletedAt:
+          options.backfillCompleted === true ? new Date() : null,
+      },
     });
   }
 }
@@ -100,9 +119,40 @@ export async function allocateCardIssueKeys(
   boardId: string,
   count: number,
   title?: string,
+  options: {
+    /**
+     * Only the backfill itself may allocate while the board still has
+     * unkeyed cards. It stamps `backfillCompletedAt` in the final batch.
+     */
+    allowIncompleteBackfill?: boolean;
+  } = {},
 ): Promise<string[]> {
   if (count <= 0) return [];
-  await ensureCardKeyNamespace(tx, boardId, title);
+  const namespace = await ensureCardKeyNamespace(tx, boardId, title);
+  if (
+    namespace.backfillCompletedAt === null &&
+    options.allowIncompleteBackfill !== true
+  ) {
+    // An old board may still have unkeyed cards. Refuse to issue a live
+    // number ahead of them: the backfill owns the whole old range and stamps
+    // the marker in the same transaction as its final batch. A board with no
+    // missing cards (e.g. empty, or created before this check existed) is
+    // completed lazily.
+    const missing = await tx.card.count({
+      where: { issueKey: null, column: { boardId } },
+    });
+    if (missing > 0) {
+      throw new ConflictException({
+        message: "Card keys are being backfilled; retry shortly",
+        code: CARD_KEYS_BACKFILLING_CODE,
+        retryable: true,
+      });
+    }
+    await tx.boardCardKeyNamespace.update({
+      where: { boardId },
+      data: { backfillCompletedAt: new Date() },
+    });
+  }
   const updated = await tx.boardCardKeyNamespace.update({
     where: { boardId },
     data: { lastNumber: { increment: count } },
