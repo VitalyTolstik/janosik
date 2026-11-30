@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import type { Epic } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
@@ -42,6 +42,7 @@ import { useToast } from "@/components/Toast";
 import { useBoardBackground } from "@/hooks/use-board-background";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { EPIC_DETAIL_PARAM, routes } from "@/routes";
 import { useAuth } from "@/auth/AuthContext";
 import { useBoard } from "@/store/BoardContext";
 import { useBoardMembersList } from "@/store/board-live";
@@ -50,6 +51,8 @@ import { CardSelectionProvider } from "@/store/board-selection";
 import { boardBackgroundById } from "@/types/board-background";
 import { hasCard } from "@/utils/card-nav";
 import type { EpicSurfaceHandler } from "@/utils/epic-actions";
+import { appShareUrl } from "@/utils/app-path";
+import { copyText } from "@/utils/clipboard";
 import { createId } from "@/utils/id";
 import {
   filterCardIds,
@@ -118,12 +121,14 @@ export function BoardSection() {
   );
   const savedViewsUserId = user?.id ?? "local";
   const { t, tp } = useI18n();
+  const toast = useToast();
   const { background } = useBoardBackground();
   // The filter lives in the URL (TASK-162 review, F-02): a reload, a shared
   // link and browser Back/Forward all carry the same filtered view. Writes
   // use `replace` so typing a query does not fill the history with a step per
   // keystroke; the open-card param (`?card=`) is preserved by the serializer.
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state: locationState } = useLocation();
   const boardLoaded = board !== undefined;
   const boardEpics = board?.epics;
   const knownEpicIds = useMemo(
@@ -318,11 +323,7 @@ export function BoardSection() {
       readOnly,
     ],
   );
-  const [epicSurface, setEpicSurface] = useState<{
-    kind: "detail" | "create";
-    epicId?: string;
-    edit?: boolean;
-  } | null>(null);
+  const [creatingEpic, setCreatingEpic] = useState(false);
   const [epicConfirm, setEpicConfirm] = useState<{
     kind: "complete" | "delete";
     epicId: string;
@@ -330,6 +331,36 @@ export function BoardSection() {
   const [epicBusy, setEpicBusy] = useState(false);
   const epicFocus = useRef<HTMLElement | null>(null);
   const epicConfirmFocus = useRef<HTMLElement | null>(null);
+  const epicDetailOpener = useRef<{
+    epicId: string;
+    target: HTMLElement;
+  } | null>(null);
+  // A card link takes precedence if an address explicitly contains both IDs.
+  const epicParam = searchParams.get("card")
+    ? null
+    : searchParams.get(EPIC_DETAIL_PARAM);
+  const detailEntry = epicParam === null ? undefined : epics?.get(epicParam);
+  const closeEpicDetail = useCallback(() => {
+    setSearchParams(
+      (current) => {
+        const next = copySearchParamsWithoutLanguageHandoff(current);
+        next.delete(EPIC_DETAIL_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
+  const missingEpicRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (epicParam === null || detailEntry) {
+      missingEpicRef.current = null;
+    } else if (boardLoaded && missingEpicRef.current !== epicParam) {
+      missingEpicRef.current = epicParam;
+      toast.error(t("epic.notFound"));
+      closeEpicDetail();
+    }
+  }, [boardLoaded, closeEpicDetail, detailEntry, epicParam, t, toast]);
 
   /**
    * The tile (or its menu trigger) is unmounted when an epic moves to the
@@ -345,7 +376,7 @@ export function BoardSection() {
     // A status change can replace the footer button that opened the confirm
     // while the detail modal is still open. Keep focus inside that modal.
     const detailDialog = document.querySelector<HTMLElement>(
-      '[data-testid="epic-detail-dialog"]',
+      '[data-testid="epic-detail-dialog"][data-state="open"]',
     );
     const detailControl = detailDialog?.querySelector<HTMLElement>(
       '[data-testid="dialog-close"]',
@@ -359,16 +390,19 @@ export function BoardSection() {
         '[data-testid="epic-completed-fold"]',
       ) ??
       document.querySelector<HTMLElement>('[data-testid="epic-new-trigger"]') ??
-      document.querySelector<HTMLElement>('[data-testid="epic-list-trigger"]');
+      document.querySelector<HTMLElement>(
+        '[data-testid="epic-list-trigger"]',
+      ) ??
+      document.querySelector<HTMLElement>('[data-testid="board-main"]');
     fallback?.focus({ preventScroll: true });
   }, []);
 
   /** Return focus to an epic tile that survived a status change. */
   const restoreEpicTileFocus = useCallback(
     (epicId: string) => {
-      const tile = document.querySelector<HTMLElement>(
-        `[data-epic-id="${epicId}"]`,
-      );
+      const tile = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-epic-id]"),
+      ).find((element) => element.dataset.epicId === epicId);
       const control =
         tile?.querySelector<HTMLElement>('[data-testid="epic-tile-menu"]') ??
         tile?.querySelector<HTMLElement>("button[aria-expanded]");
@@ -492,7 +526,10 @@ export function BoardSection() {
   const deleteEpic = useCallback(
     (epicId: string) => {
       if (!board || readOnly) return;
-      setEpicSurface(null);
+      if (epicParam === epicId) {
+        missingEpicRef.current = epicId;
+        closeEpicDetail();
+      }
       void dispatch({
         type: "DELETE_EPIC",
         boardId: board.id,
@@ -500,23 +537,55 @@ export function BoardSection() {
         at: Date.now(),
       });
     },
-    [board, dispatch, readOnly],
+    [board, closeEpicDetail, dispatch, epicParam, readOnly],
+  );
+
+  const copyEpicLink = useCallback(
+    async (epicId: string) => {
+      if (boardId === undefined) return false;
+      const copied = await copyText(appShareUrl(routes.epic(boardId, epicId)));
+      if (copied) toast.success(t("epic.linkCopied"));
+      else toast.error(t("epic.linkCopyError"));
+      return copied;
+    },
+    [boardId, t, toast],
   );
 
   const handleEpicAction = useCallback<EpicSurfaceHandler>(
     (action, epicId, focus) => {
-      if (focus) epicFocus.current = focus;
       if (action === "create") {
-        if (!readOnly) setEpicSurface({ kind: "create" });
+        if (!readOnly) {
+          epicFocus.current = focus;
+          setCreatingEpic(true);
+        }
         return;
       }
-      if (epicId === null) return;
+      if (boardId === undefined || epicId === null) return;
+      if (action === "copy-link") {
+        void copyEpicLink(epicId);
+        return;
+      }
+      if (action === "open-new-tab") {
+        window.open(
+          appShareUrl(routes.epic(boardId, epicId)),
+          "_blank",
+          "noopener,noreferrer",
+        );
+        return;
+      }
       if (action === "open" || action === "edit") {
-        setEpicSurface({
-          kind: "detail",
-          epicId,
-          edit: action === "edit",
-        });
+        epicDetailOpener.current = focus ? { epicId, target: focus } : null;
+        setSearchParams(
+          (current) => {
+            const next = copySearchParamsWithoutLanguageHandoff(current);
+            next.set(EPIC_DETAIL_PARAM, epicId);
+            next.delete("card");
+            next.delete("comment");
+            next.delete("attachment");
+            return next;
+          },
+          { state: action === "edit" ? { editEpic: epicId } : null },
+        );
         return;
       }
       if (readOnly) return;
@@ -526,15 +595,18 @@ export function BoardSection() {
       }
       if (action === "reopen") setEpicStatus(epicId, "active");
     },
-    [readOnly, requestEpicConfirm, setEpicStatus],
+    [
+      boardId,
+      copyEpicLink,
+      readOnly,
+      requestEpicConfirm,
+      setEpicStatus,
+      setSearchParams,
+    ],
   );
 
   const confirmEntry =
     epicConfirm === null ? undefined : epics?.get(epicConfirm.epicId);
-  const detailEntry =
-    epicSurface?.kind === "detail" && epicSurface.epicId !== undefined
-      ? epics?.get(epicSurface.epicId)
-      : undefined;
 
   const matchCount = filteredIds
     ? Object.values(filteredIds).reduce((sum, ids) => sum + ids.length, 0)
@@ -587,7 +659,6 @@ export function BoardSection() {
   // param opens the dialog in any view; closing the dialog clears the param.
   // Every open path — click included — writes the param, so the address bar
   // is always a copy-pasteable link to the open card.
-  const toast = useToast();
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   // The card deliberately closed a moment ago. The close handler clears the
   // `?card=` param asynchronously; a board update landing in that window
@@ -731,6 +802,7 @@ export function BoardSection() {
       setSearchParams((current) => {
         const next = copySearchParamsWithoutLanguageHandoff(current);
         next.set("card", cardId);
+        next.delete(EPIC_DETAIL_PARAM);
         next.delete("comment");
         next.delete("attachment");
         return next;
@@ -940,16 +1012,24 @@ export function BoardSection() {
             board={board}
             entry={detailEntry}
             members={members}
-            open={epicSurface?.kind === "detail"}
+            open
             readOnly={readOnly}
-            initialEditing={
-              epicSurface?.kind === "detail" && epicSurface.edit === true
-            }
-            returnFocus={epicFocus}
-            onReturnFocus={() => restoreEpicTileFocus(detailEntry.epic.id)}
-            onOpenChange={(open) => {
-              if (!open) setEpicSurface(null);
+            initialEditing={locationState?.editEpic === detailEntry.epic.id}
+            onReturnFocus={() => {
+              const opener = epicDetailOpener.current;
+              if (
+                opener?.epicId === detailEntry.epic.id &&
+                opener.target.isConnected
+              ) {
+                opener.target.focus({ preventScroll: true });
+              } else {
+                restoreEpicTileFocus(detailEntry.epic.id);
+              }
             }}
+            onOpenChange={(open) => {
+              if (!open) closeEpicDetail();
+            }}
+            onCopyLink={copyEpicLink}
             onCardOpen={handleCardClick}
             onAddSubtask={(epicId, title) => {
               const firstColumn = board.columns[0];
@@ -966,13 +1046,11 @@ export function BoardSection() {
         ) : null}
 
         <EpicCreateDialog
-          open={epicSurface?.kind === "create"}
+          open={creatingEpic}
           members={members}
           busy={epicBusy}
           returnFocus={epicFocus}
-          onOpenChange={(open) => {
-            if (!open) setEpicSurface(null);
-          }}
+          onOpenChange={setCreatingEpic}
           onCreate={createEpic}
         />
 

@@ -1,9 +1,15 @@
-/** E4 epic surfaces share one action vocabulary across the tile, chip and
- * detail modal. `focus` is the element focus should return to when the
- * resulting dialog/sheet closes (usually the tile menu or the Epics chip). */
+/** The tile and Epics list dispatch to the same board actions. */
 export type EpicSurfaceAction =
-  "open" | "edit" | "complete" | "reopen" | "delete" | "create";
+  | "open"
+  | "open-new-tab"
+  | "copy-link"
+  | "edit"
+  | "complete"
+  | "reopen"
+  | "delete"
+  | "create";
 
+/** `focus` is the element to restore after a dialog closes. */
 export type EpicSurfaceHandler = (
   action: EpicSurfaceAction,
   epicId: string | null,
