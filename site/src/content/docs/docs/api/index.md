@@ -100,7 +100,7 @@ access checks still apply. For example, a legacy `readOnly: true` key can get
 | Run rollback | `POST /boards/:id/runs/:runId/revert` when applying the rollback |
 | Board and global pause | `POST /boards/:id/agents/pause`, `POST /boards/:id/agents/resume`, `POST /agents/pause-all`, `POST /agents/resume-all` |
 | Agent-session pause | `POST /boards/:id/agent-sessions/:sessionId/pause`, `POST /boards/:id/agent-sessions/:sessionId/resume` |
-| API keys | `GET` and `POST /users/me/tokens`, `PATCH` and `DELETE /users/me/tokens/:id`, `POST /users/me/tokens/:id/pause`, `POST /users/me/tokens/:id/resume` |
+| API keys | `GET` and `POST /users/me/tokens`, `PATCH` and `DELETE /users/me/tokens/:id`, `DELETE /users/me/tokens/:id/permanent` (revoked only), `POST /users/me/tokens/:id/pause`, `POST /users/me/tokens/:id/resume` |
 | Profile and credentials | `PATCH /users/me`, `PATCH /users/me/avatar`, `POST /auth/password`, `POST /auth/email/change/request`, `POST /auth/email/change/confirm`, `POST /auth/oauth/:provider/link` |
 | Account invitations | `GET /invitations`, `POST /invitations/:id/accept`, `POST /invitations/:id/decline` |
 | Account export and deletion | `POST /users/me/export`, `GET /users/me/export/latest`, `GET /users/me/export/:id`, `GET /users/me/export/:id/download`, `POST /users/me/delete/request-code`, `DELETE /users/me` |
@@ -667,6 +667,7 @@ spends its command count against the token budget.
 | `POST`   | `/users/me/tokens`      | `CreateUserTokenResponse` |
 | `PATCH`  | `/users/me/tokens/:id`  | `UserTokenDto`            |
 | `DELETE` | `/users/me/tokens/:id`  | `{ status: "ok" }`        |
+| `DELETE` | `/users/me/tokens/:id/permanent` | `{ status: "ok" }` |
 
 `PATCH /users/me` body:
 
@@ -707,7 +708,10 @@ Observer or read-only key cannot enable `trustedCi`, and every change is
 audited with before/after values. The validation whitelist strips `expiresAt`
 and the stored expiry stays unchanged. The owner edits metadata from a browser
 session. Editing a revoked token returns `409 token_revoked`. `DELETE /users/me/tokens/:id` revokes
-one and returns `{ status: "ok" }`. Changing the password revokes every token
+one and returns `{ status: "ok" }`. `DELETE /users/me/tokens/:id/permanent`
+removes an already revoked key's record (`409 token_active` while active,
+`404` for a foreign id) without deleting its command, session, run, activity
+or security-audit history. Changing the password revokes every token
 of the account. The token DTO also carries `scopePreset`, `trustedCi`,
 `individualPausedAt`/`stopAllPausedAt` (and their `*By` fields), computed
 `paused`, and `effectiveTokenScope` (`observer` when `readOnly` is true).

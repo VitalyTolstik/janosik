@@ -728,6 +728,17 @@ export class ApiClient {
     );
   }
 
+  /**
+   * `DELETE /users/me/tokens/:id/permanent` — remove a revoked key's record
+   * (JC-088). The server refuses an active key; history stays readable.
+   */
+  deleteTokenRecord(id: string): Promise<{ status: "ok" }> {
+    return this.request<{ status: "ok" }>(
+      `/users/me/tokens/${encodeURIComponent(id)}/permanent`,
+      { method: "DELETE", body: {} },
+    );
+  }
+
   /** `POST /users/me/tokens/:id/pause` — reversible token-level stop. */
   pauseToken(id: string, reason?: string): Promise<UserTokenDto> {
     return this.request<UserTokenDto>(

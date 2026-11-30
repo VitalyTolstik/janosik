@@ -235,6 +235,22 @@ export class UsersController {
   }
 
   /**
+   * Remove a revoked key's record (JC-088). The owner must revoke it first;
+   * history rows keep the token id as a scalar and stay readable, and the
+   * security trail keeps `token.deleted`. Session-only like every token route.
+   */
+  @UseGuards(SessionOnlyGuard)
+  @Delete("me/tokens/:id/permanent")
+  @HttpCode(HttpStatus.OK)
+  async deleteRevokedToken(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+  ): Promise<{ status: "ok" }> {
+    await this.apiTokens.deleteRevoked(user.id, id);
+    return { status: "ok" };
+  }
+
+  /**
    * TASK-166.15: the owner can edit a token's human-facing limits and scope
    * from a browser session. Session-only by construction; the service never
    * accepts or returns the secret.

@@ -577,6 +577,11 @@ its open sessions `cancelled`, releases the claims held by `claimedByTokenId`
 (legacy claims without a token id wait for their lease) and closes the token's
 SSE on the next tick. New requests with the key get `401`.
 
+`DELETE /users/me/tokens/:id/permanent` removes a revoked key's record from the
+account list. It answers `409 token_active` until the key is revoked, and a
+foreign or missing id is `404`. Commands, agent sessions, runs, activity and
+the `token.deleted` security-audit row keep the token id and stay readable.
+
 ## Token scopes and the destructive gate
 
 Every PAT carries a scope preset. A new key defaults to `worker`. The owner
@@ -631,6 +636,7 @@ Token management is account self-service and requires a browser session.
 | `POST` | `/users/me/tokens` | `CreateUserTokenDto` | `{ token, apiToken }` |
 | `PATCH` | `/users/me/tokens/:id` | `UpdateUserTokenDto` | `UserTokenDto` |
 | `DELETE` | `/users/me/tokens/:id` | none | `{ status: "ok" }` |
+| `DELETE` | `/users/me/tokens/:id/permanent` | none | `{ status: "ok" }` |
 | `POST` | `/users/me/tokens/:id/pause` | `AgentPauseDto` | `UserTokenDto` |
 | `POST` | `/users/me/tokens/:id/resume` | `AgentPauseDto` | `UserTokenDto` |
 
