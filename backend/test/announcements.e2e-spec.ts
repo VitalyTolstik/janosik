@@ -293,6 +293,7 @@ describe("Announcements (e2e)", () => {
       "ftp://example.com/notes",
       "example.com/notes",
       `https://example.com/${"a".repeat(2048)}`,
+      123,
     ]) {
       await postAnnouncement({
         sourceLocale: "en",

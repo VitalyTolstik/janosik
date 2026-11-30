@@ -111,6 +111,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // Active key -> toast id and toast id -> key, kept in step by push/remove.
   const keyedRef = useRef(new Map<string, number>());
   const toastKeysRef = useRef(new Map<number, string>());
+  const regionRef = useRef<HTMLDivElement>(null);
 
   const clearTimer = useCallback((id: number) => {
     const timer = timersRef.current.get(id);
@@ -180,6 +181,81 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Publish the chrome and toast geometry for the other notification surface.
+  // The toast top offset follows the real header and board toolbar, so admin,
+  // agents and the board do not share a hard-coded 232/112 px guess. The
+  // announcement stack reads the toast bottom to cap itself above it.
+  useEffect(() => {
+    const root = document.documentElement;
+    const region = regionRef.current;
+    let frame: number | null = null;
+    let lastBase = -1;
+    let lastBottom = -1;
+    let regionObserver: ResizeObserver | null = null;
+    const sync = () => {
+      // The toast must clear whatever chrome currently sits at the top of this
+      // surface: the app header, the board toolbar, an admin page title, an
+      // admin table header or an agents tab strip. Measuring first matches is
+      // enough — they are the topmost ones in the document.
+      const chromeCandidates = [
+        "header",
+        '[data-testid="board-toolbar"]',
+        '#admin-main [data-testid="admin-page-header"]',
+        "#admin-main h1",
+        "#admin-main thead",
+        "main h1",
+        'main [role="tablist"]',
+      ];
+      let chromeBottom = 0;
+      for (const selector of chromeCandidates) {
+        const rect = document
+          .querySelector<HTMLElement>(selector)
+          ?.getBoundingClientRect();
+        if (rect !== undefined && rect.height > 0) {
+          chromeBottom = Math.max(chromeBottom, rect.bottom);
+        }
+      }
+      const base = Math.ceil(chromeBottom + 8);
+      if (base !== lastBase) {
+        lastBase = base;
+        root.style.setProperty("--janosik-toast-top-base", `${base}px`);
+      }
+      const rect = region?.getBoundingClientRect();
+      const bottom =
+        rect !== undefined && rect.height > 0 ? Math.ceil(rect.bottom) : 0;
+      if (bottom !== lastBottom) {
+        lastBottom = bottom;
+        root.style.setProperty("--janosik-toast-stack-bottom", `${bottom}px`);
+      }
+    };
+    const schedule = () => {
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        sync();
+      });
+    };
+    sync();
+    const bodyObserver = new ResizeObserver(schedule);
+    bodyObserver.observe(document.body);
+    if (region !== null) {
+      regionObserver = new ResizeObserver(schedule);
+      regionObserver.observe(region);
+    }
+    const mutation = new MutationObserver(schedule);
+    mutation.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      bodyObserver.disconnect();
+      regionObserver?.disconnect();
+      mutation.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedule);
+      root.style.removeProperty("--janosik-toast-top-base");
+      root.style.removeProperty("--janosik-toast-stack-bottom");
+    };
+  }, []);
+
   // DEV-only visual-review hook. `import.meta.env.DEV` is folded to false in
   // the production build, so neither the function nor the window property
   // ships. The reviewer can trigger every tone from the console without
@@ -216,12 +292,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        // On a 390 px phone the header occupies 105 px and the search/view
-        // toolbar ends at ~223 px, so the stack starts at 232 px; from `sm`
-        // up the single-row header + toolbar end at 104 px and 7rem suffices.
-        // When the agent sheet is open its measured header band can be
-        // taller, so `max()` keeps the sheet's close button clickable.
-        className="janosik-toast-region pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] top-[max(calc(14.5rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))] z-[60] flex w-[calc(100vw-2rem)] flex-col gap-2 sm:top-[max(calc(7rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))] sm:w-80"
+        ref={regionRef}
+        // The measured header + board toolbar keep the stack below real
+        // controls; the sheet adds its own header inset when open. Side insets
+        // follow safe-area-left/right in landscape.
+        className="janosik-toast-region pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 sm:left-auto sm:w-80"
+        style={{
+          top: "max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px))",
+        }}
         role="region"
         aria-label={t("common.notifications")}
       >
@@ -259,7 +337,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => remove(item.id)}
                 aria-label={t("common.dismissNotification")}
-                className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-sm:h-11 max-sm:w-11"
+                className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11"
               >
                 <X className="h-4 w-4" aria-hidden />
               </button>

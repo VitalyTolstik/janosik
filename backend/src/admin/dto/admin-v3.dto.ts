@@ -230,7 +230,9 @@ export class AdminCreateAnnouncementDto {
 
   /** Optional "View details" CTA; empty input means no CTA. */
   @IsOptional()
-  @Transform(({ value }) => normalizeAnnouncementLink(value))
+  @Transform(({ value }) =>
+    typeof value === "string" ? normalizeAnnouncementLink(value) : value,
+  )
   @IsString()
   @MaxLength(ANNOUNCEMENT_LINK_MAX_LENGTH)
   @IsUrl({
@@ -301,7 +303,9 @@ export class AdminUpdateAnnouncementDto {
 
   /** Optional "View details" CTA; empty input means no CTA. */
   @IsOptional()
-  @Transform(({ value }) => normalizeAnnouncementLink(value))
+  @Transform(({ value }) =>
+    typeof value === "string" ? normalizeAnnouncementLink(value) : value,
+  )
   @IsString()
   @MaxLength(ANNOUNCEMENT_LINK_MAX_LENGTH)
   @IsUrl({

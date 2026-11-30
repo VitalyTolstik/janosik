@@ -106,7 +106,11 @@ export function AnnouncementBanner() {
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))] z-[45] flex flex-col-reverse items-stretch gap-3 sm:inset-x-auto sm:right-4 sm:w-[380px]"
+      // `janosik-announcement-stack` caps the height against the measured
+      // toast bottom (and header/toolbar top), so the two notification
+      // surfaces never overlap. Older cards stay reachable by scrolling the
+      // stack; the container itself stays click-through.
+      className="janosik-announcement-stack pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))] z-[45] flex flex-col-reverse items-stretch gap-3 overflow-y-auto overscroll-contain sm:left-auto sm:w-[380px]"
       data-testid="announcement-banner"
     >
       {visible.map((item) => {

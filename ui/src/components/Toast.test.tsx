@@ -108,18 +108,27 @@ describe("Toast", () => {
     expect(region.className).toContain("fixed");
     expect(region.className).toContain("right-");
     expect(region.className).toContain("flex-col");
+    expect(region.className).toContain("z-[60]");
+    expect(region.className).toContain(
+      "left-[max(1rem,env(safe-area-inset-left))]",
+    );
+    expect(region.className).toContain(
+      "right-[max(1rem,env(safe-area-inset-right))]",
+    );
     expect(region.className).not.toContain("bottom-");
-    // The phone offset (14.5rem) clears the 105 px header and the search/view
-    // toolbar ending at ~223 px; `sm` drops to 7rem for the 52 px desktop
-    // header plus toolbar. The sheet publishes the bottom of its wrapped
-    // header when that is taller, keeping the phone close button (top 8 +
-    // 44 px) clickable.
-    expect(region.className).toContain(
-      "top-[max(calc(14.5rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))]",
-    );
-    expect(region.className).toContain(
-      "sm:top-[max(calc(7rem_+_env(safe-area-inset-top)),var(--janosik-toast-top-inset,0px))]",
-    );
+    // The top offset follows the measured header + board toolbar, with the
+    // agent sheet header as a larger inset when the sheet is open.
+    expect(region.style.top).toContain("1rem");
+    expect(region.style.top).toContain("env(safe-area-inset-top)");
+    expect(region.style.top).toContain("var(--janosik-toast-top-base");
+    expect(region.style.top).toContain("var(--janosik-toast-top-inset");
+    // The provider publishes the measured chrome bottom for the announcement
+    // stack and for the toast's own top: no hard-coded 232/112 px.
+    expect(
+      document.documentElement.style.getPropertyValue(
+        "--janosik-toast-top-base",
+      ),
+    ).toMatch(/px$/);
   });
 
   it("auto-dismisses after 4.5 seconds", () => {

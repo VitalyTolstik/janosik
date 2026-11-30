@@ -81,14 +81,17 @@ export function AnnouncementCard({
   testId,
   className,
 }: AnnouncementCardProps) {
-  const tone = TONE_STYLES[level];
+  // The backend casts a free-form DB string; an unknown legacy value must not
+  // crash the whole announcement stack.
+  const toneLevel: AnnouncementLevel = level in TONE_STYLES ? level : "info";
+  const tone = TONE_STYLES[toneLevel];
   // Errors and warnings interrupt a screen reader; info/success are polite.
-  const role = level === "danger" || level === "warning" ? "alert" : "status";
+  const role =
+    toneLevel === "danger" || toneLevel === "warning" ? "alert" : "status";
   return (
     <article
       data-testid={testId}
-      data-tone={level}
-      lang={contentLang ?? undefined}
+      data-tone={toneLevel}
       role={role}
       aria-live={role === "alert" ? "assertive" : "polite"}
       className={cn(
@@ -101,7 +104,7 @@ export function AnnouncementCard({
         aria-hidden
         className={cn(
           "mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-white shadow-sm [&>svg]:h-4 [&>svg]:w-4 [&>svg]:stroke-[2.6]",
-          TONE_ICON_CLASSES[level],
+          TONE_ICON_CLASSES[toneLevel],
         )}
       >
         {tone.icon}
@@ -143,7 +146,7 @@ export function AnnouncementCard({
           onClick={onDismiss}
           aria-label={dismissLabel}
           data-testid={dismissTestId}
-          className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-sm:right-0 max-sm:top-0 max-sm:h-11 max-sm:w-11"
+          className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:right-0 max-lg:top-0 max-lg:h-11 max-lg:w-11"
         >
           <X className="h-4 w-4" aria-hidden />
         </button>

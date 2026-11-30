@@ -137,22 +137,43 @@ describe("AnnouncementBanner", () => {
     );
     expect(banner.className).toContain("flex-col-reverse");
     expect(banner.className).toContain("pointer-events-none");
-    expect(banner.className).toContain("sm:right-4");
-    expect(banner.querySelectorAll("[data-tone]")).toHaveLength(3);
-    for (const card of banner.querySelectorAll("[data-tone]")) {
+    expect(banner.className).toContain("janosik-announcement-stack");
+    expect(banner.className).toContain("overflow-y-auto");
+    expect(banner.className).toContain("z-[45]");
+    expect(banner.className).toContain("sm:w-[380px]");
+    expect(banner.className).toContain(
+      "left-[max(1rem,env(safe-area-inset-left))]",
+    );
+    expect(banner.className).toContain(
+      "right-[max(1rem,env(safe-area-inset-right))]",
+    );
+    // The server returns newest first; column-reverse paints that order from
+    // the bottom corner upward.
+    const cards = banner.querySelectorAll("[data-tone]");
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toHaveTextContent("First");
+    for (const card of cards) {
       expect(card.className).toContain("pointer-events-auto");
     }
+    // jsdom has no layout hit-testing, so the click-through contract is
+    // asserted on the container/card pointer-events classes; the real hit-test
+    // runs in the visual-review browser measurement.
   });
 
   it("does not auto-hide an announcement", async () => {
     activeAnnouncements.mockResolvedValue([
       announcement({ id: "a-1", title: "Persistent" }),
     ]);
-    renderBanner();
-    await screen.findByText("Persistent");
-
     vi.useFakeTimers();
     try {
+      await act(async () => {
+        renderBanner();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText("Persistent")).toBeInTheDocument();
+
       act(() => vi.advanceTimersByTime(60_000));
       expect(screen.getByText("Persistent")).toBeInTheDocument();
     } finally {
@@ -178,6 +199,15 @@ describe("AnnouncementBanner", () => {
     expect(cta.getAttribute("rel")).toContain("noopener");
     expect(cta.getAttribute("rel")).toContain("noreferrer");
     expect(screen.queryByTestId("announcement-cta-a-plain")).toBeNull();
+  });
+
+  it("falls back to the info tone for an unknown wire level", async () => {
+    activeAnnouncements.mockResolvedValue([
+      announcement({ id: "a-odd", level: "bogus" as never }),
+    ]);
+    renderBanner();
+    const title = await screen.findByText("Maintenance");
+    expect(title.closest("[data-tone]")).toHaveAttribute("data-tone", "info");
   });
 
   it("shows the localized fallback notice and tags the content language", async () => {

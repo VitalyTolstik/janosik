@@ -71,34 +71,10 @@ export function AgentControlDialog({
     // set immediately so the toast rule is ready for the first toast.
     root.dataset.agentControlOpen = "true";
     let surface: HTMLElement | null = null;
-    let footer: HTMLElement | null = null;
-    let footerObserver: ResizeObserver | null = null;
     let surfaceObserver: ResizeObserver | null = null;
     let mutation: MutationObserver | null = null;
     const sync = () => {
       if (surface === null) return;
-      const next = surface.querySelector<HTMLElement>(".ac-foot");
-      if (next !== footer) {
-        footerObserver?.disconnect();
-        footer = next;
-        if (footer !== null) {
-          footerObserver = new ResizeObserver(sync);
-          footerObserver.observe(footer);
-        }
-      }
-      const rect = footer?.getBoundingClientRect();
-      // Lift the toast while the footer sits inside the bottom band that
-      // the toast stack itself occupies (≈61 px card + 16 px margin, with
-      // headroom). The tablet sheet stops 14 px short of the edge; short
-      // desktops such as 1440×820 (40 px gap) and 1600×900 (48 px gap) also
-      // fall inside 96 px. A roomy 1440×900/1920×1080 sheet keeps offset 0.
-      const offset =
-        rect !== undefined &&
-        rect.height > 0 &&
-        rect.bottom >= window.innerHeight - 96
-          ? Math.max(0, Math.ceil(window.innerHeight - rect.top))
-          : 0;
-      root.style.setProperty("--agent-control-toast-offset", `${offset}px`);
       // The top-right toast stack must clear this sheet's close button. The
       // phone header wraps, so measure it instead of guessing; the toast
       // region takes the larger of its normal header clearance and this value.
@@ -139,10 +115,8 @@ export function AgentControlDialog({
       bodyObserver.disconnect();
       mutation?.disconnect();
       surfaceObserver?.disconnect();
-      footerObserver?.disconnect();
       window.removeEventListener("resize", sync);
       delete root.dataset.agentControlOpen;
-      root.style.removeProperty("--agent-control-toast-offset");
       root.style.removeProperty("--janosik-toast-top-inset");
     };
   }, [open]);

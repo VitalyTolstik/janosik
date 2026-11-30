@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { I18nProvider } from "@/i18n";
@@ -68,6 +74,18 @@ describe("EmailSettingsPage", () => {
     ]) {
       expect(screen.getByTestId(`admin-email-preset-${id}`)).toBeTruthy();
     }
+  });
+
+  it("keeps the shared notification region top-right inside the admin shell", async () => {
+    const server = new FakeAdminServer();
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+    await screen.findByText(t("admin.email.status.log"));
+
+    const region = screen.getByRole("region", { name: "Notifications" });
+    expect(region.className).toContain("z-[60]");
+    expect(region.className).toContain("janosik-toast-region");
+    expect(region.style.top).toContain("var(--janosik-toast-top-base");
   });
 
   it("saving with the sandbox preset needs no credentials and shows the local inbox", async () => {
@@ -156,6 +174,11 @@ describe("EmailSettingsPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("admin-email-test-ok")).toBeTruthy();
     });
+    expect(
+      within(screen.getByRole("region", { name: "Notifications" })).getByText(
+        t("admin.email.test.ok"),
+      ),
+    ).toBeInTheDocument();
     const probe = [...server.requests]
       .reverse()
       .find((request) => request.path === "/admin/email-settings/test");

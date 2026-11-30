@@ -709,6 +709,29 @@ html.light {
       color var(--janosik-duration-fast) var(--janosik-ease-out);
   }
 }
+/* The announcement corner stack is capped against the measured toast bottom
+ * (and the header/board-toolbar top) so the two floating surfaces never
+ * overlap. When many cards do not fit, the stack scrolls with the newest card
+ * closest to the corner. */
+.janosik-announcement-stack {
+  max-height: calc(
+    100vh -
+      max(
+        var(--janosik-toast-stack-bottom, 0px),
+        var(--janosik-toast-top-base, 0px)
+      ) -
+      2rem - env(safe-area-inset-bottom) - var(--janosik-bulk-bar-inset, 0px)
+  );
+  max-height: calc(
+    100dvh -
+      max(
+        var(--janosik-toast-stack-bottom, 0px),
+        var(--janosik-toast-top-base, 0px)
+      ) -
+      2rem - env(safe-area-inset-bottom) - var(--janosik-bulk-bar-inset, 0px)
+  );
+}
+
 /* Toast entrance — slides in from the bottom-right with a soft scale. */
 .janosik-toast {
   animation: janosik-toast-in var(--janosik-duration-slow)

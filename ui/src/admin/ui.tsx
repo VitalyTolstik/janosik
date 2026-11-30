@@ -84,7 +84,10 @@ export function PageHeader({
   meta?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-end justify-between gap-3">
+    <div
+      data-testid="admin-page-header"
+      className="flex min-w-0 max-w-full flex-wrap items-end justify-between gap-3"
+    >
       <div className="min-w-56 flex-1 space-y-0.5">
         {eyebrow ? (
           <p className="text-ui-micro font-medium uppercase tracking-[0.14em] text-muted-foreground">

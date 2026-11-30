@@ -1428,7 +1428,9 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
                     ? "danger"
                     : row.level === "warning"
                       ? "warning"
-                      : "neutral"
+                      : row.level === "success"
+                        ? "success"
+                        : "neutral"
                 }
               >
                 {t(`admin.comms.level.${row.level}` as AdminMessageKey)}
