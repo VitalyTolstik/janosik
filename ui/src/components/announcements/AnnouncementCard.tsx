@@ -90,6 +90,14 @@ export function AnnouncementCard({
   // Server data is re-validated at the DOM boundary: only absolute http(s)
   // links become an href, so javascript:/data:/relative values cannot execute.
   const ctaHref = isAnnouncementLink(linkUrl) ? linkUrl.trim() : null;
+  const ctaLinkProps =
+    ctaHref === null
+      ? null
+      : {
+          href: ctaHref, // lgtm[js/xss-through-dom] absolute http(s) only, see isAnnouncementLink.
+          target: "_blank",
+          rel: "noopener noreferrer",
+        };
   // Errors and warnings interrupt a screen reader; info/success are polite.
   const role =
     toneLevel === "danger" || toneLevel === "warning" ? "alert" : "status";
@@ -129,11 +137,9 @@ export function AnnouncementCard({
         >
           {body}
         </p>
-        {ctaHref ? (
+        {ctaLinkProps ? (
           <a
-            href={ctaHref}
-            target="_blank"
-            rel="noopener noreferrer"
+            {...ctaLinkProps}
             data-testid={ctaTestId}
             className={cn(
               "mt-2 inline-flex min-h-8 items-center text-ui-label font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-sm:min-h-11",
