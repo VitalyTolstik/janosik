@@ -31,7 +31,7 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     await board.open(page);
     const bell = page.getByTestId("notifications-bell");
     await expect(bell).toHaveAccessibleName(
-      "Inbox, 2 new: 2 unread, 0 invitations",
+      "Inbox, 2 new: 2 unread updates · 0 invitations",
     );
     await bell.click();
 
@@ -56,13 +56,13 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeVisible();
     expect(new URL(page.url()).searchParams.get("card")).toBe(card);
-    await expect(bell).toHaveAccessibleName(
-      "Inbox, 1 new: 1 unread, 0 invitations",
-    );
     await page.keyboard.press("Escape");
     await expect(
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeHidden();
+    await expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 1 unread update · 0 invitations",
+    );
 
     // Approvals tab is an update list with a link to the decision surface.
     await bell.click();
@@ -87,7 +87,7 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     ]);
     await popup.close();
     await expect(bell).toHaveAccessibleName(
-      "Inbox, 1 new: 1 unread, 0 invitations",
+      "Inbox, 1 new: 1 unread update · 0 invitations",
     );
 
     // Mark-all is the active tab's scope; All clears the remaining update.

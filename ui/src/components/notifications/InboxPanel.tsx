@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -171,11 +173,17 @@ export function InboxPanel({
 }: InboxPanelProps) {
   const { t, lang } = useI18n();
   const hour12 = useHour12();
-  const [now] = useState(() => Date.now());
+  const panelId = useId();
+  const bodyId = `${panelId}-panel`;
+  const tabId = (tab: InboxTab) => `${panelId}-tab-${tab}`;
+  const [now, setNow] = useState(() => Date.now());
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const invitationCount = invitations?.length ?? 0;
   const unreadUpdates = counts?.all ?? 0;
   const compact = mode === "bell";
+  const showFooter =
+    compact && (activeTab !== "invitations" || onOpenInbox !== undefined);
   const tabUnread =
     activeTab === "all"
       ? unreadUpdates
@@ -193,6 +201,18 @@ export function InboxPanel({
     if (tab === "invitations") return invitationCount;
     return categoryCount(counts, tab);
   };
+
+  // The bell is a short-lived preview, but /inbox stays open: relative times
+  // must not freeze at first paint there.
+  useEffect(() => {
+    if (mode !== "page") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [mode]);
+
+  useEffect(() => {
+    if (scrollRef.current !== null) scrollRef.current.scrollTop = 0;
+  }, [activeTab]);
 
   const handleTabKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -269,8 +289,8 @@ export function InboxPanel({
               }}
               type="button"
               role="tab"
-              id={`inbox-tab-${tab.id}`}
-              aria-controls="inbox-panel-body"
+              id={tabId(tab.id)}
+              aria-controls={bodyId}
               aria-selected={selected}
               tabIndex={selected ? 0 : -1}
               data-testid={`inbox-tab-${tab.id}`}
@@ -308,9 +328,10 @@ export function InboxPanel({
       </div>
 
       <div
-        id="inbox-panel-body"
+        ref={scrollRef}
+        id={bodyId}
         role="tabpanel"
-        aria-labelledby={`inbox-tab-${activeTab}`}
+        aria-labelledby={tabId(activeTab)}
         tabIndex={0}
         data-testid="inbox-scroll"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none"
@@ -348,7 +369,7 @@ export function InboxPanel({
             onTabChange={onTabChange}
             empty={
               invitations !== null &&
-              page.items.length === 0 &&
+              unreadUpdates === 0 &&
               invitationCount === 0 &&
               !loading
             }
@@ -377,8 +398,11 @@ export function InboxPanel({
         )}
       </div>
 
-      {compact ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/75 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+      {showFooter ? (
+        <div
+          data-testid="inbox-footer"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-border/75 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+        >
           {activeTab === "invitations" ? (
             <span />
           ) : (
@@ -388,7 +412,7 @@ export function InboxPanel({
               disabled={busy || tabUnread === 0}
               onClick={onMarkAllRead}
               data-testid="inbox-mark-all"
-              className="h-8 gap-1.5 px-2 text-ui-label"
+              className="h-8 gap-1.5 px-2 text-ui-label max-lg:min-h-11"
             >
               <Check className="h-3.5 w-3.5" />
               {t("notifications.inbox.markAll")}
@@ -440,9 +464,11 @@ function AllTab({
   const { t } = useI18n();
   if (empty) return <InboxEmpty tab="all" />;
 
-  const mentions = items.filter((item) => item.category === "mention");
-  const approvals = items.filter((item) => item.category === "approval");
-  const system = items.filter((item) => item.category === "system");
+  const unread = items.filter((item) => item.readAt === null);
+  const mentions = unread.filter((item) => item.category === "mention");
+  const approvals = unread.filter((item) => item.category === "approval");
+  const system = unread.filter((item) => item.category === "system");
+  const earlier = compact ? [] : items.filter((item) => item.readAt !== null);
   const invitationLimit = compact ? 1 : (invitations?.length ?? 0);
   const visibleInvitations = invitations?.slice(0, invitationLimit) ?? [];
   const hiddenInvitations =
@@ -523,6 +549,23 @@ function AllTab({
         onMarkRead={onMarkRead}
         onTabChange={onTabChange}
       />
+      {earlier.length > 0 ? (
+        <Section
+          title={t("notifications.inbox.sections.earlier")}
+          count={earlier.length}
+        >
+          <NotificationList
+            items={earlier}
+            now={now}
+            lang={lang}
+            hour12={hour12}
+            compact={compact}
+            roleOf={roleOf}
+            onNavigate={onNavigate}
+            onMarkRead={onMarkRead}
+          />
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -601,6 +644,8 @@ function CategoryTab({
   loading: boolean;
 }) {
   const { t } = useI18n();
+  const unread = items.filter((item) => item.readAt === null);
+  const earlier = items.filter((item) => item.readAt !== null);
   return (
     <div className="pb-2">
       {tab === "approvals" ? <ApprovalNote onNavigate={onNavigate} /> : null}
@@ -611,16 +656,42 @@ function CategoryTab({
           <InboxEmpty tab={tab} />
         )
       ) : (
-        <NotificationList
-          items={items}
-          now={now}
-          lang={lang}
-          hour12={hour12}
-          compact={compact}
-          roleOf={roleOf}
-          onNavigate={onNavigate}
-          onMarkRead={onMarkRead}
-        />
+        <>
+          {unread.length > 0 ? (
+            <Section
+              title={t("notifications.inbox.sections.new")}
+              count={unread.length}
+            >
+              <NotificationList
+                items={unread}
+                now={now}
+                lang={lang}
+                hour12={hour12}
+                compact={compact}
+                roleOf={roleOf}
+                onNavigate={onNavigate}
+                onMarkRead={onMarkRead}
+              />
+            </Section>
+          ) : null}
+          {earlier.length > 0 ? (
+            <Section
+              title={t("notifications.inbox.sections.earlier")}
+              count={earlier.length}
+            >
+              <NotificationList
+                items={earlier}
+                now={now}
+                lang={lang}
+                hour12={hour12}
+                compact={compact}
+                roleOf={roleOf}
+                onNavigate={onNavigate}
+                onMarkRead={onMarkRead}
+              />
+            </Section>
+          ) : null}
+        </>
       )}
     </div>
   );
@@ -636,20 +707,26 @@ function InvitationsTab({
   now: number;
 }) {
   const { t } = useI18n();
-  if (actions.unavailable) {
-    return (
+  if (invitations === null) {
+    return actions.unavailable ? (
       <InlineError
         message={t("notifications.invitationsUnavailable")}
         retryLabel={t("notifications.retryInvitations")}
         onRetry={actions.onRetry}
       />
+    ) : (
+      <InboxSkeleton label={t("notifications.loading")} />
     );
-  }
-  if (invitations === null) {
-    return <InboxSkeleton label={t("notifications.loading")} />;
   }
   return (
     <div className="px-4 pb-4 pt-3" data-testid="inbox-invitations">
+      {actions.unavailable ? (
+        <InlineError
+          message={t("notifications.invitationsUnavailable")}
+          retryLabel={t("notifications.retryInvitations")}
+          onRetry={actions.onRetry}
+        />
+      ) : null}
       <p className="mb-3 text-ui-label text-muted-foreground">
         {t("notifications.inbox.invitationsNote")}
       </p>
@@ -796,12 +873,6 @@ function NotificationRow({
             ? "notifications.inbox.hint.account"
             : "notifications.inbox.hint.board";
   const label = t(labelKeyFor(item));
-  const openLabel = t("notifications.attention.openAria", {
-    title: item.title,
-  });
-  const accessibleLabel = unread
-    ? `${t("notifications.inbox.unreadAria")}. ${openLabel}`
-    : openLabel;
 
   const follow = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -819,6 +890,9 @@ function NotificationRow({
 
   const content = (
     <>
+      {unread ? (
+        <span className="sr-only">{t("notifications.inbox.unreadAria")}. </span>
+      ) : null}
       <span
         className={cn(
           "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
@@ -904,7 +978,6 @@ function NotificationRow({
         <a
           href={target.href}
           data-testid="inbox-row-link"
-          aria-label={accessibleLabel}
           className={cn(
             rowClass,
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",

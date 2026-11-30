@@ -81,6 +81,7 @@ export function NotificationsBell() {
   const [pageError, setPageError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<InboxTab>("all");
+  const activeTabRef = useRef<InboxTab>("all");
   const pageRequest = useRef(0);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -109,13 +110,21 @@ export function NotificationsBell() {
         category: tab === "all" || tab === "invitations" ? undefined : tab,
         limit: 20,
       });
-      if (request !== pageRequest.current) return;
+      // A response for a tab the user already left must not repaint the new
+      // tab with the old category's rows or counts.
+      if (request !== pageRequest.current || activeTabRef.current !== tab) {
+        return;
+      }
       setPage(next);
       setCounts(next.counts);
     } catch {
-      if (request === pageRequest.current) setPageError(true);
+      if (request === pageRequest.current && activeTabRef.current === tab) {
+        setPageError(true);
+      }
     } finally {
-      if (request === pageRequest.current) setLoading(false);
+      if (request === pageRequest.current && activeTabRef.current === tab) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -176,11 +185,16 @@ export function NotificationsBell() {
   const unreadUpdates = counts?.all ?? 0;
   const count = invitationCount + unreadUpdates;
   const badge = count > 99 ? "99+" : String(count);
+  const summary = `${t("notifications.inbox.unreadUpdates", { count: unreadUpdates })} · ${t(
+    "notifications.inbox.invitations",
+    { count: invitationCount },
+  )}`;
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) return;
     if (activeTab !== "all") {
+      activeTabRef.current = "all";
       setActiveTab("all");
       setPage(null);
       void loadPage("all");
@@ -191,6 +205,7 @@ export function NotificationsBell() {
   };
 
   const handleTabChange = (tab: InboxTab) => {
+    activeTabRef.current = tab;
     setActiveTab(tab);
     if (tab === "invitations") return;
     setPage(null);
@@ -293,11 +308,7 @@ export function NotificationsBell() {
       aria-expanded={open}
       aria-label={
         count > 0
-          ? t("notifications.ariaNew", {
-              count,
-              unread: unreadUpdates,
-              invitations: invitationCount,
-            })
+          ? t("notifications.ariaNew", { count, summary })
           : t("notifications.inbox.title")
       }
       data-testid="notifications-bell"

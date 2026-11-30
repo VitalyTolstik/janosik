@@ -262,6 +262,7 @@ describe("InboxPanel (INBOX-03)", () => {
       id: "blocked",
       type: "agent.blocked",
       title: "Agent blocked",
+      body: "Review the card",
       data: { cardId: "c-1" },
     });
     const { onMarkRead, onNavigate } = renderPanel({
@@ -270,7 +271,9 @@ describe("InboxPanel (INBOX-03)", () => {
     });
 
     const link = screen.getByTestId("inbox-row-link");
-    expect(link).toHaveAccessibleName("Unread. Open “Agent blocked”");
+    expect(link).toHaveAccessibleName(
+      /Unread\..*Agent blocked.*Review the card.*Approval.*Open card/s,
+    );
     expect(link).toHaveAttribute("href", "/board/b-1?card=c-1");
     await userEvent.click(link);
 
@@ -312,6 +315,7 @@ describe("InboxPanel (INBOX-03)", () => {
       page: page([item({ id: "m1", type: "comment.mention" })]),
       counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
     });
+    expect(screen.getByTestId("inbox-mark-all")).toHaveClass("max-lg:min-h-11");
     await userEvent.click(screen.getByTestId("inbox-mark-all"));
     expect(first.onMarkAllRead).toHaveBeenCalledTimes(1);
     first.unmount();
@@ -322,6 +326,7 @@ describe("InboxPanel (INBOX-03)", () => {
       counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
     });
     expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
+    expect(screen.queryByTestId("inbox-footer")).toBeNull();
     expect(screen.getByText("Separate from notifications")).toBeVisible();
   });
 
@@ -385,5 +390,63 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(onAccept).toHaveBeenCalledWith(INVITATION);
     await userEvent.click(within(card).getByTestId("invitation-decline"));
     expect(onDecline).toHaveBeenCalledWith(INVITATION);
+  });
+
+  it("disables an expired invitation and keeps the retained list on error", () => {
+    renderPanel({
+      activeTab: "invitations",
+      invitations: [{ ...INVITATION, role: "VIEWER", expiresAt: NOW - 1 }],
+      invitationActions: {
+        busyId: null,
+        unavailable: true,
+        onAccept: vi.fn(),
+        onDecline: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+
+    expect(screen.getByTestId("invitation-row")).toBeVisible();
+    expect(screen.getByTestId("invitation-accept")).toBeDisabled();
+    expect(screen.getByText(/expired/i)).toBeVisible();
+    expect(screen.getByRole("alert")).toBeVisible();
+  });
+
+  it("renders page mode without bell chrome and uses instance-unique ids", () => {
+    const first = renderPanel({ mode: "page" });
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.id).not.toBe("inbox-panel-body");
+    const tab = screen.getByTestId("inbox-tab-all");
+    expect(tab.id).not.toBe("inbox-tab-all");
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
+    first.unmount();
+  });
+
+  it("keeps All on unread metrics and moves read rows to Earlier on page mode", () => {
+    const unread = item({
+      id: "new-mention",
+      type: "comment.mention",
+      title: "New mention",
+    });
+    const read = item({
+      id: "old-mention",
+      type: "comment.mention",
+      title: "Old mention",
+      readAt: NOW + 1,
+    });
+    const data = page([unread, read]);
+    const counts = { all: 1, mentions: 1, approvals: 0, system: 0 };
+
+    const bell = renderPanel({ page: data, counts, invitations: [] });
+    expect(screen.getByText("New mention")).toBeVisible();
+    expect(screen.queryByText("Old mention")).not.toBeInTheDocument();
+    expect(screen.queryByText("Earlier")).not.toBeInTheDocument();
+    bell.unmount();
+
+    renderPanel({ mode: "page", page: data, counts, invitations: [] });
+    expect(screen.getByText("New mention")).toBeVisible();
+    expect(screen.getByText("Old mention")).toBeVisible();
+    expect(screen.getByText("Earlier")).toBeVisible();
   });
 });
