@@ -11,9 +11,14 @@ import {
   Query,
   UseGuards,
 } from "@nestjs/common";
+import {
+  NOTIFICATION_CATEGORY_FILTERS,
+  isNotificationCategoryFilter,
+} from "@janosik/shared";
 import type {
   AttentionNotificationDto,
   AttentionNotificationPage,
+  NotificationCategoryFilter,
   NotificationSettingsDto,
 } from "@janosik/shared";
 import type { AuthUser } from "@/auth/auth.types";
@@ -41,9 +46,13 @@ export class NotificationsController {
     @Query("unreadOnly") unreadOnly?: string,
     @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
+    @Query("category") category?: string,
   ): Promise<AttentionNotificationPage> {
     return this.attention.list(user.id, {
       ...(boardId !== undefined && boardId !== "" ? { boardId } : {}),
+      ...(category !== undefined && category !== ""
+        ? { category: parseCategory(category) }
+        : {}),
       ...(unreadOnly !== undefined
         ? { unreadOnly: parseBool(unreadOnly) }
         : {}),
@@ -87,6 +96,13 @@ export class NotificationsController {
   ): Promise<NotificationSettingsDto> {
     return this.attention.updateSettings(user.id, dto);
   }
+}
+
+function parseCategory(raw: string): NotificationCategoryFilter {
+  if (isNotificationCategoryFilter(raw)) return raw;
+  throw new BadRequestException(
+    `category must be one of ${NOTIFICATION_CATEGORY_FILTERS.join(", ")}`,
+  );
 }
 
 function parseBool(raw: string): boolean {

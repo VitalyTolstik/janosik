@@ -746,7 +746,7 @@ ADMIN для истёкшего резервирования, самому ак�
 
 | Метод | Путь | Возвращает |
 | ----- | ---- | ---------- |
-| `GET` | `/users/me/notifications?boardId=&unreadOnly=&cursor=&limit=` | `AttentionNotificationPage` |
+| `GET` | `/users/me/notifications?boardId=&category=&unreadOnly=&cursor=&limit=` | `AttentionNotificationPage` |
 | `POST` | `/users/me/notifications/:id/read` | `AttentionNotificationDto` |
 | `POST` | `/users/me/notifications/read-all` | `{ updated }`; тело `{ boardId? }` |
 | `GET` | `/users/me/notification-settings` | `NotificationSettingsDto` |
@@ -775,6 +775,14 @@ ADMIN для истёкшего резервирования, самому ак�
 
 Передавайте `nextCursor` без изменений, чтобы получить предыдущую страницу.
 Некорректный курсор или время вне допустимого диапазона дают `400 bad_request`.
+`category` принимает `all` (по умолчанию), `mentions`, `approvals` или
+`system`; неизвестное значение даёт `400 bad_request`. В каждом DTO есть
+вычисляемая `category` (`mention`, `approval` или `system`), а страница также
+возвращает непрочитанные `counts` для всех четырёх вкладок. Счётчики
+используют ту же область доски, но не сужаются выбранной категорией или
+`unreadOnly`, поэтому один запрос рисует все бейджи вкладок, а `counts.all`
+совпадает с `unreadCount` для фильтра по умолчанию. `unreadCount` учитывает
+фильтр доски и категории.
 
 ## Приглашения
 

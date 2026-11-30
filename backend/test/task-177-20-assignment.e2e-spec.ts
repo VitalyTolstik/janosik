@@ -186,6 +186,7 @@ describe("Card assignment attention (TASK-177.20, e2e)", () => {
         found.map((row) => ({
           id: row.id,
           type: "card.assigned",
+          category: "system",
           boardId: row.boardId,
           title: row.title,
           body: row.body,
