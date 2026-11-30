@@ -1,317 +1,474 @@
-[
-  {
-    "width": 390,
-    "height": 844,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 390,
-    "clientWidth": 390,
-    "rail": false,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 66.390625
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 66.40625
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 66.390625
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 66.40625
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 66.40625
-      }
-    ],
-    "inviteButtonHeight": 44,
-    "violations": []
-  },
-  {
-    "width": 768,
-    "height": 1024,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 768,
-    "clientWidth": 768,
-    "rail": false,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 138.796875
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 138.8125
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 138.796875
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 138.796875
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 138.796875
-      }
-    ],
-    "inviteButtonHeight": 44,
-    "violations": []
-  },
-  {
-    "width": 1079,
-    "height": 900,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 1079,
-    "clientWidth": 1079,
-    "rail": false,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 201
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 201
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 201
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 201
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 201
-      }
-    ],
-    "inviteButtonHeight": 32,
-    "violations": []
-  },
-  {
-    "width": 1080,
-    "height": 900,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 1080,
-    "clientWidth": 1080,
-    "rail": true,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 142
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 142
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 142
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 142
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 142
-      }
-    ],
-    "inviteButtonHeight": 32,
-    "violations": []
-  },
-  {
-    "width": 1440,
-    "height": 900,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 1440,
-    "clientWidth": 1440,
-    "rail": true,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 166
-      }
-    ],
-    "inviteButtonHeight": 32,
-    "violations": []
-  },
-  {
-    "width": 1920,
-    "height": 1080,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 1920,
-    "clientWidth": 1920,
-    "rail": true,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 166
-      }
-    ],
-    "inviteButtonHeight": 32,
-    "violations": []
-  },
-  {
-    "width": 2560,
-    "height": 1440,
-    "theme": "light",
-    "lang": "en",
-    "overflow": false,
-    "scrollWidth": 2560,
-    "clientWidth": 2560,
-    "rail": true,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 166
-      }
-    ],
-    "inviteButtonHeight": 32,
-    "violations": []
-  },
-  {
-    "width": 390,
-    "height": 844,
-    "theme": "dark",
-    "lang": "ru",
-    "overflow": false,
-    "scrollWidth": 390,
-    "clientWidth": 390,
-    "rail": false,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 66.390625
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 66.40625
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 66.390625
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 66.40625
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 66.40625
-      }
-    ],
-    "inviteButtonHeight": 44,
-    "violations": []
-  },
-  {
-    "width": 1440,
-    "height": 900,
-    "theme": "dark",
-    "lang": "ru",
-    "overflow": false,
-    "scrollWidth": 1440,
-    "clientWidth": 1440,
-    "rail": true,
-    "tabsFit": true,
-    "tabs": [
-      {
-        "id": "inbox-tab-all",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-mentions",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-invitations",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-approvals",
-        "width": 166
-      },
-      {
-        "id": "inbox-tab-system",
-        "width": 166
-      }
-    ],
-    "inviteButtonHeight": 32,
-    "violations": []
-  }
-]
+{
+  "viewports": [
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "rail": false,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 66.390625
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 66.40625
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 66.390625
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 66.40625
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 66.40625
+        }
+      ],
+      "inviteButtonHeight": 44,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "rail": false,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 138.796875
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 138.8125
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 138.796875
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 138.796875
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 138.796875
+        }
+      ],
+      "inviteButtonHeight": 44,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 1079,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 1079,
+      "clientWidth": 1079,
+      "rail": false,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 201
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 201
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 201
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 201
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 201
+        }
+      ],
+      "inviteButtonHeight": 32,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 1080,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 1080,
+      "clientWidth": 1080,
+      "rail": true,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 142
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 142
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 142
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 142
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 142
+        }
+      ],
+      "inviteButtonHeight": 32,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "rail": true,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 166
+        }
+      ],
+      "inviteButtonHeight": 32,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 1920,
+      "clientWidth": 1920,
+      "rail": true,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 166
+        }
+      ],
+      "inviteButtonHeight": 32,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 2560,
+      "height": 1440,
+      "theme": "light",
+      "lang": "en",
+      "overflow": false,
+      "scrollWidth": 2560,
+      "clientWidth": 2560,
+      "rail": true,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 166
+        }
+      ],
+      "inviteButtonHeight": 32,
+      "rowHasCyrillic": null,
+      "violations": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "ru",
+      "overflow": false,
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "rail": false,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 66.390625
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 66.40625
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 66.390625
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 66.40625
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 66.40625
+        }
+      ],
+      "inviteButtonHeight": 44,
+      "rowHasCyrillic": true,
+      "violations": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "ru",
+      "overflow": false,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "rail": true,
+      "tabsFit": true,
+      "tabs": [
+        {
+          "id": "inbox-tab-all",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-mentions",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-invitations",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-approvals",
+          "width": 166
+        },
+        {
+          "id": "inbox-tab-system",
+          "width": 166
+        }
+      ],
+      "inviteButtonHeight": 32,
+      "rowHasCyrillic": true,
+      "violations": []
+    }
+  ],
+  "contrast": [
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "all",
+      "tab": "",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "mentions",
+      "tab": "?tab=mentions",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "system",
+      "tab": "?tab=system",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "approvals",
+      "tab": "?tab=approvals",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "empty",
+      "tab": "",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "empty-mentions",
+      "tab": "?tab=mentions",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "empty-invitations",
+      "tab": "?tab=invitations",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "empty-approvals",
+      "tab": "?tab=approvals",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "en",
+      "state": "empty-system",
+      "tab": "?tab=system",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "all",
+      "tab": "",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "mentions",
+      "tab": "?tab=mentions",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "system",
+      "tab": "?tab=system",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "approvals",
+      "tab": "?tab=approvals",
+      "scenario": "full",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "empty",
+      "tab": "",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "empty-mentions",
+      "tab": "?tab=mentions",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "empty-invitations",
+      "tab": "?tab=invitations",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "empty-approvals",
+      "tab": "?tab=approvals",
+      "scenario": "empty",
+      "violations": []
+    },
+    {
+      "theme": "dark",
+      "lang": "ru",
+      "state": "empty-system",
+      "tab": "?tab=system",
+      "scenario": "empty",
+      "violations": []
+    }
+  ]
+}

@@ -316,7 +316,7 @@ export function InboxPanel({
               onClick={() => onTabChange(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cn(
-                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[10px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11",
+                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[11px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11",
                 selected
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -344,10 +344,10 @@ export function InboxPanel({
               {count > 0 ? (
                 <span
                   className={cn(
-                    "inline-flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded-full px-0.5 text-[9px] tabular-nums",
+                    "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[11px] tabular-nums",
                     tab.id === "invitations"
                       ? "bg-warning/15 text-(--chip-warning)"
-                      : "bg-primary/10 text-primary",
+                      : "bg-primary/10 text-(--tab-text)",
                   )}
                   data-testid={`inbox-tab-count-${tab.id}`}
                 >
@@ -997,8 +997,9 @@ function NotificationRow({
       <span
         className={cn(
           "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
-          item.category === "mention" && "bg-primary/10 text-primary",
-          item.category === "approval" && "bg-warning/15 text-warning",
+          item.category === "mention" &&
+            "bg-primary/10 text-(--agent-tone-primary)",
+          item.category === "approval" && "bg-warning/15 text-(--chip-warning)",
           item.category === "system" && "bg-muted text-muted-foreground",
         )}
         aria-hidden="true"
@@ -1238,7 +1239,7 @@ function ApprovalNote({ onNavigate }: { onNavigate: () => void }) {
         <Link
           to={routes.agents}
           onClick={onNavigate}
-          className="mt-1 inline-flex items-center gap-1 font-semibold text-primary underline-offset-2 hover:underline"
+          className="mt-1 inline-flex items-center gap-1 font-semibold text-(--tab-text) underline-offset-2 hover:underline"
         >
           {t("notifications.inbox.openAgents")}
           <ArrowUpRight className="h-3.5 w-3.5" />
@@ -1325,7 +1326,7 @@ function InboxEmpty({
       className="flex flex-col items-center px-6 py-8 text-center"
       data-testid="inbox-empty"
     >
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-(--agent-tone-primary)">
         <Check className="h-5 w-5" aria-hidden="true" />
       </span>
       <h2 className="mt-3 text-ui-body font-semibold">
@@ -1336,17 +1337,18 @@ function InboxEmpty({
       </p>
       {showActions ? (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-          <Link
-            to={EMPTY_ACTION_TARGETS[tab]}
-            data-testid="inbox-empty-action"
-            className="inline-flex min-h-9 items-center rounded-md bg-primary px-3 text-ui-label font-semibold text-primary-foreground transition-colors hover:bg-[#1d4ed8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover max-lg:min-h-11"
-          >
-            {t(EMPTY_ACTION_KEYS[tab])}
-          </Link>
+          <Button asChild className="max-lg:min-h-11">
+            <Link
+              to={EMPTY_ACTION_TARGETS[tab]}
+              data-testid="inbox-empty-action"
+            >
+              {t(EMPTY_ACTION_KEYS[tab])}
+            </Link>
+          </Button>
           <Link
             to={settingsHref}
             data-testid="inbox-empty-settings"
-            className="inline-flex min-h-9 items-center text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+            className="inline-flex min-h-9 items-center text-ui-label font-semibold text-(--tab-text) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
           >
             {t("notifications.inbox.empty.settings")}
           </Link>

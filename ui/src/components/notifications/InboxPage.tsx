@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AtSign,
   Check,
@@ -35,7 +42,12 @@ import { useBoardActions } from "@/store/BoardContext";
 import { accountPath } from "@/utils/account-nav";
 import { appShareUrl } from "@/utils/app-path";
 import { copyText } from "@/utils/clipboard";
-import { INBOX_TABS, isInboxTab, type InboxTab } from "@/utils/inbox-tab";
+import {
+  INBOX_TABS,
+  inboxTabFromSearch,
+  isInboxTab,
+  type InboxTab,
+} from "@/utils/inbox-tab";
 
 /**
  * `/inbox` — the full personal inbox (INBOX-04).
@@ -124,7 +136,7 @@ export function InboxPage() {
   const { roleOf, refreshBoards } = useBoardActions();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab");
-  const activeTab: InboxTab = isInboxTab(rawTab) ? rawTab : "all";
+  const activeTab: InboxTab = inboxTabFromSearch(location.search);
 
   const [page, setPage] = useState<AttentionNotificationPage | null>(
     serverMode ? null : EMPTY_PAGE,
@@ -147,6 +159,17 @@ export function InboxPage() {
   const pageRequest = useRef(0);
   const invitationRequest = useRef(0);
   const focusedTab = useRef<InboxTab>(activeTab);
+  // Handlers started under one filter may finish after the user switched
+  // tabs or pressed "Unread only". Their finally-refetch must read the live
+  // filter, not the closure it started with.
+  const activeTabRef = useRef(activeTab);
+  const unreadOnlyRef = useRef(unreadOnly);
+  useLayoutEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+  useLayoutEffect(() => {
+    unreadOnlyRef.current = unreadOnly;
+  }, [unreadOnly]);
   const settingsHref = accountPath(
     location.pathname,
     location.search,
@@ -217,7 +240,9 @@ export function InboxPage() {
       try {
         const next = await api.listAttentionNotifications({
           category: tab === "all" || tab === "invitations" ? undefined : tab,
-          unreadOnly,
+          unreadOnly: unreadOnlyRef.current,
+          // INBOX-04 lists the newest page only; cursor pagination remains a
+          // deferred follow-up because the first release has no "Older" control.
           limit: 50,
         });
         if (request !== pageRequest.current) return;
@@ -229,8 +254,12 @@ export function InboxPage() {
         if (request === pageRequest.current) setLoading(false);
       }
     },
-    [serverMode, unreadOnly],
+    [serverMode],
   );
+
+  const reloadCurrentPage = useCallback(() => {
+    void loadPage(activeTabRef.current, true);
+  }, [loadPage]);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -238,7 +267,7 @@ export function InboxPage() {
     void loadPage(activeTab);
     void loadInvitations();
     const refresh = () => {
-      void loadPage(activeTab, true);
+      reloadCurrentPage();
       void loadInvitations();
     };
     const onVisibility = () => {
@@ -256,7 +285,14 @@ export function InboxPage() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [activeTab, loadInvitations, loadPage, serverMode]);
+  }, [
+    activeTab,
+    loadInvitations,
+    loadPage,
+    reloadCurrentPage,
+    serverMode,
+    unreadOnly,
+  ]);
 
   const handleTabChange = useCallback(
     (tab: InboxTab) => {
@@ -300,7 +336,7 @@ export function InboxPage() {
         toast.error(t("notifications.inbox.markReadError"));
       })
       .finally(() => {
-        void loadPage(activeTab, true);
+        reloadCurrentPage();
       });
   };
 
@@ -334,7 +370,7 @@ export function InboxPage() {
         toast.error(t("notifications.inbox.markUnreadError"));
       })
       .finally(() => {
-        void loadPage(activeTab, true);
+        reloadCurrentPage();
       });
   };
 
@@ -350,7 +386,7 @@ export function InboxPage() {
       toast.error(t("notifications.inbox.markAllError"));
     } finally {
       setBusy(false);
-      void loadPage(activeTab, true);
+      reloadCurrentPage();
     }
   };
 
@@ -363,7 +399,7 @@ export function InboxPage() {
       );
       await loadInvitations();
       await refreshBoards();
-      void loadPage(activeTab, true);
+      reloadCurrentPage();
     } catch (error) {
       toast.error(invitationError(error, t));
       await loadInvitations();
@@ -378,7 +414,7 @@ export function InboxPage() {
       await api.declineInvitation(invitation.id);
       toast.info(t("notifications.declined", { title: invitation.boardTitle }));
       await loadInvitations();
-      void loadPage(activeTab, true);
+      reloadCurrentPage();
     } catch (error) {
       toast.error(invitationError(error, t));
       await loadInvitations();
@@ -497,8 +533,11 @@ export function InboxPage() {
               page={page}
               counts={counts}
               loading={loading}
-              unavailable={pageError}
-              onRetry={() => void loadPage(activeTab)}
+              unavailable={activeTab === "invitations" ? false : pageError}
+              onRetry={() => {
+                if (activeTab === "invitations") void loadInvitations();
+                else void loadPage(activeTab);
+              }}
               busy={busy}
               onMarkRead={handleMarkRead}
               onMarkAllRead={() => void handleMarkAllRead()}
@@ -582,7 +621,7 @@ function InboxRail({
                   "min-w-6 rounded-full px-1.5 text-right font-semibold tabular-nums",
                   tab === "invitations"
                     ? "bg-warning/15 text-(--chip-warning)"
-                    : "bg-primary/10 text-primary",
+                    : "bg-primary/10 text-(--tab-text)",
                   counts[tab] === 0 && "bg-muted text-muted-foreground",
                 )}
               >
@@ -595,7 +634,7 @@ function InboxRail({
           <Link
             to={settingsHref}
             data-testid="inbox-rail-settings"
-            className="inline-flex min-h-8 items-center gap-1.5 text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-8 items-center gap-1.5 text-ui-label font-semibold text-(--tab-text) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
             {t("notifications.inbox.rail.settings")}
@@ -626,7 +665,7 @@ function InboxRail({
           type="button"
           onClick={onOpenAgents}
           data-testid="inbox-rail-open-agents"
-          className="mt-3 inline-flex min-h-8 items-center text-ui-label font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-3 inline-flex min-h-8 items-center text-ui-label font-semibold text-(--tab-text) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("notifications.inbox.openAgents")}
         </button>

@@ -96,6 +96,14 @@ function seedBoard(server: FakeServer, id = "b-1", title = "Website Redesign") {
   });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 function notificationsHandler(
   server: FakeServer,
   read: (url: URL) => AttentionNotificationPage,
@@ -646,6 +654,191 @@ describe("InboxPage (INBOX-04)", () => {
     );
     await waitForPage();
     expect(screen.queryByTestId("inbox-rail")).toBeNull();
+  });
+
+  it("does not let a stale mutation refetch overwrite the new tab", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const readRow = item({
+      id: "read-1",
+      type: "comment.mention",
+      title: "Read mention",
+      readAt: NOW + 1,
+    });
+    const approval = item({
+      id: "a1",
+      type: "approval.requested",
+      title: "Approval requested",
+    });
+    const gate = deferred<void>();
+    const requests: URL[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        requests.push(url);
+        return Response.json(
+          page(
+            url.searchParams.get("category") === "approvals"
+              ? [approval]
+              : [readRow],
+          ),
+        );
+      }
+      if (url.pathname.endsWith("/unread")) {
+        await gate.promise;
+        return Response.json({ ...readRow, readAt: null });
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler);
+
+    await waitForPage();
+    await screen.findByText("Read mention");
+    await userEvent.click(screen.getByTestId("inbox-row-actions"));
+    await userEvent.click(screen.getByTestId("inbox-row-mark-unread"));
+    await userEvent.click(screen.getByTestId("inbox-tab-approvals"));
+    expect(await screen.findByText("Approval requested")).toBeVisible();
+
+    gate.resolve();
+    await waitFor(() =>
+      expect(
+        requests.filter(
+          (request) => request.searchParams.get("category") === "approvals",
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    expect(screen.queryByText("Read mention")).not.toBeInTheDocument();
+    expect(screen.getByText("Approval requested")).toBeVisible();
+  });
+
+  it("keeps notification failures out of the Invitations tab", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json(
+          { message: "Notification store unavailable" },
+          { status: 500 },
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    expect(
+      await screen.findByText("Separate from notifications"),
+    ).toBeVisible();
+    expect(screen.getByTestId("invitation-row")).toHaveTextContent(
+      "Design System",
+    );
+    expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+  });
+
+  it("accepts an invitation from the page, toasts and refreshes boards", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    seedBoard(server);
+    server.invitations.push({ ...INVITATION });
+    const boardReadsBefore = server.requests.filter(
+      (request) =>
+        request.method === "GET" && request.path === "/api/v1/boards",
+    ).length;
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([])),
+      "/inbox?tab=invitations",
+    );
+
+    await waitForPage();
+    const card = await screen.findByTestId("invitation-row");
+    await userEvent.click(within(card).getByTestId("invitation-accept"));
+    expect(await screen.findByText("You joined «Design System»")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByTestId("invitation-row")).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(
+        server.requests.filter(
+          (request) =>
+            request.method === "GET" && request.path === "/api/v1/boards",
+        ).length,
+      ).toBeGreaterThan(boardReadsBefore),
+    );
+  });
+
+  it("declines an invitation from the page, toasts and removes it", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([])),
+      "/inbox?tab=invitations",
+    );
+
+    await waitForPage();
+    const card = await screen.findByTestId("invitation-row");
+    await userEvent.click(within(card).getByTestId("invitation-decline"));
+    expect(
+      await screen.findByText("Invitation to «Design System» declined"),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByTestId("invitation-row")).not.toBeInTheDocument(),
+    );
+  });
+
+  it.each([
+    [409, "Invitation has expired"],
+    [404, "This invitation no longer exists"],
+  ])(
+    "keeps the invitation when accept fails with %i",
+    async (status, message) => {
+      mockMatchMedia(false);
+      const server = new FakeServer();
+      server.invitations.push({ ...INVITATION });
+      renderPage(
+        server,
+        notificationsHandler(server, () => page([])),
+        "/inbox?tab=invitations",
+      );
+
+      await waitForPage();
+      const card = await screen.findByTestId("invitation-row");
+      server.failNextRequest(status, { message });
+      await userEvent.click(within(card).getByTestId("invitation-accept"));
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(screen.getByTestId("invitation-row")).toHaveTextContent(
+        "Design System",
+      );
+      expect(screen.getByTestId("invitation-accept")).not.toBeDisabled();
+    },
+  );
+
+  it("keeps the invitation when accept fails offline", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname.endsWith("/accept")) {
+        throw new TypeError("Failed to fetch");
+      }
+      return notificationsHandler(server, () => page([]))(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    const card = await screen.findByTestId("invitation-row");
+    await userEvent.click(within(card).getByTestId("invitation-accept"));
+    expect(
+      await screen.findByText("No network connection to the server"),
+    ).toBeVisible();
+    expect(screen.getByTestId("invitation-row")).toHaveTextContent(
+      "Design System",
+    );
   });
 
   it("is axe-clean on the populated page", async () => {
