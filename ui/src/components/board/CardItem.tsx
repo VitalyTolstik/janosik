@@ -22,6 +22,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { EpicChip, type CardEpicChip } from "@/components/board/EpicChip";
+import { CardAssignee } from "@/components/board/CardAssignee";
 import { CardContextMenu } from "@/components/board/CardContextMenu";
 import { DueBadge } from "@/components/board/DueBadge";
 import { LinkedCardsPopover } from "@/components/board/LinkedCardsPopover";
@@ -110,6 +111,13 @@ interface CardItemProps {
    * read-only actions (open, copy link, new tab).
    */
   readOnly?: boolean;
+  /**
+   * JC-025: the caller may assign cards (MEMBER/ADMIN on an editable
+   * board). An unassigned tile then shows the empty assignee avatar that
+   * opens the dialog's shared picker. VIEWERs/archived/public boards get
+   * no interactive placeholder.
+   */
+  canAssign?: boolean;
   /** True while the card is part of a bulk selection. */
   selected?: boolean;
   /** Checkbox mode: a plain click toggles the selection. */
@@ -195,6 +203,7 @@ function CardItemView({
   duplicateDisabledReason,
   compact = false,
   readOnly = false,
+  canAssign = false,
   selected = false,
   selectionMode = false,
   onToggleSelect,
@@ -273,6 +282,11 @@ function CardItemView({
   // The footer renders the priority at all times — "medium" included
   // (owner's call): the badge doubles as the row's anchor on every card.
   const priority = card.priority ?? DEFAULT_CARD_PRIORITY;
+  // JC-025: an unassigned tile offers the empty avatar only when this caller
+  // may assign (MEMBER/ADMIN) and the board is editable. The placeholder is
+  // deliberately absent — not merely disabled — for VIEWERs, archived and
+  // public boards.
+  const canAssignHere = canAssign && !readOnly && boardId !== undefined;
 
   function cardFace(open: (anchor?: Element | null) => void) {
     return (
@@ -580,6 +594,12 @@ function CardItemView({
               <PriorityBadge priority={priority} />
               {card.assigneeId ? (
                 <AssigneeBadge assigneeId={card.assigneeId} boardId={boardId} />
+              ) : canAssignHere ? (
+                <CardAssignee
+                  boardId={boardId}
+                  cardId={card.id}
+                  variant="avatar"
+                />
               ) : null}
               {/* Foreign-change dot only — the animated ring is full-face. */}
               {foreignAuthor ? (
@@ -747,6 +767,12 @@ function CardItemView({
                   <AssigneeBadge
                     assigneeId={card.assigneeId}
                     boardId={boardId}
+                  />
+                ) : canAssignHere ? (
+                  <CardAssignee
+                    boardId={boardId}
+                    cardId={card.id}
+                    variant="avatar"
                   />
                 ) : null}
               </div>

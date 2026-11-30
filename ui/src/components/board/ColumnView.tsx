@@ -123,6 +123,8 @@ interface ColumnViewProps {
   columnStyle?: ColumnAccentStyle;
   /** VIEWER mode (TASK-35): static header, no menu, no composers, no drag. */
   readOnly?: boolean;
+  /** JC-025: this caller may assign cards (MEMBER/ADMIN, editable board). */
+  canAssign?: boolean;
   /**
    * While a card is dragged, the reason this column cannot accept it (a
    * workflow transition, role or condition). Rendered as a dimmed target with
@@ -166,6 +168,7 @@ function ColumnViewBody({
   density = "full",
   columnStyle = DEFAULT_COLUMN_ACCENT_STYLE,
   readOnly = false,
+  canAssign = false,
   workflowBlockedReason,
   backlog,
   epics,
@@ -348,6 +351,7 @@ function ColumnViewBody({
         duplicateDisabledReason={duplicateDisabledReason}
         compact={compact || nested}
         readOnly={readOnly}
+        canAssign={canAssign}
         selected={selection.selectedSet.has(card.id)}
         selectionMode={selection.enabled && selection.mode}
         onToggleSelect={selection.enabled ? selection.toggle : undefined}
