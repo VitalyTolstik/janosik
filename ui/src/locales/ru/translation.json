@@ -1810,7 +1810,7 @@
   "notifications.inbox.unreadUpdates_one": "{{count}} непрочитанное обновление",
   "notifications.inbox.unreadUpdates_other": "{{count}} непрочитанного обновления",
   "notifications.invitationsUnavailable": "Не удалось загрузить приглашения на доски.",
-  "notifications.invitedBy": "Приглашение от {{name}}",
+  "notifications.invitedBy": "{{name}} приглашает вас",
   "notifications.loading": "Загружаем…",
   "notifications.retryInvitations": "Повторить загрузку приглашений",
   "notifications.someone": "участника",

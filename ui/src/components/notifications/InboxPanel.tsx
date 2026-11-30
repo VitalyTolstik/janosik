@@ -293,7 +293,7 @@ export function InboxPanel({
       <div
         role="tablist"
         aria-label={t("notifications.inbox.tabListLabel")}
-        className="flex shrink-0 items-end gap-0.5 border-b border-border/70 px-2"
+        className="flex shrink-0 items-end gap-0.5 border-b border-border/70 px-1 min-[441px]:px-2"
         data-testid="inbox-tabs"
       >
         {TABS.map((tab, index) => {
@@ -316,7 +316,7 @@ export function InboxPanel({
               onClick={() => onTabChange(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cn(
-                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[11px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11",
+                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[11px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11 max-[440px]:flex-col max-[440px]:gap-0.5",
                 selected
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -344,7 +344,7 @@ export function InboxPanel({
               {count > 0 ? (
                 <span
                   className={cn(
-                    "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[11px] tabular-nums",
+                    "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[11px] tabular-nums max-[440px]:min-w-3.5 max-[440px]:px-0.5",
                     tab.id === "invitations"
                       ? "bg-warning/15 text-(--chip-warning)"
                       : "bg-primary/10 text-(--tab-text)",

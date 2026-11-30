@@ -711,6 +711,75 @@ describe("InboxPage (INBOX-04)", () => {
     expect(screen.getByText("Approval requested")).toBeVisible();
   });
 
+  it("does not let a stale mutation refetch repaint a read row after Unread only", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const readRow = item({
+      id: "read-1",
+      type: "comment.mention",
+      title: "Mark me read",
+      readAt: NOW + 1,
+    });
+    const otherRead = item({
+      id: "read-2",
+      type: "comment.mention",
+      title: "Stays read",
+      readAt: NOW + 2,
+    });
+    const gate = deferred<void>();
+    const requests: URL[] = [];
+    let markedUnread = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        requests.push(url);
+        const rows = [
+          markedUnread ? { ...readRow, readAt: null } : readRow,
+          otherRead,
+        ].filter(
+          (row) =>
+            url.searchParams.get("unreadOnly") !== "true" ||
+            row.readAt === null,
+        );
+        return Response.json(page(rows));
+      }
+      if (url.pathname.endsWith("/unread")) {
+        await gate.promise;
+        markedUnread = true;
+        return Response.json({ ...readRow, readAt: null });
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler);
+
+    await waitForPage();
+    await screen.findByText("Mark me read");
+    const row = screen
+      .getByText("Mark me read")
+      .closest('[data-testid="inbox-row"]') as HTMLElement;
+    await userEvent.click(within(row).getByTestId("inbox-row-actions"));
+    await userEvent.click(screen.getByTestId("inbox-row-mark-unread"));
+    await userEvent.click(screen.getByTestId("inbox-page-unread-only"));
+    await waitFor(() =>
+      expect(screen.getByTestId("inbox-page-unread-only")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(await screen.findByText("You’re all caught up")).toBeVisible();
+
+    gate.resolve();
+    expect(await screen.findByText("Mark me read")).toBeVisible();
+    expect(screen.queryByText("Stays read")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        requests.filter(
+          (request) => request.searchParams.get("unreadOnly") === "true",
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+  });
+
   it("keeps notification failures out of the Invitations tab", async () => {
     mockMatchMedia(false);
     const server = new FakeServer();
@@ -735,6 +804,44 @@ describe("InboxPage (INBOX-04)", () => {
       "Design System",
     );
     expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+  });
+
+  it("retries Invitations without reloading notifications", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const base = notificationsHandler(server, () => page([]));
+    let invitationCalls = 0;
+    let notificationCalls = 0;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        notificationCalls += 1;
+      }
+      if (url.pathname === "/api/v1/invitations") {
+        invitationCalls += 1;
+        if (invitationCalls === 1) {
+          return Response.json(
+            { message: "Invitations unavailable" },
+            { status: 500 },
+          );
+        }
+      }
+      return base(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    expect(
+      await screen.findByText("Could not load board invitations."),
+    ).toBeVisible();
+    const before = notificationCalls;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry loading invitations" }),
+    );
+    expect(await screen.findByTestId("invitation-row")).toBeVisible();
+    expect(invitationCalls).toBe(2);
+    expect(notificationCalls).toBe(before);
   });
 
   it("accepts an invitation from the page, toasts and refreshes boards", async () => {

@@ -11,6 +11,59 @@ const axeSource = readFileSync(require.resolve("axe-core"), "utf8");
 
 const TABS = ["all", "mentions", "invitations", "approvals", "system"] as const;
 
+const EMPTY_TITLES = {
+  en: {
+    all: "You’re all caught up",
+    mentions: "No mentions yet",
+    invitations: "No pending invitations",
+    approvals: "No approval updates",
+    system: "Nothing here",
+  },
+  ru: {
+    all: "Вы всё прочитали",
+    mentions: "Упоминаний пока нет",
+    invitations: "Ожидающих приглашений нет",
+    approvals: "Обновлений по согласованиям нет",
+    system: "Здесь пока пусто",
+  },
+} as const;
+
+async function tabLabels(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('[role="tab"]')].map((tab) => {
+      const label = [...tab.querySelectorAll("span")].find(
+        (span) =>
+          span.offsetParent !== null && span.dataset.testid === undefined,
+      );
+      if (label === undefined) throw new Error("tab label is missing");
+      return {
+        text: label.textContent?.trim() ?? "",
+        scrollWidth: label.scrollWidth,
+        clientWidth: label.clientWidth,
+        tabScrollWidth: tab.scrollWidth,
+        tabClientWidth: tab.clientWidth,
+      };
+    }),
+  );
+}
+
+async function expectTabLabelsFit(page: Page, width: number) {
+  const labels = await tabLabels(page);
+  expect(labels).toHaveLength(5);
+  for (const label of labels) {
+    expect(
+      label.scrollWidth,
+      `${width}:${label.text} clipped (${label.scrollWidth}/${label.clientWidth})`,
+    ).toBeLessThanOrEqual(label.clientWidth + 1);
+    expect(label.tabScrollWidth).toBeLessThanOrEqual(label.tabClientWidth + 1);
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+}
+
 async function colorViolations(page: Page): Promise<string[]> {
   await page.evaluate(axeSource as unknown as () => void);
   return page.evaluate(async () => {
@@ -59,8 +112,11 @@ for (const locale of ["en", "ru"] as const) {
     await expect(page.locator("html")).toHaveClass(/dark/);
 
     for (const tab of TABS) {
-      await page.getByTestId(`inbox-tab-${tab}`).click();
+      const button = page.getByTestId(`inbox-tab-${tab}`);
+      await button.click();
+      await expect(button).toHaveAttribute("aria-selected", "true");
       await expect(page.getByTestId("inbox-empty")).toBeVisible();
+      await expect(page.getByText(EMPTY_TITLES[locale][tab])).toBeVisible();
       expect(await colorViolations(page), `${locale}:${tab}`).toEqual([]);
     }
 
@@ -77,3 +133,40 @@ for (const locale of ["en", "ru"] as const) {
     );
   });
 }
+
+for (const width of [375, 390]) {
+  test(`compact tabs expose every label at ${width}px`, async ({
+    page,
+    board,
+  }) => {
+    await board.open(page);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(new URL("inbox", appUrl).href);
+    await expect(page.getByTestId("inbox-page")).toBeVisible();
+    await expectTabLabelsFit(page, width);
+  });
+}
+
+test("compact tabs keep every label visible with a 99+ count", async ({
+  page,
+  board,
+}) => {
+  await board.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(/\/api\/v1\/users\/me\/notifications\?/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [],
+        nextCursor: null,
+        unreadCount: 120,
+        counts: { all: 120, mentions: 120, approvals: 120, system: 120 },
+      }),
+    });
+  });
+  await page.goto(new URL("inbox", appUrl).href);
+  await expect(page.getByTestId("inbox-page")).toBeVisible();
+  await expect(page.getByTestId("inbox-tab-count-all")).toHaveText("120");
+  await expectTabLabelsFit(page, 390);
+});
