@@ -162,7 +162,7 @@ export function registerCardTools(
       description:
         "Create a card in a column. Optionally set its description, priority, " +
         "assignee, epic and due date in the same call. " +
-        "Returns the new card id, the highest board sequence in the batch and the batch run id.",
+        "Returns the new card id, its human issue key (e.g. JC-001), the highest board sequence in the batch and the batch run id.",
       inputSchema: {
         boardId: boardIdSchema,
         columnId: columnIdSchema,
@@ -311,10 +311,19 @@ export function registerCardTools(
         });
       }
       const response = await client.commandBatch(boardId, items);
-      return textOnly(`Created card "${title}" — \`${newCardId}\`.`, {
-        resourceId: newCardId,
-        ...batchCommandFields(response),
-      });
+      const issueKey = response.results
+        .map((result) => result.issueKeys?.[newCardId])
+        .find((value): value is string => typeof value === "string");
+      return textOnly(
+        `Created card "${title}" — \`${newCardId}\`${
+          issueKey !== undefined ? ` (${issueKey})` : ""
+        }.`,
+        {
+          resourceId: newCardId,
+          ...(issueKey !== undefined ? { issueKey } : {}),
+          ...batchCommandFields(response),
+        },
+      );
     },
   );
 
@@ -1313,9 +1322,9 @@ export function registerCardTools(
     {
       title: "Search cards",
       description:
-        "Find cards by text (title/description) and filters. Searches one " +
-        "board, or every board the user can access when boardId is omitted. " +
-        "Archived cards are excluded unless include_archived is set.",
+        "Find cards by text (title/description/issue key) and filters. " +
+        "Searches one board, or every board the user can access when boardId " +
+        "is omitted. Archived cards are excluded unless include_archived is set.",
       inputSchema: {
         query: z
           .string()
@@ -1400,6 +1409,7 @@ export function registerCardTools(
 
       const results = matches.map(({ board, card, column }) => ({
         id: card.id,
+        ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
         title: card.title,
         boardId: board.id,
         boardTitle: board.title,
@@ -1421,7 +1431,7 @@ export function registerCardTools(
           : `# ${results.length} card(s)\n\n${results
               .map(
                 (card) =>
-                  `- ${card.title} — ${card.boardTitle} › ${card.column} — \`${card.id}\``,
+                  `- ${card.issueKey !== undefined ? `${card.issueKey} ` : ""}${card.title} — ${card.boardTitle} › ${card.column} — \`${card.id}\``,
               )
               .join("\n")}`;
       return respond(args.response_format, { results }, markdown);
@@ -1908,6 +1918,8 @@ function matchesText(
   needle: string,
   serverText: Map<string, Set<string>>,
 ): boolean {
+  // Exact or partial human key (JC-001), case-insensitive.
+  if (card.issueKey?.toLowerCase().includes(needle)) return true;
   if (card.title.toLowerCase().includes(needle)) return true;
   if (card.description?.toLowerCase().includes(needle)) return true;
   if (

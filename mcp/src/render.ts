@@ -144,7 +144,7 @@ export function renderCard(
   const lines: string[] = [
     `# ${card.title}`,
     "",
-    `${code(card.id)}`,
+    `${code(card.id)}${card.issueKey !== undefined ? ` · ${card.issueKey}` : ""}`,
     `- priority: ${card.priority ?? DEFAULT_CARD_PRIORITY}`,
     `- due: ${formatTimestamp(card.dueDate)}`,
     `- assignee: ${card.assigneeId ?? "—"}`,

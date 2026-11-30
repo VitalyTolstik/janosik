@@ -440,7 +440,8 @@ Tool arguments are ordinary JSON. The server returns human-readable text plus
 
 `whoami` returns `{ user, token, session, server }`; `server.version` is the
 live release and `server.apiVersion` is `"1"`. `create_card` returns
-`{ ok: true, resourceId, seq, runId }`.
+`{ ok: true, resourceId, issueKey, seq, runId }`; `issueKey` is the human key
+(`JC-001`) that `get_card`, board summaries and `search_cards` also expose.
 
 **Plan / apply.** Preview a bulk edit, then apply exactly the returned commands
 and hash:

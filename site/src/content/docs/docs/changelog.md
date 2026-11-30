@@ -15,6 +15,18 @@ specific release, set `JANOSIK_TAG` in `.env` (see
 
 ## Unreleased
 
+### Added
+
+- **Card keys.** Every card gets a stable human key such as `JC-001`, shown
+  above the title on the tile and in the card dialog. The key is independent of
+  the UUID used by links, survives renames/moves/archive/restore, and is found
+  by exact (case-insensitive) search on the board and globally. Board settings
+  shows the prefix read-only; the MCP create/get/search tools return the key.
+  Public live/snapshot projections omit keys in v1.
+- **Reliable copy-link.** The card dialog and context menu share a clipboard
+  helper that falls back to a hidden textarea when the embedded browser denies
+  the Clipboard API.
+
 ## 0.3.0 - 2026-11-30
 
 ### Added
