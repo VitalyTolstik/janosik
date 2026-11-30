@@ -14,6 +14,34 @@ For CSV export, use `Export a filtered board and compare the row count`,
 those expectations are in scope. Mark each item after its check passes. The
 task contract sets the result the reviewer should accept.
 
+## Epic: multi-card outcome
+
+**Title** — the outcome, not "Epic": `CSV export across board, calendar and table`.
+
+**Description**
+
+```
+## Outcome
+What is true when every subtask is done.
+
+## Why
+The problem, the user and a link to the request.
+
+## Subtasks
+- [ ] Card: …
+- [ ] Card: …
+
+## Out of scope
+What the epic deliberately does not do.
+
+## Verify
+The end-to-end check that proves the outcome, not one card.
+```
+
+Create the epic first, then the cards with `epicId`; keep implementation detail
+in the cards. Link the cards in the epic description after creation. Complete the
+epic only when every subtask is done.
+
 ## Card: feature
 
 **Title** — verb + object: `Add CSV export to the board menu`.
