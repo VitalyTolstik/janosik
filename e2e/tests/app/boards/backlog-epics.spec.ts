@@ -680,6 +680,35 @@ test("Backlog composers retain focus through rapid entry and keep drafts across 
   await expect(created).toBeInViewport();
 });
 
+test("Backlog gap ghost pushes the next card instead of covering it", async ({
+  page,
+  board,
+}) => {
+  const { backlog } = await seedEpics(board);
+  await board.card(backlog, "Gap neighbour one");
+  await board.card(backlog, "Gap neighbour two");
+  await board.open(page);
+  const scroller = columnSection(page, "Backlog").getByTestId(
+    "column-card-scroll",
+  );
+  const target = scroller.getByText("Gap neighbour one", { exact: true });
+  await target.scrollIntoViewIfNeeded();
+  const cardLi = target.locator("xpath=ancestor::li[1]");
+  const zone = cardLi.locator("xpath=preceding-sibling::li[1]");
+  await expect(zone).toHaveAttribute("data-testid", /^card-insert-zone-/);
+  const before = (await cardLi.boundingBox())!;
+  await zone.hover();
+  const ghost = zone.getByRole("button", { name: "Add a card" });
+  await expect(ghost).toBeVisible();
+  await expect(zone).toHaveCSS("height", "32px");
+  const after = (await cardLi.boundingBox())!;
+  const ghostBox = (await ghost.boundingBox())!;
+  // The expanded gap pushes the card down; the ghost ends at its top edge
+  // instead of covering the issue key and title.
+  expect(after.y).toBeGreaterThan(before.y);
+  expect(ghostBox.y + ghostBox.height).toBeLessThanOrEqual(after.y + 0.5);
+});
+
 test.describe("390px touch", () => {
   test.use({
     viewport: { width: 390, height: 844 },
@@ -779,6 +808,13 @@ test.describe("390px touch", () => {
     ).toHaveCount(0);
     await disclosure(activeTile).tap();
 
+    // The detach can place the card in the first row after the mounted
+    // window at 390 (the list is virtualized), so Playwright cannot scroll to
+    // a locator that is not in the DOM yet. Nudge the column down one row to
+    // mount it, then let Playwright reveal it.
+    await scroller.evaluate((element) => {
+      element.scrollTop = 72;
+    });
     await source.scrollIntoViewIfNeeded();
     const before = await scroller.evaluate((element) => element.scrollTop);
     const scrollBox = (await scroller.boundingBox())!;
