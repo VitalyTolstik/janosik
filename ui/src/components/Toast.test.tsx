@@ -87,13 +87,19 @@ describe("Toast", () => {
       screen.getByRole("heading", { name: "Warning" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Info" })).toBeInTheDocument();
-    // Warnings and errors interrupt; success/info stay polite.
-    expect(screen.getAllByRole("alert")).toHaveLength(2);
-    expect(screen.getAllByRole("status")).toHaveLength(2);
-    expect(screen.getByText("Offline").closest("[role=alert]")).toHaveAttribute(
-      "data-variant",
-      "error",
-    );
+    // Every card keeps the historic status role so existing board/e2e
+    // helpers find it; errors/warnings still interrupt via assertive live.
+    expect(screen.getAllByRole("status")).toHaveLength(4);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByText("Offline").closest("[role=status]"),
+    ).toHaveAttribute("data-variant", "error");
+    expect(
+      screen.getByText("Offline").closest("[role=status]"),
+    ).toHaveAttribute("aria-live", "assertive");
+    expect(
+      screen.getByText("Board saved").closest("[role=status]"),
+    ).toHaveAttribute("aria-live", "polite");
   });
 
   it("puts the newest toast first so the stack grows downward", () => {

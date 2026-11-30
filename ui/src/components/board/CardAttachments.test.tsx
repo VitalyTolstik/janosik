@@ -301,7 +301,7 @@ describe("CardAttachments", () => {
     );
   });
 
-  it("maps a 413 to an assertive size alert and does not add the row", async () => {
+  it("maps a 413 to the size toast and does not add the row", async () => {
     const user = userEvent.setup();
     vi.spyOn(api, "listAttachments").mockResolvedValue([]);
     vi.spyOn(api, "uploadAttachment").mockRejectedValue(
@@ -316,11 +316,10 @@ describe("CardAttachments", () => {
         type: "application/octet-stream",
       }),
     );
-    // Errors interrupt: the toast feature deliberately moved error/warning
-    // tones from status to alert (success/info stay status).
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("25");
-    expect(alert).toHaveAttribute("data-variant", "error");
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("25");
+    expect(toast).toHaveAttribute("data-variant", "error");
+    expect(toast).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByTestId("card-attachments-empty")).toBeInTheDocument();
   });
 

@@ -341,17 +341,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((item) => {
           const meta = VARIANT_META[item.variant];
           const Icon = meta.icon;
-          const role =
-            item.variant === "error" || item.variant === "warning"
-              ? "alert"
-              : "status";
+          // Keep the historic status role for every tone: existing board and
+          // e2e helpers query notifications by role=status. Errors/warnings
+          // still interrupt via an assertive live region.
+          const assertive =
+            item.variant === "error" || item.variant === "warning";
           return (
             <article
               key={item.id}
               data-testid="toast"
               data-variant={item.variant}
-              role={role}
-              aria-live={role === "alert" ? "assertive" : "polite"}
+              role="status"
+              aria-live={assertive ? "assertive" : "polite"}
               className="janosik-toast pointer-events-auto relative flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 pr-12 text-left shadow-xl shadow-black/10"
             >
               <span
