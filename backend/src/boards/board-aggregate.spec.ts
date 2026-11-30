@@ -26,6 +26,9 @@ describe("loadBoardAggregate", () => {
       epic: { findMany: jest.fn().mockResolvedValue([]) },
       card: { findMany: jest.fn().mockResolvedValue([]) },
       cardLink: { findMany: jest.fn().mockResolvedValue([]) },
+      boardCardKeyNamespace: {
+        findUnique: jest.fn().mockResolvedValue({ prefix: "BRD" }),
+      },
     };
 
     const aggregate = await loadBoardAggregate(db as never, "board-1", {
@@ -50,6 +53,9 @@ describe("loadBoardAggregate", () => {
       epic: { findMany: jest.fn().mockResolvedValue([]) },
       card: { findMany: jest.fn().mockResolvedValue([]) },
       cardLink: { findMany: jest.fn().mockResolvedValue([]) },
+      boardCardKeyNamespace: {
+        findUnique: jest.fn().mockResolvedValue({ prefix: "BRD" }),
+      },
     };
 
     await loadBoardAggregate(db as never, "board-1");

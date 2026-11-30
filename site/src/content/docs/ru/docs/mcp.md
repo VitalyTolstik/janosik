@@ -275,7 +275,11 @@ MCP-инструмент не может откатить run (ADR D17). Есл�
 
 `whoami` возвращает `{ user, token, session, server }`; в `server` — версия
 сервера и `apiVersion: "1"`. `create_card` возвращает `{ ok: true,
-resourceId, seq, runId }`, где `resourceId` — id новой карточки.
+resourceId, issueKey, seq, runId }`, где `resourceId` — id новой карточки, а
+`issueKey` — человеческий ключ (например, `JC-001`). `get_card`, краткая выдача
+доски и `search_cards` содержат тот же `issueKey`; `search_cards` находит его
+без учёта регистра, поэтому агент может открыть карточку по ключу, который
+продиктовал человек.
 
 **Агентские сессии.** Перед первой записью откройте сессию на нужной доске
 через `janosik_start_session` и сохраняйте то же MCP-подключение. Примерно раз

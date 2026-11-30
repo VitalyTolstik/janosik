@@ -2288,6 +2288,7 @@ export class FakeAdminServer {
         columns: this.boardColumns[board.id] ?? [],
         labels: this.boardLabels[board.id] ?? [],
         epics: [],
+        cardKeyPrefix: "BD",
         workflowSummary: {
           present: false,
           enabled: false,

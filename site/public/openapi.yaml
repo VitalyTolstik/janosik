@@ -4782,6 +4782,10 @@ components:
         ]
       properties:
         id: { type: string }
+        issueKey:
+          type: string
+          description: Short human key (JC-001); absent until the backfill has run.
+          example: JC-001
         title: { type: string }
         epicId: { type: string }
         columnId: { type: string }
@@ -4855,6 +4859,10 @@ components:
       properties:
         id: { type: string }
         title: { type: string }
+        cardKeyPrefix:
+          type: string
+          description: Reserved card-key prefix of the board (read-only).
+          example: JC
         createdAt: { type: integer }
         updatedAt: { type: integer }
         archivedAt: { type: integer }
@@ -5144,6 +5152,10 @@ components:
       properties:
         id:
           type: string
+        issueKey:
+          type: string
+          description: Short human key (JC-001); absent until the backfill has run.
+          example: JC-001
         title:
           type: string
         epicId: { type: string }
@@ -5532,7 +5544,7 @@ components:
           type: string
         matchIn:
           type: string
-          enum: [title, description, checklist, comment, attachment]
+          enum: [title, issueKey, description, checklist, comment, attachment]
         text:
           type: string
           description: |
@@ -5642,12 +5654,47 @@ components:
         text:
           type: string
           description: Short snippet around the matched checklist item.
+    WorkspaceIssueKeySearchMatch:
+      type: object
+      required:
+        [
+          matchIn,
+          boardId,
+          boardTitle,
+          cardId,
+          cardTitle,
+          issueKey,
+          columnId,
+          columnTitle,
+          cardArchived,
+          boardArchived,
+        ]
+      properties:
+        matchIn:
+          type: string
+          const: issueKey
+        boardId: { type: string }
+        boardTitle: { type: string }
+        cardId: { type: string }
+        cardTitle: { type: string }
+        issueKey:
+          type: string
+          example: JC-001
+        columnId:
+          type: string
+          nullable: true
+        columnTitle:
+          type: string
+          nullable: true
+        cardArchived: { type: boolean }
+        boardArchived: { type: boolean }
     WorkspaceSearchMatch:
       oneOf:
         - $ref: "#/components/schemas/WorkspaceCommentSearchMatch"
         - $ref: "#/components/schemas/WorkspaceAttachmentSearchMatch"
         - $ref: "#/components/schemas/WorkspaceDescriptionSearchMatch"
         - $ref: "#/components/schemas/WorkspaceChecklistSearchMatch"
+        - $ref: "#/components/schemas/WorkspaceIssueKeySearchMatch"
     WorkspaceSearchResult:
       type: object
       required: [matches, total, truncated]
@@ -5874,6 +5921,14 @@ components:
           type: object
           additionalProperties:
             type: integer
+        issueKeys:
+          type: object
+          description: |
+            Server-assigned keys for cards created/restored by this command
+            (`{ "<cardId>": "JC-001" }`). The optimistic client fills them in
+            after the response; replays return the stored map.
+          additionalProperties:
+            type: string
         runId:
           type: [string, "null"]
         preimage:
@@ -6079,6 +6134,13 @@ components:
         touches:
           type: array
           items:
+            type: string
+        issueKeys:
+          type: object
+          description: |
+            Server-assigned keys carried by the stored command result, so a
+            reconnecting tab fills them after replaying the action.
+          additionalProperties:
             type: string
         apiTokenId:
           type: [string, "null"]

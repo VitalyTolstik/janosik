@@ -40,6 +40,11 @@ Response `200` (`CommandResponse`):
 { "seq": 42, "versions": { "card:abc": 7, "column:xyz": 3 } }
 ```
 
+A command that creates or restores cards also returns
+`issueKeys: { "<cardId>": "JC-001" }` — the server-assigned human keys the
+optimistic client cannot predict. The same map rides on the SSE frame and the
+`?since=` delta so a reconnecting tab sees it.
+
 `seq` is the board's monotonic sequence number. `versions` holds the version
 counter of every entity the command actually wrote.
 

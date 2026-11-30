@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Human card keys (`JC-001`): a unique board prefix, a per-board counter and a
+  server-assigned immutable `Card.issueKey`. Keys appear as small text above
+  the title on the board tile and in the card dialog, are searchable exactly
+  (case-insensitive) on the board and globally, and travel through the full
+  aggregate, read model, command response, SSE/resumable deltas and MCP.
+  Existing UUID links are unchanged; public projections filter keys in v1.
+  Board settings gains a read-only **Card keys** section and the master panel
+  shows the prefix for diagnostics. A resumable, bounded backfill fills
+  existing cards (`npm run backfill:card-keys -w backend`).
+- Card-link copy uses a shared Clipboard API helper with a hidden-textarea
+  `execCommand` fallback, so copying works in the embedded browser where
+  `clipboard-write` is denied. Both the card dialog key row and the card
+  context menu use it and show exactly one toast.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

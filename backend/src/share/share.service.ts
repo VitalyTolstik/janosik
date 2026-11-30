@@ -1111,6 +1111,10 @@ export function sanitizePublicBoard(board: BoardAggregate): BoardAggregate {
     Object.entries(board.cards ?? {}).map(([id, card]) => {
       const copy = { ...card };
       delete copy.epicId;
+      // v1: issue keys are for authorized members only. Public live and
+      // snapshot projections explicitly drop them (snapshot freezing runs
+      // through this same sanitizer before the payload is stored).
+      delete copy.issueKey;
       if (copy.activity) {
         copy.activity = copy.activity.filter(
           ({ type }) => type !== "epic-set" && type !== "epic-removed",
@@ -1123,6 +1127,8 @@ export function sanitizePublicBoard(board: BoardAggregate): BoardAggregate {
   );
   const copy = { ...board, cards };
   delete copy.epics;
+  // The prefix is part of the member-facing key surface.
+  delete copy.cardKeyPrefix;
   // Pause is operational and never leaves the member surface (ADR §6.3).
   delete copy.agentsPausedAt;
   delete copy.agentsPausedBy;

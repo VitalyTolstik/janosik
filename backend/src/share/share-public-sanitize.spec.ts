@@ -1,0 +1,33 @@
+import type { Board } from "@janosik/shared";
+import { sanitizePublicBoard } from "./share.service";
+
+describe("public board projection", () => {
+  it("strips issue keys and the prefix from live/snapshot payloads", () => {
+    const board: Board = {
+      id: "board-1",
+      title: "Janosik core",
+      cardKeyPrefix: "JC",
+      columns: [
+        { id: "col-1", title: "Todo", cardIds: ["card-1"], createdAt: 1 },
+      ],
+      cards: {
+        "card-1": {
+          id: "card-1",
+          issueKey: "JC-001",
+          title: "Visible card",
+          labelIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+      labels: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    const publicBoard = sanitizePublicBoard(board);
+    expect(publicBoard.cardKeyPrefix).toBeUndefined();
+    expect(publicBoard.cards["card-1"]?.issueKey).toBeUndefined();
+    expect(publicBoard.cards["card-1"]?.title).toBe("Visible card");
+  });
+});

@@ -154,14 +154,25 @@ no manual migration step.
    root), the entrypoint hands it to the `node` user once with `chown -R`,
    which takes a while on a large volume.
 
-   The retention indexes (soft-delete, token, share, invitation, reminder)
-   are built the same way. On a direct Node.js (`npm`) deployment with a large
-   database, build them without a write lock before upgrading; the migration
-   then finds them and is instant:
+   The entrypoint also runs `node scripts/db-indexes.cjs` after
+   `prisma migrate deploy` and before the API starts. That pass builds indexes
+   with `CREATE INDEX CONCURRENTLY` when a migration had to defer them. The
+   existing retention indexes can still be built before an upgrade, but an
+   index over a *new* column cannot: `Card_issueKey_key` must run after the
+   card-keys metadata migration, which is when the column exists. The standard
+   container and one-shot `migrate` job do this automatically. On a direct
+   Node.js (`npm`) deployment, run the migration first and then the index pass:
 
    ```bash
+   npm run prisma:deploy --workspace backend
    npm run db:indexes --workspace backend
    ```
+
+   The card-keys migration builds `Card_issueKey_key` inline only when `Card`
+   is small (under roughly 64 MiB or 1M rows); larger tables always defer to
+   the concurrent pass. Run the deployment in a quiet window: the concurrent
+   build does not block writes, but it consumes I/O and needs free disk for
+   the index and WAL.
 
    Rollback: follow [Upgrade rollback](#upgrade-rollback) with the pre-upgrade database and uploads pair and previous image/Compose.
 

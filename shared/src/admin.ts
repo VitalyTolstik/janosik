@@ -1228,6 +1228,11 @@ export interface AdminBoardDetailDto {
   columns: AdminColumnRowDto[];
   labels: AdminLabelRowDto[];
   epics: AdminBoardEpicRowDto[];
+  /**
+   * Reserved card-key prefix, shown read-only for support/diagnostics.
+   * `null` for a board whose registry has not been created yet.
+   */
+  cardKeyPrefix: string | null;
   /** Snapshot of the board's optional workflow (master-panel panel). */
   workflowSummary: AdminBoardWorkflowSummaryDto;
 }

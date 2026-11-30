@@ -9,6 +9,7 @@ import {
   BoardReadService,
   type BoardReadLimits,
 } from "@/common/board-read.service";
+import { CardIssueKeyRepairService } from "@/cards/card-issue-key-repair.service";
 import { MembershipGuard } from "@/common/membership.guard";
 import { env } from "@/config/env";
 import { RealtimeModule } from "@/realtime/realtime.module";
@@ -32,6 +33,7 @@ import { ReadyPollAdmission, ReadyService } from "./ready.service";
   providers: [
     BoardsService,
     BoardReadModelService,
+    CardIssueKeyRepairService,
     DeletedItemsService,
     ReadyService,
     {

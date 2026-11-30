@@ -77,6 +77,7 @@ import {
   cardFromSummary,
   hasCardDetail,
   readModelReducer,
+  withCardIssueKeys,
 } from "@/store/read-model";
 import { hasCard } from "@/utils/card-nav";
 import {
@@ -785,6 +786,28 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     dispatchRaw(stamped);
   }, []);
 
+  /**
+   * Fill server-assigned card keys into the current board. A command's
+   * optimistic action cannot know them; the response (own ack) and the SSE
+   * frame (other tabs) carry `issueKeys`. `RESTORE_BOARD` is the reducer's
+   * whole-board snapshot action and preserves every other field/activity.
+   */
+  const mergeIssuedCardKeys = useCallback(
+    (boardId: string, issueKeys: Readonly<Record<string, string>>) => {
+      if (Object.keys(issueKeys).length === 0) return;
+      const current = stateRef.current.find((entry) => entry.id === boardId);
+      if (current === undefined) return;
+      const next = withCardIssueKeys(current, issueKeys);
+      if (next === current) return;
+      apply({
+        type: "RESTORE_BOARD",
+        board: next,
+        boardId,
+      } as BoardAction);
+    },
+    [apply],
+  );
+
   // Latest active board id, readable from stable callbacks.
   const activeIdRef = useRef(board?.id);
 
@@ -1264,6 +1287,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       );
       if (outcome.ok) {
         mergeVersions(boardId, outcome.versions);
+        if (outcome.issueKeys !== undefined) {
+          mergeIssuedCardKeys(boardId, outcome.issueKeys);
+        }
         // Same post-commit signal as dispatch: undo/redo writes history rows.
         live.commits.publish(boardId, cardIdsTouchedBy(action));
         realtimeRef.current?.settled(boardId, outcome.seq);
@@ -1275,7 +1301,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
       return outcome;
     },
-    [sync, preconditionsFor, mergeVersions, live, bumpEpoch],
+    [
+      sync,
+      preconditionsFor,
+      mergeVersions,
+      mergeIssuedCardKeys,
+      live,
+      bumpEpoch,
+    ],
   );
 
   // Undo/redo lives in its own hook (TASK-21.7d): one command stack per
@@ -2347,6 +2380,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         setBaseline: (id, seq) =>
           seqsRef.current.set(id, Math.max(seqsRef.current.get(id) ?? 0, seq)),
         apply,
+        applyIssueKeys: mergeIssuedCardKeys,
         onForeignAction: invalidateForeignFacts,
         markForeign,
         applyPresence: (id, event) => live.presence.apply(id, event),
@@ -2407,6 +2441,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     serverMode,
     board?.id,
     apply,
+    mergeIssuedCardKeys,
     invalidateForeignFacts,
     markForeign,
     sync,
@@ -2476,6 +2511,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         handledOutcomesRef.current.add(outcome);
         if (outcome.ok) {
           mergeVersions(boardId, outcome.versions);
+          if (outcome.issueKeys !== undefined) {
+            mergeIssuedCardKeys(boardId, outcome.issueKeys);
+          }
           // TASK-200.9: the lock-consistent DELETE_LABEL snapshot from the
           // command response replaces the optimistic (loaded-cards-only)
           // inverse assignments, so undo restores unloaded cards too. An
@@ -2583,6 +2621,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       serverMode,
       sync,
       mergeVersions,
+      mergeIssuedCardKeys,
       showFailure,
       rollbackStep,
       live,

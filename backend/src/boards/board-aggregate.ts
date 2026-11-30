@@ -90,50 +90,63 @@ export async function loadBoardAggregateWithRevision(
     }));
   if (!board) return null;
 
-  const [columns, labels, cards, links, epics] = await Promise.all([
-    db.column.findMany({
-      where: { boardId, deletedAt: null },
-      orderBy: { position: "asc" },
-    }),
-    db.label.findMany({
-      where: { boardId, deletedAt: null },
-      orderBy: { position: "asc" },
-    }),
-    db.card.findMany({
-      where: { column: { boardId }, deletedAt: null },
-      orderBy: { position: "asc" },
-      include: {
-        labels: true,
-        checklists: {
-          where: { deletedAt: null },
-          orderBy: { position: "asc" },
-          include: {
-            items: {
-              where: { deletedAt: null },
-              orderBy: { position: "asc" },
+  const [columns, labels, cards, links, epics, cardKeyNamespace] =
+    await Promise.all([
+      db.column.findMany({
+        where: { boardId, deletedAt: null },
+        orderBy: { position: "asc" },
+      }),
+      db.label.findMany({
+        where: { boardId, deletedAt: null },
+        orderBy: { position: "asc" },
+      }),
+      db.card.findMany({
+        where: { column: { boardId }, deletedAt: null },
+        orderBy: { position: "asc" },
+        include: {
+          labels: true,
+          checklists: {
+            where: { deletedAt: null },
+            orderBy: { position: "asc" },
+            include: {
+              items: {
+                where: { deletedAt: null },
+                orderBy: { position: "asc" },
+              },
             },
           },
         },
-      },
-    }),
-    // The rows a card holds towards other cards (TASK-46). A link whose
-    // target card is soft-deleted stays: the reducer never scrubs a
-    // dangling row either, and restoring the target revives the link.
-    // `id` breaks a `position` tie so the order is reproducible even if
-    // two rows ever share one (they should not — `writeLinkPositions`
-    // renumbers the card's whole list on every write).
-    db.cardLink.findMany({
-      where: { boardId, deletedAt: null },
-      orderBy: [{ position: "asc" }, { id: "asc" }],
-    }),
-    db.epic.findMany({
-      where: { boardId, deletedAt: null },
-      orderBy: EPIC_ORDER,
-    }),
-  ]);
+      }),
+      // The rows a card holds towards other cards (TASK-46). A link whose
+      // target card is soft-deleted stays: the reducer never scrubs a
+      // dangling row either, and restoring the target revives the link.
+      // `id` breaks a `position` tie so the order is reproducible even if
+      // two rows ever share one (they should not — `writeLinkPositions`
+      // renumbers the card's whole list on every write).
+      db.cardLink.findMany({
+        where: { boardId, deletedAt: null },
+        orderBy: [{ position: "asc" }, { id: "asc" }],
+      }),
+      db.epic.findMany({
+        where: { boardId, deletedAt: null },
+        orderBy: EPIC_ORDER,
+      }),
+      db.boardCardKeyNamespace.findUnique({
+        where: { boardId },
+        select: { prefix: true },
+      }),
+    ]);
 
   return {
-    board: toBoardAggregate(board, columns, cards, labels, links, epics),
+    board: toBoardAggregate(
+      board,
+      columns,
+      cards,
+      labels,
+      links,
+      epics,
+      cardKeyNamespace?.prefix,
+    ),
     revision: board.aggregateRevision,
   };
 }
@@ -174,6 +187,7 @@ export function toBoardAggregate(
   labels: LabelRow[],
   links: CardLinkRow[] = [],
   epics: EpicRow[] = [],
+  cardKeyPrefix?: string,
 ): BoardAggregate {
   const boardLabelIds = new Set(labels.map((label) => label.id));
 
@@ -218,6 +232,7 @@ export function toBoardAggregate(
   return {
     id: board.id,
     title: board.title,
+    ...(cardKeyPrefix !== undefined ? { cardKeyPrefix } : {}),
     columns: columns.map((column) => {
       const cardIds = cards
         .filter(
@@ -345,6 +360,7 @@ export function toCard(
 
   return {
     id: card.id,
+    ...(card.issueKey !== null ? { issueKey: card.issueKey } : {}),
     title: card.title,
     ...(card.epicId ? { epicId: card.epicId } : {}),
     ...(card.description !== null ? { description: card.description } : {}),

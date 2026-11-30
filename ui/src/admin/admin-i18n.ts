@@ -1290,6 +1290,7 @@ const en = {
   "admin.boardDetail.epics.deleted": "Empty epic deleted",
   "admin.boardDetail.epics.changed":
     "The epic changed. Review its current state.",
+  "admin.boardDetail.cardKeyPrefix": "Card key prefix",
   "admin.boardDetail.created": "Created",
   "admin.boardDetail.labels": "Labels",
   "admin.boardDetail.members": "Members",
@@ -2946,6 +2947,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.boardDetail.epics.deleted": "Пустой эпик удалён",
   "admin.boardDetail.epics.changed":
     "Эпик изменился. Проверьте его текущее состояние.",
+  "admin.boardDetail.cardKeyPrefix": "Префикс ключей карточек",
   "admin.boardDetail.created": "Создана",
   "admin.boardDetail.labels": "Метки",
   "admin.boardDetail.members": "Участники",

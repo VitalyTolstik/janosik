@@ -121,8 +121,16 @@ describe("CardItem fixed tile layout", () => {
   it("renders every card at the same fixed size", () => {
     renderCard();
     const card = screen.getByTestId("card-title").closest("article");
-    expect(card?.className).toContain("h-[112px]");
+    expect(card?.className).toContain("h-[132px]");
     expect(card?.className).toContain("flex-col");
+  });
+
+  it("shows the human issue key above the title", () => {
+    renderCard({ ...baseCard, issueKey: "JC-001" });
+    const key = screen.getByTestId("card-issue-key");
+    expect(key).toHaveTextContent("JC-001");
+    // The key is a separate meta row, not part of the editable title.
+    expect(screen.getByTestId("card-title")).not.toHaveTextContent("JC-001");
   });
 
   it("gives labelled cards a full-width, non-clipping label line", () => {

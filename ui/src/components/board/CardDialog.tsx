@@ -96,6 +96,7 @@ import {
 import { createId } from "@/utils/id";
 import { appShareUrl } from "@/utils/app-path";
 import { cardPath } from "@/utils/card-nav";
+import { copyText } from "@/utils/clipboard";
 import { cn } from "@/lib/utils";
 import { canEditCardTaskSpec } from "@/utils/card-permissions";
 import type { AttachmentDto, LabelColor } from "@janosik/shared";
@@ -1187,6 +1188,25 @@ export function CardDialog({
               />
             ) : null}
             <div className="space-y-1.5">
+              {/* Card details header: only the key + title (owner's call).
+                  The copy-link action lives on this row — hover/focus only —
+                  and nowhere else in the dialog. */}
+              <div
+                data-testid="card-issue-key-row"
+                className="group/key flex min-h-6 w-fit max-w-full items-center gap-1 text-ui-micro font-semibold tracking-wide text-muted-foreground"
+              >
+                {card.issueKey ? (
+                  <span data-testid="card-issue-key" className="select-all">
+                    {card.issueKey}
+                  </span>
+                ) : null}
+                <span className="opacity-100 transition-opacity no-hover:opacity-100 sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
+                  <CopyCardLinkButton
+                    key={card.id}
+                    url={appShareUrl(cardPath(board.id, card.id))}
+                  />
+                </span>
+              </div>
               <label htmlFor="card-title-input" className="sr-only">
                 {t("card.titleLabel")}
               </label>
@@ -1230,9 +1250,6 @@ export function CardDialog({
                     }
                   />
                 </div>
-                <span className="card-title-copy shrink-0 text-muted-foreground opacity-100 transition-opacity sm:opacity-0 sm:group-hover/title:opacity-100 sm:group-focus-within/title:opacity-100">
-                  <CopyCardLinkButton key={card.id} />
-                </span>
               </div>
               {/* Live counter appears only near the limit — constant
                   character counts are noise for a 300-char title. */}
@@ -1716,7 +1733,7 @@ export function CardDialog({
  * keeps `?card=<id>` in sync (BoardSection), so the current URL is always
  * a deep link that reopens this exact card.
  */
-function CopyCardLinkButton() {
+function CopyCardLinkButton({ url }: { url: string }) {
   const { t } = useI18n();
   const toast = useToast();
   const [copied, setCopied] = useState(false);
@@ -1730,16 +1747,18 @@ function CopyCardLinkButton() {
   );
 
   const handleCopy = async () => {
-    try {
-      if (!navigator.clipboard) throw new Error("clipboard unavailable");
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
-      toast.success(t("card.linkCopied"));
-    } catch {
+    // The embedded browser denies the async Clipboard API; `copyText` falls
+    // back to a hidden textarea + execCommand and returns a boolean instead
+    // of throwing, so one action shows exactly one toast.
+    const ok = await copyText(url);
+    if (!ok) {
       toast.error(t("card.linkCopyError"));
+      return;
     }
+    setCopied(true);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    toast.success(t("card.linkCopied"));
   };
 
   return (
@@ -1748,7 +1767,7 @@ function CopyCardLinkButton() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-10 w-7 shrink-0 text-foreground/70"
+          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground no-hover:h-11 no-hover:w-11"
           aria-label={t(copied ? "card.linkCopied" : "card.copyLink")}
           data-testid="card-copy-link"
           onClick={() => void handleCopy()}

@@ -397,6 +397,15 @@ export interface RealtimeHost {
   setBaseline: (boardId: string, seq: number) => void;
   apply: (action: BoardAction) => void;
   /**
+   * Server-assigned card keys carried by a command frame. The reducer action
+   * itself cannot contain them (the client sends the action before the key
+   * exists), so the bridge fills them in after applying the command.
+   */
+  applyIssueKeys: (
+    boardId: string,
+    issueKeys: Readonly<Record<string, string>>,
+  ) => void;
+  /**
    * A foreign command was applied. Used to invalidate summary facts the
    * reducer cannot recompute without the source card's rows (TASK-200.9).
    */
@@ -516,6 +525,9 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     // The actor rides along (TASK-36): the reducer writes it into the card
     // activity feed, so the timeline names who did what, not just what.
     host.apply({ ...action, boardId, actorId: event.actorId } as BoardAction);
+    if (event.issueKeys !== undefined) {
+      host.applyIssueKeys(boardId, event.issueKeys);
+    }
     const ids = touchedEntityIds(event.touches);
     if (ids.length > 0) {
       host.markForeign(boardId, ids);

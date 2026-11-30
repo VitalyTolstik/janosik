@@ -302,7 +302,20 @@ for (const width of [1440, 1024, 768, 390]) {
           `open work ${title} stays on the board`,
         ).toBeVisible();
       }
+      // The completed fold sits below many full-size cards; scroll the
+      // virtualized backlog so the fold/tile are mounted before clicking.
+      const backlogScroll = page.getByTestId("column-card-scroll").first();
+      await backlogScroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
       await page.getByRole("button", { name: "Completed epics (2)" }).click();
+      await expect(page.getByTestId("epic-completed-fold")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await backlogScroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
       await expect(epicTile).toHaveAttribute("data-epic-completed");
       await expect(epicTile).toContainText("3 open");
       await capture(page, testInfo, `e4-${width}-${theme}-completed.png`);

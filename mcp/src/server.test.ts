@@ -33,6 +33,7 @@ function respond(
 
 /** Mutable fake state: the board's seq and how many 409s to answer first. */
 let boardSeq: number;
+let issuedCardNumber: number;
 let staleWrites: number;
 let commandPayload: string;
 let cardOverrides: Record<string, unknown>;
@@ -905,12 +906,20 @@ async function fakeApi(
     const request = body as {
       commands: Array<{
         ifMatch?: number;
-        action: { type: string; dueDate?: number };
+        action: {
+          type: string;
+          dueDate?: number;
+          newCardId?: string;
+          newCardIds?: string[];
+        };
       }>;
     };
     commandPayload = commandPayload || JSON.stringify(request);
-    const results: Array<{ seq: number; versions: Record<string, number> }> =
-      [];
+    const results: Array<{
+      seq: number;
+      versions: Record<string, number>;
+      issueKeys?: Record<string, string>;
+    }> = [];
     for (const command of request.commands) {
       if (command.ifMatch !== undefined) {
         if (staleWrites > 0) {
@@ -936,11 +945,28 @@ async function fakeApi(
           break;
         case "SET_CARD_DUE_DATE":
           return respond({ message: "boom" }, 500);
-        default:
+        default: {
+          const createdIds = [
+            ...(command.action.newCardId !== undefined
+              ? [command.action.newCardId]
+              : []),
+            ...(command.action.newCardIds ?? []),
+          ];
+          const issueKeys =
+            createdIds.length > 0
+              ? Object.fromEntries(
+                  createdIds.map((id) => [
+                    id,
+                    `MCP-${String(++issuedCardNumber).padStart(3, "0")}`,
+                  ]),
+                )
+              : undefined;
           results.push({
             seq: ++boardSeq,
             versions: { [`board:${boardId}`]: 2 },
+            ...(issueKeys !== undefined ? { issueKeys } : {}),
           });
+        }
       }
     }
     return respond({ results, runId: "batch-run" });
@@ -1005,6 +1031,7 @@ async function connect(overrides: Partial<Config> = {}) {
 beforeEach(() => {
   calls = [];
   boardSeq = 3;
+  issuedCardNumber = 0;
   staleWrites = 0;
   commandPayload = "";
   cardOverrides = {};
@@ -1532,6 +1559,7 @@ describe("janosik MCP server", () => {
     expect(result.structuredContent).toMatchObject({
       ok: true,
       resourceId: action.newCardId,
+      issueKey: "MCP-001",
       seq: boardSeq,
       runId: "batch-run",
     });

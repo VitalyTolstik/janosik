@@ -26,8 +26,8 @@ vi.mock("@/components/editor/DescriptionEditor", () => {
 
 /**
  * The card dialog's copy-link affordance and the Activity section placement
- * (TASK-37): the button copies the address bar verbatim — every open path
- * carries `?card=<id>` — and the thread is the dialog's last section.
+ * (TASK-37): the key-row button copies the canonical card URL
+ * (`/board/:id?card=<uuid>`), and the thread is the dialog's last section.
  */
 
 const SAMPLE_BOARD: Board = {
@@ -37,6 +37,7 @@ const SAMPLE_BOARD: Board = {
   cards: {
     "card-1": {
       id: "card-1",
+      issueKey: "LB-001",
       title: "Careful card",
       labelIds: [],
       createdAt: 1,
@@ -72,6 +73,10 @@ const clipboardDescriptor = Object.getOwnPropertyDescriptor(
   navigator,
   "clipboard",
 );
+const execCommandDescriptor = Object.getOwnPropertyDescriptor(
+  document,
+  "execCommand",
+);
 
 beforeEach(() => {
   localStorage.clear();
@@ -83,6 +88,11 @@ afterEach(() => {
     Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
   } else {
     Reflect.deleteProperty(navigator, "clipboard");
+  }
+  if (execCommandDescriptor) {
+    Object.defineProperty(document, "execCommand", execCommandDescriptor);
+  } else {
+    Reflect.deleteProperty(document, "execCommand");
   }
 });
 
@@ -98,9 +108,77 @@ describe("CardDialog copy link (TASK-37)", () => {
     fireEvent.click(screen.getByTestId("card-copy-link"));
 
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(window.location.href),
+      expect(writeText).toHaveBeenCalledWith(
+        `${window.location.origin}/board/b-1?card=card-1`,
+      ),
     );
     expect(await screen.findByText("Card link copied")).toBeInTheDocument();
+  });
+
+  it("shows the key above the title; the copy action lives on that row", () => {
+    render(tree(<CardDialog cardId="card-1" open onOpenChange={() => {}} />));
+
+    const keyRow = screen.getByTestId("card-issue-key-row");
+    expect(screen.getByTestId("card-issue-key")).toHaveTextContent("LB-001");
+    expect(keyRow).toContainElement(screen.getByTestId("card-copy-link"));
+    // Touch tablets have no hover: the icon must stay visible and keep a
+    // usable target instead of waiting for a hover that never arrives.
+    const copyButton = screen.getByTestId("card-copy-link");
+    expect(copyButton.parentElement?.className).toContain(
+      "no-hover:opacity-100",
+    );
+    expect(copyButton.className).toContain("no-hover:h-11");
+    expect(copyButton.className).toContain("no-hover:w-11");
+    // The title row itself carries no copy affordance.
+    expect(
+      document.getElementById("card-title-input")?.closest(".card-title-row"),
+    ).not.toContainElement(screen.getByTestId("card-copy-link"));
+  });
+
+  it("uses the textarea fallback when Clipboard API permission is denied", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: vi
+          .fn()
+          .mockRejectedValue(
+            new Error("NotAllowedError: Write permission denied"),
+          ),
+      },
+      configurable: true,
+    });
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", {
+      value: execCommand,
+      configurable: true,
+    });
+    render(tree(<CardDialog cardId="card-1" open onOpenChange={() => {}} />));
+
+    fireEvent.click(screen.getByTestId("card-copy-link"));
+
+    expect(await screen.findByText("Card link copied")).toBeInTheDocument();
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(
+      screen.queryByText("Could not copy the link"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows one error toast when both clipboard paths fail", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+      configurable: true,
+    });
+    Object.defineProperty(document, "execCommand", {
+      value: vi.fn(() => false),
+      configurable: true,
+    });
+    render(tree(<CardDialog cardId="card-1" open onOpenChange={() => {}} />));
+
+    fireEvent.click(screen.getByTestId("card-copy-link"));
+
+    expect(
+      await screen.findByText("Could not copy the link"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Card link copied")).not.toBeInTheDocument();
   });
 
   it("switches between Comments and History with the segmented tabs", async () => {

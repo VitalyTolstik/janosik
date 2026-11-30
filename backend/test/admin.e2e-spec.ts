@@ -3826,7 +3826,19 @@ describe("Admin API (e2e)", () => {
         { withActivity: false },
       )[0];
       const after = await content();
-      expect(after).toEqual(expected);
+      // The stored RESTORE_CARD snapshot predates server-assigned issue keys;
+      // this decode caught up a NULL sibling (`snap-target`) and gave it a
+      // key. Compare the reducer result without that server-only field.
+      const afterWithoutKeys: Record<string, unknown> = { ...after };
+      delete afterWithoutKeys.cardKeyPrefix;
+      afterWithoutKeys.cards = Object.fromEntries(
+        Object.entries(after.cards).map(([id, card]) => {
+          const copy = { ...(card as Record<string, unknown>) };
+          delete copy.issueKey;
+          return [id, copy];
+        }),
+      );
+      expect(afterWithoutKeys).toEqual(expected);
     });
 
     it("omits an unknown priority instead of failing the restore (TASK-156)", async () => {

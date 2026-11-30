@@ -830,7 +830,7 @@ function ColumnViewBody({
                   shift the whole column on drag start. */}
               <ul className="py-1">
                 {/* Hidden rows keep their exact geometry as spacer <li>s:
-                    start × (zone 8 + card 92) above, the rest below. */}
+                    start × (zone 8 + card 132) above, the rest below. */}
                 {rowStart > 0 ? (
                   <li aria-hidden style={{ height: rowStart * rowHeight }} />
                 ) : null}

@@ -40,6 +40,8 @@ export type SendOutcome =
       ok: true;
       versions: EntityVersions;
       seq: number;
+      /** Server-assigned card keys created by this command. */
+      issueKeys?: Record<string, string>;
       preimage?: CommandResponse["preimage"];
     }
   | { ok: false; failure: SendFailure; uncertainCommandId?: string };
@@ -321,6 +323,9 @@ export class ServerSync {
           ok: true,
           versions: response.versions,
           seq: response.seq,
+          ...(response.issueKeys !== undefined
+            ? { issueKeys: response.issueKeys }
+            : {}),
           ...(response.preimage !== undefined
             ? { preimage: response.preimage }
             : {}),
@@ -422,6 +427,11 @@ export function classify(error: unknown): SendFailure {
     }
     // A concurrent retry of the same idempotent write is safe to repeat.
     if (error.code === "idempotency_in_progress" && error.retryable === true) {
+      return { kind: "busy" };
+    }
+    // A board whose old keys are still being backfilled answers 409 with
+    // `retryable: true`; this is a temporary "try again", not a rejection.
+    if (error.status === 409 && error.retryable === true) {
       return { kind: "busy" };
     }
     return {

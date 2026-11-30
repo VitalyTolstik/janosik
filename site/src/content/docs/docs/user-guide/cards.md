@@ -32,15 +32,26 @@ A viewer sees only the read-only actions: `Open card`, `Copy card link` and
 
 ## The card dialog
 
-The dialog opens as a near full-height panel. The title and selected labels are
-at the top; hover or focus the title to copy a link to the card. The content
-scrolls, with properties alongside it on wider screens and directly below the
-header on smaller screens. Use the actions menu next to the close button for card actions.
+The dialog opens as a near full-height panel. Above the title is the card's
+short key (for example `JC-001`); hover or focus that key row to copy a link to
+the card. The content scrolls, with properties alongside it on wider screens
+and directly below the header on smaller screens. Use the actions menu next to
+the close button for card actions.
 
 ### Title
 
 The `Title` field saves as you type. It grows with its content and scrolls
 after a few lines.
+
+### Card key
+
+Every card gets a stable human key — the board prefix plus a number, such as
+`JC-001`. The key appears as small text above the title on the board tile and
+in the card dialog. It is not part of the title and does not change when the
+title, column, archive state or board name changes; a duplicated card gets a
+new key. The link itself keeps using the UUID (`?card=<id>`), so existing
+links continue to work. Search matches the exact key case-insensitively, on the
+board and in the global search.
 
 ### Description
 

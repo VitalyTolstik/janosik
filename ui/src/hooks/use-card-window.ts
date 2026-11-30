@@ -9,19 +9,20 @@ import {
 } from "react";
 
 /**
- * One rendered gap row: an 8px AddCardZone followed by the 112px card tile.
+ * One rendered gap row: an 8px AddCardZone followed by the 132px card tile.
  * Both are fixed-size, so the virtual list can compute exact offsets without
- * measuring every card (TASK-139).
+ * measuring every card (TASK-139). The tile gained a 16px issue-key line
+ * (`JC-001`) above the title; keep this constant in step with `CardItem`.
  */
-export const CARD_ROW_HEIGHT = 120;
+export const CARD_ROW_HEIGHT = 140;
 
 /**
- * The compact face (TASK-142) is a 48px single-line tile, so its row is
- * 48 + 8 = 56px. The spacer geometry and the j/k scroll target must use the
- * same height as the mounted card — otherwise the window drifts from the
- * real scroll position.
+ * The compact face (TASK-142) is a 64px two-line tile: a 16px issue-key row
+ * above the 24px title/meta row (plus padding). Its row is 64 + 8 = 72px. The
+ * spacer geometry and the j/k scroll target must use the same height as the
+ * mounted card — otherwise the window drifts from the real scroll position.
  */
-export const COMPACT_CARD_ROW_HEIGHT = 56;
+export const COMPACT_CARD_ROW_HEIGHT = 72;
 
 /** Rows kept mounted above and below the viewport to absorb fast scrolling. */
 const OVERSCAN = 4;

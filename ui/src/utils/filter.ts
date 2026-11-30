@@ -347,6 +347,9 @@ function matchesDueFilter(card: Card, due: DueFilter, now: number): boolean {
 function cardTextMatches(card: Card, labels: Label[], query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === "") return false;
+  // The human key is searchable both exactly (the server route) and as a
+  // substring locally (`JC-0` finds `JC-001`).
+  if (card.issueKey?.toLowerCase().includes(needle)) return true;
   if (card.title.toLowerCase().includes(needle)) return true;
   if (card.description?.toLowerCase().includes(needle)) return true;
   // Checklist items are searchable too (TASK-157, D11) — agents park exact
@@ -529,7 +532,13 @@ export interface CardSearchHit {
    * do so since TASK-177.13. The rest are matched against the loaded board.
    */
   matchIn:
-    "title" | "description" | "label" | "checklist" | "comment" | "attachment";
+    | "title"
+    | "issueKey"
+    | "description"
+    | "label"
+    | "checklist"
+    | "comment"
+    | "attachment";
   /** The matching checklist/comment text or attachment file name. */
   matchText?: string;
   /** Exact comment row behind a `comment` hit. */
@@ -603,6 +612,7 @@ export function groupSearchHits(
 
 /** Field priority for ranking: title beats description beats label/checklist. */
 const MATCH_FIELD_ORDER = [
+  "issueKey",
   "title",
   "description",
   "label",
@@ -647,6 +657,8 @@ export function searchBoards(boards: Board[], query: string): SearchHit[] {
     const hitFor = (card: Card, columnTitle?: string): CardSearchHit | null => {
       const matched = MATCH_FIELD_ORDER.find((field) => {
         switch (field) {
+          case "issueKey":
+            return card.issueKey?.toLowerCase().includes(needle) ?? false;
           case "title":
             return card.title.toLowerCase().includes(needle);
           case "description":
@@ -755,6 +767,39 @@ export function mergeWorkspaceSearchHits(
     if (seen.has(key)) continue;
     const board = boardById.get(match.boardId);
     const card = board?.cards[match.cardId];
+    // An exact issue-key hit is self-sufficient: the server returns the
+    // title/key/column precisely because the read-model client may not have
+    // loaded the page that holds this card. Build a display-only card so the
+    // palette can render and navigate the result; opening it fetches detail.
+    if (match.matchIn === "issueKey") {
+      seen.add(key);
+      // The server key is authoritative even when a previously loaded
+      // summary is stale (no key yet, or an old value after a backfill).
+      const synthetic: Card = card
+        ? { ...card, issueKey: match.issueKey }
+        : {
+            id: match.cardId,
+            title: match.cardTitle,
+            issueKey: match.issueKey,
+            labelIds: [],
+            createdAt: 0,
+            updatedAt: 0,
+            ...(match.cardArchived ? { archivedAt: 0 } : {}),
+          };
+      extra.push({
+        kind: "card",
+        boardId: match.boardId,
+        boardTitle: match.boardTitle,
+        boardArchived: match.boardArchived,
+        cardArchived: match.cardArchived,
+        columnTitle: match.columnTitle ?? undefined,
+        boardLabels: board?.labels ?? [],
+        card: synthetic,
+        matchIn: "issueKey",
+        matchText: match.issueKey,
+      });
+      continue;
+    }
     if (!board || !card) continue;
     seen.add(key);
     const columnTitle = board.columns.find((column) =>

@@ -1,4 +1,5 @@
 import { CARD_ATTACHMENT_WHERE } from "@/attachments/card-attachments";
+import { allocateCardIssueKeys } from "@/cards/card-issue-keys";
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type {
@@ -218,6 +219,12 @@ export interface WriteContext {
   apiTokenId?: string | null;
   /** TASK-166 agent session that holds a claim written by this command. */
   agentSessionId?: string | null;
+  /**
+   * Sink filled with server-assigned issue keys (`cardId → JC-001`). The
+   * command service copies it into the response and the SSE frame; a replay
+   * returns the stored response instead of running the writer again.
+   */
+  issuedCardKeys?: Record<string, string>;
 }
 
 /**
@@ -452,13 +459,46 @@ function cardUpdateData(
   };
 }
 
+/**
+ * Resolve the issue key for a card row that is about to be created/revived.
+ *
+ * A row that already carries a key keeps it forever (restore, redo, undo of
+ * a delete). A row without one — a pre-migration card being restored, or a
+ * genuine create — gets the next number from the board. Only an actual
+ * create/revive consumes a number; an update of a keyed row does not.
+ */
+async function resolveCardIssueKey(
+  tx: Tx,
+  boardId: string,
+  cardId: string,
+  issued?: Record<string, string>,
+  reserved?: string,
+): Promise<string> {
+  const existing = await tx.card.findUnique({
+    where: { id: cardId },
+    select: { issueKey: true },
+  });
+  const issueKey =
+    existing?.issueKey ??
+    reserved ??
+    (await allocateCardIssueKeys(tx, boardId, 1, undefined, { issued }))[0]!;
+  if (issued !== undefined) issued[cardId] = issueKey;
+  return issueKey;
+}
+
 /** Insert or revive a card row (restore commands touch previously deleted rows). */
 async function upsertCard(
   tx: Tx,
+  boardId: string,
   card: Card,
   columnId: string,
   position: number,
   actorId: string,
+  options: {
+    issued?: Record<string, string>;
+    /** One key reserved by the caller's batch range. */
+    issueKey?: string;
+  } = {},
 ): Promise<void> {
   // TASK-149 (B11): the denormalized attachment badge is not part of the
   // command payload, so a revived card would otherwise come back with the
@@ -468,10 +508,18 @@ async function upsertCard(
   const liveAttachments = await tx.attachment.count({
     where: { cardId: card.id, ...CARD_ATTACHMENT_WHERE },
   });
+  const issueKey = await resolveCardIssueKey(
+    tx,
+    boardId,
+    card.id,
+    options.issued,
+    options.issueKey,
+  );
   await tx.card.upsert({
     where: { id: card.id },
     create: {
       ...cardCreateData(card, columnId, position, actorId),
+      issueKey,
       attachmentCount: liveAttachments,
     },
     update: {
@@ -481,6 +529,8 @@ async function upsertCard(
       deletedAt: null,
       version: { increment: 1 },
       attachmentCount: liveAttachments,
+      // Keep a previously issued key untouched; only fill a missing one.
+      issueKey,
     },
   });
 }
@@ -945,10 +995,39 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           data: { position },
         });
       }
+      // One range reservation for the whole copy instead of one counter
+      // update per card. A redo after undo finds the rows already keyed and
+      // reserves only the ones that still need a number.
+      const existingKeys = new Map(
+        (
+          await tx.card.findMany({
+            where: { id: { in: copy.cardIds } },
+            select: { id: true, issueKey: true },
+          })
+        ).map((row) => [row.id, row.issueKey]),
+      );
+      const missingKeys = copy.cardIds.filter(
+        (cardId) => existingKeys.get(cardId) == null,
+      );
+      const reserved = await allocateCardIssueKeys(
+        tx,
+        boardId,
+        missingKeys.length,
+        undefined,
+        { issued: ctx.issuedCardKeys },
+      );
+      const reservedByCard = new Map(
+        missingKeys.map((cardId, index) => [cardId, reserved[index]!]),
+      );
       for (const [position, cardId] of copy.cardIds.entries()) {
         const card = cardOf(after, cardId);
         if (!card) continue;
-        await upsertCard(tx, card, copy.id, position, ctx.actorId);
+        await upsertCard(tx, boardId, card, copy.id, position, ctx.actorId, {
+          issued: ctx.issuedCardKeys,
+          ...(reservedByCard.has(cardId)
+            ? { issueKey: reservedByCard.get(cardId)! }
+            : {}),
+        });
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         // H3: checklists/items are part of the copy. Their ids are derived
         // from the new card id by the reducer, so writing them here keeps
@@ -1023,10 +1102,12 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       if (!column) return [boardTouch];
       await upsertCard(
         tx,
+        boardId,
         card,
         column.id,
         column.cardIds.indexOf(card.id),
         ctx.actorId,
+        { issued: ctx.issuedCardKeys },
       );
       await writeCardLabels(tx, boardId, card.id, card.labelIds);
       await writeCardPositions(tx, column.id, column.cardIds);
@@ -1164,10 +1245,12 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       if (column) {
         await upsertCard(
           tx,
+          boardId,
           card,
           column.id,
           column.cardIds.indexOf(card.id),
           ctx.actorId,
+          { issued: ctx.issuedCardKeys },
         );
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         await writeChecklists(tx, card.id, card.checklists);
@@ -1185,7 +1268,9 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       // deterministic, soft-deleted orphan column so the aggregate returns
       // it in `cards` and in no column — byte-for-byte the reducer's result.
       const orphanId = await ensureOrphanColumn(tx, boardId, ctx.at);
-      await upsertCard(tx, card, orphanId, 0, ctx.actorId);
+      await upsertCard(tx, boardId, card, orphanId, 0, ctx.actorId, {
+        issued: ctx.issuedCardKeys,
+      });
       await writeCardLabels(tx, boardId, card.id, card.labelIds);
       await writeChecklists(tx, card.id, card.checklists);
       return [
@@ -1230,7 +1315,15 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         const cardPosition = column
           ? Math.max(0, column.cardIds.indexOf(card.id))
           : 0;
-        await upsertCard(tx, card, action.column.id, cardPosition, ctx.actorId);
+        await upsertCard(
+          tx,
+          boardId,
+          card,
+          action.column.id,
+          cardPosition,
+          ctx.actorId,
+          { issued: ctx.issuedCardKeys },
+        );
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         await writeChecklists(tx, card.id, card.checklists);
         touchList.push(
@@ -1258,10 +1351,12 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         }
         await upsertCard(
           tx,
+          boardId,
           card,
           cardPosition < 0 ? orphanId! : column.id,
           cardPosition < 0 ? 0 : cardPosition,
           ctx.actorId,
+          { issued: ctx.issuedCardKeys },
         );
         await writeCardLabels(tx, boardId, card.id, card.labelIds);
         await writeChecklists(tx, card.id, card.checklists);
@@ -1652,10 +1747,12 @@ async function writeCardAction(
     if (!column) return [boardTouch];
     await upsertCard(
       tx,
+      boardId,
       copy,
       column.id,
       column.cardIds.indexOf(copy.id),
       ctx.actorId,
+      { issued: ctx.issuedCardKeys },
     );
     await writeCardLabels(tx, boardId, copy.id, copy.labelIds);
     await writeChecklists(tx, copy.id, copy.checklists);
@@ -1916,7 +2013,13 @@ export async function applyCommandWrites(
       version: { increment: 1 },
     },
   });
-  return [...new Set([touch.board(ctx.boardId), ...touches])];
+  // Old-writer NULL cards repaired as a side effect are real writes: expose
+  // them in `touches` so the board cache/versions rebuild them and the UI can
+  // invalidate their entity state. The matching keys ride in `issueKeys`.
+  const issuedTouches = Object.keys(ctx.issuedCardKeys ?? {}).map((id) =>
+    touch.card(id),
+  );
+  return [...new Set([touch.board(ctx.boardId), ...touches, ...issuedTouches])];
 }
 
 /** Read back the version of every touched entity for the `200` response. */

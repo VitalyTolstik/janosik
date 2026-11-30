@@ -128,6 +128,23 @@ function commandDetail(details: Prisma.JsonValue | null): string | undefined {
   return typeof detail === "string" ? detail : undefined;
 }
 
+/** The key map stored in a command's result, validated for replay/deltas. */
+function storedIssueKeys(
+  result: Prisma.JsonValue | null,
+): Record<string, string> | undefined {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
+    return undefined;
+  }
+  const value = (result as { issueKeys?: unknown }).issueKeys;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 /**
  * TASK-200.11: `CommandKey.id` is the global uniqueness guard. A concurrent
  * request that uses the same client commandId on another board (or the same
@@ -203,6 +220,7 @@ const DELTA_SELECT = {
   agentName: true,
   payload: true,
   touches: true,
+  result: true,
 } as const;
 type DeltaRow = Prisma.CommandGetPayload<{ select: typeof DELTA_SELECT }>;
 
@@ -1219,6 +1237,9 @@ export class CommandsService {
             actorType,
             commandId: entry.dto.commandId,
             touches: outcome.touches,
+            ...(outcome.response.issueKeys !== undefined
+              ? { issueKeys: outcome.response.issueKeys }
+              : {}),
             prevSeq: outcome.prevSeq,
             ...attributionFields(applyAttribution),
           });
@@ -1820,6 +1841,7 @@ export class CommandsService {
         : null;
 
     let touches: string[] = [];
+    const issuedCardKeys: Record<string, string> = {};
     if (changed) {
       touches = await applyCommandWrites(tx, {
         boardId,
@@ -1830,12 +1852,16 @@ export class CommandsService {
         actorId,
         apiTokenId: attribution.apiTokenId,
         agentSessionId: attribution.agentSessionId,
+        issuedCardKeys,
       });
     }
     const versions = changed ? await collectVersions(tx, boardId, touches) : {};
     const response: CommandResponse = {
       seq,
       versions,
+      ...(Object.keys(issuedCardKeys).length > 0
+        ? { issueKeys: issuedCardKeys }
+        : {}),
       ...(attribution.runId !== null ? { runId: attribution.runId } : {}),
       ...(labelPreimage !== null ? { preimage: labelPreimage } : {}),
     };
@@ -2096,6 +2122,7 @@ export class CommandsService {
     row: DeltaRow,
     detail: string | undefined,
   ): CommandDeltaEntry {
+    const issueKeys = storedIssueKeys(row.result);
     return {
       seq: Number(row.seq),
       // Rows written before ingress stamping may lack `boardId`; replay them
@@ -2108,6 +2135,7 @@ export class CommandsService {
       actorType: row.actorType as ActorType,
       commandId: row.id,
       touches: row.touches,
+      ...(issueKeys !== undefined ? { issueKeys } : {}),
       ...(detail === undefined ? {} : { detail }),
       ...attributionFields({
         apiTokenId: row.apiTokenId,
