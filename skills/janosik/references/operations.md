@@ -3,6 +3,25 @@
 Read only the sections relevant to the user's request. Tool schemas determine
 exact parameters and limits; do not infer missing tools from this guide.
 
+### First contact
+
+A key is created only in a browser session: **Account → API keys**
+(`?account=tokens`) — MCP cannot mint, list or rotate keys. When the tools are
+missing or the first call returns `401`, do not guess ids or ask for the key in a
+card/comment; give the user the short guide from `SKILL.md` and wait for
+"ready". Recommended split:
+
+| Agent | Preset | Why |
+| --- | --- | --- |
+| main agent / reviewer | `reviewer` | reads, writes and may enter a done column |
+| writer subagent | `worker` | writes content, cannot enter Done |
+| read-only reconnaissance | `observer` | no writes |
+| board/member administration | `admin` | only when the task needs it |
+
+Scope the key to the board when the work is board-specific, keep it short-lived,
+and put the value in `JANOSIK_TOKEN` in the MCP host environment. Never paste the
+key into card content, comments, reports or a PR.
+
 ## Connect and manage API keys
 
 The operator creates a key in the app under **Account → API keys**, using a

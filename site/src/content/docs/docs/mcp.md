@@ -117,6 +117,36 @@ limits together, and set `JANOSIK_MCP_HTTP_TRUST_PROXY=1` behind a trusted
 proxy. Before exposing the gateway check TLS, the `127.0.0.1` bind, the origin
 allowlist, the absence of a shared token and the per-token cap.
 
+## First run: let the agent ask for a key
+
+An agent cannot create an API key, and it should never ask for one in a card or
+comment. On first contact — no `janosik_*` tools, or every call returns `401` —
+it should stop and show the user this short guide:
+
+1. Open **Account → API keys** in the app (or append `?account=tokens` to the
+   app URL) and choose **Create key**.
+2. Pick the preset:
+   - **Reviewer** — the main agent can read, write and move cards into Done;
+   - **Worker** — a writer subagent can write content but cannot enter Done;
+   - **Observer** — read-only reconnaissance;
+   - **Admin** — only when the task includes board/member administration.
+   Scope the key to the board for board-specific work, keep read-only off for
+   Reviewer/Worker, and use a short expiry.
+3. Copy the `jnk_…` value once into the MCP host environment as
+   `JANOSIK_TOKEN`, restart the MCP client, and tell the agent to verify access.
+
+For a writer subagent, create a second **Worker** key and paste this prompt
+(after reading it):
+
+> You are the writer subagent for Janosik board `<board-id>`. Read card
+> `<card-id>` and its comments first. Do only the content work described there.
+> Do not merge, deploy, move the card to Done, or change board settings. Comment
+> progress and evidence on the card; if the card is wrong or blocked, move it
+> back and say why. Report the commit/PR and what you checked.
+
+Presets limit a key; they never raise the user's board role. Never put a key in
+a card, comment, report or pull request.
+
 ## Tools
 
 Tools come in groups. By default the server registers the groups that work

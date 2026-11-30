@@ -71,6 +71,25 @@ and/or **read-only** (it cannot write). A read-only agent can orient itself and
 report. A read-only key refuses writes; MCP read-only mode omits write tools
 entirely. Separate keys on one account still share a claim identity.
 
+## First run: the agent asks for a key
+
+The agent cannot create a key. On first contact it should stop and give the user
+a short guide: open **Account → API keys** (`?account=tokens`), create a
+**Reviewer** key for the main agent (read/write + move to Done), or a **Worker**
+key for a writer subagent (content writes, no Done). Put the `jnk_…` value in
+the MCP host config as `JANOSIK_TOKEN`, restart the client, then say "ready".
+
+For a writer subagent, give it its own Worker key and a paste-ready prompt:
+
+> You are the writer subagent for Janosik board `<board-id>`. Read card
+> `<card-id>` and its comments first. Do only the content work described there.
+> Do not merge, deploy, move the card to Done, or change board settings. Comment
+> progress and evidence on the card; if the card is wrong or blocked, move it
+> back and say why. Report the commit/PR and what you checked.
+
+Read the prompt before launching the subagent; adjust the card id and scope.
+Never put the key in a card, comment or report.
+
 ## Files
 
 - `SKILL.md` — the behaviour (read this; it is what a harness loads).
