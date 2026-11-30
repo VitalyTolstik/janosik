@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
-export type BoardSettingsSectionId = "workflow" | "agents";
+export type BoardSettingsSectionId = "workflow" | "keys" | "agents";
 
 export interface BoardSettingsRailItem {
   id: BoardSettingsSectionId;

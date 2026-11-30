@@ -1705,16 +1705,19 @@ describe("CardDialog layout (fixed visual order)", () => {
     );
   });
 
-  it("keeps copy link in the header, next to the title, revealed on hover", async () => {
+  it("keeps copy link on the key row, revealed on hover", async () => {
     const dialog = await openCardDialog("Design the new onboarding flow");
 
     const button = within(dialog).getByTestId("card-copy-link");
-    // Hover-reveal: transparent until the header is hovered (or focused).
+    // The only copy affordance is the hover/focus icon beside the key row.
+    const keyRow = within(dialog).getByTestId("card-issue-key-row");
+    expect(keyRow).toContainElement(button);
     const wrapper = button.closest("span");
-    expect(wrapper?.className).toContain("opacity-0");
-    expect(wrapper?.className).toContain("group-hover/title:opacity-100");
+    expect(wrapper?.className).toContain("opacity-100");
+    expect(wrapper?.className).toContain("sm:opacity-0");
+    expect(wrapper?.className).toContain("sm:group-hover/key:opacity-100");
     expect(wrapper?.className).toContain(
-      "group-focus-within/title:opacity-100",
+      "sm:group-focus-within/key:opacity-100",
     );
     // …and it lives in the fixed header, not the scrollable body. Asserting
     // null on both sides matters: comparing them would also pass when both

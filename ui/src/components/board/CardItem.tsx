@@ -349,7 +349,7 @@ function CardItemView({
           "group relative cursor-pointer overflow-hidden rounded-lg border border-border/70 bg-card shadow-sm transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-md",
           compact
             ? "flex h-12 items-center gap-2 px-3"
-            : "flex h-[112px] flex-col gap-1 px-3 py-2",
+            : "flex h-[132px] flex-col gap-1 px-3 py-2",
           (selectionMode || selected) && "pl-9 max-lg:pl-12",
           selected &&
             "border-primary/70 bg-primary/5 ring-1 ring-inset ring-primary/40",
@@ -515,6 +515,14 @@ function CardItemView({
                 style={{ background: coverBackground(card.cover) }}
               />
             ) : null}
+            {card.issueKey ? (
+              <span
+                data-testid="card-issue-key"
+                className="shrink-0 text-ui-micro font-semibold tracking-wide text-muted-foreground"
+              >
+                {card.issueKey}
+              </span>
+            ) : null}
             <p
               title={card.title}
               data-testid="card-title"
@@ -596,6 +604,20 @@ function CardItemView({
                 style={{ background: coverBackground(card.cover) }}
               />
             ) : null}
+            {/* Meta line: the human key sits above the title. It keeps its
+                own fixed row even when a pre-backfill card has no key, so all
+                tiles line up and the virtual row height stays exact. */}
+            <div className="flex h-4 shrink-0 items-center">
+              {card.issueKey ? (
+                <span
+                  data-testid="card-issue-key"
+                  className="truncate text-ui-micro font-semibold tracking-wide text-muted-foreground"
+                  title={card.issueKey}
+                >
+                  {card.issueKey}
+                </span>
+              ) : null}
+            </div>
             {/* First two lines: the title. A labelled card keeps the due badge
           beside it so the label chips get a full-width line of their own;
           unlabelled cards keep the original second due row. */}

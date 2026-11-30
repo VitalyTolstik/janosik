@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GitBranch, Shield } from "lucide-react";
-import type { BoardSummary, BoardWorkflow } from "@janosik/shared";
+import { GitBranch, KeyRound, Shield } from "lucide-react";
+import {
+  cardIssueKeyExample,
+  type BoardSummary,
+  type BoardWorkflow,
+} from "@janosik/shared";
 
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { WorkflowSettings } from "@/components/board/workflow/WorkflowSettings";
@@ -92,6 +96,11 @@ export function BoardSettingsDialog({
       id: "workflow",
       label: t("board.settings.shell.workflow"),
       icon: GitBranch,
+    },
+    {
+      id: "keys",
+      label: t("board.settings.keys.title"),
+      icon: KeyRound,
     },
     {
       id: "agents",
@@ -214,6 +223,54 @@ export function BoardSettingsDialog({
               insideSettingsShell
             />
           </div>
+        </div>
+        <div
+          id="board-settings-panel-keys"
+          role="tabpanel"
+          aria-labelledby="board-settings-tab-keys"
+          hidden={section !== "keys"}
+          className="h-full min-h-0 overflow-y-auto"
+        >
+          <section
+            data-testid="board-settings-keys-panel"
+            className="mx-auto max-w-2xl space-y-4 p-1"
+          >
+            <div>
+              <h3 className="text-ui-title font-semibold">
+                {t("board.settings.keys.heading")}
+              </h3>
+              <p className="mt-1 text-ui-body text-muted-foreground">
+                {t("board.settings.keys.description")}
+              </p>
+            </div>
+            <dl className="grid gap-3 rounded-lg border border-border/70 bg-card/60 p-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-ui-micro uppercase tracking-wide text-muted-foreground">
+                  {t("board.settings.keys.prefix")}
+                </dt>
+                <dd
+                  data-testid="board-key-prefix"
+                  className="mt-1 font-mono text-ui-title font-semibold"
+                >
+                  {board.cardKeyPrefix ?? "—"}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-ui-micro uppercase tracking-wide text-muted-foreground">
+                  {t("board.settings.keys.example")}
+                </dt>
+                <dd
+                  data-testid="board-key-example"
+                  className="mt-1 font-mono text-ui-title font-semibold"
+                >
+                  {cardIssueKeyExample(board.cardKeyPrefix)}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-ui-label text-muted-foreground">
+              {t("board.settings.keys.stable")}
+            </p>
+          </section>
         </div>
         <div
           id="board-settings-panel-agents"

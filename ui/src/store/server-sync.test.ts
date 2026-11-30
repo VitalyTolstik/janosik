@@ -76,6 +76,22 @@ describe("ServerSync", () => {
     expect(sent).toEqual(["RENAME_COLUMN", "MOVE_CARD"]);
   });
 
+  it("passes server-assigned issue keys through with a successful outcome", async () => {
+    const sync = new ServerSync({
+      send: async () => ({
+        seq: 1,
+        versions: {},
+        issueKeys: { "card-1": "JC-001" },
+      }),
+    });
+    await expect(sync.enqueue("b-1", renameColumn("cd-1"))).resolves.toEqual({
+      ok: true,
+      seq: 1,
+      versions: {},
+      issueKeys: { "card-1": "JC-001" },
+    });
+  });
+
   it("reserves the dependent command's queue position and skips it without a send failure", async () => {
     let resolveGuard!: (allowed: boolean) => void;
     const guard = vi.fn(

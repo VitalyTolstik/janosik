@@ -24,6 +24,7 @@ vi.mock("@/store/BoardContext", () => {
   const board: Board = {
     id: "b-1",
     title: "Board",
+    cardKeyPrefix: "BRD",
     columns: [
       { id: "backlog", title: "Backlog", cardIds: [], createdAt: 1 },
       { id: "doing", title: "Doing", cardIds: [], createdAt: 1 },
@@ -359,12 +360,12 @@ describe("BoardSettingsDialog shell", () => {
     workflowTab.focus();
 
     fireEvent.keyDown(workflowTab, { key: "ArrowDown" });
-    expect(screen.getByTestId("board-settings-agents")).toHaveAttribute(
+    expect(screen.getByTestId("board-settings-keys")).toHaveAttribute(
       "aria-selected",
       "true",
     );
     expect(document.activeElement).toBe(
-      screen.getByTestId("board-settings-agents"),
+      screen.getByTestId("board-settings-keys"),
     );
 
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Home" });
@@ -401,6 +402,17 @@ describe("BoardSettingsDialog shell", () => {
     expect(
       screen.getByText("Unsaved changes are in Agents & automation"),
     ).toBeVisible();
+  });
+
+  it("shows the board's card-key prefix and format example read-only", () => {
+    renderDialog();
+    fireEvent.click(screen.getByTestId("board-settings-keys"));
+
+    expect(screen.getByTestId("board-key-prefix")).toHaveTextContent("BRD");
+    expect(screen.getByTestId("board-key-example")).toHaveTextContent(
+      "BRD-001",
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("shows the pending approvals badge on the agents rail", () => {

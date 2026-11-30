@@ -40,6 +40,8 @@ export type SendOutcome =
       ok: true;
       versions: EntityVersions;
       seq: number;
+      /** Server-assigned card keys created by this command. */
+      issueKeys?: Record<string, string>;
       preimage?: CommandResponse["preimage"];
     }
   | { ok: false; failure: SendFailure; uncertainCommandId?: string };
@@ -321,6 +323,9 @@ export class ServerSync {
           ok: true,
           versions: response.versions,
           seq: response.seq,
+          ...(response.issueKeys !== undefined
+            ? { issueKeys: response.issueKeys }
+            : {}),
           ...(response.preimage !== undefined
             ? { preimage: response.preimage }
             : {}),

@@ -384,6 +384,7 @@ describe("presence bridge", () => {
       getBaseline: () => 0,
       setBaseline: vi.fn(),
       apply: vi.fn(),
+      applyIssueKeys: vi.fn(),
       markForeign: vi.fn(),
       applyPresence: vi.fn(),
       flagForeign: vi.fn(),
@@ -650,6 +651,7 @@ describe("createRealtimeBridge own-echo and resync (U-1, U-7)", () => {
       setBaseline: (id, seq) =>
         baseline.set(id, Math.max(baseline.get(id) ?? 0, seq)),
       apply: vi.fn(),
+      applyIssueKeys: vi.fn(),
       markForeign: vi.fn(),
       applyPresence: vi.fn(),
       flagForeign: vi.fn(),
@@ -683,6 +685,24 @@ describe("createRealtimeBridge own-echo and resync (U-1, U-7)", () => {
     expect(host.apply).toHaveBeenCalledWith(
       expect.objectContaining({ title: "t1", actorId: "me" }),
     );
+    bridge.dispose();
+  });
+
+  it("fills server-assigned issue keys after applying a foreign command", async () => {
+    serve([
+      {
+        ...command(1, "agent-key"),
+        issueKeys: { "c-1": "JC-001" },
+      },
+    ]);
+    const { host, baseline } = makeHost();
+    const bridge = createRealtimeBridge(host);
+    bridge.watch("b-1");
+
+    await vi.waitFor(() => expect(baseline.get("b-1")).toBe(1));
+    expect(host.applyIssueKeys).toHaveBeenCalledWith("b-1", {
+      "c-1": "JC-001",
+    });
     bridge.dispose();
   });
 

@@ -340,6 +340,11 @@ export function BoardDetailPage() {
         <MetaItem label={t("admin.cardDetail.version")}>
           <span className="tabular-nums">{board.version}</span>
         </MetaItem>
+        <MetaItem label={t("admin.boardDetail.cardKeyPrefix")}>
+          <span data-testid="admin-board-key-prefix" className="font-mono">
+            {detail.cardKeyPrefix ?? "—"}
+          </span>
+        </MetaItem>
       </Panel>
 
       <Panel

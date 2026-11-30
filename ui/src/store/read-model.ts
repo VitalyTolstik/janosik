@@ -82,6 +82,28 @@ export function readModelReducer(
   return next;
 }
 
+/**
+ * Merge server-assigned issue keys into a board snapshot. The optimistic
+ * reducer applies a command before the server answers; the key cannot be
+ * predicted on the client, so the command response (and the SSE frame for
+ * other tabs) carries `issueKeys` and this helper fills them in without
+ * touching any other field. Returns the same board when nothing changed.
+ */
+export function withCardIssueKeys(
+  board: Board,
+  issueKeys: Readonly<Record<string, string>>,
+): Board {
+  let changed = false;
+  const cards: Board["cards"] = { ...board.cards };
+  for (const [cardId, issueKey] of Object.entries(issueKeys)) {
+    const card = cardById(board.cards, cardId);
+    if (card === undefined || card.issueKey === issueKey) continue;
+    cards[cardId] = { ...card, issueKey };
+    changed = true;
+  }
+  return changed ? { ...board, cards } : board;
+}
+
 /** True when every detail field of the card is already in the store. */
 export function hasCardDetail(card: Card | undefined): boolean {
   return (
@@ -140,6 +162,7 @@ export function cardChecklistProgress(card: Card): {
 export function cardFromSummary(dto: BoardCardSummaryDto): Card {
   return {
     id: dto.id,
+    ...(dto.issueKey !== undefined ? { issueKey: dto.issueKey } : {}),
     title: dto.title,
     ...(dto.epicId !== undefined ? { epicId: dto.epicId } : {}),
     ...(dto.dueDate !== undefined ? { dueDate: dto.dueDate } : {}),
@@ -332,6 +355,9 @@ export function boardFromSummary(
   const board: Board = {
     id: meta.id,
     title: meta.title,
+    ...(meta.cardKeyPrefix !== undefined
+      ? { cardKeyPrefix: meta.cardKeyPrefix }
+      : {}),
     columns: summary.columns.map(toColumn),
     cards,
     labels: summary.labels.map((label) => ({ ...label })),

@@ -92,6 +92,7 @@ import { moveTargetBlockReason } from "@/utils/workflow";
 import { WorkflowRulesDialog } from "@/components/board/WorkflowRulesDialog";
 import { userLabel } from "@/utils/avatar";
 import { cardPath } from "@/utils/card-nav";
+import { copyText } from "@/utils/clipboard";
 import { PRIORITY_META, PRIORITY_ORDER } from "@/utils/priority";
 import {
   LINK_TYPE_OPTIONS,
@@ -303,9 +304,10 @@ function CardContextMenuBody({
   const copyLink = useCallback(() => {
     if (!board) return;
     const url = appShareUrl(cardPath(board.id, cardId));
-    void navigator.clipboard
-      ?.writeText(url)
-      .then(() => toast.success(t("card.linkCopied")));
+    void copyText(url).then((ok) => {
+      if (ok) toast.success(t("card.linkCopied"));
+      else toast.error(t("card.linkCopyError"));
+    });
   }, [board, cardId, toast, t]);
 
   const card = board?.cards[cardId];

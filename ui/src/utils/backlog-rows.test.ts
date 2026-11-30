@@ -104,7 +104,7 @@ describe("Backlog rows", () => {
     });
     expect(epics.get("complete")?.chip.completed).toBe(true);
     expect(rowOffsets(model.rows)).toEqual([
-      0, 120, 240, 276, 396, 516, 636, 684,
+      0, 140, 280, 316, 456, 596, 736, 784,
     ]);
   });
 
@@ -202,7 +202,7 @@ describe("Backlog rows", () => {
     ).toBe(466);
     expect(
       anchoredScrollTop(after, afterOffsets, before, beforeOffsets, 260),
-    ).toBe(124);
+    ).toBe(260);
     const rows = Array.from({ length: 1_100 }, (_, index) => ({
       key: String(index),
       height: index % 2 ? 36 : 120,

@@ -1,0 +1,74 @@
+/**
+ * Copy text to the clipboard with a legacy fallback.
+ *
+ * In an embedded browser (and some kiosk/webview deployments) the async
+ * Clipboard API is present but permission-denied:
+ * `navigator.clipboard.writeText()` rejects with `NotAllowedError:
+ * Write permission denied` while a hidden textarea + `document.execCommand`
+ * still works. Both card-link actions (the card details key row and the card
+ * context menu) share this helper so they cannot drift.
+ *
+ * Resolves `true` on success and `false` when both paths fail — callers show
+ * exactly one toast per action instead of an unhandled rejection.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Permission denied / not focused / insecure context: fall through.
+  }
+  return copyTextWithTextarea(text);
+}
+
+/**
+ * Legacy path: a focused, selected off-screen textarea plus
+ * `document.execCommand("copy")`. Restores the previous selection so a copy
+ * from inside an input does not move the caret.
+ */
+export function copyTextWithTextarea(text: string): boolean {
+  if (typeof document === "undefined" || document.body === null) return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.setAttribute("aria-hidden", "true");
+  textarea.tabIndex = -1;
+  // Position off-screen but keep it rendered: `display: none` and
+  // `visibility: hidden` are not selectable in every browser.
+  textarea.style.position = "fixed";
+  textarea.style.top = "0";
+  textarea.style.left = "-9999px";
+  textarea.style.width = "1px";
+  textarea.style.height = "1px";
+  textarea.style.opacity = "0";
+
+  const selection = document.getSelection();
+  const previous =
+    selection !== null && selection.rangeCount > 0
+      ? selection.getRangeAt(0).cloneRange()
+      : null;
+
+  document.body.appendChild(textarea);
+  let copied: boolean;
+  try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  } finally {
+    textarea.remove();
+    if (previous !== null && selection !== null) {
+      try {
+        selection.removeAllRanges();
+        selection.addRange(previous);
+      } catch {
+        // The old range's node may have unmounted while the fallback ran.
+      }
+    }
+  }
+  return copied;
+}
