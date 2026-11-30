@@ -1114,7 +1114,7 @@ describe("TableView interactivity (TASK-14.1)", () => {
 
     await waitFor(() => {
       const compact = screen.getAllByTestId("card-title")[0].closest("article");
-      expect(compact?.className).toContain("h-12");
+      expect(compact?.className).toContain("h-16");
       expect(compact?.className).not.toContain("h-[132px]");
     });
     expect(localStorage.getItem("janosik-board-density")).toBe("compact");

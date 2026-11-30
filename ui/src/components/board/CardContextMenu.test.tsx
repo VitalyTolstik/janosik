@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CalendarView } from "@/components/board/CalendarView";
 import { CardItem } from "@/components/board/CardItem";
@@ -119,6 +119,43 @@ describe("card context menu (right-click)", () => {
     expect(screen.getByTestId("ctx-copy-link")).toBeInTheDocument();
     expect(screen.getByTestId("ctx-duplicate")).toBeInTheDocument();
     expect(screen.getByTestId("ctx-archive")).toBeInTheDocument();
+  });
+
+  it("copies the canonical link through the fallback when the API is denied", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard",
+    );
+    const execCommandDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      "execCommand",
+    );
+    try {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+        configurable: true,
+      });
+      const execCommand = vi.fn(() => true);
+      Object.defineProperty(document, "execCommand", {
+        value: execCommand,
+        configurable: true,
+      });
+      await openMenuOnBoard();
+      fireEvent.click(screen.getByTestId("ctx-copy-link"));
+      expect(await screen.findByText("Card link copied")).toBeInTheDocument();
+      expect(execCommand).toHaveBeenCalledWith("copy");
+    } finally {
+      if (clipboardDescriptor) {
+        Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+      if (execCommandDescriptor) {
+        Object.defineProperty(document, "execCommand", execCommandDescriptor);
+      } else {
+        Reflect.deleteProperty(document, "execCommand");
+      }
+    }
   });
 
   it("vetoes the context menu while the card is being dragged", async () => {

@@ -49,6 +49,12 @@ export function copyTextWithTextarea(text: string): boolean {
     selection !== null && selection.rangeCount > 0
       ? selection.getRangeAt(0).cloneRange()
       : null;
+  // Restore the invoking control after the temporary textarea is removed;
+  // otherwise the copy button loses focus (and its hover/focus styling).
+  const previousFocus =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
 
   document.body.appendChild(textarea);
   let copied: boolean;
@@ -61,6 +67,9 @@ export function copyTextWithTextarea(text: string): boolean {
     copied = false;
   } finally {
     textarea.remove();
+    if (previousFocus !== null && previousFocus.isConnected) {
+      previousFocus.focus({ preventScroll: true });
+    }
     if (previous !== null && selection !== null) {
       try {
         selection.removeAllRanges();

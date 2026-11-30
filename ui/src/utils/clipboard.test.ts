@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { copyText } from "./clipboard";
+import { copyText, copyTextWithTextarea } from "./clipboard";
 
 const clipboardDescriptor = Object.getOwnPropertyDescriptor(
   navigator,
@@ -61,6 +61,20 @@ describe("copyText", () => {
     expect(writeText).toHaveBeenCalledOnce();
     expect(execCommand).toHaveBeenCalledWith("copy");
     expect(document.querySelector("textarea[aria-hidden='true']")).toBeNull();
+  });
+
+  it("restores focus to the control that started the fallback", () => {
+    Object.defineProperty(document, "execCommand", {
+      value: vi.fn(() => true),
+      configurable: true,
+    });
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+
+    expect(copyTextWithTextarea("JC-004")).toBe(true);
+    expect(document.activeElement).toBe(button);
+    button.remove();
   });
 
   it("returns false instead of throwing when both paths fail", async () => {

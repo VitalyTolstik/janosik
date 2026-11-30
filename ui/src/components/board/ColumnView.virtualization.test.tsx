@@ -112,10 +112,10 @@ describe("column card windowing (TASK-139)", () => {
     render(boardTree("compact"));
 
     const first = screen.getAllByTestId("card-title")[0].closest("article");
-    expect(first?.className).toContain("h-12");
+    expect(first?.className).toContain("h-16");
 
-    // The compact row is 56px (vs 100px), so the same 360px initial viewport
-    // mounts more rows than the full face's 8.
+    // The compact row is 72px (vs 140px), so the same 360px initial viewport
+    // still mounts more rows than the full face.
     expect(screen.getAllByTestId("card-title").length).toBeGreaterThan(8);
   });
 });

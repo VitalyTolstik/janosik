@@ -1200,7 +1200,7 @@ export function CardDialog({
                     {card.issueKey}
                   </span>
                 ) : null}
-                <span className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
+                <span className="opacity-100 transition-opacity no-hover:opacity-100 sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
                   <CopyCardLinkButton
                     key={card.id}
                     url={appShareUrl(cardPath(board.id, card.id))}
@@ -1767,7 +1767,7 @@ function CopyCardLinkButton({ url }: { url: string }) {
         <Button
           variant="ghost"
           size="icon"
-          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground no-hover:h-11 no-hover:w-11"
           aria-label={t(copied ? "card.linkCopied" : "card.copyLink")}
           data-testid="card-copy-link"
           onClick={() => void handleCopy()}

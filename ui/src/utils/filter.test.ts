@@ -818,6 +818,38 @@ describe("server search merging (TASK-177.13)", () => {
     expect(hit.commentId).toBeUndefined();
   });
 
+  it("uses the server issue key even when the loaded summary is stale", () => {
+    const stale: Board = {
+      ...board,
+      cards: {
+        ...board.cards,
+        c1: { ...board.cards.c1!, issueKey: undefined },
+      },
+    };
+    const hits = mergeWorkspaceSearchHits(
+      [],
+      [stale],
+      [
+        {
+          boardId: "b1",
+          boardTitle: "Alpha",
+          cardId: "c1",
+          cardTitle: "Design home",
+          matchIn: "issueKey",
+          issueKey: "JC-007",
+          columnId: "col-1",
+          columnTitle: "To do",
+          cardArchived: false,
+          boardArchived: false,
+        },
+      ],
+    );
+    const hit = hits[0];
+    expect(hit.kind).toBe("card");
+    if (hit.kind !== "card") throw new Error("expected a card hit");
+    expect(hit.card.issueKey).toBe("JC-007");
+  });
+
   it("keeps an active server hit above an archived local hit", () => {
     const active: Board = {
       ...board,

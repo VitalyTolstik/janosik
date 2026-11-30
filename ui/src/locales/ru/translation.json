@@ -1060,7 +1060,7 @@
   "card.attachments.urlCopied": "Ссылка на вложение скопирована — вставьте её в описание или комментарий",
   "card.attachments.urlCopyError": "Не удалось скопировать ссылку на вложение",
   "card.columnLabel": "Колонка",
-  "card.copyLink": "Скопировать ссылку на карточку",
+  "card.copyLink": "Копировать ссылку",
   "card.coverChange": "Изменить обложку",
   "card.coverColor.blue": "Синий",
   "card.coverColor.brand": "Фирменный",

@@ -773,15 +773,19 @@ export function mergeWorkspaceSearchHits(
     // palette can render and navigate the result; opening it fetches detail.
     if (match.matchIn === "issueKey") {
       seen.add(key);
-      const synthetic: Card = card ?? {
-        id: match.cardId,
-        title: match.cardTitle,
-        issueKey: match.issueKey,
-        labelIds: [],
-        createdAt: 0,
-        updatedAt: 0,
-        ...(match.cardArchived ? { archivedAt: 0 } : {}),
-      };
+      // The server key is authoritative even when a previously loaded
+      // summary is stale (no key yet, or an old value after a backfill).
+      const synthetic: Card = card
+        ? { ...card, issueKey: match.issueKey }
+        : {
+            id: match.cardId,
+            title: match.cardTitle,
+            issueKey: match.issueKey,
+            labelIds: [],
+            createdAt: 0,
+            updatedAt: 0,
+            ...(match.cardArchived ? { archivedAt: 0 } : {}),
+          };
       extra.push({
         kind: "card",
         boardId: match.boardId,

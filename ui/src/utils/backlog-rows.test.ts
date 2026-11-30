@@ -128,7 +128,7 @@ describe("Backlog rows", () => {
       "epic:complete",
     ]);
     expect(model.rows[0]).toMatchObject({ expanded: true });
-    expect(rowOffsets(model.rows)).toEqual([0, 64, 96, 132, 188, 244]);
+    expect(rowOffsets(model.rows)).toEqual([0, 64, 96, 132, 204, 260]);
   });
 
   it("preserves room for the composer in both densities", () => {
@@ -148,12 +148,12 @@ describe("Backlog rows", () => {
       );
     const compact = build(true);
     expect(compact.get("epic:active")).toBe(64);
-    expect(compact.get("card:active-child")).toBe(56);
-    expect(compact.get("card:ordinary")).toBe(56);
+    expect(compact.get("card:active-child")).toBe(72);
+    expect(compact.get("card:ordinary")).toBe(72);
     expect(compact.get("epic-add:active")).toBe(52);
     expect(compact.get("epic:complete")).toBe(56);
     expect(build(false).get("epic:complete")).toBe(56);
-    expect(build(false).get("card:active-child")).toBe(56);
+    expect(build(false).get("card:active-child")).toBe(72);
     expect(build(false).get("epic-add:active")).toBe(52);
   });
 
@@ -199,7 +199,7 @@ describe("Backlog rows", () => {
     const afterOffsets = rowOffsets(after);
     expect(
       anchoredScrollTop(before, beforeOffsets, after, afterOffsets, 300),
-    ).toBe(466);
+    ).toBe(482);
     expect(
       anchoredScrollTop(after, afterOffsets, before, beforeOffsets, 260),
     ).toBe(260);

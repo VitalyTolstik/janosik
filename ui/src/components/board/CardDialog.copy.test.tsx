@@ -121,6 +121,14 @@ describe("CardDialog copy link (TASK-37)", () => {
     const keyRow = screen.getByTestId("card-issue-key-row");
     expect(screen.getByTestId("card-issue-key")).toHaveTextContent("LB-001");
     expect(keyRow).toContainElement(screen.getByTestId("card-copy-link"));
+    // Touch tablets have no hover: the icon must stay visible and keep a
+    // usable target instead of waiting for a hover that never arrives.
+    const copyButton = screen.getByTestId("card-copy-link");
+    expect(copyButton.parentElement?.className).toContain(
+      "no-hover:opacity-100",
+    );
+    expect(copyButton.className).toContain("no-hover:h-11");
+    expect(copyButton.className).toContain("no-hover:w-11");
     // The title row itself carries no copy affordance.
     expect(
       document.getElementById("card-title-input")?.closest(".card-title-row"),

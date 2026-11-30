@@ -1714,6 +1714,7 @@ describe("CardDialog layout (fixed visual order)", () => {
     expect(keyRow).toContainElement(button);
     const wrapper = button.closest("span");
     expect(wrapper?.className).toContain("opacity-100");
+    expect(wrapper?.className).toContain("no-hover:opacity-100");
     expect(wrapper?.className).toContain("sm:opacity-0");
     expect(wrapper?.className).toContain("sm:group-hover/key:opacity-100");
     expect(wrapper?.className).toContain(

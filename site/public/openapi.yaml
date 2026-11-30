@@ -6135,6 +6135,13 @@ components:
           type: array
           items:
             type: string
+        issueKeys:
+          type: object
+          description: |
+            Server-assigned keys carried by the stored command result, so a
+            reconnecting tab fills them after replaying the action.
+          additionalProperties:
+            type: string
         apiTokenId:
           type: [string, "null"]
         agentSessionId:
