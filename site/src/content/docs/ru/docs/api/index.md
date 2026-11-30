@@ -106,7 +106,7 @@ ISO-8601. Срок и остальные параметры входят в от
 | Откат прогона | `POST /boards/:id/runs/:runId/revert` при применении отката |
 | Пауза доски и всех агентов | `POST /boards/:id/agents/pause`, `POST /boards/:id/agents/resume`, `POST /agents/pause-all`, `POST /agents/resume-all` |
 | Пауза сессии агента | `POST /boards/:id/agent-sessions/:sessionId/pause`, `POST /boards/:id/agent-sessions/:sessionId/resume` |
-| API-ключи | `GET` и `POST /users/me/tokens`, `PATCH` и `DELETE /users/me/tokens/:id`, `POST /users/me/tokens/:id/pause`, `POST /users/me/tokens/:id/resume` |
+| API-ключи | `GET` и `POST /users/me/tokens`, `PATCH` и `DELETE /users/me/tokens/:id`, `DELETE /users/me/tokens/:id/permanent` (только отозванные), `POST /users/me/tokens/:id/pause`, `POST /users/me/tokens/:id/resume` |
 | Профиль и учётные данные | `PATCH /users/me`, `PATCH /users/me/avatar`, `POST /auth/password`, `POST /auth/email/change/request`, `POST /auth/email/change/confirm`, `POST /auth/oauth/:provider/link` |
 | Приглашения аккаунта | `GET /invitations`, `POST /invitations/:id/accept`, `POST /invitations/:id/decline` |
 | Экспорт и удаление аккаунта | `POST /users/me/export`, `GET /users/me/export/latest`, `GET /users/me/export/:id`, `GET /users/me/export/:id/download`, `POST /users/me/delete/request-code`, `DELETE /users/me` |
@@ -682,6 +682,7 @@ batch списывает число своих команд из бюджета 
 | `POST`   | `/users/me/tokens`      | `CreateUserTokenResponse` |
 | `PATCH`  | `/users/me/tokens/:id`  | `UserTokenDto`            |
 | `DELETE` | `/users/me/tokens/:id`  | `{ status: "ok" }`        |
+| `DELETE` | `/users/me/tokens/:id/permanent` | `{ status: "ok" }` |
 
 Тело `PATCH /users/me`:
 
@@ -727,7 +728,10 @@ read-only ключ не может включить `trustedCi`, а каждое
 из сессии браузера. Для отозванного токена сервер возвращает
 `409 token_revoked`.
 `DELETE /users/me/tokens/:id` отзывает один токен и возвращает
-`{ status: "ok" }`. Смена пароля отзывает все токены аккаунта. DTO токена
+`{ status: "ok" }`. `DELETE /users/me/tokens/:id/permanent` удаляет запись
+уже отозванного ключа (`409 token_active`, пока ключ активен; `404` для
+чужого id), не удаляя историю команд, сессий, запусков, активности и аудита.
+Смена пароля отзывает все токены аккаунта. DTO токена
 также содержит `scopePreset`, `trustedCi`, `individualPausedAt`/
 `stopAllPausedAt` (и их `*By`), вычисляемый `paused` и
 `effectiveTokenScope` (`observer` при `readOnly: true`). `GET /auth/me` с PAT

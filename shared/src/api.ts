@@ -275,6 +275,7 @@ export const API_ERROR_CODES = [
   "pat_forbidden",
   "pat_read_only",
   "token_revoked",
+  "token_active",
   "impersonation_read_only",
   "approval_required",
   "approval_expired",
