@@ -198,6 +198,12 @@ export interface Card {
   /** Board-scoped membership. A soft-deleted epic can still be referenced. */
   epicId?: string;
   id: string;
+  /**
+   * Short, stable human key (`JC-001`). Server-assigned and immutable; never
+   * part of a command payload. Omitted for a card whose backfill has not run
+   * yet — the UI simply shows no key until the server returns one.
+   */
+  issueKey?: string;
   title: string;
   /** Optional multi-line notes. Omitted (not empty) when unset. */
   description?: string;
@@ -870,6 +876,11 @@ export interface Board {
   epics?: Epic[];
   id: string;
   title: string;
+  /**
+   * Reserved card-key prefix of this board (`JC` for «Janosik core»). A
+   * server projection of `BoardCardKeyNamespace`; read-only in the UI.
+   */
+  cardKeyPrefix?: string;
   /** Ordered columns — this array defines the horizontal order. */
   columns: Column[];
   /** Cards normalized by id. */
