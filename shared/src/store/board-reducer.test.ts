@@ -1307,6 +1307,19 @@ describe("boardReducer — DUPLICATE_CARD", () => {
     expect(next.cards["card-1"]).toEqual(seed.cards["card-1"]);
   });
 
+  it("drops the source key from the optimistic copy until the ack", () => {
+    const seed = freshBoard();
+    seed.cards["card-1"].issueKey = "JC-001";
+    const next = reduceBoard(seed, {
+      type: "DUPLICATE_CARD",
+      cardId: "card-1",
+      title: "Copy",
+    });
+    const copyId = next.columns[0].cardIds[1];
+    expect(next.cards[copyId].issueKey).toBeUndefined();
+    expect(next.cards["card-1"].issueKey).toBe("JC-001");
+  });
+
   it("falls back to the source title for a blank copy title", () => {
     const seed = freshBoard();
     const sourceTitle = seed.cards["card-1"].title;
@@ -1475,6 +1488,21 @@ describe("boardReducer — DUPLICATE_COLUMN", () => {
     });
     // Original cards stay referenced by the original column only.
     expect(next.columns[0].cardIds).toEqual(["card-1", "card-2", "card-6"]);
+  });
+
+  it("drops source keys from every optimistic column copy", () => {
+    const seed = freshBoard();
+    seed.cards["card-1"].issueKey = "JC-001";
+    seed.cards["card-2"].issueKey = "JC-002";
+    const next = reduceBoard(seed, {
+      type: "DUPLICATE_COLUMN",
+      columnId: "col-backlog",
+      title: "Copy",
+    });
+    for (const id of next.columns[1].cardIds) {
+      expect(next.cards[id].issueKey).toBeUndefined();
+    }
+    expect(next.cards["card-1"].issueKey).toBe("JC-001");
   });
 
   it("falls back to the source column title for a blank copy title", () => {

@@ -113,14 +113,19 @@ const CYRILLIC_MAP = new Map(CYRILLIC_TRANSLITERATION);
  */
 export function transliterateToAscii(value: string): string {
   let out = "";
-  for (const char of value.normalize("NFD")) {
-    if (/\p{M}/u.test(char)) continue;
+  for (const char of value) {
+    // Map Cyrillic before NFD: Unicode decomposes e.g. `Ї` into `І` + a
+    // combining diaeresis, which would otherwise lose the `Yi` row.
     const mapped = CYRILLIC_MAP.get(char);
     if (mapped !== undefined) {
       out += mapped;
       continue;
     }
-    if (/[A-Za-z0-9]/.test(char)) out += char;
+    // Latin diacritics (é → e) and other decomposed code points.
+    for (const part of char.normalize("NFD")) {
+      if (/\p{M}/u.test(part)) continue;
+      if (/[A-Za-z0-9]/.test(part)) out += part;
+    }
   }
   return out;
 }

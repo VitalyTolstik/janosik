@@ -24,6 +24,12 @@ describe("card issue keys", () => {
     expect(transliterateToAscii("Щука")).toBe("Shchuka");
     expect(normalizeCardKeyPrefix("Щука")).toBe("SHC");
     expect(normalizeCardKeyPrefix("Café borð")).toBe("CB");
+    // Unicode decomposes Ї into І + diaeresis; the fixed table must win.
+    expect(transliterateToAscii("Їжа")).toBe("Yizha");
+    expect(normalizeCardKeyPrefix("Їжа")).toBe("YIZ");
+    expect(transliterateToAscii("Йордан")).toBe("Iordan");
+    expect(transliterateToAscii("Ёлка")).toBe("Elka");
+    expect(transliterateToAscii("Ўзбекистон")).toBe("Uzbekiston");
   });
 
   it("falls back to BRD when a title has no usable ASCII letters", () => {
