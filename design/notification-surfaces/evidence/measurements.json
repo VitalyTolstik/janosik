@@ -1,0 +1,134 @@
+{
+  "capturedOn": "feat/notification-surfaces after the review fixes",
+  "viewport": "CSS pixels",
+  "board": [
+    {
+      "width": 390,
+      "height": 844,
+      "toasts": 1,
+      "chromeBottom": 275,
+      "toastTop": 283,
+      "toastBottom": 361.375,
+      "announcementTop": 378,
+      "announcementMaxHeight": 450,
+      "announcementScrollHeight": 576,
+      "gap": 16.625,
+      "overlap": false
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "toasts": 4,
+      "chromeBottom": 275,
+      "toastTop": 283,
+      "toastBottom": 620.5,
+      "announcementTop": 637,
+      "announcementMaxHeight": 191,
+      "announcementScrollHeight": 576,
+      "gap": 16.5,
+      "overlap": false
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "toasts": 1,
+      "chromeBottom": 174,
+      "toastTop": 182,
+      "toastBottom": 281.5,
+      "announcementTop": 486.625,
+      "announcementMaxHeight": 710,
+      "gap": 205.125,
+      "overlap": false
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "toasts": 4,
+      "chromeBottom": 174,
+      "toastTop": 182,
+      "toastBottom": 540.625,
+      "announcementTop": 557,
+      "announcementMaxHeight": 451,
+      "announcementScrollHeight": 543,
+      "gap": 16.375,
+      "overlap": false
+    },
+    {
+      "width": 1024,
+      "height": 900,
+      "toasts": 1,
+      "chromeBottom": 104.84375,
+      "toastTop": 113,
+      "toastBottom": 212.5,
+      "announcementTop": 362.625,
+      "announcementMaxHeight": 655,
+      "gap": 150.125,
+      "overlap": false
+    },
+    {
+      "width": 1024,
+      "height": 900,
+      "toasts": 4,
+      "chromeBottom": 104.84375,
+      "toastTop": 113,
+      "toastBottom": 471.625,
+      "announcementTop": 488,
+      "announcementMaxHeight": 396,
+      "announcementScrollHeight": 543,
+      "gap": 16.375,
+      "overlap": false
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "toasts": 1,
+      "chromeBottom": 104.84375,
+      "toastTop": 113,
+      "toastBottom": 212.5,
+      "announcementTop": 362.625,
+      "announcementMaxHeight": 655,
+      "gap": 150.125,
+      "overlap": false
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "toasts": 4,
+      "chromeBottom": 104.84375,
+      "toastTop": 113,
+      "toastBottom": 471.625,
+      "announcementTop": 488,
+      "announcementMaxHeight": 396,
+      "announcementScrollHeight": 543,
+      "gap": 16.375,
+      "overlap": false
+    }
+  ],
+  "admin": [
+    {
+      "width": 768,
+      "height": 1024,
+      "toasts": 4,
+      "toastTop": 281,
+      "pageHeaderBottom": 230,
+      "tableHeaderBottom": 273,
+      "topVar": 281
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "toasts": 4,
+      "toastTop": 342,
+      "pageHeaderBottom": 334,
+      "topVar": 342
+    }
+  ],
+  "scroll": {
+    "viewport": "390x844",
+    "toasts": 4,
+    "containerHeight": 191,
+    "scrollHeight": 576,
+    "wheelUp": "scrollTop -384, oldest cards visible with their dismiss buttons; clicking one removed it and left the other three"
+  },
+  "notes": "The announcement stack max-height follows --janosik-toast-stack-bottom and --janosik-toast-top-base; with four toasts at 390 it scrolls (scrollHeight 576 vs clientHeight 191) and remains dismissible."
+}
