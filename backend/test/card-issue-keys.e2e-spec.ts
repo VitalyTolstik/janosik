@@ -302,7 +302,8 @@ describe("Card issue keys (e2e)", () => {
       title: "Restore me",
     });
     const before = await aggregate(board.id);
-    const snapshot = before.cards["card-rs"]!;
+    // The payload is client-controlled; the server must ignore this key.
+    const snapshot = { ...before.cards["card-rs"]!, issueKey: "HACK-999" };
 
     await command(board.id, { type: "DELETE_CARD", cardId: "card-rs" });
     await command(board.id, {
