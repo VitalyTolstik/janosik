@@ -1,7 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
@@ -13,14 +19,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { I18nProvider } from "@/i18n";
+import { routes } from "@/routes";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
 
 function BoardProbe() {
   const { board, undo } = useBoard();
+  const { pathname, search } = useLocation();
   return (
     <>
       <output data-testid="board-probe">{JSON.stringify(board)}</output>
+      <output data-testid="board-location">{pathname + search}</output>
       <button type="button" onClick={undo}>
         Undo command
       </button>
@@ -28,12 +37,12 @@ function BoardProbe() {
   );
 }
 
-function renderBoard() {
+function renderBoard(path = "/board/e4-board") {
   return render(
     <I18nProvider>
       <ToastProvider>
         <TooltipProvider>
-          <MemoryRouter initialEntries={["/board/e4-board"]}>
+          <MemoryRouter initialEntries={[path]}>
             <BoardProvider>
               <BoardBackgroundProvider>
                 <BoardGlassProvider>
@@ -49,15 +58,16 @@ function renderBoard() {
   );
 }
 
-function mountedBoard(board: Board) {
+function mountedBoard(board: Board, path?: string) {
   localStorage.setItem("janosik-boards", JSON.stringify([board]));
-  return renderBoard();
+  return renderBoard(path);
 }
 
 /** Server mode: the summary omits the epic description, so the dialog reads it. */
 function mountedServerBoard(
   board: Board,
   role: "ADMIN" | "MEMBER" | "VIEWER" = "ADMIN",
+  path?: string,
 ) {
   const server = new FakeServer([board]);
   server.role = role;
@@ -65,7 +75,7 @@ function mountedServerBoard(
   api.clearAccessToken();
   api.onAuthLost = null;
   vi.stubGlobal("fetch", server.handle);
-  return { server, ...renderBoard() };
+  return { server, ...renderBoard(path) };
 }
 
 function snapshot(): Board {
@@ -221,8 +231,144 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe("epic deeplinks", () => {
+  it("copies a canonical link from the right-click menu and keeps the board URL and focus", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    const path = "/board/e4-board?f.hasEpic=1";
+    mountedBoard(epicBoard(), path);
+    const tile = epicTile("Checkout reliability");
+    await user.pointer({ target: tile, keys: "[MouseRight]" });
+    const menu = await screen.findByRole("dialog", {
+      name: "Cards in Checkout reliability",
+    });
+    await user.click(within(menu).getByRole("button", { name: "Copy link" }));
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      `${window.location.origin}/board/e4-board?epic=active`,
+    );
+    expect(await screen.findByText("Epic link copied")).toBeVisible();
+    expect(screen.getByTestId("board-location")).toHaveTextContent(path);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(epicTile("Checkout reliability")).getByTestId("epic-tile-menu"),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("opens a new tab only for a middle auxclick, and left click opens detail here", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    mountedBoard(epicBoard());
+    const title = within(epicTile("Checkout reliability")).getByRole("button", {
+      name: "Checkout reliability",
+    });
+    fireEvent(title, new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    expect(open).not.toHaveBeenCalled();
+    fireEvent(title, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      `${window.location.origin}/board/e4-board?epic=active`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(title);
+    await screen.findByRole("dialog", { name: "Checkout reliability" });
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("board-location")).toHaveTextContent(
+      "/board/e4-board?epic=active",
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(title).toHaveFocus());
+  });
+
+  it("offers a keyboard-reachable copy button on the key row and reports fallback failure", async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("Clipboard unavailable"));
+    mountedBoard(epicBoard(), "/board/e4-board?epic=active");
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    const copy = within(detail).getByRole("button", { name: "Copy link" });
+    expect(copy.parentElement).toContainElement(
+      within(detail).getByText("EP-1"),
+    );
+
+    await user.tab();
+    expect(copy).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Copy link");
+    await user.keyboard("{Enter}");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      `${window.location.origin}/board/e4-board?epic=active`,
+    );
+    expect(await within(detail).findByRole("status")).toHaveTextContent(
+      "Could not copy the epic link",
+    );
+    expect(screen.getByTestId("toast")).toHaveAttribute(
+      "data-variant",
+      "error",
+    );
+    expect(copy).toHaveFocus();
+    expect(screen.getByTestId("board-location")).toHaveTextContent(
+      "?epic=active",
+    );
+  });
+
+  it("resolves an encoded epic ID outside the filtered backlog and clears only the detail parameter", async () => {
+    const user = userEvent.setup();
+    const board = epicBoard();
+    const id = "release & tax";
+    board.epics![1].id = id;
+    const path = routes.epic(board.id, id);
+    expect(path).toBe("/board/e4-board?epic=release%20%26%20tax");
+    mountedBoard(board, `${path}&f.q=unmatched`);
+
+    const detail = await screen.findByRole("dialog", { name: "Tax settings" });
+    await user.click(within(detail).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(detail).not.toBeInTheDocument());
+    expect(screen.getByTestId("board-location")).toHaveTextContent(
+      /^\/board\/e4-board\?f\.q=unmatched$/,
+    );
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("drops a stale epic ID and reports it without opening a dialog", async () => {
+    mountedBoard(epicBoard(), "/board/e4-board?epic=missing&f.hasEpic=1");
+    expect(
+      await screen.findByText("Epic not found on this board"),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("board-location")).toHaveTextContent(
+      /^\/board\/e4-board\?f\.hasEpic=1$/,
+    );
+  });
+
+  it("resolves a VIEWER's direct link after the server board loads", async () => {
+    mountedServerBoard(epicBoard(), "VIEWER", "/board/e4-board?epic=active");
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    expect(
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(detail).getByRole("button", { name: "Copy link" }),
+    ).toBeVisible();
+    expect(
+      within(detail).queryByRole("button", { name: "Epic actions" }),
+    ).toBeNull();
+  });
 });
 
 async function axeViolations(context: Element | Document) {

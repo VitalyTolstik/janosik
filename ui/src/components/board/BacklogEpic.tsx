@@ -8,6 +8,7 @@ import {
   ChevronDown,
   CircleCheck,
   Ellipsis,
+  Link2,
   Pencil,
   Plus,
   RotateCcw,
@@ -46,7 +47,10 @@ import {
   OTHER_CARDS_DROP_ID,
   type BacklogEpic,
 } from "@/utils/backlog-rows";
-import type { EpicSurfaceHandler } from "@/utils/epic-actions";
+import type {
+  EpicSurfaceAction,
+  EpicSurfaceHandler,
+} from "@/utils/epic-actions";
 
 const TOUCH_TARGET =
   "min-h-11 min-w-11 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
@@ -97,7 +101,7 @@ function EpicCardLinks({
     [position],
   );
   const label = t("epic.cardsIn", { title: entry.epic.title });
-  const run = (action: "open" | "edit" | "complete" | "reopen" | "delete") => {
+  const run = (action: EpicSurfaceAction) => {
     menu.onOpenChange(false);
     onEpicAction?.(action, entry.epic.id, trigger.current);
   };
@@ -133,6 +137,14 @@ function EpicCardLinks({
         >
           <SquarePen aria-hidden />
           {t("epic.openDetail")}
+        </button>
+        <button
+          type="button"
+          className={EPIC_MENU_ACTION}
+          onClick={() => run("copy-link")}
+        >
+          <Link2 aria-hidden />
+          {t("epic.copyLink")}
         </button>
         {readOnly ? null : (
           <>
@@ -348,6 +360,16 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
       data-epic-id={epic.id}
       data-epic-over={isOver || undefined}
       data-epic-completed={completed || undefined}
+      onAuxClick={(event) => {
+        if (
+          event.button !== 1 ||
+          !onEpicAction ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return;
+        event.preventDefault();
+        onEpicAction("open-new-tab", epic.id, null);
+      }}
       onClick={(event) => {
         const { target } = event;
         if (
