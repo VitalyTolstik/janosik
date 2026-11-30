@@ -253,8 +253,8 @@ export function AnnouncementBanner() {
       <div
         ref={stackRef}
         className={cn(
-          "janosik-announcement-stack pointer-events-none flex min-h-0 w-full flex-1 flex-col gap-3 overflow-y-auto overscroll-contain",
-          overflowing && "janosik-announcement-scrollable",
+          "janosik-announcement-stack pointer-events-none flex min-h-0 w-full flex-1 flex-col gap-3 overscroll-contain",
+          overflowing && "janosik-announcement-scrollable overflow-y-auto",
         )}
       >
         {[...visible].reverse().map((item) => {

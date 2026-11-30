@@ -114,6 +114,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const keyedRef = useRef(new Map<string, number>());
   const toastKeysRef = useRef(new Map<number, string>());
   const regionRef = useRef<HTMLDivElement>(null);
+  // A scroll container clips the card shadows at its edges even when the
+  // stack fits. Only turn the region into one when the stack really
+  // overflows; a single toast must keep its soft shadow (and its rounded
+  // bottom-left corner) intact.
+  const [scrollable, setScrollable] = useState(false);
 
   const clearTimer = useCallback((id: number) => {
     const timer = timersRef.current.get(id);
@@ -235,6 +240,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         lastBottom = bottom;
         root.style.setProperty("--janosik-toast-stack-bottom", `${bottom}px`);
       }
+      // Keep `overflow: visible` while the cards fit: a scroll container
+      // clips their shadows at its edges, which made the bottom-left corner
+      // of a lone toast look cut off.
+      const overflows =
+        region !== null &&
+        region !== undefined &&
+        region.scrollHeight > region.clientHeight + 1;
+      setScrollable((previous) =>
+        previous === overflows ? previous : overflows,
+      );
     };
     const schedule = () => {
       if (scheduled) return;
@@ -324,7 +339,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           // stack; each card (and its X) gets pointer-events:auto. Wheel/touch
           // over a card still scrolls this region.
           "janosik-toast-region pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 overscroll-contain sm:left-auto sm:w-80",
-          toasts.length > 0 ? "overflow-y-auto" : "overflow-visible",
+          scrollable ? "overflow-y-auto" : "overflow-visible",
         )}
         style={{
           top: "max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px))",

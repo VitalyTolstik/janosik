@@ -72,6 +72,17 @@ describe("Toast", () => {
     );
   });
 
+  it("keeps a single toast out of a scroll container so its shadow is not clipped", () => {
+    renderToasts();
+    fireEvent.click(screen.getByRole("button", { name: "push" }));
+
+    const region = screen.getByRole("region", { name: "Notifications" });
+    // A scroll container clips the card shadow at its edges; a lone toast
+    // must keep the soft bottom-left corner visible.
+    expect(region.className).toContain("overflow-visible");
+    expect(region.className).not.toContain("overflow-y-auto");
+  });
+
   it("renders all four tone titles with the caller's message", () => {
     renderToasts();
     fireEvent.click(screen.getByRole("button", { name: "push" }));
