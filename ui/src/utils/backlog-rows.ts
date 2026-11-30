@@ -209,7 +209,9 @@ export function buildBacklogRows(
           kind: "epic-add",
           key: `epic-add:${id}`,
           entry,
-          height: 52,
+          // The composer is a 44px touch target below `lg` plus its padding
+          // and border (56px total). A 52px row let it overlap the next card.
+          height: 56,
         });
     }
     const section = { entry, start, end: rows.length, cardIds: group };
