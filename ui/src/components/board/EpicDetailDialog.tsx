@@ -4,14 +4,14 @@ import {
   CheckCircle2,
   ChevronRight,
   Ellipsis,
+  Link2,
   Pencil,
   Plus,
   RotateCcw,
   Trash2,
   UserRound,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
-import type { RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   LABEL_COLOR_CHIP,
   LIMITS,
@@ -38,6 +38,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   EpicForm,
@@ -64,10 +69,9 @@ interface EpicDetailDialogProps {
   readOnly: boolean;
   /** Open straight into the edit form (the tile menu's "Edit epic"). */
   initialEditing?: boolean;
-  returnFocus?: RefObject<HTMLElement | null>;
-  /** Called when the original trigger no longer exists (tile moved/deleted). */
-  onReturnFocus?: () => void;
+  onReturnFocus: () => void;
   onOpenChange: (open: boolean) => void;
+  onCopyLink: (epicId: string) => Promise<boolean>;
   onCardOpen: (cardId: string) => void;
   onAddSubtask: (epicId: string, title: string) => void;
   onRequestComplete: (epicId: string) => void;
@@ -158,9 +162,9 @@ export function EpicDetailDialog({
   open,
   readOnly,
   initialEditing = false,
-  returnFocus,
   onReturnFocus,
   onOpenChange,
+  onCopyLink,
   onCardOpen,
   onAddSubtask,
   onRequestComplete,
@@ -173,6 +177,9 @@ export function EpicDetailDialog({
   const openCount = Math.max(0, total - done);
   const owner = useBoardMember(board.id, epic.ownerId);
   const bodyId = useId();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const openingCard = useRef(false);
+  const [copyResult, setCopyResult] = useState<boolean | null>(null);
   const [editing, setEditing] = useState(initialEditing);
   const [adding, setAdding] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
@@ -238,8 +245,8 @@ export function EpicDetailDialog({
     backlogId === undefined ||
     (board.columns[0]?.cardIds.length ?? 0) >= LIMITS.cardsPerColumn;
 
-  const closeAndOpenCard = (cardId: string) => {
-    onOpenChange(false);
+  const openChildCard = (cardId: string) => {
+    openingCard.current = true;
     onCardOpen(cardId);
   };
 
@@ -255,27 +262,41 @@ export function EpicDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={contentRef}
         style={EPIC_THEME}
         data-testid="epic-detail-dialog"
         aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          contentRef.current?.focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={(event) => {
-          const target = returnFocus?.current;
-          if (target?.isConnected) {
-            event.preventDefault();
-            target.focus({ preventScroll: true });
-          } else if (onReturnFocus !== undefined) {
-            event.preventDefault();
-            onReturnFocus();
-          }
+          event.preventDefault();
+          if (!openingCard.current) onReturnFocus();
         }}
         className="max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-3xl max-sm:h-dvh max-sm:w-full max-[620px]:max-h-dvh"
+        closeClassName="max-sm:top-[max(1.5rem,env(safe-area-inset-top))]"
       >
-        <header
-          className="relative shrink-0 border-b border-border px-6 pb-4"
-          style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }}
-        >
+        <header className="relative shrink-0 border-b border-border px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 max-sm:pt-[max(2.25rem,env(safe-area-inset-top))]">
           <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2 pr-20">
-            <span className="text-ui-meta text-muted-foreground">{code}</span>
+            <div className="group/key inline-flex shrink-0 items-center gap-1">
+              <span className="text-ui-meta text-muted-foreground">{code}</span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("epic.copyLink")}
+                    onClick={() => void onCopyLink(epic.id).then(setCopyResult)}
+                    className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover/key:opacity-100 focus-visible:opacity-100 no-hover:size-11 no-hover:opacity-100"
+                  >
+                    <Link2 aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
+              </Tooltip>
+            </div>
             <span
               className={cn(
                 "rounded-full border px-1.5 text-ui-micro font-semibold",
@@ -291,6 +312,11 @@ export function EpicDetailDialog({
               )}
             </span>
           </div>
+          <span role="status" className="sr-only">
+            {copyResult === null
+              ? null
+              : t(copyResult ? "epic.linkCopied" : "epic.linkCopyError")}
+          </span>
           {!readOnly && !editing ? (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
@@ -298,7 +324,7 @@ export function EpicDetailDialog({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="absolute top-3 right-12 max-lg:size-11"
+                  className="absolute top-3 right-12 max-lg:size-11 max-sm:top-[max(1.75rem,env(safe-area-inset-top))]"
                   aria-label={t("epic.actions")}
                   data-testid="epic-detail-actions"
                 >
@@ -588,7 +614,7 @@ export function EpicDetailDialog({
                                     key={cardId}
                                     card={card}
                                     board={board}
-                                    onOpen={closeAndOpenCard}
+                                    onOpen={openChildCard}
                                   />
                                 ) : null;
                               })}
