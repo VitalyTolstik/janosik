@@ -191,22 +191,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     const region = regionRef.current;
-    let frame: number | null = null;
+    let scheduled = false;
     let lastBase = -1;
     let lastBottom = -1;
     let regionObserver: ResizeObserver | null = null;
+    let disposed = false;
     const sync = () => {
       const topLimit = Math.min(window.innerHeight * 0.45, 360);
       let chromeBottom = 0;
       const consider = (element: Element | null) => {
         if (element === null) return;
         const rect = element.getBoundingClientRect();
-        if (
-          rect.height <= 0 ||
-          rect.top < 0 ||
-          rect.top > topLimit ||
-          rect.bottom > window.innerHeight
-        ) {
+        if (rect.height <= 0 || rect.bottom <= 0 || rect.top > topLimit) {
           return;
         }
         chromeBottom = Math.max(chromeBottom, rect.bottom);
@@ -241,10 +237,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       }
     };
     const schedule = () => {
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = null;
-        sync();
+      if (scheduled) return;
+      scheduled = true;
+      // Microtasks run even in a background tab; rAF is throttled there and
+      // would leave the chrome inset stale after a route/resize.
+      window.queueMicrotask(() => {
+        scheduled = false;
+        if (!disposed) sync();
       });
     };
     sync();
@@ -264,12 +263,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    void document.fonts?.ready.then(schedule);
+    void document.fonts?.ready.then(() => {
+      if (!disposed) schedule();
+    });
     return () => {
+      disposed = true;
       bodyObserver.disconnect();
       regionObserver?.disconnect();
       mutation.disconnect();
-      if (frame !== null) window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
       root.style.removeProperty("--janosik-toast-top-base");
@@ -326,8 +327,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         )}
         style={{
           top: "max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px))",
-          // Reserve a compact announcement pill under the stack on short
-          // landscape viewports; the stack scrolls inside the rest.
+          // Reserve the announcement stack under the toasts on short
+          // landscape viewports; the toast stack scrolls inside the rest.
           maxHeight:
             "calc(100dvh - max(calc(1rem + env(safe-area-inset-top)), var(--janosik-toast-top-base, 0px), var(--janosik-toast-top-inset, 0px)) - 1rem - 4.5rem)",
         }}

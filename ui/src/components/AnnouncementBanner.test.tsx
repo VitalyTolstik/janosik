@@ -74,7 +74,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await defaultI18n.changeLanguage("en");
+  await act(async () => {
+    await defaultI18n.changeLanguage("en");
+  });
 });
 
 describe("AnnouncementBanner", () => {
@@ -163,6 +165,50 @@ describe("AnnouncementBanner", () => {
     // runs in the visual-review browser measurement.
   });
 
+  it("pins the newest card and scrolls to earlier ones without an interactive container", async () => {
+    const clientHeight = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockImplementation(function (this: Element) {
+        return this.classList.contains("janosik-announcement-stack") ? 120 : 0;
+      });
+    const scrollHeight = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockImplementation(function (this: Element) {
+        return this.classList.contains("janosik-announcement-stack") ? 400 : 0;
+      });
+    try {
+      activeAnnouncements.mockResolvedValue([
+        announcement({ id: "a-1", title: "First" }),
+        announcement({ id: "a-2", title: "Second" }),
+        announcement({ id: "a-3", title: "Third" }),
+        announcement({ id: "a-4", title: "Fourth" }),
+      ]);
+      await act(async () => {
+        renderBanner();
+        await Promise.resolve();
+      });
+
+      const earlier = await screen.findByTestId("announcement-earlier");
+      expect(earlier.className).toContain("pointer-events-auto");
+      const banner = screen.getByTestId("announcement-banner");
+      const stack = banner.querySelector<HTMLElement>(
+        ".janosik-announcement-stack",
+      );
+      expect(stack).not.toBeNull();
+      expect(stack?.className).toContain("pointer-events-none");
+      expect(stack?.className).toContain("janosik-announcement-scrollable");
+      // The newest card is pinned to the corner; Earlier goes back to the top.
+      expect(stack?.scrollTop).toBe(400);
+      const scrollTo = vi.fn();
+      if (stack !== null) stack.scrollTo = scrollTo;
+      await userEvent.click(earlier);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    } finally {
+      clientHeight.mockRestore();
+      scrollHeight.mockRestore();
+    }
+  });
+
   it("does not auto-hide an announcement", async () => {
     activeAnnouncements.mockResolvedValue([
       announcement({ id: "a-1", title: "Persistent" }),
@@ -202,37 +248,6 @@ describe("AnnouncementBanner", () => {
     expect(cta.getAttribute("rel")).toContain("noopener");
     expect(cta.getAttribute("rel")).toContain("noreferrer");
     expect(screen.queryByTestId("announcement-cta-a-plain")).toBeNull();
-  });
-
-  it("collapses to an explicit button on a short viewport and expands again", async () => {
-    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(390);
-    const root = document.documentElement;
-    root.style.setProperty("--janosik-toast-top-base", "182px");
-    root.style.setProperty("--janosik-toast-stack-bottom", "302px");
-    try {
-      activeAnnouncements.mockResolvedValue([
-        announcement({ id: "a-1", title: "First" }),
-        announcement({ id: "a-2", title: "Second" }),
-        announcement({ id: "a-3", title: "Third" }),
-        announcement({ id: "a-4", title: "Fourth" }),
-      ]);
-      renderBanner();
-
-      const expand = await screen.findByTestId("announcement-expand");
-      expect(expand).toHaveTextContent("Announcements (4)");
-      await userEvent.click(expand);
-
-      expect(
-        await screen.findByTestId("announcement-collapse"),
-      ).toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(
-        4,
-      );
-    } finally {
-      height.mockRestore();
-      root.style.removeProperty("--janosik-toast-top-base");
-      root.style.removeProperty("--janosik-toast-stack-bottom");
-    }
   });
 
   it("falls back to the info tone for an unknown wire level", async () => {

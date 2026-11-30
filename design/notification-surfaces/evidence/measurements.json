@@ -1,5 +1,5 @@
 {
-  "capturedOn": "feat/notification-surfaces after the r2 review fixes",
+  "capturedOn": "feat/notification-surfaces after the r3 review fixes (no expand panel)",
   "unit": "CSS pixels",
   "board": [
     {
@@ -9,11 +9,10 @@
       "announcementTop": 299,
       "announcementBottom": 828,
       "announcementHeight": 529,
-      "stackScrollHeight": 576,
+      "stackScrollHeight": 555,
       "stackClientHeight": 477,
-      "stackScrollTop": 99,
-      "earlierButton": true,
-      "compact": false
+      "stackScrollTop": 78,
+      "earlierButton": true
     },
     {
       "viewport": "390x844",
@@ -22,11 +21,10 @@
       "toastBottom": 361.38,
       "announcementTop": 378,
       "announcementHeight": 450,
-      "stackScrollHeight": 576,
+      "stackScrollHeight": 555,
       "stackClientHeight": 398,
-      "stackScrollTop": 178,
+      "stackScrollTop": 157,
       "earlierButton": true,
-      "compact": false,
       "overlap": false
     },
     {
@@ -36,11 +34,10 @@
       "toastBottom": 620.5,
       "announcementTop": 637,
       "announcementHeight": 191,
-      "stackScrollHeight": 576,
+      "stackScrollHeight": 555,
       "stackClientHeight": 139,
-      "stackScrollTop": 437,
+      "stackScrollTop": 408,
       "earlierButton": true,
-      "compact": false,
       "overlap": false
     },
     {
@@ -50,8 +47,7 @@
       "announcementHeight": 521.38,
       "stackScrollHeight": 521,
       "stackClientHeight": 521,
-      "earlierButton": false,
-      "compact": false
+      "earlierButton": false
     },
     {
       "viewport": "768x1024",
@@ -82,8 +78,7 @@
       "announcementHeight": 521.38,
       "stackScrollHeight": 521,
       "stackClientHeight": 521,
-      "earlierButton": false,
-      "compact": false
+      "earlierButton": false
     },
     {
       "viewport": "1024x900",
@@ -113,8 +108,7 @@
       "announcementHeight": 521.38,
       "stackScrollHeight": 521,
       "stackClientHeight": 521,
-      "earlierButton": false,
-      "compact": false
+      "earlierButton": false
     },
     {
       "viewport": "1440x900",
@@ -144,8 +138,7 @@
       "announcementHeight": 521.38,
       "stackScrollHeight": 521,
       "stackClientHeight": 521,
-      "earlierButton": false,
-      "compact": false
+      "earlierButton": false
     },
     {
       "viewport": "2560x1440",
@@ -164,19 +157,22 @@
       "stackScrollHeight": 543,
       "stackClientHeight": 124,
       "stackScrollTop": 419,
-      "earlierButton": true,
-      "compact": false
+      "earlierButton": true
     },
     {
       "viewport": "844x390",
       "state": "1-toast",
       "toastTop": 182,
       "toastBottom": 281.5,
-      "announcementTop": 330,
+      "announcementTop": 298,
       "announcementBottom": 374,
-      "announcementHeight": 44,
-      "compact": true,
-      "compactLabel": "Announcements (4)",
+      "announcementHeight": 76,
+      "stackScrollHeight": 543,
+      "stackClientHeight": 76,
+      "stackScrollTop": 408,
+      "earlierButton": false,
+      "newestTitleTop": 297,
+      "newestXTop": 298,
       "overlap": false
     },
     {
@@ -187,27 +183,29 @@
       "toastHeight": 120,
       "toastScrollHeight": 359,
       "toastClientHeight": 120,
-      "announcementTop": 330,
+      "announcementTop": 318,
       "announcementBottom": 374,
-      "announcementHeight": 44,
-      "compact": true,
+      "announcementHeight": 56,
+      "stackScrollHeight": 543,
+      "stackClientHeight": 56,
+      "stackScrollTop": 408,
+      "earlierButton": false,
+      "newestTitleTop": 317,
+      "newestXTop": 318,
       "overlap": false
-    },
-    {
-      "viewport": "844x390",
-      "state": "4-toasts-expanded",
-      "panelTop": 16,
-      "panelBottom": 374,
-      "panelHeight": 358,
-      "cards": 4,
-      "collapseButton": true,
-      "earlierButton": true,
-      "stackScrollHeight": 564,
-      "stackClientHeight": 236,
-      "stackScrollTop": 328,
-      "stackPointerEvents": "auto"
     }
   ],
+  "highChrome": {
+    "viewport": "844x390",
+    "viewportHeight": 390,
+    "measuredChromeBottomPx": 1200,
+    "toastTop": 222,
+    "toastHeight": 80,
+    "toastScrollHeight": 359,
+    "toastScrollTop": 279,
+    "toastX": "44x44 at 209-253; center hit-tested and clicked, 4 toasts -> 3",
+    "announcementHeight": 56
+  },
   "admin": [
     {
       "viewport": "390x844",
@@ -239,9 +237,9 @@
     {
       "viewport": "390x844",
       "page": "card-detail",
-      "topBase": 162,
-      "toastBottom": 499.5,
-      "pageHeaderBottom": 154,
+      "topBase": 146,
+      "toastBottom": 483.5,
+      "pageHeaderBottom": 138,
       "tableTops": []
     },
     {
@@ -262,7 +260,47 @@
     }
   ],
   "scrollChecks": {
-    "landscape4Toasts": "toast region scrollTop 239; Success X rect 763.9,200.4-806.6,243.1 inside the 120 px scroll window; clicking it left 3 toasts",
-    "noToast390": "Earlier announcements button scrolls the stack from scrollTop 99 to 0; the oldest card and its 44x44 X are visible"
+    "landscape4Toasts": "toast region scrollTop 239; Success X 44x44 at 767,209-811,253 inside the 120 px scroll window; clicking it left 3 toasts",
+    "noToast390": "Earlier announcements scrolls the 555 px stack from scrollTop 78 to 0; the oldest success card is fully visible at 351-446.5 and its 44x44 X is hit-tested."
+  },
+  "pointerChecks": {
+    "390-no-toast": {
+      "stackPointerEvents": "none",
+      "cardPointerEvents": "auto",
+      "gap": {
+        "x": 28,
+        "y": 374.5
+      },
+      "hit": {
+        "tag": "ARTICLE",
+        "boardCard": "Polish release notes card",
+        "inAnnouncement": false
+      },
+      "clickOpensDialog": true
+    },
+    "390-4-toasts": {
+      "stackPointerEvents": "none",
+      "cardPointerEvents": "auto",
+      "exposedGap": false,
+      "note": "Only the newest card intersects the 139 px scroll window, so there is no inter-card gap to intercept; the container still stays pointer-events:none."
+    },
+    "1440-no-toast": {
+      "stackPointerEvents": "none",
+      "cardPointerEvents": "auto",
+      "note": "No overflow; the container was click-through before and after the fix."
+    }
+  },
+  "zOrder": {
+    "shell": 45,
+    "modal": 50,
+    "toasts": 60,
+    "check": "844x390 with 4 toasts and an open card dialog: an announcement hit lands inside the dialog (the shell is behind it); a toast hit lands inside a toast above it."
+  },
+  "earlierCheck": {
+    "state": "390x844 no-toast",
+    "beforeScrollTop": 78,
+    "afterScrollTop": 0,
+    "oldestTone": "success",
+    "oldestX": "44x44 at 329,352-373,396; center hit-tested inside the button"
   }
 }

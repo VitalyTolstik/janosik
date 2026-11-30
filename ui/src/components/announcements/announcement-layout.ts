@@ -1,40 +1,32 @@
 /** Pure layout rules shared by the two right-side notification surfaces. */
 
-/** Below this usable height the announcement stack collapses to a pill. */
-export const ANNOUNCEMENT_COMPACT_HEIGHT = 120;
-
 /** Space between the toast bottom/header top and the bottom margin. */
 const STACK_GAP = 16;
-const BOTTOM_GAP = 16;
+/** One toast card must fit above the announcement stack reserve. */
+const TOAST_CARD_MIN = 80;
+/** The toast max-height subtracts the announcement reserve (4.5rem = 72px). */
+const ANNOUNCEMENT_RESERVE = 72;
+/** `base` adds 8 px before the max-height calc. */
+const CHROME_GAP = 8;
 
-/** Usable height between the top chrome/toast bottom and the bottom margin. */
-export function announcementAvailableHeight(input: {
-  viewportHeight: number;
-  toastBottom: number;
-  topBase: number;
-}): number {
-  return Math.max(
-    0,
-    input.viewportHeight -
-      Math.max(input.toastBottom, input.topBase) -
-      STACK_GAP -
-      BOTTOM_GAP,
-  );
-}
-
-/** Short landscape windows collapse announcements instead of clipping them. */
-export function shouldCollapseAnnouncements(input: {
-  viewportHeight: number;
-  toastBottom: number;
-  topBase: number;
-}): boolean {
-  return announcementAvailableHeight(input) < ANNOUNCEMENT_COMPACT_HEIGHT;
-}
-
-/** Never let measured chrome push a toast below the viewport. */
+/**
+ * Never let measured chrome leave less than one toast card, the announcement
+ * stack reserve and the gaps on a very short viewport.
+ */
 export function clampToastTopBase(
   chromeBottom: number,
   viewportHeight: number,
 ): number {
-  return Math.min(chromeBottom, Math.max(0, viewportHeight - 120));
+  const reserve =
+    CHROME_GAP + STACK_GAP + ANNOUNCEMENT_RESERVE + TOAST_CARD_MIN;
+  return Math.min(chromeBottom, Math.max(0, viewportHeight - reserve));
+}
+
+/** The height the toast region gets for a given measured chrome bottom. */
+export function toastRegionMaxHeight(
+  viewportHeight: number,
+  chromeBottom: number,
+): number {
+  const base = clampToastTopBase(chromeBottom, viewportHeight) + CHROME_GAP;
+  return Math.max(0, viewportHeight - base - STACK_GAP - ANNOUNCEMENT_RESERVE);
 }

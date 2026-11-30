@@ -713,7 +713,7 @@ html.light {
  * (and the header/board-toolbar top) so the two floating surfaces never
  * overlap. When many cards do not fit, the inner stack scrolls with the newest
  * card closest to the corner and an explicit "Earlier announcements" control.
- * The short-viewport collapse raises this shell above the transient toasts. */
+ * The shell stays at z-45, below toasts (60) and modals (50). */
 .janosik-announcement-shell {
   max-height: calc(
     100vh -
@@ -731,17 +731,6 @@ html.light {
       ) -
       2rem - env(safe-area-inset-bottom) - var(--janosik-bulk-bar-inset, 0px)
   );
-}
-
-.janosik-announcement-shell--expanded {
-  max-height: calc(100vh - 2rem - env(safe-area-inset-bottom));
-  max-height: calc(100dvh - 2rem - env(safe-area-inset-bottom));
-  padding: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 1rem;
-  background: color-mix(in oklab, var(--card) 94%, transparent);
-  box-shadow: 0 20px 50px rgb(0 0 0 / 0.18);
-  backdrop-filter: blur(12px);
 }
 
 .janosik-announcement-scrollable {

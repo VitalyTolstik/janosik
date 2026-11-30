@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Globe2, Megaphone } from "lucide-react";
+import { ChevronUp, Globe2 } from "lucide-react";
 import type { AnnouncementDto } from "@janosik/shared";
 import { api, isApiEnabled } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
 import { AnnouncementCard } from "@/components/announcements/AnnouncementCard";
-import { shouldCollapseAnnouncements } from "@/components/announcements/announcement-layout";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -29,11 +28,14 @@ export function AnnouncementBanner() {
   const [items, setItems] = useState<AnnouncementDto[]>([]);
   const [itemsLocale, setItemsLocale] = useState<string | null>(null);
   const [overflowing, setOverflowing] = useState(false);
-  // Short landscape viewports cannot fit both stacks. Collapse the
-  // announcements into an explicit "Announcements (N)" button; expanding
-  // raises a scrollable panel above the transient toasts.
-  const [mode, setMode] = useState({ compact: false, expanded: false });
+  const [showEarlier, setShowEarlier] = useState(false);
+  // The layout effect measures after mount. Keep the last published values in
+  // refs so an unchanged measurement is not a state update (which would also
+  // run outside `act` in tests).
+  const overflowingRef = useRef(false);
+  const showEarlierRef = useRef(false);
   const stackRef = useRef<HTMLDivElement>(null);
+  const earlierInteractionRef = useRef<() => void>(() => {});
   // Every load takes a sequence number. A response from an older language,
   // account or unmounted render is ignored instead of overwriting the current
   // banner (and the optimistic-restore path uses the same guard).
@@ -93,25 +95,44 @@ export function AnnouncementBanner() {
 
   // Cap the stack against the measured toast bottom and keep the newest card
   // pinned to the corner. When more cards do not fit, expose an explicit
-  // "Earlier announcements" control (and make the scroll region interactive)
-  // instead of silently hiding the oldest card.
+  // "Earlier announcements" control instead of silently hiding the oldest
+  // card. The scroll container itself stays click-through; cards receive the
+  // pointer/wheel/touch events.
   useEffect(() => {
     const element = stackRef.current;
     if (element === null) return;
     let pinnedOnce = false;
     let wasAtBottom = true;
+    let cancelled = false;
     let interactedAt = Number.NEGATIVE_INFINITY;
     const markInteraction = () => {
       interactedAt = performance.now();
     };
+    earlierInteractionRef.current = markInteraction;
     const measure = () => {
-      setOverflowing((current) => {
-        const next = element.scrollHeight > element.clientHeight + 1;
-        return current === next ? current : next;
-      });
+      const overflows = element.scrollHeight > element.clientHeight + 1;
+      if (overflowingRef.current !== overflows) {
+        overflowingRef.current = overflows;
+        setOverflowing(overflows);
+      }
+      // A 44 px Earlier control only fits when the scroll window itself can
+      // still show a meaningful slice of the newest card.
+      const canShowEarlier = overflows && element.clientHeight >= 80;
+      if (showEarlierRef.current !== canShowEarlier) {
+        showEarlierRef.current = canShowEarlier;
+        setShowEarlier(canShowEarlier);
+      }
     };
     const pinToCorner = () => {
-      element.scrollTop = element.scrollHeight;
+      const cards = element.querySelectorAll("article");
+      const newest = cards[cards.length - 1];
+      const newestHeight = newest?.getBoundingClientRect().height ?? 0;
+      // On very short viewports the full card cannot fit; show its top
+      // (title + X) rather than its bottom.
+      element.scrollTop =
+        newestHeight > element.clientHeight
+          ? Math.max(0, element.scrollHeight - newestHeight)
+          : element.scrollHeight;
       wasAtBottom = true;
     };
     const onScroll = () => {
@@ -135,7 +156,9 @@ export function AnnouncementBanner() {
       }
       measure();
     };
-    window.queueMicrotask(update);
+    window.queueMicrotask(() => {
+      if (!cancelled) update();
+    });
     const observer = new ResizeObserver(update);
     observer.observe(element);
     element.addEventListener("scroll", onScroll, { passive: true });
@@ -144,6 +167,7 @@ export function AnnouncementBanner() {
     element.addEventListener("pointerdown", markInteraction);
     element.addEventListener("keydown", markInteraction);
     return () => {
+      cancelled = true;
       observer.disconnect();
       element.removeEventListener("scroll", onScroll);
       element.removeEventListener("wheel", markInteraction);
@@ -151,43 +175,7 @@ export function AnnouncementBanner() {
       element.removeEventListener("pointerdown", markInteraction);
       element.removeEventListener("keydown", markInteraction);
     };
-  }, [items, itemsLocale, lang, mode.compact, mode.expanded]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    let cancelled = false;
-    const compute = () => {
-      const styles = window.getComputedStyle(root);
-      const toastBottom =
-        Number.parseFloat(
-          styles.getPropertyValue("--janosik-toast-stack-bottom"),
-        ) || 0;
-      const topBase =
-        Number.parseFloat(
-          styles.getPropertyValue("--janosik-toast-top-base"),
-        ) || 0;
-      const compact = shouldCollapseAnnouncements({
-        viewportHeight: window.innerHeight,
-        toastBottom,
-        topBase,
-      });
-      setMode((current) => {
-        if (current.compact === compact) return current;
-        return { compact, expanded: compact ? current.expanded : false };
-      });
-    };
-    window.queueMicrotask(() => {
-      if (!cancelled) compute();
-    });
-    const observer = new MutationObserver(compute);
-    observer.observe(root, { attributes: true, attributeFilter: ["style"] });
-    window.addEventListener("resize", compute);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-      window.removeEventListener("resize", compute);
-    };
-  }, []);
+  }, [items, itemsLocale, lang]);
 
   if (visible.length === 0) return null;
 
@@ -211,64 +199,21 @@ export function AnnouncementBanner() {
     });
   };
 
-  const compact = mode.compact;
-  const expanded = mode.expanded;
-  const setExpanded = (next: boolean) =>
-    setMode((current) => ({ ...current, expanded: next }));
-  const cornerClass =
-    "pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))] sm:left-auto sm:w-[380px]";
-
-  if (compact && !expanded) {
-    return (
-      <div
-        className={cn(cornerClass, "z-[45] flex justify-end")}
-        data-testid="announcement-banner"
-      >
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          aria-label={t("announcement.expand")}
-          data-testid="announcement-expand"
-          className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary/25 bg-card px-3 text-ui-label font-medium text-foreground shadow-lg transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-        >
-          <Megaphone className="h-4 w-4 text-primary" aria-hidden />
-          {t("announcement.collapsed", { count: visible.length })}
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div
       // `janosik-announcement-shell` caps the height against the measured
-      // toast bottom (and header/toolbar top), so the two notification
-      // surfaces never overlap. Older cards stay reachable through the
-      // explicit control and an interactive scroll region.
-      className={cn(
-        "janosik-announcement-shell pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))] flex flex-col gap-2 sm:left-auto sm:w-[380px]",
-        expanded ? "janosik-announcement-shell--expanded z-[65]" : "z-[45]",
-      )}
+      // toast bottom and top chrome. The stack itself stays click-through:
+      // cards are interactive, wheel/touch over a card scrolls the region.
+      className="janosik-announcement-shell pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))] z-[45] flex flex-col gap-2 sm:left-auto sm:w-[380px]"
       data-testid="announcement-banner"
     >
-      {expanded ? (
+      {showEarlier ? (
         <button
           type="button"
-          onClick={() => setExpanded(false)}
-          aria-label={t("announcement.collapse")}
-          data-testid="announcement-collapse"
-          className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 self-end rounded-lg px-2 text-ui-label font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ChevronDown className="h-4 w-4" aria-hidden />
-          {t("announcement.collapse")}
-        </button>
-      ) : null}
-
-      {overflowing ? (
-        <button
-          type="button"
-          onClick={() =>
-            stackRef.current?.scrollTo({ top: 0, behavior: "smooth" })
-          }
+          onClick={() => {
+            earlierInteractionRef.current();
+            stackRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+          }}
           data-testid="announcement-earlier"
           className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 self-end rounded-lg border border-border bg-card px-2.5 text-ui-meta font-medium text-muted-foreground shadow-sm transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -280,10 +225,8 @@ export function AnnouncementBanner() {
       <div
         ref={stackRef}
         className={cn(
-          "janosik-announcement-stack flex min-h-0 w-full flex-1 flex-col gap-3 overflow-y-auto overscroll-contain",
-          overflowing
-            ? "janosik-announcement-scrollable pointer-events-auto"
-            : "pointer-events-none",
+          "janosik-announcement-stack pointer-events-none flex min-h-0 w-full flex-1 flex-col gap-3 overflow-y-auto overscroll-contain",
+          overflowing && "janosik-announcement-scrollable",
         )}
       >
         {[...visible].reverse().map((item) => {
