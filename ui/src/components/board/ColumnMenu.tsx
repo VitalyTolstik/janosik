@@ -14,6 +14,7 @@ import {
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,7 +86,17 @@ export function ColumnMenu({
           <EllipsisVertical className="h-4 w-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40">
+      <DropdownMenuContent
+        align="end"
+        className={cn(
+          "w-40",
+          // A short phone viewport fits less than the inlined list. Radix
+          // exposes the space it measured; cap to that and scroll the rest
+          // so every action stays reachable.
+          narrow &&
+            "max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain",
+        )}
+      >
         <DropdownMenuItem onClick={onRename}>
           <Pencil className="h-4 w-4" />
           {t("column.rename")}
