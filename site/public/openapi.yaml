@@ -3616,6 +3616,40 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /users/me/tokens/{tokenId}/permanent:
+    parameters:
+      - $ref: "#/components/parameters/TokenId"
+    delete:
+      tags: [Account]
+      operationId: deleteRevokedApiToken
+      security: [browserSession: []]
+      summary: Delete a revoked personal API token record
+      description: |
+        Browser session owner only. The key must already be revoked; an active
+        key answers `409 token_active`. A foreign or missing id answers `404`
+        without revealing ownership. Only the credential row is removed:
+        commands, agent sessions, runs, activity and the `token.deleted`
+        security-audit row keep the token id and stay readable.
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusOk"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The owned token is still active (`token_active`); revoke it first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiErrorEnvelope"
+                  - properties:
+                      code: { const: token_active }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /users/me/tokens/{tokenId}/pause:
     parameters:
       - $ref: "#/components/parameters/TokenId"

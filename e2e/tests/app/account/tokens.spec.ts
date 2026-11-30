@@ -140,6 +140,7 @@ test("revoking a key asks for confirmation and marks the row revoked", async ({
   await openAccount(page, "tokens");
 
   const row = page.getByTestId("token-row").filter({ hasText: "Laptop" });
+  await expect(row.getByTestId("token-delete")).toHaveCount(0);
   await row.getByTestId("token-revoke").click();
   const confirm = page.getByRole("dialog", { name: "Revoke this key?" });
   await expect(confirm).toContainText("Requests with “Laptop” stop working");
@@ -154,6 +155,45 @@ test("revoking a key asks for confirmation and marks the row revoked", async ({
 
   await expect(row).toContainText("Revoked");
   await expect(row.getByTestId("token-revoke")).toHaveCount(0);
+  await expect(row.getByTestId("token-delete")).toBeVisible();
+});
+
+test("a revoked key can be deleted after confirmation and stays gone", async ({
+  page,
+  account,
+}) => {
+  const created = await account.createToken("Old laptop");
+  const revoked = await account.api.delete(
+    `/api/v1/users/me/tokens/${created.id}`,
+  );
+  expect(revoked.status()).toBe(200);
+
+  await account.open(page);
+  await openAccount(page, "tokens");
+  const row = page.getByTestId("token-row").filter({ hasText: "Old laptop" });
+  await expect(row).toContainText("Revoked");
+
+  await row.getByTestId("token-delete").click();
+  const confirm = page.getByRole("dialog", {
+    name: "Delete this revoked key?",
+  });
+  await expect(confirm).toContainText("Old laptop");
+  await expect(confirm).toContainText("audit trail stay readable");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toBeVisible();
+
+  await row.getByTestId("token-delete").click();
+  await page
+    .getByRole("dialog", { name: "Delete this revoked key?" })
+    .getByRole("button", { name: "Delete" })
+    .click();
+
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await openAccount(page, "tokens");
+  await expect(
+    page.getByTestId("token-row").filter({ hasText: "Old laptop" }),
+  ).toHaveCount(0);
 });
 
 test("a revoked key can no longer call the API", async ({

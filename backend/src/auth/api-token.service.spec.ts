@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   UnauthorizedException,
@@ -24,6 +25,7 @@ const prismaMock = {
     create: jest.fn(),
     update: jest.fn(),
     updateMany: jest.fn(),
+    delete: jest.fn(),
   },
   agentSession: { updateMany: jest.fn(), findMany: jest.fn() },
   card: { updateMany: jest.fn(), findMany: jest.fn() },
@@ -44,7 +46,8 @@ const prismaMock = {
     | "findMany"
     | "create"
     | "update"
-    | "updateMany",
+    | "updateMany"
+    | "delete",
     jest.Mock
   >;
   agentSession: Record<"updateMany" | "findMany", jest.Mock>;
@@ -101,6 +104,7 @@ const makeToken = (overrides: Partial<ApiToken> = {}): ApiToken => ({
 describe("ApiTokenService", () => {
   let service: ApiTokenService;
   const attentionMock = { notifyTokenRevoked: jest.fn() };
+  const securityAuditMock = { record: jest.fn() };
   const realtimeMock = {
     publish: jest.fn(),
     publishInvalidation: jest.fn(),
@@ -134,9 +138,7 @@ describe("ApiTokenService", () => {
     attentionMock.notifyTokenRevoked.mockResolvedValue(undefined);
     service = new ApiTokenService(
       prismaMock,
-      {
-        record: jest.fn(),
-      } as never,
+      securityAuditMock as never,
       attentionMock as never,
       realtimeMock as never,
       hotPathCache,
@@ -656,6 +658,62 @@ describe("ApiTokenService", () => {
         tokenId: "token-2",
         tokenName: "Deploy",
         reason: "revoke_all",
+      });
+    });
+  });
+
+  describe("deleteRevoked", () => {
+    it("404s a token that belongs to someone else", async () => {
+      prismaMock.apiToken.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.deleteRevoked("user-2", "token-1"),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prismaMock.apiToken.delete).not.toHaveBeenCalled();
+      expect(securityAuditMock.record).not.toHaveBeenCalled();
+    });
+
+    it("refuses to delete an active token", async () => {
+      prismaMock.apiToken.findFirst.mockResolvedValue(makeToken());
+
+      await expect(
+        service.deleteRevoked("user-1", "token-1"),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMock.apiToken.delete).not.toHaveBeenCalled();
+      expect(securityAuditMock.record).not.toHaveBeenCalled();
+    });
+
+    it("deletes a revoked token and records what was removed", async () => {
+      prismaMock.apiToken.findFirst.mockResolvedValue(
+        makeToken({
+          revokedAt: new Date("2026-09-03T00:00:00Z"),
+          lastUsedAt: new Date("2026-09-02T00:00:00Z"),
+        }),
+      );
+      prismaMock.apiToken.delete.mockResolvedValue(makeToken());
+
+      await service.deleteRevoked("user-1", "token-1");
+
+      expect(prismaMock.apiToken.delete).toHaveBeenCalledWith({
+        where: { id: "token-1" },
+      });
+      expect(securityAuditMock.record).toHaveBeenCalledWith({
+        userId: "user-1",
+        actorId: "user-1",
+        action: "token.deleted",
+        targetType: "api_token",
+        targetId: "token-1",
+        details: {
+          name: "CI",
+          scopePreset: "worker",
+          trustedCi: false,
+          boardId: null,
+          readOnly: false,
+          rateLimitPerMinute: null,
+          createdAt: "2026-09-01T00:00:00.000Z",
+          revokedAt: "2026-09-03T00:00:00.000Z",
+          lastUsedAt: "2026-09-02T00:00:00.000Z",
+        },
       });
     });
   });
