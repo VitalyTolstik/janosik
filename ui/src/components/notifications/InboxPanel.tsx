@@ -29,6 +29,7 @@ import type {
   BoardRole,
 } from "@janosik/shared";
 
+import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -52,6 +53,11 @@ import {
 } from "@/utils/attention-nav";
 import { shouldLeaveToBrowser } from "@/utils/card-nav";
 import type { InboxTab } from "@/utils/inbox-tab";
+import {
+  mentionExcerptSegments,
+  mentionNotificationView,
+  viewerMentionLabels,
+} from "@/utils/mention-notification";
 
 /**
  * The shared personal inbox surface. INBOX-03 mounts it in the bell; the
@@ -949,7 +955,8 @@ function NotificationRow({
   onMarkUnread?: (item: AttentionNotificationDto) => void;
   onCopyLink?: (path: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang: uiLang } = useI18n();
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const target = attentionTarget(
@@ -959,6 +966,15 @@ function NotificationRow({
   );
   const unread = item.readAt === null;
   const Icon = CATEGORY_ICONS[item.category];
+  // INBOX-06: only new mention rows carry the rich snapshot. A legacy row
+  // keeps its localized title/body untouched.
+  const mention =
+    item.type === "comment.mention" ? mentionNotificationView(item.data) : null;
+  const mentionSegments =
+    mention === null
+      ? []
+      : mentionExcerptSegments(mention.excerpt, viewerMentionLabels(user));
+  const [quoteOpen, quoteClose] = uiLang === "ru" ? ["«", "»"] : ["“", "”"];
   const hintKey =
     item.type === "comment.mention"
       ? "notifications.inbox.hint.comment"
@@ -1009,12 +1025,19 @@ function NotificationRow({
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-start gap-2">
           <span
+            data-testid={mention === null ? undefined : "inbox-mention-title"}
             className={cn(
               "line-clamp-2 min-w-0 flex-1 break-words text-ui-body",
               unread ? "font-semibold" : "font-medium",
             )}
           >
-            {item.title}
+            {mention === null
+              ? item.title
+              : t("notifications.inbox.mention.title", {
+                  name:
+                    mention.actorName ??
+                    t("notifications.inbox.mention.boardMember"),
+                })}
           </span>
           <time
             className="shrink-0 pt-0.5 text-ui-micro text-muted-foreground tabular-nums"
@@ -1030,7 +1053,46 @@ function NotificationRow({
             />
           ) : null}
         </span>
-        {item.body ? (
+        {mention !== null ? (
+          <>
+            <span
+              data-testid="inbox-mention-context"
+              className="mt-0.5 block truncate text-ui-label text-muted-foreground"
+              title={`${mention.cardTitle} · ${mention.boardTitle}`}
+            >
+              <span className="font-medium text-foreground">
+                {mention.cardTitle}
+              </span>
+              {" · "}
+              {mention.boardTitle}
+            </span>
+            {mention.excerpt !== "" ? (
+              <span
+                data-testid="inbox-mention-excerpt"
+                className={cn(
+                  "mt-0.5 block break-words text-ui-label text-muted-foreground",
+                  compact ? "line-clamp-1" : "line-clamp-2",
+                )}
+              >
+                {quoteOpen}
+                {mentionSegments.map((segment, index) =>
+                  segment.you ? (
+                    <span
+                      key={`you-${index}`}
+                      data-testid="inbox-mention-you"
+                      className="rounded-sm bg-primary/10 px-0.5 font-semibold text-(--agent-tone-primary)"
+                    >
+                      {t("notifications.inbox.mention.you")}
+                    </span>
+                  ) : (
+                    <span key={`text-${index}`}>{segment.text}</span>
+                  ),
+                )}
+                {quoteClose}
+              </span>
+            ) : null}
+          </>
+        ) : item.body ? (
           <span
             className={cn(
               "mt-0.5 block break-words text-ui-label text-muted-foreground",

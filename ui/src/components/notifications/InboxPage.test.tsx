@@ -268,6 +268,43 @@ describe("InboxPage (INBOX-04)", () => {
     );
   });
 
+  it("renders the rich mention snapshot with a two-line excerpt", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const row = item({
+      id: "m-rich",
+      type: "comment.mention",
+      title: "You were mentioned",
+      data: {
+        cardId: "c-1",
+        commentId: "cm-1",
+        actorName: "Anna Meyer",
+        boardTitle: "Website Redesign",
+        cardTitle: "Checkout flow copy",
+        excerpt: "Could you check this, @Mira?",
+      },
+    });
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([row])),
+    );
+
+    await waitForPage();
+    expect(await screen.findByTestId("inbox-mention-title")).toHaveTextContent(
+      "Anna Meyer mentioned you",
+    );
+    expect(screen.getByTestId("inbox-mention-context")).toHaveTextContent(
+      "Checkout flow copy · Website Redesign",
+    );
+    expect(screen.getByTestId("inbox-mention-excerpt")).toHaveClass(
+      "line-clamp-2",
+    );
+    expect(screen.getByTestId("inbox-row-link")).toHaveAttribute(
+      "href",
+      "/board/b-1?card=c-1&comment=cm-1",
+    );
+  });
+
   it.each([
     ["mentions", "Mentions", "Anna mentioned you"],
     ["invitations", "Invitations", "Design System"],
