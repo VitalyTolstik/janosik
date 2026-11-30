@@ -748,7 +748,8 @@ ADMIN для истёкшего резервирования, самому ак�
 | ----- | ---- | ---------- |
 | `GET` | `/users/me/notifications?boardId=&category=&unreadOnly=&cursor=&limit=` | `AttentionNotificationPage` |
 | `POST` | `/users/me/notifications/:id/read` | `AttentionNotificationDto` |
-| `POST` | `/users/me/notifications/read-all` | `{ updated }`; тело `{ boardId? }` |
+| `POST` | `/users/me/notifications/:id/unread` | `AttentionNotificationDto` (идемпотентная отмена) |
+| `POST` | `/users/me/notifications/read-all` | `{ updated, counts }`; тело `{ boardId?, category? }` |
 | `GET` | `/users/me/notification-settings` | `NotificationSettingsDto` |
 | `PATCH` | `/users/me/notification-settings` | `NotificationSettingsDto`; тело `{ notifyDigest?, notifyAttention? }` |
 
@@ -783,6 +784,24 @@ ADMIN для истёкшего резервирования, самому ак�
 `unreadOnly`, поэтому один запрос рисует все бейджи вкладок, а `counts.all`
 совпадает с `unreadCount` для фильтра по умолчанию. `unreadCount` учитывает
 фильтр доски и категории.
+
+### Модель прочтения и mark-on-open
+
+Обычный левый клик по строке уведомления сначала помечает её прочитанной
+(`POST /users/me/notifications/:id/read`), затем открывает ссылку. Cmd/Ctrl/
+средний клик намеренно не вызывает этот запрос, чтобы строка осталась
+непрочитанной в новой вкладке. Если запрос прочтения не удался, переход всё
+равно выполняется, а следующая загрузка списка или poll синхронизируют
+состояние. `POST .../:id/unread` — отмена для меню строки на полной странице.
+Повторные вызовы идемпотентны; чужие строки и строки покинутых досок дают
+`404`.
+
+`read-all` принимает необязательные `boardId` и `category`
+(`all`/`mentions`/`approvals`/`system`). Меняются только строки в этой
+области; неизвестная категория даёт `400`, недоступная доска — `403`.
+Ответ — `{ updated, counts }`: при повторе `updated` равно `0`, а `counts`
+содержит оставшиеся непрочитанные по категориям для области доски запроса
+без сужения выбранной категорией, поэтому один ответ обновляет все вкладки.
 
 ## Приглашения
 

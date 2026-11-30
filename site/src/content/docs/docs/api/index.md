@@ -727,7 +727,8 @@ recipients, and events for boards the caller no longer belongs to are hidden.
 | ------ | ---- | ------- |
 | `GET` | `/users/me/notifications?boardId=&category=&unreadOnly=&cursor=&limit=` | `AttentionNotificationPage` |
 | `POST` | `/users/me/notifications/:id/read` | `AttentionNotificationDto` |
-| `POST` | `/users/me/notifications/read-all` | `{ updated }`; body `{ boardId? }` |
+| `POST` | `/users/me/notifications/:id/unread` | `AttentionNotificationDto` (idempotent undo) |
+| `POST` | `/users/me/notifications/read-all` | `{ updated, counts }`; body `{ boardId?, category? }` |
 | `GET` | `/users/me/notification-settings` | `NotificationSettingsDto` |
 | `PATCH` | `/users/me/notification-settings` | `NotificationSettingsDto`; body `{ notifyDigest?, notifyAttention? }` |
 
@@ -742,7 +743,27 @@ for all four tabs. Counts use the same board scope but are not narrowed by the
 selected category or `unreadOnly`, so a single request can render every tab
 badge and `counts.all` equals `unreadCount` for the default filter.
 `unreadCount` follows the board and category filter.
-`boardId` requires live membership. Event types are `approval.requested`,
+`boardId` requires live membership.
+
+### Read model and mark-on-open
+
+A plain left click on a notification row marks it read **before** navigating:
+call `POST /users/me/notifications/:id/read`, then follow the row's deep link.
+Cmd/Ctrl/middle click deliberately skips that call so the row stays unread in
+the newly opened tab. If the read call fails, navigation still proceeds; the
+next list request or poll reconciles the row. `POST .../:id/unread` is the
+undo used by the full-page row menu. Repeating either call is idempotent;
+foreign rows and rows from boards the caller has left return `404`.
+
+`read-all` accepts an optional `boardId` and `category`
+(`all`/`mentions`/`approvals`/`system`). Only rows in that board/category
+scope change, unknown categories return `400`, and a board the caller cannot
+access returns `403`. The response is `{ updated, counts }`: `updated` is `0`
+on a repeated call, and `counts` is the remaining unread breakdown for the
+request's board scope, not narrowed by the category, so one response can
+refresh every tab.
+
+Event types are `approval.requested`,
 `approval.decided`, `approval.cancelled`, `approval.consumed`,
 `approval.expired`, `agent.blocked`, `agent.needs_human`, `comment.mention`,
 `card.assigned`, `claim.expired`, `quota.exceeded` and `token.revoked` (owner

@@ -179,7 +179,38 @@ paths:
       operationId: markAttentionNotificationRead
       security: [browserSession: []]
       summary: Mark one attention notification read
-      description: Only the recipient can update a visible notification. Repeating the request preserves its read timestamp.
+      description: |
+        Only the recipient can update a visible notification. A plain left
+        click on an inbox row calls this before navigating; Cmd/Ctrl/middle
+        click deliberately skips it so the new tab stays unread. If the call
+        fails, navigation still proceeds and the next list/poll reconciles.
+        Repeating the request returns the same read timestamp.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated notification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttentionNotification"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /users/me/notifications/{id}/unread:
+    post:
+      tags: [Account]
+      operationId: markAttentionNotificationUnread
+      security: [browserSession: []]
+      summary: Mark one attention notification unread
+      description: |
+        Undo for the read endpoint. Clears readAt and is idempotent when the
+        row is already unread. Only the recipient can update a visible row; a
+        foreign or left-board row returns 404.
       parameters:
         - name: id
           in: path
@@ -201,8 +232,13 @@ paths:
       tags: [Account]
       operationId: markAllAttentionNotificationsRead
       security: [browserSession: []]
-      summary: Mark all visible attention notifications read
-      description: With no boardId, the request covers all visible board and account notifications.
+      summary: Mark visible attention notifications read
+      description: |
+        With no boardId, the request covers all visible board and account
+        notifications. `category` narrows the update to one tab; unknown
+        values return 400. `updated` counts rows that changed and is 0 on a
+        repeated call. `counts` is the remaining unread breakdown for the
+        request's board scope, so every tab can refresh from one response.
       requestBody:
         content:
           application/json:
@@ -210,16 +246,23 @@ paths:
               type: object
               properties:
                 boardId: { type: string }
+                category:
+                  type: string
+                  enum: [all, mentions, approvals, system]
+                  default: all
       responses:
         "200":
-          description: Number of notifications marked read.
+          description: Rows marked read and the remaining unread counts.
           content:
             application/json:
               schema:
                 type: object
-                required: [updated]
+                required: [updated, counts]
                 properties:
                   updated: { type: integer, minimum: 0 }
+                  counts:
+                    $ref: "#/components/schemas/AttentionNotificationCounts"
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
@@ -4287,6 +4330,17 @@ components:
         data: { type: [object, "null"] }
         readAt: { type: [integer, "null"], description: Unix milliseconds. }
         createdAt: { type: integer, description: Unix milliseconds. }
+    AttentionNotificationCounts:
+      type: object
+      description: |
+        Unread totals for the same board scope, independent of the selected
+        category and unreadOnly filter. Invitations are not notifications.
+      required: [all, mentions, approvals, system]
+      properties:
+        all: { type: integer, minimum: 0 }
+        mentions: { type: integer, minimum: 0 }
+        approvals: { type: integer, minimum: 0 }
+        system: { type: integer, minimum: 0 }
     AttentionNotificationPage:
       type: object
       required: [items, nextCursor, unreadCount, counts]
@@ -4298,16 +4352,7 @@ components:
         nextCursor: { type: [string, "null"] }
         unreadCount: { type: integer, minimum: 0 }
         counts:
-          type: object
-          description: |
-            Unread totals for the same board scope, independent of the selected
-            category and unreadOnly filter. Invitations are not notifications.
-          required: [all, mentions, approvals, system]
-          properties:
-            all: { type: integer, minimum: 0 }
-            mentions: { type: integer, minimum: 0 }
-            approvals: { type: integer, minimum: 0 }
-            system: { type: integer, minimum: 0 }
+          $ref: "#/components/schemas/AttentionNotificationCounts"
     NotificationSettings:
       type: object
       required: [notifyDigest, notifyAttention]
