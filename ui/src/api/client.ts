@@ -294,9 +294,17 @@ async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
   return withInteractiveAuthLock(task);
 }
 
+/**
+ * Why the last boot refresh produced no session. `anonymous` is a normal
+ * "no cookie/expired session" answer (401/403); `offline` and `server` are
+ * failures that must not be presented as a signed-out user.
+ */
+export type RefreshFailureReason = "anonymous" | "offline" | "server";
+
 export class ApiClient {
   private accessToken: string | null = null;
   private refreshPromise: Promise<AuthResponseDto | null> | null = null;
+  private refreshFailure: RefreshFailureReason | null = null;
   /**
    * Bumped whenever a session is established or dropped (login/register/
    * logout/clear). A refresh that started before the bump is stale and must
@@ -923,6 +931,15 @@ export class ApiClient {
   }
 
   /**
+   * Why the last `refreshSession()` returned `null`: a genuine anonymous
+   * boot, a transport failure, or a server/gateway failure. The boot gate
+   * uses it to avoid showing the sign-in screen for an offline server.
+   */
+  getRefreshFailure(): RefreshFailureReason | null {
+    return this.refreshFailure;
+  }
+
+  /**
    * Restore the session from the refresh cookie via `POST /auth/refresh`.
    * Single-flight: every caller shares one in-flight refresh; a failure
    * clears the token and returns `null` (no `onAuthLost` here — a cold boot
@@ -939,6 +956,7 @@ export class ApiClient {
   }
 
   private async runRefresh(): Promise<AuthResponseDto | null> {
+    this.refreshFailure = null;
     // A view-as tab must never rotate into the master session (TASK-85).
     if (this.impersonating) return null;
     // A failed offline logout leaves the server cookie alive; do not let a
@@ -958,8 +976,18 @@ export class ApiClient {
       if (epoch !== this.sessionEpoch) return null;
       this.accessToken = response.accessToken;
       return response;
-    } catch {
-      if (epoch === this.sessionEpoch) this.accessToken = null;
+    } catch (error) {
+      if (epoch !== this.sessionEpoch) return null;
+      this.accessToken = null;
+      if (error instanceof ApiError) {
+        this.refreshFailure = error.offline
+          ? "offline"
+          : error.status >= 500 || error.status === 408 || error.status === 429
+            ? "server"
+            : "anonymous";
+      } else {
+        this.refreshFailure = "offline";
+      }
       return null;
     }
   }

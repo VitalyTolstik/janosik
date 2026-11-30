@@ -138,8 +138,13 @@ export function SkeletonRegion({
       style={{ "--janosik-skeleton-delay": `${delayMs}ms` } as CSSProperties}
     >
       {/* The busy flag lives on the outer layout box; the live region itself
-          stays un-busy so the "Loading…" text is announced. */}
-      <span role="status" aria-live="polite" className="sr-only">
+          explicitly stays un-busy so the "Loading…" text is announced. */}
+      <span
+        role="status"
+        aria-live="polite"
+        aria-busy="false"
+        className="sr-only"
+      >
         {label}
       </span>
       <div aria-hidden="true" className={contentClassName}>

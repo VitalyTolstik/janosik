@@ -106,11 +106,18 @@ test("restores the session and board state after an offline reload", async ({
   await goOffline(context, page);
   try {
     await page.reload({ waitUntil: "domcontentloaded" });
-    // Only the shell is cached; the boot refresh needs the API, so the app
-    // asks for a sign-in instead of crashing on a network error.
-    await expect(page.getByTestId("login-email")).toBeVisible({
-      timeout: 15_000,
-    });
+    // Only the shell is cached; the boot refresh needs the API. A transport
+    // failure is an offline state with a retry, not a sign-out: the session
+    // may still be valid and the cookie is not touched.
+    const unavailable = page.getByTestId("app-boot-unavailable");
+    await expect(unavailable).toBeVisible({ timeout: 15_000 });
+    await expect(
+      unavailable.getByRole("heading", { name: "Can't reach the server" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("app-boot-retry")).toBeVisible();
+    await expect(page.getByTestId("login-email")).toHaveCount(0);
+    await expect(page.getByTestId("account-trigger")).toHaveCount(0);
+    await expect(page.getByTestId("board-title")).toHaveCount(0);
   } finally {
     await goOnline(context, page);
   }

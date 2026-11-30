@@ -20,27 +20,42 @@ import {
   consumeImpersonationHash,
   getImpersonationToken,
 } from "@/impersonation";
+import { setSessionHint } from "@/auth/session-hint";
 
 /**
  * Session state (TASK-29).
  *
  * Server builds boot by trying `POST /auth/refresh` once (the access token
  * lives in memory, the refresh token rides the httpOnly cookie); until the
- * answer arrives the app shows a splash, then either the login screen or the
- * boards. A session that dies later (rotation/reuse) is reported by the API
- * client through `onAuthLost`, which drops straight back to anonymous — the
- * token and every board in memory go with it.
+ * answer arrives the app shows a layout-matched skeleton, then either the
+ * login screen or the boards. A transport/5xx failure is an `unavailable`
+ * state with the failure reason, not a sign-out. A session that dies later
+ * (rotation/reuse) is reported by the API client through `onAuthLost`, which
+ * drops straight back to anonymous — the token and every board in memory go
+ * with it.
  *
  * Without an API (the unit-test environment) the provider is a no-op that
  * reports an authenticated local session, so components can be rendered
  * standalone exactly like before TASK-29.
  */
 
-export type AuthStatus = "boot" | "anonymous" | "authenticated";
+export type AuthStatus = "boot" | "anonymous" | "authenticated" | "unavailable";
+
+/** Why the boot refresh produced no session but was not a 401. */
+export type BootError = "offline" | "server" | "timeout";
+
+/**
+ * A hung `POST /auth/refresh` (captive portal, dead proxy) must not leave the
+ * user on a skeleton forever. The request itself is not aborted: a late answer
+ * still resolves the gate, and the deadline only changes what is on screen.
+ */
+export const BOOT_REFRESH_TIMEOUT_MS = 10_000;
 
 export interface AuthValue {
   status: AuthStatus;
   user: AuthUserDto | null;
+  /** Set only while `status === "unavailable"`. */
+  bootError?: BootError | null;
   login: (email: string, password: string) => Promise<void>;
   register: (
     email: string,
@@ -69,6 +84,7 @@ export interface AuthValue {
 const LOCAL_AUTH: AuthValue = {
   status: "authenticated",
   user: null,
+  bootError: null,
   login: async () => {},
   register: async () => {},
   updateUser: () => {},
@@ -88,14 +104,30 @@ function clearSessionCaches(): void {
   clearCommentDrafts();
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({
+  children,
+  bootTimeoutMs = BOOT_REFRESH_TIMEOUT_MS,
+}: {
+  children: ReactNode;
+  /** Boot deadline; tests shorten it to exercise the timeout branch. */
+  bootTimeoutMs?: number;
+}) {
   const toast = useToast();
   const serverMode = isApiEnabled();
   const [status, setStatus] = useState<AuthStatus>(() =>
     serverMode ? "boot" : "authenticated",
   );
   const [user, setUser] = useState<AuthUserDto | null>(null);
+  const [bootError, setBootError] = useState<BootError | null>(null);
   const [impersonating, setImpersonating] = useState(false);
+  const bootTimerRef = useRef<number | null>(null);
+
+  const clearBootTimer = useCallback(() => {
+    if (bootTimerRef.current !== null) {
+      window.clearTimeout(bootTimerRef.current);
+      bootTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -105,30 +137,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // While the boot check below confirms a view-as token, its own failure
     // path falls back to the normal session — no reload.
     let confirming = false;
+
+    /**
+     * One exit from the boot gate for the normal session check and the
+     * view-as fallback. A `null` session is only anonymous when the client
+     * says the server actually refused it; transport/5xx failures keep a
+     * clear offline state instead of pretending the user signed out.
+     */
+    const settleBoot = (session: AuthResponseDto | null): void => {
+      if (cancelled) return;
+      clearBootTimer();
+      if (session !== null) {
+        setSessionHint(true);
+        setBootError(null);
+        setUser(session.user);
+        setStatus("authenticated");
+        return;
+      }
+      // A login/register that landed while the boot refresh was in flight
+      // owns the session now; that path already set the authenticated state.
+      if (api.getAccessToken() !== null) return;
+      const failure = api.getRefreshFailure();
+      if (failure === "offline" || failure === "server") {
+        setBootError(failure);
+        setStatus("unavailable");
+        return;
+      }
+      setSessionHint(false);
+      setBootError(null);
+      setStatus("anonymous");
+    };
+
     const onLost = (): void => {
       if (cancelled || confirming) return;
+      clearBootTimer();
       clearSessionCaches();
+      setSessionHint(false);
       if (api.isImpersonating()) {
         clearImpersonation();
         window.location.reload();
         return;
       }
       setUser(null);
+      setBootError(null);
       setStatus("anonymous");
     };
     api.onAuthLost = onLost;
+
+    // A hung refresh must not keep the skeleton forever. The request still
+    // runs: a late 200 upgrades to the board, a late 401 to the sign-in page.
+    bootTimerRef.current = window.setTimeout(() => {
+      bootTimerRef.current = null;
+      if (cancelled) return;
+      setBootError("timeout");
+      setStatus("unavailable");
+    }, bootTimeoutMs);
+
+    const stop = () => {
+      cancelled = true;
+      clearBootTimer();
+      api.onAuthLost = null;
+    };
+
     if (hasPendingLogout()) {
+      setSessionHint(false);
       void api
         .retryPendingLogout()
         .catch(() => undefined)
         .finally(() => {
-          if (!cancelled && api.getAccessToken() === null)
-            setStatus("anonymous");
+          if (cancelled || api.getAccessToken() !== null) return;
+          clearBootTimer();
+          setSessionHint(false);
+          setBootError(null);
+          setStatus("anonymous");
         });
-      return () => {
-        cancelled = true;
-        api.onAuthLost = null;
-      };
+      return stop;
     }
     // A support "view as" session (TASK-59) wins over the refresh cookie:
     // the impersonation token is adopted for this tab, then `/auth/me`
@@ -157,6 +240,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           confirming = false;
           if (cancelled) return;
+          clearBootTimer();
+          setSessionHint(true);
+          setBootError(null);
           setUser(profile);
           setStatus("authenticated");
         })
@@ -167,38 +253,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           api.setImpersonating(false);
           api.clearAccessToken();
           setImpersonating(false);
-          void api.refreshSession().then((session) => {
-            if (cancelled) return;
-            if (session !== null) {
-              setUser(session.user);
-              setStatus("authenticated");
-            } else {
-              setStatus("anonymous");
-            }
-          });
+          void api.refreshSession().then(settleBoot);
         });
-      return () => {
-        cancelled = true;
-        api.onAuthLost = null;
-      };
+      return stop;
     }
-    void api.refreshSession().then((session) => {
-      if (cancelled) return;
-      if (session !== null) {
-        setUser(session.user);
-        setStatus("authenticated");
-      } else if (api.getAccessToken() !== null) {
-        // The boot refresh was superseded by a login/register that landed
-        // while it was in flight — that path already set the session.
-      } else {
-        setStatus("anonymous");
-      }
-    });
-    return () => {
-      cancelled = true;
-      api.onAuthLost = null;
-    };
-  }, [serverMode]);
+    void api.refreshSession().then(settleBoot);
+    return stop;
+  }, [serverMode, bootTimeoutMs, clearBootTimer]);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -210,10 +271,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("online", retry);
   }, [serverMode]);
 
-  const applySession = useCallback((session: AuthResponseDto) => {
-    setUser(session.user);
-    setStatus("authenticated");
-  }, []);
+  const applySession = useCallback(
+    (session: AuthResponseDto) => {
+      clearBootTimer();
+      setSessionHint(true);
+      setBootError(null);
+      setUser(session.user);
+      setStatus("authenticated");
+    },
+    [clearBootTimer],
+  );
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -251,9 +318,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       toast.error(defaultI18n.t("auth.logoutPending"));
     }
     clearSessionCaches();
+    clearBootTimer();
+    setSessionHint(false);
+    setBootError(null);
     setUser(null);
     setStatus("anonymous");
-  }, [toast]);
+  }, [toast, clearBootTimer]);
 
   const updateUser = useCallback((next: AuthUserDto) => {
     // TASK-166: `authMethod` is a property of the session, not the profile —
@@ -312,6 +382,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       user,
+      bootError,
       login,
       register,
       updateUser,
@@ -323,6 +394,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       status,
       user,
+      bootError,
       login,
       register,
       updateUser,

@@ -37,12 +37,17 @@ import {
 } from "@/components/notifications/UpdatePrompt";
 import { UserProfileProvider } from "@/components/board/UserProfileDialog";
 import { LoginPage } from "@/components/auth/LoginPage";
+import {
+  AppBootSkeleton,
+  BootUnavailable,
+} from "@/components/auth/BootSkeleton";
 import { EmailVerificationGate } from "@/components/auth/EmailVerificationGate";
 import { ToastProvider } from "@/components/Toast";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
+import { hasSessionHint } from "@/auth/session-hint";
 import { I18nProvider } from "@/i18n";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -389,17 +394,24 @@ function BoardShell() {
 
 /**
  * Auth gate (TASK-29): the session decides what the shell shows. While the
- * refresh cookie is being checked the app shows a splash instead of
- * flashing the login screen; an anonymous session gets the login screen; an
- * authenticated one mounts the board provider — and unmounts it again on
- * logout, so no board data outlives the session. An authenticated account
- * with an unconfirmed email sees the verification gate instead of the boards
- * (TASK-53) until the code from the signup email is presented.
+ * refresh cookie is being checked the app draws a layout-matched skeleton
+ * instead of a spinner, so a hard reload never flashes the sign-in screen for
+ * a valid session (and never draws boards for an expired one). A returning
+ * profile gets the app-shell skeleton; a first visit gets a neutral one.
+ * An anonymous session gets the login screen; an authenticated one mounts
+ * the board provider — and unmounts it again on logout, so no board data
+ * outlives the session. An authenticated account with an unconfirmed email
+ * sees the verification gate instead of the boards (TASK-53) until the code
+ * from the signup email is presented.
  */
 function AppGate() {
-  const { status, user } = useAuth();
+  const { status, user, bootError } = useAuth();
   const location = useLocation();
-  const { t } = useI18n();
+  // Read the returning-profile hint once per app mount; a full reload is the
+  // only way back to `boot`, so it cannot change while this gate is mounted.
+  const [bootSkeletonVariant] = useState<"app" | "neutral">(() =>
+    hasSessionHint() ? "app" : "neutral",
+  );
 
   const needsVerification =
     status === "authenticated" && user !== null && user.emailVerifiedAt == null;
@@ -432,6 +444,17 @@ function AppGate() {
     );
   }
 
+  if (status === "boot") {
+    return (
+      <>
+        <AppBootSkeleton variant={bootSkeletonVariant} />
+        {/* The boot screens have no notice stack; this compact floating copy
+            is the single fallback there. */}
+        <UpdatePrompt />
+      </>
+    );
+  }
+
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       {needsVerification ? (
@@ -445,15 +468,12 @@ function AppGate() {
       ) : status === "anonymous" ? (
         <LoginPage />
       ) : (
-        <main
-          data-testid="app-boot-splash"
-          className="flex flex-1 items-center justify-center gap-2 p-6 text-muted-foreground"
-        >
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          <span className="text-ui-body">{t("auth.restoring")}</span>
-        </main>
+        <BootUnavailable
+          reason={bootError ?? "server"}
+          onRetry={() => window.location.reload()}
+        />
       )}
-      {/* Login, verification and the boot splash have no notice stack; this
+      {/* Login, verification and the boot error have no notice stack; this
           compact floating copy is the single fallback for those screens. */}
       <UpdatePrompt />
     </div>
