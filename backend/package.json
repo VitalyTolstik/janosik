@@ -17,6 +17,7 @@
     "lint": "eslint .",
     "prisma:generate": "prisma generate",
     "prisma:deploy": "prisma migrate deploy",
+    "backfill:card-keys": "node dist/scripts/backfill-card-issue-keys.js",
     "db:indexes": "node scripts/db-indexes.cjs",
     "admin:create": "node scripts/admin-cli.cjs create",
     "admin:passwd": "node scripts/admin-cli.cjs passwd",

@@ -264,7 +264,10 @@ Tool arguments are ordinary JSON; your client displays the result as text plus
 
 `whoami` returns `{ user, token, session, server }`; `server` carries the live
 release and `apiVersion: "1"`. `create_card` returns `{ ok: true, resourceId,
-seq, runId }`; `resourceId` is the new card id.
+issueKey, seq, runId }`; `resourceId` is the new card id and `issueKey` is the
+human key (for example `JC-001`) shown to people. `get_card`, board summaries
+and `search_cards` include the same `issueKey`; `search_cards` matches it
+case-insensitively, so an agent can look a card up by the key a human dictated.
 
 **Agent sessions.** Before writing on a board, start a session with
 `janosik_start_session` on the same MCP connection. Send

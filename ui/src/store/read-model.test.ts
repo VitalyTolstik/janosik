@@ -20,6 +20,7 @@ import {
   readModelReducer,
   unhydratedEpicProgress,
   hasCardDetail,
+  withCardIssueKeys,
 } from "./read-model";
 
 function summaryCard(
@@ -1714,6 +1715,30 @@ describe("read-model adapters (TASK-200.9)", () => {
     } as BoardAction)[0];
     expect(restored.archivedCardIds).toEqual([]);
     expect(restored.columns[0].cardIds).toEqual(["a"]);
+  });
+});
+
+describe("withCardIssueKeys", () => {
+  it("fills server-assigned keys without touching other card fields", () => {
+    const card = cardFromSummary(summaryCard("card-1"));
+    const board: Board = {
+      id: "b-1",
+      title: "Board",
+      columns: [
+        { id: "col-1", title: "Todo", cardIds: ["card-1"], createdAt: 1 },
+      ],
+      cards: { "card-1": card },
+      labels: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const next = withCardIssueKeys(board, { "card-1": "JC-001" });
+    expect(next.cards["card-1"]?.issueKey).toBe("JC-001");
+    expect(next.cards["card-1"]?.title).toBe("card-1");
+    expect(next.cards["card-1"]?.readModel).toEqual(card.readModel);
+    // No matching card or an identical key returns the same object.
+    expect(withCardIssueKeys(next, { "card-1": "JC-001" })).toBe(next);
+    expect(withCardIssueKeys(next, { missing: "JC-002" })).toBe(next);
   });
 });
 

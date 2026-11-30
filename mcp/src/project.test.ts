@@ -101,6 +101,19 @@ describe("summarizeBoard", () => {
 });
 
 describe("summarizeCard", () => {
+  it("carries the human issue key into the summary", () => {
+    const projected = summarizeCard(
+      card({ id: "k1", issueKey: "JC-001" }),
+      "col1",
+      new Set(),
+    );
+    expect(projected.issueKey).toBe("JC-001");
+    expect(
+      summarizeBoard(board([card({ id: "k1", issueKey: "JC-001" })])).cards.k1!
+        .issueKey,
+    ).toBe("JC-001");
+  });
+
   it("defaults an unset priority to medium", () => {
     const projected = summarizeCard(card({ id: "k1" }), "col1", new Set());
     expect(projected.priority).toBe("medium");

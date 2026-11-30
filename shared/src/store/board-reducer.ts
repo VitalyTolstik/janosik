@@ -1722,6 +1722,9 @@ function duplicateCard(
     updatedAt: at,
   };
   if (!epicOf(board, copy.epicId)) delete copy.epicId;
+  // The server assigns a fresh key on create; until the ack the optimistic
+  // copy must not show the source's key (two cards with JC-001).
+  delete copy.issueKey;
   if (copy.activity === undefined) delete copy.activity;
   if (copy.links === undefined) delete copy.links;
   if (copy.incomingLinks === undefined) delete copy.incomingLinks;
@@ -1808,6 +1811,8 @@ function duplicateColumn(
       updatedAt: at,
     };
     if (!epicOf(board, cardCopy.epicId)) delete cardCopy.epicId;
+    // A column copy is a set of new cards: never inherit the source keys.
+    delete cardCopy.issueKey;
     if (cardCopy.activity === undefined) delete cardCopy.activity;
     if (cardCopy.links === undefined) delete cardCopy.links;
     if (cardCopy.incomingLinks === undefined) delete cardCopy.incomingLinks;

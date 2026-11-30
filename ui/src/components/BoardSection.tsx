@@ -238,6 +238,23 @@ export function BoardSection() {
       ? serverMatch.descriptionIds
       : undefined;
 
+  // A read-model board keeps only the summary pages it has streamed. An exact
+  // key hit can point at a card outside those pages; load just that card so
+  // the filter can render it instead of silently dropping the server hit.
+  const exactKeyQuery = /^[A-Za-z0-9]{1,8}-\d+$/.test(query);
+  const keyLoadAttemptedRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!serverMode || !board || !exactKeyQuery) return;
+    if (serverCardIds === undefined) return;
+    for (const cardId of serverCardIds) {
+      if (board.cards[cardId] !== undefined) continue;
+      const attemptKey = `${board.id}:${cardId}`;
+      if (keyLoadAttemptedRef.current.has(attemptKey)) continue;
+      keyLoadAttemptedRef.current.add(attemptKey);
+      void loadCardDetail(board.id, cardId).catch(() => undefined);
+    }
+  }, [serverMode, board, exactKeyQuery, serverCardIds, loadCardDetail]);
+
   const epicTitleByCard = useMemo(
     () => indexEpicTitlesByCard(board?.cards ?? {}, board?.epics ?? []),
     [board?.cards, board?.epics],

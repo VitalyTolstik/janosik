@@ -98,6 +98,9 @@ describe("board detail addressable links", () => {
       ["admin-board-counter-commands", "/admin/audit", "commands", null],
       ["admin-board-counter-activity", "/admin/audit", "activity", null],
     ];
+    expect(
+      await screen.findByTestId("admin-board-key-prefix"),
+    ).toHaveTextContent("BD");
     for (const [testId, pathname, tab, status] of cases) {
       const href = hrefOf(await screen.findByTestId(testId));
       expect(href.pathname).toBe(pathname);

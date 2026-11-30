@@ -50,6 +50,9 @@ function fakePrisma() {
       count: jest.fn().mockResolvedValue(0),
     },
     cardLink: { findMany: jest.fn().mockResolvedValue([]) },
+    boardCardKeyNamespace: {
+      findUnique: jest.fn().mockResolvedValue({ prefix: "BRD" }),
+    },
     command: {
       aggregate: jest.fn().mockResolvedValue({ _max: { seq: 7n } }),
     },

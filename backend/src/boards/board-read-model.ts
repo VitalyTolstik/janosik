@@ -139,6 +139,7 @@ export function decodeBoardPageCursor(
 
 const CARD_SUMMARY_SELECT = {
   id: true,
+  issueKey: true,
   columnId: true,
   title: true,
   epicId: true,
@@ -255,41 +256,52 @@ export class BoardReadModelService {
     const pageLimit = Math.max(1, Math.min(limit, BOARD_CARD_PAGE_LIMIT_MAX));
     return this.readTransaction(budget, async (tx) => {
       const board = await this.summaryRow(tx, boardId);
-      const [columns, labels, activeIds, archivedIds, epics, stamp] =
-        await Promise.all([
-          tx.column.findMany({
-            where: { boardId, deletedAt: null },
-            orderBy: { position: "asc" },
-          }),
-          tx.label.findMany({
-            where: { boardId, deletedAt: null },
-            orderBy: { position: "asc" },
-          }),
-          tx.card.findMany({
-            where: {
-              column: { boardId, deletedAt: null },
-              deletedAt: null,
-              archivedAt: null,
-            },
-            orderBy: [{ columnId: "asc" }, { position: "asc" }, { id: "asc" }],
-            select: { id: true, columnId: true, position: true, epicId: true },
-          }),
-          tx.card.findMany({
-            where: {
-              column: { boardId },
-              deletedAt: null,
-              archivedAt: { not: null },
-            },
-            orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
-            select: { id: true, columnId: true, archivedAt: true },
-          }),
-          tx.epic.findMany({
-            where: { boardId, deletedAt: null },
-            orderBy: EPIC_ORDER,
-            select: EPIC_HEADER_SELECT,
-          }),
-          this.stamp(tx, boardId),
-        ]);
+      const [
+        columns,
+        labels,
+        activeIds,
+        archivedIds,
+        epics,
+        cardKeyNamespace,
+        stamp,
+      ] = await Promise.all([
+        tx.column.findMany({
+          where: { boardId, deletedAt: null },
+          orderBy: { position: "asc" },
+        }),
+        tx.label.findMany({
+          where: { boardId, deletedAt: null },
+          orderBy: { position: "asc" },
+        }),
+        tx.card.findMany({
+          where: {
+            column: { boardId, deletedAt: null },
+            deletedAt: null,
+            archivedAt: null,
+          },
+          orderBy: [{ columnId: "asc" }, { position: "asc" }, { id: "asc" }],
+          select: { id: true, columnId: true, position: true, epicId: true },
+        }),
+        tx.card.findMany({
+          where: {
+            column: { boardId },
+            deletedAt: null,
+            archivedAt: { not: null },
+          },
+          orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
+          select: { id: true, columnId: true, archivedAt: true },
+        }),
+        tx.epic.findMany({
+          where: { boardId, deletedAt: null },
+          orderBy: EPIC_ORDER,
+          select: EPIC_HEADER_SELECT,
+        }),
+        tx.boardCardKeyNamespace.findUnique({
+          where: { boardId },
+          select: { prefix: true },
+        }),
+        this.stamp(tx, boardId),
+      ]);
 
       const idsByColumn = new Map<string, string[]>();
       for (const row of activeIds) {
@@ -382,6 +394,9 @@ export class BoardReadModelService {
         title: meta.title,
         createdAt: meta.createdAt,
         updatedAt: meta.updatedAt,
+        ...(cardKeyNamespace?.prefix !== undefined
+          ? { cardKeyPrefix: cardKeyNamespace.prefix }
+          : {}),
         ...(meta.archivedAt !== undefined
           ? { archivedAt: meta.archivedAt }
           : {}),
@@ -956,6 +971,7 @@ export class BoardReadModelService {
       const facts = links.get(row.id) ?? { degree: 0, blocked: false };
       result.set(row.id, {
         id: row.id,
+        ...(row.issueKey !== null ? { issueKey: row.issueKey } : {}),
         title: row.title,
         columnId: row.columnId,
         position: row.position,

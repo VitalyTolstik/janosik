@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import {
   SENT_IDS_PER_BOARD,
   ServerSync,
+  classify,
   textEntityKey,
 } from "@/store/server-sync";
 
@@ -50,6 +51,20 @@ afterEach(() => {
 });
 
 describe("ServerSync", () => {
+  it("treats a retryable 409 as busy, not as a rejected command", () => {
+    expect(
+      classify(
+        new ApiError(409, {
+          code: "card_keys_backfilling",
+          retryable: true,
+        }),
+      ),
+    ).toEqual({ kind: "busy" });
+    expect(
+      classify(new ApiError(409, { code: "id_conflict", retryable: false })),
+    ).toMatchObject({ kind: "rejected", status: 409 });
+  });
+
   it("sends commands of one board strictly in dispatch order", async () => {
     const sent: string[] = [];
     const control: { release: (() => void) | null } = { release: null };
@@ -74,6 +89,22 @@ describe("ServerSync", () => {
     expect(one.ok).toBe(true);
     expect(two.ok).toBe(true);
     expect(sent).toEqual(["RENAME_COLUMN", "MOVE_CARD"]);
+  });
+
+  it("passes server-assigned issue keys through with a successful outcome", async () => {
+    const sync = new ServerSync({
+      send: async () => ({
+        seq: 1,
+        versions: {},
+        issueKeys: { "card-1": "JC-001" },
+      }),
+    });
+    await expect(sync.enqueue("b-1", renameColumn("cd-1"))).resolves.toEqual({
+      ok: true,
+      seq: 1,
+      versions: {},
+      issueKeys: { "card-1": "JC-001" },
+    });
   });
 
   it("reserves the dependent command's queue position and skips it without a send failure", async () => {

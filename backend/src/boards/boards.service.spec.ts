@@ -360,6 +360,16 @@ describe("BoardsService.createBoard — membership lock", () => {
       board: {
         create: jest.fn().mockResolvedValue({ id: "board-1" }),
       },
+      boardCardKeyNamespace: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: "ns-1",
+          prefix: "BRD",
+          boardId: "board-1",
+          lastNumber: 0,
+          backfillCompletedAt: new Date(),
+        }),
+      },
     };
     const prisma = {
       $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) =>
@@ -380,7 +390,21 @@ describe("BoardsService.createBoard — membership lock", () => {
 
     await service.createBoard("user-1", { title: "Board" });
 
-    expect(order).toEqual(["lock:user-memberships:user-1", "membership"]);
+    // Prefix reservation takes the global key-namespace lock before the
+    // membership insert; neither lock may precede the user-membership key.
+    expect(order).toEqual([
+      "lock:user-memberships:user-1",
+      "lock:janosik:board-card-key-prefix",
+      "membership",
+    ]);
+    // A new board has no old cards to backfill, so live allocation must not
+    // be blocked by a NULL completion marker.
+    expect(tx.boardCardKeyNamespace.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        boardId: "board-1",
+        backfillCompletedAt: expect.any(Date),
+      }),
+    });
   });
 });
 

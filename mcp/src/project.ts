@@ -21,6 +21,8 @@ import {
 export interface CardSummary {
   epicId?: string;
   id: string;
+  /** Short human key (`JC-001`), when the instance has migrated/backfilled. */
+  issueKey?: string;
   title: string;
   columnId: string;
   priority: CardPriority;
@@ -89,6 +91,7 @@ export function summarizeCard(
 ): CardSummary {
   return {
     id: card.id,
+    ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
     title: card.title,
     columnId,
     ...(card.epicId !== undefined ? { epicId: card.epicId } : {}),

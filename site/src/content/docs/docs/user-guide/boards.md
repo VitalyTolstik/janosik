@@ -117,6 +117,15 @@ target is shown disabled with the reason in the drag overlay, card menu, card
 dialog and table; a rejected drop leaves the card in place. Keyboard and mobile
 behaviour are covered in [Board workflow](/docs/user-guide/workflow/).
 
+### Card keys
+
+**Board settings → Card keys** is a read-only view for the board admin: the
+current prefix (derived from the board title when it was created), a format
+example and the stability rule. Keys look like `JC-001`; the prefix is reserved
+for the life of the instance, so a deleted board's prefix is not reused. Keys
+are shown to authorized members only — public live and snapshot links filter
+them out. Manual prefix editing is not part of this release.
+
 ## Cards on the board
 
 ### Add a card

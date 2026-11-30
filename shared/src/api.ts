@@ -65,6 +65,13 @@ export interface CommandResponse {
   seq: number;
   /** Version counters of the entities the command touched. */
   versions: EntityVersions;
+  /**
+   * Server-assigned issue keys for cards this command created or restored
+   * (`{ [cardId]: "JC-001" }`). The optimistic client already applied the
+   * action without a key; this map fills it into the local card until the next
+   * read. A replay carries its stored map.
+   */
+  issueKeys?: Record<string, string>;
   /** TASK-166.7: the agent run this command belongs to, when one was created. */
   runId?: string | null;
   /**
@@ -480,6 +487,8 @@ export interface CommandDeltaEntry {
    * a client can mark its undo history foreign without diffing the board.
    */
   touches: string[];
+  /** Keys assigned by this command (replayed from the stored result). */
+  issueKeys?: Record<string, string>;
   /**
    * TASK-166 attribution: the PAT and agent session that issued the command.
    * Omitted for browser sessions and rows written before the fields existed.
@@ -508,6 +517,8 @@ export interface CommandSseEvent {
   commandId?: string;
   /** Touched entity labels — same contract as `CommandDeltaEntry.touches`. */
   touches: string[];
+  /** Keys assigned by this command — same contract as `CommandResponse`. */
+  issueKeys?: Record<string, string>;
   /** TASK-166 attribution — same contract as `CommandDeltaEntry`. */
   apiTokenId?: string;
   agentSessionId?: string;
@@ -795,6 +806,8 @@ export const BOARD_CARD_DETAIL_BATCH_MAX = 50;
 export interface BoardCardSummaryDto {
   epicId?: string;
   id: string;
+  /** Short human key (`JC-001`); absent until the backfill has run. */
+  issueKey?: string;
   title: string;
   columnId: string;
   /** Stored ordering key within the column. */
@@ -854,6 +867,8 @@ export interface BoardReadColumnDto {
 export interface BoardReadMetaDto {
   id: string;
   title: string;
+  /** Reserved key prefix (`JC`); absent for a board without a registry. */
+  cardKeyPrefix?: string;
   createdAt: number;
   updatedAt: number;
   archivedAt?: number;
@@ -1287,7 +1302,7 @@ export interface UpdateBoardAgentPolicyRequest {
 
 /** Where a board search query matched a card (TASK-157, TASK-177.13). */
 export type BoardSearchMatchKind =
-  "title" | "description" | "checklist" | "comment" | "attachment";
+  "title" | "issueKey" | "description" | "checklist" | "comment" | "attachment";
 
 /**
  * One reason a card appeared in a board search. A card can appear once per
@@ -1362,6 +1377,21 @@ export interface WorkspaceChecklistSearchMatch extends WorkspaceSearchMatchBase 
 }
 
 /**
+ * An exact `issueKey` hit from `GET /boards/search?q=`. Keys are stored on
+ * the list-facing model, but a read-model client may not have loaded the page
+ * that holds the card; the server answers with enough identity to render the
+ * palette row without hydrating the board.
+ */
+export interface WorkspaceIssueKeySearchMatch extends WorkspaceSearchMatchBase {
+  matchIn: "issueKey";
+  issueKey: string;
+  columnId: string | null;
+  columnTitle: string | null;
+  cardArchived: boolean;
+  boardArchived: boolean;
+}
+
+/**
  * One cross-board content hit. Comment, attachment, description and checklist
  * text live outside the list-facing read model, so the server matches them in
  * one request; titles and labels stay local.
@@ -1370,7 +1400,8 @@ export type WorkspaceSearchMatch =
   | WorkspaceCommentSearchMatch
   | WorkspaceAttachmentSearchMatch
   | WorkspaceDescriptionSearchMatch
-  | WorkspaceChecklistSearchMatch;
+  | WorkspaceChecklistSearchMatch
+  | WorkspaceIssueKeySearchMatch;
 
 /** `GET /boards/search?q=` — bounded to live memberships (TASK-177.13). */
 export interface WorkspaceSearchResult {

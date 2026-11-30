@@ -11,6 +11,10 @@
 // Prisma's `$executeRawUnsafe` runs each statement in autocommit, so the
 // CONCURRENTLY build takes only a brief lock. The following migration then
 // sees `IF NOT EXISTS` satisfied and is a no-op.
+//
+// Exception: `Card_issueKey_key` indexes a column added by the card-keys
+// migration. Run this script after that metadata migration; before it exists
+// the statement is skipped with a clear message.
 require("dotenv").config();
 
 const { PrismaClient } = require("@prisma/client");
@@ -19,6 +23,9 @@ const STATEMENTS = [
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Board_deletedAt_idx" ON "Board"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Column_deletedAt_idx" ON "Column"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Card_deletedAt_idx" ON "Card"("deletedAt")`,
+  // Card keys: the migration defers this unique index on a large Card table
+  // so boot cannot take a SHARE lock. Run this *after* the metadata migration.
+  `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "Card_issueKey_key" ON "Card"("issueKey")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "CardLink_deletedAt_idx" ON "CardLink"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Label_deletedAt_idx" ON "Label"("deletedAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Checklist_deletedAt_idx" ON "Checklist"("deletedAt")`,
@@ -60,6 +67,23 @@ const STATEMENTS = [
       if (!exists) {
         console.log(`skip ${name} (missing ${table})`);
         continue;
+      }
+      if (name === "Card_issueKey_key") {
+        const [{ hasColumn }] = await prisma.$queryRaw`
+          SELECT EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND table_name = 'Card'
+              AND column_name = 'issueKey'
+          ) AS "hasColumn"
+        `;
+        if (!hasColumn) {
+          console.log(
+            `skip ${name} (missing Card.issueKey; run after the card-keys metadata migration)`,
+          );
+          continue;
+        }
       }
       const started = Date.now();
       // An interrupted CONCURRENTLY build leaves the index present but

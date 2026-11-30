@@ -644,6 +644,14 @@ function GlobalSearchPalette({
                       onClick={() => openHit(hit)}
                     >
                       <div className="min-w-0">
+                        {hit.card.issueKey ? (
+                          <div
+                            data-testid="search-hit-issue-key"
+                            className="text-ui-micro font-semibold tracking-wide text-muted-foreground"
+                          >
+                            {hit.card.issueKey}
+                          </div>
+                        ) : null}
                         <div className="truncate text-ui-body text-foreground">
                           <HighlightedText
                             text={hit.card.title}
