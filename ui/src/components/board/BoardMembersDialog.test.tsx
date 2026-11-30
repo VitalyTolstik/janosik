@@ -51,6 +51,54 @@ const MEMBER: BoardMemberDto = {
   avatarPath: null,
 };
 
+/**
+ * Pick the first day of the next month. The previous helper took "today at
+ * 12:00" whenever no later day was enabled in the current month; on the last
+ * day of a month after noon that timestamp is already in the past, so the
+ * component correctly refused the update. Navigating one month ahead makes
+ * the selected day future at every wall-clock time, including that edge case.
+ */
+async function selectNextMonthDay(): Promise<Date> {
+  fireEvent.click(
+    screen.getByRole("button", { name: /^Go to the Next Month$/i }),
+  );
+
+  const now = new Date();
+  const firstOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  // `react-day-picker` exposes `data-day` as a local YYYY-MM-DD key.
+  const value = [
+    firstOfNextMonth.getFullYear(),
+    String(firstOfNextMonth.getMonth() + 1).padStart(2, "0"),
+    String(firstOfNextMonth.getDate()).padStart(2, "0"),
+  ].join("-");
+
+  await waitFor(
+    () => {
+      expect(
+        [...document.querySelectorAll<HTMLElement>("td[data-day]")].some(
+          (cell) =>
+            cell.getAttribute("data-day") === value &&
+            !cell.hasAttribute("data-outside"),
+        ),
+      ).toBe(true);
+    },
+    { timeout: 15_000 },
+  );
+
+  const cell = [...document.querySelectorAll<HTMLElement>("td[data-day]")].find(
+    (candidate) =>
+      candidate.getAttribute("data-day") === value &&
+      !candidate.hasAttribute("data-outside"),
+  );
+  const target = cell?.querySelector<HTMLElement>("button:not([disabled])");
+  expect(target).not.toBeNull();
+  fireEvent.click(target!);
+
+  const chosen = new Date(firstOfNextMonth);
+  chosen.setHours(12, 0, 0, 0);
+  return chosen;
+}
+
 function renderPanel(
   canManage: boolean,
   children?: ReactNode,
@@ -317,24 +365,57 @@ describe("BoardMembersPanel (TASK-35)", () => {
       },
       { timeout: 15_000 },
     );
-    const days = [
-      ...document.querySelectorAll<HTMLElement>(
-        "td[data-day] button:not([disabled])",
-      ),
-    ].filter((button) => !button.closest("td")?.hasAttribute("data-outside"));
-    const target =
-      days.find((button) => {
-        const value = button.closest("td")?.getAttribute("data-day");
-        return value != null && new Date(`${value}T12:00:00`) > new Date();
-      }) ?? days[days.length - 1];
-    const day = target.closest("td")?.getAttribute("data-day");
-    const chosen = new Date(`${day}T12:00:00`);
-    fireEvent.click(target as HTMLElement);
+    const chosen = await selectNextMonthDay();
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update).toHaveBeenCalledWith("board-1", "user-2", {
       expiresAt: chosen.toISOString(),
     });
+  });
+
+  it("selects a future expiry on the last day of a month after noon", async () => {
+    // Regression: 2026-11-30 15:00 used to fall back to today at 12:00, which
+    // is already in the past, so the panel refused the update.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 30, 15, 0));
+    try {
+      vi.spyOn(api, "listMembers").mockResolvedValue([
+        ADMIN,
+        { ...MEMBER, role: "VIEWER", expiresAt: null },
+      ]);
+      const update = vi.spyOn(api, "updateMember").mockResolvedValue({
+        ...MEMBER,
+        role: "VIEWER",
+        expiresAt: 1,
+      });
+
+      renderPanel(true);
+      await screen.findByText("Boris");
+
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /^Access until — quiet@example\.com\b/,
+        }),
+      );
+      await screen.findByTestId("expiry-calendar");
+      await waitFor(
+        () => {
+          expect(
+            document.querySelectorAll("button[data-day]").length,
+          ).toBeGreaterThan(0);
+        },
+        { timeout: 15_000 },
+      );
+
+      const chosen = await selectNextMonthDay();
+
+      await waitFor(() => expect(update).toHaveBeenCalled());
+      expect(update).toHaveBeenCalledWith("board-1", "user-2", {
+        expiresAt: chosen.toISOString(),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("locks demote/remove for the last ADMIN with a reason", async () => {
@@ -809,19 +890,7 @@ describe("BoardMembersPanel (TASK-35)", () => {
       },
       { timeout: 15_000 },
     );
-    const days = [
-      ...document.querySelectorAll<HTMLElement>(
-        "td[data-day] button:not([disabled])",
-      ),
-    ].filter((button) => !button.closest("td")?.hasAttribute("data-outside"));
-    const target =
-      days.find((button) => {
-        const value = button.closest("td")?.getAttribute("data-day");
-        return value != null && new Date(`${value}T12:00:00`) > new Date();
-      }) ?? days[days.length - 1];
-    const day = target.closest("td")?.getAttribute("data-day");
-    const chosen = new Date(`${day}T12:00:00`);
-    fireEvent.click(target as HTMLElement);
+    const chosen = await selectNextMonthDay();
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update).toHaveBeenCalledWith("board-1", "user-3", {
