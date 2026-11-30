@@ -20,6 +20,8 @@ export const routes = {
   agents: "/agents",
   /** Personal inbox page (INBOX-04) — bell preview plus read history. */
   inbox: "/inbox",
+  /** Deep link to the inbox's invitation decisions (INBOX-05). */
+  inboxInvitations: "/inbox?tab=invitations",
   /** Detail of one agent token and its sessions. */
   agentPattern: "/agents/:tokenId",
   agent: (tokenId: string) => `/agents/${encodeURIComponent(tokenId)}`,

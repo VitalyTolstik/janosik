@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type {
@@ -25,6 +25,10 @@ import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
 import { useBoardActions } from "@/store/BoardContext";
 import type { InboxTab } from "@/utils/inbox-tab";
+import {
+  announceInvitationsChanged,
+  onInvitationsChanged,
+} from "@/utils/invitations-events";
 
 /**
  * The header bell is a preview of the personal inbox (INBOX-03). Desktop
@@ -75,6 +79,8 @@ export function NotificationsBell() {
   const [invitationsError, setInvitationsError] = useState(false);
   const [invitationBusyId, setInvitationBusyId] = useState<string | null>(null);
   const invitationRequest = useRef(0);
+  // Stable identity for the cross-surface invitation-change signal.
+  const invitationChangeSource = useMemo(() => ({}), []);
   const [page, setPage] = useState<AttentionNotificationPage | null>(null);
   const [counts, setCounts] = useState<AttentionNotificationCounts | null>(
     null,
@@ -101,6 +107,19 @@ export function NotificationsBell() {
       if (request === invitationRequest.current) setInvitationsError(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!isApiEnabled() || user === null) return;
+    return onInvitationsChanged(invitationChangeSource, (removedId) => {
+      if (removedId !== undefined) {
+        setInvitations(
+          (current) =>
+            current?.filter((row) => row.id !== removedId) ?? current,
+        );
+      }
+      void loadInvitations();
+    });
+  }, [invitationChangeSource, loadInvitations, user]);
 
   const loadPage = useCallback(async (tab: InboxTab, soft = false) => {
     const request = ++pageRequest.current;
@@ -271,6 +290,13 @@ export function NotificationsBell() {
     setInvitationBusyId(invitation.id);
     try {
       await api.acceptInvitation(invitation.id);
+      // Drop the decision immediately: on a phone the sheet closes before the
+      // refetch lands, and the badge must not keep counting an answered card.
+      setInvitations(
+        (current) =>
+          current?.filter((row) => row.id !== invitation.id) ?? current,
+      );
+      announceInvitationsChanged(invitationChangeSource, invitation.id);
       toast.success(
         t("notifications.accepted", { title: invitation.boardTitle }),
       );
@@ -290,6 +316,11 @@ export function NotificationsBell() {
     setInvitationBusyId(invitation.id);
     try {
       await api.declineInvitation(invitation.id);
+      setInvitations(
+        (current) =>
+          current?.filter((row) => row.id !== invitation.id) ?? current,
+      );
+      announceInvitationsChanged(invitationChangeSource, invitation.id);
       toast.info(t("notifications.declined", { title: invitation.boardTitle }));
       await loadInvitations();
       void loadPage(activeTab, true);
@@ -343,8 +374,13 @@ export function NotificationsBell() {
       page={page}
       counts={counts}
       loading={loading}
-      unavailable={pageError}
-      onRetry={() => void loadPage(activeTab)}
+      // Invitations have their own feed/error. A failed notification fetch
+      // must not paint an inbox error (or a dead retry) on their tab.
+      unavailable={activeTab === "invitations" ? false : pageError}
+      onRetry={() => {
+        if (activeTab === "invitations") void loadInvitations();
+        else void loadPage(activeTab);
+      }}
       busy={busy}
       onMarkRead={handleMarkRead}
       onMarkAllRead={() => void handleMarkAllRead()}
