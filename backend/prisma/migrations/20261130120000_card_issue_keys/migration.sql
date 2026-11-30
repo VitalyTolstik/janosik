@@ -38,6 +38,9 @@ CREATE TABLE "BoardCardKeyNamespace" (
     CONSTRAINT "BoardCardKeyNamespace_lastNumber_check" CHECK ("lastNumber" >= 0)
 );
 
+-- Bound the AccessExclusive lock wait for the column add as well; SET LOCAL
+-- applies to this migration transaction.
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE "Card" ADD COLUMN "issueKey" VARCHAR(32);
 
 CREATE UNIQUE INDEX "BoardCardKeyNamespace_prefix_key" ON "BoardCardKeyNamespace"("prefix");
@@ -45,9 +48,9 @@ CREATE UNIQUE INDEX "BoardCardKeyNamespace_boardId_key" ON "BoardCardKeyNamespac
 
 -- A plain CREATE UNIQUE INDEX takes a SHARE lock and blocks every Card write
 -- while it scans. Keep the safe inline build for small tables; a large table
--- is deferred to `npm run db:indexes -w backend` (CONCURRENTLY) and the
--- operator must run it before deploying the application.
-SET LOCAL lock_timeout = '5s';
+-- is deferred to `npm run db:indexes -w backend` (CONCURRENTLY), which runs
+-- after this metadata migration and before the API starts (the entrypoint
+-- does it automatically).
 
 DO $$
 DECLARE

@@ -55,6 +55,13 @@ if [ "$migrate_only" = "true" ] || [ "$migrate_on_boot" = "true" ]; then
     echo "janosik: database not ready, retrying ($attempts/10)…" >&2
     sleep 3
   done
+
+  # TASK card-keys: a large Card table defers Card_issueKey_key to a
+  # CONCURRENTLY build. Run it after the metadata migration (the column
+  # exists) and before any API replica starts. Idempotent on every boot;
+  # skipped cleanly when the column/table is absent on an older schema.
+  echo "janosik: ensuring concurrently-built indexes"
+  node scripts/db-indexes.cjs
 fi
 
 if [ "$migrate_only" = "true" ]; then

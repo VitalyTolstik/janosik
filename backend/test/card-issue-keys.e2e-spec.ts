@@ -589,6 +589,73 @@ describe("Card issue keys (e2e)", () => {
     }
   });
 
+  it("does not return a false 409 when every key exists but the marker is NULL", async () => {
+    const board = await createBoard("Marker keys");
+    await addColumn(board.id, "col-mk");
+    await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-mk1",
+      columnId: "col-mk",
+      title: "Existing",
+    });
+    await prisma.boardCardKeyNamespace.update({
+      where: { boardId: board.id },
+      data: { backfillCompletedAt: null },
+    });
+
+    const next = await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-mk2",
+      columnId: "col-mk",
+      title: "Next",
+    });
+    expect(next.issueKeys).toEqual({ "card-mk2": "MK-002" });
+    const namespace = await prisma.boardCardKeyNamespace.findUniqueOrThrow({
+      where: { boardId: board.id },
+      select: { backfillCompletedAt: true },
+    });
+    expect(namespace.backfillCompletedAt).not.toBeNull();
+  });
+
+  it("catches up a NULL written by an old backend after the marker", async () => {
+    const board = await createBoard("Legacy keys");
+    await addColumn(board.id, "col-lk");
+    await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-lk1",
+      columnId: "col-lk",
+      title: "First",
+    });
+    // Simulate an old API replica creating a card after the backfill marker:
+    // its writer does not know the new column, so the row has issueKey NULL.
+    await prisma.card.create({
+      data: {
+        id: "card-legacy",
+        columnId: "col-lk",
+        title: "Created by old backend",
+        position: 1,
+      },
+    });
+
+    const created = await command(board.id, {
+      type: "ADD_CARD",
+      newCardId: "card-lk2",
+      columnId: "col-lk",
+      title: "New backend",
+    });
+    expect(created.issueKeys).toEqual({ "card-lk2": "LK-003" });
+    const rows = await prisma.card.findMany({
+      where: { id: { in: ["card-legacy", "card-lk2"] } },
+      select: { id: true, issueKey: true },
+    });
+    expect(
+      Object.fromEntries(rows.map((row) => [row.id, row.issueKey])),
+    ).toEqual({
+      "card-legacy": "LK-002",
+      "card-lk2": "LK-003",
+    });
+  });
+
   it("backfills deterministically, idempotently and without consuming on dry-run", async () => {
     const board = await createBoard("Backfill keys");
     await addColumn(board.id, "col-b");

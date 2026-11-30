@@ -367,6 +367,7 @@ describe("BoardsService.createBoard — membership lock", () => {
           prefix: "BRD",
           boardId: "board-1",
           lastNumber: 0,
+          backfillCompletedAt: new Date(),
         }),
       },
     };
@@ -396,6 +397,14 @@ describe("BoardsService.createBoard — membership lock", () => {
       "lock:janosik:board-card-key-prefix",
       "membership",
     ]);
+    // A new board has no old cards to backfill, so live allocation must not
+    // be blocked by a NULL completion marker.
+    expect(tx.boardCardKeyNamespace.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        boardId: "board-1",
+        backfillCompletedAt: expect.any(Date),
+      }),
+    });
   });
 });
 

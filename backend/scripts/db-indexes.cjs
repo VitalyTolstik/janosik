@@ -73,7 +73,9 @@ const STATEMENTS = [
           SELECT EXISTS (
             SELECT 1
             FROM information_schema.columns
-            WHERE table_name = 'Card' AND column_name = 'issueKey'
+            WHERE table_schema = current_schema()
+              AND table_name = 'Card'
+              AND column_name = 'issueKey'
           ) AS "hasColumn"
         `;
         if (!hasColumn) {
