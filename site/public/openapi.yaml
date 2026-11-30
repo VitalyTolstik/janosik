@@ -6773,7 +6773,7 @@ components:
               type: string
             sortBy:
               type: string
-              enum: [createdAt, dueDate, title]
+              enum: [createdAt, dueDate, title, priority]
     ActionSetColumnCardOrder:
       allOf:
         - $ref: "#/components/schemas/ActionBase"

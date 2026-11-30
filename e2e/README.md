@@ -234,8 +234,10 @@ the saved board; API and event-stream responses never enter Cache Storage; and
 the manifest and its icons resolve under `/app/`. The suite needs the production
 self-host build (`E2E_APP_URL` ending in `/app/`) and skips itself when the app
 is not served from that layout (for example, a dev server at the root). Only the
-shell is cached: boards require a connection, so an offline reload lands on the
-sign-in screen, as documented in the user guide.
+shell is cached: boards require a connection, so an offline reload shows the
+offline boot state with a **Retry** action instead of the sign-in screen; once
+the connection returns, retry (or reload) restores the session. This is also
+documented in the user guide.
 
 Offline testing found a real crash: animated header icon chunks are prefetched
 on idle, and a failed import took the whole board down with the global error

@@ -644,7 +644,7 @@ export interface MoveColumnAction {
 }
 
 /** Available card-sort criteria for a column. */
-export type ColumnSortBy = "createdAt" | "dueDate" | "title";
+export type ColumnSortBy = "createdAt" | "dueDate" | "title" | "priority";
 
 /** Sort a column's cards by a criterion (dragging restores manual order). */
 export interface SortColumnAction {
@@ -2859,7 +2859,9 @@ function moveCard(
  * sorting rewrites it, and any later drag simply overwrites it again
  * (manual order always wins, no "sort mode" to remember).
  * Due-date sorts float undated cards to the bottom; title compares
- * case-insensitively.
+ * case-insensitively; priority follows the shared ladder (most urgent first)
+ * and treats an unset priority as the default. Equal keys keep their manual
+ * relative order (the sort is stable).
  */
 function sortColumn(board: Board, action: SortColumnAction): Board {
   const column = board.columns.find((c) => c.id === action.columnId);
@@ -2882,6 +2884,13 @@ function sortColumn(board: Board, action: SortColumnAction): Board {
         return a.title.localeCompare(b.title, undefined, {
           sensitivity: "base",
         });
+      case "priority": {
+        // `CARD_PRIORITIES` is ordered most → least urgent, so index order is
+        // the sort order. Unset cards rank exactly as the default.
+        const ar = CARD_PRIORITIES.indexOf(a.priority ?? DEFAULT_CARD_PRIORITY);
+        const br = CARD_PRIORITIES.indexOf(b.priority ?? DEFAULT_CARD_PRIORITY);
+        return ar - br;
+      }
     }
   });
   if (sorted.every((id, i) => id === column.cardIds[i])) return board;

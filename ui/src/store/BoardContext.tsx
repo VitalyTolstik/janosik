@@ -411,7 +411,7 @@ interface BoardActionsValue {
     workflow: BoardWorkflow | undefined,
     boardId: string,
   ) => void | boolean | Promise<boolean>;
-  /** Sorts a column's cards (createdAt / dueDate / title). */
+  /** Sorts a column's cards (createdAt / dueDate / title / priority). */
   sortColumn: (columnId: string, sortBy: ColumnSortBy) => void;
   /* Board management (multi-board) */
   /**
