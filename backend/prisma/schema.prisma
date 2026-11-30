@@ -203,8 +203,8 @@ model DemoRun {
 }
 
 model Board {
-  id                 String        @id @default(cuid())
-  title              String        @db.VarChar(100) // LIMITS.boardTitle
+  id                 String                 @id @default(cuid())
+  title              String                 @db.VarChar(100) // LIMITS.boardTitle
   columnStyle        String? // TASK-164: column accent shape; null = signature
   // Admin-configured card workflow (BoardWorkflow in @janosik/shared).
   // NULL = no process, every move allowed — the legacy behaviour.
@@ -213,20 +213,20 @@ model Board {
   // means the safe defaults from the ADR (§6.3); the version is a separate
   // CAS token and never mixes with `Board.version`.
   agentPolicy        Json?
-  agentPolicyVersion Int           @default(1)
+  agentPolicyVersion Int                    @default(1)
   agentsPausedAt     DateTime?
   agentsPausedBy     String?
   agentsPauseReason  String?
   archivedAt         DateTime?
   deletedAt          DateTime? // soft-delete (§7.0)
-  version            Int           @default(0) // ifMatch → 409 (title editable)
+  version            Int                    @default(0) // ifMatch → 409 (title editable)
   // TASK-200.6: monotonic content revision for the full board aggregate.
   // Commands advance it through the Board row; direct Card/Comment/Attachment/
   // claim writes advance it through database triggers. Unlike `seq` it never
   // moves backwards when old commands are swept.
-  aggregateRevision  BigInt        @default(0)
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  aggregateRevision  BigInt                 @default(0)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
   members            BoardMember[]
   columns            Column[]
   labels             Label[]
@@ -235,8 +235,26 @@ model Board {
   activity           Activity[]
   commands           Command[]
   shares             BoardShare[]
+  cardKeyNamespace   BoardCardKeyNamespace?
 
   @@index([deletedAt]) // board purge sweep (TASK-148)
+}
+
+// Human-readable card keys (JC-001). One row per board: the reserved prefix
+// and the last issued sequence number. The prefix is a *namespace*: it stays
+// reserved after the board is physically deleted (boardId becomes NULL), so a
+// key printed in a chat can never be re-issued to another board's card.
+// The counter is only ever advanced inside the board write transaction
+// (`allocateCardIssueKeys`), which is already serialized by the per-board
+// advisory lock; a rollback therefore rolls the counter back with it.
+model BoardCardKeyNamespace {
+  id         String   @id @default(cuid())
+  prefix     String   @unique @db.VarChar(12)
+  boardId    String?  @unique
+  board      Board?   @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  lastNumber Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 // Public read-only board link (TASK-58, §7.9). A share is its own entity —
@@ -664,6 +682,11 @@ model Column {
 
 model Card {
   id                   String       @id
+  // Human-readable key (`JC-001`). Nullable during the staged rollout: the
+  // migration adds the column + unique index, the backfill fills existing
+  // rows, and only a later release can enforce NOT NULL. Postgres allows many
+  // NULLs under a unique index, so the unique constraint is safe from day one.
+  issueKey             String?      @unique @db.VarChar(32)
   column               Column       @relation(fields: [columnId], references: [id])
   columnId             String
   epicId               String?

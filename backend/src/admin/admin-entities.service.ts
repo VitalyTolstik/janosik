@@ -1956,6 +1956,7 @@ export class AdminEntitiesService {
         updatedAt: true,
         archivedAt: true,
         deletedAt: true,
+        cardKeyNamespace: { select: { prefix: true } },
         members: {
           orderBy: { createdAt: "asc" },
           select: {
@@ -2144,6 +2145,7 @@ export class AdminEntitiesService {
         invitedByEmail: member.invitedBy?.email ?? null,
         createdAt: member.createdAt.getTime(),
       })),
+      cardKeyPrefix: board.cardKeyNamespace?.prefix ?? null,
       columns: board.columns.map((column) => ({
         id: column.id,
         boardId: column.boardId,

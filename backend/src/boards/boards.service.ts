@@ -40,6 +40,7 @@ import {
 import { CARD_ATTACHMENT_WHERE } from "@/attachments/card-attachments";
 import type { AuthPrincipal } from "@/auth/auth-principal";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { ensureCardKeyNamespace } from "@/cards/card-issue-keys";
 import {
   BoardWriteService,
   isTransactionTimeout,
@@ -426,6 +427,10 @@ export class BoardsService {
             const created = await tx.board.create({
               data: { id: internalId, title },
             });
+            // Reserve the board's card-key prefix in the same transaction as
+            // the board itself. A collision with an existing (or deleted)
+            // board is resolved with a numeric suffix under a global lock.
+            await ensureCardKeyNamespace(tx, created.id, title);
             await tx.boardMember.create({
               data: {
                 boardId: created.id,
@@ -586,6 +591,9 @@ export class BoardsService {
       };
     }
     const contains = { contains: query, mode: "insensitive" as const };
+    // Keys are stored upper-case; normalising the needle keeps the exact
+    // lookup on the unique b-tree index (a lower()/ILIKE would not use it).
+    const issueKey = query.toUpperCase();
     const cardWhere = {
       column: { boardId },
       deletedAt: null,
@@ -594,7 +602,7 @@ export class BoardsService {
       this.prisma.card.findMany({
         where: {
           ...cardWhere,
-          OR: [{ title: contains }, { description: contains }],
+          OR: [{ title: contains }, { description: contains }, { issueKey }],
         },
         select: { id: true },
       }),
@@ -651,13 +659,19 @@ export class BoardsService {
       checklistMatches,
       commentMatches,
       attachmentMatches,
+      issueKeyCards,
     ] = await Promise.all([
       this.prisma.card.findMany({
         where: {
           ...cardWhere,
-          OR: [{ title: contains }, { description: contains }],
+          OR: [{ title: contains }, { description: contains }, { issueKey }],
         },
-        select: { id: true, title: true, description: true },
+        select: {
+          id: true,
+          issueKey: true,
+          title: true,
+          description: true,
+        },
         take: BOARD_SEARCH_MATCH_LIMIT,
       }),
       this.prisma.checklistItem.findMany({
@@ -716,11 +730,16 @@ export class BoardsService {
         },
         select: { cardId: true },
       }),
+      this.prisma.card.findMany({
+        where: { ...cardWhere, issueKey },
+        select: { id: true },
+      }),
     ]);
 
     const matchesTotal =
       new Set(titleCards.map((card) => card.id)).size +
       new Set(descriptionCards.map((card) => card.id)).size +
+      new Set(issueKeyCards.map((card) => card.id)).size +
       new Set(checklistMatches.map((item) => item.checklist.cardId)).size +
       new Set(commentMatches.map((comment) => comment.cardId)).size +
       new Set(attachmentMatches.map((attachment) => attachment.cardId)).size;
@@ -736,6 +755,9 @@ export class BoardsService {
     };
     const needle = query.toLowerCase();
     for (const card of detailCards) {
+      if (card.issueKey?.toUpperCase() === issueKey) {
+        addMatch({ cardId: card.id, matchIn: "issueKey" });
+      }
       if (card.title.toLowerCase().includes(needle)) {
         addMatch({ cardId: card.id, matchIn: "title" });
       }
@@ -822,70 +844,97 @@ export class BoardsService {
     // list-facing read model, so the palette cannot match them locally any
     // more. The detail lists stay bounded; the two cheap aggregate reads keep
     // `total` honest when more than 200 rows match.
-    const [descriptionCards, checklistItems, descriptionTotal, checklistCards] =
-      await Promise.all([
-        this.prisma.card.findMany({
-          where: { ...cardWhere, description: contains },
-          select: {
-            id: true,
-            title: true,
-            description: true,
-            updatedAt: true,
-            column: {
-              select: {
-                boardId: true,
-                board: { select: { title: true } },
-              },
+    const issueKeyQuery = query.toUpperCase();
+    const [
+      descriptionCards,
+      checklistItems,
+      descriptionTotal,
+      checklistCards,
+      issueKeyCards,
+    ] = await Promise.all([
+      this.prisma.card.findMany({
+        where: { ...cardWhere, description: contains },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          updatedAt: true,
+          column: {
+            select: {
+              boardId: true,
+              board: { select: { title: true } },
             },
           },
-          orderBy: { updatedAt: "desc" },
-          take: WORKSPACE_SEARCH_LIMIT,
-        }),
-        this.prisma.checklistItem.findMany({
-          where: {
-            text: contains,
-            deletedAt: null,
-            checklist: { deletedAt: null, card: cardWhere },
-          },
-          select: {
-            text: true,
-            checklist: {
-              select: {
-                cardId: true,
-                card: {
-                  select: {
-                    title: true,
-                    updatedAt: true,
-                    column: {
-                      select: {
-                        boardId: true,
-                        board: { select: { title: true } },
-                      },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: WORKSPACE_SEARCH_LIMIT,
+      }),
+      this.prisma.checklistItem.findMany({
+        where: {
+          text: contains,
+          deletedAt: null,
+          checklist: { deletedAt: null, card: cardWhere },
+        },
+        select: {
+          text: true,
+          checklist: {
+            select: {
+              cardId: true,
+              card: {
+                select: {
+                  title: true,
+                  updatedAt: true,
+                  column: {
+                    select: {
+                      boardId: true,
+                      board: { select: { title: true } },
                     },
                   },
                 },
               },
             },
           },
-          orderBy: { checklist: { card: { updatedAt: "desc" } } },
-          take: WORKSPACE_SEARCH_LIMIT,
-        }),
-        this.prisma.card.count({
-          where: { ...cardWhere, description: contains },
-        }),
-        this.prisma.card.findMany({
-          where: {
-            ...cardWhere,
-            checklists: {
-              some: {
-                deletedAt: null,
-                items: { some: { text: contains, deletedAt: null } },
-              },
+        },
+        orderBy: { checklist: { card: { updatedAt: "desc" } } },
+        take: WORKSPACE_SEARCH_LIMIT,
+      }),
+      this.prisma.card.count({
+        where: { ...cardWhere, description: contains },
+      }),
+      this.prisma.card.findMany({
+        where: {
+          ...cardWhere,
+          checklists: {
+            some: {
+              deletedAt: null,
+              items: { some: { text: contains, deletedAt: null } },
             },
           },
-          select: { id: true },
-        }),
-      ]);
+        },
+        select: { id: true },
+      }),
+      // Exact key match on the unique index. Used by the global palette
+      // before the card's summary page has been hydrated.
+      this.prisma.card.findMany({
+        where: { ...cardWhere, issueKey: issueKeyQuery },
+        select: {
+          id: true,
+          title: true,
+          issueKey: true,
+          archivedAt: true,
+          updatedAt: true,
+          column: {
+            select: {
+              id: true,
+              title: true,
+              boardId: true,
+              board: { select: { title: true, archivedAt: true } },
+            },
+          },
+        },
+        take: WORKSPACE_SEARCH_LIMIT,
+      }),
+    ]);
 
     // One row per card+kind before the cap: 200 comments on one card become
     // one comment match, not 200 rows that starve every other card.
@@ -905,7 +954,8 @@ export class BoardsService {
       commentGroups.length +
       attachmentGroups.length +
       descriptionTotal +
-      checklistCards.length;
+      checklistCards.length +
+      issueKeyCards.length;
 
     const picks = [
       ...commentGroups.map((group) => ({
@@ -995,6 +1045,21 @@ export class BoardsService {
     ]);
 
     const rows = [
+      ...issueKeyCards.map((card) => ({
+        at: card.updatedAt.getTime(),
+        boardId: card.column.boardId,
+        boardTitle: card.column.board.title,
+        cardId: card.id,
+        cardTitle: card.title,
+        match: {
+          matchIn: "issueKey" as const,
+          issueKey: card.issueKey!,
+          columnId: card.column.id,
+          columnTitle: card.column.title,
+          cardArchived: card.archivedAt !== null,
+          boardArchived: card.column.board.archivedAt !== null,
+        },
+      })),
       ...descriptionCards.map((card) => ({
         at: card.updatedAt.getTime(),
         boardId: card.column.boardId,

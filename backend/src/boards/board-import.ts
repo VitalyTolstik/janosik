@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { Board } from "@janosik/shared";
 import { remapBoardWorkflow } from "@janosik/shared";
+import {
+  allocateCardIssueKeys,
+  ensureCardKeyNamespace,
+} from "@/cards/card-issue-keys";
 
 /** Rows per `createMany` (TASK-156). */
 const IMPORT_CHUNK = 1_000;
@@ -43,6 +47,10 @@ export async function persistBoard(
       updatedAt: new Date(board.updatedAt),
     },
   });
+  // Imports create a brand-new board, so it gets a fresh prefix and fresh
+  // keys — an exported `issueKey` is informational only and is never trusted
+  // as an identity (a second import of the same file must not collide).
+  await ensureCardKeyNamespace(tx, created.id, board.title);
   await tx.boardMember.create({
     data: {
       boardId: created.id,
@@ -161,7 +169,25 @@ export async function persistBoard(
   const checklistRows: Prisma.ChecklistCreateManyInput[] = [];
   const itemRows: Prisma.ChecklistItemCreateManyInput[] = [];
 
-  for (const [oldId, card] of Object.entries(board.cards)) {
+  // Deterministic key order, independent of object insertion order: createdAt
+  // then the source id — the same rule the migration backfill uses. One batch
+  // range reservation covers the whole import.
+  const importedCards = Object.entries(board.cards).sort(
+    ([aId, a], [bId, b]) =>
+      a.createdAt - b.createdAt ||
+      aId.localeCompare(bId, "en", { numeric: true }),
+  );
+  const importedKeys = await allocateCardIssueKeys(
+    tx,
+    created.id,
+    importedCards.length,
+    board.title,
+  );
+  const issueKeyByOldId = new Map(
+    importedCards.map(([oldId], index) => [oldId, importedKeys[index]!]),
+  );
+
+  for (const [oldId, card] of importedCards) {
     let columnId = columnForCard.get(oldId);
     if (!columnId) {
       if (fallbackColumnId === null) {
@@ -192,6 +218,7 @@ export async function persistBoard(
         : null;
     cardRows.push({
       id,
+      issueKey: issueKeyByOldId.get(oldId) ?? null,
       columnId,
       epicId:
         card.epicId === undefined ? null : (epicIdMap.get(card.epicId) ?? null),
