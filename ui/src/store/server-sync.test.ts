@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import {
   SENT_IDS_PER_BOARD,
   ServerSync,
+  classify,
   textEntityKey,
 } from "@/store/server-sync";
 
@@ -50,6 +51,20 @@ afterEach(() => {
 });
 
 describe("ServerSync", () => {
+  it("treats a retryable 409 as busy, not as a rejected command", () => {
+    expect(
+      classify(
+        new ApiError(409, {
+          code: "card_keys_backfilling",
+          retryable: true,
+        }),
+      ),
+    ).toEqual({ kind: "busy" });
+    expect(
+      classify(new ApiError(409, { code: "id_conflict", retryable: false })),
+    ).toMatchObject({ kind: "rejected", status: 409 });
+  });
+
   it("sends commands of one board strictly in dispatch order", async () => {
     const sent: string[] = [];
     const control: { release: (() => void) | null } = { release: null };

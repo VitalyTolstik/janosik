@@ -429,6 +429,11 @@ export function classify(error: unknown): SendFailure {
     if (error.code === "idempotency_in_progress" && error.retryable === true) {
       return { kind: "busy" };
     }
+    // A board whose old keys are still being backfilled answers 409 with
+    // `retryable: true`; this is a temporary "try again", not a rejection.
+    if (error.status === 409 && error.retryable === true) {
+      return { kind: "busy" };
+    }
     return {
       kind: "rejected",
       status: error.status,
