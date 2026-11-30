@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  Ban,
   Check,
   ChevronDown,
   CirclePause,
@@ -112,6 +119,11 @@ export function ApiTokensSection() {
   const [pauseTarget, setPauseTarget] = useState<UserTokenDto | null>(null);
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
+  // JC-088 focus handling: the Delete opener disappears with the row, so the
+  // section heading (or the restored opener on cancel) receives focus instead.
+  const tokensHeadingRef = useRef<HTMLHeadingElement>(null);
+  const deleteConfirmedRef = useRef(false);
+  const deleteTargetIdRef = useRef<string | null>(null);
   // `trustedCi` is meaningless for an observer/read-only key: scope is checked
   // before the destructive gate, so it cannot raise the preset.
   const trustedCiDisabled = readOnly || scopePreset === "observer";
@@ -231,8 +243,9 @@ export function ApiTokensSection() {
 
   /**
    * Remove a revoked key from the list (JC-088). The row disappears
-   * optimistically, then the server list reconciles; a failure reloads it so
-   * the UI never claims a delete that did not happen. History and the
+   * optimistically, then the server list reconciles. A failure restores the
+   * captured row locally even when the follow-up list request also fails, so
+   * the UI never hides a row after an unconfirmed delete. History and the
    * `token.deleted` security-audit row stay readable server-side.
    */
   const deleteRevokedToken = async (token: UserTokenDto) => {
@@ -246,6 +259,13 @@ export function ApiTokensSection() {
       toast.success(t("account.tokens.deletedToast"));
       await load();
     } catch {
+      setTokens((current) => {
+        if (current === null || current.some((entry) => entry.id === token.id))
+          return current;
+        return [...current, token].sort(
+          (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+        );
+      });
       toast.error(t("account.tokens.deleteError"));
       await load();
     }
@@ -324,7 +344,12 @@ export function ApiTokensSection() {
     >
       <header className="flex items-start justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="flex items-center gap-2 text-ui-heading font-semibold">
+          <h3
+            ref={tokensHeadingRef}
+            tabIndex={-1}
+            data-testid="account-tokens-heading"
+            className="flex items-center gap-2 text-ui-heading font-semibold focus:outline-none"
+          >
             <KeyRound className="h-4 w-4 text-primary" aria-hidden />
             {t("account.tokens.title")}
           </h3>
@@ -454,7 +479,11 @@ export function ApiTokensSection() {
               onPause={() => setPauseTarget(token)}
               onResume={() => void resumeToken(token)}
               onRevoke={() => setRevokeTarget(token)}
-              onDelete={() => setDeleteTarget(token)}
+              onDelete={() => {
+                deleteTargetIdRef.current = token.id;
+                deleteConfirmedRef.current = false;
+                setDeleteTarget(token);
+              }}
               onEdit={() => setEditTarget(token)}
             />
           ))}
@@ -792,10 +821,27 @@ export function ApiTokensSection() {
         confirmLabel={t("account.tokens.delete")}
         destructive
         onConfirm={() => {
-          if (deleteTarget !== null) void deleteRevokedToken(deleteTarget);
+          if (deleteTarget === null) return;
+          deleteConfirmedRef.current = true;
+          deleteTargetIdRef.current = deleteTarget.id;
+          void deleteRevokedToken(deleteTarget);
         }}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
+        }}
+        onClosed={() => {
+          if (deleteConfirmedRef.current) {
+            tokensHeadingRef.current?.focus();
+          } else {
+            const id = deleteTargetIdRef.current;
+            const row = [
+              ...document.querySelectorAll<HTMLElement>("[data-token-id]"),
+            ].find((element) => element.dataset.tokenId === id);
+            row
+              ?.querySelector<HTMLButtonElement>('[data-testid="token-delete"]')
+              ?.focus();
+          }
+          deleteConfirmedRef.current = false;
         }}
       />
 
@@ -1049,7 +1095,7 @@ function TokenRow({
               className="text-danger hover:bg-danger/10 hover:text-(--chip-red) max-lg:min-h-11 max-lg:min-w-11"
               onClick={onRevoke}
             >
-              <Trash2 className="h-4 w-4" aria-hidden />
+              <Ban className="h-4 w-4" aria-hidden />
               <span className="hidden sm:inline">
                 {t("account.tokens.revoke")}
               </span>

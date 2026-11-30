@@ -189,6 +189,7 @@ test("a revoked key can be deleted after confirmation and stays gone", async ({
     .click();
 
   await expect(row).toHaveCount(0);
+  await expect(page.getByTestId("account-tokens-heading")).toBeFocused();
   await page.reload();
   await openAccount(page, "tokens");
   await expect(

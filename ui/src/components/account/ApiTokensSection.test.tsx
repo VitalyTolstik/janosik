@@ -476,7 +476,19 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     ).toBe(false);
 
     await userEvent.click(
-      within(confirm).getByRole("button", { name: "Delete" }),
+      within(confirm).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("token-delete")).toHaveFocus(),
+    );
+
+    await userEvent.click(screen.getByTestId("token-delete"));
+    await userEvent.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "Delete this revoked key?",
+        }),
+      ).getByRole("button", { name: "Delete" }),
     );
 
     await waitFor(() =>
@@ -488,6 +500,9 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     );
     expect(await screen.findByText("Revoked API key deleted")).toBeVisible();
     await waitFor(() => expect(screen.queryByTestId("token-row")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByTestId("account-tokens-heading")).toHaveFocus(),
+    );
     expect(server.apiTokens).toHaveLength(0);
 
     view.unmount();
@@ -535,6 +550,62 @@ describe("ApiTokensSection (TASK-36.1)", () => {
 
     expect(await screen.findByText("Could not delete the key")).toBeVisible();
     expect(await screen.findByTestId("token-delete")).toBeInTheDocument();
+    expect(server.apiTokens).toHaveLength(1);
+  });
+
+  it("keeps the row when both delete and the follow-up list fail", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token({
+        id: "token-1",
+        name: "Old laptop",
+        revokedAt: Date.UTC(2026, 0, 2),
+      }),
+    );
+    let deleteAttempted = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url =
+        input instanceof URL
+          ? input.href
+          : typeof input === "string"
+            ? input
+            : input.url;
+      if (url.endsWith("/permanent") && init?.method === "DELETE") {
+        deleteAttempted = true;
+        return new Response(JSON.stringify({ message: "Server error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (
+        deleteAttempted &&
+        url.endsWith("/users/me/tokens") &&
+        (init?.method ?? "GET") === "GET"
+      ) {
+        return new Response(JSON.stringify({ message: "Server error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return server.handle(input, init);
+    };
+    renderTokens(server, handler);
+
+    await userEvent.click(await screen.findByTestId("token-delete"));
+    await userEvent.click(
+      within(
+        await screen.findByRole("dialog", {
+          name: "Delete this revoked key?",
+        }),
+      ).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(await screen.findByText("Could not delete the key")).toBeVisible();
+    expect(screen.getByTestId("token-row")).toHaveTextContent("Old laptop");
+    expect(screen.getByTestId("token-delete")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Could not load your API keys"),
+    ).toBeVisible();
     expect(server.apiTokens).toHaveLength(1);
   });
 

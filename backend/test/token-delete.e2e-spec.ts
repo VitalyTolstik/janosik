@@ -27,6 +27,7 @@ describe("API token record deletion (e2e)", () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let ownerSession: string;
+  let ownerId: string;
   let otherSession: string;
   let boardId: string;
   let cardId: string;
@@ -34,6 +35,7 @@ describe("API token record deletion (e2e)", () => {
   let pat: string;
   let agentSessionId: string;
   let commandId: string;
+  let runId: string;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -45,7 +47,9 @@ describe("API token record deletion (e2e)", () => {
     prisma = app.get(PrismaService);
     await wipeAll(prisma);
 
-    ownerSession = (await register(OWNER_EMAIL, "Owner")).accessToken;
+    const owner = await register(OWNER_EMAIL, "Owner");
+    ownerSession = owner.accessToken;
+    ownerId = owner.id;
     otherSession = (await register(OTHER_EMAIL, "Other")).accessToken;
     boardId = await createBoard(ownerSession, "Token history board");
     cardId = "card-token-history";
@@ -91,6 +95,19 @@ describe("API token record deletion (e2e)", () => {
         action: { boardId, at: Date.now(), type: "TOUCH_CARD", cardId },
       })
       .expect(200);
+
+    runId = randomUUID();
+    await prisma.agentRun.create({
+      data: {
+        id: runId,
+        boardId,
+        apiTokenId: tokenId,
+        agentSessionId,
+        actorId: ownerId,
+        kind: "single",
+        commandCount: 1,
+      },
+    });
   });
 
   afterAll(async () => {
@@ -108,12 +125,15 @@ describe("API token record deletion (e2e)", () => {
   function register(
     email: string,
     displayName: string,
-  ): Promise<{ accessToken: string }> {
+  ): Promise<{ accessToken: string; id: string }> {
     return server()
       .post("/api/v1/auth/register")
       .send({ email, password: PASSWORD, displayName })
       .expect(201)
-      .then((res) => ({ accessToken: res.body.accessToken as string }));
+      .then((res) => ({
+        accessToken: res.body.accessToken as string,
+        id: res.body.user.id as string,
+      }));
   }
 
   function createBoard(session: string, title: string): Promise<string> {
@@ -233,5 +253,22 @@ describe("API token record deletion (e2e)", () => {
         (entry) => entry.apiTokenId === tokenId,
       ),
     ).toBe(true);
+
+    const runs = await server()
+      .get(`/api/v1/boards/${boardId}/runs`)
+      .query({ apiTokenId: tokenId })
+      .set(auth(ownerSession))
+      .expect(200);
+    expect(
+      (
+        runs.body as Array<{
+          id: string;
+          apiTokenId: string | null;
+        }>
+      ).some((run) => run.id === runId && run.apiTokenId === tokenId),
+    ).toBe(true);
+    expect(
+      await prisma.agentRun.findFirst({ where: { apiTokenId: tokenId } }),
+    ).not.toBeNull();
   });
 });
