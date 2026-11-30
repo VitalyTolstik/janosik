@@ -174,6 +174,20 @@ no manual migration step.
    build does not block writes, but it consumes I/O and needs free disk for
    the index and WAL.
 
+   Exception for INBOX-01: `AttentionNotification_userId_type_createdAt_idx`
+   indexes existing columns, so on a large inbox build it **before** the
+   migration, not after:
+
+   ```bash
+   npm run db:indexes -w backend
+   npm run prisma:deploy -w backend
+   ```
+
+   The migration uses `IF NOT EXISTS` and becomes a no-op once the index is
+   present. Do not skip the prebuild on a large live instance: the entrypoint
+   runs `prisma migrate deploy` first, so the inline migration would otherwise
+   hold a `SHARE` lock while it scans.
+
    Rollback: follow [Upgrade rollback](#upgrade-rollback) with the pre-upgrade database and uploads pair and previous image/Compose.
 
 ## Monitoring

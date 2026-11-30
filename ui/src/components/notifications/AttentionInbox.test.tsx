@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notificationCategory } from "@janosik/shared";
 import type {
   AttentionNotificationDto,
   AttentionNotificationPage,
@@ -29,6 +30,7 @@ function item(
 ): AttentionNotificationDto {
   return {
     boardId: "b-1",
+    category: notificationCategory(patch.type),
     title: "Needs attention",
     body: null,
     data: null,
@@ -42,10 +44,18 @@ function page(
   items: AttentionNotificationDto[],
   patch: Partial<AttentionNotificationPage> = {},
 ): AttentionNotificationPage {
+  const unreadItems = items.filter((row) => row.readAt === null);
   return {
     items,
     nextCursor: null,
-    unreadCount: items.filter((row) => row.readAt === null).length,
+    unreadCount: unreadItems.length,
+    counts: {
+      all: unreadItems.length,
+      mentions: unreadItems.filter((row) => row.category === "mention").length,
+      approvals: unreadItems.filter((row) => row.category === "approval")
+        .length,
+      system: unreadItems.filter((row) => row.category === "system").length,
+    },
     ...patch,
   };
 }

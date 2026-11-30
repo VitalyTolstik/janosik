@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { notificationCategory } from "@janosik/shared";
 import type {
   ApprovalRequestDto,
   AttentionNotificationDto,
@@ -259,6 +260,7 @@ describe("Attention notifications (e2e)", () => {
         ? rows.map((row) => ({
             id: row.id,
             type: row.type as AttentionNotificationDto["type"],
+            category: notificationCategory(row.type),
             boardId: row.boardId,
             title: row.title,
             body: row.body,

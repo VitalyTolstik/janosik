@@ -43,6 +43,8 @@ const STATEMENTS = [
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "BoardMember_expiresAt_idx" ON "BoardMember"("expiresAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Activity_createdAt_idx" ON "Activity"("createdAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "ReminderSent_dueDate_idx" ON "ReminderSent"("dueDate")`,
+  // INBOX-01: category-filtered inbox pages and per-category counts.
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "AttentionNotification_userId_type_createdAt_idx" ON "AttentionNotification"("userId", "type", "createdAt")`,
   // TASK-156: the code sweeps filtered an unindexed column pair.
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "EmailVerificationCode_expiresAt_idx" ON "EmailVerificationCode"("expiresAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "EmailVerificationCode_consumedAt_idx" ON "EmailVerificationCode"("consumedAt")`,

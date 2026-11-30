@@ -725,7 +725,7 @@ recipients, and events for boards the caller no longer belongs to are hidden.
 
 | Method | Path | Returns |
 | ------ | ---- | ------- |
-| `GET` | `/users/me/notifications?boardId=&unreadOnly=&cursor=&limit=` | `AttentionNotificationPage` |
+| `GET` | `/users/me/notifications?boardId=&category=&unreadOnly=&cursor=&limit=` | `AttentionNotificationPage` |
 | `POST` | `/users/me/notifications/:id/read` | `AttentionNotificationDto` |
 | `POST` | `/users/me/notifications/read-all` | `{ updated }`; body `{ boardId? }` |
 | `GET` | `/users/me/notification-settings` | `NotificationSettingsDto` |
@@ -735,6 +735,13 @@ Every route requires a browser session.
 The list is newest-first with an opaque `at:id` cursor and an `unreadCount`.
 Pass `nextCursor` unchanged to fetch an older page. Malformed cursors and
 timestamps outside the supported date range return `400 bad_request`.
+`category` accepts `all` (default), `mentions`, `approvals` or `system`; an
+unknown value returns `400 bad_request`. Each DTO carries a derived `category`
+(`mention`, `approval` or `system`), and the page also returns unread `counts`
+for all four tabs. Counts use the same board scope but are not narrowed by the
+selected category or `unreadOnly`, so a single request can render every tab
+badge and `counts.all` equals `unreadCount` for the default filter.
+`unreadCount` follows the board and category filter.
 `boardId` requires live membership. Event types are `approval.requested`,
 `approval.decided`, `approval.cancelled`, `approval.consumed`,
 `approval.expired`, `agent.blocked`, `agent.needs_human`, `comment.mention`,

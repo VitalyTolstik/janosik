@@ -1227,6 +1227,7 @@ model AttentionNotification {
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+  @@index([userId, type, createdAt])
   @@index([userId, digestedAt])
   @@index([digestMailId])
   @@index([boardId, createdAt])

@@ -6,12 +6,22 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
-import { extractMentionUserIds } from "@janosik/shared";
+import {
+  NOTIFICATION_CATEGORY_FILTERS,
+  NOTIFICATION_TYPES_BY_CATEGORY,
+  extractMentionUserIds,
+  isNotificationCategoryFilter,
+  notificationCategory,
+  notificationFilterCategory,
+} from "@janosik/shared";
 import type {
+  AttentionNotificationCounts,
   AttentionNotificationDto,
   AttentionNotificationListQuery,
   AttentionNotificationPage,
   AttentionNotificationType,
+  NotificationCategory,
+  NotificationCategoryFilter,
   NotificationSettingsDto,
   UpdateNotificationSettingsRequest,
 } from "@janosik/shared";
@@ -782,6 +792,12 @@ export class AttentionService {
     const limit = parseLimit(query.limit);
     const cursor =
       query.cursor === undefined ? null : parseCursor(query.cursor);
+    const category = query.category ?? "all";
+    if (!isNotificationCategoryFilter(category)) {
+      throw new BadRequestException(
+        `category must be one of ${NOTIFICATION_CATEGORY_FILTERS.join(", ")}`,
+      );
+    }
     const boardIds = await this.accessibleBoardIds(userId);
     if (
       query.boardId !== undefined &&
@@ -799,7 +815,9 @@ export class AttentionService {
       query.boardId !== undefined && query.boardId !== ""
         ? { boardId: query.boardId }
         : { OR: [{ boardId: null }, { boardId: { in: [...boardIds] } }] };
+    const categoryFilter = categoryTypeFilter(category);
     const filters: Prisma.AttentionNotificationWhereInput[] = [boardFilter];
+    if (categoryFilter !== null) filters.push(categoryFilter);
     if (cursor !== null) {
       filters.push({
         OR: [
@@ -813,30 +831,53 @@ export class AttentionService {
       AND: filters,
       ...(query.unreadOnly === true ? { readAt: null } : {}),
     };
-    const [rows, unreadCount] = await Promise.all([
+    // Counts are the unread tab badges for the board scope. They are not
+    // narrowed by the selected category, cursor or `unreadOnly` toggle: every
+    // tab needs the full unread breakdown, and `counts.all` stays equal to
+    // `unreadCount` when no category is selected. One groupBy feeds all four.
+    const countsWhere: Prisma.AttentionNotificationWhereInput = {
+      userId,
+      ...boardFilter,
+      readAt: null,
+    };
+    const [rows, categoryUnreadCount, grouped] = await Promise.all([
       this.prisma.attentionNotification.findMany({
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: limit + 1,
       }),
-      this.prisma.attentionNotification.count({
-        where: {
-          userId,
-          ...boardFilter,
-          readAt: null,
-        },
+      // The All tab takes its unread count from the same grouped result below,
+      // so `counts.all` and `unreadCount` cannot disagree if a row is marked
+      // read between the two statements. Other categories still need the
+      // narrower count because the grouped result is not category-scoped.
+      category === "all"
+        ? Promise.resolve(null)
+        : this.prisma.attentionNotification.count({
+            where: {
+              userId,
+              ...boardFilter,
+              readAt: null,
+              ...(categoryFilter ?? {}),
+            },
+          }),
+      this.prisma.attentionNotification.groupBy({
+        by: ["type"],
+        where: countsWhere,
+        _count: { _all: true },
       }),
     ]);
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
     const last = page[page.length - 1];
+    const counts = countCategories(grouped);
     return {
       items: page.map(toAttentionDto),
       nextCursor:
         hasMore && last !== undefined
           ? `${last.createdAt.getTime()}:${last.id}`
           : null,
-      unreadCount,
+      unreadCount: category === "all" ? counts.all : (categoryUnreadCount ?? 0),
+      counts,
     };
   }
 
@@ -1080,6 +1121,50 @@ export class AttentionService {
   }
 }
 
+/**
+ * Translate the public tab filter into a `type` predicate. System is defined
+ * by exclusion so a persisted type that predates the shared map still lands
+ * in the same fallback bucket as its DTO category.
+ */
+function categoryTypeFilter(
+  category: NotificationCategoryFilter,
+): Prisma.AttentionNotificationWhereInput | null {
+  const selected = notificationFilterCategory(category);
+  if (selected === null) return null;
+  if (selected === "system") {
+    return {
+      type: {
+        notIn: [
+          ...NOTIFICATION_TYPES_BY_CATEGORY.mention,
+          ...NOTIFICATION_TYPES_BY_CATEGORY.approval,
+        ],
+      },
+    };
+  }
+  return { type: { in: [...NOTIFICATION_TYPES_BY_CATEGORY[selected]] } };
+}
+
+/** Fold one grouped-by-type result into the four public counts. */
+function countCategories(
+  grouped: ReadonlyArray<{ type: string; _count: { _all: number } }>,
+): AttentionNotificationCounts {
+  const counts: AttentionNotificationCounts = {
+    all: 0,
+    mentions: 0,
+    approvals: 0,
+    system: 0,
+  };
+  for (const group of grouped) {
+    const count = group._count._all;
+    counts.all += count;
+    const category: NotificationCategory = notificationCategory(group.type);
+    if (category === "mention") counts.mentions += count;
+    else if (category === "approval") counts.approvals += count;
+    else counts.system += count;
+  }
+  return counts;
+}
+
 function toAttentionDto(row: {
   id: string;
   type: string;
@@ -1093,6 +1178,7 @@ function toAttentionDto(row: {
   return {
     id: row.id,
     type: row.type as AttentionNotificationType,
+    category: notificationCategory(row.type),
     boardId: row.boardId,
     title: row.title,
     body: row.body,

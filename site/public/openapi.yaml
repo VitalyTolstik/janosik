@@ -130,12 +130,25 @@ paths:
       operationId: listAttentionNotifications
       security: [browserSession: []]
       summary: List the caller's attention notifications newest first
-      description: Board-scoped entries are visible to active members. Reuse nextCursor for the next page.
+      description: |
+        Board-scoped entries are visible to active members. Reuse nextCursor
+        for the next page. `counts` is the unread badge total for every tab
+        over the same board scope, independent of `category` and `unreadOnly`.
       parameters:
         - name: boardId
           in: query
           description: Board filter. Requires active membership.
           schema: { type: string }
+        - name: category
+          in: query
+          description: |
+            Inbox tab filter. An unknown value returns 400. `mentions` maps to
+            comment.mention, `approvals` to approval.* and agent.*, and
+            `system` to assignments and account/operational events.
+          schema:
+            type: string
+            enum: [all, mentions, approvals, system]
+            default: all
         - name: unreadOnly
           in: query
           schema: { type: boolean }
@@ -4246,7 +4259,8 @@ components:
         redis: { enum: [up, down, disabled] }
     AttentionNotification:
       type: object
-      required: [id, type, boardId, title, body, data, readAt, createdAt]
+      required:
+        [id, type, category, boardId, title, body, data, readAt, createdAt]
       properties:
         id: { type: string }
         type:
@@ -4263,6 +4277,10 @@ components:
             - claim.expired
             - quota.exceeded
             - token.revoked
+        category:
+          type: string
+          enum: [mention, approval, system]
+          description: Derived from type; never persisted.
         boardId: { type: [string, "null"] }
         title: { type: string }
         body: { type: [string, "null"] }
@@ -4271,7 +4289,7 @@ components:
         createdAt: { type: integer, description: Unix milliseconds. }
     AttentionNotificationPage:
       type: object
-      required: [items, nextCursor, unreadCount]
+      required: [items, nextCursor, unreadCount, counts]
       properties:
         items:
           type: array
@@ -4279,6 +4297,17 @@ components:
             $ref: "#/components/schemas/AttentionNotification"
         nextCursor: { type: [string, "null"] }
         unreadCount: { type: integer, minimum: 0 }
+        counts:
+          type: object
+          description: |
+            Unread totals for the same board scope, independent of the selected
+            category and unreadOnly filter. Invitations are not notifications.
+          required: [all, mentions, approvals, system]
+          properties:
+            all: { type: integer, minimum: 0 }
+            mentions: { type: integer, minimum: 0 }
+            approvals: { type: integer, minimum: 0 }
+            system: { type: integer, minimum: 0 }
     NotificationSettings:
       type: object
       required: [notifyDigest, notifyAttention]

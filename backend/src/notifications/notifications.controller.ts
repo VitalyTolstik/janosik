@@ -11,9 +11,14 @@ import {
   Query,
   UseGuards,
 } from "@nestjs/common";
+import {
+  NOTIFICATION_CATEGORY_FILTERS,
+  isNotificationCategoryFilter,
+} from "@janosik/shared";
 import type {
   AttentionNotificationDto,
   AttentionNotificationPage,
+  NotificationCategoryFilter,
   NotificationSettingsDto,
 } from "@janosik/shared";
 import type { AuthUser } from "@/auth/auth.types";
@@ -41,9 +46,11 @@ export class NotificationsController {
     @Query("unreadOnly") unreadOnly?: string,
     @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
+    @Query("category") category?: string | string[],
   ): Promise<AttentionNotificationPage> {
     return this.attention.list(user.id, {
       ...(boardId !== undefined && boardId !== "" ? { boardId } : {}),
+      ...(category !== undefined ? { category: parseCategory(category) } : {}),
       ...(unreadOnly !== undefined
         ? { unreadOnly: parseBool(unreadOnly) }
         : {}),
@@ -87,6 +94,16 @@ export class NotificationsController {
   ): Promise<NotificationSettingsDto> {
     return this.attention.updateSettings(user.id, dto);
   }
+}
+
+function parseCategory(raw: string | string[]): NotificationCategoryFilter {
+  // A repeated `?category=` reaches Nest as an array. Neither an array nor a
+  // blank value is a valid filter, so both take the same 400 path as an
+  // unknown string.
+  if (typeof raw === "string" && isNotificationCategoryFilter(raw)) return raw;
+  throw new BadRequestException(
+    `category must be one of ${NOTIFICATION_CATEGORY_FILTERS.join(", ")}`,
+  );
 }
 
 function parseBool(raw: string): boolean {

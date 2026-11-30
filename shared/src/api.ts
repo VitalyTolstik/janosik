@@ -2563,6 +2563,105 @@ export type AttentionNotificationType =
   (typeof ATTENTION_NOTIFICATION_TYPES)[number];
 
 /**
+ * Inbox tab grouping. Derived from `type` on read and never stored: an
+ * approval/agent update shares the `approval` tab, a mention has its own tab,
+ * and assignments plus account/operational notices are `system`.
+ */
+export const NOTIFICATION_CATEGORIES = [
+  "mention",
+  "approval",
+  "system",
+] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
+/**
+ * `?category=` values accepted by the notification list. The public filter
+ * names are plural for mentions/approvals; the DTO exposes the singular
+ * categories above.
+ */
+export const NOTIFICATION_CATEGORY_FILTERS = [
+  "all",
+  "mentions",
+  "approvals",
+  "system",
+] as const;
+export type NotificationCategoryFilter =
+  (typeof NOTIFICATION_CATEGORY_FILTERS)[number];
+
+/** Runtime guard for the `category` query parameter. */
+export function isNotificationCategoryFilter(
+  raw: string,
+): raw is NotificationCategoryFilter {
+  return (NOTIFICATION_CATEGORY_FILTERS as readonly string[]).includes(raw);
+}
+
+/**
+ * Exhaustive wire type → category map. The `Record` makes a new
+ * `AttentionNotificationType` a compile error until it is classified, and the
+ * shared test pins every individual mapping.
+ */
+export const NOTIFICATION_CATEGORY_BY_TYPE: Readonly<
+  Record<AttentionNotificationType, NotificationCategory>
+> = {
+  "approval.requested": "approval",
+  "approval.decided": "approval",
+  "approval.cancelled": "approval",
+  "approval.consumed": "approval",
+  "approval.expired": "approval",
+  "agent.blocked": "approval",
+  "agent.needs_human": "approval",
+  "comment.mention": "mention",
+  "card.assigned": "system",
+  "claim.expired": "system",
+  "quota.exceeded": "system",
+  "token.revoked": "system",
+};
+
+/** Types that belong to each category, derived from the exhaustive map. */
+export const NOTIFICATION_TYPES_BY_CATEGORY: Readonly<
+  Record<NotificationCategory, readonly AttentionNotificationType[]>
+> = {
+  mention: ATTENTION_NOTIFICATION_TYPES.filter(
+    (type) => NOTIFICATION_CATEGORY_BY_TYPE[type] === "mention",
+  ),
+  approval: ATTENTION_NOTIFICATION_TYPES.filter(
+    (type) => NOTIFICATION_CATEGORY_BY_TYPE[type] === "approval",
+  ),
+  system: ATTENTION_NOTIFICATION_TYPES.filter(
+    (type) => NOTIFICATION_CATEGORY_BY_TYPE[type] === "system",
+  ),
+};
+
+/**
+ * Derive the DTO category. Rows written before a type was classified must not
+ * disappear from the inbox, so an unknown persisted type falls back to
+ * `system` instead of throwing.
+ */
+export function notificationCategory(type: string): NotificationCategory {
+  // `Object.hasOwn` rejects inherited prototype keys such as `constructor`,
+  // `toString` and `__proto__`; a plain lookup would return their inherited
+  // values and leak a non-category into the DTO.
+  if (!Object.hasOwn(NOTIFICATION_CATEGORY_BY_TYPE, type)) return "system";
+  return NOTIFICATION_CATEGORY_BY_TYPE[type as AttentionNotificationType];
+}
+
+/** The category behind a public filter value; `all` has no category. */
+export function notificationFilterCategory(
+  filter: NotificationCategoryFilter,
+): NotificationCategory | null {
+  switch (filter) {
+    case "all":
+      return null;
+    case "mentions":
+      return "mention";
+    case "approvals":
+      return "approval";
+    case "system":
+      return "system";
+  }
+}
+
+/**
  * One in-app attention event for the current user. `boardId` is null only for
  * account-level events (the board quota); every board-scoped row is filtered
  * against live membership on read.
@@ -2570,6 +2669,8 @@ export type AttentionNotificationType =
 export interface AttentionNotificationDto {
   id: string;
   type: AttentionNotificationType;
+  /** Derived from `type`, never stored. */
+  category: NotificationCategory;
   boardId: string | null;
   title: string;
   body: string | null;
@@ -2584,18 +2685,39 @@ export interface AttentionNotificationDto {
   createdAt: number;
 }
 
+/** Unread per-category totals for the same board scope. */
+export interface AttentionNotificationCounts {
+  all: number;
+  mentions: number;
+  approvals: number;
+  system: number;
+}
+
 /** Newest-first page of the current user's attention inbox. */
 export interface AttentionNotificationPage {
   items: AttentionNotificationDto[];
   nextCursor: string | null;
-  /** Unread rows across every board the user can still see. */
+  /**
+   * Unread rows for the board (and category, when one is selected) filter.
+   * Unchanged from the pre-category API when `category` is omitted.
+   */
   unreadCount: number;
+  /**
+   * Unread totals over the same board scope as the page, grouped by type and
+   * mapped to categories. Neither `category` nor `unreadOnly` narrows these:
+   * tabs need every unread badge regardless of which filter is active, and
+   * `counts.all` equals `unreadCount` for the default `all` filter.
+   * Invitations are not notifications and are not included.
+   */
+  counts: AttentionNotificationCounts;
 }
 
 /** `GET /users/me/notifications` filters. */
 export interface AttentionNotificationListQuery {
   /** Restrict to one board; requires live membership. */
   boardId?: string;
+  /** Tab filter; defaults to `all`. Unknown values are rejected with 400. */
+  category?: NotificationCategoryFilter;
   unreadOnly?: boolean;
   cursor?: string;
   limit?: number;
