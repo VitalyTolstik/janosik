@@ -65,23 +65,23 @@ Values are medians; navigation start is the time origin.
 
 | Metric | Before (splash) | After (skeleton) | Delta |
 |---|---|---|---|
-| First placeholder visible | 106.5 ms (splash) | 110.9 ms (skeleton) | +4.4 ms (noise) |
-| Board on screen / interactive | 1062.9 ms | 1089.3 ms | +26.4 ms (+2.5%) |
+| First placeholder visible | 95.4 ms (splash) | 98.9 ms (skeleton) | +3.5 ms (noise) |
+| Board on screen / interactive | 1039.6 ms | 1062.1 ms | +22.5 ms (+2.2%) |
 | Cumulative layout shift (CLS) | 0 | 0 | — |
 | Horizontal overflow | none | none | — |
 
-The +26 ms is the extra placeholder DOM/paint; boot-to-interactive is still
+The +22 ms is the extra placeholder DOM/paint; boot-to-interactive is still
 dominated by the two API round-trips. The session check itself is unchanged.
 
 ## Bundle
 
 `size-limit` critical path, gzip:
 
-| | Before (main 63102187) | After | Limit |
+| | Before (main 660c80c0) | After | Limit |
 |---|---|---|---|
-| Critical path | 281.31 kB | 282.22 kB | 300 kB |
+| Critical path | 285.38 kB | 286.31 kB | 300 kB |
 
-Delta: **+0.91 kB (+0.32%)**, within budget.
+Delta: **+0.93 kB (+0.33%)**, within budget.
 
 ## Accessibility / motion
 
