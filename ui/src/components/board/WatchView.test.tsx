@@ -620,7 +620,7 @@ describe("WatchView (TASK-142)", () => {
     );
   });
 
-  it("keeps two tokens of one account apart and shows their attribution", async () => {
+  it("shows each token as the primary author and keeps the owner secondary", async () => {
     hoisted.enabled.value = true;
     const now = Date.now();
     hoisted.boardActivity.mockResolvedValue({
@@ -663,12 +663,253 @@ describe("WatchView (TASK-142)", () => {
     expect(agents).toHaveTextContent("Docs agent");
     expect(screen.getByTestId("watch-agents")).toHaveTextContent("2");
 
-    const qaEntry = screen
-      .getAllByTestId("watch-entry")
-      .find((entry) => entry.textContent?.includes("QA agent"));
+    const entries = screen.getAllByTestId("watch-entry");
+    const qaEntry = entries.find((entry) =>
+      entry.textContent?.includes("QA agent"),
+    );
+    const docsEntry = entries.find((entry) =>
+      entry.textContent?.includes("Docs agent"),
+    );
     expect(qaEntry).toBeDefined();
+    expect(docsEntry).toBeDefined();
+
+    // JC-019: two PATs of the same owner must not collapse into "Grace".
+    expect(
+      qaEntry?.querySelector('[data-testid="watch-entry-actor-name"]'),
+    ).toHaveTextContent("QA agent");
+    expect(
+      docsEntry?.querySelector('[data-testid="watch-entry-actor-name"]'),
+    ).toHaveTextContent("Docs agent");
+    expect(
+      qaEntry?.querySelector('[data-testid="watch-entry-actor-owner"]'),
+    ).toHaveTextContent("Grace");
+    expect(
+      docsEntry?.querySelector('[data-testid="watch-entry-actor-owner"]'),
+    ).toHaveTextContent("Grace");
+    expect(
+      qaEntry?.querySelector('[data-testid="actor-agent-badge"]'),
+    ).toHaveTextContent("AI");
+    // The token name now lives in the author cell, not twice in attribution.
+    expect(
+      qaEntry?.querySelector('[data-testid="agent-attribution-name"]'),
+    ).toBeNull();
     expect(qaEntry).toHaveTextContent("token-qa");
     expect(qaEntry).toHaveTextContent("session-");
+  });
+
+  it("keeps owner labels for legacy agent rows without a token name", async () => {
+    hoisted.enabled.value = true;
+    hoisted.boardActivity.mockResolvedValue({
+      items: [
+        {
+          source: "command",
+          id: "legacy-agent",
+          at: Date.now(),
+          type: "MOVE_CARD",
+          actorId: "u-2",
+          actorType: "agent",
+          apiTokenId: "token-legacy",
+          agentSessionId: "session-legacy",
+          cardId: "card-1",
+        },
+      ],
+      nextCursor: null,
+    });
+
+    renderWatch();
+
+    const entry = await screen.findByTestId("watch-entry");
+    expect(
+      entry.querySelector('[data-testid="watch-entry-actor-name"]'),
+    ).toHaveTextContent("Grace");
+    expect(
+      entry.querySelector('[data-testid="watch-entry-actor-owner"]'),
+    ).toBeNull();
+    expect(
+      entry.querySelector('[data-testid="actor-agent-badge"]'),
+    ).toHaveTextContent("AI");
+    // The token/session attribution still distinguishes legacy rows.
+    expect(
+      entry.querySelector('[data-testid="agent-attribution-token"]'),
+    ).toHaveAttribute("title", "token: token-legacy");
+    expect(
+      entry.querySelector('[data-testid="agent-attribution-session"]'),
+    ).toHaveAttribute("title", "session: session-legacy");
+  });
+
+  it("keeps human and administrator author labels unchanged", async () => {
+    hoisted.enabled.value = true;
+    const now = Date.now();
+    hoisted.boardActivity.mockResolvedValue({
+      items: [
+        {
+          source: "command",
+          id: "human",
+          at: now,
+          type: "MOVE_CARD",
+          actorId: "u-1",
+          actorType: "human",
+          cardId: "card-1",
+        },
+        {
+          source: "command",
+          id: "admin",
+          at: now - 1000,
+          type: "CREATE_CARD",
+          actorId: "admin-1",
+          actorType: "admin",
+          cardId: "card-2",
+        },
+      ],
+      nextCursor: null,
+    });
+
+    renderWatch();
+
+    const entries = await screen.findAllByTestId("watch-entry");
+    const human = entries.find(
+      (entry) =>
+        entry.querySelector('[data-testid="watch-entry-actor-name"]')
+          ?.textContent === "Ada",
+    );
+    const admin = entries.find(
+      (entry) =>
+        entry.querySelector('[data-testid="watch-entry-actor-name"]')
+          ?.textContent === "Administrator",
+    );
+    expect(human).toBeDefined();
+    expect(admin).toBeDefined();
+    expect(
+      human?.querySelector('[data-testid="actor-agent-badge"]'),
+    ).toBeNull();
+    expect(
+      admin?.querySelector('[data-testid="actor-agent-badge"]'),
+    ).toBeNull();
+    expect(
+      human?.querySelector('[data-testid="watch-entry-actor-owner"]'),
+    ).toBeNull();
+    expect(admin).not.toHaveTextContent("admin-1");
+  });
+
+  it("uses the token name on a loaded history page", async () => {
+    hoisted.enabled.value = true;
+    const now = Date.now();
+    hoisted.boardActivity.mockImplementation(
+      async (_boardId: string, cursor?: string) => {
+        if (!cursor) {
+          return {
+            items: [
+              {
+                source: "command",
+                id: "new-human",
+                at: now,
+                type: "CREATE_CARD",
+                actorId: "u-1",
+                cardId: "card-1",
+              },
+            ],
+            nextCursor: "cur-1",
+          };
+        }
+        return {
+          items: [
+            {
+              source: "command",
+              id: "old-agent",
+              at: now - 60_000,
+              type: "MOVE_CARD",
+              actorId: "u-2",
+              actorType: "agent",
+              apiTokenId: "token-history",
+              agentSessionId: "session-history",
+              agentName: "History agent",
+              cardId: "card-2",
+            },
+          ],
+          nextCursor: null,
+        };
+      },
+    );
+
+    renderWatch();
+
+    fireEvent.click(await screen.findByTestId("watch-page-2"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-entry-actor-name")).toHaveTextContent(
+        "History agent",
+      ),
+    );
+    expect(screen.getByTestId("watch-entry-actor-owner")).toHaveTextContent(
+      "Grace",
+    );
+    expect(screen.getByTestId("actor-agent-badge")).toHaveTextContent("AI");
+  });
+
+  it("uses the token name for a new live event", async () => {
+    hoisted.enabled.value = true;
+    const live = seededLive();
+    hoisted.boardActivity.mockResolvedValue({ items: [], nextCursor: null });
+
+    renderWatch(live);
+    expect(await screen.findByText("No activity yet")).toBeInTheDocument();
+
+    hoisted.boardActivity.mockResolvedValue({
+      items: [
+        {
+          source: "activity",
+          id: "live-agent",
+          at: Date.now(),
+          type: "comment_added",
+          actorId: "u-2",
+          actorType: "agent",
+          apiTokenId: "token-live",
+          agentSessionId: "session-live-1",
+          runId: "run-live-1",
+          agentName: "Live agent",
+          cardId: "card-1",
+          changes: [{ field: "comment", from: null, to: "Picked it up" }],
+        },
+      ],
+      nextCursor: null,
+    });
+    act(() => {
+      live.activity.publish({
+        type: "activity",
+        id: "live-agent",
+        boardId: BOARD_ID,
+        cardId: "card-1",
+        at: Date.now(),
+        kind: "comment_added",
+        actorId: "u-2",
+        actorType: "agent",
+        apiTokenId: "token-live",
+        agentSessionId: "session-live-1",
+        runId: "run-live-1",
+        agentName: "Live agent",
+      });
+    });
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("watch-entry-actor-name")).toHaveTextContent(
+          "Live agent",
+        ),
+      { timeout: 3000 },
+    );
+    expect(screen.getByTestId("watch-entry-actor-owner")).toHaveTextContent(
+      "Grace",
+    );
+    expect(screen.getByTestId("actor-agent-badge")).toHaveTextContent("AI");
+    // Session and run attribution survive the move to the author column.
+    expect(screen.getByTestId("agent-attribution-session")).toHaveAttribute(
+      "title",
+      "session: session-live-1",
+    );
+    expect(screen.getByTestId("agent-attribution-run")).toHaveAttribute(
+      "title",
+      "run: run-live-1",
+    );
   });
 
   it("lists recently-active agents apart from the humans online", async () => {
