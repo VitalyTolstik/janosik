@@ -8,14 +8,17 @@ import {
   ArrowDownUp,
   Gauge,
   Pencil,
+  Signal,
   Trash2,
 } from "lucide-react";
 
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { useI18n } from "@/i18n";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -46,6 +49,7 @@ const SORT_ITEMS: Array<{ sortBy: ColumnSortBy; icon: typeof Clock4 }> = [
   { sortBy: "createdAt", icon: Clock4 },
   { sortBy: "dueDate", icon: CalendarClock },
   { sortBy: "title", icon: ArrowDownAZ },
+  { sortBy: "priority", icon: Signal },
 ];
 
 /**
@@ -66,6 +70,9 @@ export function ColumnMenu({
   duplicateDisabledReason,
 }: ColumnMenuProps) {
   const { t } = useI18n();
+  // Radix always opens a submenu to the right; at phone width it would run
+  // past the viewport, so the criteria are inlined instead.
+  const narrow = useMediaQuery("(max-width: 639px)");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -91,20 +98,34 @@ export function ColumnMenu({
           <CopyPlus className="h-4 w-4" />
           {t("column.duplicate")}
         </DropdownMenuItem>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            <ArrowDownUp className="h-4 w-4" />
-            {t("column.sort")}
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-44">
+        {narrow ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t("column.sort")}</DropdownMenuLabel>
             {SORT_ITEMS.map(({ sortBy, icon: Icon }) => (
               <DropdownMenuItem key={sortBy} onClick={() => onSort(sortBy)}>
                 <Icon className="h-4 w-4" />
                 {t(`column.sort.${sortBy}`)}
               </DropdownMenuItem>
             ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+            <DropdownMenuSeparator />
+          </>
+        ) : (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <ArrowDownUp className="h-4 w-4" />
+              {t("column.sort")}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-44">
+              {SORT_ITEMS.map(({ sortBy, icon: Icon }) => (
+                <DropdownMenuItem key={sortBy} onClick={() => onSort(sortBy)}>
+                  <Icon className="h-4 w-4" />
+                  {t(`column.sort.${sortBy}`)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuItem onClick={onSetWipLimit}>
           <Gauge className="h-4 w-4" />
           {t("column.wipLimit")}

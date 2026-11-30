@@ -1230,6 +1230,7 @@
   "column.sort": "Сортировать карточки",
   "column.sort.createdAt": "По дате создания",
   "column.sort.dueDate": "По сроку",
+  "column.sort.priority": "По приоритету",
   "column.sort.title": "По названию",
   "column.style.band": "Полоса в шапке",
   "column.style.dot": "Точка",

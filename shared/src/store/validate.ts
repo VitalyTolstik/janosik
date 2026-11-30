@@ -945,9 +945,11 @@ function parseAction(action: Json): BoardAction {
       result = out();
       result.columnId = id("columnId");
       if (
-        !["createdAt", "dueDate", "title"].includes(action.sortBy as string)
+        !["createdAt", "dueDate", "title", "priority"].includes(
+          action.sortBy as string,
+        )
       ) {
-        fail("action.sortBy", "must be createdAt, dueDate or title");
+        fail("action.sortBy", "must be createdAt, dueDate, title or priority");
       }
       result.sortBy = action.sortBy;
       break;

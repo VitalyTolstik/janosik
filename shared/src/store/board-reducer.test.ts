@@ -10,6 +10,7 @@ import {
 } from "./board-reducer";
 import type { Board, Card } from "../types/kanban";
 import { LIMITS, UNTITLED_CARD_TITLE } from "../types/kanban";
+import { invert } from "./invert";
 
 /**
  * Tests for the pure board reducer — the core move logic (cards within and
@@ -1718,6 +1719,7 @@ describe("boardReducer — SORT_COLUMN", () => {
     title: string,
     createdAt: number,
     dueDate?: number,
+    priority?: Card["priority"],
   ) {
     return {
       id,
@@ -1726,6 +1728,7 @@ describe("boardReducer — SORT_COLUMN", () => {
       createdAt,
       updatedAt: createdAt,
       ...(dueDate !== undefined ? { dueDate } : {}),
+      ...(priority !== undefined ? { priority } : {}),
     };
   }
   /** Board with one column holding cards c1..c3 in that (manual) order. */
@@ -1770,6 +1773,167 @@ describe("boardReducer — SORT_COLUMN", () => {
     });
     // c2 (earliest) → c1 (later) → c3 (no date, last).
     expect(next.columns[0].cardIds).toEqual(["c2", "c1", "c3"]);
+  });
+
+  /** One column with the given priorities, in manual order p0..pN. */
+  function priorityBoard(
+    priorities: Array<Card["priority"] | undefined>,
+  ): Board {
+    const ids = priorities.map((_, index) => `p${index}`);
+    const cards = Object.fromEntries(
+      priorities.map((priority, index) => [
+        ids[index],
+        {
+          id: ids[index],
+          title: `Card ${index}`,
+          labelIds: [] as string[],
+          createdAt: now + index,
+          updatedAt: now + index,
+          ...(priority !== undefined ? { priority } : {}),
+        },
+      ]),
+    );
+    return {
+      ...freshBoard(),
+      columns: [{ id: "col-x", title: "X", cardIds: ids, createdAt: 1 }],
+      cards,
+      labels: [],
+    };
+  }
+
+  it("sorts by the shared priority ladder from blocker to lowest", () => {
+    const board = priorityBoard([
+      "lowest",
+      "high",
+      "blocker",
+      "medium",
+      "highest",
+      "low",
+    ]);
+    const next = reduceBoard(board, {
+      type: "SORT_COLUMN",
+      columnId: "col-x",
+      sortBy: "priority",
+    });
+    expect(next.columns[0].cardIds).toEqual([
+      "p2", // blocker
+      "p4", // highest
+      "p1", // high
+      "p3", // medium
+      "p5", // low
+      "p0", // lowest
+    ]);
+  });
+
+  it("treats an unset priority as medium and keeps equal groups stable", () => {
+    const board = priorityBoard([
+      undefined, // p0
+      "low", // p1
+      "high", // p2
+      undefined, // p3
+      "blocker", // p4
+      "high", // p5
+      undefined, // p6
+    ]);
+    const next = reduceBoard(board, {
+      type: "SORT_COLUMN",
+      columnId: "col-x",
+      sortBy: "priority",
+    });
+    // Blocker first; the two highs keep p2 → p5; the three unset cards rank
+    // as medium and keep p0 → p3 → p6; low last.
+    expect(next.columns[0].cardIds).toEqual([
+      "p4",
+      "p2",
+      "p5",
+      "p0",
+      "p3",
+      "p6",
+      "p1",
+    ]);
+  });
+
+  it("is a no-op for an empty or already priority-sorted column", () => {
+    const empty = priorityBoard([]);
+    expect(
+      reduceBoard(empty, {
+        type: "SORT_COLUMN",
+        columnId: "col-x",
+        sortBy: "priority",
+      }),
+    ).toBe(empty);
+
+    const sorted = priorityBoard(["blocker", "medium", "lowest"]);
+    const once = reduceBoard(sorted, {
+      type: "SORT_COLUMN",
+      columnId: "col-x",
+      sortBy: "priority",
+    });
+    const twice = reduceBoard(once, {
+      type: "SORT_COLUMN",
+      columnId: "col-x",
+      sortBy: "priority",
+    });
+    expect(twice).toBe(once);
+  });
+
+  it("sorts the whole column behind a filtered view", () => {
+    // A filter renders only a subset, but the command has no subset input:
+    // the stored order of every card in the column is rewritten.
+    const board = priorityBoard(["low", "blocker", "medium", "highest"]);
+    const next = reduceBoard(board, {
+      type: "SORT_COLUMN",
+      columnId: "col-x",
+      sortBy: "priority",
+    });
+    expect(next.columns[0].cardIds).toEqual(["p1", "p3", "p2", "p0"]);
+  });
+
+  it("undoes a priority sort back to the exact previous order", () => {
+    const board = priorityBoard(["medium", "lowest", "blocker", "high"]);
+    const action: BoardAction = {
+      type: "SORT_COLUMN",
+      boardId: board.id,
+      columnId: "col-x",
+      sortBy: "priority",
+      at: now,
+    };
+    const sorted = boardReducer([board], action)[0];
+    expect(sorted.columns[0].cardIds).toEqual(["p2", "p3", "p0", "p1"]);
+    const inverse = invert(board, action);
+    expect(inverse).not.toBeNull();
+    const restored = boardReducer([sorted], inverse!)[0];
+    expect(restored.columns[0].cardIds).toEqual(board.columns[0].cardIds);
+  });
+
+  it("does not reorder a column when a card's priority changes", () => {
+    const board = priorityBoard(["lowest", "blocker", "high"]);
+    const next = reduceBoard(board, {
+      type: "SET_CARD_PRIORITY",
+      cardId: "p0",
+      priority: "highest",
+    });
+    expect(next.columns[0].cardIds).toEqual(board.columns[0].cardIds);
+    expect(next.cards.p0.priority).toBe("highest");
+  });
+
+  it("lets a manual move override the priority order afterwards", () => {
+    const board = priorityBoard(["lowest", "blocker", "high"]);
+    const sorted = reduceBoard(board, {
+      type: "SORT_COLUMN",
+      columnId: "col-x",
+      sortBy: "priority",
+    });
+    expect(sorted.columns[0].cardIds).toEqual(["p1", "p2", "p0"]);
+    const moved = reduceBoard(sorted, {
+      type: "MOVE_CARD",
+      cardId: "p0",
+      fromColumnId: "col-x",
+      fromIndex: 2,
+      toColumnId: "col-x",
+      toIndex: 0,
+    });
+    expect(moved.columns[0].cardIds).toEqual(["p0", "p1", "p2"]);
   });
 
   it("keeps cards when the column already matches the order", () => {

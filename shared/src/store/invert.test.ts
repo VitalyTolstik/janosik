@@ -96,6 +96,7 @@ function fixture(): Board {
       "c-1": card("c-1", "Zebra", {
         description: "Notes",
         labelIds: ["l-1", "l-2"],
+        priority: "low",
         dueDate: 1_700_000_500_000,
         cover: { type: "color", value: "blue" },
         links: [{ id: "lk-1", type: "blocks", targetCardId: "c-4" }],
@@ -213,6 +214,7 @@ const PLANS: Record<BoardAction["type"], Plan> = {
   SORT_COLUMN: [
     { type: "SORT_COLUMN", columnId: "col-a", sortBy: "title", at: AT },
     { type: "SORT_COLUMN", columnId: "col-a", sortBy: "dueDate", at: AT },
+    { type: "SORT_COLUMN", columnId: "col-a", sortBy: "priority", at: AT },
   ],
   SET_COLUMN_CARD_ORDER: [
     {

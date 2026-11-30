@@ -59,6 +59,7 @@ const validActions: BoardAction[] = [
     newCardIds: ["card-2"],
   }),
   action({ type: "SORT_COLUMN", columnId: "col-1", sortBy: "dueDate" }),
+  action({ type: "SORT_COLUMN", columnId: "col-1", sortBy: "priority" }),
   action({
     type: "SET_COLUMN_CARD_ORDER",
     columnId: "col-1",

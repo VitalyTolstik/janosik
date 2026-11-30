@@ -1170,6 +1170,7 @@
   "column.sort": "Sort cards",
   "column.sort.createdAt": "By creation date",
   "column.sort.dueDate": "By due date",
+  "column.sort.priority": "By priority",
   "column.sort.title": "By title",
   "column.style.band": "Header band",
   "column.style.dot": "Dot",
