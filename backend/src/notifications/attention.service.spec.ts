@@ -334,7 +334,7 @@ describe("AttentionService", () => {
       recipient("mentioned-1"),
       recipient("mentioned-2"),
     ]);
-    const { service, mail } = makeService(prisma);
+    const { service, mail, templates } = makeService(prisma);
     const input = {
       boardId: "board-1",
       cardId: "card-1",
@@ -356,8 +356,56 @@ describe("AttentionService", () => {
     expect(rows.every((row) => row.type === "comment.mention")).toBe(true);
     expect(rows.every((row) => row.commentId === "comment-1")).toBe(true);
     expect(rows[0]!.body).toContain("Ping @Bob");
-    expect((rows[0]!.data as { authorName: string }).authorName).toBe("Alice");
+    expect(rows[0]!.data).toEqual(
+      expect.objectContaining({
+        cardId: "card-1",
+        commentId: "comment-1",
+        actorId: "author",
+        actorName: "Alice",
+        boardTitle: "Board",
+        cardTitle: "Card",
+        excerpt: "Ping @Bob",
+        // Compatibility aliases for pre-INBOX-06 rows/clients.
+        authorId: "author",
+        authorName: "Alice",
+      }),
+    );
     expect(mail.create).toHaveBeenCalledTimes(2);
+    // The letter gets only board/card/actor: the excerpt is in-app only.
+    expect(templates.attentionEmail).toHaveBeenCalledWith(
+      "comment.mention",
+      { board: "Board", card: "Card", actor: "Alice" },
+      "en",
+    );
+    const mailPayloads = (mail.create as unknown as jest.Mock).mock.calls.map(
+      ([call]: [{ data: { message: Record<string, unknown> } }]) =>
+        JSON.stringify(call.data.message),
+    );
+    expect(
+      mailPayloads.every((payload) => !payload.includes("Ping @Bob")),
+    ).toBe(true);
+  });
+
+  it("stores a plain, bounded excerpt in the mention snapshot (INBOX-06)", async () => {
+    const { prisma, rows } = makePrisma([recipient("mentioned-1")]);
+    const { service } = makeService(prisma);
+
+    await service.notifyCommentMention({
+      boardId: "board-1",
+      cardId: "card-1",
+      commentId: "comment-1",
+      authorId: "author",
+      actorName: "Alice",
+      mentionedUserIds: ["mentioned-1"],
+      excerpt: `**Ping** @Bob ${"long ".repeat(60)}`,
+    });
+    await flush();
+
+    const data = rows[0]!.data as { excerpt: string };
+    expect(data.excerpt.startsWith("Ping @Bob")).toBe(true);
+    expect(data.excerpt).not.toContain("**");
+    expect([...data.excerpt].length).toBeLessThanOrEqual(160);
+    expect(rows[0]!.body).toContain(data.excerpt);
   });
 
   it("does not resurrect a mention row after the comment is deleted", async () => {

@@ -2677,8 +2677,10 @@ export interface AttentionNotificationDto {
   body: string | null;
   /**
    * Small, non-sensitive context: ids, risk, action, limit, current.
-   * Assignment rows name the actor in `actorName`; mention rows name the
-   * comment author in `authorName`.
+   * Assignment rows name the actor in `actorName`; new mention rows carry
+   * `actorId`, `actorName`, `boardTitle`, `cardTitle` and an `excerpt`
+   * (plain text, max 160 characters). Legacy mention rows only have
+   * `authorId`/`authorName` plus ids, so clients fall back to `title`/`body`.
    */
   data: Record<string, unknown> | null;
   /** Unix ms; null while unread. */

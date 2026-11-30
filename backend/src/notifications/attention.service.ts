@@ -9,6 +9,7 @@ import { Prisma, Role } from "@prisma/client";
 import {
   NOTIFICATION_CATEGORY_FILTERS,
   NOTIFICATION_TYPES_BY_CATEGORY,
+  commentPlainExcerpt,
   extractMentionUserIds,
   isNotificationCategoryFilter,
   notificationCategory,
@@ -434,12 +435,18 @@ export class AttentionService {
         await this.members(input.boardId, input.mentionedUserIds)
       ).filter((recipient) => recipient.id !== input.authorId);
       if (recipients.length === 0) return;
+      // INBOX-06: the row snapshot is plain text only. The service boundary
+      // re-runs the excerpt helper so an unexpected caller can never persist
+      // markup, HTML or more than the documented 160 characters.
+      const excerpt = commentPlainExcerpt(input.excerpt);
       await this.notify({
         type: "comment.mention",
         boardId: input.boardId,
         commentId: input.commentId,
         dedupKey: `comment.mention:${input.commentId}`,
         recipients,
+        // The letter intentionally stays excerpt-free; only the inbox row
+        // gets the snapshot below.
         emailVars: () => ({
           board,
           card: card.title,
@@ -451,13 +458,21 @@ export class AttentionService {
               board,
               card: card.title,
               actor: input.actorName,
-              excerpt: input.excerpt,
+              excerpt,
             },
             locale,
           ),
         data: {
+          // INBOX-06 structured snapshot for a rich in-app row. `authorId` /
+          // `authorName` remain as compatibility aliases for rows and clients
+          // written before the rename.
           cardId: input.cardId,
           commentId: input.commentId,
+          actorId: input.authorId,
+          ...(input.actorName !== null ? { actorName: input.actorName } : {}),
+          boardTitle: board,
+          cardTitle: card.title,
+          excerpt,
           authorId: input.authorId,
           ...(input.actorName !== null ? { authorName: input.actorName } : {}),
         },
