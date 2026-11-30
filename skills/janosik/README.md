@@ -4,8 +4,8 @@ A behaviour playbook for AI agents working a [Janosik](../../README.md) board
 through the [`@janosik/mcp`](../../mcp) MCP server. The MCP tools are the agent's
 _hands_ on the board; this skill is its _manners_ — how to claim a card before
 working it, when to comment, how to fill a card so it stands on its own, how the
-columns flow, and what to do when a bug turns up (return the card with the
-evidence, keep the history).
+columns flow, when a many-subtask request becomes an epic, and what to do when a
+bug turns up (return the card with the evidence, keep the history).
 
 It is plain markdown with a `SKILL.md` frontmatter, so any harness that speaks
 Agent Skills can load it. It **references the MCP tools by name** and never
@@ -70,6 +70,31 @@ board-bound (it reaches only its board)
 and/or **read-only** (it cannot write). A read-only agent can orient itself and
 report. A read-only key refuses writes; MCP read-only mode omits write tools
 entirely. Separate keys on one account still share a claim identity.
+
+## First run: the agent asks for a key
+
+The agent cannot create a key. On first contact it should stop and give the user
+a short guide: open **Account → API keys** (`?account=tokens`), create a
+**Reviewer** key for the main agent (read/write + move to Done), or a **Worker**
+key for a writer subagent (content writes, no Done). Put the `jnk_…` value in
+the MCP host config as `JANOSIK_TOKEN`, restart the client, then say "ready".
+
+For a writer subagent, give it its own Worker key and a paste-ready prompt:
+
+> You are the writer subagent for Janosik board `<board-id>`. Read card
+> `<card-id>` and its comments first. Do only the content work described there.
+> Do not merge, deploy, move the card to Done, or change board settings. Comment
+> progress and evidence on the card; if the card is wrong or blocked, move it
+> back and say why. Report the commit/PR and what you checked.
+
+Read the prompt before launching the subagent; adjust the card id and scope.
+Never put the key in a card, comment or report.
+
+If the board has **Control transitions between columns** enabled, the agent asks
+for an explicit confirmation before moving a card across a rule. You can move the
+card yourself in the browser, or ask a board admin to change the rule in
+**Board settings → Workflow**. Destructive actions are approved in **Agent
+control → Inbox** on the board, not in a chat reply.
 
 ## Files
 

@@ -3,6 +3,25 @@
 Read only the sections relevant to the user's request. Tool schemas determine
 exact parameters and limits; do not infer missing tools from this guide.
 
+### First contact
+
+A key is created only in a browser session: **Account → API keys**
+(`?account=tokens`) — MCP cannot mint, list or rotate keys. When the tools are
+missing or the first call returns `401`, do not guess ids or ask for the key in a
+card/comment; give the user the short guide from `SKILL.md` and wait for
+"ready". Recommended split:
+
+| Agent | Preset | Why |
+| --- | --- | --- |
+| main agent / reviewer | `reviewer` | reads, writes and may enter a done column |
+| writer subagent | `worker` | writes content, cannot enter Done |
+| read-only reconnaissance | `observer` | no writes |
+| board/member administration | `admin` | only when the task needs it |
+
+Scope the key to the board when the work is board-specific, keep it short-lived,
+and put the value in `JANOSIK_TOKEN` in the MCP host environment. Never paste the
+key into card content, comments, reports or a PR.
+
 ## Connect and manage API keys
 
 The operator creates a key in the app under **Account → API keys**, using a
@@ -44,7 +63,8 @@ key aimed at another board, or a session-only route. Destructive tools answer
 409 `approval_required` without a trusted-CI key. That response carries the
 created `approvalId`, `planHash` and `expiresAt`; use
 `janosik_get_approval`/`janosik_wait_for_decision`, let a human board ADMIN
-decide in the browser, then repeat the identical call with its `approvalId`.
+decide in **Agent control → Inbox** on the board, then repeat the identical
+call with its `approvalId`.
 `janosik_cancel_approval` withdraws your own pending request. Never self-approve
 or change the plan between request and apply. A missing tool can indicate a
 disabled group or MCP read-only mode.
@@ -65,8 +85,10 @@ request.
   contract and named transition conditions before moving it into a done column.
 - Duplicate only when a separate card or column is wanted. Duplication is not a
   substitute for moving or unarchiving, and repeated duplicate calls create copies.
-- Group a plan in a board epic with `janosik_create_epic`. Pass the epic id
-  as `epicId` to card create or update, or null on update to clear membership.
+- Group a multi-card outcome in an epic with `janosik_create_epic`: 3+ independent
+  subtasks, a roadmap, or several reviewable cards. A single change stays one
+  card. Pass the epic id as `epicId` to card create or update, or null on update
+  to clear membership.
   Read progress with `janosik_get_board` using `detail: "summary"`. Pass
   `epicId` to see its subtasks and their columns. Complete or reopen with
   `janosik_update_epic`. Deletion requires an admin token, follows the
