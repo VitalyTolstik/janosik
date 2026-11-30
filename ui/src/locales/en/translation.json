@@ -957,6 +957,7 @@
   "card.archiveConfirmYes": "Yes, archive",
   "card.assignee.assignedTo": "Assigned to {{name}}",
   "card.assignee.empty": "No matching people",
+  "card.assignee.none": "Assignee: None",
   "card.assignee.searchPlaceholder": "Search people…",
   "card.assignee.unassigned": "Unassigned",
   "card.assigneeLabel": "Assignee",

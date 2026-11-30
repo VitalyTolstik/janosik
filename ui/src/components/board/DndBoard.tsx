@@ -173,6 +173,10 @@ export function DndBoard({
 }: DndBoardProps) {
   const { board, addColumn, moveCard, moveColumn } = useBoard();
   const { role } = useBoardAccess();
+  // JC-025: the empty assignee avatar is an editing affordance. Unknown role
+  // (still loading) stays non-interactive; MEMBER/ADMIN get it on editable
+  // boards, VIEWER/archived/public boards never do.
+  const canAssign = !readOnly && (role === "ADMIN" || role === "MEMBER");
   const selection = useCardSelection();
   const columnStyle = board?.columnStyle ?? DEFAULT_COLUMN_ACCENT_STYLE;
   const { tp, t } = useI18n();
@@ -1055,6 +1059,7 @@ export function DndBoard({
                 onCardClick={handleCardClick}
                 density={density}
                 readOnly={readOnly}
+                canAssign={canAssign}
                 columnStyle={columnStyle}
                 workflowBlockedReason={workflowBlockedReason}
                 canDuplicateColumn={
