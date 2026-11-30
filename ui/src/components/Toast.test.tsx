@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider, useToast } from "@/components/Toast";
@@ -24,6 +24,12 @@ function Trigger() {
       </button>
       <button type="button" onClick={() => toast.error("Offline")}>
         push error
+      </button>
+      <button type="button" onClick={() => toast.warning("Careful")}>
+        push warning
+      </button>
+      <button type="button" onClick={() => toast.info("FYI")}>
+        push info
       </button>
     </>
   );
@@ -56,20 +62,60 @@ describe("Toast", () => {
       screen.getByRole("region", { name: "Notifications" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Board saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Success");
   });
 
-  it("exposes the region the agent sheet lifts above its footer", () => {
+  it("renders all four tone titles with the caller's message", () => {
+    renderToasts();
+    fireEvent.click(screen.getByRole("button", { name: "push" }));
+    fireEvent.click(screen.getByRole("button", { name: "push error" }));
+    fireEvent.click(screen.getByRole("button", { name: "push warning" }));
+    fireEvent.click(screen.getByRole("button", { name: "push info" }));
+
+    expect(
+      screen.getByRole("heading", { name: "Success" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Error" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Warning" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Info" })).toBeInTheDocument();
+    // Warnings and errors interrupt; success/info stay polite.
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    expect(screen.getByText("Offline").closest("[role=alert]")).toHaveAttribute(
+      "data-variant",
+      "error",
+    );
+  });
+
+  it("puts the newest toast first so the stack grows downward", () => {
+    renderToasts();
+    fireEvent.click(screen.getByRole("button", { name: "push info" }));
+    fireEvent.click(screen.getByRole("button", { name: "push" }));
+
+    const region = screen.getByRole("region", { name: "Notifications" });
+    const cards = within(region).getAllByTestId("toast");
+    expect(cards[0]).toHaveTextContent("Board saved");
+    expect(cards[1]).toHaveTextContent("FYI");
+  });
+
+  it("anchors the stack top-right below the header and the phone sheet close button", () => {
     renderToasts();
 
     const region = screen.getByRole("region", { name: "Notifications" });
     expect(region.className).toContain("janosik-toast-region");
-    expect(region.className).toContain(
-      "bottom-[calc(1rem_+_env(safe-area-inset-bottom)_+_var(--janosik-bulk-bar-inset,0px))]",
-    );
-    // The surface-aware offset is a bottom lift, not a top move: staying at
-    // the top covered the phone sheet's close button.
-    expect(region.className).not.toContain("max-md:top-");
-    expect(region.className).not.toContain("max-md:bottom-auto");
+    expect(region.className).toContain("fixed");
+    expect(region.className).toContain("right-");
+    expect(region.className).toContain("flex-col");
+    expect(region.className).not.toContain("bottom-");
+    // 7rem clears the 390 px phone header (105 px), the 52 px desktop header
+    // plus the board toolbar under it, and the 44 px admin top bar; the sheet
+    // publishes the bottom of its wrapped header when that is taller, keeping
+    // the phone close button (top 8 + 44 px) clickable.
+    expect(region.style.top).toContain("7rem");
+    expect(region.style.top).toContain("env(safe-area-inset-top)");
+    expect(region.style.top).toContain("var(--janosik-toast-top-inset");
   });
 
   it("auto-dismisses after 4.5 seconds", () => {
@@ -125,7 +171,8 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "push" }));
     fireEvent.click(screen.getByRole("button", { name: "push error" }));
     fireEvent.click(screen.getByRole("button", { name: "push error" }));
-    expect(screen.getAllByRole("status")).toHaveLength(4);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
     expect(screen.getAllByText("Board saved")).toHaveLength(2);
     expect(screen.getAllByText("Offline")).toHaveLength(2);
   });

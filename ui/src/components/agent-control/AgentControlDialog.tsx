@@ -99,6 +99,16 @@ export function AgentControlDialog({
           ? Math.max(0, Math.ceil(window.innerHeight - rect.top))
           : 0;
       root.style.setProperty("--agent-control-toast-offset", `${offset}px`);
+      // The top-right toast stack must clear this sheet's close button. The
+      // phone header wraps, so measure it instead of guessing; the toast
+      // region takes the larger of its normal header clearance and this value.
+      const header = surface.querySelector<HTMLElement>(".ac-head");
+      const headerRect = header?.getBoundingClientRect();
+      const topInset =
+        headerRect !== undefined && headerRect.height > 0
+          ? Math.max(0, Math.ceil(headerRect.bottom + 8))
+          : 0;
+      root.style.setProperty("--janosik-toast-top-inset", `${topInset}px`);
     };
     const attach = (): boolean => {
       const next = document.querySelector<HTMLElement>(
@@ -133,6 +143,7 @@ export function AgentControlDialog({
       window.removeEventListener("resize", sync);
       delete root.dataset.agentControlOpen;
       root.style.removeProperty("--agent-control-toast-offset");
+      root.style.removeProperty("--janosik-toast-top-inset");
     };
   }, [open]);
   useEffect(() => {

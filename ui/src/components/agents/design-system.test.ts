@@ -188,15 +188,19 @@ describe("agent design system (TASK-179.9)", () => {
     );
   });
 
-  it("lifts the global toast stack above the agent sheet footer", () => {
+  it("keeps the top-right toast stack clear of the agent sheet header", () => {
     expect(agentControlDialog).toContain(
       'root.dataset.agentControlOpen = "true"',
     );
-    expect(agentControlDialog).toContain("--agent-control-toast-offset");
-    expect(agentControlCss).toContain(
+    // The toast stack moved to the top-right, so the sheet now publishes the
+    // bottom of its (possibly wrapped) header as a top inset.
+    expect(agentControlDialog).toContain("--janosik-toast-top-inset");
+    expect(agentControlDialog).toContain(
+      'querySelector<HTMLElement>(".ac-head")',
+    );
+    expect(agentControlCss).not.toContain(
       'html[data-agent-control-open="true"] .janosik-toast-region',
     );
-    expect(agentControlCss).toContain("var(--agent-control-toast-offset, 0px)");
   });
 
   it("keeps tablet touch controls at 44 px", () => {
