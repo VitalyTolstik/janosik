@@ -136,7 +136,7 @@ for (const width of [390, 1440]) {
       await expect(
         activeTile.getByText(labelName, { exact: true }),
       ).toBeVisible();
-      await expect(activeTile).toHaveCSS("height", "112px");
+      await expect(activeTile).toHaveCSS("height", "132px");
       expect(
         (
           await activeTile
@@ -469,11 +469,14 @@ test("keyboard drag sorts epic siblings", async ({ page, board }) => {
   await page.keyboard.press("Space");
   const overlay = page.getByTestId("card-drag-overlay");
   await expect(overlay).toBeVisible();
-  const start = (await overlay.boundingBox())!.y;
+  const firstTop = (await siblings.first().boundingBox())!.y;
   await page.keyboard.press("ArrowDown");
+  // Wait until the sortable preview has committed the keyboard move: the
+  // drop key reads the last rendered `over`, so ending too early would send
+  // a move to the card's current slot.
   await expect
-    .poll(async () => (await overlay.boundingBox())?.y)
-    .toBeGreaterThan(start + 50);
+    .poll(async () => (await siblings.first().boundingBox())?.y)
+    .toBeLessThan(firstTop - 20);
   const move = nextCommand(page, "MOVE_CARD");
   await page.keyboard.press("Space");
   const result = await move;
@@ -535,7 +538,7 @@ for (const width of [390, 1440]) {
     await expect(activeTile.locator("..")).toHaveCSS("height", "64px");
     await expect(
       page.locator(`[data-epic-child="${active.id}"]`).first(),
-    ).toHaveCSS("height", "56px");
+    ).toHaveCSS("height", "72px");
     await expect(
       page.getByRole("button", { name: "Add subtask" }).locator(".."),
     ).toHaveCSS("height", "52px");
