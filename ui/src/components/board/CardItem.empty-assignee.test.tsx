@@ -200,6 +200,26 @@ describe("empty assignee avatar (JC-025)", () => {
     );
   });
 
+  it("keeps four medium labels on one ellipsizing row", () => {
+    // 390px full density: pr-12 leaves ~196px. Four chips must shrink and
+    // ellipsize on the single visible row, never wrap into the clipped line.
+    const labels: Label[] = [
+      { id: "l-1", name: "Design", color: "blue" },
+      { id: "l-2", name: "Backend", color: "green" },
+      { id: "l-3", name: "Urgent", color: "red" },
+      { id: "l-4", name: "Docs", color: "amber" },
+    ];
+    renderCard({ labels });
+
+    const labelRow = screen.getByTestId("card-labels");
+    expect(labelRow.children).toHaveLength(4);
+    expect(labelRow.classList.contains("flex-nowrap")).toBe(true);
+    expect(labelRow.classList.contains("flex-wrap")).toBe(false);
+    for (const chip of labelRow.children) {
+      expect(chip.querySelector(".truncate")).not.toBeNull();
+    }
+  });
+
   it("shows the localized tooltip", async () => {
     renderCard();
     const user = userEvent.setup();

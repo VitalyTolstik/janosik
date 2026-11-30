@@ -674,10 +674,10 @@ function CardItemView({
                 className={cn(
                   "flex h-[19px] shrink-0 flex-wrap content-start items-center gap-1 overflow-hidden",
                   showEmptyAssignee && "pr-12 lg:pr-9",
-                  // A three-label card keeps all chips on their one visible
-                  // row: they shrink/ellipsize instead of wrapping under the
-                  // empty avatar's reserved lane.
-                  showEmptyAssignee && labels.length <= 3 && "flex-nowrap",
+                  // Every label keeps its one visible row while the empty
+                  // avatar lane is reserved: chips shrink/ellipsize instead
+                  // of wrapping into the clipped second line.
+                  showEmptyAssignee && "flex-nowrap",
                 )}
               >
                 {labels.map((label) => (
