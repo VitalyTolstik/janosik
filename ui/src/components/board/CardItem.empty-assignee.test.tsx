@@ -5,11 +5,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { DndContext, MouseSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext } from "@dnd-kit/sortable";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CardItem } from "@/components/board/CardItem";
+import { SortableCard } from "@/components/board/SortableCard";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nProvider } from "@/i18n";
 import {
@@ -62,13 +65,17 @@ function renderCard({
   card = baseCard,
   canAssign = true,
   readOnly = false,
+  compact = false,
   onClick,
+  onTouchDragStart,
   live,
 }: {
   card?: Card;
   canAssign?: boolean;
   readOnly?: boolean;
+  compact?: boolean;
   onClick?: (cardId: string) => void;
+  onTouchDragStart?: (event: React.TouchEvent<HTMLElement>) => void;
   live?: BoardLive;
 } = {}) {
   live ??= createBoardLive();
@@ -83,12 +90,63 @@ function renderCard({
             boardId="b-1"
             canAssign={canAssign}
             readOnly={readOnly}
+            compact={compact}
             onClick={onClick}
+            onTouchDragStart={onTouchDragStart}
           />
         </BoardLiveProvider>
       </TooltipProvider>
     </I18nProvider>,
   );
+}
+
+function DndCardHarness({ onDragStart }: { onDragStart: () => void }) {
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+  );
+  return (
+    <DndContext sensors={sensors} onDragStart={onDragStart}>
+      <SortableContext items={[baseCard.id]}>
+        <SortableCard
+          card={baseCard}
+          labels={[]}
+          boardId="b-1"
+          canAssign
+          onCardClick={() => {}}
+        />
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function renderDndCard() {
+  const onDragStart = vi.fn();
+  const live = createBoardLive();
+  live.members.set("b-1", MEMBERS);
+  render(
+    <I18nProvider>
+      <TooltipProvider delayDuration={0}>
+        <BoardLiveProvider live={live}>
+          <DndCardHarness onDragStart={onDragStart} />
+        </BoardLiveProvider>
+      </TooltipProvider>
+    </I18nProvider>,
+  );
+  return onDragStart;
+}
+
+function mouseDrag(target: Element) {
+  fireEvent.mouseDown(target, {
+    button: 0,
+    buttons: 1,
+    clientX: 100,
+    clientY: 100,
+  });
+  fireEvent.mouseMove(document, {
+    buttons: 1,
+    clientX: 120,
+    clientY: 120,
+  });
 }
 
 function emptyAvatar(): HTMLElement {
@@ -111,6 +169,13 @@ describe("empty assignee avatar (JC-025)", () => {
     expect(button.className).toContain("max-lg:w-11");
     expect(button.className).toContain("after:-inset-2.5");
     expect(button.className).toContain("focus-visible:ring-2");
+    expect(button.className).toContain("max-lg:focus-visible:ring-inset");
+  });
+
+  it("reserves the compact card-actions lane", () => {
+    renderCard({ compact: true });
+
+    expect(emptyAvatar().classList.contains("mr-10")).toBe(true);
   });
 
   it("shows the localized tooltip", async () => {
@@ -143,6 +208,23 @@ describe("empty assignee avatar (JC-025)", () => {
     expect(await screen.findByTestId("card-assignee-input")).toBeVisible();
     expect(screen.getByTestId("card-assignee-option-u-me")).toBeVisible();
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("closes on the first outside click and lets that click through", async () => {
+    const onClick = vi.fn();
+    renderCard({ onClick });
+    const user = userEvent.setup();
+
+    await user.click(emptyAvatar());
+    expect(await screen.findByTestId("card-assignee-input")).toBeVisible();
+
+    await user.click(screen.getByTestId("card-title"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("card-assignee-input")).toBeNull(),
+    );
+    // Radix must not swallow the gesture that dismissed the popover.
+    expect(onClick).toHaveBeenCalledExactlyOnceWith("c-1");
   });
 
   it("does not open the card when searching or picking a person", async () => {
@@ -221,5 +303,51 @@ describe("empty assignee avatar (JC-025)", () => {
     await user.keyboard(key);
 
     expect(await screen.findByTestId("card-assignee-input")).toBeVisible();
+  });
+});
+
+describe("empty assignee avatar drag isolation (JC-025)", () => {
+  it("does not start a card drag from the avatar trigger", () => {
+    const onDragStart = renderDndCard();
+
+    mouseDrag(emptyAvatar());
+
+    expect(onDragStart).not.toHaveBeenCalled();
+  });
+
+  it("does not start a card drag from the portaled picker content", async () => {
+    const onDragStart = renderDndCard();
+    fireEvent.click(emptyAvatar());
+    const input = await screen.findByTestId("card-assignee-input");
+
+    mouseDrag(input);
+
+    expect(onDragStart).not.toHaveBeenCalled();
+  });
+
+  it("stops touchstart on non-control picker content before the card handler", async () => {
+    const onTouchDragStart = vi.fn();
+    renderCard({ onTouchDragStart });
+    fireEvent.click(emptyAvatar());
+    const input = await screen.findByTestId("card-assignee-input");
+    const content = input.closest('[role="dialog"]') as HTMLElement;
+    const header = content.firstElementChild as HTMLElement;
+
+    fireEvent.touchStart(header, {
+      touches: [{ clientX: 100, clientY: 100, identifier: 1 }],
+    });
+
+    expect(onTouchDragStart).not.toHaveBeenCalled();
+  });
+
+  // The control runs last: a completed drag leaves dnd-kit's global click
+  // guard in place for the next gesture, which would mask the assertions.
+  it("control: the same gesture on the card face does start a drag", async () => {
+    const onDragStart = renderDndCard();
+
+    mouseDrag(screen.getByTestId("card-title"));
+
+    await waitFor(() => expect(onDragStart).toHaveBeenCalledTimes(1));
+    fireEvent.mouseUp(document);
   });
 });

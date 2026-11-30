@@ -599,6 +599,7 @@ function CardItemView({
                   boardId={boardId}
                   cardId={card.id}
                   variant="avatar"
+                  compact
                 />
               ) : null}
               {/* Foreign-change dot only — the animated ring is full-face. */}
@@ -773,6 +774,7 @@ function CardItemView({
                     boardId={boardId}
                     cardId={card.id}
                     variant="avatar"
+                    compact={compact}
                   />
                 ) : null}
               </div>

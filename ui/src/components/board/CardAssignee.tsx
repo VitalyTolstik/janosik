@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { useBoardActions } from "@/store/BoardContext";
 import { useBoardMembersList } from "@/store/board-live";
 import { splitHighlight } from "@/utils/filter";
@@ -40,6 +41,7 @@ export function CardAssignee({
   assigneeId,
   readOnly = false,
   variant = "row",
+  compact = false,
 }: {
   /** The board whose roster the search runs over. */
   boardId: string;
@@ -53,6 +55,13 @@ export function CardAssignee({
    * variant renders only the trigger and popover (no row label/readout).
    */
   variant?: "row" | "avatar";
+  /**
+   * The tile is in compact density. The "Card actions" button occupies the
+   * compact card's top-right corner (always on touch, on focus at desktop),
+   * which overlaps the bottom-right avatar; reserve its lane so both stay
+   * tappable.
+   */
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const { setCardAssign } = useBoardActions();
@@ -143,10 +152,16 @@ export function CardAssignee({
                   aria-label={t("card.assignee.none")}
                   // The tile opens its dialog on click and dnd-kit listens on
                   // the sortable wrapper: neither may win over the picker.
+                  // MouseSensor activates on mousedown, TouchSensor on
+                  // touchstart — stop both, plus pointerdown/click.
                   onPointerDown={(event) => event.stopPropagation()}
+                  onMouseDown={(event) => event.stopPropagation()}
                   onTouchStart={(event) => event.stopPropagation()}
                   onClick={(event) => event.stopPropagation()}
-                  className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2"
+                  className={cn(
+                    "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2 max-lg:focus-visible:ring-inset max-lg:focus-visible:ring-offset-0",
+                    compact && "mr-10",
+                  )}
                 >
                   <CircleUserRound className="h-3.5 w-3.5" aria-hidden />
                 </button>
@@ -185,8 +200,11 @@ export function CardAssignee({
         className="w-72 p-0"
         // Portaled content still bubbles through the card's React tree; a
         // search keystroke or an option click must not open the card dialog
-        // or become a drag start.
-        onPointerDown={(event) => event.stopPropagation()}
+        // or become a drag start. Do NOT stop `pointerdown`: Radix's
+        // dismissable layer has to see the end of the gesture, or the next
+        // outside click is swallowed (same reason as ColumnAccentPicker).
+        onMouseDown={(event) => event.stopPropagation()}
+        onTouchStart={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
