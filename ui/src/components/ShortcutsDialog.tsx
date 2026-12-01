@@ -32,6 +32,63 @@ function ShortcutRow({ action, keys }: { action: string; keys: string[] }) {
   );
 }
 
+interface ShortcutsTableProps {
+  filter?: boolean;
+  kanban?: boolean;
+  canEdit?: boolean;
+  /** Board or table view with bulk selection enabled. */
+  selectable?: boolean;
+}
+
+export function ShortcutsTable({
+  filter,
+  kanban,
+  canEdit,
+  selectable,
+}: ShortcutsTableProps) {
+  const { t } = useI18n();
+  const mod = MOD;
+
+  return (
+    <div data-testid="shortcuts-table" className="divide-y divide-border/60">
+      <ShortcutRow action={t("shortcuts.search")} keys={[`${mod}K`]} />
+      {filter ? (
+        <ShortcutRow action={t("shortcuts.filter")} keys={["/"]} />
+      ) : null}
+      {canEdit ? (
+        <>
+          <ShortcutRow action={t("shortcuts.undo")} keys={[`${mod}Z`]} />
+          <ShortcutRow
+            action={t("shortcuts.redo")}
+            keys={[`${mod}⇧Z`, `${mod}Y`]}
+          />
+        </>
+      ) : null}
+      {canEdit && selectable ? (
+        <ShortcutRow action={t("shortcuts.selectAll")} keys={[`${mod}A`]} />
+      ) : null}
+      {kanban ? (
+        <>
+          {canEdit ? (
+            <>
+              <ShortcutRow action={t("shortcuts.newCard")} keys={["N"]} />
+              <ShortcutRow action={t("shortcuts.newColumn")} keys={["C"]} />
+            </>
+          ) : null}
+          <ShortcutRow action={t("shortcuts.moveDown")} keys={["J"]} />
+          <ShortcutRow action={t("shortcuts.moveUp")} keys={["K"]} />
+          <ShortcutRow action={t("shortcuts.openCard")} keys={["E", "↵"]} />
+          {canEdit ? (
+            <ShortcutRow action={t("shortcuts.selectCard")} keys={["X"]} />
+          ) : null}
+        </>
+      ) : null}
+      <ShortcutRow action={t("shortcuts.help")} keys={["?"]} />
+      <ShortcutRow action={t("shortcuts.close")} keys={["Esc"]} />
+    </div>
+  );
+}
+
 /**
  * The keyboard-shortcut cheat sheet (Jira/Notion/GitHub convention: "?" opens
  * it). Controlled: the Help menu owns the trigger and the "?" listener, this
@@ -46,22 +103,14 @@ export function ShortcutsDialog({
   canEdit,
   selectable,
   returnFocusRef,
-}: {
+}: ShortcutsTableProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  filter?: boolean;
-  kanban?: boolean;
-  canEdit?: boolean;
-  /** Board or table view with bulk selection enabled. */
-  selectable?: boolean;
   /** Menu trigger, so closing returns focus there, not BODY. */
   returnFocusRef?: RefObject<HTMLElement>;
 }) {
   const { t } = useI18n();
   const titleRef = useRef<HTMLHeadingElement>(null);
-
-  // Re-computed per render — cheap, and `open` toggles remount the table.
-  const mod = MOD;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -90,45 +139,12 @@ export function ShortcutsDialog({
         <DialogDescription className="sr-only">
           {t("shortcuts.aria")}
         </DialogDescription>
-        <div
-          data-testid="shortcuts-table"
-          className="divide-y divide-border/60"
-        >
-          <ShortcutRow action={t("shortcuts.search")} keys={[`${mod}K`]} />
-          {filter ? (
-            <ShortcutRow action={t("shortcuts.filter")} keys={["/"]} />
-          ) : null}
-          {canEdit ? (
-            <>
-              <ShortcutRow action={t("shortcuts.undo")} keys={[`${mod}Z`]} />
-              <ShortcutRow
-                action={t("shortcuts.redo")}
-                keys={[`${mod}⇧Z`, `${mod}Y`]}
-              />
-            </>
-          ) : null}
-          {canEdit && selectable ? (
-            <ShortcutRow action={t("shortcuts.selectAll")} keys={[`${mod}A`]} />
-          ) : null}
-          {kanban ? (
-            <>
-              {canEdit ? (
-                <>
-                  <ShortcutRow action={t("shortcuts.newCard")} keys={["N"]} />
-                  <ShortcutRow action={t("shortcuts.newColumn")} keys={["C"]} />
-                </>
-              ) : null}
-              <ShortcutRow action={t("shortcuts.moveDown")} keys={["J"]} />
-              <ShortcutRow action={t("shortcuts.moveUp")} keys={["K"]} />
-              <ShortcutRow action={t("shortcuts.openCard")} keys={["E", "↵"]} />
-              {canEdit ? (
-                <ShortcutRow action={t("shortcuts.selectCard")} keys={["X"]} />
-              ) : null}
-            </>
-          ) : null}
-          <ShortcutRow action={t("shortcuts.help")} keys={["?"]} />
-          <ShortcutRow action={t("shortcuts.close")} keys={["Esc"]} />
-        </div>
+        <ShortcutsTable
+          filter={filter}
+          kanban={kanban}
+          canEdit={canEdit}
+          selectable={selectable}
+        />
       </DialogContent>
     </Dialog>
   );

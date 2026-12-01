@@ -19,6 +19,7 @@ import { api } from "@/api/client";
 import { AuthProvider } from "@/auth/AuthContext";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { UserProfileProvider } from "@/components/board/UserProfileDialog";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -76,9 +77,13 @@ function renderHeader(server: FakeServer, path = "/board/board-1") {
           <AuthProvider>
             <BoardProvider>
               <UserProfileProvider boardId="board-1">
-                <BoardPeopleProvider>
-                  <Header />
-                </BoardPeopleProvider>
+                <BoardWorkspace
+                  chrome={
+                    <BoardPeopleProvider>
+                      <Header />
+                    </BoardPeopleProvider>
+                  }
+                />
               </UserProfileProvider>
             </BoardProvider>
           </AuthProvider>

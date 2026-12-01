@@ -2896,5 +2896,7 @@
   "agents.approvals.only": "only",
   "agents.shell.updatedAge": "{{seconds}}s ago",
   "agents.approvals.emptyFiltered": "No approvals match these filters",
-  "agents.approvals.emptyFilteredBody": "The queue is empty for this scope and search."
+  "agents.approvals.emptyFilteredBody": "The queue is empty for this scope and search.",
+  "workspacePanel.back": "Back",
+  "workspacePanel.close": "Close panel"
 }

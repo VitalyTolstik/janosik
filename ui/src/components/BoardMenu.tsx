@@ -3,6 +3,7 @@ import {
   Archive,
   Database,
   HelpCircle,
+  Keyboard,
   MoreHorizontal,
   Settings2,
 } from "lucide-react";
@@ -10,7 +11,9 @@ import {
 import { DataMenuDialogs, DataMenuItems } from "@/components/DataMenu";
 import { useDataMenu } from "@/hooks/use-data-menu";
 import { HelpMenuItems } from "@/components/HelpMenu";
-import { ShortcutsDialog } from "@/components/ShortcutsDialog";
+import { ShortcutsTable } from "@/components/ShortcutsDialog";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import { useWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -69,10 +72,25 @@ export function BoardMenu({
   const inlineGroups = useMediaQuery("(max-width: 639px)");
   const [menuOpen, setMenuOpen] = useState(false);
   const [dataOnly, setDataOnly] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const dataLabelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  useShortcutsHotkey(() => setShortcutsOpen(true));
+  const shortcutsFromMenu = useRef(false);
+  const { openPanel } = useWorkspacePanel();
+
+  const openShortcutsFromMenu = () => {
+    shortcutsFromMenu.current = true;
+    openPanel("shortcuts", triggerRef.current);
+  };
+
+  useShortcutsHotkey(() => {
+    const target = document.activeElement;
+    openPanel(
+      "shortcuts",
+      target instanceof HTMLElement && target !== document.body
+        ? target
+        : triggerRef.current,
+    );
+  });
 
   const { onMenuOpenChange } = data;
   useImperativeHandle(
@@ -116,6 +134,11 @@ export function BoardMenu({
         <DropdownMenuContent
           align="end"
           className="w-60"
+          onCloseAutoFocus={(event) => {
+            if (!shortcutsFromMenu.current) return;
+            shortcutsFromMenu.current = false;
+            event.preventDefault();
+          }}
           {...(dataOnly ? { "aria-labelledby": dataLabelId } : {})}
         >
           {!dataOnly && onOpenSettings ? (
@@ -181,7 +204,7 @@ export function BoardMenu({
                   <DropdownMenuLabel className="text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground">
                     {t("help.aria")}
                   </DropdownMenuLabel>
-                  <HelpMenuItems onShortcuts={() => setShortcutsOpen(true)} />
+                  <HelpMenuItems onShortcuts={openShortcutsFromMenu} />
                 </>
               ) : (
                 <DropdownMenuSub>
@@ -193,7 +216,7 @@ export function BoardMenu({
                     {t("help.aria")}
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-56">
-                    <HelpMenuItems onShortcuts={() => setShortcutsOpen(true)} />
+                    <HelpMenuItems onShortcuts={openShortcutsFromMenu} />
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
@@ -203,15 +226,18 @@ export function BoardMenu({
       </DropdownMenu>
 
       <DataMenuDialogs menu={data} returnFocusRef={triggerRef} />
-      <ShortcutsDialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        filter={filter}
-        kanban={kanban}
-        canEdit={canEdit}
-        selectable={selectable}
-        returnFocusRef={triggerRef}
-      />
+      <WorkspacePanel
+        id="shortcuts"
+        title={t("shortcuts.title")}
+        icon={Keyboard}
+      >
+        <ShortcutsTable
+          filter={filter}
+          kanban={kanban}
+          canEdit={canEdit}
+          selectable={selectable}
+        />
+      </WorkspacePanel>
     </>
   );
 }

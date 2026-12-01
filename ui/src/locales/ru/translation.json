@@ -3061,5 +3061,7 @@
   "agents.approvals.emptyFiltered": "Нет запросов, соответствующих фильтрам",
   "agents.approvals.emptyFilteredBody": "Очередь пуста для этой области и поиска.",
   "agentControl.live.tokenCount_few": "{{count}} токена",
-  "agentControl.live.tokenCount_many": "{{count}} токенов"
+  "agentControl.live.tokenCount_many": "{{count}} токенов",
+  "workspacePanel.back": "Назад",
+  "workspacePanel.close": "Закрыть панель"
 }

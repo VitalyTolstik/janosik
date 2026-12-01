@@ -57,8 +57,7 @@ import {
 import { applyCardOver } from "@/utils/dnd";
 import { cn } from "@/lib/utils";
 import { cardLinkIndex, linkSignature } from "@/utils/links";
-import { isEditableTarget, shortcutLetterCode } from "@/utils/keyboard";
-import { isOverlayOpen } from "@/utils/overlay";
+import { isBoardShortcutBlocked, shortcutLetterCode } from "@/utils/keyboard";
 import { LIMITS, type Card, type Column, type Label } from "@janosik/shared";
 import { DEFAULT_COLUMN_ACCENT_STYLE } from "@janosik/shared";
 
@@ -883,7 +882,7 @@ export function DndBoard({
       if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
         return;
       if (event.defaultPrevented) return;
-      if (isEditableTarget(event.target) || isOverlayOpen()) return;
+      if (isBoardShortcutBlocked(event.target)) return;
       const { key } = event;
       const code = event.shiftKey ? "" : shortcutLetterCode(event);
       if (code === "KeyJ" || code === "KeyK") {
@@ -948,6 +947,7 @@ export function DndBoard({
           .querySelector<HTMLElement>("[data-add-column-trigger]")
           ?.click();
       } else if (key === "Escape" && cursor !== null) {
+        event.preventDefault();
         setCursor(null);
       }
     };

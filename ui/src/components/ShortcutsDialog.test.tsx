@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { BoardSection } from "@/components/BoardSection";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
@@ -69,10 +70,15 @@ function renderBoard(path = "/board/b-1") {
             <TooltipProvider>
               <MemoryRouter initialEntries={[path]}>
                 <BoardProvider>
-                  <BoardPeopleProvider>
-                    <Header />
-                  </BoardPeopleProvider>
-                  <BoardSection />
+                  <BoardWorkspace
+                    chrome={
+                      <BoardPeopleProvider>
+                        <Header />
+                      </BoardPeopleProvider>
+                    }
+                  >
+                    <BoardSection />
+                  </BoardWorkspace>
                 </BoardProvider>
               </MemoryRouter>
             </TooltipProvider>

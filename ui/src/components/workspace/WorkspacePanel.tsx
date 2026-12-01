@@ -1,0 +1,215 @@
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, X, type LucideIcon } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
+import { isOverlayEvent, isOverlayOpen } from "@/utils/overlay";
+
+import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
+
+interface WorkspacePanelProps {
+  id: string;
+  title: string;
+  icon: LucideIcon;
+  subtitle?: string;
+  actions?: ReactNode;
+  tabs?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+  /** A nested screen can replace the content and receive initial focus. */
+  viewKey?: string;
+  initialFocusRef?: RefObject<HTMLElement>;
+  onBack?: () => void;
+  /** Guard close, Back and replacement. Call proceed after confirming in the panel. */
+  onBeforeLeave?: PanelLeaveGuard;
+  /** Return true after dismissing an inline prompt. */
+  onEscape?: () => boolean;
+}
+
+export function WorkspacePanel({
+  id,
+  title,
+  icon: Icon,
+  subtitle,
+  actions,
+  tabs,
+  footer,
+  children,
+  viewKey,
+  initialFocusRef,
+  onBack,
+  onBeforeLeave,
+  onEscape,
+}: WorkspacePanelProps) {
+  const { t } = useI18n();
+  const panel = useWorkspacePanel();
+  const {
+    panelId,
+    open,
+    instance,
+    outlet,
+    closePanel,
+    requestLeave,
+    registerLeaveGuard,
+  } = panel;
+  const active = panelId === id && open;
+  const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const guardRef = useRef(onBeforeLeave);
+
+  useLayoutEffect(() => {
+    guardRef.current = onBeforeLeave;
+  }, [onBeforeLeave]);
+
+  const hasGuard = onBeforeLeave !== undefined;
+  useLayoutEffect(() => {
+    if (!active || !hasGuard) return;
+    return registerLeaveGuard((decision) => {
+      if (guardRef.current) guardRef.current(decision);
+      else decision.proceed();
+    });
+  }, [active, hasGuard, instance, registerLeaveGuard]);
+  const requestClose = useCallback(() => closePanel(id), [closePanel, id]);
+
+  useEffect(() => {
+    if (!active) return;
+    // A compact overlay that opened this view can finish releasing its focus
+    // scope first. preventScroll keeps the board and the window in place.
+    const frame = window.requestAnimationFrame(() => {
+      (initialFocusRef?.current ?? titleRef.current)?.focus({
+        preventScroll: true,
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, initialFocusRef, instance, viewKey]);
+
+  useEffect(() => {
+    if (!active) return;
+    let pendingEscape: number | undefined;
+    const escape = () => {
+      if (!onEscape?.()) requestClose();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || isOverlayOpen())
+        return;
+      if (event.key === "Escape") {
+        if (event.target instanceof Node && outlet?.contains(event.target)) {
+          event.preventDefault();
+          escape();
+        } else {
+          // A desktop board control or drag can consume Escape at window.
+          // Wait until dispatch completes before applying the panel fallback.
+          window.clearTimeout(pendingEscape);
+          pendingEscape = window.setTimeout(() => {
+            if (!event.defaultPrevented && !isOverlayOpen()) escape();
+          }, 0);
+        }
+      } else if (onBack && event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        requestLeave(onBack);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.clearTimeout(pendingEscape);
+    };
+  }, [active, outlet, onBack, onEscape, requestClose, requestLeave]);
+
+  useEffect(() => {
+    if (!active || !outlet) return;
+    let pressedOutside = false;
+    const isOutside = (event: Event) =>
+      !event.composedPath().includes(outlet) && !isOverlayEvent(event);
+    const onPointerDown = (event: PointerEvent) => {
+      pressedOutside =
+        event.isPrimary && event.button === 0 && isOutside(event);
+    };
+    const onClick = (event: MouseEvent) => {
+      const dismiss = pressedOutside && event.detail > 0 && isOutside(event);
+      pressedOutside = false;
+      if (dismiss) closePanel(id, { restoreFocus: false });
+    };
+
+    // Arm dismissal on pointerdown, but wait for the click so the board can
+    // finish a tap or suppress the click after a drag.
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick);
+    };
+  }, [active, closePanel, id, outlet]);
+
+  if (panelId !== id || !outlet) return null;
+
+  return createPortal(
+    <aside
+      className="workspace-panel"
+      aria-labelledby={titleId}
+      data-workspace-panel=""
+    >
+      <header className="workspace-panel-header">
+        {onBack ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="workspace-panel-button"
+            aria-label={t("workspacePanel.back")}
+            onClick={() => requestLeave(onBack)}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </Button>
+        ) : null}
+        <span className="workspace-panel-icon" aria-hidden="true">
+          <Icon size={17} strokeWidth={1.8} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2
+            id={titleId}
+            ref={titleRef}
+            tabIndex={-1}
+            className="text-ui-title font-bold tracking-[-0.02em] wrap-anywhere outline-none"
+          >
+            {title}
+          </h2>
+          {subtitle ? (
+            <p className="mt-0.5 text-ui-meta text-muted-foreground">
+              {subtitle}
+            </p>
+          ) : null}
+        </div>
+        {actions}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="workspace-panel-button"
+          aria-label={t("workspacePanel.close")}
+          onClick={requestClose}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </header>
+      {tabs ? <div className="workspace-panel-tabs">{tabs}</div> : null}
+      <div key={viewKey} className="workspace-panel-scroll">
+        <div className="workspace-panel-content">{children}</div>
+      </div>
+      {footer ? (
+        <footer className="workspace-panel-footer">{footer}</footer>
+      ) : null}
+    </aside>,
+    outlet,
+    instance,
+  );
+}

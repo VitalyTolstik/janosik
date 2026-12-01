@@ -14,6 +14,7 @@ import { api } from "@/api/client";
 import { BoardSection } from "@/components/BoardSection";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
@@ -58,10 +59,15 @@ function renderApp(entry = "/board/b-1") {
               <MemoryRouter initialEntries={[entry]}>
                 <ToastProvider>
                   <BoardProvider>
-                    <BoardPeopleProvider>
-                      <Header />
-                    </BoardPeopleProvider>
-                    <BoardSection />
+                    <BoardWorkspace
+                      chrome={
+                        <BoardPeopleProvider>
+                          <Header />
+                        </BoardPeopleProvider>
+                      }
+                    >
+                      <BoardSection />
+                    </BoardWorkspace>
                   </BoardProvider>
                 </ToastProvider>
               </MemoryRouter>
@@ -83,9 +89,13 @@ function renderHeader(entry = "/board/b-1") {
               <MemoryRouter initialEntries={[entry]}>
                 <ToastProvider>
                   <BoardProvider>
-                    <BoardPeopleProvider>
-                      <Header />
-                    </BoardPeopleProvider>
+                    <BoardWorkspace
+                      chrome={
+                        <BoardPeopleProvider>
+                          <Header />
+                        </BoardPeopleProvider>
+                      }
+                    />
                   </BoardProvider>
                 </ToastProvider>
               </MemoryRouter>

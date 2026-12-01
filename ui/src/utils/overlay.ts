@@ -34,3 +34,10 @@ export function findOpenOverlay(): HTMLElement | undefined {
 export function isOverlayOpen(): boolean {
   return findOpenOverlay() !== undefined;
 }
+
+/** The event path retains portalled controls even when a click closes the menu. */
+export function isOverlayEvent(event: Event): boolean {
+  return event
+    .composedPath()
+    .some((part) => part instanceof Element && part.matches(OVERLAY_SELECTOR));
+}

@@ -30,6 +30,8 @@ import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header } from "@/components/Header";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
+import { WorkspaceRouteGuard } from "@/components/workspace/WorkspaceRouteGuard";
 import { InboxPage } from "@/components/notifications/InboxPage";
 import { NoticeStack } from "@/components/notifications/NoticeStack";
 import {
@@ -370,25 +372,30 @@ function BoardShell() {
   return (
     <UserProfileProvider boardId={board?.id}>
       <BoardPeopleProvider>
-        <Header />
-        {/* The single notification surface: topbar → notices → board. Every
-            top-of-page message lives here, so none of them can cover the
-            header or fight another banner for the same corner. */}
-        <BoardNotices />
-        <Routes>
-          <Route path={routes.home} element={<NoBoardRoute />} />
-          <Route path={routes.boardPattern} element={<BoardRoute />} />
-          <Route path={routes.inbox} element={<InboxPage />} />
-          <Route path={routes.agents} element={<AgentsPage />} />
-          <Route path={routes.agentPattern} element={<AgentDetailPage />} />
-          {/* The support "view as" entry (U-8): the token was taken from
-              the hash at boot; the session lands on the home redirect. */}
-          <Route
-            path={routes.impersonate}
-            element={<Navigate to={routes.home} replace />}
-          />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <BoardWorkspace
+          chrome={
+            <>
+              <Header />
+              <BoardNotices />
+              <WorkspaceRouteGuard />
+            </>
+          }
+        >
+          <Routes>
+            <Route path={routes.home} element={<NoBoardRoute />} />
+            <Route path={routes.boardPattern} element={<BoardRoute />} />
+            <Route path={routes.inbox} element={<InboxPage />} />
+            <Route path={routes.agents} element={<AgentsPage />} />
+            <Route path={routes.agentPattern} element={<AgentDetailPage />} />
+            {/* The support "view as" entry (U-8): the token was taken from
+                the hash at boot; the session lands on the home redirect. */}
+            <Route
+              path={routes.impersonate}
+              element={<Navigate to={routes.home} replace />}
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </BoardWorkspace>
       </BoardPeopleProvider>
     </UserProfileProvider>
   );
@@ -438,7 +445,7 @@ function AppGate() {
 
   if (status === "authenticated" && !needsVerification) {
     return (
-      <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
         <BoardProvider>
           <BoardShell />
         </BoardProvider>

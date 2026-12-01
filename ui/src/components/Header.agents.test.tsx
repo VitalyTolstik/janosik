@@ -14,6 +14,7 @@ import { api } from "@/api/client";
 import { AuthProvider } from "@/auth/AuthContext";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
@@ -108,9 +109,13 @@ function renderHeader(
                 >
                   <AuthProvider>
                     <BoardProvider>
-                      <BoardPeopleProvider>
-                        <Header />
-                      </BoardPeopleProvider>
+                      <BoardWorkspace
+                        chrome={
+                          <BoardPeopleProvider>
+                            <Header />
+                          </BoardPeopleProvider>
+                        }
+                      />
                       <RouteProbe />
                       <HistoryControls />
                     </BoardProvider>

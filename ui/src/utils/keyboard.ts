@@ -1,8 +1,21 @@
+import { isOverlayOpen } from "@/utils/overlay";
+
 export function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable ||
       ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+  );
+}
+
+/** Board hotkeys remain available beside the panel while the board has focus. */
+export function isBoardShortcutBlocked(target: EventTarget | null): boolean {
+  return (
+    isEditableTarget(target) ||
+    (target instanceof Element &&
+      target.closest("[data-workspace-panel]") !== null) ||
+    document.querySelector("[data-workspace-page][inert]") !== null ||
+    isOverlayOpen()
   );
 }
 

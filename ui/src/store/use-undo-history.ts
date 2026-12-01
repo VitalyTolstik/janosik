@@ -1,5 +1,4 @@
-import { isEditableTarget, shortcutLetterCode } from "@/utils/keyboard";
-import { isOverlayOpen } from "@/utils/overlay";
+import { isBoardShortcutBlocked, shortcutLetterCode } from "@/utils/keyboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardAction, LabelAssignment } from "@janosik/shared";
@@ -407,8 +406,7 @@ export function useUndoHistory({
         event.isComposing ||
         event.altKey ||
         !(event.metaKey || event.ctrlKey) ||
-        isEditableTarget(event.target) ||
-        isOverlayOpen()
+        isBoardShortcutBlocked(event.target)
       )
         return;
       const code = shortcutLetterCode(event);
