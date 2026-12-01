@@ -31,11 +31,17 @@ const EMPTY_TITLES = {
 async function tabLabels(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll('[role="tab"]')].map((tab) => {
-      const label = [...tab.querySelectorAll("span")].find(
-        (span) =>
-          span.offsetParent !== null && span.dataset.testid === undefined,
-      );
-      if (label === undefined) throw new Error("tab label is missing");
+      const labels = [
+        ...tab.querySelectorAll<HTMLElement>(
+          '[data-testid^="inbox-tab-label-"], [data-testid^="inbox-tab-short-"]',
+        ),
+      ].filter((span) => span.offsetParent !== null);
+      if (labels.length !== 1) {
+        throw new Error(
+          `expected one visible tab label, found ${labels.length}`,
+        );
+      }
+      const label = labels[0];
       return {
         text: label.textContent?.trim() ?? "",
         scrollWidth: label.scrollWidth,
@@ -51,6 +57,7 @@ async function expectTabLabelsFit(page: Page, width: number) {
   const labels = await tabLabels(page);
   expect(labels).toHaveLength(5);
   for (const label of labels) {
+    expect(label.text.length, `${width}: empty tab label`).toBeGreaterThan(0);
     expect(
       label.scrollWidth,
       `${width}:${label.text} clipped (${label.scrollWidth}/${label.clientWidth})`,
@@ -147,7 +154,7 @@ for (const width of [375, 390]) {
   });
 }
 
-test("compact tabs keep every label visible with a 99+ count", async ({
+test("compact tabs keep every label visible with a 3-digit count", async ({
   page,
   board,
 }) => {
