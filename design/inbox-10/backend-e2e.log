@@ -1,0 +1,79 @@
+
+> @janosik/backend@0.3.0 test:e2e
+> node scripts/migrate-test-db.cjs && jest --selectProjects e2e --runInBand --runInBand test/inbox-10-invitation-email.e2e-spec.ts test/notification-delivery.e2e-spec.ts test/invitations.e2e-spec.ts
+
+◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+npm warn install-scripts .npmrc allow-scripts setting is being ignored because --allow-scripts was passed on the command line
+Environment variables loaded from .env
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "janosik_test", schema "public" at "localhost:5433"
+
+90 migrations found in prisma/migrations
+
+
+No pending migrations to apply.
+Running one project: e2e
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [33m   WARN[39m [38;5;3m[MailerService] [39m[33mSMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.[39m
+[32m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [32m    LOG[39m [38;5;3m[MailerService] [39m[32mSMTP transport ready: 127.0.0.1:45837 (configured from the master panel)[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 549 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to en@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to en@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-ab741efafa5f1de574b1ac5df5b9732a37419198bd117a71ef8ded9009dac98c (attention) delivery failed on attempt 1: 451[39m
+[32m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms digest: 2 letter(s) queued[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-abce396acb424536022699f7423b14bb2b628cbd57d9f40ebb64b1e14ea2623b (digest) delivery failed on attempt 1: 451[39m
+[32m[Nest] 116630  - [39m12/01/2026, 11:51:18 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms digest: 0 letter(s) queued[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:19 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 535 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[32m[Nest] 116630  - [39m12/01/2026, 11:51:19 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms due-reminders: 2 letter(s) queued[39m
+[32m[Nest] 116630  - [39m12/01/2026, 11:51:19 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms due-reminders: 0 letter(s) queued[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 542 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to en@example.com: Error: Can't send mail - all recipients were rejected: 550 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[NotificationDeliveryService] [39m[31mNotification notification-ba07fa00e9d9407f51e4b57b6416b865a3bdae6c0fa0594044c84d80441a96ae (broadcast) delivery stopped after 1 attempt(s): 550[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 568 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 1: 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 2: 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 3: 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 4: 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 5: 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 6: 451[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [31m  ERROR[39m [38;5;3m[NotificationDeliveryService] [39m[31mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery stopped after 8 attempt(s): 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:20 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-2a16a9f1e35bfaf6f97fd81528ecfd89cc8cb7108b3c63a84be10d48e194d4c9 (broadcast) delivery failed on attempt 7: 451[39m
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:21 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 526 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+PASS e2e test/notification-delivery.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[33m[Nest] 116630  - [39m12/01/2026, 11:51:22 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 496 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+PASS e2e test/inbox-10-invitation-email.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/invitations.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+
+Test Suites: 3 passed, 3 total
+Tests:       1 skipped, 26 passed, 27 total
+Snapshots:   0 total
+Time:        9.574 s
+Ran all test suites matching /test\/inbox-10-invitation-email.e2e-spec.ts|test\/notification-delivery.e2e-spec.ts|test\/invitations.e2e-spec.ts/i.

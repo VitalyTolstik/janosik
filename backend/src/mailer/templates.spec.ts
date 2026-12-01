@@ -7,6 +7,7 @@ import {
   digestEmail,
   dueReminderEmail,
   htmlToText,
+  invitationEmail,
   mentionInboxBody,
 } from "./templates";
 
@@ -99,6 +100,72 @@ describe("announcementEmail", () => {
     expect(announcementFallbackSubjectPrefix("ru", "en")).toBe(
       "Объявление (только на английском): ",
     );
+  });
+});
+
+describe("invitationEmail (INBOX-10)", () => {
+  const base = {
+    board: "Launch",
+    inviter: "Alice",
+    role: "VIEWER",
+    expiresAt: "1 Dec 2026, 12:00 PM UTC",
+    link: "https://kb.example/inbox?tab=invitations",
+  };
+
+  it("renders board, inviter, role, expiry and the invitations link in EN", () => {
+    const mail = invitationEmail(base, "en");
+    expect(mail.subject).toContain("Launch");
+    expect(mail.text).toContain("Alice invited you");
+    expect(mail.text).toContain('"Viewer"');
+    expect(mail.text).toContain("1 Dec 2026, 12:00 PM UTC");
+    expect(mail.text).toContain(base.link);
+    expect(mail.html).toContain('lang="en"');
+    expect(mail.html).toContain(`href="${base.link}"`);
+    expect(mail.html).toContain("Open invitations");
+  });
+
+  it("renders the same facts in Russian with RU role labels", () => {
+    const mail = invitationEmail({ ...base, role: "ADMIN" }, "ru");
+    expect(mail.subject).toContain("приглашение на доску");
+    expect(mail.text).toContain("Alice приглашает");
+    expect(mail.text).toContain("«Администратор»");
+    expect(mail.text).toContain("Доступ наблюдателя действует до");
+    expect(mail.html).toContain('lang="ru"');
+    expect(mail.html).toContain("Открыть приглашения");
+  });
+
+  it("omits the expiry sentence when access does not expire", () => {
+    const mail = invitationEmail(
+      { ...base, role: "MEMBER", expiresAt: undefined },
+      "en",
+    );
+    expect(mail.text).toContain('"Member"');
+    expect(mail.text).not.toContain("Viewer access expires");
+    expect(mail.html).not.toContain("Viewer access expires");
+  });
+
+  it("links only to the signed-in invitations tab, never a token URL", () => {
+    const mail = invitationEmail(base, "en");
+    expect(mail.text).not.toMatch(/token=|invite=|accept=/i);
+    expect(mail.html).not.toMatch(/token=|invite=|accept=/i);
+    expect(mail.text).toContain("/inbox?tab=invitations");
+  });
+
+  it("escapes board/inviter text and the URL instead of injecting markup", () => {
+    const mail = invitationEmail(
+      {
+        ...base,
+        board: "<script>board</script>",
+        inviter: '<a href="https://evil.example">Eve</a>',
+        link: 'https://kb.example/inbox?tab=invitations&x="><script>',
+      },
+      "en",
+    );
+    expect(mail.html).not.toContain("<script>board</script>");
+    expect(mail.html).toContain("&lt;script&gt;board&lt;/script&gt;");
+    expect(mail.html).not.toContain('<a href="https://evil.example">');
+    expect(mail.html).not.toContain("<script>");
+    expect(mail.html).toContain("&amp;x=&quot;&gt;&lt;script&gt;");
   });
 });
 

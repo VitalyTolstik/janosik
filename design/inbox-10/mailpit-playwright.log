@@ -1,0 +1,7 @@
+Running 3 tests using 3 workers
+
+  ✓  2 [chrome] › tests/app/collaboration/invitation-email.spec.ts:33:1 › the invitee receives one invitation letter with a safe inbox link (1.5s)
+  ✓  1 [chrome] › tests/app/collaboration/invitation-email.spec.ts:92:1 › an unknown address gets no letter (2.9s)
+  ✓  3 [chrome] › tests/app/collaboration/invitation-email.spec.ts:68:1 › a repeated invite and an accept do not send another letter (6.5s)
+
+  3 passed (7.0s)

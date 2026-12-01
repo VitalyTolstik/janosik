@@ -182,6 +182,7 @@ describe("concurrent invitation decisions", () => {
         }),
       },
       activity: { create: jest.fn().mockResolvedValue({}) },
+      notificationMail: { updateMany: jest.fn().mockResolvedValue({}) },
     };
     const prisma = {
       user: {

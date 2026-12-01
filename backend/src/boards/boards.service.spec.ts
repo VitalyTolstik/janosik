@@ -1,6 +1,7 @@
 import { ConflictException } from "@nestjs/common";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import { isGuaranteedRollback } from "@/common/rollback-certainty";
+import { invitationMailId } from "@/invitations/invitation-mail";
 import { BoardsService } from "./boards.service";
 
 /** TASK-101: the board list must not run a per-board card count. */
@@ -122,14 +123,16 @@ describe("BoardsService.inviteMember — reviving a pending invite", () => {
       dto("VIEWER", "2030-01-01T00:00:00.000Z"),
     );
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "m-1" },
-      data: {
-        role: "VIEWER",
-        expiresAt: new Date("2030-01-01T00:00:00.000Z"),
-        invitedById: actorId,
-      },
-    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "m-1" },
+        data: {
+          role: "VIEWER",
+          expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+          invitedById: actorId,
+        },
+      }),
+    );
   });
 
   it("revives an expired pending invite with the fresh role and TTL", async () => {
@@ -146,14 +149,16 @@ describe("BoardsService.inviteMember — reviving a pending invite", () => {
       dto("VIEWER", "2030-01-01T00:00:00.000Z"),
     );
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "m-1" },
-      data: {
-        role: "VIEWER",
-        expiresAt: new Date("2030-01-01T00:00:00.000Z"),
-        invitedById: actorId,
-      },
-    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "m-1" },
+        data: {
+          role: "VIEWER",
+          expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+          invitedById: actorId,
+        },
+      }),
+    );
   });
 
   it("updates the TTL of a still-pending, unexpired VIEWER invite", async () => {
@@ -170,14 +175,16 @@ describe("BoardsService.inviteMember — reviving a pending invite", () => {
       dto("VIEWER", "2031-01-01T00:00:00.000Z"),
     );
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "m-1" },
-      data: {
-        role: "VIEWER",
-        expiresAt: new Date("2031-01-01T00:00:00.000Z"),
-        invitedById: actorId,
-      },
-    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "m-1" },
+        data: {
+          role: "VIEWER",
+          expiresAt: new Date("2031-01-01T00:00:00.000Z"),
+          invitedById: actorId,
+        },
+      }),
+    );
   });
 
   it("keeps a truly identical pending invite an idempotent no-op", async () => {
@@ -204,6 +211,172 @@ describe("BoardsService.inviteMember — reviving a pending invite", () => {
     await expect(
       service.inviteMember("board-1", actorId, dto("MEMBER")),
     ).rejects.toThrow(ConflictException);
+  });
+});
+
+describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
+  type TestInvitee = {
+    id: string;
+    email: string;
+    emailVerifiedAt: Date | null;
+    disabledAt: Date | null;
+    locale: string | null;
+  };
+  const verifiedInvitee: TestInvitee = {
+    id: "u-invitee",
+    email: "invitee@example.com",
+    emailVerifiedAt: new Date(),
+    disabledAt: null,
+    locale: "en",
+  };
+  const inviter = { displayName: "Alice", email: "alice@example.com" };
+  const board = { title: "Launch" };
+
+  function makeService(
+    user: TestInvitee,
+    existing: Record<string, unknown> | null,
+    created: Record<string, unknown> | null = null,
+  ) {
+    const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const update = jest.fn().mockImplementation(async () => ({
+      id: "m-1",
+      boardId: "board-1",
+      userId: user.id,
+      role: "VIEWER",
+      expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      board,
+      invitedBy: inviter,
+    }));
+    const tx = {
+      boardMember: {
+        findUnique: jest.fn().mockResolvedValue(existing),
+        update,
+        create: jest.fn().mockResolvedValue(created),
+      },
+      activity: { create: jest.fn() },
+      notificationMail: { updateMany, createMany },
+    };
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(user) },
+    } as unknown as PrismaService;
+    const boardWrite = {
+      run: jest.fn((_boardId: string, fn: (tx: unknown) => Promise<unknown>) =>
+        fn(tx),
+      ),
+    };
+    const service = new BoardsService(
+      prisma,
+      boardWrite as never,
+      { publish: jest.fn(), publishUser: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      { load: jest.fn(), loadWithRevision: jest.fn() } as never,
+    );
+    return { service, updateMany, createMany, update };
+  }
+
+  it("stages one deterministic letter for a verified account", async () => {
+    const created = {
+      id: "m-new",
+      boardId: "board-1",
+      userId: verifiedInvitee.id,
+      role: "VIEWER",
+      expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      createdAt: new Date(),
+      board,
+      invitedBy: inviter,
+    };
+    const { service, updateMany, createMany } = makeService(
+      verifiedInvitee,
+      null,
+      created,
+    );
+
+    await service.inviteMember("board-1", "u-owner", {
+      email: verifiedInvitee.email,
+      role: "VIEWER",
+      expiresAt: "2030-01-01T00:00:00.000Z",
+    });
+
+    const id = invitationMailId(
+      "m-new",
+      "VIEWER",
+      new Date("2030-01-01T00:00:00.000Z"),
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        kind: "invitation",
+        userId: verifiedInvitee.id,
+        boardIds: { has: "board-1" },
+        id: { not: id },
+      }),
+      data: expect.objectContaining({ finishedAt: expect.any(Date) }),
+    });
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          id,
+          kind: "invitation",
+          userId: verifiedInvitee.id,
+          boardIds: ["board-1"],
+          message: expect.objectContaining({ to: verifiedInvitee.email }),
+        }),
+      ],
+      skipDuplicates: true,
+    });
+  });
+
+  it("does not stage a letter for an unverified account", async () => {
+    const { service, updateMany, createMany } = makeService(
+      { ...verifiedInvitee, emailVerifiedAt: null },
+      null,
+      {
+        id: "m-new",
+        boardId: "board-1",
+        userId: verifiedInvitee.id,
+        role: "MEMBER",
+        expiresAt: null,
+        board,
+        invitedBy: inviter,
+      },
+    );
+
+    await service.inviteMember("board-1", "u-owner", {
+      email: verifiedInvitee.email,
+      role: "MEMBER",
+    });
+
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it("uses the same identity for a repeated pending invitation", async () => {
+    const existing = {
+      id: "m-1",
+      boardId: "board-1",
+      userId: verifiedInvitee.id,
+      role: "MEMBER",
+      expiresAt: null,
+      acceptedAt: null,
+      board,
+      invitedBy: inviter,
+    };
+    const { service, createMany, update } = makeService(
+      verifiedInvitee,
+      existing,
+    );
+
+    await service.inviteMember("board-1", "u-owner", {
+      email: verifiedInvitee.email,
+      role: "MEMBER",
+    });
+
+    expect(update).not.toHaveBeenCalled();
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(createMany.mock.calls[0]![0].data[0].id).toBe(
+      invitationMailId("m-1", "MEMBER", null),
+    );
   });
 });
 

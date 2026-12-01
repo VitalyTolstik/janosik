@@ -1337,6 +1337,7 @@ enum NotificationMailKind {
   attention
   digest
   reminder
+  invitation
 }
 
 model NotificationMail {

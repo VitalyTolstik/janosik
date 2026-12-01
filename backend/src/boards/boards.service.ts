@@ -58,6 +58,7 @@ import {
 } from "@/common/rollback-certainty";
 import { AttentionService } from "@/notifications/attention.service";
 import { deleteBoardMentionAttention } from "@/notifications/mention-attention";
+import { stageInvitationMail } from "@/invitations/invitation-mail";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { toBoardSummary, toMemberDto } from "./board-aggregate";
 import { BoardAggregateLoader } from "./board-aggregate-loader";
@@ -1463,8 +1464,37 @@ export class BoardsService {
       .run(
         boardId,
         async (tx) => {
+          // INBOX-10: every branch that leaves a pending invitation stages
+          // the transactional letter in the same transaction. The helper is
+          // a no-op for an unknown/unverified/disabled account, so the
+          // invite response stays non-enumerating.
+          const stage = async (invitation: {
+            id: string;
+            boardId: string;
+            userId: string;
+            role: Role;
+            expiresAt: Date | null;
+            board: { title: string };
+            invitedBy: { displayName: string | null; email: string } | null;
+          }) => {
+            // Unknown/unverified/disabled accounts never stage a letter; the
+            // response is the same masked 201 either way.
+            if (user.emailVerifiedAt === null || user.disabledAt !== null) {
+              return null;
+            }
+            return stageInvitationMail(tx, {
+              invitation,
+              boardTitle: invitation.board.title,
+              inviter: invitation.invitedBy,
+              recipient: user,
+            });
+          };
           const existing = await tx.boardMember.findUnique({
             where: { boardId_userId: { boardId, userId: user.id } },
+            include: {
+              board: { select: { title: true } },
+              invitedBy: { select: { displayName: true, email: true } },
+            },
           });
           if (existing) {
             if (existing.acceptedAt !== null) {
@@ -1478,13 +1508,17 @@ export class BoardsService {
               if (!expired) {
                 throw new ConflictException("User is already a board member");
               }
-              await tx.boardMember.update({
+              const revived = await tx.boardMember.update({
                 where: { id: existing.id },
                 data: {
                   role: dto.role,
                   expiresAt,
                   acceptedAt: null,
                   invitedById: actorId,
+                },
+                include: {
+                  board: { select: { title: true } },
+                  invitedBy: { select: { displayName: true, email: true } },
                 },
               });
               await tx.activity.create({
@@ -1504,6 +1538,7 @@ export class BoardsService {
                   },
                 },
               });
+              await stage(revived);
               return null;
             }
             if (existing.acceptedAt === null) {
@@ -1523,10 +1558,21 @@ export class BoardsService {
                 (expiresAt?.getTime() ?? null) !==
                 (existing.expiresAt?.getTime() ?? null);
               if (expired || roleChanged || ttlChanged) {
-                await tx.boardMember.update({
+                const revived = await tx.boardMember.update({
                   where: { id: existing.id },
                   data: { role: dto.role, expiresAt, invitedById: actorId },
+                  include: {
+                    board: { select: { title: true } },
+                    invitedBy: { select: { displayName: true, email: true } },
+                  },
                 });
+                await stage(revived);
+              } else {
+                // A truly identical repeat is not a new invitation, but it is
+                // still a retry: `skipDuplicates` keeps an already-staged (or
+                // already-sent) letter from being created twice, and revives
+                // the letter if the first invite predated verification.
+                await stage(existing);
               }
               return null;
             }
@@ -1564,6 +1610,7 @@ export class BoardsService {
               },
             },
           });
+          await stage(created);
           return created;
         },
         pauseGateFor(principal, attribution.agentSessionId, {

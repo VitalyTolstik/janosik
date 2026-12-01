@@ -1,0 +1,1032 @@
+
+> @janosik/backend@0.3.0 test:e2e
+> node scripts/migrate-test-db.cjs && jest --selectProjects e2e --runInBand
+
+◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+npm warn install-scripts .npmrc allow-scripts setting is being ignored because --allow-scripts was passed on the command line
+Environment variables loaded from .env
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "janosik_test", schema "public" at "localhost:5433"
+
+90 migrations found in prisma/migrations
+
+
+No pending migrations to apply.
+Running one project: e2e
+[31m[Nest] 62577  - [39m12/01/2026, 11:43:40 AM [31m  ERROR[39m [38;5;3m[SecurityEventsService] [39m[31mUnable to record admin security event[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:43:40 AM [31m  ERROR[39m [38;5;3m[SecurityEventsService] [39mError: audit unavailable
+    at Object.<anonymous> [90m(/home/vital/dev/janosik-inbox-10/backend/[39mtest/admin.e2e-spec.ts:4210:34[90m)[39m
+[90m    at processTicksAndRejections (node:internal/process/task_queues:104:5)[39m
+PASS e2e test/admin.e2e-spec.ts (12.773 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/commands-columns-cards.e2e-spec.ts (9.917 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/runs.e2e-spec.ts (12.664 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:08 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of cfc943da-cdb9-4559-b2cb-dbebd2a49cbd failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:08 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of a7885efc-709b-4903-84b1-c3b667edb3b0 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:08 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 2fa3e6be-7659-4a7d-b98d-2297c5ea540e failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:09 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 9411fd81-9356-440e-8d9a-2dc04af66c0d failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:09 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of d822a47f-8c99-4933-94a3-428af01981f5 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:09 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 89cb6d3e-1de3-446a-8371-9c104c5c62d1 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:44:14 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 8c347f87-3cc3-4b73-814d-4a330d138461 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/comment-history.e2e-spec.ts (11.658 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-200-10-aggregate-cache.e2e-spec.ts (9.141 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/activity-comments.e2e-spec.ts (13.371 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/plans.e2e-spec.ts (11.735 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/commands-labels-checklists.e2e-spec.ts (10.718 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/agents-overview.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-addressable-filters.e2e-spec.ts (10.558 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/events.e2e-spec.ts (14.041 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/limits-data-safety.e2e-spec.ts (8.125 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:45:43 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 806c9084-b9ca-478b-bd65-7df4963adc27 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:45:44 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 142ffde0-aaef-4514-9fa0-9e381439ba18 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/agent-sessions.e2e-spec.ts (7.802 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:45:51 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest e33b8ecc-d1be-4a16-9bc8-5db0aeed3675 failed with 500: Error: post-commit failure
+    at ShareService.<anonymous> (/home/vital/dev/janosik-inbox-10/backend/test/approvals.e2e-spec.ts:1060:15)
+    at ApprovalsService.performOperation (/home/vital/dev/janosik-inbox-10/backend/src/approvals/approvals.service.ts:769:14)
+    at create (/home/vital/dev/janosik-inbox-10/backend/src/share/board-shares.controller.ts:88:22)[39m
+PASS e2e test/approvals.e2e-spec.ts (7.569 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/board-share.e2e-spec.ts (9.135 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-6-acceptance.e2e-spec.ts (6.73 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/agent-pause.e2e-spec.ts (7.309 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/agent-control-security.e2e-spec.ts (5.944 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/announcements.e2e-spec.ts (21.104 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/card-intents.e2e-spec.ts (6.254 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[32m[Nest] 62577  - [39m12/01/2026, 11:46:49 AM [32m    LOG[39m [38;5;3m[StorageService] [39m[32mBlob storage root: /tmp/janosik-board-read-NqZEgw[39m
+PASS e2e test/board-read.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 288d1a1c-4b44-4052-b09b-4334edd5b835 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 33151dae-473e-48f6-b5d8-31bc56ee0414 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 1173f0d5-2329-41ed-ae13-3fc6ec977f55 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:56 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of bc348987-ae76-43ba-a2b8-9ff39f1d1148 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:56 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 86f0a78c-002a-4370-8ef7-8b29574ffd8b failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:56 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 4695faab-49ad-40e7-9e62-380454dbc4c1 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of e486cce2-5c8b-43f1-b299-e35819a7fa7f failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 97f5c9a4-1182-4ef8-89d4-df149cb42e48 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 2999edc6-c882-4653-a220-32be1297e9e3 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 7e57f966-9018-4710-bdcd-87b44ecce03c failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of c24664d6-94d9-483c-b853-fc3dd6040c1e failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 3009ba3a-7175-4c2a-8c0c-1e641b52161f failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 5d7ac79e-558b-4cb8-b4b4-3e3e0d1894f1 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 38c1d6a6-1b2d-4857-bba3-fa7b62c60f7d failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of a5dcd8c3-7e8f-4f94-a4d4-9d8e8cdce65c failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 204b9527-bb39-4cae-a450-2083b24ec9c6 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 27a9cba0-be4a-4544-b256-2c2fe76b3a12 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 9f274c1d-859e-4083-90de-3d4471bb36cf failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 83bcdf00-1d0c-4631-a510-01a585eb3abc failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of d9c2fd7a-3995-4c52-a86a-28bfa3562b10 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of f03da525-720c-48ca-84d1-0d6771f179f2 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 7004175a-a81a-4bdc-9789-83c34a44dced failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 84417ef7-ff4c-425c-950e-5a96387d7102 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:57 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of d0016c31-f19b-415d-9a95-f69fb09b7d8a failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:58 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 32d09003-2004-4d04-8ba6-2a790a7ac5c0 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:58 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 1cf7271b-67fb-4802-a1f9-e4052763a021 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:58 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of b7e4ad14-fca8-4cc8-9fda-2538e42a67c4 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:58 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of fcf5d776-177d-4cbe-94f2-bc9e58422e0a failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:58 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 34a5c546-3177-4e85-bc42-8d9ef93e79c8 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:58 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 548dc650-0149-45a5-988b-9e307d251082 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:59 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 28f56d37-a8f2-4ca2-a5be-438a7b63023f failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:59 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 211ec34e-1fdc-4627-8d62-a4af8e674a17 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:59 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 327c1ed0-8f10-4d28-8069-75f5f7be4720 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:59 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 490acaaf-1a94-441f-94c1-f12068f2f4b5 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:46:59 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 16357952-b4c4-42c9-81f0-1ea6b8ade665 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:47:00 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of d23175f0-59b4-4b31-801b-ce688add02a0 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:47:00 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 2b3cc22e-5f27-4730-8a4f-e6900c4ab080 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:47:00 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 2afc92e3-3e99-4ef8-a78a-e0a6c2c06859 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/attachments.e2e-spec.ts (6.675 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/attention-notifications.e2e-spec.ts (5.431 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-3-revisions-api.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/card-issue-keys.e2e-spec.ts (6.049 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-throttle-demo.e2e-spec.ts (11.144 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/workflow.e2e-spec.ts (9.109 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/review-hardening.e2e-spec.ts (5.043 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/epics.e2e-spec.ts (8.345 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:47:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 9c6a4aaf-c259-4a0e-af16-60e313b5cb76 failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:47:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 615086fb-089e-4814-bd99-5e83540375a9 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/task-166-scopes.e2e-spec.ts (5.787 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-200-9-read-model.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/command-log-partitioning.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/agent-control-approval-security.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-moderation-facets.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:48:13 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 9224c950-1e6c-4129-9d3d-adb351ef1ac0 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/observability-rate-limits.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/ready-work.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-2-activity.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:48:22 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest 076c690b-5e3e-4dcf-8f0a-736a6a767508 failed with 503: ServiceUnavailableException: The board was created; open it from details.boardId
+    at BoardsService.createBoard (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.service.ts:498:17)
+    at run (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:299:23)
+    at IdempotencyService.run (/home/vital/dev/janosik-inbox-10/backend/src/common/idempotency.service.ts:235:16)
+    at BoardsController.create (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:282:21)[39m
+PASS e2e test/agent-review-hardening.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:48:26 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest a72c44e9-3a5d-42a5-99f8-d3c8f821587d failed with 503: ServiceUnavailableException: Maintenance window
+    at MaintenanceGuard.canActivate (/home/vital/dev/janosik-inbox-10/backend/src/ops/maintenance.guard.ts:28:11)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at GuardsConsumer.tryActivate (/home/vital/dev/janosik-inbox-10/node_modules/@nestjs/core/guards/guards-consumer.js:22:17)
+    at canActivateFn (/home/vital/dev/janosik-inbox-10/node_modules/@nestjs/core/router/router-execution-context.js:146:33)
+    at /home/vital/dev/janosik-inbox-10/node_modules/@nestjs/core/router/router-execution-context.js:43:31
+    at /home/vital/dev/janosik-inbox-10/node_modules/@nestjs/core/router/router-proxy.js:9:17[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:48:27 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 34b15d61-e69c-4fa9-b324-55e191a0b731 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/write-contract.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-177-12-mentions.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/commands-board-level.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-6-share-sse.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/user-events.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/oauth.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-200-5-auth-cache.e2e-spec.ts (5.722 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:48:53 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest 308a458b-bb01-4264-aafe-1890ad27867d failed with 500: PrismaClientUnknownRequestError: 
+Invalid `tx.adminAuditLog.create()` invocation in
+/home/vital/dev/janosik-inbox-10/backend/src/admin/security.service.ts:384:30
+
+  381   where: { id: admin.id },
+  382   data: { totpSecretEnc: encryptSecret(staged), totpEnabled: true },
+  383 });
+→ 384 await tx.adminAuditLog.create(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "P0001", message: "audit unavailable", severity: "ERROR", detail: None, column: None, hint: None }), transient: false })
+    at ei.handleRequestError (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/RequestHandler.ts:237:13)
+    at ei.handleAndLogRequestError (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/RequestHandler.ts:174:12)
+    at ei.request (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/RequestHandler.ts:143:12)
+    at a (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/getPrismaClient.ts:833:24)
+    at /home/vital/dev/janosik-inbox-10/backend/src/admin/security.service.ts:384:7
+    at Proxy._transactionWithCallback (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/getPrismaClient.ts:722:18)
+    at SecurityService.confirm (/home/vital/dev/janosik-inbox-10/backend/src/admin/security.service.ts:358:22)[39m
+PASS e2e test/authz-admin-1803.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:48:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 5cbf56f0-4997-4053-b799-90fed39eedb1 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/share-authz-1803.e2e-spec.ts (5.751 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-detail-windows.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/inbox-01-category-counts.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/users.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/inbox-02-read-model.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/commands-batch.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/commands-aggregate-load.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/command-ids.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-card-facets.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-177-20-assignment.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/events-authz-1803.e2e-spec.ts (8.525 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/auth-cleanup.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:49:32 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to probe@example.com: Error: Invalid greeting. response=421 Test SMTP unavailable: 421 Test SMTP unavailable[39m
+PASS e2e test/admin-email-settings.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/commands-undo.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/api-tokens.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-2-migration.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/email-change.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/card-assignee.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/card-claim.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-queues.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/agent-policy.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/token-delete.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:49:54 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 8bd69b6c-8538-49be-a808-e0ce077a621c failed: Error: ffmpeg exited 69[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:49:54 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of ff0aca6f-78aa-4bba-8c65-f9c7c4803769 failed: Error: ffmpeg exited 69[39m
+PASS e2e test/concurrency.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:49:55 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of a1349af5-f744-47dc-9eb9-4e93e0e27fbf failed: Error: ffmpeg exited 69[39m
+PASS e2e test/required-agent-session.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/token-update.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/command-log-global-ids.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-1-migration.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/card-task-spec.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:05 AM [31m  ERROR[39m [38;5;3m[TranscodeService] [39m[31mEncode of 372eb403-49b2-4f3b-a52f-c3c683a66e65 failed: Error: ffmpeg exited 183: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x13d2a080] moov atom not found
+[in#0 @ 0x13d29d00] Error opening input: Invalid data found when processing input
+Error opening input file /home/vital/dev/janosik-inbox-10/backend/data/uploads/46904c0e-c7ae-4175-853c-225ee8f1e6c1.mp4.
+Error opening input files: Invalid data found when processing input[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:05 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of 372eb403-49b2-4f3b-a52f-c3c683a66e65 failed: Error: ffmpeg exited 183[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:06 AM [31m  ERROR[39m [38;5;3m[MediaService] [39m[31mDerive of abbf5dba-f72c-489a-9391-f69f10484d9e failed: Error: ffmpeg exited 69[39m
+PASS e2e test/attachments-transcode.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-185-2-admin-activity.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/auth.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/archived-board-rest.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/security-hardening.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/perf-move-card.e2e-spec.ts (15.385 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+    console.log
+      [perf] MOVE_CARD x60 (100+100 cards): mean 61.4 ms, p50 60.3 ms, p95 67.0 ms; SQL statements/command 37.0
+
+      at Object.<anonymous> (test/perf-move-card.e2e-spec.ts:170:13)
+
+PASS e2e test/password-reset.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-list-counts.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/api-token-scopes.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:32 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest e7131f44-ede9-49d1-b1fd-d63ab161b420 failed with 503: ServiceUnavailableException: Email delivery must be configured before registration
+    at AuthService.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:209:13)
+    at AuthController.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.controller.ts:63:20)[39m
+PASS e2e test/registration-verification.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/serve-frontends.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/media-derivatives.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/auth-refresh-reuse.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/admin-mime-migration.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/actor-type.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-166-migration.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/approval-recovery-migration.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/board-read-wait-zero.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:40 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest 52302d28-093f-4559-8f9c-afdf50eecc93 failed with 503: ServiceUnavailableException: Bootstrap is already complete; configure email delivery and use the normal sign-up flow
+    at /home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:238:19
+    at Proxy._transactionWithCallback (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/getPrismaClient.ts:722:18)
+    at AuthService.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:235:16)
+    at AuthController.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.controller.ts:63:20)[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:40 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest b020bf22-022c-4155-a12e-624780561de2 failed with 503: ServiceUnavailableException: Email delivery must be configured before registration
+    at AuthService.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:209:13)
+    at AuthController.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.controller.ts:63:20)[39m
+PASS e2e test/auth-bootstrap.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/auth-rate-limit.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/auth-config.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/task-200-6-migration.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/health.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:44 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest 07ec5e95-a769-4ec9-818c-eb3ed565c182 failed with 503: ServiceUnavailableException: Email delivery must be configured before registration
+    at AuthService.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:209:13)
+    at AuthController.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.controller.ts:63:20)[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:44 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest 1563760d-170d-48d3-8ac3-3bf539df2a58 failed with 503: ServiceUnavailableException: Bootstrap is already complete; configure email delivery and use the normal sign-up flow
+    at /home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:238:19
+    at Proxy._transactionWithCallback (/home/vital/dev/janosik-inbox-10/node_modules/@prisma/client/src/runtime/getPrismaClient.ts:722:18)
+    at AuthService.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.service.ts:235:16)
+    at AuthController.register (/home/vital/dev/janosik-inbox-10/backend/src/auth/auth.controller.ts:63:20)[39m
+PASS e2e test/bootstrap.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/support/wipe.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:48 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest dc89519c-8917-4575-9fcd-909fdb55fe6e failed with 500: Error: starter failure
+    at Object.<anonymous> (/home/vital/dev/janosik-inbox-10/backend/test/boards-members.e2e-spec.ts:432:32)
+    at Promise.then.completed (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/utils.js:298:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/utils.js:231:10)
+    at _callCircusTest (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/run.js:316:40)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at _runTest (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/run.js:252:3)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/run.js:126:9)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/run.js:121:9)
+    at _runTestsForDescribeBlock (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/run.js:121:9)
+    at run (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/run.js:71:3)
+    at runAndTransformResultsToJestFormat (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)
+    at jestAdapter (/home/vital/dev/janosik-inbox-10/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)
+    at runTestInternal (/home/vital/dev/janosik-inbox-10/node_modules/jest-runner/build/runTest.js:367:16)
+    at runTest (/home/vital/dev/janosik-inbox-10/node_modules/jest-runner/build/runTest.js:444:34)[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:48 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest 21639fe7-2e52-4cbe-a006-2076660199d3 failed with 503: ServiceUnavailableException: The board was created, but the example could not be completed; open it from details.boardId
+    at run (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:334:19)
+    at IdempotencyService.run (/home/vital/dev/janosik-inbox-10/backend/src/common/idempotency.service.ts:235:16)
+    at BoardsController.create (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:282:21)[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:48 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest fbec983f-3b53-43b1-b831-b96b3950087c failed with 503: ServiceUnavailableException: The board was created; open it from details.boardId
+    at BoardsService.createBoard (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.service.ts:498:17)
+    at run (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:299:23)
+    at IdempotencyService.run (/home/vital/dev/janosik-inbox-10/backend/src/common/idempotency.service.ts:235:16)
+    at BoardsController.create (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:282:21)[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:49 AM [31m  ERROR[39m [38;5;3m[ApiExceptionFilter] [39m[31mrequest e3edf214-99a0-4420-8cd8-76e868c85013 failed with 503: ServiceUnavailableException: The board was created; open it from details.boardId
+    at run (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:359:21)
+    at IdempotencyService.run (/home/vital/dev/janosik-inbox-10/backend/src/common/idempotency.service.ts:235:16)
+    at BoardsController.create (/home/vital/dev/janosik-inbox-10/backend/src/boards/boards.controller.ts:282:21)[39m
+PASS e2e test/boards-members.e2e-spec.ts (11.097 s)
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:56 AM [33m   WARN[39m [38;5;3m[MailerService] [39m[33mSMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.[39m
+[32m[Nest] 62577  - [39m12/01/2026, 11:50:56 AM [32m    LOG[39m [38;5;3m[MailerService] [39m[32mSMTP transport ready: 127.0.0.1:46211 (configured from the master panel)[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 577 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to en@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to en@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-d63a492a8a848dad164280e8a9dd87dc85b252f419c9d62bbf6b7b59f27af8b7 (attention) delivery failed on attempt 1: 451[39m
+[32m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms digest: 2 letter(s) queued[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-94ea68cf5e19b8d7c17c3de62190a62e96bc1644daf70bc83bb77a12bbb5b72e (digest) delivery failed on attempt 1: 451[39m
+[32m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms digest: 0 letter(s) queued[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:57 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 512 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[32m[Nest] 62577  - [39m12/01/2026, 11:50:58 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms due-reminders: 2 letter(s) queued[39m
+[32m[Nest] 62577  - [39m12/01/2026, 11:50:58 AM [32m    LOG[39m [38;5;3m[CommsSchedulerService] [39m[32mcomms due-reminders: 0 letter(s) queued[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:58 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 522 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to en@example.com: Error: Can't send mail - all recipients were rejected: 550 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[NotificationDeliveryService] [39m[31mNotification notification-b650255f851789a335378bc5b8134a102da1a546994130ab69214d48bdcf81c5 (broadcast) delivery stopped after 1 attempt(s): 550[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 496 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 1: 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 2: 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 3: 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 4: 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 5: 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 6: 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[NotificationDeliveryService] [39m[33mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery failed on attempt 7: 451[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[MailerService] [39m[31mFailed to send email to ru@example.com: Error: Can't send mail - all recipients were rejected: 451 mailbox unavailable[39m
+[31m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [31m  ERROR[39m [38;5;3m[NotificationDeliveryService] [39m[31mNotification notification-33a741c79cb07e2e5752e094e1194cd165b5524d19f539666977d825632e57e1 (broadcast) delivery stopped after 8 attempt(s): 451[39m
+[33m[Nest] 62577  - [39m12/01/2026, 11:50:59 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 516 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+PASS e2e test/notification-delivery.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+[33m[Nest] 62577  - [39m12/01/2026, 11:51:00 AM [33m   WARN[39m [38;5;3m[PrismaService] [39m[33mslow query 522 ms: TRUNCATE TABLE "AdminAuditLog", "AdminRefreshToken", "AdminUser", "DataExport", "EmailChangeCode", "EmailVerificationCode", "RefreshToken", "ApiToken", "AgentRun", "AgentSession", "ApprovalRequest", "AttentionNotification", "NotificationMail", "CommandDetail", "CommandKey", "Command", "CommandPreima[39m
+PASS e2e test/inbox-10-invitation-email.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/invitations.e2e-spec.ts
+  ● Console
+
+    console.log
+      ◇ injected env (9) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+
+Test Suites: 103 passed, 103 total
+Tests:       1 skipped, 1354 passed, 1355 total
+Snapshots:   0 total
+Time:        457.173 s
+Ran all test suites.

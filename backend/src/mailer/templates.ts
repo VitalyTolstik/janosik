@@ -488,6 +488,120 @@ export function dueReminderEmail(
 }
 
 /* ------------------------------------------------------------------ *
+ * INBOX-10 — invitation letters
+ * ------------------------------------------------------------------ */
+
+export interface InvitationEmailVars {
+  /** Board title as stored; escaped for HTML and used raw in text. */
+  board: string;
+  /** Display name, then e-mail, then a localized fallback. */
+  inviter: string;
+  /** ADMIN | MEMBER | VIEWER (an unknown value is shown as-is). */
+  role: string;
+  /** Already-formatted VIEWER expiry; omitted when access does not expire. */
+  expiresAt?: string;
+  /** Absolute in-app link to `/inbox?tab=invitations` — never a token URL. */
+  link: string;
+}
+
+const INVITATION_BODY_STYLE =
+  "margin:0 0 10px 0;font-size:14px;line-height:1.6;color:#3f3f46;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;";
+
+function invitationRoleLabel(role: string, ru: boolean): string {
+  switch (role) {
+    case "ADMIN":
+      return ru ? "Администратор" : "Administrator";
+    case "MEMBER":
+      return ru ? "Участник" : "Member";
+    case "VIEWER":
+      return ru ? "Наблюдатель" : "Viewer";
+    default:
+      return role;
+  }
+}
+
+/**
+ * INBOX-10: the transactional invitation letter. It carries only the board,
+ * the inviter, the role, an optional VIEWER expiry and the link to the
+ * signed-in invitations tab — never an invite token, a tokenised acceptance
+ * URL or board content. The address is contacted only when an existing,
+ * verified account owns it (non-enumeration); the caller enforces that.
+ */
+export function invitationEmail(
+  vars: InvitationEmailVars,
+  locale: MailLocale,
+): { subject: string; text: string; html: string } {
+  const ru = locale === "ru";
+  const inviter =
+    vars.inviter.trim() === ""
+      ? ru
+        ? "Администратор доски"
+        : "A board administrator"
+      : vars.inviter;
+  const role = invitationRoleLabel(vars.role, ru);
+  const expiry = vars.expiresAt?.trim() ?? "";
+  const board = escapeHtml(vars.board);
+  const inviterHtml = escapeHtml(inviter);
+  const roleHtml = escapeHtml(role);
+  const expiryHtml = escapeHtml(expiry);
+  const link = escapeHtml(vars.link);
+  const cta = ru ? "Открыть приглашения" : "Open invitations";
+  const title = ru ? "Приглашение на доску" : "Board invitation";
+  const subject = ru
+    ? `${BRAND}: приглашение на доску «${vars.board}»`
+    : `${BRAND}: you're invited to "${vars.board}"`;
+
+  const text = ru
+    ? [
+        title,
+        "",
+        `${inviter} приглашает вас на доску «${vars.board}» с ролью «${role}».`,
+        ...(expiry === ""
+          ? []
+          : [`Доступ наблюдателя действует до ${expiry}.`]),
+        "",
+        `Откройте приглашения, чтобы принять или отклонить: ${vars.link}`,
+        "Если вы не ждали это приглашение, просто проигнорируйте письмо.",
+      ].join("\n")
+    : [
+        title,
+        "",
+        `${inviter} invited you to the board "${vars.board}" with the role "${role}".`,
+        ...(expiry === "" ? [] : [`Viewer access expires on ${expiry}.`]),
+        "",
+        `Open your invitations to accept or decline: ${vars.link}`,
+        "If you were not expecting this invitation, you can ignore this message.",
+      ].join("\n");
+
+  const intro = ru
+    ? `<b>${inviterHtml}</b> приглашает вас на доску <b>${board}</b> с ролью <b>${roleHtml}</b>.`
+    : `<b>${inviterHtml}</b> invited you to the board <b>${board}</b> with the role <b>${roleHtml}</b>.`;
+  const expiryLine =
+    expiry === ""
+      ? ""
+      : `<p style="${INVITATION_BODY_STYLE}">${
+          ru
+            ? `Доступ наблюдателя действует до <b>${expiryHtml}</b>.`
+            : `Viewer access expires on <b>${expiryHtml}</b>.`
+        }</p>`;
+  const closing = ru
+    ? "Если вы не ждали это приглашение, просто проигнорируйте письмо."
+    : "If you were not expecting this invitation, you can ignore this message.";
+
+  return {
+    subject,
+    text,
+    html: shell(
+      title,
+      `<p style="${INVITATION_BODY_STYLE}">${intro}</p>${expiryLine}
+       <p style="${INVITATION_BODY_STYLE}"><a href="${link}" style="color:#2563eb;font-weight:600;">${cta}</a></p>
+       <p style="${INVITATION_BODY_STYLE}">${closing}</p>`,
+      locale,
+    ),
+  };
+}
+
+/* ------------------------------------------------------------------ *
  * TASK-166.9 — attention letters (approval / blocker / claim / quota)
  * ------------------------------------------------------------------ */
 

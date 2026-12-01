@@ -249,6 +249,7 @@ export class NotificationDeliveryService
       select: {
         disabledAt: true,
         email: true,
+        emailVerifiedAt: true,
         notifyAttention: true,
         notifyMentions: true,
         notifyDigest: true,
@@ -260,6 +261,28 @@ export class NotificationDeliveryService
       user.email !== (row.message as unknown as SentEmail).to
     )
       return false;
+    if (row.kind === "invitation") {
+      // INBOX-10: an invitation letter is transactional. It follows no
+      // preference (`notifyAttention`/`notifyDigest`/`notifyMentions`) and
+      // requires no current membership — only the verified account that owns
+      // the mailbox, and a still-pending, unexpired invitation. A letter
+      // queued before accept/decline is dropped here as well as cancelled
+      // in the accept/decline transaction.
+      if (user.emailVerifiedAt === null || row.boardIds.length !== 1) {
+        return false;
+      }
+      return (
+        (await tx.boardMember.count({
+          where: {
+            boardId: row.boardIds[0],
+            userId: row.userId,
+            acceptedAt: null,
+            board: { deletedAt: null },
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+          },
+        })) === 1
+      );
+    }
     let enabled: boolean;
     if (row.kind === "attention") {
       // INBOX-08: mention letters follow notifyMentions even when the
