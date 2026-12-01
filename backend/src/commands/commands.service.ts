@@ -90,6 +90,10 @@ import {
   readLabelAssignments,
 } from "./command-writers";
 import {
+  findMissingRestoreTarget,
+  restoreTargetMissing,
+} from "./restore-targets";
+import {
   type EntityParentageLedger,
   loadCardLinkParentage,
   loadChecklistItemParentage,
@@ -177,9 +181,8 @@ function isCommandIdConflict(error: unknown): boolean {
  * commands (TASK-29). Only array-level/aggregate REST operations (board
  * create/import/delete) are rejected here instead of being half-applied.
  *
- * Commands that reference unknown entities no-op exactly like the reducer
- * and are still recorded (a replay returns the stored no-op result): the
- * API mirrors the reducer instead of second-guessing it (§7.4.1).
+ * Most commands that reference unknown entities record a reducer no-op.
+ * Recovery requires retained rows so it cannot recreate a purged entity.
  */
 /**
  * TASK-80: the only actions allowed to skip the collection/WIP guards. They
@@ -314,7 +317,12 @@ export interface BatchApplyResult {
 /** A rollback action that a preview can prove the apply would refuse. */
 export interface InversePreconditionFailure {
   touch: string;
-  reason: "wip" | "assignee_not_member" | "payload_too_large" | "epic_conflict";
+  reason:
+    | "wip"
+    | "assignee_not_member"
+    | "payload_too_large"
+    | "epic_conflict"
+    | "missing";
   currentVersion: number;
 }
 
@@ -1416,6 +1424,15 @@ export class CommandsService {
     const currentVersion = await this.latestSeq(boardId, client);
     const failures: InversePreconditionFailure[] = [];
     for (const action of actions) {
+      const missing = await findMissingRestoreTarget(client, boardId, action);
+      if (missing !== undefined) {
+        failures.push({
+          touch: `${missing.kind}:${missing.id}`,
+          reason: "missing",
+          currentVersion: 0,
+        });
+        continue;
+      }
       if (
         Buffer.byteLength(JSON.stringify(action), "utf8") > MAX_COMMAND_BYTES
       ) {
@@ -1516,10 +1533,18 @@ export class CommandsService {
     entry: PreparedCommand;
     board: Board;
     versionOffset?: number;
+    hasPlannedRow?: Parameters<typeof findMissingRestoreTarget>[3];
   }): Promise<void> {
     const { boardId, entry, board, attribution } = params;
     this.assertBoardWritable(board, entry.action.type);
     const db = this.prisma as unknown as Prisma.TransactionClient;
+    const missing = await findMissingRestoreTarget(
+      db,
+      boardId,
+      entry.action,
+      params.hasPlannedRow,
+    );
+    if (missing !== undefined) throw restoreTargetMissing(missing.kind);
     await this.assertAssigneeIsBoardMember(db, boardId, entry.action);
     await this.assertEpicReferences(db, board, entry.action);
     await this.assertClaimIsFree(
@@ -1701,6 +1726,8 @@ export class CommandsService {
 
     this.assertBoardWritable(board, action.type);
 
+    const missing = await findMissingRestoreTarget(tx, boardId, action);
+    if (missing !== undefined) throw restoreTargetMissing(missing.kind);
     await this.assertAssigneeIsBoardMember(tx, boardId, action);
     await this.assertEpicReferences(tx, board, action);
     await this.assertClaimIsFree(
@@ -1856,6 +1883,14 @@ export class CommandsService {
       });
     }
     const versions = changed ? await collectVersions(tx, boardId, touches) : {};
+    let persisted = after;
+    for (const [id, issueKey] of Object.entries(issuedCardKeys)) {
+      const card = cardOf(persisted, id);
+      if (card === undefined || card.issueKey === issueKey) continue;
+      if (persisted === after)
+        persisted = { ...after, cards: { ...after.cards } };
+      persisted.cards[id] = { ...card, issueKey };
+    }
     const response: CommandResponse = {
       seq,
       versions,
@@ -1881,7 +1916,7 @@ export class CommandsService {
       response,
       touches,
       prevSeq: currentVersion,
-      board: after,
+      board: persisted,
       createdAt,
     };
   }
@@ -2889,8 +2924,7 @@ export class CommandsService {
    * `UNARCHIVE_CARD` and `RESTORE_CARD` recover a card whose DB row still
    * points at its original column, so they are checked from that column —
    * a MEMBER cannot use recovery to skip a missing edge, a role rule or a
-   * card-field condition. A card with no pre-existing row is a create, and
-   * creation in any column is deliberately unrestricted.
+   * card-field condition. The recovery target check requires a saved row.
    */
   private async assertWorkflowTransition(
     tx: Prisma.TransactionClient,

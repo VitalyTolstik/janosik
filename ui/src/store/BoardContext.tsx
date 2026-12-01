@@ -1210,6 +1210,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         case "version":
           toast.error(t("sync.foreignEdit"));
           break;
+        case "restore_target_missing":
+          toast.error(t("sync.restoreTargetMissing"));
+          break;
         case "workflow": {
           const board = getActiveBoard();
           const details = failure.details;

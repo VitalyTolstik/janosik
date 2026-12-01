@@ -1973,6 +1973,7 @@
   "sync.loading": "Loading boards…",
   "sync.offline": "No network — the change was not saved",
   "sync.rejected": "The server rejected the change",
+  "sync.restoreTargetMissing": "This item is no longer available to restore",
   "sync.retry": "Retry",
   "sync.uncertain": "Could not confirm the change. Syncing with the server.",
   "theme.aria": "Toggle theme",

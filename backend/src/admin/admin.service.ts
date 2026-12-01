@@ -76,6 +76,8 @@ import { TrafficService } from "@/common/traffic.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { BoardsService } from "@/boards/boards.service";
 import { CommandsService } from "@/commands/commands.service";
+import { restoreTargetMissing } from "@/commands/restore-targets";
+import { catchUpCardIssueKeys } from "@/cards/card-issue-keys";
 import { MailerService } from "@/mailer/mailer.service";
 import { EmailSettingsService } from "@/mailer/email-settings.service";
 import { pickLocale } from "@/mailer/mail.types";
@@ -1829,6 +1831,7 @@ export class AdminService {
       },
     });
     if (!card) {
+      if (!archived) throw restoreTargetMissing("card");
       throw new NotFoundException("Card not found");
     }
     const action: Record<string, unknown> = archived
@@ -3160,6 +3163,10 @@ export class AdminService {
     ids: string[],
   ): Promise<string[]> {
     if (ids.length < 2) return ids;
+    const appendMissing = (rows: { id: string }[]): string[] => {
+      const found = new Set(rows.map(({ id }) => id));
+      return [...found, ...ids.filter((id) => !found.has(id))];
+    };
     switch (entity) {
       case "columns": {
         const rows = await this.prisma.column.findMany({
@@ -3167,7 +3174,7 @@ export class AdminService {
           select: { id: true },
           orderBy: [{ boardId: "asc" }, { position: "asc" }],
         });
-        return rows.map((row) => row.id);
+        return appendMissing(rows);
       }
       case "cards": {
         const rows = await this.prisma.card.findMany({
@@ -3178,14 +3185,14 @@ export class AdminService {
             column: { select: { position: true, boardId: true } },
           },
         });
-        return rows
-          .sort(
+        return appendMissing(
+          rows.sort(
             (a, b) =>
               a.column.boardId.localeCompare(b.column.boardId) ||
               a.column.position - b.column.position ||
               a.position - b.position,
-          )
-          .map((row) => row.id);
+          ),
+        );
       }
       case "checklists": {
         const rows = await this.prisma.checklist.findMany({
@@ -3251,7 +3258,7 @@ export class AdminService {
             where: { id },
             select: { deletedAt: true },
           });
-          if (!board) throw new NotFoundException("Board not found");
+          if (!board) throw restoreTargetMissing("board");
           const stamp = board.deletedAt;
           // A live board has nothing to restore: the old path still bumped
           // `version` outside any command (an SSE frame describing no
@@ -3261,6 +3268,14 @@ export class AdminService {
             throw new ConflictException(`Board "${id}" is not deleted`);
           }
           const stale = { deletedAt: stamp } as const;
+          if (
+            await tx.card.findFirst({
+              where: { ...stale, column: { boardId: id }, issueKey: null },
+              select: { id: true },
+            })
+          ) {
+            await catchUpCardIssueKeys(tx, id);
+          }
           await tx.checklistItem.updateMany({
             where: {
               ...stale,
@@ -3324,7 +3339,10 @@ export class AdminService {
           where: { id },
           select: { column: { select: { boardId: true } } },
         });
-        if (!card) throw new NotFoundException("Card not found");
+        if (!card) {
+          if (when === null) throw restoreTargetMissing("card");
+          throw new NotFoundException("Card not found");
+        }
         if (when !== null) {
           await this.commandAsOwner(card.column.boardId, {
             type: "DELETE_CARD",
@@ -3333,7 +3351,7 @@ export class AdminService {
           return;
         }
         const snapshot = await loadCardRestore(this.prisma, id);
-        if (!snapshot) throw new NotFoundException("Card not found");
+        if (!snapshot) throw restoreTargetMissing("card");
         if (snapshot.columnId !== null && snapshot.columnDeleted) {
           throw new BadRequestException(
             "Restore the card's column before restoring the card",
@@ -3353,7 +3371,10 @@ export class AdminService {
           where: { id },
           select: { boardId: true },
         });
-        if (!column) throw new NotFoundException("Column not found");
+        if (!column) {
+          if (when === null) throw restoreTargetMissing("column");
+          throw new NotFoundException("Column not found");
+        }
         if (when !== null) {
           await this.commandAsOwner(column.boardId, {
             type: "DELETE_COLUMN",
@@ -3362,7 +3383,7 @@ export class AdminService {
           return;
         }
         const snapshot = await loadColumnRestore(this.prisma, id);
-        if (!snapshot) throw new NotFoundException("Column not found");
+        if (!snapshot) throw restoreTargetMissing("column");
         await this.commandAsOwner(snapshot.boardId, {
           type: "RESTORE_COLUMN",
           column: snapshot.column,
@@ -3515,7 +3536,10 @@ export class AdminService {
           column: { select: { boardId: true, deletedAt: true } },
         },
       });
-      if (!card) throw new NotFoundException("Card not found");
+      if (!card) {
+        if (!archived) throw restoreTargetMissing("card");
+        throw new NotFoundException("Card not found");
+      }
       const action: Record<string, unknown> = archived
         ? { type: "ARCHIVE_CARD", cardId: id, archivedAt: Date.now() }
         : {

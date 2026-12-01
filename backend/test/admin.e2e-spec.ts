@@ -12,6 +12,7 @@ import { env } from "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { StorageService } from "@/attachments/storage.service";
+import { MaintenanceService } from "@/ops/maintenance.service";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { securityStamp } from "@/auth/security-stamp";
 import {
@@ -3298,9 +3299,18 @@ describe("Admin API (e2e)", () => {
           position: 0,
         },
       });
+      await prisma.boardCardKeyNamespace.create({
+        data: {
+          boardId: board.id,
+          prefix: "FULL",
+          lastNumber: 2,
+          backfillCompletedAt: new Date(),
+        },
+      });
       await prisma.card.create({
         data: {
           id: "full-card",
+          issueKey: "FULL-001",
           columnId: "full-column",
           title: "Card",
           position: 0,
@@ -3312,6 +3322,16 @@ describe("Admin API (e2e)", () => {
           columnId: "full-column",
           title: "Target",
           position: 1,
+        },
+      });
+      await prisma.card.create({
+        data: {
+          id: "full-older",
+          issueKey: "FULL-002",
+          columnId: "full-column",
+          title: "Individually deleted before the board",
+          position: 2,
+          deletedAt: new Date(1),
         },
       });
       await prisma.checklist.create({
@@ -3396,6 +3416,19 @@ describe("Admin API (e2e)", () => {
         where: { id: "full-card" },
       });
       expect(restoredCard.deletedAt).toBeNull();
+      expect(restoredCard.issueKey).toBe("FULL-001");
+      expect(
+        await prisma.card.findUnique({ where: { id: "full-target" } }),
+      ).toMatchObject({
+        issueKey: "FULL-003",
+        deletedAt: null,
+      });
+      expect(
+        await prisma.card.findUnique({ where: { id: "full-older" } }),
+      ).toMatchObject({
+        issueKey: "FULL-002",
+        deletedAt: new Date(1),
+      });
       expect(
         await prisma.checklistItem.findUniqueOrThrow({
           where: { id: "full-kept" },
@@ -3441,6 +3474,58 @@ describe("Admin API (e2e)", () => {
           (entry: { id: string }) => entry.id === "full-column",
         ).cardIds,
       ).toEqual(["full-card", "full-target"]);
+
+      const restore = (entity: string, id: string) =>
+        server()
+          .post(`/api/v1/admin/entities/${entity}/${id}/restore`)
+          .set("Authorization", `Bearer ${adminToken}`);
+      // Single-card restore can still recover an older retained row.
+      await restore("cards", "full-older").expect(201);
+      expect(
+        await prisma.card.findUnique({ where: { id: "full-older" } }),
+      ).toMatchObject({
+        issueKey: "FULL-002",
+        deletedAt: null,
+      });
+      await prisma.card.update({
+        where: { id: "full-older" },
+        data: { deletedAt: new Date(1) },
+      });
+      await app.get(MaintenanceService).purgeSoftDeleted(365);
+      await restore("cards", "full-older")
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
+      await server()
+        .post("/api/v1/admin/entities/cards/bulk")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ ids: ["full-older", "full-card"], action: "restore" })
+        .expect(201)
+        .expect(({ body }) => expect(body.failed).toEqual(["full-older"]));
+
+      await server()
+        .post("/api/v1/admin/entities/boards/bulk")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ ids: [board.id], action: "delete" })
+        .expect(201);
+      await prisma.board.update({
+        where: { id: board.id },
+        data: { deletedAt: new Date(1) },
+      });
+      await app.get(MaintenanceService).purgeSoftDeleted(365);
+      await restore("boards", board.id)
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
+      expect(
+        await prisma.card.findUnique({ where: { id: "full-card" } }),
+      ).toBeNull();
+      expect(
+        await prisma.boardCardKeyNamespace.findUnique({
+          where: { prefix: "FULL" },
+        }),
+      ).toMatchObject({
+        boardId: null,
+        lastNumber: 3,
+      });
     });
 
     it("refuses to restore a live board instead of no-op bumping it (TASK-156)", async () => {

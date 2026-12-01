@@ -60,6 +60,60 @@ function setup(
 }
 
 describe("useUndoHistory — empty-step discard (T-1)", () => {
+  it("sends a create redo as recovery and keeps the step on missing-row refusal", async () => {
+    const { boardReducer } = await import("@janosik/shared");
+    const before = makeBoard();
+    const action = {
+      type: "ADD_CARD",
+      boardId: before.id,
+      newCardId: "card-1",
+      columnId: "col-1",
+      title: "Test card",
+      at: 2,
+      commandId: "original",
+    } satisfies BoardAction;
+    let current = boardReducer([before], action)[0]!;
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, versions: {}, seq: 2 })
+      .mockResolvedValueOnce({
+        ok: false,
+        failure: { kind: "restore_target_missing" },
+      });
+    const onSendFailed = vi.fn();
+    const { result } = renderHook(() =>
+      useUndoHistory({
+        getBoard: () => current,
+        getActiveBoardId: () => before.id,
+        apply: (command) => {
+          current = boardReducer([current], command)[0]!;
+        },
+        send,
+        onSendFailed,
+      }),
+    );
+    act(() => result.current.record(before.id, before, action));
+    await act(async () => {
+      result.current.undo();
+    });
+    await act(async () => {
+      result.current.redo();
+    });
+
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ type: "DELETE_CARD" });
+    expect(send.mock.calls[1]?.[1]).toMatchObject({
+      type: "ADD_CARD",
+      redo: true,
+      commandId: expect.any(String),
+    });
+    expect(send.mock.calls[1]?.[1].commandId).not.toBe(action.commandId);
+    expect(onSendFailed).toHaveBeenCalledWith({
+      kind: "restore_target_missing",
+    });
+    expect(current.cards[action.newCardId]).toBeUndefined();
+    expect(result.current.canRedo).toBe(true);
+  });
+
   it("drops a step whose command changed nothing and undoes the next one", () => {
     const { result, apply, state } = setup((action, current) => {
       // The inverse of ADD_COLUMN is DELETE_COLUMN. Simulate a column that

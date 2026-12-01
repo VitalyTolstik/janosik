@@ -145,11 +145,33 @@ export async function allocateCardIssueKeys(
   count: number,
   title?: string,
   options: {
+    /**
+     * Only the backfill itself may allocate while the board still has
+     * unkeyed cards. It stamps `backfillCompletedAt` in the final batch and
+     * does not need the catch-up lookup.
+     */
+    allowIncompleteBackfill?: boolean;
     /** Sink receiving caught-up key pairs (`cardId → JC-002`). */
     issued?: Record<string, string>;
   } = {},
 ): Promise<string[]> {
   if (count <= 0) return [];
+  // A backfill owns its own ordered batch and marker; no extra NULL scan.
+  if (options.allowIncompleteBackfill === true) {
+    await ensureCardKeyNamespace(tx, boardId, title);
+    return reserveCardIssueKeyRange(tx, boardId, count);
+  }
+  await catchUpCardIssueKeys(tx, boardId, options.issued, title);
+  return reserveCardIssueKeyRange(tx, boardId, count);
+}
+
+/** Fill legacy rows in allocation order without reserving a new-card number. */
+export async function catchUpCardIssueKeys(
+  tx: Tx,
+  boardId: string,
+  issued?: Record<string, string>,
+  title?: string,
+): Promise<void> {
   const namespace = await ensureCardKeyNamespace(tx, boardId, title);
 
   // Always look for NULL keys, even after `backfillCompletedAt`. A rolling
@@ -193,7 +215,7 @@ export async function allocateCardIssueKeys(
       await tx.$executeRaw`
         UPDATE "Card" SET "issueKey" = ${key} WHERE "id" = ${card.id}
       `;
-      if (options.issued !== undefined) options.issued[card.id] = key;
+      if (issued !== undefined) issued[card.id] = key;
     }
     if (namespace.backfillCompletedAt === null) {
       await tx.boardCardKeyNamespace.update({
@@ -209,8 +231,6 @@ export async function allocateCardIssueKeys(
       data: { backfillCompletedAt: new Date() },
     });
   }
-
-  return reserveCardIssueKeyRange(tx, boardId, count);
 }
 
 /** The current prefix for a board, or null when the board has no registry. */
