@@ -27,10 +27,10 @@ import { ApiError, api, apiBaseUrl } from "@/api/client";
  * hammering.
  */
 
-/** Parse a `text/event-stream` body into typed board events. */
-export async function* parseEventStream(
+/** Parse a `text/event-stream` body into typed events. */
+export async function* parseEventStream<T = BoardSseEvent>(
   stream: ReadableStream<Uint8Array>,
-): AsyncGenerator<BoardSseEvent> {
+): AsyncGenerator<T> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -53,7 +53,7 @@ export async function* parseEventStream(
         if (match === null) break;
         const block = buffer.slice(0, match.index);
         buffer = buffer.slice(match.index + match[0].length);
-        const event = parseBlock(block);
+        const event = parseBlock<T>(block);
         if (event !== null) yield event;
       }
     }
@@ -66,7 +66,7 @@ export async function* parseEventStream(
 const MAX_EVENT_BUFFER_BYTES = 1_000_000;
 
 /** One SSE block: `data:` lines joined, comments/keep-alives dropped. */
-export function parseBlock(block: string): BoardSseEvent | null {
+export function parseBlock<T = BoardSseEvent>(block: string): T | null {
   const data = block
     .split(/\r?\n/)
     .filter((line) => line.startsWith("data:"))
@@ -74,7 +74,7 @@ export function parseBlock(block: string): BoardSseEvent | null {
     .join("\n");
   if (data === "" || data === "ping") return null;
   try {
-    return JSON.parse(data) as BoardSseEvent;
+    return JSON.parse(data) as T;
   } catch {
     return null;
   }

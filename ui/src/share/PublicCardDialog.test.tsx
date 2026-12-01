@@ -1,15 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type {
   AttachmentDto,
   Board,
+  BoardMemberDto,
   Card,
   CommentDto,
   CommentPage,
 } from "@janosik/shared";
+import { UserProfileProvider } from "@/components/board/UserProfileDialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nProvider } from "@/i18n";
+import { BoardLiveProvider, createBoardLive } from "@/store/board-live";
 import { PublicCardDialog } from "./PublicCardDialog";
 
 /**
@@ -70,19 +81,32 @@ function renderDialog(
   {
     includeComments = false,
     includeAttachments = false,
-  }: { includeComments?: boolean; includeAttachments?: boolean } = {},
+    members = [],
+  }: {
+    includeComments?: boolean;
+    includeAttachments?: boolean;
+    members?: BoardMemberDto[];
+  } = {},
 ) {
+  const live = createBoardLive();
+  live.members.set(cardBoard.id, members);
   return render(
     <I18nProvider>
-      <PublicCardDialog
-        token="tok"
-        board={cardBoard}
-        members={[]}
-        cardId="k1"
-        includeComments={includeComments}
-        includeAttachments={includeAttachments}
-        onClose={() => {}}
-      />
+      <TooltipProvider>
+        <BoardLiveProvider live={live}>
+          <UserProfileProvider boardId={cardBoard.id} publicView>
+            <PublicCardDialog
+              token="tok"
+              board={cardBoard}
+              members={members}
+              cardId="k1"
+              includeComments={includeComments}
+              includeAttachments={includeAttachments}
+              onClose={() => {}}
+            />
+          </UserProfileProvider>
+        </BoardLiveProvider>
+      </TooltipProvider>
     </I18nProvider>,
   );
 }
@@ -149,6 +173,70 @@ describe("PublicCardDialog", () => {
     const list = await screen.findByTestId("public-comments");
     expect(within(list).getByText("Hi @Ann!")).toBeVisible();
     expect(within(list).queryByText(/janosik\.invalid/)).toBeNull();
+  });
+
+  it("opens the read-only profile from a description mention", () => {
+    const ann: BoardMemberDto = {
+      userId: "u1",
+      displayName: "Ann",
+      email: "",
+      role: "VIEWER",
+      expiresAt: null,
+      avatarColor: null,
+      avatarPath: null,
+    };
+    renderDialog(
+      board({
+        description:
+          "Ping [@Ann](https://janosik.invalid/mention/u1) about the launch.",
+      }),
+      { members: [ann] },
+    );
+
+    const description = screen.getByTestId("public-description");
+    expect(description).toHaveTextContent("Ping @Ann about the launch.");
+    expect(description).not.toHaveTextContent("janosik.invalid");
+    const anchor = within(description).getByRole("link", { name: "@Ann" });
+    expect(anchor).toHaveAttribute(
+      "href",
+      "https://janosik.invalid/mention/u1",
+    );
+
+    fireEvent.click(anchor);
+
+    expect(screen.getByTestId("user-profile-dialog")).toBeVisible();
+    expect(screen.getByTestId("user-profile-name")).toHaveTextContent("Ann");
+    // The sanitized public roster has no role/email/access facts to show.
+    expect(screen.queryByTestId("user-profile-facts")).toBeNull();
+    expect(screen.queryByTestId("user-profile-status")).toBeNull();
+  });
+
+  it("keeps an unknown pasted mention inert in the public description", () => {
+    renderDialog(
+      board({
+        description:
+          "Ping [@Ghost](https://janosik.invalid/mention/ghost) about the launch.",
+      }),
+    );
+
+    const description = screen.getByTestId("public-description");
+    expect(description).toHaveTextContent("Ping @Ghost about the launch.");
+    expect(within(description).queryByRole("link")).toBeNull();
+    expect(description).not.toHaveTextContent("janosik.invalid");
+  });
+
+  it("keeps a mention hidden in a code span inert and unlinked", () => {
+    renderDialog(
+      board({
+        description:
+          "Sample: `[@Ann](https://janosik.invalid/mention/u1)` stays code.",
+      }),
+    );
+
+    const description = screen.getByTestId("public-description");
+    expect(description).toHaveTextContent("@Ann");
+    expect(within(description).queryByRole("link")).toBeNull();
+    expect(description).not.toHaveTextContent("janosik.invalid");
   });
 
   it("loads older public comments instead of stopping at the first 50", async () => {

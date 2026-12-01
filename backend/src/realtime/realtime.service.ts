@@ -8,7 +8,11 @@ import {
 import { randomUUID } from "node:crypto";
 import { Observable, Subject } from "rxjs";
 import Redis from "ioredis";
-import type { BoardSseEvent, CommandSseEvent } from "@janosik/shared";
+import type {
+  BoardSseEvent,
+  CommandSseEvent,
+  UserSseEvent,
+} from "@janosik/shared";
 import { env } from "@/config/env";
 import { quitRedis } from "@/common/redis-shutdown";
 import type { SlowSseConsumer } from "./sse-frames";
@@ -109,6 +113,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RealtimeService.name);
   private readonly channels = new Map<string, Subject<BoardSseEvent>>();
   private readonly subscribed = new Set<string>();
+  /** Per-recipient inbox streams (INBOX-09), kept separate from boards. */
+  private readonly userChannels = new Map<string, Subject<UserSseEvent>>();
+  private readonly userSubscribed = new Set<string>();
+  private readonly userRefCounts = new Map<string, number>();
   /** Live subscriber count per board (TASK-102): at zero the channel and its
    *  Redis subscription are torn down, so neither leaks with board count. */
   private readonly refCounts = new Map<string, number>();
@@ -156,6 +164,22 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       this.subscriber.on("message", (channel: string, payload: string) => {
         if (channel === CHANNEL_INVALIDATE) {
           this.receiveInvalidation(payload);
+          return;
+        }
+        // INBOX-09: the personal channel is a different namespace, never a
+        // board id that happens to start with the same prefix.
+        if (channel.startsWith(CHANNEL_USER_PREFIX)) {
+          const userId = channel.slice(CHANNEL_USER_PREFIX.length);
+          try {
+            const envelope = JSON.parse(payload) as {
+              origin: string;
+              event: UserSseEvent;
+            };
+            if (envelope.origin === this.nodeId) return;
+            this.userChannels.get(userId)?.next(envelope.event);
+          } catch {
+            /* ignore malformed personal frames */
+          }
           return;
         }
         const boardId = channel.replace(CHANNEL_PREFIX, "");
@@ -253,9 +277,28 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Register a cache-invalidation listener (TASK-200.5). The returned
-   * function removes it; services normally live for the process lifetime.
+   * Push one committed event to a user's personal inbox streams (INBOX-09)
+   * on every node. Best-effort by design: a Redis outage leaves local
+   * subscribers working and the client's poll/focus refresh heals the rest,
+   * but it must never fail the write that produced the event.
    */
+  publishUser(userId: string, event: UserSseEvent): void {
+    this.userChannels.get(userId)?.next(event);
+    if (this.publisher === null) return;
+    void this.publisher
+      .publish(
+        CHANNEL_USER_PREFIX + userId,
+        JSON.stringify({ origin: this.nodeId, event }),
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Personal event publish failed (${event.type}): ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+  }
+
   onInvalidation(listener: CacheInvalidationListener): () => void {
     this.invalidationListeners.add(listener);
     return () => this.invalidationListeners.delete(listener);
@@ -399,6 +442,36 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Events for one recipient's inbox from now on (INBOX-09). Ref-counted
+   * like a board channel: two tabs share one Subject and one Redis
+   * subscription, and both disappear when the last tab disconnects.
+   */
+  watchUser(userId: string): Observable<UserSseEvent> {
+    return new Observable<UserSseEvent>((subscriber) => {
+      this.ensureUserSubscribed(userId);
+      const channel = this.userChannel(userId);
+      this.userRefCounts.set(userId, (this.userRefCounts.get(userId) ?? 0) + 1);
+      const inner = channel.subscribe(subscriber);
+      return () => {
+        inner.unsubscribe();
+        this.decrement(this.userRefCounts, userId);
+        if ((this.userRefCounts.get(userId) ?? 0) > 0) return;
+        const current = this.userChannels.get(userId);
+        if (current !== undefined) {
+          current.complete();
+          this.userChannels.delete(userId);
+        }
+        if (this.userSubscribed.has(userId) && this.subscriber !== null) {
+          this.userSubscribed.delete(userId);
+          void this.subscriber
+            .unsubscribe(CHANNEL_USER_PREFIX + userId)
+            .catch(() => undefined);
+        }
+      };
+    });
+  }
+
   /** Drop a board's Subject + Redis subscription once nobody watches it. */
   private releaseChannel(boardId: string): void {
     const channel = this.channels.get(boardId);
@@ -500,6 +573,37 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Reserve a personal-stream slot (INBOX-09). No board cap applies: the
+   * stream is the recipient's own inbox. The per-user cap is shared with
+   * board streams deliberately — it bounds one account across every tab and
+   * board, not each feature separately.
+   */
+  reserveUserSubscriber(userId: string): SubscriberAdmission {
+    const userCount = this.limitByUser.get(userId) ?? 0;
+    if (
+      env.SSE_MAX_CONNECTIONS > 0 &&
+      this.subscribers >= env.SSE_MAX_CONNECTIONS
+    ) {
+      return this.refuse("instance", env.SSE_MAX_CONNECTIONS);
+    }
+    if (env.SSE_MAX_PER_USER > 0 && userCount >= env.SSE_MAX_PER_USER) {
+      return this.refuse("user", env.SSE_MAX_PER_USER);
+    }
+    this.subscribers += 1;
+    this.limitByUser.set(userId, userCount + 1);
+    let released = false;
+    return {
+      ok: true,
+      release: () => {
+        if (released) return;
+        released = true;
+        this.subscribers = Math.max(0, this.subscribers - 1);
+        this.decrement(this.limitByUser, userId);
+      },
+    };
+  }
+
+  /**
    * Refuse a stream past a cap (TASK-140): the caller answers `503` + the
    * `Retry-After` header, and the refusal is logged so a surge is visible in
    * the logs, not only in the panel's metric.
@@ -537,9 +641,28 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     }
     return channel;
   }
+
+  private ensureUserSubscribed(userId: string): void {
+    if (this.subscriber === null || this.userSubscribed.has(userId)) return;
+    this.userSubscribed.add(userId);
+    void this.subscriber
+      .subscribe(CHANNEL_USER_PREFIX + userId)
+      .catch(() => this.userSubscribed.delete(userId));
+  }
+
+  private userChannel(userId: string): Subject<UserSseEvent> {
+    let channel = this.userChannels.get(userId);
+    if (channel === undefined) {
+      channel = new Subject<UserSseEvent>();
+      this.userChannels.set(userId, channel);
+    }
+    return channel;
+  }
 }
 
 const CHANNEL_PREFIX = "janosik:board:";
+/** Personal inbox fan-out (INBOX-09); one channel per recipient. */
+const CHANNEL_USER_PREFIX = "janosik:user:";
 /** Control-plane cache invalidation (TASK-200.5), separate from boards. */
 const CHANNEL_INVALIDATE = "janosik:cache-invalidate";
 

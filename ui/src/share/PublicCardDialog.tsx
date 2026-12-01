@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Paperclip } from "lucide-react";
 
 import type {
@@ -9,9 +9,20 @@ import type {
   CommentDto,
   PublicBoardMemberDto,
 } from "@janosik/shared";
-import { LABEL_COLOR_CHIP, LIMITS, stripMentionMarkup } from "@janosik/shared";
+import {
+  LABEL_COLOR_CHIP,
+  LIMITS,
+  mentionHref,
+  parseCommentMentions,
+  stripMentionMarkup,
+} from "@janosik/shared";
 import { DueBadge } from "@/components/board/DueBadge";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
+import { useOpenProfile } from "@/components/board/UserProfileDialog";
+import {
+  handleMentionLinkAuxClick,
+  handleMentionLinkClick,
+} from "@/utils/mentionLinks";
 import {
   Dialog,
   DialogContent,
@@ -135,12 +146,7 @@ function CardBody({
       ) : null}
 
       {card.description !== undefined && card.description.trim() !== "" ? (
-        <p
-          className="min-w-0 max-w-full whitespace-pre-wrap text-ui-body wrap-anywhere"
-          data-testid="public-description"
-        >
-          {card.description}
-        </p>
+        <PublicDescription text={card.description} members={members} />
       ) : null}
 
       {(card.checklists ?? []).map((checklist) => {
@@ -186,6 +192,60 @@ function CardBody({
           members={members}
         />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Public description preview. Mentions are the only markdown construct the
+ * read-only share turns into a link: a known board member's token becomes an
+ * `@Name` anchor that opens the same read-only profile as the board, while an
+ * unknown id stays visible text. Every other line keeps the plain-text,
+ * whitespace-preserving rendering of a share.
+ */
+function PublicDescription({
+  text,
+  members,
+}: {
+  text: string;
+  members: BoardMemberDto[];
+}) {
+  const openProfile = useOpenProfile();
+  const memberIds = new Set(members.map((member) => member.userId));
+  const nodes: ReactNode[] = [];
+  const pushText = (value: string) => {
+    if (value !== "") nodes.push(stripMentionMarkup(value));
+  };
+  let cursor = 0;
+  for (const token of parseCommentMentions(text)) {
+    if (token.index > cursor) pushText(text.slice(cursor, token.index));
+    if (memberIds.has(token.userId)) {
+      nodes.push(
+        <a
+          key={`${token.index}:${token.userId}`}
+          href={mentionHref(token.userId)}
+          className="text-(--tab-text) underline underline-offset-2"
+        >
+          @{token.label}
+        </a>,
+      );
+    } else {
+      nodes.push(`@${token.label}`);
+    }
+    cursor = token.index + token.length;
+  }
+  if (cursor < text.length) pushText(text.slice(cursor));
+  return (
+    <div
+      onClickCapture={(event) => handleMentionLinkClick(event, openProfile)}
+      onAuxClickCapture={handleMentionLinkAuxClick}
+    >
+      <p
+        className="min-w-0 max-w-full whitespace-pre-wrap text-ui-body wrap-anywhere"
+        data-testid="public-description"
+      >
+        {nodes}
+      </p>
     </div>
   );
 }

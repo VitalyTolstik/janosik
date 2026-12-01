@@ -8,10 +8,12 @@ import type {
   AttentionNotificationCounts,
   AttentionNotificationDto,
   AttentionNotificationPage,
+  AuthUserDto,
   BoardInvitationDto,
   BoardRole,
 } from "@janosik/shared";
 
+import { AuthContext, type AuthValue } from "@/auth/AuthContext";
 import {
   InboxPanel,
   type InboxPanelProps,
@@ -20,6 +22,30 @@ import { I18nProvider } from "@/i18n";
 import type { InboxTab } from "@/utils/inbox-tab";
 
 const NOW = 1_700_000_000_000;
+
+const VIEWER: AuthUserDto = {
+  id: "u-viewer",
+  email: "mira@example.com",
+  displayName: "Mira",
+  avatarColor: null,
+  avatarPath: null,
+  createdAt: NOW,
+};
+
+function authValue(viewer: AuthUserDto | null): AuthValue {
+  return {
+    status: "authenticated",
+    user: viewer,
+    bootError: null,
+    login: async () => {},
+    register: async () => {},
+    updateUser: () => {},
+    logout: async () => {},
+    registerBeforeLogout: () => () => {},
+    impersonating: false,
+    exitImpersonation: () => {},
+  };
+}
 
 const INVITATION: BoardInvitationDto = {
   id: "inv-1",
@@ -77,6 +103,7 @@ function LocationProbe() {
 function renderPanel(
   overrides: Partial<InboxPanelProps> = {},
   entry = "/board/b-1",
+  viewer: AuthUserDto | null = null,
 ) {
   const onMarkRead = vi.fn();
   const onMarkAllRead = vi.fn();
@@ -114,10 +141,12 @@ function renderPanel(
   };
   const result = render(
     <I18nProvider>
-      <MemoryRouter initialEntries={[entry]}>
-        <LocationProbe />
-        <InboxPanel {...props} />
-      </MemoryRouter>
+      <AuthContext.Provider value={authValue(viewer)}>
+        <MemoryRouter initialEntries={[entry]}>
+          <LocationProbe />
+          <InboxPanel {...props} />
+        </MemoryRouter>
+      </AuthContext.Provider>
     </I18nProvider>,
   );
   return {
@@ -309,6 +338,124 @@ describe("InboxPanel (INBOX-03)", () => {
     fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     expect(onNavigate).toHaveBeenCalledTimes(2);
     expect(onMarkRead).not.toHaveBeenCalled();
+  });
+
+  it("renders a rich mention row in the bell with @You and one-line excerpt", async () => {
+    const row = item({
+      id: "mention-rich",
+      type: "comment.mention",
+      title: "You were mentioned",
+      body: "Anna Meyer mentioned you in a comment on card “Checkout flow copy”.",
+      data: {
+        cardId: "c-1",
+        commentId: "cm-1",
+        actorId: "u-anna",
+        actorName: "Anna Meyer",
+        boardTitle: "Website Redesign",
+        cardTitle: "Checkout flow copy",
+        excerpt: "Could you check this, @Mira? Ask @Bob too.",
+      },
+    });
+    const { onMarkRead, onNavigate } = renderPanel(
+      {
+        page: page([row]),
+        counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+      },
+      "/board/b-1",
+      VIEWER,
+    );
+
+    expect(screen.getByTestId("inbox-mention-title")).toHaveTextContent(
+      "Anna Meyer mentioned you",
+    );
+    expect(screen.getByTestId("inbox-mention-context")).toHaveTextContent(
+      "Checkout flow copy · Website Redesign",
+    );
+    const excerpt = screen.getByTestId("inbox-mention-excerpt");
+    expect(excerpt).toHaveTextContent("Could you check this, @You?");
+    expect(excerpt).toHaveClass("line-clamp-1");
+    expect(screen.getByTestId("inbox-mention-you")).toHaveTextContent("@You");
+    expect(within(excerpt).queryByRole("link")).toBeNull();
+    expect(
+      screen.queryByText(/Anna Meyer mentioned you in a comment on card/),
+    ).toBeNull();
+
+    const link = screen.getByTestId("inbox-row-link");
+    expect(link).toHaveAttribute("href", "/board/b-1?card=c-1&comment=cm-1");
+    expect(link).toHaveAccessibleName(
+      /Unread\..*Anna Meyer mentioned you.*Checkout flow copy.*Website Redesign.*@You.*Mention.*Open comment/s,
+    );
+    expect(screen.getByTestId("inbox-unread-dot")).toBeInTheDocument();
+
+    await userEvent.click(link);
+    expect(onMarkRead).toHaveBeenCalledWith(row);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/board/b-1?card=c-1&comment=cm-1",
+    );
+  });
+
+  it("uses a two-line excerpt for a rich mention on the inbox page", () => {
+    renderPanel(
+      {
+        mode: "page",
+        activeTab: "mentions",
+        page: page([
+          item({
+            id: "mention-rich",
+            type: "comment.mention",
+            data: {
+              cardId: "c-1",
+              commentId: "cm-1",
+              actorName: "Anna Meyer",
+              boardTitle: "Website Redesign",
+              cardTitle: "Checkout flow copy",
+              excerpt: "Could you check this, @Mira?",
+            },
+          }),
+        ]),
+      },
+      "/inbox",
+      VIEWER,
+    );
+
+    expect(screen.getByTestId("inbox-mention-excerpt")).toHaveClass(
+      "line-clamp-2",
+    );
+    expect(screen.getByTestId("inbox-mention-you")).toHaveTextContent("@You");
+  });
+
+  it("falls back to the stored title and body for a legacy mention row", () => {
+    renderPanel({
+      page: page([
+        item({
+          id: "mention-legacy",
+          type: "comment.mention",
+          title: "You were mentioned",
+          body: "Alice mentioned you in a comment on card “Ship it” on board “Launch”.",
+          data: {
+            cardId: "c-1",
+            commentId: "cm-1",
+            authorId: "u-alice",
+            authorName: "Alice",
+          },
+        }),
+      ]),
+      counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+    });
+
+    expect(screen.getByText("You were mentioned")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Alice mentioned you in a comment on card “Ship it” on board “Launch”.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId("inbox-mention-context")).toBeNull();
+    expect(screen.queryByTestId("inbox-mention-excerpt")).toBeNull();
+    expect(screen.getByTestId("inbox-row-link")).toHaveAttribute(
+      "href",
+      "/board/b-1?card=c-1&comment=cm-1",
+    );
   });
 
   it("scopes mark-all to the active tab and hides it on invitations", async () => {

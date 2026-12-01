@@ -1,0 +1,54 @@
+
+> @janosik/backend@0.3.0 test:e2e
+> node scripts/migrate-test-db.cjs && jest --selectProjects e2e --runInBand --runInBand test/events.e2e-spec.ts
+
+◇ injected env (9) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+npm warn install-scripts .npmrc allow-scripts setting is being ignored because --allow-scripts was passed on the command line
+Environment variables loaded from .env
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "janosik_test", schema "public" at "localhost:5433"
+
+90 migrations found in prisma/migrations
+
+
+No pending migrations to apply.
+Running one project: e2e
+  console.log
+    ◇ injected env (9) from .env // tip: ⌘ suppress logs { quiet: true }
+
+      at _log (../node_modules/dotenv/lib/main.js:131:11)
+
+PASS e2e test/events.e2e-spec.ts (14.354 s)
+  Board events SSE (e2e)
+    ✓ reports the aggregate's seq in X-Board-Seq (99 ms)
+    ✓ streams committed commands to a member, in order (133 ms)
+    ✓ builds a published frame once and writes identical bytes to every subscriber (170 ms)
+    ✓ shares one 10-frame large catch-up across three subscribers (391 ms)
+    ✓ resyncs a catch-up delta above the hard byte guard (4481 ms)
+    ✓ survives a healthy live 10-command burst of 64 KiB descriptions (257 ms)
+    ✓ survives a healthy live 100-command burst of 64 KiB descriptions (1583 ms)
+    ✓ resumes a dropped quiet stream from its last applied seq (139 ms)
+    ✓ keeps an idle quiet stream alive through the shared writer (124 ms)
+    ✓ scopes live events by the route board when a REST caller omits boardId (70 ms)
+    ✓ overwrites a client-supplied boardId that disagrees with the route (70 ms)
+    ✓ replays and normalizes a legacy command whose payload lacks boardId (83 ms)
+    ✓ stamps the route board on batch command frames (55 ms)
+    ✓ broadcasts comment activity frames: added and deleted (TASK-37) (143 ms)
+    ✓ catches up the missed delta before going live (102 ms)
+    ✓ broadcasts presence deltas: sync on connect, join/leave per user (37 ms)
+    ✓ carries the chosen avatar color on the roster (30 ms)
+    ✓ propagates a profile change to every open tab and member list (34 ms)
+    ✓ accepts a presence heartbeat for open sessions only (43 ms)
+    ✓ lets a VIEWER watch the stream but not post commands (34 ms)
+    ✓ rejects the stream without a token, for outsiders and pending invites (11 ms)
+    ✓ rejects a garbage since value without leaking an SSE slot (5 ms)
+    ✓ announces an accepted invitation on the board's streams (46 ms)
+    ✓ tells a removed member's stream to stop, then refuses it (42 ms)
+    ✓ closes a voluntary leaver's stream with change: left (39 ms)
+    ✓ publishes comment_restored and attachment_restored activity frames (221 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       26 passed, 26 total
+Snapshots:   0 total
+Time:        14.49 s, estimated 26 s
+Ran all test suites matching /test\/events.e2e-spec.ts/i.

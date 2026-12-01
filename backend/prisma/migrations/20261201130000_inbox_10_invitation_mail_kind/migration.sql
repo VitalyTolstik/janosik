@@ -1,0 +1,23 @@
+-- INBOX-10: transactional invitation letters in the durable mail outbox.
+--
+-- Additive enum value: existing `broadcast`, `attention`, `digest` and
+-- `reminder` rows are untouched. PostgreSQL 12+ allows ADD VALUE inside the
+-- migration transaction; this migration does not insert an `invitation` row
+-- in the same transaction, so no deferred-value split is needed.
+--
+-- Rollback is NOT a plain image downgrade. An unfinished
+-- `NotificationMail` row with `kind = 'invitation'` (SMTP down, retry backoff,
+-- rollback right after an invite) cannot be deserialized by the old Prisma
+-- client. `NotificationDeliveryService.reconcile()` then fails on every 5 s
+-- pass, so ALL notification mail stops until the row is removed. A rolling
+-- overlap with old replicas has the same failure mode.
+--
+-- Before starting an older image: stop every app instance, then either
+--   DELETE FROM "NotificationMail" WHERE kind = 'invitation';
+-- or restore the pre-upgrade backup. Verify with
+--   SELECT count(*) FROM "NotificationMail" WHERE kind = 'invitation';
+-- Only then start the old image. The extra enum label is then unused and can
+-- stay; dropping an enum value in place is not supported by PostgreSQL and
+-- needs a maintenance window that recreates the type.
+
+ALTER TYPE "NotificationMailKind" ADD VALUE IF NOT EXISTS 'invitation';

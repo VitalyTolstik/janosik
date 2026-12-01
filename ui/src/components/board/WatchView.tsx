@@ -694,15 +694,25 @@ function WatchRow({
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const actor = entry.actorId ? members.get(entry.actorId) : undefined;
+  const ownerName = entry.actorId
+    ? userLabel(
+        actor?.displayName ?? entry.actorName ?? null,
+        actor?.email ?? entry.actorEmail ?? entry.actorId,
+      )
+    : "";
+  // JC-019: an agent is named by its API token, not its owner, so two tokens of
+  // one account read as different authors. Legacy agent rows (no `agentName`)
+  // keep the owner fallback; human and admin rows are unchanged.
+  const tokenName =
+    entry.actorType === "agent" ? (entry.agentName?.trim() ?? "") : "";
   const actorName =
     entry.actorType === "admin"
       ? t("activity.administrator")
-      : entry.actorId
-        ? userLabel(
-            actor?.displayName ?? entry.actorName ?? null,
-            actor?.email ?? entry.actorEmail ?? entry.actorId,
-          )
-        : "—";
+      : tokenName || ownerName || "—";
+  const actorOwner = tokenName ? ownerName : "";
+  const actorTitle = actorOwner
+    ? `${actorName} · ${t("agents.owner")}: ${actorOwner}`
+    : actorName;
 
   const card = entry.cardId ? cards[entry.cardId] : undefined;
 
@@ -746,17 +756,30 @@ function WatchRow({
       </time>
       <span
         data-testid="watch-entry-actor"
-        className="flex min-w-0 items-center gap-1.5 text-foreground/80 lg:border-r lg:border-muted-foreground/40 lg:px-2"
-        title={actorName}
+        className="flex min-w-0 flex-col text-foreground/80 lg:border-r lg:border-muted-foreground/40 lg:px-2"
+        title={actorTitle}
       >
-        <span className="truncate">{actorName}</span>
-        {entry.actorType === "agent" ? (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span data-testid="watch-entry-actor-name" className="truncate">
+            {actorName}
+          </span>
+          {entry.actorType === "agent" ? (
+            <span
+              className="shrink-0 rounded bg-muted px-1 text-ui-micro font-medium uppercase tracking-wide text-muted-foreground"
+              data-testid="actor-agent-badge"
+              title={t("activity.agent")}
+            >
+              {t("activity.agent")}
+            </span>
+          ) : null}
+        </span>
+        {actorOwner ? (
           <span
-            className="shrink-0 rounded bg-muted px-1 text-ui-micro font-medium uppercase tracking-wide text-muted-foreground"
-            data-testid="actor-agent-badge"
-            title={t("activity.agent")}
+            data-testid="watch-entry-actor-owner"
+            className="truncate text-ui-micro text-muted-foreground"
+            title={`${t("agents.owner")}: ${actorOwner}`}
           >
-            {t("activity.agent")}
+            {actorOwner}
           </span>
         ) : null}
       </span>
@@ -818,7 +841,6 @@ function WatchRow({
               apiTokenId={entry.apiTokenId}
               agentSessionId={entry.agentSessionId}
               runId={entry.runId}
-              agentName={entry.agentName}
               compact
               className="ml-2 align-baseline"
             />

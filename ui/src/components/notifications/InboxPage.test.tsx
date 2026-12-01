@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -20,6 +21,7 @@ import type {
 
 import { api } from "@/api/client";
 import { AuthProvider } from "@/auth/AuthContext";
+import { NotificationsBell } from "@/components/NotificationsBell";
 import { InboxPage } from "@/components/notifications/InboxPage";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -162,6 +164,7 @@ function renderPage(
   server: FakeServer,
   handler: FetchHandler = server.handle,
   entry = "/inbox",
+  withBell = false,
 ) {
   vi.stubGlobal("fetch", handler);
   return render(
@@ -174,6 +177,7 @@ function renderPage(
                 <ToastProvider>
                   <AuthProvider>
                     <BoardProvider>
+                      {withBell ? <NotificationsBell /> : null}
                       <LocationProbe />
                       <InboxPage />
                     </BoardProvider>
@@ -262,6 +266,43 @@ describe("InboxPage (INBOX-04)", () => {
       expect(document.activeElement).toBe(
         screen.getByRole("heading", { name: "Inbox" }),
       ),
+    );
+  });
+
+  it("renders the rich mention snapshot with a two-line excerpt", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const row = item({
+      id: "m-rich",
+      type: "comment.mention",
+      title: "You were mentioned",
+      data: {
+        cardId: "c-1",
+        commentId: "cm-1",
+        actorName: "Anna Meyer",
+        boardTitle: "Website Redesign",
+        cardTitle: "Checkout flow copy",
+        excerpt: "Could you check this, @Mira?",
+      },
+    });
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([row])),
+    );
+
+    await waitForPage();
+    expect(await screen.findByTestId("inbox-mention-title")).toHaveTextContent(
+      "Anna Meyer mentioned you",
+    );
+    expect(screen.getByTestId("inbox-mention-context")).toHaveTextContent(
+      "Checkout flow copy · Website Redesign",
+    );
+    expect(screen.getByTestId("inbox-mention-excerpt")).toHaveClass(
+      "line-clamp-2",
+    );
+    expect(screen.getByTestId("inbox-row-link")).toHaveAttribute(
+      "href",
+      "/board/b-1?card=c-1&comment=cm-1",
     );
   });
 
@@ -395,6 +436,7 @@ describe("InboxPage (INBOX-04)", () => {
     ).toBeNull();
     expect(screen.queryByTestId("inbox-page-unread-only")).toBeNull();
     expect(screen.queryByTestId("inbox-page-mark-all")).toBeNull();
+    expect(screen.queryByTestId("inbox-row")).toBeNull();
     expect(screen.getByTestId("inbox-page-settings")).toBeVisible();
     expect(
       within(screen.getByTestId("invitation-row")).getByTestId(
@@ -866,6 +908,8 @@ describe("InboxPage (INBOX-04)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("invitation-row")).not.toBeInTheDocument(),
     );
+    expect(screen.queryByTestId("inbox-tab-count-invitations")).toBeNull();
+    expect(screen.queryByTestId("inbox-tab-count-all")).toBeNull();
     await waitFor(() =>
       expect(
         server.requests.filter(
@@ -874,6 +918,30 @@ describe("InboxPage (INBOX-04)", () => {
         ).length,
       ).toBeGreaterThan(boardReadsBefore),
     );
+  });
+
+  it("refreshes the bell badge after a page invitation decision", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([])),
+      "/inbox?tab=invitations",
+      true,
+    );
+
+    await waitForPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    const card = await screen.findByTestId("invitation-row");
+    await userEvent.click(within(card).getByTestId("invitation-accept"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+    expect(screen.queryByTestId("invitation-row")).toBeNull();
   });
 
   it("declines an invitation from the page, toasts and removes it", async () => {
@@ -895,6 +963,8 @@ describe("InboxPage (INBOX-04)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("invitation-row")).not.toBeInTheDocument(),
     );
+    expect(screen.queryByTestId("inbox-tab-count-invitations")).toBeNull();
+    expect(screen.queryByTestId("inbox-tab-count-all")).toBeNull();
   });
 
   it.each([
@@ -979,5 +1049,123 @@ describe("InboxPage (INBOX-04)", () => {
       },
     });
     expect(results.violations).toEqual([]);
+  });
+
+  it("applies personal created/read/read-all frames to the page and its counts", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const requests: URL[] = [];
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([]), requests),
+    );
+    await waitForPage();
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const created = item({
+      id: "live-1",
+      type: "comment.mention",
+      title: "Live mention",
+    });
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    expect(await screen.findByText("Live mention")).toBeVisible();
+    expect(screen.getByTestId("inbox-tab-count-mentions")).toHaveTextContent(
+      "1",
+    );
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(1);
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.read",
+        id: created.id,
+        unreadCount: 0,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("inbox-tab-count-mentions")).toBeNull(),
+    );
+    // The page keeps read history: the row stays, its unread dot goes away.
+    expect(screen.getByText("Live mention")).toBeVisible();
+    expect(screen.queryByTestId("inbox-unread-dot")).toBeNull();
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: item({ id: "live-2", type: "approval.requested" }),
+      }),
+    );
+    expect(
+      await screen.findByTestId("inbox-tab-count-approvals"),
+    ).toHaveTextContent("1");
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.read_all",
+        category: "all",
+        updated: 1,
+        counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("inbox-tab-count-approvals")).toBeNull(),
+    );
+  });
+
+  it("keeps the 30 s polling fallback when the personal stream is unavailable", async () => {
+    mockMatchMedia(false);
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    expect(document.visibilityState).toBe("visible");
+    const server = new FakeServer();
+    let listCalls = 0;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/events") {
+        return new Response(null, { status: 503 });
+      }
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        listCalls += 1;
+      }
+      return server.handle(input, init);
+    };
+    const intervals: Array<{ task: () => void; ms: number }> = [];
+    vi.spyOn(window, "setInterval").mockImplementation(((
+      task: () => void,
+      ms?: number,
+    ) => {
+      intervals.push({ task, ms: ms ?? 0 });
+      return 1 as unknown as ReturnType<typeof window.setInterval>;
+    }) as typeof window.setInterval);
+
+    renderPage(server, handler);
+    await waitForPage();
+    await waitFor(() => expect(listCalls).toBeGreaterThan(0));
+    const initial = listCalls;
+
+    const polls = intervals.filter((entry) => entry.ms === 30_000);
+    expect(polls.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const poll of polls) poll.task();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listCalls).toBeGreaterThan(initial));
   });
 });

@@ -351,9 +351,14 @@ test("attributes an agent command in Watch with its token and session", async ({
       .getByTestId("watch-entry")
       .filter({ hasText: "Agent card" });
     await expect(entry).toBeVisible();
-    await expect(entry.getByTestId("agent-attribution-name")).toHaveText(
+    // JC-019: the token name is the author label; the owner stays secondary.
+    await expect(entry.getByTestId("watch-entry-actor-name")).toHaveText(
       "Watch agent",
     );
+    await expect(entry.getByTestId("watch-entry-actor-owner")).toHaveText(
+      board.email,
+    );
+    await expect(entry.getByTestId("agent-attribution-token")).toBeVisible();
     await expect(
       entry.getByTestId("agent-attribution-session"),
     ).toHaveAttribute("title", `session: ${agent.session.id}`);

@@ -1,0 +1,16 @@
+Existing test DB (all pre-card migrations applied, then this card):
+20261201130000_inbox_10_invitation_mail_kind | 2026-12-01 08:19:47.984261+00
+
+Enum in the upgraded existing DB:
+broadcast
+attention
+digest
+reminder
+invitation
+
+Enum in the clean DB:
+broadcast
+attention
+digest
+reminder
+invitation

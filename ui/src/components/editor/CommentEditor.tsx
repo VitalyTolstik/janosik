@@ -34,12 +34,10 @@ import {
   handleAttachmentLinkClick,
 } from "@/utils/embedAttachments";
 import {
-  LIMITS,
-  isMentionHref,
-  mentionIdFromHref,
-  mentionMarkdown,
-  type BoardMemberDto,
-} from "@janosik/shared";
+  handleMentionLinkAuxClick,
+  handleMentionLinkClick,
+} from "@/utils/mentionLinks";
+import { LIMITS, mentionMarkdown, type BoardMemberDto } from "@janosik/shared";
 import {
   commentEditorPlugins,
   descriptionViewerPlugins,
@@ -347,24 +345,10 @@ export const CommentComposerEditor = forwardRef<
       }}
       onPasteCapture={onPasteCapture}
       onClickCapture={(event: ReactMouseEvent) => {
-        const anchor = (event.target as HTMLElement | null)?.closest?.("a");
-        const href = anchor?.getAttribute("href");
-        if (isMentionHref(href)) {
-          event.preventDefault();
-          event.stopPropagation();
-          const mentionId = mentionIdFromHref(href);
-          if (mentionId !== null) openProfile(mentionId);
-          return;
-        }
+        if (handleMentionLinkClick(event, openProfile)) return;
         handleAttachmentLinkClick(event);
       }}
-      onAuxClickCapture={(event: ReactMouseEvent) => {
-        const anchor = (event.target as HTMLElement | null)?.closest?.("a");
-        if (isMentionHref(anchor?.getAttribute("href"))) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
+      onAuxClickCapture={handleMentionLinkAuxClick}
       onDoubleClickCapture={(event: ReactMouseEvent) =>
         handleAttachmentImageOpen(event)
       }
@@ -430,28 +414,14 @@ export function CommentBody({
   return (
     <div
       onClickCapture={(event) => {
-        const anchor = (event.target as HTMLElement | null)?.closest?.("a");
-        const href = anchor?.getAttribute("href");
-        if (isMentionHref(href)) {
-          // A mention is a profile link inside the board, not a URL. The
-          // reserved `.invalid` address never reaches the browser's
-          // navigation; malformed lookalikes are swallowed without a profile.
-          event.preventDefault();
-          event.stopPropagation();
-          const mentionId = mentionIdFromHref(href);
-          if (mentionId !== null) openProfile(mentionId);
-          return;
-        }
+        // A mention is a profile link inside the board, not a URL. The
+        // reserved `.invalid` address never reaches the browser's
+        // navigation; malformed lookalikes are swallowed without a profile.
+        if (handleMentionLinkClick(event, openProfile)) return;
         handleAttachmentLinkClick(event);
         handleAttachmentImageOpen(event);
       }}
-      onAuxClickCapture={(event) => {
-        const anchor = (event.target as HTMLElement | null)?.closest?.("a");
-        if (isMentionHref(anchor?.getAttribute("href"))) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
+      onAuxClickCapture={handleMentionLinkAuxClick}
       onDoubleClickCapture={(event) => handleAttachmentImageOpen(event)}
     >
       <MDXEditor

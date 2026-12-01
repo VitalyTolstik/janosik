@@ -235,6 +235,18 @@ indentation rule as the opening fence. Indented text is ordinary text: an explic
 while a hand-typed `@Name` never does.
 If you remove a mention while editing, its pending notification is withdrawn.
 
+Description mentions follow a different policy: pasting an explicit
+`[@Name](https://janosik.invalid/mention/<userId>)` link into a card
+description only makes `@Name` a profile link. It never creates an attention
+notification, an inbox row, a counter change or a read-model update. In the
+card dialog the link opens that member's profile. A public share or embed
+turns a known member's token into `@Name` and opens a sanitized read-only
+profile (name and avatar only); an unknown id, and every other read-only
+preview, shows `@Name` as plain text.
+Clicks on the reserved `janosik.invalid` address are always intercepted, so a
+pasted or malformed token never navigates away; external links keep their
+normal behavior.
+
 ### History
 
 History lists everything that happened to the card, newest first, with the

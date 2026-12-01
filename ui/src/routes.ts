@@ -5,12 +5,17 @@
  * pattern and its builder (same `:boardId` param) lives here and nowhere
  * else — components reference route abstractions, never raw path strings.
  */
+export const EPIC_DETAIL_PARAM = "epic";
+
 export const routes = {
   /** Home — always redirects to the first board. */
   home: "/",
   /** Canonical board address. */
   boardPattern: "/board/:boardId",
   board: (boardId: string) => `/board/${boardId}`,
+  /** Board-member link to the epic detail. */
+  epic: (boardId: string, epicId: string) =>
+    `/board/${encodeURIComponent(boardId)}?${EPIC_DETAIL_PARAM}=${encodeURIComponent(epicId)}`,
   /**
    * Support "view as" entry point (TASK-59, U-8): the only route that
    * accepts an `#impersonate=` token; it then lands on the home redirect.
@@ -20,6 +25,8 @@ export const routes = {
   agents: "/agents",
   /** Personal inbox page (INBOX-04) — bell preview plus read history. */
   inbox: "/inbox",
+  /** Deep link to the inbox's invitation decisions (INBOX-05). */
+  inboxInvitations: "/inbox?tab=invitations",
   /** Detail of one agent token and its sessions. */
   agentPattern: "/agents/:tokenId",
   agent: (tokenId: string) => `/agents/${encodeURIComponent(tokenId)}`,
