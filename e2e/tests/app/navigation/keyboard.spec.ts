@@ -84,6 +84,9 @@ test("the desktop board stays live and keeps its scroll beside the panel", async
   page,
   board,
 }) => {
+  // The panel slides for 260ms. CI can start the drag or Escape while that
+  // transition is still settling; reduced motion keeps the layout final.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   const todo = await board.column("Todo");
   await board.column("Doing");
@@ -140,6 +143,8 @@ test("the desktop board stays live and keeps its scroll beside the panel", async
 
   const filter = searchInput(page);
   await filter.fill("Card to move");
+  await filter.click();
+  await expect(filter).toBeFocused();
   await filter.press("Escape");
   await expect(filter).toHaveValue("");
   await expect(panel).toBeVisible();
