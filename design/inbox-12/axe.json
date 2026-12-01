@@ -410,49 +410,49 @@
     },
     {
       "state": "bell-390-light-en",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=en",
       "violations": [],
       "incomplete": ["aria-hidden-focus", "color-contrast"]
     },
     {
       "state": "bell-1440-light-en",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=en",
       "violations": [],
       "incomplete": ["color-contrast"]
     },
     {
       "state": "bell-390-dark-en",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=en",
       "violations": [],
       "incomplete": ["aria-hidden-focus", "color-contrast"]
     },
     {
       "state": "bell-1440-dark-en",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=en",
       "violations": [],
       "incomplete": ["color-contrast"]
     },
     {
       "state": "bell-390-light-ru",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=ru",
       "violations": [],
       "incomplete": ["aria-hidden-focus", "color-contrast"]
     },
     {
       "state": "bell-1440-light-ru",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=ru",
       "violations": [],
       "incomplete": ["color-contrast"]
     },
     {
       "state": "bell-390-dark-ru",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=ru",
       "violations": [],
       "incomplete": ["aria-hidden-focus", "color-contrast"]
     },
     {
       "state": "bell-1440-dark-ru",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=ru",
       "violations": [],
       "incomplete": ["color-contrast"]
     },
@@ -506,7 +506,7 @@
     },
     {
       "state": "switcher-retry-390-dark-ru",
-      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "url": "http://localhost:5190/board/cmx4ywcjc00zhiduwrw7zrpuc?lng=ru",
       "violations": [],
       "incomplete": ["color-contrast"]
     },

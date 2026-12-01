@@ -1,17 +1,17 @@
 {
   "normal": {
     "state": "normal",
-    "email": "inbox12-normal-1796140509968@example.com",
-    "boardId": "cmx4vonnn00jfiduwsluvtt6i"
+    "email": "inbox12-normal-1796145907929@example.com",
+    "boardId": "cmx4ywcjc00zhiduwrw7zrpuc"
   },
   "digits": {
     "state": "digits",
-    "email": "inbox12-digits-1796140509968@example.com",
-    "boardId": "cmx4voo8x00jxiduwxxxwqb6a"
+    "email": "inbox12-digits-1796145907929@example.com",
+    "boardId": "cmx4ywcwn00zziduwrmvgdsc8"
   },
   "empty": {
     "state": "empty",
-    "email": "inbox12-empty-1796140509968@example.com",
-    "boardId": "cmx4vookp00kxiduw2f0xw6dv"
+    "email": "inbox12-empty-1796145907929@example.com",
+    "boardId": "cmx4ywd7b010ziduw25c7md3j"
   }
 }

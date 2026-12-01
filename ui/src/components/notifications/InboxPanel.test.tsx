@@ -272,6 +272,20 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(sectionCount).not.toHaveClass("text-muted-foreground/80");
   });
 
+  it("uses a compact EN approvals label for narrow and zoomed tabs", () => {
+    renderPanel();
+
+    expect(screen.getByTestId("inbox-tab-short-approvals")).toHaveTextContent(
+      "Appr.",
+    );
+    expect(screen.getByTestId("inbox-tab-short-approvals")).toHaveClass(
+      "max-w-full",
+    );
+    expect(screen.getByTestId("inbox-tab-label-approvals")).toHaveTextContent(
+      "Approvals",
+    );
+  });
+
   it("shows category-specific lists and empty states", () => {
     const { rerender } = renderPanel({
       activeTab: "mentions",

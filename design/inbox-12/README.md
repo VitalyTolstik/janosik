@@ -21,6 +21,7 @@ uses 9/10/11 px text any more.
 | Category & lifecycle pills | 12 px (`text-ui-micro` parent) | `text-ui-label` (13 px) |
 | Invitation kicker | `text-ui-micro` (11 px) | `text-ui-meta` (12 px) uppercase |
 | Bell badge | `text-ui-micro` (11 px), `99+` cap | `text-ui-meta` (12 px), true 3-digit count, `bg-action-danger` |
+| EN compact Approvals label | `Approvals` (63/64 px at 384 CSS) | `Appr.` (33/33 px) |
 | RU board-switcher retry | one-line `truncate` | wraps at 14 px, no clipped label |
 | Profile notification controls | already 13 px labels / 12 px hints | verified, unchanged |
 
@@ -30,6 +31,9 @@ Responsive tabs no longer shrink their font:
   at every width.
 - `/inbox` stacks the counter below the label below 640 px and uses short
   labels there; at 640 px+ the full label and counter share a row.
+- The EN short label for Approvals is `Appr.` (not the full word): at 384 CSS
+  the old `Approvals` inner span was 63/64 px and ellipsized by 1 px. `Appr.`
+  measures 33/33 px; RU `Согл.` already fit.
 - A 3-digit counter fits at 441 px; the matrix includes 390, 441 and 1440.
 
 Other fixes:
@@ -92,15 +96,24 @@ boxes; `axe.json` has all 93 axe runs; `keyboard.json` has focus checks.
 Summary of `measurements.json`:
 
 - **0** document/body horizontal overflow across all 113 captures;
-- **0** overflowing tab buttons, including 3-digit counters at 441 px;
+- **0** overflowing tab buttons and **0** overflowing inner tab-label spans;
+  the script asserts `scrollWidth <= clientWidth` on every visible
+  `inbox-tab-label-*` / `inbox-tab-short-*` span at 384/390/441 and every other
+  width (`tabLabelFailures: []`, worst 384 CSS `Appr.` 33/33);
 - computed sizes: tabs 13 px, counters 12 px, section headers/counters 12 px,
   row title 14 px, excerpts 14 px, timestamps 12 px;
 - the long actor name keeps the action line visible in every locale/width;
 - all 24 light/dark pairs are byte-distinct captures of the real UI.
 
+Every language pass now re-runs `localize()` before its EN/RU captures, so EN
+tab/bell screenshots use EN row copy (and RU uses RU).
+
 `axe.json`: **93 runs, 0 WCAG A/AA violations** (wcag2a/2aa/21a/21aa) over
 bell/page, All/Mentions/Invitations/Approvals/System, empty/loading/error,
-profile, digits and 200 % zoom, in light/dark and EN/RU.
+profile, digits and 200 % zoom, in light/dark and EN/RU. Axe's layered-background
+color contrast is supplemented by `ui/src/utils/theme-contrast.test.ts`, which
+now resolves `--popover` (the bell surface) through `--surface` and checks the
+inbox muted/link/count/status tokens numerically in both themes.
 
 `keyboard.json`: `/inbox` focuses the page heading; `→` moves to Mentions with
 `aria-selected="true"`; `End` selects System; `Home` returns to All; a click

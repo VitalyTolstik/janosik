@@ -76,7 +76,7 @@ lists the newest items; **Mark all read** applies to the active tab, and
 invitations keep their own accept/decline lifecycle.
 
 **Open inbox** in the bell footer opens the full `/inbox` page. It reuses the
-same rows and tabs and adds the complete history, per-row actions (`Mark read`,
+same rows and tabs and adds the latest 50 rows, per-row actions (`Mark read`,
 `Mark unread`, `Copy link`), an unread-only filter and a summary rail on wide
 screens. On a phone the bell opens the same surface as a bottom sheet.
 

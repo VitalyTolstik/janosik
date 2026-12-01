@@ -438,9 +438,32 @@ async function measure(page) {
         right: Math.round(rect.right),
       };
     };
-    const tabs = [...document.querySelectorAll('[data-testid^="inbox-tab-"]')];
+    const tabs = [
+      ...document.querySelectorAll(
+        'button[role="tab"][data-testid^="inbox-tab-"]',
+      ),
+    ];
     const tabOverflow = tabs.filter(
       (tab) => tab.scrollWidth - tab.clientWidth > 1,
+    ).length;
+    const tabLabels = tabs.flatMap((tab) =>
+      [
+        ...tab.querySelectorAll(
+          '[data-testid^="inbox-tab-label-"], [data-testid^="inbox-tab-short-"]',
+        ),
+      ]
+        .filter((label) => label.getBoundingClientRect().width > 0)
+        .map((label) => ({
+          tab: tab.dataset.testid,
+          testid: label.dataset.testid,
+          text: label.textContent?.trim() ?? "",
+          clientWidth: label.clientWidth,
+          scrollWidth: label.scrollWidth,
+          overflow: label.scrollWidth - label.clientWidth,
+        })),
+    );
+    const tabLabelOverflow = tabLabels.filter(
+      (label) => label.overflow > 0,
     ).length;
     const mentionAction = pick('[data-testid="inbox-mention-action"]');
     const mentionTitle = pick('[data-testid="inbox-mention-title"]');
@@ -455,6 +478,8 @@ async function measure(page) {
       bodyBackground: getComputedStyle(document.body).backgroundColor,
       tabCount: tabs.length,
       tabOverflow,
+      tabLabelOverflow,
+      tabLabels,
       tabFont: fontSize('[data-testid="inbox-tab-all"]'),
       tabCountFont: fontSize('[data-testid="inbox-tab-count-all"]'),
       sectionFont: fontSize('[data-testid="inbox-section-count"]'),
@@ -602,6 +627,7 @@ async function main() {
 
     // Every tab at 390 and 1440, both themes and locales.
     for (const lang of LANGS) {
+      await localize([accounts.normal], lang);
       for (const theme of THEMES) {
         for (const width of [390, 1440]) {
           const height = width === 390 ? 844 : 900;
@@ -762,6 +788,7 @@ async function main() {
 
     // Bell: mobile sheet at 390 and desktop popover at 1440.
     for (const lang of LANGS) {
+      await localize([accounts.normal], lang);
       for (const theme of THEMES) {
         for (const viewport of [
           { width: 390, height: 844 },
@@ -859,6 +886,7 @@ async function main() {
     // Keyboard semantics: roving tabs, Home/End, page focus and bell return.
     const keyboard = [];
     {
+      await localize([accounts.normal], "en");
       await normalPage.setViewportSize({ width: 1440, height: 900 });
       await normalPage.goto(`${UI}/inbox?lng=en`, {
         waitUntil: "domcontentloaded",
@@ -954,6 +982,7 @@ async function main() {
     const zoomPage = await zoomContext.newPage();
     await login(zoomPage, accounts.normal.email);
     for (const lang of LANGS) {
+      await localize([accounts.normal], lang);
       for (const theme of THEMES) {
         for (const [physicalWidth, physicalHeight] of [
           [1440, 900],
@@ -986,9 +1015,32 @@ async function main() {
     await browser.close();
   }
 
+  const labelFailures = metrics
+    .filter((capture) => capture.tabLabelOverflow > 0)
+    .map((capture) => ({
+      file: capture.file,
+      state: capture.state,
+      labels: capture.tabLabels.filter((label) => label.overflow > 0),
+    }));
+  const worstLabel = metrics
+    .flatMap((capture) =>
+      capture.tabLabels.map((label) => ({
+        file: capture.file,
+        ...label,
+      })),
+    )
+    .sort((left, right) => right.overflow - left.overflow)[0];
+  const zoomApprovals = metrics
+    .find((capture) => capture.state === "zoom200-768-dark-en")
+    ?.tabLabels.find((label) => label.testid === "inbox-tab-short-approvals");
+
   writeFileSync(
     join(HERE, "measurements.json"),
-    `${JSON.stringify({ captures: metrics, consoleErrors }, null, 2)}\n`,
+    `${JSON.stringify(
+      { captures: metrics, tabLabelFailures: labelFailures, consoleErrors },
+      null,
+      2,
+    )}\n`,
   );
   writeFileSync(
     join(HERE, "axe.json"),
@@ -999,8 +1051,12 @@ async function main() {
     0,
   );
   console.log(
-    `captured ${metrics.length} screenshots; axe runs: ${axe.length}; violations: ${violationCount}; console errors: ${consoleErrors.length}`,
+    `captured ${metrics.length} screenshots; axe runs: ${axe.length}; violations: ${violationCount}; inner tab-label overflow: ${labelFailures.length}; 384 CSS Approvals: ${zoomApprovals?.clientWidth}/${zoomApprovals?.scrollWidth}; worst: ${worstLabel?.file} ${worstLabel?.text} ${worstLabel?.clientWidth}/${worstLabel?.scrollWidth}; console errors: ${consoleErrors.length}`,
   );
+  if (labelFailures.length > 0) {
+    console.error(JSON.stringify(labelFailures, null, 2));
+    process.exitCode = 1;
+  }
   await prisma.$disconnect();
 }
 

@@ -335,6 +335,7 @@ export function InboxPanel({
                   "max-w-full truncate",
                   tab.shortKey && (compact ? "hidden" : "max-[639px]:hidden"),
                 )}
+                data-testid={`inbox-tab-label-${tab.id}`}
               >
                 {t(tab.labelKey)}
               </span>
@@ -344,6 +345,7 @@ export function InboxPanel({
                     "max-w-full truncate",
                     compact ? "" : "min-[640px]:hidden",
                   )}
+                  data-testid={`inbox-tab-short-${tab.id}`}
                 >
                   {t(tab.shortKey)}
                 </span>
