@@ -40,8 +40,7 @@ import { addAssignmentEpic } from "@/utils/epic-assignment";
 import { useBoardMembersList } from "@/store/board-live";
 import { userLabel } from "@/utils/avatar";
 import { createId } from "@/utils/id";
-import { isEditableTarget } from "@/utils/keyboard";
-import { isOverlayOpen } from "@/utils/overlay";
+import { isBoardShortcutBlocked } from "@/utils/keyboard";
 import { boardMoveBlockReason } from "@/utils/workflow";
 import {
   LABEL_COLOR_DOT,
@@ -397,7 +396,7 @@ export function BulkActionBar() {
     if (readOnly || (!visible && !selection.enabled)) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
-      if (isEditableTarget(event.target) || isOverlayOpen()) return;
+      if (isBoardShortcutBlocked(event.target)) return;
       if (event.key === "Escape") {
         if (busy !== null) {
           event.preventDefault();

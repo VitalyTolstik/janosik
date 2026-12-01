@@ -1,13 +1,14 @@
 import type { Page } from "@playwright/test";
 
 import { test, expect } from "@/fixtures/board.js";
+import { dragCardToColumn } from "@/helpers/boards.js";
 import { searchInput } from "@/helpers/filters.js";
-import { openHelpMenu } from "@/helpers/header.js";
+import { boardMenuTrigger, openHelpMenu } from "@/helpers/header.js";
 import { cardDialog, cardTitle, columnSection } from "@/helpers/history.js";
 import { cursorCard } from "@/helpers/navigation.js";
 
-const shortcutsDialog = (page: Page) =>
-  page.getByRole("dialog", { name: "Keyboard shortcuts" });
+const shortcutsPanel = (page: Page) =>
+  page.getByRole("complementary", { name: "Keyboard shortcuts" });
 
 test("opens the keyboard cheat sheet with ? and closes it with Escape", async ({
   page,
@@ -17,8 +18,9 @@ test("opens the keyboard cheat sheet with ? and closes it with Escape", async ({
 
   await page.keyboard.press("?");
 
-  const sheet = shortcutsDialog(page);
+  const sheet = shortcutsPanel(page);
   await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("heading")).toBeFocused();
   await expect(page.getByTestId("shortcuts-table")).toContainText("Ctrl+K");
   await expect(page.getByTestId("shortcuts-table")).toContainText("J");
 
@@ -35,8 +37,168 @@ test("opens the keyboard cheat sheet from the Help menu", async ({
   await openHelpMenu(page);
   await page.getByTestId("help-shortcuts").click();
 
-  await expect(shortcutsDialog(page)).toBeVisible();
+  const panel = shortcutsPanel(page);
+  await expect(panel.getByRole("heading")).toBeFocused();
+  await panel.getByRole("button", { name: "Close panel" }).click();
+  await expect(boardMenuTrigger(page)).toBeFocused();
 });
+
+test("dismisses the panel on an outside click without stealing board focus", async ({
+  page,
+  board,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const todo = await board.column("Todo");
+  await board.card(todo, "Card to open");
+  await board.open(page);
+
+  await page.keyboard.press("?");
+  const panel = shortcutsPanel(page);
+  await panel.getByRole("heading").click();
+  await expect(panel).toBeVisible();
+
+  await page.getByTestId("board-main").click({ position: { x: 5, y: 5 } });
+  await expect(panel).toBeHidden();
+
+  await page.keyboard.press("?");
+  await expect(panel).toBeVisible();
+  const search = searchInput(page);
+  await search.click();
+  await expect(panel).toBeHidden();
+  await expect(search).toBeFocused();
+  await search.fill("Card to open");
+
+  await search.fill("");
+  await boardMenuTrigger(page).focus();
+  await page.keyboard.press("?");
+  await expect(panel).toBeVisible();
+  await cardTitle(page, "Card to open").click();
+  await expect(page.getByTestId("board-workspace")).toHaveAttribute(
+    "data-panel-open",
+    "false",
+  );
+  await expect(cardDialog(page)).toBeVisible();
+});
+
+test("the desktop board stays live and keeps its scroll beside the panel", async ({
+  page,
+  board,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const todo = await board.column("Todo");
+  await board.column("Doing");
+  for (const index of [1, 2, 3, 4, 5]) {
+    await board.column(`More work ${index}`);
+  }
+  await board.card(todo, "Card to move");
+  for (let index = 0; index < 12; index += 1) {
+    await board.card(todo, `Task ${index}`);
+  }
+  await board.open(page);
+
+  const main = page.getByTestId("board-main");
+  const boardScroll = main.locator(":scope > .overflow-x-auto");
+  const columnScroll = columnSection(page, "Todo").getByTestId(
+    "column-card-scroll",
+  );
+  await boardScroll.evaluate((element) => {
+    element.scrollLeft = 120;
+  });
+  await columnScroll.evaluate((element) => {
+    element.scrollTop = 90;
+  });
+
+  await page.keyboard.press("?");
+  const panel = shortcutsPanel(page);
+  await expect(panel.getByRole("heading")).toBeFocused();
+  const geometry = () =>
+    panel.evaluate((element) => {
+      const { x, width, top } = element.getBoundingClientRect();
+      const workspace = element.closest(".board-workspace")!;
+      return {
+        width,
+        x,
+        top,
+        boardRight: workspace.firstElementChild!.getBoundingClientRect().right,
+        workspaceTop: workspace.getBoundingClientRect().top,
+      };
+    });
+  await expect.poll(async () => Math.round((await geometry()).width)).toBe(547);
+  await expect.poll(async () => Math.round((await geometry()).x)).toBe(893);
+  const settled = await geometry();
+  expect(settled.boardRight).toBeCloseTo(settled.x, 0);
+  expect((await geometry()).top).toBe((await geometry()).workspaceTop);
+  expect(await boardScroll.evaluate((element) => element.scrollLeft)).toBe(120);
+  expect(await columnScroll.evaluate((element) => element.scrollTop)).toBe(90);
+
+  await page.getByTestId("filter-facets-trigger").press("Enter");
+  const popup = page.getByTestId("filters-popover");
+  await expect(popup).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(panel).toBeVisible();
+
+  const filter = searchInput(page);
+  await filter.fill("Card to move");
+  await filter.press("Escape");
+  await expect(filter).toHaveValue("");
+  await expect(panel).toBeVisible();
+
+  await boardScroll.evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await columnScroll.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await dragCardToColumn(page, "Card to move", "Doing");
+  await expect(columnSection(page, "Doing")).toContainText("Card to move");
+  await expect(panel).toBeVisible();
+});
+
+for (const width of [320, 390]) {
+  test(`the ${width}px panel fills the workspace and keeps the board out of focus`, async ({
+    page,
+    board,
+  }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await board.open(page);
+    await openHelpMenu(page);
+    await page.getByTestId("help-shortcuts").click();
+
+    const panel = shortcutsPanel(page);
+    await expect(panel.getByRole("heading")).toBeFocused();
+    const workspace = page.getByTestId("board-workspace");
+    await expect(workspace.locator("[data-workspace-page]")).toHaveAttribute(
+      "inert",
+      "",
+    );
+    const bounds = await panel.boundingBox();
+    expect(bounds?.x).toBe(0);
+    expect(bounds?.width).toBe(width);
+    expect(bounds?.y).toBe((await workspace.boundingBox())?.y);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+    expect(
+      await panel.evaluate(
+        (element) =>
+          getComputedStyle(element.parentElement!).transitionProperty,
+      ),
+    ).toBe("none");
+
+    await page
+      .getByTestId("filter-search-input")
+      .evaluate((element) => element.focus());
+    await expect(panel.getByRole("heading")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(
+      workspace.locator("[data-workspace-page]"),
+    ).not.toHaveAttribute("inert");
+    await expect(boardMenuTrigger(page)).toBeFocused();
+  });
+}
 
 test("keeps the ? shortcut out of text fields", async ({ page, board }) => {
   await board.open(page);
@@ -46,7 +208,7 @@ test("keeps the ? shortcut out of text fields", async ({ page, board }) => {
   await page.keyboard.press("?");
 
   await expect(input).toHaveValue("?");
-  await expect(shortcutsDialog(page)).toBeHidden();
+  await expect(shortcutsPanel(page)).toBeHidden();
 });
 
 test("moves the keyboard cursor through cards with j and k", async ({
@@ -218,5 +380,5 @@ test("ignores the ? shortcut while the card context menu is open", async ({
 
   await page.keyboard.press("?");
 
-  await expect(shortcutsDialog(page)).toBeHidden();
+  await expect(shortcutsPanel(page)).toBeHidden();
 });

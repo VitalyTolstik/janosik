@@ -1,0 +1,186 @@
+.board-workspace {
+  --workspace-panel-width: clamp(464px, 38vw, 568px);
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 0px;
+  overflow: clip;
+  transition: grid-template-columns var(--workspace-panel-motion)
+    var(--janosik-ease-drawer);
+}
+
+.board-workspace[data-panel-open="true"] {
+  grid-template-columns: minmax(0, 1fr) var(--workspace-panel-width);
+}
+
+.board-workspace-page {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board-workspace-outlet {
+  z-index: 20;
+  justify-self: end;
+  width: var(--workspace-panel-width);
+  min-height: 0;
+  visibility: hidden;
+  transform: translateX(100%);
+  transition:
+    transform var(--workspace-panel-motion) var(--janosik-ease-drawer),
+    visibility 0s linear var(--workspace-panel-motion);
+}
+
+.board-workspace[data-panel-open="true"] > .board-workspace-outlet {
+  visibility: visible;
+  transform: translateX(0);
+  transition-property: transform;
+}
+
+.workspace-panel {
+  --workspace-panel-inset: 15px;
+  --workspace-panel-left: max(
+    var(--workspace-panel-inset),
+    env(safe-area-inset-left)
+  );
+  --workspace-panel-right: max(
+    var(--workspace-panel-inset),
+    env(safe-area-inset-right)
+  );
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: -12px 0 30px -26px rgb(0 0 0 / 65%);
+}
+
+.workspace-panel-header,
+.workspace-panel-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline: var(--workspace-panel-left) var(--workspace-panel-right);
+}
+
+.workspace-panel-header {
+  gap: 10px;
+  min-height: 66px;
+  padding-block: 11px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--primary) 8%, var(--surface)),
+    var(--surface) 66%
+  );
+}
+
+.workspace-panel-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--primary) 19%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--tab-text);
+}
+
+.workspace-panel-button {
+  align-self: flex-start;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted-foreground);
+}
+
+.workspace-panel-tabs {
+  display: flex;
+  min-height: 42px;
+  flex: none;
+  padding-inline: var(--workspace-panel-left) var(--workspace-panel-right);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+
+.workspace-panel-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.workspace-panel-content {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 16px;
+  padding-inline: max(16px, env(safe-area-inset-left))
+    max(16px, env(safe-area-inset-right));
+}
+
+.workspace-panel-scroll:last-child {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.workspace-panel-footer {
+  min-height: calc(53px + env(safe-area-inset-bottom));
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px;
+  padding-block: 10px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+  .board-workspace,
+  .board-workspace[data-panel-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+    transition: none;
+  }
+
+  .board-workspace-outlet {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+  }
+
+  .board-workspace-page[inert] {
+    visibility: hidden;
+  }
+
+  .workspace-panel {
+    --workspace-panel-inset: 12px;
+    border-left: 0;
+    box-shadow: none;
+  }
+
+  .workspace-panel-content {
+    padding: 13px;
+    padding-inline: max(13px, env(safe-area-inset-left))
+      max(13px, env(safe-area-inset-right));
+  }
+
+  .workspace-panel-button {
+    width: 42px;
+    height: 42px;
+  }
+
+  .workspace-panel-tabs {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-workspace,
+  .board-workspace-outlet {
+    transition: none !important;
+  }
+}

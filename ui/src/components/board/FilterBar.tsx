@@ -43,8 +43,7 @@ import { LimitCounter } from "@/components/ui/limit-counter";
 import { showRemaining } from "@/utils/limit-format";
 import { PRIORITY_META, PRIORITY_ORDER } from "@/utils/priority";
 import { userLabel } from "@/utils/avatar";
-import { isEditableTarget } from "@/utils/keyboard";
-import { isOverlayOpen } from "@/utils/overlay";
+import { isBoardShortcutBlocked } from "@/utils/keyboard";
 import { pad2 } from "@/utils/time";
 import {
   activeFacetCount,
@@ -312,12 +311,13 @@ export function FilterBar({
       // Letter shortcuts keep their physical-code fallback (see M38).
       const slash = e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey;
 
-      if (slash && !isEditableTarget(e.target) && !isOverlayOpen()) {
+      if (slash && !isBoardShortcutBlocked(e.target)) {
         e.preventDefault();
         inputRef.current?.focus();
         return;
       }
       if (e.key === "Escape" && document.activeElement === inputRef.current) {
+        e.preventDefault();
         if (query === "") {
           inputRef.current?.blur();
         } else {
