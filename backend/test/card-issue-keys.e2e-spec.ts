@@ -21,6 +21,7 @@ import {
 } from "@/cards/board-prefix-reservation";
 import { backfillCardIssueKeys } from "@/cards/card-issue-key-backfill";
 import { CardIssueKeyRepairService } from "@/cards/card-issue-key-repair.service";
+import { MaintenanceService } from "@/ops/maintenance.service";
 
 const OWNER_EMAIL = "issue-key-owner@example.com";
 const OUTSIDER_EMAIL = "issue-key-outsider@example.com";
@@ -412,12 +413,13 @@ describe("Card issue keys (e2e)", () => {
       columnId: "col-dk",
       title: "Original",
     });
-    const copied = await command(board.id, {
+    const copyCard = {
       type: "DUPLICATE_CARD",
       cardId: "card-a",
       newCardId: "card-b",
       title: "Copy",
-    });
+    };
+    const copied = await command(board.id, copyCard);
     expect(copied.issueKeys).toEqual({ "card-b": "DK-002" });
 
     await command(board.id, {
@@ -426,13 +428,14 @@ describe("Card issue keys (e2e)", () => {
       columnId: "col-dk",
       title: "Second source",
     });
-    const duplicatedColumn = await command(board.id, {
+    const copyColumn = {
       type: "DUPLICATE_COLUMN",
       columnId: "col-dk",
       newColumnId: "col-dk2",
       newCardIds: ["card-c", "card-d", "card-f"],
       title: "Copy of Todo",
-    });
+    };
+    const duplicatedColumn = await command(board.id, copyColumn);
     expect(duplicatedColumn.issueKeys).toEqual({
       "card-c": "DK-004",
       "card-d": "DK-005",
@@ -454,6 +457,28 @@ describe("Card issue keys (e2e)", () => {
     const after = await aggregate(board.id);
     expect(after.cards["card-a"]?.issueKey).toBe("DK-001");
     expect(after.cards["card-b"]?.issueKey).toBe("DK-002");
+
+    await command(board.id, { type: "DELETE_CARD", cardId: "card-b" });
+    expect(
+      (await command(board.id, { ...copyCard, redo: true })).issueKeys,
+    ).toEqual(copied.issueKeys);
+    await command(board.id, { type: "DELETE_COLUMN", columnId: "col-dk2" });
+    expect(
+      (await command(board.id, { ...copyColumn, redo: true })).issueKeys,
+    ).toEqual(duplicatedColumn.issueKeys);
+    await command(board.id, { type: "DELETE_COLUMN", columnId: "col-dk2" });
+    await ageAndPurgeCard("card-c");
+    await commandRequest(board.id, { ...copyColumn, redo: true })
+      .expect(404)
+      .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
+    expect(
+      await prisma.column.findUnique({ where: { id: "col-dk2" } }),
+    ).toMatchObject({ deletedAt: expect.any(Date) });
+    await command(board.id, { type: "DELETE_CARD", cardId: "card-b" });
+    await ageAndPurgeCard("card-b");
+    await commandRequest(board.id, { ...copyCard, redo: true })
+      .expect(404)
+      .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
   });
 
   it("keeps the old key when a soft-deleted card is restored", async () => {
@@ -497,11 +522,9 @@ describe("Card issue keys (e2e)", () => {
       title: "Undo me",
       boardId: board.id,
       at: Date.now(),
-    } as unknown as BoardAction;
-    const created = await command(
-      board.id,
-      action as unknown as Record<string, unknown>,
-    );
+    } satisfies BoardAction;
+    const originalCommandId = randomUUID();
+    const created = await command(board.id, action, originalCommandId);
     expect(created.issueKeys).toEqual({ "card-u": "UK-001" });
 
     const inverse = invert(before, action);
@@ -514,14 +537,194 @@ describe("Card issue keys (e2e)", () => {
     expect(rowAfterUndo.issueKey).toBe("UK-001");
     expect(rowAfterUndo.deletedAt).not.toBeNull();
 
-    const redo = await command(
-      board.id,
-      action as unknown as Record<string, unknown>,
-    );
+    const redoAction = { ...action, redo: true };
+    const redo = await command(board.id, redoAction);
     expect(redo.issueKeys).toEqual({ "card-u": "UK-001" });
     const restored = await aggregate(board.id);
     expect(restored.cards["card-u"]?.issueKey).toBe("UK-001");
+
+    await command(board.id, inverse as unknown as Record<string, unknown>);
+    await ageAndPurgeCard("card-u");
+    const oldReplay = await command(board.id, action, originalCommandId);
+    expect(oldReplay).toEqual(created);
+    await commandRequest(board.id, redoAction)
+      .expect(404)
+      .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
+    expect(
+      await prisma.card.findUnique({ where: { id: "card-u" } }),
+    ).toBeNull();
+    const fresh = await command(board.id, {
+      ...action,
+      newCardId: "card-next-after-purge",
+      issueKey: "UK-001",
+    });
+    expect(fresh.issueKeys).toEqual({ "card-next-after-purge": "UK-002" });
   });
+
+  async function ageAndPurgeCard(cardId: string): Promise<void> {
+    await prisma.card.update({
+      where: { id: cardId },
+      data: { deletedAt: new Date(Date.now() - 2 * 86_400_000) },
+    });
+    await app.get(MaintenanceService).purgeSoftDeleted(1);
+    expect(await prisma.card.findUnique({ where: { id: cardId } })).toBeNull();
+  }
+
+  const restoreActions = [
+    "RESTORE_CARD",
+    "RESTORE_COLUMN",
+    "RESTORE_COLUMN_CARDS",
+  ] as const;
+
+  async function restoreFixture(
+    type: (typeof restoreActions)[number],
+    legacy = false,
+  ) {
+    const { id: boardId } = await createBoard(`Retention ${type}`);
+    const columnId = randomUUID();
+    const cardId = randomUUID();
+    await addColumn(boardId, columnId);
+    if (legacy) {
+      await prisma.card.create({
+        data: { id: cardId, columnId, title: "Legacy card", position: 0 },
+      });
+    } else {
+      await command(boardId, {
+        type: "ADD_CARD",
+        newCardId: cardId,
+        columnId,
+        title: "Keep my key",
+      });
+    }
+    const before = await aggregate(boardId);
+    const card = before.cards[cardId]!;
+    const column = before.columns.find((entry) => entry.id === columnId)!;
+    const deleteAction =
+      type === "RESTORE_CARD"
+        ? { type: "DELETE_CARD", cardId }
+        : {
+            type:
+              type === "RESTORE_COLUMN"
+                ? "DELETE_COLUMN"
+                : "ARCHIVE_COLUMN_CARDS",
+            columnId,
+          };
+    const stale = { ...card, issueKey: "STALE-999" };
+    const restoreAction =
+      type === "RESTORE_CARD"
+        ? { type, card: stale, columnId, index: 0 }
+        : type === "RESTORE_COLUMN"
+          ? { type, cards: [stale], column, index: 0 }
+          : { type, cards: [stale], columnId, cardIds: [cardId] };
+    return { boardId, columnId, cardId, card, deleteAction, restoreAction };
+  }
+
+  it.each(restoreActions)(
+    "%s keeps the saved key and refuses a purged target",
+    async (type) => {
+      const { boardId, columnId, cardId, card, deleteAction, restoreAction } =
+        await restoreFixture(type);
+      await command(boardId, deleteAction);
+      const commandId = randomUUID();
+      const restored = await command(boardId, restoreAction, commandId);
+      expect(restored.issueKeys).toEqual({ [cardId]: card.issueKey });
+      expect(await command(boardId, restoreAction, commandId)).toEqual(
+        restored,
+      );
+      expect((await aggregate(boardId)).cards[cardId]?.issueKey).toBe(
+        card.issueKey,
+      );
+
+      await command(
+        boardId,
+        type === "RESTORE_COLUMN_CARDS"
+          ? { type: "DELETE_CARD", cardId }
+          : deleteAction,
+      );
+      await ageAndPurgeCard(cardId);
+      await commandRequest(boardId, restoreAction)
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
+      const batchCommandId = randomUUID();
+      await server()
+        .post(`/api/v1/boards/${boardId}/commands/batch`)
+        .set(auth())
+        .send({
+          commands: [
+            {
+              commandId: batchCommandId,
+              action: {
+                type: "RENAME_BOARD",
+                title: "Rolled back",
+                at: Date.now(),
+              },
+            },
+            {
+              commandId: randomUUID(),
+              action: { ...restoreAction, at: Date.now() },
+            },
+          ],
+        })
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
+      expect(
+        await prisma.command.count({ where: { id: batchCommandId } }),
+      ).toBe(0);
+      expect((await aggregate(boardId)).title).not.toBe("Rolled back");
+      expect(
+        await prisma.card.findUnique({ where: { id: cardId } }),
+      ).toBeNull();
+      expect(
+        await prisma.boardCardKeyNamespace.findUnique({ where: { boardId } }),
+      ).toMatchObject({ lastNumber: 1 });
+      if (type === "RESTORE_COLUMN") {
+        // The first refusal happened with the deleted column row still present.
+        expect(
+          await prisma.column.findUnique({ where: { id: columnId } }),
+        ).toMatchObject({
+          deletedAt: expect.any(Date),
+        });
+        await prisma.column.update({
+          where: { id: columnId },
+          data: { deletedAt: new Date(Date.now() - 2 * 86_400_000) },
+        });
+        await app.get(MaintenanceService).purgeSoftDeleted(1);
+        await commandRequest(boardId, {
+          ...restoreAction,
+          column: { ...restoreAction.column, cardIds: [] },
+          cards: [],
+        })
+          .expect(404)
+          .expect(({ body }) =>
+            expect(body).toMatchObject({
+              code: "restore_target_missing",
+              message: expect.stringContaining("column"),
+            }),
+          );
+      }
+    },
+  );
+
+  it.each(restoreActions)(
+    "%s issues precisely one key to a legacy card",
+    async (type) => {
+      const { boardId, cardId, card, deleteAction, restoreAction } =
+        await restoreFixture(type, true);
+      expect(card.issueKey).toBeUndefined();
+      await command(boardId, deleteAction);
+      const restored = await command(boardId, restoreAction);
+      const namespace = await prisma.boardCardKeyNamespace.findUniqueOrThrow({
+        where: { boardId },
+      });
+      expect(namespace.lastNumber).toBe(1);
+      expect(restored.issueKeys).toEqual({
+        [cardId]: `${namespace.prefix}-001`,
+      });
+      expect((await aggregate(boardId)).cards[cardId]?.issueKey).toBe(
+        `${namespace.prefix}-001`,
+      );
+    },
+  );
 
   it("assigns fresh keys on import and ignores the exported key", async () => {
     const source = await createBoard("Imported keys");

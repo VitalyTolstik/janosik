@@ -1369,6 +1369,14 @@ function parseAction(action: Json): BoardAction {
       fail("action.type", `unsupported action type: ${type}`);
   }
 
+  if (
+    type === "ADD_CARD" ||
+    type === "DUPLICATE_CARD" ||
+    type === "ADD_COLUMN" ||
+    type === "DUPLICATE_COLUMN"
+  ) {
+    put(result, "redo", readOptionalBoolean(action, "redo", "action.redo"));
+  }
   return result as unknown as BoardAction;
 }
 

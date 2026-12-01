@@ -16,6 +16,7 @@ import {
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { env } from "@/config/env";
 import { CommandsService } from "@/commands/commands.service";
+import { restoreTargetMissing } from "@/commands/restore-targets";
 import { loadCardRestore, loadColumnRestore } from "@/admin/admin-snapshots";
 import type { AuthPrincipal } from "@/auth/auth-principal";
 import type { RequestAttribution } from "@/auth/request-attribution";
@@ -222,7 +223,7 @@ export class DeletedItemsService {
         select: { deletedAt: true, column: { select: { deletedAt: true } } },
       });
       if (!card) {
-        throw new NotFoundException("Card not found in Recently deleted");
+        throw restoreTargetMissing("card");
       }
       // A repeated restore (lost response, double click) is a successful
       // no-op rather than a 404: the caller's intent is already satisfied.
@@ -235,7 +236,7 @@ export class DeletedItemsService {
         });
       }
       const snapshot = await loadCardRestore(this.prisma, itemId);
-      if (!snapshot) throw new NotFoundException("Card not found");
+      if (!snapshot) throw restoreTargetMissing("card");
       await this.commands.apply(
         boardId,
         user.id,
@@ -264,12 +265,12 @@ export class DeletedItemsService {
       select: { deletedAt: true },
     });
     if (!column) {
-      throw new NotFoundException("Column not found in Recently deleted");
+      throw restoreTargetMissing("column");
     }
     if (column.deletedAt === null) return { status: "ok" };
     if (column.deletedAt < cutoff) throw retentionExpired("column");
     const snapshot = await loadColumnRestore(this.prisma, itemId);
-    if (!snapshot) throw new NotFoundException("Column not found");
+    if (!snapshot) throw restoreTargetMissing("column");
     await this.commands.apply(
       boardId,
       user.id,

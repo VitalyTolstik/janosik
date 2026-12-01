@@ -1326,9 +1326,10 @@ paths:
         Restores one soft-deleted card, column, comment or card-face file.
         Board `ADMIN` and `MEMBER` only. A card whose column is still deleted
         answers `409 column_deleted`; an item past the retention cutoff
-        answers `410 retention_expired`. Cards and columns return through the
-        command log; comments and files are restored in place and emit an
-        Activity/SSE event.
+        answers `410 retention_expired` while the row remains. A card or
+        column whose row is missing answers `404 restore_target_missing`.
+        Cards and columns return through the command log. Comments and files
+        are restored in place and emit an Activity/SSE event.
       responses:
         "200":
           description: Restored.
@@ -1763,6 +1764,10 @@ paths:
         retry idempotent. After a lost response or HTTP 408 from a proxy,
         resend the same command ID, action and version preconditions to
         retrieve the committed result if the first request was applied.
+        Card and column recovery requires the saved rows. A missing target
+        yields `404 restore_target_missing`. A restored card keeps its
+        server-assigned key, or receives its first key if the saved row is
+        keyless. A retry of a committed command returns the saved result.
         `Idempotency-Key` is additionally honoured for `DUPLICATE_CARD`.
         Over the shared board budget the command waits up to
         `AGENT_COMMAND_QUEUE_MS` (at most 30 seconds) for enough tokens and
@@ -1814,7 +1819,8 @@ paths:
         that run. The batch is charged by `commands.length` on the board,
         token and session budgets, waits up to `AGENT_COMMAND_QUEUE_MS` (at
         most 30 seconds) for the whole cost and queue capacity, and then
-        answers either `200` or `503 rate_limited`.
+        answers either `200` or `503 rate_limited`. A recovery command
+        targeting a missing row fails atomically with `404 restore_target_missing`.
       parameters:
         - $ref: "#/components/parameters/ApprovalId"
         - $ref: "#/components/parameters/AgentSession"
@@ -2672,8 +2678,9 @@ paths:
         `ADMIN` browser session and a PAT receives `403 pat_forbidden`.
         A revert is all-or-nothing and can be applied once per run. It checks
         conflicts under the board lock and creates a `kind: "revert"` run.
-        `409 run_conflict` when already reverted or a revert of a revert;
-        `409 run_expired` when pre-images were swept.
+        `409 run_conflict` when already reverted, when reverting a revert,
+        or when a required recovery row is missing (conflict reason
+        `missing`). `409 run_expired` when pre-images were swept.
       requestBody:
         required: true
         content:
@@ -4171,7 +4178,9 @@ components:
           schema:
             $ref: "#/components/schemas/ApiErrorEnvelope"
     NotFound:
-      description: Unknown, soft-deleted or inaccessible resource (`404 not_found`).
+      description: |
+        Unknown, soft-deleted or inaccessible resource (`404 not_found`).
+        A recovery target with no retained row uses `404 restore_target_missing`.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
@@ -4583,6 +4592,7 @@ components:
         - workflow_conflict
         - run_conflict
         - run_expired
+        - restore_target_missing
         - limit_exceeded
         - idempotency_conflict
         - idempotency_in_progress
@@ -6478,6 +6488,9 @@ components:
             atIndex:
               type: integer
               minimum: 0
+            redo:
+              type: boolean
+              description: When true, require the original card row.
     ActionUpdateCard:
       allOf:
         - $ref: "#/components/schemas/ActionBase"
@@ -6585,6 +6598,9 @@ components:
               type: string
             title:
               type: string
+            redo:
+              type: boolean
+              description: When true, require the original copy row.
     ActionSetCardDueDate:
       allOf:
         - $ref: "#/components/schemas/ActionBase"
@@ -6740,6 +6756,9 @@ components:
               type: string
             title:
               type: string
+            redo:
+              type: boolean
+              description: When true, require the original column row.
     ActionRenameColumn:
       allOf:
         - $ref: "#/components/schemas/ActionBase"
@@ -6800,6 +6819,9 @@ components:
                 type: string
             title:
               type: string
+            redo:
+              type: boolean
+              description: When true, require the original column and all card copy rows.
     ActionSortColumn:
       allOf:
         - $ref: "#/components/schemas/ActionBase"

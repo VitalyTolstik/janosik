@@ -203,10 +203,9 @@ export function useUndoHistory({
         const action = direction === "undo" ? stack.undo() : stack.redo();
         if (action === null) break;
         const before = getBoard(boardId);
-        // Undo happens now, so its own clock is now; redo re-sends the
-        // original command verbatim (same `at`, so the step is replayed
-        // rather than re-dated). Both get a fresh idempotency key — the
-        // original one is spent.
+        // Undo gets the current clock. Redo keeps the original clock and
+        // marks creates/copies so the server requires their retained rows.
+        // Both get a fresh idempotency key.
         // The per-keystroke `quiet` marker must not survive either: quiet
         // commands skip the version preconditions (§7.0) and are coalesced
         // by the sync queue, so a redo would silently clobber a foreign
@@ -217,6 +216,13 @@ export function useUndoHistory({
         const applied = {
           ...plain,
           ...(direction === "undo" ? { at: Date.now() } : {}),
+          ...(direction === "redo" &&
+          (action.type === "ADD_CARD" ||
+            action.type === "DUPLICATE_CARD" ||
+            action.type === "ADD_COLUMN" ||
+            action.type === "DUPLICATE_COLUMN")
+            ? { redo: true }
+            : {}),
           commandId: createId(),
         } as BoardAction;
         // The stored step still carries the original idempotency key; it is

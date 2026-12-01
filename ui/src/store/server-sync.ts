@@ -29,6 +29,7 @@ export type SendFailure =
   /** `columnId` lets the toast name the destination and its limit. */
   | { kind: "wip"; columnId?: string }
   | { kind: "version" }
+  | { kind: "restore_target_missing" }
   /** The move is forbidden by the board workflow; carries the reason. */
   | { kind: "workflow"; details: WorkflowConflictDetails }
   /** `503 board_write_timeout` — the board was too busy; nothing was saved. */
@@ -400,6 +401,9 @@ function commandResponseLost(error: unknown): boolean {
 export function classify(error: unknown): SendFailure {
   if (error instanceof ApiError) {
     if (error.offline) return { kind: "offline" };
+    if (error.code === "restore_target_missing") {
+      return { kind: "restore_target_missing" };
+    }
     if (error.conflict === "wip") {
       const columnId = (error.body as { columnId?: unknown } | null)?.columnId;
       return {

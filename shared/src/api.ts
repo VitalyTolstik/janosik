@@ -291,6 +291,7 @@ export const API_ERROR_CODES = [
   "workflow_conflict",
   "run_conflict",
   "run_expired",
+  "restore_target_missing",
   "limit_exceeded",
   "idempotency_conflict",
   "idempotency_in_progress",

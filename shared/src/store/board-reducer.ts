@@ -240,6 +240,8 @@ export interface BoardScopedAction {
    * re-sends the original command with a fresh one (TASK-21.7d).
    */
   commandId?: string;
+  /** Redo of a card or column create/copy requires the original row on the server. */
+  redo?: boolean;
   /** Ids for the activity events this command appends, in append order. */
   activityIds?: string[];
   /**

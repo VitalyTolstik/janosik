@@ -17,6 +17,7 @@ import { CommandsService } from "@/commands/commands.service";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { MaintenanceService } from "@/ops/maintenance.service";
 
 const ADMIN_EMAIL = "boards-admin@example.com";
 const MEMBER_EMAIL = "boards-member@example.com";
@@ -1346,6 +1347,7 @@ describe("Boards API (e2e)", () => {
         .expect(200);
       expect(aggregate.body.cards[cardId]).toMatchObject({
         title: "Retired card",
+        issueKey: expect.any(String),
       });
       expect((await deleted(boardId)).items.map((row) => row.id)).not.toContain(
         cardId,
@@ -1699,7 +1701,14 @@ describe("Boards API (e2e)", () => {
       await server()
         .post(`/api/v1/boards/${boardId}/deleted/cards/${cardId}/restore`)
         .set(auth(adminToken))
-        .expect(410);
+        .expect(410)
+        .expect(({ body }) => expect(body.code).toBe("retention_expired"));
+      await app.get(MaintenanceService).purgeSoftDeleted(365);
+      await server()
+        .post(`/api/v1/boards/${boardId}/deleted/cards/${cardId}/restore`)
+        .set(auth(adminToken))
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe("restore_target_missing"));
     });
   });
 

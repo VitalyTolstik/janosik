@@ -322,6 +322,7 @@ describe("Command ids and payload limits (e2e)", () => {
       type: "ADD_COLUMN",
       newColumnId: "col-b",
       title: "B column",
+      redo: true,
     });
     const board = await getAggregate(boardB);
     expect(board.columns.map((column) => column.id)).toContain("col-b");
@@ -369,6 +370,15 @@ describe("Command ids and payload limits (e2e)", () => {
     expect(bytes).toBeLessThan(MAX_COMMAND_BYTES);
 
     await apply(boardB, {
+      type: "ADD_CARD",
+      newCardId: bigCard.id,
+      columnId: "col-b",
+      title: bigCard.title,
+    });
+    const savedKey = (await getAggregate(boardB)).cards[bigCard.id]?.issueKey;
+    expect(savedKey).toEqual(expect.any(String));
+    await apply(boardB, { type: "DELETE_CARD", cardId: bigCard.id });
+    await apply(boardB, {
       type: "RESTORE_CARD",
       card: bigCard,
       columnId: "col-b",
@@ -376,6 +386,7 @@ describe("Command ids and payload limits (e2e)", () => {
     });
 
     const board = await getAggregate(boardB);
+    expect(board.cards[bigCard.id]?.issueKey).toBe(savedKey);
     expect(board.cards["card-big"]?.description).toHaveLength(
       LIMITS.description,
     );

@@ -19,6 +19,7 @@ import { AppModule } from "@/app.module";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { MaintenanceService } from "@/ops/maintenance.service";
 import { stripAttribution } from "./support/attribution";
 import { wipeAll } from "./support/wipe";
 
@@ -646,6 +647,44 @@ describe("Agent runs and rollback (e2e)", () => {
     expect(previewBody.diff).toBeUndefined();
     const denied = await revert(run.id, randomUUID(), trustedToken).expect(403);
     expect(denied.body.code).toBe("pat_forbidden");
+    const saved = await prisma.card.findUniqueOrThrow({
+      where: { id: cardId },
+    });
+    expect(saved.issueKey).toEqual(expect.any(String));
+    await revert(run.id).expect(200);
+    expect(
+      await prisma.card.findUnique({ where: { id: cardId } }),
+    ).toMatchObject({
+      issueKey: saved.issueKey,
+      deletedAt: null,
+    });
+
+    const secondDelete = await command(
+      "DELETE_CARD",
+      { cardId },
+      { token: trustedToken },
+    ).expect(200);
+    const secondRunId = (secondDelete.body as CommandResponse).runId!;
+    await prisma.card.update({
+      where: { id: cardId },
+      data: { deletedAt: new Date(Date.now() - 2 * 86_400_000) },
+    });
+    await app.get(MaintenanceService).purgeSoftDeleted(1);
+    expect(await prisma.card.findUnique({ where: { id: cardId } })).toBeNull();
+    const blocked = await preview(secondRunId).expect(200);
+    expect(blocked.body).toMatchObject({
+      canRevert: false,
+      conflicts: expect.arrayContaining([
+        expect.objectContaining({ touch: `card:${cardId}`, reason: "missing" }),
+      ]),
+    });
+    await revert(secondRunId)
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe("run_conflict"));
+    expect(
+      await prisma.agentRun.findUnique({ where: { id: secondRunId } }),
+    ).toMatchObject({ status: "applied" });
+    expect(await prisma.card.findUnique({ where: { id: cardId } })).toBeNull();
   });
 
   it("previews and applies a clean revert once, then refuses a second or nested revert", async () => {
