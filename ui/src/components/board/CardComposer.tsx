@@ -27,7 +27,7 @@ interface CardComposerProps {
    * the `n` shortcut opens the composer by "clicking" this trigger.
    */
   columnId?: string;
-  /** Blocks the idle "+ Add card" button (e.g. column at its card limit). */
+  /** Blocks the idle "+ Card" button (e.g. column at its card limit). */
   disabled?: boolean;
   /** Tooltip text shown while blocked. */
   disabledReason?: string;
@@ -41,7 +41,7 @@ interface CardComposerProps {
 
 /**
  * Inline composer for creating a card inside a column.
- * Idle state shows a subtle "+ Add a card" row; clicking swaps it for a
+ * Idle state shows a subtle "+ Card" row; clicking swaps it for a
  * textarea. Enter commits, Shift+Enter inserts a newline, Escape cancels.
  * Below the input, board labels appear as compact toggle chips — tap one
  * to attach it to the card being created (styled like the dialog picker
@@ -120,6 +120,7 @@ export function CardComposer({
         type="button"
         disabled={addCardDisabled}
         onClick={() => setComposing(true)}
+        aria-label={t("composer.add")}
         {...(columnId ? { "data-composer-trigger": columnId } : {})}
         className={cn(
           BOARD_ADD_BUTTON,
@@ -130,7 +131,7 @@ export function CardComposer({
           className="transition-transform group-hover:scale-110"
           aria-hidden
         />
-        <span>{t("composer.add")}</span>
+        <span>{t("composer.addShort")}</span>
       </button>
     );
     return addCardDisabled ? (

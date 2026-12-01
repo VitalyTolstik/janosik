@@ -6,7 +6,7 @@ import { useI18n } from "@/i18n";
 
 /**
  * Trello-style hover zone in a card gap: an 8px strip that expands to a
- * "+ Add card" ghost on hover. Collapsed, the button ignores pointer
+ * "+ Card" ghost on hover. Collapsed, the button ignores pointer
  * events (a click in the gap must not open a composer by accident) — only
  * the revealed button is clickable. The reveal is deliberately delayed and
  * eased (no border, just a soft hover surface) so brushing past cards
@@ -66,7 +66,7 @@ function AddCardZoneBody({
         )}
       >
         <Plus className="h-3 w-3" />
-        <span className="truncate">{t("composer.add")}</span>
+        <span className="truncate">{t("composer.addShort")}</span>
       </button>
     </li>
   );

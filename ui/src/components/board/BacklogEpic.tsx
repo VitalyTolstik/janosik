@@ -602,6 +602,7 @@ export function BacklogCardComposer({
     onOpenChange?.(next);
   };
   const label = t(epic ? "epic.addSubtask" : "composer.add");
+  const shortLabel = epic ? label : t("composer.addShort");
   const title = epic ? t("epic.newSubtask", { title: epic.title }) : label;
   return (
     <Popover open={open} onOpenChange={changeOpen}>
@@ -609,6 +610,7 @@ export function BacklogCardComposer({
         <button
           type="button"
           disabled={disabled}
+          aria-label={label}
           title={disabled ? disabledReason : undefined}
           data-composer-trigger={columnId}
           className={cn(
@@ -620,7 +622,7 @@ export function BacklogCardComposer({
           )}
         >
           <Plus aria-hidden />
-          <span>{label}</span>
+          <span>{shortLabel}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label={title} className="p-2">

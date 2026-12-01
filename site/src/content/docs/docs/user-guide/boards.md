@@ -130,7 +130,7 @@ them out. Manual prefix editing is not part of this release.
 
 ### Add a card
 
-At the foot of each column, click `Add a card` to open the composer. Type a
+At the foot of each column, click `Card` to open the composer. Type a
 title and press Enter to add the card; Shift+Enter inserts a new line. The
 composer stays open so you can add several cards in a row, and the board's
 labels are offered as chips you can attach before adding. Hovering between two
