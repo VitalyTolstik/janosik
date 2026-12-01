@@ -578,9 +578,9 @@ test("a zero-result filter shows the normal empty state in Backlog", async ({
   await expect(backlog.getByTestId("column-wip")).toHaveText("0");
   await expect(backlog.getByTestId("backlog-epic")).toHaveCount(0);
   await expect(backlog.getByTestId("backlog-other")).toHaveCount(0);
-  await expect(backlog.getByRole("button", { name: "Add a card" })).toHaveCount(
-    0,
-  );
+  await expect(
+    backlog.getByRole("button", { name: /add a card/i }),
+  ).toHaveCount(0);
 });
 
 test("Backlog composers retain focus through rapid entry and keep drafts across scrolling", async ({
@@ -649,7 +649,7 @@ test("Backlog composers retain focus through rapid entry and keep drafts across 
 
   const gap = scroller.getByTestId("card-insert-zone-2");
   await gap.hover();
-  await gap.getByRole("button", { name: "Add a card" }).click();
+  await gap.getByRole("button", { name: /add a card/i }).click();
   const inline = page
     .getByRole("dialog", { name: "Add a card" })
     .locator("textarea");
@@ -698,7 +698,7 @@ test("Backlog gap ghost pushes the next card instead of covering it", async ({
   await expect(zone).toHaveAttribute("data-testid", /^card-insert-zone-/);
   const before = (await cardLi.boundingBox())!;
   await zone.hover();
-  const ghost = zone.getByRole("button", { name: "Add a card" });
+  const ghost = zone.getByRole("button", { name: /add a card/i });
   await expect(ghost).toBeVisible();
   await expect(zone).toHaveCSS("height", "32px");
   const after = (await cardLi.boundingBox())!;

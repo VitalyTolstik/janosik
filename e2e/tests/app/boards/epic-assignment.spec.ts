@@ -441,13 +441,13 @@ test("creates an epic in the card dialog and undoes assignment and creation inde
   const newEpic = "Webhook recovery";
   await card.getByTestId("card-title").click();
   await picker.click();
-  await page.getByRole("option", { name: "+ New epic…", exact: true }).click();
+  await page.getByRole("option", { name: "+ Epic…", exact: true }).click();
   const title = dialog.getByRole("textbox", { name: "Epic title" });
   await expect(title).toBeFocused();
   await title.press("Escape");
   await expect(picker).toBeFocused();
   await picker.click();
-  await page.getByRole("option", { name: "+ New epic…", exact: true }).click();
+  await page.getByRole("option", { name: "+ Epic…", exact: true }).click();
   await title.fill(newEpic);
   await dialog.getByRole("button", { name: "Create and assign" }).click();
   await expect(picker).toContainText(newEpic);
@@ -539,7 +539,7 @@ for (const scenario of [
       if (surface === "dialog") {
         await card.getByTestId("card-title").click();
         await picker.click();
-        await page.getByRole("option", { name: "+ New epic…" }).click();
+        await page.getByRole("option", { name: "+ Epic…" }).click();
       } else if (bulk) {
         await page.getByTestId("bulk-select-toggle").click();
         await card.getByTestId("card-title").click();
@@ -547,11 +547,11 @@ for (const scenario of [
         await page.getByTestId("bulk-epic").click();
         await page
           .getByTestId("bulk-epic-menu")
-          .getByRole("menuitem", { name: "+ New epic…" })
+          .getByRole("menuitem", { name: "+ Epic…" })
           .click();
       } else {
         const menu = await openEpicContext();
-        await menu.getByRole("menuitem", { name: "+ New epic…" }).click();
+        await menu.getByRole("menuitem", { name: "+ Epic…" }).click();
       }
       await page
         .getByRole("textbox", { name: "Epic title" })
@@ -686,17 +686,17 @@ for (const surface of ["dialog", "context", "bulk"]) {
       if (surface === "dialog") {
         await card.getByTestId("card-title").click();
         await picker.click();
-        await page.getByRole("option", { name: "+ New epic…" }).click();
+        await page.getByRole("option", { name: "+ Epic…" }).click();
       } else if (surface === "context") {
         await openContext(page, alphaTitle, false);
         await page.getByTestId("ctx-epic-trigger").click();
-        await page.getByRole("menuitem", { name: "+ New epic…" }).click();
+        await page.getByRole("menuitem", { name: "+ Epic…" }).click();
       } else {
         await page.getByTestId("bulk-select-toggle").click();
         await card.getByTestId("card-title").click();
         await face(page, betaTitle).getByTestId("card-title").click();
         await page.getByTestId("bulk-epic").click();
-        await page.getByRole("menuitem", { name: "+ New epic…" }).click();
+        await page.getByRole("menuitem", { name: "+ Epic…" }).click();
       }
       await page
         .getByRole("textbox", { name: "Epic title" })
@@ -803,7 +803,7 @@ test("cancelling bulk creation assignments keeps the in-flight card and skips th
   const betaCard = face(page, betaTitle);
   await betaCard.getByTestId("card-title").click();
   await page.getByTestId("bulk-epic").click();
-  await page.getByRole("menuitem", { name: "+ New epic…" }).click();
+  await page.getByRole("menuitem", { name: "+ Epic…" }).click();
   try {
     await page
       .getByRole("textbox", { name: "Epic title" })

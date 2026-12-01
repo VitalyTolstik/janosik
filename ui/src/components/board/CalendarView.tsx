@@ -1399,11 +1399,12 @@ function UnscheduledComposer({
         type="button"
         disabled={disabled}
         data-testid="unscheduled-add"
+        aria-label={t("composer.addLabel")}
         onClick={() => setEditing(true)}
         className="flex w-full items-center gap-1.5 rounded-md border border-dashed border-primary/40 bg-primary/10 px-1.5 py-1.5 text-ui-label font-medium text-(--tab-text) transition-colors enabled:hover:border-primary/70 enabled:hover:bg-primary/20 disabled:opacity-50"
       >
         <Plus className="h-3.5 w-3.5" aria-hidden />
-        {t("composer.add")}
+        <span aria-hidden="true">{t("composer.addShort")}</span>
       </button>
     );
   }

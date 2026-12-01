@@ -1793,7 +1793,7 @@ describe("CardDialog epic membership", () => {
     const dialog = await openCardDialog("Design the new onboarding flow");
     const picker = within(dialog).getByTestId("card-epic");
     await user.click(picker);
-    await user.click(screen.getByRole("option", { name: "+ New epic…" }));
+    await user.click(screen.getByRole("option", { name: "+ Epic…" }));
     const title = within(dialog).getByRole("textbox", { name: "Epic title" });
     await user.type(title, "  Launch checks ");
     await user.click(

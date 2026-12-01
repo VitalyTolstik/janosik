@@ -40,7 +40,7 @@ Inside the table you can:
 - **rename** a card title by double-clicking the cell;
 - **change the column** and **set the due date** inline;
 - **edit labels** from the cell;
-- **add a card** with the `+ Add a card` button;
+- **add a card** with the `+ Card` button;
 - choose which columns to show with the `Columns` menu — priority, assignee,
   checklists, description, dates and activity;
 - **on a phone**, press and hold a row until it lifts, then drop it on another

@@ -175,9 +175,7 @@ describe("card context menu (right-click)", () => {
     const user = userEvent.setup();
     await openMenuOnBoard();
     const submenu = await openSub("ctx-epic-trigger", "ctx-epic-content");
-    fireEvent.click(
-      within(submenu).getByRole("menuitem", { name: /New epic/ }),
-    );
+    fireEvent.click(within(submenu).getByRole("menuitem", { name: /Epic/ }));
     const dialog = await screen.findByRole("dialog", { name: "New epic" });
     const title = within(dialog).getByRole("textbox");
     await user.type(title, "Release readiness");

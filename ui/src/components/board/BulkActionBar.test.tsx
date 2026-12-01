@@ -1503,7 +1503,7 @@ describe("bulk epic assignment", () => {
     await selectByClick(user, "Alpha");
     await selectByClick(user, "Bravo");
     await user.click(screen.getByTestId("bulk-epic"));
-    await user.click(screen.getByRole("menuitem", { name: /New epic/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Epic/ }));
     const dialog = screen.getByRole("dialog", { name: "New epic" });
     await user.type(within(dialog).getByRole("textbox"), "  Renewals  ");
     await user.click(

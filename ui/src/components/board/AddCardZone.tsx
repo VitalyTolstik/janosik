@@ -6,7 +6,7 @@ import { useI18n } from "@/i18n";
 
 /**
  * Trello-style hover zone in a card gap: an 8px strip that expands to a
- * "+ Add card" ghost on hover. Collapsed, the button ignores pointer
+ * "+ Card" ghost on hover. Collapsed, the button ignores pointer
  * events (a click in the gap must not open a composer by accident) — only
  * the revealed button is clickable. The reveal is deliberately delayed and
  * eased (no border, just a soft hover surface) so brushing past cards
@@ -54,7 +54,7 @@ function AddCardZoneBody({
       <button
         type="button"
         data-testid={`card-insert-${index}`}
-        aria-label={t("composer.add")}
+        aria-label={t("composer.addLabel")}
         // Hover-only ghost (TASK-152, C16): keeping it in the tab order made
         // every gap (~12,000 on a full board) a keyboard stop. Pointer users
         // still reach it; keyboard users create cards via the column menu.
@@ -66,7 +66,9 @@ function AddCardZoneBody({
         )}
       >
         <Plus className="h-3 w-3" />
-        <span className="truncate">{t("composer.add")}</span>
+        <span aria-hidden="true" className="truncate">
+          {t("composer.addShort")}
+        </span>
       </button>
     </li>
   );
