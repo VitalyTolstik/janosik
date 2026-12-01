@@ -244,6 +244,39 @@ describe("Comment mentions (TASK-177.12, e2e)", () => {
     expect(read.body.readAt).toEqual(expect.any(Number));
   });
 
+  it("never notifies for a mention pasted into a card description", async () => {
+    const beforeRows = await prisma.attentionNotification.count({
+      where: { boardId, type: "comment.mention" },
+    });
+    const beforeMail = await prisma.notificationMail.count();
+    const description = `Ping ${mentionMarkdown(
+      "Member",
+      member.id,
+    )} in the brief.`;
+
+    await command({ type: "UPDATE_CARD", cardId, description });
+
+    const board = await server()
+      .get(`/api/v1/boards/${boardId}`)
+      .set(auth(owner.token))
+      .expect(200);
+    expect(
+      (board.body as { cards: Record<string, { description?: string }> }).cards[
+        cardId
+      ]?.description,
+    ).toBe(description);
+
+    // A description mention is a profile link only. The comment fan-out is
+    // the only mention producer, so an UPDATE_CARD must not add an inbox row
+    // or queue a letter.
+    expect(
+      await prisma.attentionNotification.count({
+        where: { boardId, type: "comment.mention" },
+      }),
+    ).toBe(beforeRows);
+    expect(await prisma.notificationMail.count()).toBe(beforeMail);
+  });
+
   it("rejects a mention of a user who is not a board member", async () => {
     const before = await prisma.comment.count({ where: { cardId } });
 

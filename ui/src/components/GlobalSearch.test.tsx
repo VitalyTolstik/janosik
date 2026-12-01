@@ -334,6 +334,46 @@ describe("GlobalSearch", () => {
     expect(hit).toHaveTextContent("mockups");
   });
 
+  it("keeps the mention label without leaking a clipped token", async () => {
+    const prefix = "x".repeat(120);
+    localStorage.setItem(
+      "janosik-boards",
+      `[${boardJson("b-1", "Alpha", [
+        {
+          id: "c-1",
+          title: "Landing redesign",
+          description: `${prefix} [@Visual Owner](https://janosik.invalid/mention/visual-owner-123) a sufficiently long note before launch and review`,
+        },
+      ])}]`,
+    );
+    renderSearch();
+    const hits = await search("launch");
+    const hit = hits[0];
+    expect(hit).toHaveTextContent("@Visual Owner");
+    expect(hit).not.toHaveTextContent("janosik.invalid");
+    expect(hit).not.toHaveTextContent("visual-owner-123");
+  });
+
+  it("redacts a malformed reserved mention URL from a snippet", async () => {
+    localStorage.setItem(
+      "janosik-boards",
+      `[${boardJson("b-1", "Alpha", [
+        {
+          id: "c-1",
+          title: "Landing redesign",
+          description:
+            "x".repeat(80) +
+            " [@Malformed](https://janosik.invalid/mention/user-1?next=evil#frag) https://janosik.invalid/mention/bare-id about the launch brief",
+        },
+      ])}]`,
+    );
+    renderSearch();
+    const hits = await search("launch");
+    const hit = hits[0];
+    expect(hit).toHaveTextContent("launch");
+    expect(hit).not.toHaveTextContent("janosik.invalid");
+  });
+
   it("ranks archived boards last and tags them", async () => {
     renderSearch();
     const hits = await search("retro");

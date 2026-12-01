@@ -827,7 +827,7 @@ export function CalendarView({
                 )}
               >
                 {withTime ? (
-                  <span className="shrink-0 tabular-nums opacity-70">
+                  <span className="shrink-0 text-ui-micro tabular-nums">
                     {formatTime(
                       formatTimeOfDay(new Date(card.dueDate as number)),
                       lang,

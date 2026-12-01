@@ -49,6 +49,7 @@ import {
   LABEL_COLOR_CHIP,
   LABEL_COLOR_DOT,
   coverBackground,
+  stripMentionMarkup,
   type Card,
   type Label,
 } from "@janosik/shared";
@@ -271,7 +272,7 @@ function CardItemView({
     hasDescription &&
     (descriptionKnown || descriptionMatch === true);
   const snippet = descriptionOnly
-    ? descriptionSnippet(card.description ?? "", query)
+    ? descriptionSnippet(stripMentionMarkup(card.description ?? ""), query)
     : null;
   const snippetText = snippet
     ?.map((segment) => (typeof segment === "string" ? segment : segment.text))

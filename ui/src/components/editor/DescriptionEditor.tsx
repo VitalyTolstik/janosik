@@ -10,12 +10,17 @@ import { MDXEditor, type MDXEditorMethods } from "@mdxeditor/editor";
 
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
+import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
 import { emojify } from "@/utils/emoji";
 import {
   handleAttachmentImageOpen,
   handleAttachmentLinkClick,
 } from "@/utils/embedAttachments";
+import {
+  handleMentionLinkAuxClick,
+  handleMentionLinkClick,
+} from "@/utils/mentionLinks";
 import {
   descriptionEditorPlugins,
   descriptionViewerPlugins,
@@ -69,6 +74,7 @@ export const DescriptionEditor = forwardRef<
   ref,
 ) {
   const { lang } = useI18n();
+  const openProfile = useOpenProfile();
   const methodsRef = useRef<MDXEditorMethods | null>(null);
 
   useImperativeHandle(
@@ -81,11 +87,13 @@ export const DescriptionEditor = forwardRef<
     [],
   );
 
-  // Capture phase: attachment links must be intercepted before Lexical's
-  // own click handling (link toolbar in edit mode) sees them. Images open
-  // the fullscreen viewer — single click when read-only, double click in
-  // edit mode so a plain click keeps the editor's image selection.
+  // Capture phase: mention links open the member profile instead of the
+  // reserved `.invalid` href, and attachment links must be intercepted
+  // before Lexical's own click handling (link toolbar in edit mode) sees
+  // them. Images open the fullscreen viewer — single click when read-only,
+  // double click in edit mode so a plain click keeps the image selection.
   const onLinkClickCapture = (event: ReactMouseEvent) => {
+    if (handleMentionLinkClick(event, openProfile)) return;
     handleAttachmentLinkClick(event);
     if (readOnly) handleAttachmentImageOpen(event);
   };
@@ -96,6 +104,7 @@ export const DescriptionEditor = forwardRef<
   return (
     <div
       onClickCapture={onLinkClickCapture}
+      onAuxClickCapture={handleMentionLinkAuxClick}
       onDoubleClickCapture={onImageDoubleClickCapture}
     >
       <MDXEditor

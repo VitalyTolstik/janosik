@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import {
   LABEL_COLOR_DOT,
   LIMITS,
+  stripMentionMarkup,
   type Label,
   type WorkspaceSearchMatch,
 } from "@janosik/shared";
@@ -919,7 +920,7 @@ function Snippet({
   label?: string;
 }) {
   const snippet = useMemo(
-    () => (show ? descriptionSnippet(text, query) : null),
+    () => (show ? descriptionSnippet(stripMentionMarkup(text), query) : null),
     [show, text, query],
   );
   if (!snippet) return null;
@@ -932,7 +933,7 @@ function Snippet({
         ) : (
           <mark
             key={index}
-            className="rounded-[2px] bg-warning/40 px-0.5 text-inherit"
+            className="rounded-[2px] bg-warning/40 px-0.5 text-foreground"
           >
             {segment.text}
           </mark>
