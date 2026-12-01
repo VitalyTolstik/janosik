@@ -21,6 +21,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `execCommand` fallback, so copying works in the embedded browser where
   `clipboard-write` is denied. Both the card dialog key row and the card
   context menu use it and show exactly one toast.
+- Personal inbox SSE (INBOX-09): `GET /users/me/events` (browser sessions
+  only) follows one `janosik:user:<userId>` Redis channel and publishes
+  notification/invitation frames after the write commits. The bell and
+  `/inbox` update without a reload, dedupe duplicate frames, refetch after a
+  reconnect and keep the 30 s poll as the fallback. No schema change.
 
 ### Changed
 

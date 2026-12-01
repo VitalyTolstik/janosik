@@ -128,7 +128,10 @@ describe("last administrator revalidation", () => {
       const boards = new BoardsService(
         prisma as unknown as PrismaService,
         writer as unknown as BoardWriteService,
-        { publish: jest.fn() } as unknown as RealtimeService,
+        {
+          publish: jest.fn(),
+          publishUser: jest.fn(),
+        } as unknown as RealtimeService,
         {} as AttentionService,
         {} as SecurityAuditService,
         {
@@ -212,7 +215,10 @@ describe("concurrent invitation decisions", () => {
     const service = new InvitationsService(
       prisma as unknown as PrismaService,
       observedWriter as unknown as BoardWriteService,
-      { publish: jest.fn() } as unknown as RealtimeService,
+      {
+        publish: jest.fn(),
+        publishUser: jest.fn(),
+      } as unknown as RealtimeService,
     );
     const accept = service.accept("user", "invite");
     await acceptQueued.promise;

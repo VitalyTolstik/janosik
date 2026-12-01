@@ -67,7 +67,9 @@ function makeService(prisma: PrismaService): AttentionService {
   const templates = {
     attentionEmail: jest.fn(),
   } as unknown as EmailTemplateService;
-  return new AttentionService(prisma, delivery, templates);
+  return new AttentionService(prisma, delivery, templates, {
+    publishUser: jest.fn(),
+  } as never);
 }
 
 const BOARD_FILTER = {

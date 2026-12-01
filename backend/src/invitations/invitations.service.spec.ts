@@ -36,7 +36,7 @@ describe("InvitationsService.accept membership lock", () => {
     const service = new InvitationsService(
       prisma,
       { run } as never,
-      { publish: jest.fn() } as never,
+      { publish: jest.fn(), publishUser: jest.fn() } as never,
     );
 
     await service.accept("invitee-1", "invite-1");

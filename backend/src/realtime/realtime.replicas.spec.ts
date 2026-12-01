@@ -1,4 +1,4 @@
-import type { BoardSseEvent } from "@janosik/shared";
+import type { BoardSseEvent, UserSseEvent } from "@janosik/shared";
 import {
   RealtimeService,
   type CacheInvalidation,
@@ -145,6 +145,52 @@ describe("Realtime across API replicas (TASK-200.12)", () => {
     local.publish("board-1", { type: "resync" });
     expect(seen).toEqual([{ type: "resync" }]);
     sub.unsubscribe();
+    void local.onModuleDestroy();
+  });
+
+  it("fans a personal inbox frame out to the other replica, once, per user", () => {
+    const hub = new FakeHub();
+    const a = replica(hub);
+    const b = replica(hub);
+    a.onModuleInit();
+    b.onModuleInit();
+
+    const seenA: UserSseEvent[] = [];
+    const seenB: UserSseEvent[] = [];
+    const seenOther: UserSseEvent[] = [];
+    const subA = a.watchUser("user-1").subscribe((event) => seenA.push(event));
+    const subB = b.watchUser("user-1").subscribe((event) => seenB.push(event));
+    const subOther = b
+      .watchUser("user-2")
+      .subscribe((event) => seenOther.push(event));
+
+    const frame: UserSseEvent = {
+      type: "notification.read",
+      id: "n-1",
+      unreadCount: 4,
+    };
+    a.publishUser("user-1", frame);
+
+    expect(seenA).toEqual([frame]);
+    expect(seenB).toEqual([frame]);
+    expect(seenOther).toEqual([]);
+
+    subA.unsubscribe();
+    subB.unsubscribe();
+    subOther.unsubscribe();
+    void a.onModuleDestroy();
+    void b.onModuleDestroy();
+  });
+
+  it("admits personal streams under the shared per-user cap", () => {
+    const local = new RealtimeService({ redisUrl: "" });
+    local.onModuleInit();
+    const first = local.reserveUserSubscriber("user-1");
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error("unreachable");
+    first.release();
+    first.release();
+    expect(local.subscriberCount).toBe(0);
     void local.onModuleDestroy();
   });
 });

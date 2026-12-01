@@ -173,6 +173,35 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /users/me/events:
+    get:
+      tags: [Account]
+      operationId: streamUserEvents
+      security: [browserSession: []]
+      summary: Stream the caller's personal inbox over SSE
+      description: |
+        A browser-session-only `text/event-stream` carrying the recipient's
+        own `notification.created`, `notification.read`, `notification.read_all`,
+        `invitation.created` and `invitation.resolved` frames plus `keepalive`
+        comments. A personal API token is refused with `403 pat_forbidden`.
+        There is no replay cursor in v1: reconnect and refetch the list.
+      responses:
+        "200":
+          description: |
+            Live personal frames. Each `data:` line is one `UserSseEvent`
+            JSON object. Duplicate or missed frames are healed by a list
+            refresh; the stream never carries another user's rows.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                data: {"type":"notification.created","item":{"id":"n1","type":"comment.mention","category":"mention","boardId":"b1","title":"Mention","body":null,"data":null,"readAt":null,"createdAt":1700000000000}}
+
+                data: {"type":"notification.read","id":"n1","unreadCount":0}
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /users/me/notifications/{id}/read:
     post:
       tags: [Account]

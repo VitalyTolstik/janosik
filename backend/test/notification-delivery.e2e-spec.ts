@@ -197,7 +197,9 @@ describe("durable notification delivery (e2e)", () => {
       delivery,
       templates,
     );
-    const attention = new AttentionService(prisma, delivery, templates);
+    const attention = new AttentionService(prisma, delivery, templates, {
+      publishUser: () => undefined,
+    } as never);
     const approval = {
       id: "failure-approval",
       boardId: board.id,
@@ -402,7 +404,9 @@ describe("durable notification delivery (e2e)", () => {
 
   it("delivers mention letters only while notifyMentions is on (INBOX-08)", async () => {
     const { board, en, ru } = await makeBoard();
-    const attention = new AttentionService(prisma, delivery, templates);
+    const attention = new AttentionService(prisma, delivery, templates, {
+      publishUser: () => undefined,
+    } as never);
     const stageMention = async (id: string) => {
       const card = await prisma.card.create({
         data: {

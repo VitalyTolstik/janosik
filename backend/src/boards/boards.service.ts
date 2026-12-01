@@ -1459,7 +1459,7 @@ export class BoardsService {
     // concurrent invites would otherwise both pass the read and one `create`
     // would surface a raw P2002 as a 500. The lock serializes them, and the
     // unique constraint is the final backstop.
-    await this.boardWrite
+    const changed = await this.boardWrite
       .run(
         boardId,
         async (tx) => {
@@ -1541,7 +1541,11 @@ export class BoardsService {
               acceptedAt: null,
               invitedById: actorId,
             },
-            include: { user: true },
+            include: {
+              user: true,
+              board: { select: { title: true } },
+              invitedBy: { select: { displayName: true, email: true } },
+            },
           });
           await tx.activity.create({
             data: {
@@ -1579,6 +1583,26 @@ export class BoardsService {
         }
         throw error;
       });
+    // INBOX-09: only a newly created pending row reaches the invitee's
+    // personal stream. A revive/update of an existing pending invite keeps
+    // the same feed row and is reconciled by the normal list/poll refresh; a
+    // failed or rolled-back transaction never publishes. The address must be
+    // verified: an unverified account cannot see the invitation list either.
+    if (changed !== null && user.emailVerifiedAt !== null) {
+      this.realtime.publishUser(user.id, {
+        type: "invitation.created",
+        invitation: {
+          id: changed.id,
+          boardId,
+          boardTitle: changed.board.title,
+          role: changed.role,
+          expiresAt: changed.expiresAt?.getTime() ?? null,
+          createdAt: changed.createdAt.getTime(),
+          invitedByName: changed.invitedBy?.displayName ?? null,
+          invitedByEmail: changed.invitedBy?.email ?? null,
+        },
+      });
+    }
     return masked;
   }
 

@@ -2755,6 +2755,37 @@ export interface AttentionNotificationReadAllResponse {
   counts: AttentionNotificationCounts;
 }
 
+/**
+ * `GET /users/me/events` — the personal inbox stream (INBOX-09).
+ *
+ * One channel per recipient, browser-session only. `notification.created`
+ * carries the same DTO as the list endpoint, so a client can prepend the row
+ * without a second fetch; `notification.read` carries the recipient's global
+ * unread total and `notification.read_all` the authoritative per-tab counts.
+ * Invitations still have no read state: `invitation.created`/`resolved`
+ * represent the pending decision itself.
+ *
+ * There is no replay cursor in v1 — a missed frame is healed by the next
+ * focus/poll refresh. `keepalive` frames only keep proxies and the session
+ * check alive.
+ */
+export type UserSseEvent =
+  | { type: "notification.created"; item: AttentionNotificationDto }
+  | { type: "notification.read"; id: string; unreadCount: number }
+  | {
+      type: "notification.read_all";
+      category: NotificationCategoryFilter;
+      updated: number;
+      counts: AttentionNotificationCounts;
+    }
+  | { type: "invitation.created"; invitation: BoardInvitationDto }
+  | {
+      type: "invitation.resolved";
+      id: string;
+      resolution: "accepted" | "declined";
+    }
+  | KeepAliveSseEvent;
+
 /** Per-account notification switches used by the attention/digest flows. */
 export interface NotificationSettingsDto {
   /** Scheduled board digests and due reminders (existing TASK-72 switch). */
