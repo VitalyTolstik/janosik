@@ -1,4 +1,4 @@
-created: 2026-12-01T08:42:03Z
+created: 2026-12-01T09:39:50Z
 DROP DATABASE
 CREATE DATABASE
 Environment variables loaded from .env
@@ -281,5 +281,5 @@ migrations/
     └─ migration.sql
   └─ 20261201130000_inbox_10_invitation_mail_kind/
     └─ migration.sql
-      
+
 All migrations have been successfully applied.

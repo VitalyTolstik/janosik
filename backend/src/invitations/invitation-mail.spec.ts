@@ -25,13 +25,13 @@ const invitation = {
 };
 
 function txMock() {
-  const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+  const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
   const createMany = jest.fn().mockResolvedValue({ count: 1 });
   return {
-    updateMany,
+    deleteMany,
     createMany,
     tx: {
-      notificationMail: { updateMany, createMany },
+      notificationMail: { deleteMany, createMany },
     } as unknown as Prisma.TransactionClient,
   };
 }
@@ -57,7 +57,7 @@ describe("invitationMailId (INBOX-10)", () => {
 
 describe("invitation letter staging (INBOX-10)", () => {
   it("skips an unverified account without touching the outbox", async () => {
-    const { tx, updateMany, createMany } = txMock();
+    const { tx, deleteMany, createMany } = txMock();
     await expect(
       stageInvitationMail(tx, {
         invitation,
@@ -66,12 +66,12 @@ describe("invitation letter staging (INBOX-10)", () => {
         recipient: { ...recipient, emailVerifiedAt: null },
       }),
     ).resolves.toBeNull();
-    expect(updateMany).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
     expect(createMany).not.toHaveBeenCalled();
   });
 
   it("skips a disabled account without touching the outbox", async () => {
-    const { tx, updateMany, createMany } = txMock();
+    const { tx, deleteMany, createMany } = txMock();
     await expect(
       stageInvitationMail(tx, {
         invitation,
@@ -80,12 +80,12 @@ describe("invitation letter staging (INBOX-10)", () => {
         recipient: { ...recipient, disabledAt: new Date() },
       }),
     ).resolves.toBeNull();
-    expect(updateMany).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
     expect(createMany).not.toHaveBeenCalled();
   });
 
   it("stages one EN letter with board, inviter, role, expiry and the inbox link", async () => {
-    const { tx, updateMany, createMany } = txMock();
+    const { tx, deleteMany, createMany } = txMock();
     const id = await stageInvitationMail(tx, {
       invitation,
       boardTitle: "Launch",
@@ -94,15 +94,14 @@ describe("invitation letter staging (INBOX-10)", () => {
     });
 
     expect(id).toBe(invitationMailId("m-1", "VIEWER", invitation.expiresAt));
-    expect(updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
+    expect(deleteMany).toHaveBeenCalledWith({
+      where: {
         kind: "invitation",
         userId: recipient.id,
         boardIds: { has: invitation.boardId },
         finishedAt: null,
         id: { not: id },
-      }),
-      data: expect.objectContaining({ finishedAt: expect.any(Date) }),
+      },
     });
     expect(createMany).toHaveBeenCalledWith({
       data: [
@@ -132,10 +131,15 @@ describe("invitation letter staging (INBOX-10)", () => {
     expect(message.html).not.toMatch(/token=|invite=|accept=/i);
   });
 
-  it("uses the recipient's RU locale and omits an expiry for a member", async () => {
+  it("uses the recipient's RU locale and omits a non-VIEWER expiry", async () => {
     const { tx, createMany } = txMock();
     await stageInvitationMail(tx, {
-      invitation: { ...invitation, role: "MEMBER", expiresAt: null },
+      invitation: {
+        ...invitation,
+        role: "MEMBER",
+        // Legacy/caller-supplied TTL for a non-VIEWER must not reach the copy.
+        expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      },
       boardTitle: "Запуск",
       inviter: { displayName: null, email: "alice@example.com" },
       recipient: { ...recipient, locale: "ru" },
@@ -147,6 +151,7 @@ describe("invitation letter staging (INBOX-10)", () => {
     expect(message.text).toContain("alice@example.com");
     expect(message.text).toContain("«Участник»");
     expect(message.text).not.toContain("Доступ наблюдателя");
+    expect(message.text).not.toContain("2030");
   });
 
   it("formats the viewer expiry in UTC for both locales", () => {
@@ -164,17 +169,16 @@ describe("invitation letter staging (INBOX-10)", () => {
 });
 
 describe("cancelInvitationMail (INBOX-10)", () => {
-  it("finishes pending invitation letters for one board/account", async () => {
-    const { tx, updateMany } = txMock();
+  it("deletes pending invitation letters for one board/account", async () => {
+    const { tx, deleteMany } = txMock();
     await cancelInvitationMail(tx, "u-invitee", "b-1");
-    expect(updateMany).toHaveBeenCalledWith({
+    expect(deleteMany).toHaveBeenCalledWith({
       where: {
         kind: "invitation",
         userId: "u-invitee",
         boardIds: { has: "b-1" },
         finishedAt: null,
       },
-      data: expect.objectContaining({ finishedAt: expect.any(Date) }),
     });
   });
 });

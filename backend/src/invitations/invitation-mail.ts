@@ -2,8 +2,10 @@ import { Prisma, type Role } from "@prisma/client";
 import { appBasePath } from "@/common/ui-base";
 import { env } from "@/config/env";
 import type { MailLocale } from "@/mailer/mail.types";
-import { notificationMailId } from "@/mailer/notification-delivery.service";
+import { invitationMailId } from "@/mailer/notification-mail-id";
 import { invitationEmail } from "@/mailer/templates";
+
+export { invitationMailId } from "@/mailer/notification-mail-id";
 
 /** The invitee fields the letter needs; all optional fields are nullable. */
 export interface InvitationMailRecipient {
@@ -32,25 +34,6 @@ export interface StageInvitationMailInput {
   boardTitle: string;
   inviter: InvitationMailInviter | null;
   recipient: InvitationMailRecipient;
-}
-
-/**
- * INBOX-10 dedupe identity: one letter per `(boardMemberId, role, expiresAt)`.
- * The id is global and survives delivery (the outbox keeps finished rows), so
- * a retried invite or a repeated enqueue cannot add a second letter. A new
- * invitation row, a changed role or a fresh VIEWER expiry changes the key.
- */
-export function invitationMailId(
-  boardMemberId: string,
-  role: Role,
-  expiresAt: Date | null,
-): string {
-  return notificationMailId(
-    "invitation",
-    boardMemberId,
-    role,
-    expiresAt?.toISOString() ?? "none",
-  );
 }
 
 /** Link to the signed-in invitations tab: no token, no acceptance secret. */
@@ -123,23 +106,17 @@ export async function stageInvitationMail(
     },
     locale,
   );
-  const now = new Date();
   // A role/TTL change replaced the invitation the older pending letter
-  // described. Cancel it before inserting the new identity; an already-sent
-  // letter is untouched (finished rows are never picked up again).
-  await tx.notificationMail.updateMany({
+  // described. Delete only the still-pending rows: an already-sent letter
+  // stays as the dedupe tombstone, while a superseded identity can be staged
+  // again (A → B → A before dispatch must still deliver one A letter).
+  await tx.notificationMail.deleteMany({
     where: {
       kind: "invitation",
       userId: recipient.id,
       boardIds: { has: invitation.boardId },
       finishedAt: null,
       id: { not: id },
-    },
-    data: {
-      finishedAt: now,
-      message: Prisma.DbNull,
-      userId: null,
-      boardIds: [],
     },
   });
   await tx.notificationMail.createMany({
@@ -157,24 +134,22 @@ export async function stageInvitationMail(
   return id;
 }
 
-/** Cancel still-pending invitation letters after accept/decline. */
+/**
+ * Cancel still-pending invitation letters after accept/decline. Deleting the
+ * row (rather than finishing it) keeps a later re-stage of the same identity
+ * possible; an already-sent letter is a finished tombstone and is untouched.
+ */
 export async function cancelInvitationMail(
   tx: Prisma.TransactionClient,
   userId: string,
   boardId: string,
 ): Promise<void> {
-  await tx.notificationMail.updateMany({
+  await tx.notificationMail.deleteMany({
     where: {
       kind: "invitation",
       userId,
       boardIds: { has: boardId },
       finishedAt: null,
-    },
-    data: {
-      finishedAt: new Date(),
-      message: Prisma.DbNull,
-      userId: null,
-      boardIds: [],
     },
   });
 }

@@ -29,6 +29,8 @@ describe("Invitation email (INBOX-10, e2e)", () => {
   let prisma: PrismaService;
   let mailer: MailerService;
   let delivery: NotificationDeliveryService;
+  /** Manual dispatch; the app's post-commit kick is stubbed in this suite. */
+  let flushMail: () => Promise<void>;
   let ownerToken: string;
   let inviteeToken: string;
   let inviteeId: string;
@@ -44,6 +46,12 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     prisma = app.get(PrismaService);
     mailer = app.get(MailerService);
     delivery = app.get(NotificationDeliveryService);
+    // Production wakes the dispatcher after staging. These tests need to
+    // inspect the queued identity before it is sent, so the automatic kick is
+    // a no-op here and each test flushes explicitly.
+    const kick = delivery.kick.bind(delivery);
+    flushMail = () => kick();
+    jest.spyOn(delivery, "kick").mockResolvedValue(undefined);
     await wipeAll(prisma);
     // Registration is rate-limited per IP; one pair covers the suite. Each
     // test resets only the invitation/mail state it counts below.
@@ -69,6 +77,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
       where: { id: inviteeId },
       data: {
         emailVerifiedAt: inviteeVerifiedAt,
+        disabledAt: null,
         locale: "en",
         notifyAttention: true,
         notifyDigest: true,
@@ -123,6 +132,18 @@ describe("Invitation email (INBOX-10, e2e)", () => {
       .expect(201);
   }
 
+  async function updateMember(
+    boardId: string,
+    userId: string,
+    dto: { role?: "ADMIN" | "MEMBER" | "VIEWER"; expiresAt?: string },
+  ) {
+    return server()
+      .patch(`/api/v1/boards/${boardId}/members/${userId}`)
+      .set(auth(ownerToken))
+      .send(dto)
+      .expect(200);
+  }
+
   async function listInvitations(token: string) {
     const res = await server()
       .get("/api/v1/invitations")
@@ -142,7 +163,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     const before = await listInvitations(inviteeToken);
     expect(before).toHaveLength(1);
 
-    await delivery.kick();
+    await flushMail();
 
     const letters = invitationLetters(INVITEE_EMAIL);
     expect(letters).toHaveLength(1);
@@ -176,7 +197,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     const boardId = await createBoard("Запуск");
     await invite(boardId, INVITEE_EMAIL, "ADMIN");
 
-    await delivery.kick();
+    await flushMail();
 
     const letters = invitationLetters(INVITEE_EMAIL);
     expect(letters).toHaveLength(1);
@@ -198,7 +219,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     const boardId = await createBoard("Transactional board");
     await invite(boardId, INVITEE_EMAIL, "MEMBER");
 
-    await delivery.kick();
+    await flushMail();
 
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(1);
   });
@@ -212,7 +233,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     expect(unknown.status).toBe(known.status);
     expect(unknown.body).toEqual({ ...known.body, email: unknownEmail });
 
-    await delivery.kick();
+    await flushMail();
 
     expect(invitationLetters(unknownEmail)).toHaveLength(0);
     expect(
@@ -231,7 +252,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     const boardId = await createBoard("Unverified board");
     await invite(boardId, INVITEE_EMAIL, "MEMBER");
 
-    await delivery.kick();
+    await flushMail();
 
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(0);
     expect(
@@ -246,25 +267,141 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     ).toBe(1);
   });
 
-  it("sends once for a repeated enqueue and a retry", async () => {
+  it("does not send to a disabled account and keeps the masked 201", async () => {
+    await prisma.user.update({
+      where: { id: inviteeId },
+      data: { disabledAt: new Date() },
+    });
+    const boardId = await createBoard("Disabled board");
+    const response = await invite(boardId, INVITEE_EMAIL, "MEMBER");
+
+    expect(response.body.userId).toBe("");
+    await flushMail();
+
+    expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(0);
+    expect(
+      await prisma.notificationMail.count({ where: { kind: "invitation" } }),
+    ).toBe(0);
+    expect(
+      await prisma.boardMember.count({
+        where: { boardId, userId: inviteeId, acceptedAt: null },
+      }),
+    ).toBe(1);
+  });
+
+  it("sends once for a repeated enqueue and a second dispatcher pass", async () => {
     const boardId = await createBoard("Dedupe board");
     await invite(boardId, INVITEE_EMAIL, "MEMBER");
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(1);
 
     // A repeat invite of the same pending identity stages the same outbox id;
     // the unique key skips it and the finished letter is not sent again.
     await invite(boardId, INVITEE_EMAIL, "MEMBER");
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(1);
 
     // A concurrent/retried dispatcher pass finds a finished row and stops.
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(1);
     expect(
       await prisma.notificationMail.count({ where: { kind: "invitation" } }),
     ).toBe(1);
     expect(await listInvitations(inviteeToken)).toHaveLength(1);
+  });
+
+  it("re-stages the letter when a pending invitation role is patched", async () => {
+    const boardId = await createBoard("Role edit board");
+    await invite(boardId, INVITEE_EMAIL, "MEMBER");
+    const first = await prisma.boardMember.findFirstOrThrow({
+      where: { boardId, userId: inviteeId },
+    });
+    const firstId = invitationMailId(first.id, first.role, first.expiresAt);
+
+    await updateMember(boardId, inviteeId, { role: "ADMIN" });
+    const updated = await prisma.boardMember.findFirstOrThrow({
+      where: { boardId, userId: inviteeId },
+    });
+    expect(updated.role).toBe("ADMIN");
+    const newId = invitationMailId(updated.id, updated.role, updated.expiresAt);
+    expect(newId).not.toBe(firstId);
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: firstId } }),
+    ).toBeNull();
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: newId } }),
+    ).toMatchObject({ finishedAt: null, userId: inviteeId });
+
+    await flushMail();
+    const letters = invitationLetters(INVITEE_EMAIL);
+    expect(letters).toHaveLength(1);
+    expect(letters[0]!.text).toContain('"Administrator"');
+    expect(letters[0]!.text).not.toContain('"Member"');
+  });
+
+  it("drops a stale queued identity at dispatch", async () => {
+    const boardId = await createBoard("Stale identity board");
+    await invite(boardId, INVITEE_EMAIL, "VIEWER", "2030-01-01T00:00:00.000Z");
+    const first = await prisma.boardMember.findFirstOrThrow({
+      where: { boardId, userId: inviteeId },
+    });
+    const staleId = invitationMailId(first.id, first.role, first.expiresAt);
+
+    await updateMember(boardId, inviteeId, {
+      expiresAt: "2031-01-01T00:00:00.000Z",
+    });
+    // Simulate a missed cancellation / a racing writer: the old identity is
+    // back in the outbox although the invitation already carries the new TTL.
+    await prisma.notificationMail.create({
+      data: {
+        id: staleId,
+        kind: "invitation",
+        userId: inviteeId,
+        boardIds: [boardId],
+        message: {
+          to: INVITEE_EMAIL,
+          subject: "Stale invitation",
+          text: "Stale invitation copy",
+          html: "<p>Stale invitation copy</p>",
+        },
+      },
+    });
+
+    await flushMail();
+    const letters = invitationLetters(INVITEE_EMAIL);
+    expect(letters).toHaveLength(1);
+    expect(letters[0]!.text).toContain("2031");
+    expect(letters[0]!.text).not.toContain("Stale invitation");
+    const stale = await prisma.notificationMail.findUniqueOrThrow({
+      where: { id: staleId },
+    });
+    expect(stale.finishedAt).toBeInstanceOf(Date);
+  });
+
+  it("re-stages the letter when a pending VIEWER expiry is patched", async () => {
+    const boardId = await createBoard("Expiry edit board");
+    await invite(boardId, INVITEE_EMAIL, "VIEWER", "2030-01-01T00:00:00.000Z");
+    const first = await prisma.boardMember.findFirstOrThrow({
+      where: { boardId, userId: inviteeId },
+    });
+    const firstId = invitationMailId(first.id, first.role, first.expiresAt);
+
+    await updateMember(boardId, inviteeId, {
+      expiresAt: "2031-01-01T00:00:00.000Z",
+    });
+    const updated = await prisma.boardMember.findFirstOrThrow({
+      where: { boardId, userId: inviteeId },
+    });
+    expect(updated.expiresAt?.toISOString()).toBe("2031-01-01T00:00:00.000Z");
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: firstId } }),
+    ).toBeNull();
+
+    await flushMail();
+    const letters = invitationLetters(INVITEE_EMAIL);
+    expect(letters).toHaveLength(1);
+    expect(letters[0]!.text).toContain("2031");
+    expect(letters[0]!.text).not.toContain("2030");
   });
 
   it("sends a new letter for a new VIEWER expiry and cancels the superseded one", async () => {
@@ -281,16 +418,42 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     });
     const secondId = invitationMailId(second.id, second.role, second.expiresAt);
     expect(secondId).not.toBe(firstId);
-    const superseded = await prisma.notificationMail.findUniqueOrThrow({
-      where: { id: firstId },
-    });
-    expect(superseded.finishedAt).toBeInstanceOf(Date);
-    expect(superseded.message).toBeNull();
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: firstId } }),
+    ).toBeNull();
 
-    await delivery.kick();
+    await flushMail();
     const letters = invitationLetters(INVITEE_EMAIL);
     expect(letters).toHaveLength(1);
     expect(letters[0]!.text).toContain("2031");
+  });
+
+  it("re-stages a superseded identity before dispatch (A → B → A)", async () => {
+    const boardId = await createBoard("Identity churn board");
+    await invite(boardId, INVITEE_EMAIL, "VIEWER", "2030-01-01T00:00:00.000Z");
+    const first = await prisma.boardMember.findFirstOrThrow({
+      where: { boardId, userId: inviteeId },
+    });
+    const firstId = invitationMailId(first.id, first.role, first.expiresAt);
+
+    await invite(boardId, INVITEE_EMAIL, "VIEWER", "2031-01-01T00:00:00.000Z");
+    // The superseded A identity is gone so it can be staged again.
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: firstId } }),
+    ).toBeNull();
+
+    await invite(boardId, INVITEE_EMAIL, "VIEWER", "2030-01-01T00:00:00.000Z");
+    const staged = await prisma.notificationMail.findMany({
+      where: { kind: "invitation", finishedAt: null },
+    });
+    expect(staged).toHaveLength(1);
+    expect(staged[0]!.id).toBe(firstId);
+
+    await flushMail();
+    const letters = invitationLetters(INVITEE_EMAIL);
+    expect(letters).toHaveLength(1);
+    expect(letters[0]!.text).toContain("2030");
+    expect(letters[0]!.text).not.toContain("2031");
   });
 
   it("sends no letter for an invitation accepted before dispatch", async () => {
@@ -302,15 +465,12 @@ describe("Invitation email (INBOX-10, e2e)", () => {
       .post(`/api/v1/invitations/${invitation.id}/accept`)
       .set(auth(inviteeToken))
       .expect(200);
-    await delivery.kick();
+    await flushMail();
 
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(0);
-    const ledger = await prisma.notificationMail.findFirstOrThrow({
-      where: { kind: "invitation" },
-    });
-    expect(ledger.finishedAt).toBeInstanceOf(Date);
-    expect(ledger.message).toBeNull();
-    expect(ledger.userId).toBeNull();
+    expect(
+      await prisma.notificationMail.count({ where: { kind: "invitation" } }),
+    ).toBe(0);
   });
 
   it("sends no letter for an invitation declined before dispatch", async () => {
@@ -322,7 +482,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
       .post(`/api/v1/invitations/${invitation.id}/decline`)
       .set(auth(inviteeToken))
       .expect(200);
-    await delivery.kick();
+    await flushMail();
 
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(0);
     expect(
@@ -335,7 +495,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
   it("does not send another letter when an already-delivered invitation is accepted or declined", async () => {
     const acceptedBoard = await createBoard("Accepted board");
     await invite(acceptedBoard, INVITEE_EMAIL, "MEMBER");
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(1);
 
     const [accepted] = (await listInvitations(inviteeToken)).filter(
@@ -345,12 +505,12 @@ describe("Invitation email (INBOX-10, e2e)", () => {
       .post(`/api/v1/invitations/${accepted!.id}/accept`)
       .set(auth(inviteeToken))
       .expect(200);
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(1);
 
     const declinedBoard = await createBoard("Declined board");
     await invite(declinedBoard, INVITEE_EMAIL, "MEMBER");
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(2);
     const [declined] = (await listInvitations(inviteeToken)).filter(
       (row) => row.boardId === declinedBoard,
@@ -359,7 +519,7 @@ describe("Invitation email (INBOX-10, e2e)", () => {
       .post(`/api/v1/invitations/${declined!.id}/decline`)
       .set(auth(inviteeToken))
       .expect(200);
-    await delivery.kick();
+    await flushMail();
     expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(2);
   });
 });

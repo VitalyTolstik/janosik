@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   Injectable,
   Logger,
@@ -18,6 +17,9 @@ import { BROADCAST_JOB } from "@/ops/broadcast-queue.service";
 import { MAIL_JOB } from "./mail-queue.service";
 import { MailerService } from "./mailer.service";
 import type { SentEmail } from "./mail.types";
+import { invitationMailId } from "./notification-mail-id";
+
+export { notificationMailId } from "./notification-mail-id";
 
 export interface NotificationMailJob {
   deliveryId: string;
@@ -34,11 +36,6 @@ function smtpReplyCode(error: unknown): number | undefined {
   return typeof error.responseCode === "number"
     ? error.responseCode
     : undefined;
-}
-
-export function notificationMailId(...key: string[]): string {
-  // The prefix keeps even an all-decimal hash valid as a BullMQ custom id.
-  return `notification-${createHash("sha256").update(JSON.stringify(key)).digest("hex")}`;
 }
 
 /**
@@ -271,16 +268,22 @@ export class NotificationDeliveryService
       if (user.emailVerifiedAt === null || row.boardIds.length !== 1) {
         return false;
       }
+      const pending = await tx.boardMember.findFirst({
+        where: {
+          boardId: row.boardIds[0],
+          userId: row.userId,
+          acceptedAt: null,
+          board: { deletedAt: null },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        select: { id: true, role: true, expiresAt: true },
+      });
+      // A role/expiry edit stages a new outbox identity and cancels the old
+      // pending one. This recomputation is the final guard: an older queued
+      // row must not send stale copy even if the cancellation raced.
       return (
-        (await tx.boardMember.count({
-          where: {
-            boardId: row.boardIds[0],
-            userId: row.userId,
-            acceptedAt: null,
-            board: { deletedAt: null },
-            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-          },
-        })) === 1
+        pending !== null &&
+        row.id === invitationMailId(pending.id, pending.role, pending.expiresAt)
       );
     }
     let enabled: boolean;

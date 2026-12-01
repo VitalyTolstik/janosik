@@ -59,6 +59,7 @@ import {
 import { AttentionService } from "@/notifications/attention.service";
 import { deleteBoardMentionAttention } from "@/notifications/mention-attention";
 import { stageInvitationMail } from "@/invitations/invitation-mail";
+import { NotificationDeliveryService } from "@/mailer/notification-delivery.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { toBoardSummary, toMemberDto } from "./board-aggregate";
 import { BoardAggregateLoader } from "./board-aggregate-loader";
@@ -167,6 +168,7 @@ export class BoardsService {
     private readonly attention: AttentionService,
     private readonly securityAudit: SecurityAuditService,
     private readonly boardAggregates: BoardAggregateLoader,
+    private readonly delivery: NotificationDeliveryService,
   ) {}
 
   /**
@@ -1650,6 +1652,9 @@ export class BoardsService {
         },
       });
     }
+    // Wake the durable dispatcher right after the commit so the letter does
+    // not wait for the periodic pass. Harmless when no row was staged.
+    if (user.emailVerifiedAt !== null) void this.delivery.kick();
     return masked;
   }
 
@@ -1675,7 +1680,11 @@ export class BoardsService {
       async (tx) => {
         const member = await tx.boardMember.findUnique({
           where: { boardId_userId: { boardId, userId: targetUserId } },
-          include: { user: true },
+          include: {
+            user: true,
+            board: { select: { title: true } },
+            invitedBy: { select: { displayName: true, email: true } },
+          },
         });
         if (!member) throw new NotFoundException("Board member not found");
         const role = dto.role ?? member.role;
@@ -1701,7 +1710,11 @@ export class BoardsService {
         const row = await tx.boardMember.update({
           where: { id: member.id },
           data: { role, expiresAt },
-          include: { user: true },
+          include: {
+            user: true,
+            board: { select: { title: true } },
+            invitedBy: { select: { displayName: true, email: true } },
+          },
         });
         if (roleChanged) {
           await tx.activity.create({
@@ -1741,6 +1754,18 @@ export class BoardsService {
             },
           });
         }
+        // INBOX-10: a pending invitation is actionable copy. Re-stage its
+        // letter for the new identity in the same transaction so the old
+        // queued letter is superseded and the recipient never reads a stale
+        // role/expiry.
+        if (member.acceptedAt === null && (roleChanged || expiryChanged)) {
+          await stageInvitationMail(tx, {
+            invitation: row,
+            boardTitle: row.board.title,
+            inviter: row.invitedBy,
+            recipient: row.user,
+          });
+        }
         return {
           row,
           roleChanged,
@@ -1762,6 +1787,11 @@ export class BoardsService {
         userId: targetUserId,
         change: "updated",
       });
+    }
+    // A pending invitation change staged a fresh identity; wake the
+    // dispatcher after the commit. Accepted members stage nothing.
+    if (!updated.accepted && (updated.roleChanged || updated.expiryChanged)) {
+      void this.delivery.kick();
     }
     return toMemberDto(updated.row);
   }

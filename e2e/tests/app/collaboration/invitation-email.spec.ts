@@ -15,13 +15,50 @@ async function invitationMessages(
   const response = await request.get(new URL("api/v1/messages", mailUrl).href);
   expect(response.ok()).toBeTruthy();
   const body = (await response.json()) as {
-    messages: Array<{ Subject: string; To: Array<{ Address: string }> }>;
+    messages: Array<{
+      ID: string;
+      Subject: string;
+      To: Array<{ Address: string }>;
+    }>;
   };
   return body.messages.filter(
     (message) =>
       message.To.some((recipient) => recipient.Address === to) &&
       message.Subject.includes(subjectIncludes),
   );
+}
+
+/** Wait for a letter addressed to `to` whose text contains `contains`. */
+async function waitForLetterContaining(
+  request: APIRequestContext,
+  options: { to: string; subjectIncludes: string; contains: string },
+) {
+  let text = "";
+  await expect
+    .poll(
+      async () => {
+        const messages = await invitationMessages(
+          request,
+          options.to,
+          options.subjectIncludes,
+        );
+        for (const summary of messages) {
+          const detail = await request.get(
+            new URL(`api/v1/message/${summary.ID}`, mailUrl).href,
+          );
+          if (!detail.ok()) continue;
+          const payload = (await detail.json()) as { Text: string };
+          if (payload.Text.includes(options.contains)) {
+            text = payload.Text;
+            return true;
+          }
+        }
+        return false;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  return text;
 }
 
 /**
@@ -87,6 +124,113 @@ test("a repeated invite and an accept do not send another letter", async ({
   await partner.accept();
   await new Promise((resolve) => setTimeout(resolve, 2_500));
   expect(await invitationMessages(request, partner.user.email)).toHaveLength(1);
+});
+
+test("the e-mail link opens the invitations tab with the board visible", async ({
+  board,
+  partner,
+  partnerBrowser,
+  request,
+}) => {
+  await partner.invite(
+    "VIEWER",
+    new Date(Date.now() + 86_400_000).toISOString(),
+  );
+  const message = await waitForMessage(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+  });
+  const link = /https?:\/\/\S+/u.exec(message.text)?.[0];
+  expect(link).toContain("/inbox?tab=invitations");
+
+  // partnerBrowser is already signed in as the invitee.
+  await partnerBrowser.page.goto(link!);
+  const url = new URL(partnerBrowser.page.url());
+  expect(url.pathname.endsWith("/inbox")).toBe(true);
+  expect(url.searchParams.get("tab")).toBe("invitations");
+  await expect(
+    partnerBrowser.page
+      .getByTestId("invitation-row")
+      .filter({ hasText: board.title }),
+  ).toBeVisible();
+});
+
+test("patching a pending invitation role sends the corrected letter", async ({
+  board,
+  partner,
+  request,
+}) => {
+  await partner.invite("MEMBER");
+  await waitForMessage(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+  });
+
+  const patched = await board.api.patch(
+    `/api/v1/boards/${board.id}/members/${partner.userId}`,
+    { data: { role: "ADMIN" } },
+  );
+  expect(patched.ok(), await patched.text()).toBe(true);
+
+  const text = await waitForLetterContaining(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+    contains: "Administrator",
+  });
+  expect(text).toContain('"Administrator"');
+  const invitation = (await partner.invitations()).find(
+    (row) => row.boardId === board.id,
+  );
+  expect(invitation?.role).toBe("ADMIN");
+});
+
+test("patching a pending VIEWER expiry sends the corrected letter", async ({
+  board,
+  partner,
+  request,
+}) => {
+  const firstExpiry = new Date("2030-01-01T00:00:00.000Z");
+  await partner.invite("VIEWER", firstExpiry.toISOString());
+  await waitForMessage(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+  });
+
+  const nextExpiry = new Date("2031-01-01T00:00:00.000Z");
+  const patched = await board.api.patch(
+    `/api/v1/boards/${board.id}/members/${partner.userId}`,
+    { data: { expiresAt: nextExpiry.toISOString() } },
+  );
+  expect(patched.ok(), await patched.text()).toBe(true);
+
+  const year = String(nextExpiry.getUTCFullYear());
+  const text = await waitForLetterContaining(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+    contains: year,
+  });
+  expect(text).toContain(year);
+});
+
+test("a RU recipient gets the Russian letter", async ({
+  board,
+  partner,
+  request,
+}) => {
+  const updated = await partner.api.patch("/api/v1/users/me", {
+    data: { locale: "ru" },
+  });
+  expect(updated.ok(), await updated.text()).toBe(true);
+
+  await partner.invite("MEMBER");
+  const message = await waitForMessage(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+  });
+
+  expect(message.subject).toContain("приглашение на доску");
+  expect(message.text).toContain("«Участник»");
+  expect(message.text).toContain("/inbox?tab=invitations");
 });
 
 test("an unknown address gets no letter", async ({ board, request }) => {

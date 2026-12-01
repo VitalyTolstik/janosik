@@ -24,7 +24,7 @@ describe("InvitationsService.accept membership lock", () => {
         delete: jest.fn(),
       },
       activity: { create: jest.fn().mockResolvedValue({}) },
-      notificationMail: { updateMany: jest.fn().mockResolvedValue({}) },
+      notificationMail: { deleteMany: jest.fn().mockResolvedValue({}) },
     };
     const run = jest.fn(
       async (
@@ -54,14 +54,13 @@ describe("InvitationsService.accept membership lock", () => {
     });
     // INBOX-10: a letter still queued for this invitation must not arrive
     // after the invitation was accepted.
-    expect(tx.notificationMail.updateMany).toHaveBeenCalledWith({
+    expect(tx.notificationMail.deleteMany).toHaveBeenCalledWith({
       where: {
         kind: "invitation",
         userId: "invitee-1",
         boardIds: { has: "board-1" },
         finishedAt: null,
       },
-      data: expect.objectContaining({ finishedAt: expect.any(Date) }),
     });
   });
 
@@ -81,7 +80,7 @@ describe("InvitationsService.accept membership lock", () => {
         delete: jest.fn().mockResolvedValue(invitation),
       },
       activity: { create: jest.fn().mockResolvedValue({}) },
-      notificationMail: { updateMany: jest.fn().mockResolvedValue({}) },
+      notificationMail: { deleteMany: jest.fn().mockResolvedValue({}) },
     };
     const run = jest.fn(
       async (_boardId: string, fn: (client: unknown) => Promise<unknown>) =>
@@ -95,14 +94,13 @@ describe("InvitationsService.accept membership lock", () => {
 
     await service.decline("invitee-1", "invite-1");
 
-    expect(tx.notificationMail.updateMany).toHaveBeenCalledWith({
+    expect(tx.notificationMail.deleteMany).toHaveBeenCalledWith({
       where: {
         kind: "invitation",
         userId: "invitee-1",
         boardIds: { has: "board-1" },
         finishedAt: null,
       },
-      data: expect.objectContaining({ finishedAt: expect.any(Date) }),
     });
   });
 });

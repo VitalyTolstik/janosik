@@ -11,6 +11,10 @@ import {
   notificationMailId,
   type NotificationMailJob,
 } from "@/mailer/notification-delivery.service";
+import {
+  invitationMailId,
+  stageInvitationMail,
+} from "@/invitations/invitation-mail";
 import { AttentionService } from "@/notifications/attention.service";
 import { CommsService } from "@/admin/comms.service";
 import { BroadcastProcessor } from "@/ops/broadcast.processor";
@@ -502,6 +506,64 @@ describe("durable notification delivery (e2e)", () => {
     expect(smtp.accepted.filter((message) => message.to === RU)).toHaveLength(
       1,
     );
+  });
+
+  it("retries a transient invitation SMTP failure and sends exactly one letter (INBOX-10)", async () => {
+    const { board, en } = await makeBoard();
+    const email = "invite-retry@example.com";
+    const invitee = await prisma.user.create({
+      data: { email, emailVerifiedAt: new Date(), locale: "en" },
+    });
+    const pending = await prisma.boardMember.create({
+      data: {
+        boardId: board.id,
+        userId: invitee.id,
+        role: "VIEWER",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        acceptedAt: null,
+        invitedById: en.id,
+      },
+    });
+    const id = await prisma.$transaction((tx) =>
+      stageInvitationMail(tx, {
+        invitation: pending,
+        boardTitle: board.title,
+        inviter: en,
+        recipient: invitee,
+      }),
+    );
+    expect(id).toBe(
+      invitationMailId(pending.id, pending.role, pending.expiresAt),
+    );
+
+    smtp.rejecting.set(email, 451);
+    await delivery.kick();
+    let ledger = await prisma.notificationMail.findUniqueOrThrow({
+      where: { id: id! },
+    });
+    expect(ledger.attempts).toBe(1);
+    expect(ledger.finishedAt).toBeNull();
+    expect(
+      smtp.accepted.filter((message) => message.to === email),
+    ).toHaveLength(0);
+
+    smtp.rejecting.delete(email);
+    await prisma.notificationMail.update({
+      where: { id: id! },
+      data: { nextAttemptAt: new Date(0) },
+    });
+    await delivery.kick();
+    await eventually(async () => {
+      ledger = await prisma.notificationMail.findUniqueOrThrow({
+        where: { id: id! },
+      });
+      return ledger.finishedAt !== null;
+    });
+    const accepted = smtp.accepted.filter((message) => message.to === email);
+    expect(accepted).toHaveLength(1);
+    const decoded = decodeMimeMessage(accepted[0]!.data);
+    expect(decoded).toContain("Delivery board");
+    expect(decoded).toContain("Viewer");
   });
 
   it("drops an attention ledger row with no linked in-app notification (INBOX-08)", async () => {

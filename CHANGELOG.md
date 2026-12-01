@@ -30,9 +30,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   EN/RU letter to an existing, verified account. It names the board, inviter,
   role, optional VIEWER expiry and links to `/inbox?tab=invitations` — never a
   token. It ignores the attention/digest/mention preferences and board
-  membership; unknown or unverified addresses get no letter. A deterministic
-  outbox id over `(boardMemberId, role, expiresAt)` dedupes retries, and
-  accept/decline cancels a still-queued letter. Additive
+  membership; unknown, unverified or disabled addresses get no letter. A
+  deterministic outbox id over `(boardMemberId, role, expiresAt)` dedupes
+  retries; pending role/expiry edits replace the queued letter, and
+  accept/decline cancels one still queued. Additive
   `NotificationMailKind.invitation` migration.
 
 ### Changed
