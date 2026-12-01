@@ -147,6 +147,12 @@ test("the desktop board stays live and keeps its scroll beside the panel", async
   await expect(filter).toBeFocused();
   await filter.press("Escape");
   await expect(filter).toHaveValue("");
+  // Escape belongs to the panel now: it clears the board filter and closes
+  // the panel. Reopen it before checking the board stays live underneath.
+  await expect(panel).toBeHidden();
+  // Escape left focus in the filter; leave the text field before pressing ?.
+  await boardMenuTrigger(page).focus();
+  await page.keyboard.press("?");
   await expect(panel).toBeVisible();
 
   await boardScroll.evaluate((element) => {
