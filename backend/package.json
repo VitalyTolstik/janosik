@@ -20,6 +20,7 @@
     "reserve:board-prefixes": "node dist/scripts/reserve-board-prefixes.js",
     "backfill:card-keys": "node dist/scripts/backfill-card-issue-keys.js",
     "db:indexes": "node scripts/db-indexes.cjs",
+    "test:db-indexes": "node --test scripts/db-indexes.test.cjs",
     "admin:create": "node scripts/admin-cli.cjs create",
     "admin:passwd": "node scripts/admin-cli.cjs passwd",
     "admin:list": "node scripts/admin-cli.cjs list",

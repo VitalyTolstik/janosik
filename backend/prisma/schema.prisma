@@ -1218,6 +1218,12 @@ model AttentionNotification {
   // TASK-177.12: exact target for comment-scoped rows. A nullable column (no
   // FK) lets a comment tombstone/hard purge outlive its notification cleanup.
   commentId       String?
+  // INBOX-11: exact card target for card-scoped rows (mention, agent blocker,
+  // claim expiry and single-card assignment). Nullable and without an FK for
+  // the same reason as `commentId`: the card may be tombstoned or purged
+  // before the retention sweep, and the cleanup uses this column to remove
+  // every row of that card in the delete transaction.
+  cardId          String?
   dedupKey        String    @unique @db.VarChar(300)
   title           String    @db.VarChar(300)
   body            String?   @db.Text
@@ -1236,6 +1242,7 @@ model AttentionNotification {
   @@index([digestMailId])
   @@index([boardId, createdAt])
   @@index([commentId])
+  @@index([cardId]) // INBOX-11: card lifecycle cleanup
   @@index([createdAt]) // attention retention sweep
 }
 

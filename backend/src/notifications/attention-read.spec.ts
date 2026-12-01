@@ -14,6 +14,7 @@ interface RowFixture {
   userId: string;
   type: string;
   boardId: string | null;
+  cardId: string | null;
   title: string;
   body: string | null;
   data: Prisma.JsonValue | null;
@@ -32,6 +33,7 @@ function row(overrides: Partial<RowFixture> = {}): RowFixture {
     userId: "user-1",
     type: "comment.mention",
     boardId: "board-1",
+    cardId: null,
     title: "Mention",
     body: null,
     data: null,
@@ -59,6 +61,8 @@ function makePrisma(options: {
     );
   const prisma = {
     boardMember: { findMany: boardMemberFindMany },
+    board: { findMany: jest.fn().mockResolvedValue([]) },
+    card: { findMany: jest.fn().mockResolvedValue([]) },
     attentionNotification: { findFirst, updateMany, groupBy },
   } as unknown as PrismaService;
   return {

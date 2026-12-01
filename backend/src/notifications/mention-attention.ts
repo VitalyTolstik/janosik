@@ -82,10 +82,49 @@ export function deleteMentionAttentionForComments(
   });
 }
 
-/** Board soft delete: drop every mention row the board produced. */
-export function deleteBoardMentionAttention(
+/**
+ * INBOX-11 — every attention row bound to a card (mention, agent blocker,
+ * claim expiry, single-card assignment). Called from the card's own delete
+ * transaction, so the rows and the tombstone commit together. The JSON branch
+ * also catches a row written by a pre-INBOX-11 process after the migration
+ * (during a rolling deploy); normal rows are matched by the indexed column.
+ */
+export function deleteCardAttention(
+  db: MentionAttentionDb,
+  cardId: string,
+): Promise<number> {
+  return deleteRows(db, {
+    OR: [{ cardId }, { data: { path: ["cardId"], equals: cardId } }],
+  });
+}
+
+/** Card hard purge: one statement per chunk instead of per-card queries. */
+export function deleteCardsAttention(
+  db: MentionAttentionDb,
+  cardIds: readonly string[],
+): Promise<number> {
+  if (cardIds.length === 0) return Promise.resolve(0);
+  const ids = [...new Set(cardIds)];
+  return deleteRows(db, {
+    OR: [
+      { cardId: { in: ids } },
+      // Same rolling-deploy fallback as deleteCardAttention; a purge chunk is
+      // bounded, so the extra JSON branches stay small.
+      ...ids.map((cardId) => ({
+        data: { path: ["cardId"], equals: cardId },
+      })),
+    ],
+  });
+}
+
+/**
+ * Board hard purge: after the retention window no recipient can ever resolve
+ * the board, so every board-scoped row (not only mentions) is dead weight.
+ * Mail ledger rows go with them, the same as the mention cleanup.
+ */
+export function deleteBoardAttention(
   db: MentionAttentionDb,
   boardId: string,
 ): Promise<number> {
-  return deleteRows(db, { type: "comment.mention", boardId });
+  return deleteRows(db, { boardId });
 }

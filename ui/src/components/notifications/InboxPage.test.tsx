@@ -58,6 +58,9 @@ function item(
   return {
     boardId: "b-1",
     category: notificationCategory(patch.type),
+    cardId: null,
+    cardState: null,
+    boardArchived: false,
     title: "Needs attention",
     body: null,
     data: null,

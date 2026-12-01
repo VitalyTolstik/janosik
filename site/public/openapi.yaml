@@ -4376,7 +4376,20 @@ components:
     AttentionNotification:
       type: object
       required:
-        [id, type, category, boardId, title, body, data, readAt, createdAt]
+        [
+          id,
+          type,
+          category,
+          boardId,
+          cardId,
+          cardState,
+          boardArchived,
+          title,
+          body,
+          data,
+          readAt,
+          createdAt,
+        ]
       properties:
         id: { type: string }
         type:
@@ -4398,6 +4411,23 @@ components:
           enum: [mention, approval, system]
           description: Derived from type; never persisted.
         boardId: { type: [string, "null"] }
+        cardId:
+          type: [string, "null"]
+          description: >
+            Card target from the indexed column or the legacy data.cardId
+            snapshot; null for non-card rows and multi-card assignment batches.
+        cardState:
+          type: [string, "null"]
+          enum: [live, deleted, null]
+          description: >
+            Resolved on list. `deleted` covers a tombstone, a hard purge and a
+            legacy row whose card can no longer be resolved; the UI renders it
+            without a link. Null for rows without a single card.
+        boardArchived:
+          type: boolean
+          description: >
+            True when the row's board is archived; the UI tags it and links the
+            board instead of a card deep link.
         title: { type: string }
         body: { type: [string, "null"] }
         data: { type: [object, "null"] }

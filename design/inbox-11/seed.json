@@ -1,0 +1,121 @@
+[
+  {
+    "state": "normal",
+    "id": "cmx4qpu770000idacized71tv",
+    "email": "inbox11-visual-normal-1796132167382@example.com",
+    "boardId": "cmx4qpu9b003hidu387rnxb9l",
+    "rows": [
+      {
+        "id": "cmx4qpue60001idacbhugxtkh",
+        "text": null
+      },
+      {
+        "id": "cmx4qpue90002idac18tovkvp",
+        "text": {
+          "en": {
+            "title": "Approval requested",
+            "body": "An agent wants to move “Checkout flow copy” to Done. Review the request in Agents."
+          },
+          "ru": {
+            "title": "Требуется согласование",
+            "body": "Агент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах»."
+          }
+        }
+      },
+      {
+        "id": "cmx4qpuec0003idac3ejbm38k",
+        "text": {
+          "en": {
+            "title": "A card was assigned to you",
+            "body": "Anna Meyer assigned you “Empty states” on board “Website Redesign”."
+          },
+          "ru": {
+            "title": "Вам назначили карточку",
+            "body": "Анна Майер назначила вам «Empty states» на доске «Website Redesign»."
+          }
+        }
+      }
+    ]
+  },
+  {
+    "state": "deleted",
+    "id": "cmx4qpufd0004idac5eve3j3q",
+    "email": "inbox11-visual-deleted-1796132167382@example.com",
+    "boardId": "cmx4qpugv003oidu30fmue9ps",
+    "rows": [
+      {
+        "id": "cmx4qpukc0005idac9eierv6b",
+        "text": {
+          "en": {
+            "title": "You were mentioned",
+            "body": "Anna Meyer mentioned you on “Legacy pricing”."
+          },
+          "ru": {
+            "title": "Вас упомянули",
+            "body": "Анна Майер упомянула вас в карточке «Legacy pricing»."
+          }
+        }
+      },
+      {
+        "id": "cmx4qpuke0006idacgerz7err",
+        "text": {
+          "en": {
+            "title": "You were mentioned",
+            "body": "Anna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”."
+          },
+          "ru": {
+            "title": "Вас упомянули",
+            "body": "Анна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign»."
+          }
+        }
+      },
+      {
+        "id": "cmx4qpukg0007idac2wskf3xv",
+        "text": {
+          "en": {
+            "title": "Agent blocked",
+            "body": "The agent is waiting for credentials on “Legacy pricing”."
+          },
+          "ru": {
+            "title": "Агент заблокирован",
+            "body": "Агент ждёт учётные данные в карточке «Legacy pricing»."
+          }
+        }
+      }
+    ]
+  },
+  {
+    "state": "archived",
+    "id": "cmx4qpulg0008idaco1j0xm62",
+    "email": "inbox11-visual-archived-1796132167382@example.com",
+    "boardId": "cmx4qpumw003vidu3v8swyr58",
+    "rows": [
+      {
+        "id": "cmx4qpupl0009idacz9gvyusq",
+        "text": {
+          "en": {
+            "title": "You were mentioned",
+            "body": "Anna Meyer mentioned you on “Launch checklist”."
+          },
+          "ru": {
+            "title": "Вас упомянули",
+            "body": "Анна Майер упомянула вас в карточке «Launch checklist»."
+          }
+        }
+      },
+      {
+        "id": "cmx4qpupm000aidacyevzmphx",
+        "text": {
+          "en": {
+            "title": "A card was assigned to you",
+            "body": "Anna Meyer assigned you “Launch checklist” on the archived board."
+          },
+          "ru": {
+            "title": "Вам назначили карточку",
+            "body": "Анна Майер назначила вам «Launch checklist» на архивной доске."
+          }
+        }
+      }
+    ]
+  }
+]

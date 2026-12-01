@@ -167,6 +167,12 @@ jobs:
       - name: Prisma generate (backend)
         run: npm run prisma:generate -w backend
 
+      - name: Retention index prebuild (previous-release schema)
+        run: npm run test:db-indexes -w backend
+        env:
+          DATABASE_URL: postgresql://janosik:janosik@localhost:5433/janosik_test
+          JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
+
       # Type-checks the backend including `*.spec.ts` and `test/` (TASK-95),
       # which `tsconfig.build.json` excludes from the build.
       - name: Backend typecheck (with tests)

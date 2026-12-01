@@ -9,6 +9,7 @@ interface RowFixture {
   id: string;
   type: string;
   boardId: string | null;
+  cardId: string | null;
   title: string;
   body: string | null;
   data: Prisma.JsonValue | null;
@@ -30,6 +31,7 @@ function row(
     id,
     type,
     boardId: "board-1",
+    cardId: null,
     title: type,
     body: null,
     data: null,
@@ -55,6 +57,8 @@ function makePrisma(options: {
     );
   const prisma = {
     boardMember: { findMany: boardMemberFindMany },
+    board: { findMany: jest.fn().mockResolvedValue([]) },
+    card: { findMany: jest.fn().mockResolvedValue([]) },
     attentionNotification: { findMany, count, groupBy },
   } as unknown as PrismaService;
   return { prisma, findMany, count, groupBy, boardMemberFindMany };

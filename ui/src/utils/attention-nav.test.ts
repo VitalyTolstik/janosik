@@ -134,6 +134,162 @@ describe("attention-nav approvals (INBOX-03)", () => {
   }
 });
 
+describe("attention-nav card lifecycle (INBOX-11)", () => {
+  const location = { pathname: "/board/b-1", search: "" };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  async function nav() {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    return import("./attention-nav");
+  }
+
+  const mention = (patch: Record<string, unknown> = {}) => ({
+    type: "comment.mention" as const,
+    boardId: "b-1",
+    cardId: "c-1",
+    data: { cardId: "c-1", commentId: "m-1" },
+    ...patch,
+  });
+
+  it("never links a deleted card", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(mention({ cardState: "deleted" }), location, "MEMBER"),
+    ).toBeNull();
+  });
+
+  it("keeps an archived board reachable through the live card deep link", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        mention({ cardState: "live", boardArchived: true }),
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?card=c-1&comment=m-1",
+      href: "/app/board/b-1?card=c-1&comment=m-1",
+    });
+  });
+
+  it("keeps the exact comment link for a normal live card", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        mention({ cardState: "live", boardArchived: false }),
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "card",
+      path: "/board/b-1?card=c-1&comment=m-1",
+      href: "/app/board/b-1?card=c-1&comment=m-1",
+    });
+  });
+
+  it("uses the top-level cardId and keeps legacy rows without state navigable", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "comment.mention",
+          boardId: "b-1",
+          cardId: "c-top",
+          data: { commentId: "m-1" },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "card",
+      path: "/board/b-1?card=c-top&comment=m-1",
+      href: "/app/board/b-1?card=c-top&comment=m-1",
+    });
+  });
+
+  it("drops a deleted single-card assignment and keeps a batch on the board", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "card.assigned",
+          boardId: "b-1",
+          cardId: "c-1",
+          cardState: "deleted",
+          data: { assigneeId: "u-1", cardId: "c-1" },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toBeNull();
+    expect(
+      attentionTarget(
+        {
+          type: "card.assigned",
+          boardId: "b-1",
+          cardState: null,
+          data: { assigneeId: "u-1", cardIds: ["c-1", "c-2"] },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?f.assignee=u-1",
+      href: "/app/board/b-1?f.assignee=u-1",
+    });
+  });
+
+  it("uses the card deep link for an archived single-card assignment", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "card.assigned",
+          boardId: "b-1",
+          cardId: "c-1",
+          cardState: "live",
+          boardArchived: true,
+          data: { assigneeId: "u-1", cardId: "c-1" },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?card=c-1&f.assignee=u-1",
+      href: "/app/board/b-1?card=c-1&f.assignee=u-1",
+    });
+  });
+
+  it("uses the safe archived route for a multi-card archived assignment", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "card.assigned",
+          boardId: "b-1",
+          cardState: null,
+          boardArchived: true,
+          data: { assigneeId: "u-1", cardIds: ["c-1", "c-2"] },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?archived=1&f.assignee=u-1",
+      href: "/app/board/b-1?archived=1&f.assignee=u-1",
+    });
+  });
+});
+
 describe("attention-nav account and card targets (INBOX-03)", () => {
   const location = { pathname: "/board/b-1", search: "" };
 

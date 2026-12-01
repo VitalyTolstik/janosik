@@ -1,0 +1,1385 @@
+{
+  "captures": [
+    {
+      "state": "normal",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "en",
+      "file": "normal-390-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "en",
+      "file": "normal-768-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "file": "normal-1440-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "en",
+      "file": "normal-1920-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "en",
+      "file": "normal-390-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 768,
+      "height": 1024,
+      "theme": "dark",
+      "lang": "en",
+      "file": "normal-768-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "en",
+      "file": "normal-1440-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1920,
+      "height": 1080,
+      "theme": "dark",
+      "lang": "en",
+      "file": "normal-1920-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you2 minutes agoCheckout flow copy · Website Redesign“Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.”MentionOpen comment",
+          "hasLink": true
+        },
+        {
+          "text": "Unread. Approval requested18 minutes agoAn agent wants to move “Checkout flow copy” to Done. Review the request in Agents.ApprovalReview in Agents",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you32 minutes agoAnna Meyer assigned you “Empty states” on board “Website Redesign”.UpdateOpen card",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "ru",
+      "file": "normal-390-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "ru",
+      "file": "normal-768-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "ru",
+      "file": "normal-1440-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "ru",
+      "file": "normal-1920-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "normal-390-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 768,
+      "height": 1024,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "normal-768-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "normal-1440-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "normal",
+      "width": 1920,
+      "height": 1080,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "normal-1920-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 0,
+      "boardArchived": 0,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас2 минуты назадCheckout flow copy · Website Redesign«Could you take a look at the empty-state copy, @Mira? The tone feels a little too formal.»УпоминаниеОткрыть комментарий",
+          "hasLink": true
+        },
+        {
+          "text": "Непрочитанное. Требуется согласование18 минут назадАгент хочет переместить «Checkout flow copy» в Done. Проверьте запрос в «Агентах».СогласованиеОткрыть в «Агентах»",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку32 минуты назадАнна Майер назначила вам «Empty states» на доске «Website Redesign».ОбновлениеОткрыть карточку",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "en",
+      "file": "deleted-390-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "en",
+      "file": "deleted-768-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "file": "deleted-1440-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "en",
+      "file": "deleted-1920-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "en",
+      "file": "deleted-390-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 768,
+      "height": 1024,
+      "theme": "dark",
+      "lang": "en",
+      "file": "deleted-768-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "en",
+      "file": "deleted-1440-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1920,
+      "height": 1080,
+      "theme": "dark",
+      "lang": "en",
+      "file": "deleted-1920-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you6 minutes agoLegacy pricing · Checkout Redesign“Can you confirm the old pricing table can be removed, @Mira?”MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. You were mentioned48 minutes agoAnna Meyer mentioned you in a comment on card “Legacy pricing” on board “Checkout Redesign”.MentionCard deleted",
+          "hasLink": false
+        },
+        {
+          "text": "Unread. Agent blocked3 hours agoThe agent is waiting for credentials on “Legacy pricing”.ApprovalCard deleted",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "ru",
+      "file": "deleted-390-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "ru",
+      "file": "deleted-768-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "ru",
+      "file": "deleted-1440-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "ru",
+      "file": "deleted-1920-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "deleted-390-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 768,
+      "height": 1024,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "deleted-768-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "deleted-1440-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "deleted",
+      "width": 1920,
+      "height": 1080,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "deleted-1920-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 3,
+      "cardDeleted": 3,
+      "boardArchived": 0,
+      "cardLinks": 0,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас6 минут назадLegacy pricing · Checkout Redesign«Can you confirm the old pricing table can be removed, @Mira?»УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Вас упомянули48 минут назадАнна Майер упомянула вас в комментарии к карточке «Legacy pricing» на доске «Checkout Redesign».УпоминаниеКарточка удалена",
+          "hasLink": false
+        },
+        {
+          "text": "Непрочитанное. Агент заблокирован3 часа назадАгент ждёт учётные данные в карточке «Legacy pricing».СогласованиеКарточка удалена",
+          "hasLink": false
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "en",
+      "file": "archived-390-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "en",
+      "file": "archived-768-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "file": "archived-1440-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "en",
+      "file": "archived-1920-light-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "en",
+      "file": "archived-390-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 768,
+      "height": 1024,
+      "theme": "dark",
+      "lang": "en",
+      "file": "archived-768-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "en",
+      "file": "archived-1440-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1920,
+      "height": 1080,
+      "theme": "dark",
+      "lang": "en",
+      "file": "archived-1920-dark-en.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Unread. Anna Meyer mentioned you9 minutes agoLaunch checklist · Spring Launch“The launch checklist is frozen here for reference, @Mira.”MentionArchived boardOpen board",
+          "hasLink": true
+        },
+        {
+          "text": "A card was assigned to you2 hours agoAnna Meyer assigned you “Launch checklist” on the archived board.UpdateArchived boardOpen board",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "ru",
+      "file": "archived-390-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 768,
+      "height": 1024,
+      "theme": "light",
+      "lang": "ru",
+      "file": "archived-768-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "ru",
+      "file": "archived-1440-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1920,
+      "height": 1080,
+      "theme": "light",
+      "lang": "ru",
+      "file": "archived-1920-light-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "light __janosik-ready",
+      "bodyBackground": "rgb(244, 245, 246)",
+      "surfaceBackground": "rgb(251, 251, 252)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "archived-390-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 768,
+      "height": 1024,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "archived-768-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "archived-1440-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    },
+    {
+      "state": "archived",
+      "width": 1920,
+      "height": 1080,
+      "theme": "dark",
+      "lang": "ru",
+      "file": "archived-1920-dark-ru.png",
+      "docOverflow": 0,
+      "htmlClasses": "__janosik-ready dark",
+      "bodyBackground": "rgb(11, 18, 32)",
+      "surfaceBackground": "rgb(23, 32, 51)",
+      "rowCount": 2,
+      "cardDeleted": 0,
+      "boardArchived": 2,
+      "cardLinks": 2,
+      "rows": [
+        {
+          "text": "Непрочитанное. Anna Meyer упомянул(а) вас9 минут назадLaunch checklist · Spring Launch«The launch checklist is frozen here for reference, @Mira.»УпоминаниеДоска в архивеОткрыть доску",
+          "hasLink": true
+        },
+        {
+          "text": "Вам назначили карточку2 часа назадАнна Майер назначила вам «Launch checklist» на архивной доске.ОбновлениеДоска в архивеОткрыть доску",
+          "hasLink": true
+        }
+      ]
+    }
+  ],
+  "consoleErrors": [
+    "normal: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "deleted: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "archived: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

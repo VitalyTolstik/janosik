@@ -12,12 +12,31 @@
 // CONCURRENTLY build takes only a brief lock. The following migration then
 // sees `IF NOT EXISTS` satisfied and is a no-op.
 //
+// Additive column prerequisites (e.g. INBOX-11's `cardId`) run first, also
+// with IF NOT EXISTS, because this script is documented to run *before* the
+// release migration on the previous release's schema.
+//
 // Exception: `Card_issueKey_key` indexes a column added by the card-keys
 // migration. Run this script after that metadata migration; before it exists
 // the statement is skipped with a clear message.
 require("dotenv").config();
 
 const { PrismaClient } = require("@prisma/client");
+
+/**
+ * Column additions that must exist before their CONCURRENTLY index can be
+ * built. On an existing install the previous release's schema does not have
+ * them yet, and this script runs *before* `prisma migrate deploy`. Each
+ * statement is additive and idempotent; the matching migration also uses
+ * `IF NOT EXISTS`, so whichever runs first wins.
+ */
+const PREREQUISITES = [
+  {
+    table: "AttentionNotification",
+    column: "cardId",
+    sql: `ALTER TABLE "AttentionNotification" ADD COLUMN IF NOT EXISTS "cardId" TEXT`,
+  },
+];
 
 const STATEMENTS = [
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "Board_deletedAt_idx" ON "Board"("deletedAt")`,
@@ -45,6 +64,8 @@ const STATEMENTS = [
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "ReminderSent_dueDate_idx" ON "ReminderSent"("dueDate")`,
   // INBOX-01: category-filtered inbox pages and per-category counts.
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "AttentionNotification_userId_type_createdAt_idx" ON "AttentionNotification"("userId", "type", "createdAt")`,
+  // INBOX-11: find and delete every notification of a card during its lifecycle.
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "AttentionNotification_cardId_idx" ON "AttentionNotification"("cardId")`,
   // TASK-156: the code sweeps filtered an unindexed column pair.
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "EmailVerificationCode_expiresAt_idx" ON "EmailVerificationCode"("expiresAt")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "EmailVerificationCode_consumedAt_idx" ON "EmailVerificationCode"("consumedAt")`,
@@ -60,10 +81,36 @@ const STATEMENTS = [
 (async () => {
   const prisma = new PrismaClient();
   try {
-    for (const sql of STATEMENTS) {
-      const [, name, table] = sql.match(/"(\w+)" ON ("\w+")/);
+    for (const prerequisite of PREREQUISITES) {
       const [{ exists }] = await prisma.$queryRaw`
-        SELECT to_regclass(${table}) IS NOT NULL AS "exists"
+        SELECT EXISTS (
+          SELECT 1
+          FROM information_schema.tables
+          WHERE table_schema = current_schema()
+            AND table_name = ${prerequisite.table}
+        ) AS "exists"
+      `;
+      if (!exists) {
+        console.log(
+          `skip ${prerequisite.table}.${prerequisite.column} (missing ${prerequisite.table})`,
+        );
+        continue;
+      }
+      const started = Date.now();
+      await prisma.$executeRawUnsafe(prerequisite.sql);
+      console.log(
+        `ok ${prerequisite.table}.${prerequisite.column} (${Date.now() - started} ms)`,
+      );
+    }
+    for (const sql of STATEMENTS) {
+      const [, name, table] = sql.match(/"(\w+)" ON "(\w+)"/);
+      const [{ exists }] = await prisma.$queryRaw`
+        SELECT EXISTS (
+          SELECT 1
+          FROM information_schema.tables
+          WHERE table_schema = current_schema()
+            AND table_name = ${table}
+        ) AS "exists"
       `;
       // Older releases may predate some of the indexed tables.
       if (!exists) {
@@ -92,10 +139,14 @@ const STATEMENTS = [
       // `indisvalid = false`; `IF NOT EXISTS` would keep it forever
       // (TASK-156). Drop that husk and rebuild.
       const existing = await prisma.$queryRaw`
-        SELECT indisvalid AS valid
-        FROM pg_index
-        WHERE indexrelid = to_regclass(${`"${name}"`})
-          AND indrelid = to_regclass(${table})
+        SELECT i.indisvalid AS valid
+        FROM pg_index i
+        JOIN pg_class idx ON idx.oid = i.indexrelid
+        JOIN pg_class tbl ON tbl.oid = i.indrelid
+        JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
+        WHERE idx.relname = ${name}
+          AND tbl.relname = ${table}
+          AND ns.nspname = current_schema()
       `;
       if (existing.length > 0 && existing[0].valid === false) {
         console.log(`drop invalid ${name}`);

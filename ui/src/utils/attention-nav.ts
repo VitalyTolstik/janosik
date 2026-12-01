@@ -23,6 +23,16 @@ export interface AttentionLinkTarget {
   href: string;
 }
 
+/** Fields attentionTarget reads; `cardState`/`boardArchived` are INBOX-11. */
+export interface AttentionTargetItem {
+  type: AttentionNotificationDto["type"];
+  boardId: string | null;
+  data: Record<string, unknown> | null;
+  cardId?: string | null;
+  cardState?: AttentionNotificationDto["cardState"];
+  boardArchived?: boolean;
+}
+
 /** The current location the bell is open over. */
 export interface AttentionLocation {
   pathname: string;
@@ -74,6 +84,34 @@ function cardTarget(
   };
 }
 
+function boardTarget(
+  boardId: string,
+  query?: URLSearchParams,
+): AttentionLinkTarget {
+  const suffix = query === undefined ? "" : `?${query.toString()}`;
+  const path = `${routes.board(boardId)}${suffix}`;
+  return { kind: "board", path, href: appPath(path) };
+}
+
+/**
+ * INBOX-11: an archived board is only routable through an explicit
+ * `?card=`/`?archived=1` deep link. Prefer the card when the row has one;
+ * a multi-card assignment batch uses `archived=1` so its copy-link still
+ * opens the read-only board instead of being redirected home.
+ */
+function archivedBoardTarget(
+  boardId: string,
+  cardId: string | null,
+  options: { commentId?: string | null; assigneeId?: string | null } = {},
+): AttentionLinkTarget {
+  const query = new URLSearchParams();
+  if (cardId !== null) query.set("card", cardId);
+  else query.set("archived", "1");
+  if (options.commentId != null) query.set("comment", options.commentId);
+  if (options.assigneeId != null) query.set("f.assignee", options.assigneeId);
+  return boardTarget(boardId, query);
+}
+
 function accountTarget(
   location: AttentionLocation,
   section: AccountSection,
@@ -93,12 +131,14 @@ function accountTarget(
  * control dialog intentionally shows Pause to everyone else.
  */
 export function attentionTarget(
-  item: Pick<AttentionNotificationDto, "type" | "boardId" | "data">,
+  item: AttentionTargetItem,
   location: AttentionLocation,
   role: BoardRole | undefined,
 ): AttentionLinkTarget | null {
   const boardId = item.boardId;
-  const cardId = stringField(item.data, "cardId");
+  const cardId = item.cardId ?? stringField(item.data, "cardId");
+  const cardDeleted = item.cardState === "deleted";
+  const boardArchived = item.boardArchived === true;
 
   if (
     item.type === "agent.blocked" ||
@@ -107,6 +147,19 @@ export function attentionTarget(
     item.type === "comment.mention"
   ) {
     if (boardId === null || cardId === null) return null;
+    // INBOX-11: a deleted card is a tombstone, never a navigation target. The
+    // row stays readable, but opening it cannot resolve a card.
+    if (cardDeleted) return null;
+    // An archived board is read-only but still reachable through the explicit
+    // card deep link that `BoardContext` permits.
+    if (boardArchived) {
+      return archivedBoardTarget(boardId, cardId, {
+        commentId:
+          item.type === "comment.mention"
+            ? stringField(item.data, "commentId")
+            : null,
+      });
+    }
     return cardTarget(
       boardId,
       cardId,
@@ -118,15 +171,19 @@ export function attentionTarget(
 
   if (item.type === "card.assigned") {
     if (boardId === null) return null;
+    if (cardDeleted) return null;
+    const assigneeId = stringField(item.data, "assigneeId");
     // A single assignment opens that card. A coalesced batch has no single
     // card to focus, so the board filter lists exactly the cards now assigned
-    // to the recipient (TASK-177.20).
+    // to the recipient (TASK-177.20). Archived boards use the safe
+    // `?card=`/`?archived=1` route so the destination is not redirected home.
+    if (boardArchived) {
+      return archivedBoardTarget(boardId, cardId, { assigneeId });
+    }
     if (cardId !== null) return cardTarget(boardId, cardId);
-    const assigneeId = stringField(item.data, "assigneeId");
     if (assigneeId === null) return null;
     const query = new URLSearchParams({ "f.assignee": assigneeId });
-    const path = `${routes.board(boardId)}?${query.toString()}`;
-    return { kind: "board", path, href: appPath(path) };
+    return boardTarget(boardId, query);
   }
 
   if (item.type.startsWith("approval.")) {
@@ -140,15 +197,13 @@ export function attentionTarget(
     // the approvals tab, so a non-admin gets the board instead of a
     // misleading approvals deep link. Approval payloads do not carry a
     // card id, so there is no card destination to offer here.
-    const path = routes.board(boardId);
-    return { kind: "board", path, href: appPath(path) };
+    return boardTarget(boardId);
   }
 
   if (item.type === "quota.exceeded") {
     // A board/plan limit raised while creating a board has no board yet.
     if (boardId === null) return accountTarget(location, "profile");
-    const path = routes.board(boardId);
-    return { kind: "board", path, href: appPath(path) };
+    return boardTarget(boardId);
   }
 
   if (item.type === "token.revoked") return accountTarget(location, "tokens");
