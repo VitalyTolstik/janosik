@@ -32,7 +32,8 @@ The left side is about the board:
 - the **board title** and its pencil — either opens the rename editor;
 - the **board switcher** (the chevron) — your boards, a new board, and
   archived boards;
-- the **bell** — your board invitations;
+- the **bell** — your personal inbox: mentions, invitations, approval updates
+  and system events, with the full page at `/inbox`;
 - the **members** button — who is on the board and their roles;
 - the **share** button — public read-only links (admins only).
 

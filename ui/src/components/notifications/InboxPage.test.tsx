@@ -248,6 +248,7 @@ describe("InboxPage (INBOX-04)", () => {
 
     await waitForPage();
     expect(screen.getByText("Personal inbox")).toBeVisible();
+    expect(screen.getByText("Personal inbox")).toHaveClass("text-ui-meta");
     expect(
       screen.getByText(
         "Mentions, invitations and account updates for you. Approval decisions stay in Agents.",

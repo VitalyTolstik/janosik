@@ -1690,6 +1690,7 @@
   "notifications.inbox.markUnreadError": "Could not mark the notification unread.",
   "notifications.inbox.mention.boardMember": "A board member",
   "notifications.inbox.mention.title": "{{name}} mentioned you",
+  "notifications.inbox.mention.action": "mentioned you",
   "notifications.inbox.mention.you": "@You",
   "notifications.inbox.linkCopied": "Link copied",
   "notifications.inbox.more": "+{{count}} more",

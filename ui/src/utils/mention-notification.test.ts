@@ -26,6 +26,22 @@ describe("mentionNotificationView (INBOX-06)", () => {
     });
   });
 
+  it("trims every snapshot string field", () => {
+    expect(
+      mentionNotificationView({
+        actorName: "  Anna Meyer  ",
+        boardTitle: "  Website Redesign ",
+        cardTitle: "\tCheckout flow copy\n",
+        excerpt: "  Could you check this, @Mira?  ",
+      }),
+    ).toEqual({
+      actorName: "Anna Meyer",
+      boardTitle: "Website Redesign",
+      cardTitle: "Checkout flow copy",
+      excerpt: "Could you check this, @Mira?",
+    });
+  });
+
   it("uses the legacy authorName alias when actorName is absent", () => {
     expect(
       mentionNotificationView({
@@ -69,6 +85,30 @@ describe("viewerMentionLabels", () => {
         email: "anna.meyer@example.com",
       }),
     ).toEqual(["Anna Meyer", "anna.meyer@example.com", "anna.meyer"]);
+  });
+
+  it("includes the composer-sanitized label for a bracketed display name", () => {
+    expect(
+      viewerMentionLabels({
+        displayName: "Alice [QA]",
+        email: "alice@example.com",
+      }),
+    ).toEqual(["Alice [QA]", "Alice QA", "alice@example.com", "alice"]);
+  });
+
+  it("collapses double spaces to the label the composer writes", () => {
+    expect(
+      mentionExcerptSegments("Ping @Alice Smith and @Bob", [
+        ...viewerMentionLabels({
+          displayName: "Alice  Smith",
+          email: "alice@example.com",
+        }),
+      ]),
+    ).toEqual([
+      { text: "Ping ", you: false },
+      { text: "", you: true },
+      { text: " and @Bob", you: false },
+    ]);
   });
 
   it("uses the email local part when the display name is missing", () => {

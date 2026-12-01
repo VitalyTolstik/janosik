@@ -63,7 +63,9 @@ The bell in the header lists your pending board invitations. Each row shows
 the board, who invited you, the role and a viewer's expiry. Use `Accept` to
 join the board — it then appears in your switcher — or `Decline` to refuse.
 Invitations appear only once you have confirmed your email address. If they
-fail to load, use **Retry loading invitations** in the bell.
+fail to load, use **Retry loading invitations** in the bell. Invitation mail is
+transactional: a verified account receives it even when the notification
+switches below are off, and its link opens `/inbox?tab=invitations`.
 
 ## Attention inbox
 
@@ -72,6 +74,37 @@ Mentions, Invitations, Approvals and System, with unread counts. The badge
 counts unread attention notifications plus pending invitations. The preview
 lists the newest items; **Mark all read** applies to the active tab, and
 invitations keep their own accept/decline lifecycle.
+
+**Open inbox** in the bell footer opens the full `/inbox` page. It reuses the
+same rows and tabs and adds the complete history, per-row actions (`Mark read`,
+`Mark unread`, `Copy link`), an unread-only filter and a summary rail on wide
+screens. On a phone the bell opens the same surface as a bottom sheet.
+
+The five tabs mean:
+
+- **All** — unread mentions, approval updates and system events, newest first,
+  with pending invitations pinned above them.
+- **Mentions** — comment mentions addressed to you, with the card, board and a
+  short `@You` excerpt.
+- **Invitations** — board invitations, separate from the read/unread model.
+- **Approvals** — approval and agent updates only. Approve or reject in
+  **Agents → Attention**; the inbox never approves on your behalf.
+- **System** — assignments, claim expiry, quota and security updates.
+
+The tab list is a keyboard tab list: `←`/`→` move between tabs, `Home`/`End`
+jump to the first or last one, and the selected tab carries
+`aria-current="page"` plus `aria-selected="true"`. Opening `/inbox` moves focus
+to the page heading; switching a tab keeps focus on that tab.
+
+### Mentions
+
+Type `@` in a comment, pick a teammate from the roster and send. Only an
+explicit mention created through that picker notifies the person; typing
+`@name` by hand, mentioning yourself, editing a description or simply
+assigning a card does not create a mention row. A display name is sanitized
+for the mention label (brackets/backticks are removed and double spaces
+collapse), so the same person is recognized in the row excerpt and shown as
+`@You`.
 
 Each attention row with a destination is a real link to the place that needs
 you: a blocked or handed-off card opens its card dialog, an approval opens the
@@ -88,12 +121,21 @@ read request fails, navigation still proceeds and the next refresh reconciles
 the row. Cmd/Ctrl-click and middle-click intentionally leave the row unread
 while opening it in a new browser tab, so you can read it there later.
 
-To stop immediate emails for these events, open **Account → Profile** and turn
-off **Attention emails**. You can still read events in the bell. Scheduled
-digests and due reminders use the separate digest preference. Due reminders are
-sent only when an administrator sets the reminder lead above zero
-(`reminderLeadHours > 0`); each listed card links straight to the card. Due
-dates do not create in-app attention rows.
+### Email and digest settings
+
+Open **Account → Profile** for the three independent switches:
+
+- **Attention emails** — operational letters (approvals, assignments, quota,
+  agents). The in-app inbox is always available.
+- **Email me about mentions** — mention letters only. Turning it off keeps the
+  mention rows in the bell and `/inbox`.
+- **Send scheduled digests and due reminders** — summary letters; due reminders
+  are sent only when an administrator sets the reminder lead above zero
+  (`reminderLeadHours > 0`). Due dates do not create in-app attention rows.
+
+Invitation mail does not follow these switches. To stop all immediate email,
+turn off the matching switch; to read events without email, keep the in-app
+inbox open.
 
 ## Realtime updates and presence
 
@@ -117,6 +159,17 @@ closes it on the next keep-alive.
 In server mode, edits are applied at once and sent to the server. If the
 server refuses a change, the app rolls it back and shows a message. If the
 network is down, the change is not saved and the app says so.
+
+### Personal inbox stream
+
+The bell and `/inbox` also subscribe to their own `GET /users/me/events` SSE
+stream. A new mention, read-state change or invitation updates the counters and
+rows without a reload. The personal stream is session-only (an API token cannot
+open it) and has no replay cursor in the first release: after a reconnect the
+client refetches the snapshot, and a 30-second poll plus a refetch on window
+focus cover a missed frame. The keep-alive re-checks the session and closes the
+stream on sign-out, a password/email change, a disabled account or a revoked
+session.
 
 ## Public read-only share links
 

@@ -228,6 +228,14 @@ describe("InboxPanel (INBOX-03)", () => {
 
   it("switches tabs and supports roving keyboard focus", async () => {
     const { onTabChange } = renderPanel();
+    expect(screen.getByRole("tablist")).toHaveAttribute(
+      "aria-orientation",
+      "horizontal",
+    );
+    expect(tab("all")).toHaveAttribute("aria-selected", "true");
+    expect(tab("all")).toHaveAttribute("aria-current", "page");
+    expect(tab("mentions")).toHaveAttribute("aria-selected", "false");
+    expect(tab("mentions")).not.toHaveAttribute("aria-current");
     await userEvent.click(tab("mentions"));
     expect(onTabChange).toHaveBeenCalledWith("mentions");
 
@@ -241,6 +249,27 @@ describe("InboxPanel (INBOX-03)", () => {
     fireEvent.keyDown(tab("system"), { key: "Home" });
     expect(onTabChange).toHaveBeenLastCalledWith("all");
     expect(tab("all")).toHaveFocus();
+  });
+
+  it("keeps tabs and counts on the app type scale with a 3-digit badge", () => {
+    renderPanel({
+      page: page([item({ id: "m1", type: "comment.mention" })]),
+      counts: { all: 123, mentions: 123, approvals: 0, system: 0 },
+      invitations: [
+        INVITATION,
+        { ...INVITATION, id: "inv-2" },
+        { ...INVITATION, id: "inv-3" },
+      ],
+    });
+
+    expect(tab("all")).toHaveClass("text-ui-label");
+    expect(tab("all")).not.toHaveClass("text-[11px]");
+    const badge = screen.getByTestId("inbox-tab-count-all");
+    expect(badge).toHaveTextContent("126");
+    expect(badge).toHaveClass("text-ui-meta");
+    const [sectionCount] = screen.getAllByTestId("inbox-section-count");
+    expect(sectionCount).toHaveClass("text-muted-foreground");
+    expect(sectionCount).not.toHaveClass("text-muted-foreground/80");
   });
 
   it("shows category-specific lists and empty states", () => {
@@ -396,6 +425,43 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/board/b-1?card=c-1&comment=cm-1",
     );
+  });
+
+  it("stacks a long actor name with the mention phrase on a phone width", () => {
+    renderPanel(
+      {
+        page: page([
+          item({
+            id: "mention-long",
+            type: "comment.mention",
+            data: {
+              cardId: "c-1",
+              commentId: "cm-1",
+              actorName:
+                "Alexandria-Cassandra Van Der Longlastname [QA] mentioned",
+              boardTitle: "Website Redesign",
+              cardTitle: "Checkout flow copy",
+              excerpt: "Could you check this, @Mira?",
+            },
+          }),
+        ]),
+        counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+      },
+      "/board/b-1",
+      VIEWER,
+    );
+
+    const title = screen.getByTestId("inbox-mention-title");
+    expect(title).toHaveClass("line-clamp-2");
+    expect(screen.getByTestId("inbox-mention-actor")).toHaveClass("truncate");
+    expect(screen.getByTestId("inbox-mention-actor")).toHaveAttribute(
+      "title",
+      "Alexandria-Cassandra Van Der Longlastname [QA] mentioned",
+    );
+    expect(screen.getByTestId("inbox-mention-action")).toHaveTextContent(
+      "mentioned you",
+    );
+    expect(title).toHaveTextContent(/mentioned you$/);
   });
 
   it("uses a two-line excerpt for a rich mention on the inbox page", () => {

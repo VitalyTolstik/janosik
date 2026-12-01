@@ -1015,7 +1015,7 @@ function BoardSwitcherPanel({
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <Mail size={15} aria-hidden />
               </span>
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 whitespace-normal break-words text-left leading-snug">
                 {t("board.switcher.invitationsError")}
               </span>
               <RefreshCw size={13} className="shrink-0" aria-hidden />

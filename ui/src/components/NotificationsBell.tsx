@@ -401,7 +401,7 @@ export function NotificationsBell() {
   const invitationCount = invitations?.length ?? 0;
   const unreadUpdates = counts?.all ?? 0;
   const count = invitationCount + unreadUpdates;
-  const badge = count > 99 ? "99+" : String(count);
+  const badge = String(count);
   const summary = `${t("notifications.inbox.unreadUpdates", { count: unreadUpdates })} · ${t(
     "notifications.inbox.invitations",
     { count: invitationCount },
@@ -561,7 +561,7 @@ export function NotificationsBell() {
         <span
           aria-hidden="true"
           data-testid="notifications-badge"
-          className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-ui-micro font-semibold leading-none text-white"
+          className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-action-danger px-1 text-ui-meta font-semibold leading-none text-white"
         >
           {badge}
         </span>

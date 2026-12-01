@@ -1,3 +1,5 @@
+import { sanitizeMentionLabel } from "@janosik/shared";
+
 /**
  * INBOX-06 — render metadata for rich mention rows.
  *
@@ -24,7 +26,7 @@ function stringField(
   key: string,
 ): string | null {
   const value = data?.[key];
-  return typeof value === "string" && value.trim() !== "" ? value : null;
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
 /**
@@ -51,20 +53,28 @@ export function mentionNotificationView(
 /**
  * Labels the mention picker may have written for the signed-in user: the
  * display name when set, otherwise the email local part (the same rule as
- * `mentionMemberLabel` in the composer).
+ * `mentionMemberLabel` in the composer), plus the composer's sanitized label
+ * (`sanitizeMentionLabel` strips brackets/backticks and collapses whitespace).
+ * A display name like `Alice [QA]` is written as `@Alice QA`, so matching the
+ * raw profile value alone would leave the recipient's own mention unmarked.
  */
 export function viewerMentionLabels(
   user: { displayName?: string | null; email?: string | null } | null,
 ): string[] {
   if (user === null) return [];
   const labels = new Set<string>();
-  const displayName = user.displayName?.trim();
-  if (displayName) labels.add(displayName);
+  const add = (value: string | null | undefined) => {
+    const trimmed = value?.trim();
+    if (!trimmed) return;
+    labels.add(trimmed);
+    const sanitized = sanitizeMentionLabel(trimmed);
+    if (sanitized) labels.add(sanitized);
+  };
+  add(user.displayName);
   const email = user.email?.trim();
   if (email) {
-    labels.add(email);
-    const localPart = email.split("@")[0]?.trim();
-    if (localPart) labels.add(localPart);
+    add(email);
+    add(email.split("@")[0]);
   }
   return [...labels];
 }

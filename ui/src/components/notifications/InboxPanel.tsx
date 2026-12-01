@@ -299,6 +299,7 @@ export function InboxPanel({
       <div
         role="tablist"
         aria-label={t("notifications.inbox.tabListLabel")}
+        aria-orientation="horizontal"
         className="flex shrink-0 items-end gap-0.5 border-b border-border/70 px-1 min-[441px]:px-2"
         data-testid="inbox-tabs"
       >
@@ -322,7 +323,8 @@ export function InboxPanel({
               onClick={() => onTabChange(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cn(
-                "relative flex min-w-0 flex-1 items-center justify-center gap-0 border-b-2 px-0 pb-2 pt-2 text-[11px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11 max-[440px]:flex-col max-[440px]:gap-0.5",
+                "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-b-2 px-0.5 pb-1.5 pt-2 text-ui-label font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11 min-[640px]:gap-1.5",
+                !compact && "min-[640px]:flex-row",
                 selected
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -330,9 +332,8 @@ export function InboxPanel({
             >
               <span
                 className={cn(
-                  "truncate",
-                  tab.shortKey &&
-                    (compact ? "max-lg:hidden" : "max-[560px]:hidden"),
+                  "max-w-full truncate",
+                  tab.shortKey && (compact ? "hidden" : "max-[639px]:hidden"),
                 )}
               >
                 {t(tab.labelKey)}
@@ -340,8 +341,8 @@ export function InboxPanel({
               {tab.shortKey ? (
                 <span
                   className={cn(
-                    "truncate",
-                    compact ? "lg:hidden" : "min-[561px]:hidden",
+                    "max-w-full truncate",
+                    compact ? "" : "min-[640px]:hidden",
                   )}
                 >
                   {t(tab.shortKey)}
@@ -350,7 +351,7 @@ export function InboxPanel({
               {count > 0 ? (
                 <span
                   className={cn(
-                    "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[11px] tabular-nums max-[440px]:min-w-3.5 max-[440px]:px-0.5",
+                    "inline-flex h-[1.125rem] min-w-[1.125rem] shrink-0 items-center justify-center rounded-full px-1 text-ui-meta tabular-nums leading-none",
                     tab.id === "invitations"
                       ? "bg-warning/15 text-(--chip-warning)"
                       : "bg-primary/10 text-(--tab-text)",
@@ -372,7 +373,7 @@ export function InboxPanel({
         aria-labelledby={tabId(activeTab)}
         tabIndex={0}
         data-testid="inbox-scroll"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {unavailable ? (
           <InlineError
@@ -855,10 +856,13 @@ function Section({
   return (
     <section className="pt-2">
       <div className="flex items-center gap-2 px-4 py-1.5">
-        <h2 className="text-ui-micro font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <h2 className="text-ui-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           {title}
         </h2>
-        <span className="text-ui-micro tabular-nums text-muted-foreground/80">
+        <span
+          className="text-ui-meta tabular-nums text-muted-foreground"
+          data-testid="inbox-section-count"
+        >
           {count}
         </span>
       </div>
@@ -1038,16 +1042,29 @@ function NotificationRow({
               unread ? "font-semibold" : "font-medium",
             )}
           >
-            {mention === null
-              ? item.title
-              : t("notifications.inbox.mention.title", {
-                  name:
+            {mention === null ? (
+              item.title
+            ) : (
+              <>
+                <span
+                  className="block max-w-full truncate"
+                  title={
                     mention.actorName ??
-                    t("notifications.inbox.mention.boardMember"),
-                })}
+                    t("notifications.inbox.mention.boardMember")
+                  }
+                  data-testid="inbox-mention-actor"
+                >
+                  {mention.actorName ??
+                    t("notifications.inbox.mention.boardMember")}
+                </span>{" "}
+                <span className="block" data-testid="inbox-mention-action">
+                  {t("notifications.inbox.mention.action")}
+                </span>
+              </>
+            )}
           </span>
           <time
-            className="shrink-0 pt-0.5 text-ui-micro text-muted-foreground tabular-nums"
+            className="shrink-0 pt-0.5 text-ui-meta text-muted-foreground tabular-nums"
             dateTime={new Date(item.createdAt).toISOString()}
           >
             {formatRelative(item.createdAt, lang, now, hour12)}
@@ -1077,7 +1094,7 @@ function NotificationRow({
               <span
                 data-testid="inbox-mention-excerpt"
                 className={cn(
-                  "mt-0.5 block break-words text-ui-label text-muted-foreground",
+                  "mt-0.5 block break-words text-ui-body text-muted-foreground",
                   compact ? "line-clamp-1" : "line-clamp-2",
                 )}
               >
@@ -1102,17 +1119,17 @@ function NotificationRow({
         ) : item.body ? (
           <span
             className={cn(
-              "mt-0.5 block break-words text-ui-label text-muted-foreground",
+              "mt-0.5 block break-words text-ui-body text-muted-foreground",
               compact ? "line-clamp-1" : "line-clamp-2",
             )}
           >
             {item.body}
           </span>
         ) : null}
-        <span className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-ui-micro">
+        <span className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-ui-meta">
           <span
             className={cn(
-              "shrink-0 rounded-full px-1.5 py-0.5 font-semibold",
+              "shrink-0 rounded-full px-1.5 py-0.5 text-ui-label font-semibold",
               item.category === "mention" &&
                 "bg-primary/10 text-(--agent-tone-primary)",
               item.category === "approval" &&
@@ -1125,7 +1142,7 @@ function NotificationRow({
           {cardDeleted ? (
             <span
               data-testid="inbox-card-deleted"
-              className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 font-semibold text-muted-foreground"
+              className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-ui-label font-semibold text-muted-foreground"
             >
               {t("notifications.inbox.cardDeleted")}
             </span>
@@ -1133,7 +1150,7 @@ function NotificationRow({
           {boardArchived ? (
             <span
               data-testid="inbox-board-archived"
-              className="shrink-0 rounded-full border border-warning/35 bg-warning/10 px-1.5 py-0.5 font-semibold text-(--chip-warning)"
+              className="shrink-0 rounded-full border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-ui-label font-semibold text-(--chip-warning)"
             >
               {t("notifications.inbox.boardArchived")}
             </span>
@@ -1265,7 +1282,7 @@ function InvitationCard({
           {boardInitials(invitation.boardTitle)}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 text-ui-micro font-semibold uppercase tracking-[0.07em] text-(--agent-tone-primary)">
+          <p className="flex items-center gap-1 text-ui-meta font-semibold uppercase tracking-[0.07em] text-(--agent-tone-primary)">
             <Mail className="h-3 w-3" aria-hidden="true" />
             {t("notifications.inbox.invitationKicker")}
           </p>
@@ -1355,7 +1372,7 @@ function InlineError({
 }) {
   return (
     <div className="space-y-1.5 px-4 py-2 text-center">
-      <p role="alert" className="text-ui-label text-danger">
+      <p role="alert" className="text-ui-label text-(--agent-tone-danger)">
         {message}
       </p>
       <Button

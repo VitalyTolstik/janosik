@@ -1,0 +1,562 @@
+{
+  "runs": [
+    {
+      "state": "tab-all-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-mentions-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=invitations",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-approvals-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=approvals",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-system-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=system",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-all-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-mentions-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=invitations",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-approvals-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=approvals",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-system-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=system",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-all-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-mentions-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=invitations",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-approvals-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=approvals",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-system-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=system",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-all-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-mentions-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=invitations",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-approvals-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=approvals",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-system-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&tab=system",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-all-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-mentions-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=invitations",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-approvals-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=approvals",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-system-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=system",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-all-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-mentions-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=invitations",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-approvals-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=approvals",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-system-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=system",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-all-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-mentions-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=invitations",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-approvals-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=approvals",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-system-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=system",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "tab-all-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-mentions-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=mentions",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-invitations-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=invitations",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-approvals-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=approvals",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "tab-system-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&tab=system",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "empty-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "empty-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "empty-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "empty-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "empty-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "empty-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "empty-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "empty-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "digits-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-441-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "digits-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-441-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "digits-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-441-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "digits-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-441-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "digits-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "loading-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "error-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "loading-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "error-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "loading-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "error-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "loading-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "error-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "bell-390-light-en",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "bell-1440-light-en",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "bell-390-dark-en",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "bell-1440-dark-en",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "bell-390-light-ru",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "bell-1440-light-ru",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "bell-390-dark-ru",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "bell-1440-dark-ru",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "profile-390-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-390-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-390-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-390-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "profile-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru&account=profile",
+      "violations": [],
+      "incomplete": ["aria-hidden-focus", "color-contrast"]
+    },
+    {
+      "state": "switcher-retry-390-dark-ru",
+      "url": "http://localhost:5190/board/cmx4vonnn00jfiduwsluvtt6i?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "zoom200-1440-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "zoom200-768-light-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "zoom200-1440-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "zoom200-768-dark-en",
+      "url": "http://localhost:5190/inbox?lng=en",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "zoom200-1440-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "zoom200-768-light-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    },
+    {
+      "state": "zoom200-1440-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": ["color-contrast"]
+    },
+    {
+      "state": "zoom200-768-dark-ru",
+      "url": "http://localhost:5190/inbox?lng=ru",
+      "violations": [],
+      "incomplete": []
+    }
+  ]
+}

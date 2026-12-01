@@ -233,7 +233,7 @@ describe("NotificationsBell (INBOX-03)", () => {
     );
   });
 
-  it("caps the badge at 99+ while keeping the true aria count", async () => {
+  it("shows a three-digit badge on the app type scale without clipping", async () => {
     const server = new FakeServer();
     renderBell(
       server,
@@ -248,8 +248,11 @@ describe("NotificationsBell (INBOX-03)", () => {
     const bell = await screen.findByTestId("notifications-bell");
     await waitFor(() =>
       expect(screen.getByTestId("notifications-badge")).toHaveTextContent(
-        "99+",
+        "120",
       ),
+    );
+    expect(screen.getByTestId("notifications-badge")).toHaveClass(
+      "text-ui-meta",
     );
     expect(bell).toHaveAccessibleName(
       "Inbox, 120 new: 120 unread updates · 0 invitations",

@@ -1,0 +1,17 @@
+{
+  "normal": {
+    "state": "normal",
+    "email": "inbox12-normal-1796140509968@example.com",
+    "boardId": "cmx4vonnn00jfiduwsluvtt6i"
+  },
+  "digits": {
+    "state": "digits",
+    "email": "inbox12-digits-1796140509968@example.com",
+    "boardId": "cmx4voo8x00jxiduwxxxwqb6a"
+  },
+  "empty": {
+    "state": "empty",
+    "email": "inbox12-empty-1796140509968@example.com",
+    "boardId": "cmx4vookp00kxiduw2f0xw6dv"
+  }
+}
