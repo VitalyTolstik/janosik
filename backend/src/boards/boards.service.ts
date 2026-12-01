@@ -58,6 +58,11 @@ import {
 } from "@/common/rollback-certainty";
 import { AttentionService } from "@/notifications/attention.service";
 import { deleteBoardMentionAttention } from "@/notifications/mention-attention";
+import {
+  cancelInvitationMail,
+  stageInvitationMail,
+} from "@/invitations/invitation-mail";
+import { NotificationDeliveryService } from "@/mailer/notification-delivery.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { toBoardSummary, toMemberDto } from "./board-aggregate";
 import { BoardAggregateLoader } from "./board-aggregate-loader";
@@ -166,6 +171,7 @@ export class BoardsService {
     private readonly attention: AttentionService,
     private readonly securityAudit: SecurityAuditService,
     private readonly boardAggregates: BoardAggregateLoader,
+    private readonly delivery: NotificationDeliveryService,
   ) {}
 
   /**
@@ -1463,8 +1469,37 @@ export class BoardsService {
       .run(
         boardId,
         async (tx) => {
+          // INBOX-10: every branch that leaves a pending invitation stages
+          // the transactional letter in the same transaction. The helper is
+          // a no-op for an unknown/unverified/disabled account, so the
+          // invite response stays non-enumerating.
+          const stage = async (invitation: {
+            id: string;
+            boardId: string;
+            userId: string;
+            role: Role;
+            expiresAt: Date | null;
+            board: { title: string };
+            invitedBy: { displayName: string | null; email: string } | null;
+          }) => {
+            // Unknown/unverified/disabled accounts never stage a letter; the
+            // response is the same masked 201 either way.
+            if (user.emailVerifiedAt === null || user.disabledAt !== null) {
+              return null;
+            }
+            return stageInvitationMail(tx, {
+              invitation,
+              boardTitle: invitation.board.title,
+              inviter: invitation.invitedBy,
+              recipient: user,
+            });
+          };
           const existing = await tx.boardMember.findUnique({
             where: { boardId_userId: { boardId, userId: user.id } },
+            include: {
+              board: { select: { title: true } },
+              invitedBy: { select: { displayName: true, email: true } },
+            },
           });
           if (existing) {
             if (existing.acceptedAt !== null) {
@@ -1478,13 +1513,17 @@ export class BoardsService {
               if (!expired) {
                 throw new ConflictException("User is already a board member");
               }
-              await tx.boardMember.update({
+              const revived = await tx.boardMember.update({
                 where: { id: existing.id },
                 data: {
                   role: dto.role,
                   expiresAt,
                   acceptedAt: null,
                   invitedById: actorId,
+                },
+                include: {
+                  board: { select: { title: true } },
+                  invitedBy: { select: { displayName: true, email: true } },
                 },
               });
               await tx.activity.create({
@@ -1504,6 +1543,7 @@ export class BoardsService {
                   },
                 },
               });
+              await stage(revived);
               return null;
             }
             if (existing.acceptedAt === null) {
@@ -1523,10 +1563,21 @@ export class BoardsService {
                 (expiresAt?.getTime() ?? null) !==
                 (existing.expiresAt?.getTime() ?? null);
               if (expired || roleChanged || ttlChanged) {
-                await tx.boardMember.update({
+                const revived = await tx.boardMember.update({
                   where: { id: existing.id },
                   data: { role: dto.role, expiresAt, invitedById: actorId },
+                  include: {
+                    board: { select: { title: true } },
+                    invitedBy: { select: { displayName: true, email: true } },
+                  },
                 });
+                await stage(revived);
+              } else {
+                // A truly identical repeat is not a new invitation, but it is
+                // still a retry: `skipDuplicates` keeps an already-staged (or
+                // already-sent) letter from being created twice, and revives
+                // the letter if the first invite predated verification.
+                await stage(existing);
               }
               return null;
             }
@@ -1564,6 +1615,7 @@ export class BoardsService {
               },
             },
           });
+          await stage(created);
           return created;
         },
         pauseGateFor(principal, attribution.agentSessionId, {
@@ -1603,6 +1655,9 @@ export class BoardsService {
         },
       });
     }
+    // Wake the durable dispatcher right after the commit so the letter does
+    // not wait for the periodic pass. Harmless when no row was staged.
+    if (user.emailVerifiedAt !== null) void this.delivery.kick();
     return masked;
   }
 
@@ -1628,7 +1683,11 @@ export class BoardsService {
       async (tx) => {
         const member = await tx.boardMember.findUnique({
           where: { boardId_userId: { boardId, userId: targetUserId } },
-          include: { user: true },
+          include: {
+            user: true,
+            board: { select: { title: true } },
+            invitedBy: { select: { displayName: true, email: true } },
+          },
         });
         if (!member) throw new NotFoundException("Board member not found");
         const role = dto.role ?? member.role;
@@ -1654,7 +1713,11 @@ export class BoardsService {
         const row = await tx.boardMember.update({
           where: { id: member.id },
           data: { role, expiresAt },
-          include: { user: true },
+          include: {
+            user: true,
+            board: { select: { title: true } },
+            invitedBy: { select: { displayName: true, email: true } },
+          },
         });
         if (roleChanged) {
           await tx.activity.create({
@@ -1694,6 +1757,18 @@ export class BoardsService {
             },
           });
         }
+        // INBOX-10: a pending invitation is actionable copy. Re-stage its
+        // letter for the new identity in the same transaction so the old
+        // queued letter is superseded and the recipient never reads a stale
+        // role/expiry.
+        if (member.acceptedAt === null && (roleChanged || expiryChanged)) {
+          await stageInvitationMail(tx, {
+            invitation: row,
+            boardTitle: row.board.title,
+            inviter: row.invitedBy,
+            recipient: row.user,
+          });
+        }
         return {
           row,
           roleChanged,
@@ -1715,6 +1790,11 @@ export class BoardsService {
         userId: targetUserId,
         change: "updated",
       });
+    }
+    // A pending invitation change staged a fresh identity; wake the
+    // dispatcher after the commit. Accepted members stage nothing.
+    if (!updated.accepted && (updated.roleChanged || updated.expiryChanged)) {
+      void this.delivery.kick();
     }
     return toMemberDto(updated.row);
   }
@@ -1746,6 +1826,11 @@ export class BoardsService {
           await this.assertNotLastAdmin(tx, boardId, targetUserId, "remove");
         }
         await tx.boardMember.delete({ where: { id: member.id } });
+        // A pending invitation's letter must not outlive the invitation (and
+        // must not retain the recipient address until dispatch/retention).
+        if (member.acceptedAt === null) {
+          await cancelInvitationMail(tx, member.userId, boardId);
+        }
         await tx.activity.create({
           data: {
             boardId,

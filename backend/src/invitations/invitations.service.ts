@@ -12,6 +12,7 @@ import {
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
 import { RealtimeService } from "@/realtime/realtime.service";
+import { cancelInvitationMail } from "./invitation-mail";
 
 /**
  * Opt-in invitations (TASK-35 addendum).
@@ -95,12 +96,16 @@ export class InvitationsService {
           current.expiresAt.getTime() <= Date.now()
         ) {
           await tx.boardMember.delete({ where: { id: current.id } });
+          // A queued invitation letter must not arrive after the invitation
+          // stopped being actionable.
+          await cancelInvitationMail(tx, userId, invitation.boardId);
           return false;
         }
         await tx.boardMember.update({
           where: { id: invitation.id },
           data: { acceptedAt: new Date() },
         });
+        await cancelInvitationMail(tx, userId, invitation.boardId);
         await tx.activity.create({
           data: {
             boardId: invitation.boardId,
@@ -154,6 +159,7 @@ export class InvitationsService {
       });
       if (!current) throw new NotFoundException("Invitation not found");
       await tx.boardMember.delete({ where: { id: invitation.id } });
+      await cancelInvitationMail(tx, userId, invitation.boardId);
       await tx.activity.create({
         data: {
           boardId: invitation.boardId,

@@ -1,0 +1,11 @@
+Running 7 tests using 7 workers
+
+  ✓  1 [chrome] › tests/app/collaboration/invitation-email.spec.ts:215:1 › a RU recipient gets the Russian letter (1.3s)
+  ✓  2 [chrome] › tests/app/collaboration/invitation-email.spec.ts:70:1 › the invitee receives one invitation letter with a safe inbox link (1.4s)
+  ✓  5 [chrome] › tests/app/collaboration/invitation-email.spec.ts:187:1 › patching a pending VIEWER expiry sends the corrected letter (1.5s)
+  ✓  7 [chrome] › tests/app/collaboration/invitation-email.spec.ts:158:1 › patching a pending invitation role sends the corrected letter (1.5s)
+  ✓  6 [chrome] › tests/app/collaboration/invitation-email.spec.ts:129:1 › the e-mail link opens the invitations tab with the board visible (1.9s)
+  ✓  3 [chrome] › tests/app/collaboration/invitation-email.spec.ts:236:1 › an unknown address gets no letter (3.1s)
+  ✓  4 [chrome] › tests/app/collaboration/invitation-email.spec.ts:105:1 › a repeated invite and an accept do not send another letter (6.1s)
+
+  7 passed (6.7s)

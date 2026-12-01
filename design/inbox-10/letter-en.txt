@@ -1,0 +1,9 @@
+Subject: Janosik: you're invited to "Launch board"
+
+Board invitation
+
+alice@example.com invited you to the board "Launch board" with the role "Viewer".
+Viewer access expires on Jan 1, 2030, 12:00 PM UTC.
+
+Open your invitations to accept or decline: https://kanban.example.com/inbox?tab=invitations
+If you were not expecting this invitation, you can ignore this message.

@@ -26,6 +26,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   notification/invitation frames after the write commits. The bell and
   `/inbox` update without a reload, dedupe duplicate frames, refetch after a
   reconnect and keep the 30 s poll as the fallback. No schema change.
+- Invitation e-mail (INBOX-10): a board invite now sends one transactional
+  EN/RU letter to an existing, verified account. It names the board, inviter,
+  role, optional VIEWER expiry and links to `/inbox?tab=invitations` — never a
+  token. It ignores the attention/digest/mention preferences and board
+  membership; unknown, unverified or disabled addresses get no letter. A
+  deterministic outbox id over `(boardMemberId, role, expiresAt)` dedupes
+  retries; pending role/expiry edits replace the queued letter, and
+  accept/decline cancels one still queued. Additive
+  `NotificationMailKind.invitation` migration.
 
 ### Changed
 

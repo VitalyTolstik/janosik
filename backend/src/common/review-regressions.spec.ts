@@ -138,6 +138,7 @@ describe("last administrator revalidation", () => {
           load: jest.fn(),
           loadWithRevision: jest.fn(),
         } as unknown as BoardAggregateLoader,
+        { kick: jest.fn() } as never,
       );
       const call =
         operation === "demote"
@@ -182,6 +183,7 @@ describe("concurrent invitation decisions", () => {
         }),
       },
       activity: { create: jest.fn().mockResolvedValue({}) },
+      notificationMail: { deleteMany: jest.fn().mockResolvedValue({}) },
     };
     const prisma = {
       user: {
