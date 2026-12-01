@@ -36,6 +36,10 @@ model User {
   // agents, expired claims, quota warnings). The in-app attention inbox is
   // always written; this switch only controls e-mail delivery.
   notifyAttention  Boolean                 @default(true)
+  // INBOX-08: opt-out for immediate mention e-mails only (comment.mention).
+  // The in-app attention inbox is always written; operational letters keep
+  // using notifyAttention. Default on, including existing rows.
+  notifyMentions   Boolean                 @default(true)
   // Announcement localization: the canonical language for the UI, banners and
   // email. Nullable for accounts created before the feature — treated as "not
   // chosen yet" and adopted from the current UI language on the next sign-in.

@@ -36,6 +36,11 @@ export class UpdateProfileDto {
   @IsBoolean()
   notifyAttention?: boolean;
 
+  /** Opt out of mention e-mails only (INBOX-08). */
+  @IsOptional()
+  @IsBoolean()
+  notifyMentions?: boolean;
+
   /** Canonical language for the UI, announcements and email. */
   @IsOptional()
   @IsIn(["en", "ru"])

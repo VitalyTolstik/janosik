@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type AddressInfo } from "node:net";
 import { Queue, Worker } from "bullmq";
+import { mentionMarkdown } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { MailerService } from "@/mailer/mailer.service";
 import {
@@ -356,6 +357,95 @@ describe("durable notification delivery (e2e)", () => {
       processed: 0,
       failed: 2,
     });
+  });
+
+  it("delivers mention letters only while notifyMentions is on (INBOX-08)", async () => {
+    const { board, en, ru } = await makeBoard();
+    const attention = new AttentionService(prisma, delivery, templates);
+    const stageMention = async (id: string) => {
+      const card = await prisma.card.create({
+        data: {
+          id: `card-${id}`,
+          columnId: "delivery-col",
+          title: "Mention card",
+          position: 0,
+        },
+      });
+      const comment = await prisma.comment.create({
+        data: {
+          id: `comment-${id}`,
+          cardId: card.id,
+          authorId: en.id,
+          text: `Hello ${mentionMarkdown("Ruby", ru.id)}`,
+        },
+      });
+      await attention.notifyCommentMention({
+        boardId: board.id,
+        cardId: card.id,
+        commentId: comment.id,
+        authorId: en.id,
+        actorName: en.displayName,
+        mentionedUserIds: [ru.id],
+        excerpt: "Hello there",
+      });
+      return prisma.attentionNotification.findUniqueOrThrow({
+        where: { dedupKey: `comment.mention:${comment.id}:${ru.id}` },
+      });
+    };
+
+    // Opted in: the letter reaches SMTP through the real delivery worker.
+    const first = await stageMention("one");
+    expect(first.attentionMailId).not.toBeNull();
+    await delivery.kick();
+    await eventually(
+      async () =>
+        (
+          await prisma.attentionNotification.findUniqueOrThrow({
+            where: { id: first.id },
+          })
+        ).emailedAt !== null,
+    );
+    expect(smtp.accepted.filter((message) => message.to === RU)).toHaveLength(
+      1,
+    );
+
+    // Staged while on, then opted out before dispatch: the recheck in
+    // `eligible` must drop the letter while the inbox row stays.
+    const second = await stageMention("two");
+    const staged = await prisma.notificationMail.findFirstOrThrow({
+      where: { userId: ru.id, finishedAt: null },
+    });
+    await prisma.user.update({
+      where: { id: ru.id },
+      data: { notifyMentions: false },
+    });
+    await delivery.kick();
+    await eventually(async () => {
+      const row = await prisma.notificationMail.findUniqueOrThrow({
+        where: { id: staged.id },
+      });
+      return row.finishedAt !== null;
+    });
+    expect(smtp.accepted.filter((message) => message.to === RU)).toHaveLength(
+      1,
+    );
+    expect(
+      (
+        await prisma.attentionNotification.findUniqueOrThrow({
+          where: { id: second.id },
+        })
+      ).emailedAt,
+    ).toBeNull();
+
+    // Opted out at fan-out: the in-app row exists, no letter is staged.
+    const lettersBefore = await prisma.notificationMail.count();
+    const third = await stageMention("three");
+    expect(third.attentionMailId).toBeNull();
+    expect(await prisma.notificationMail.count()).toBe(lettersBefore);
+    await delivery.kick();
+    expect(smtp.accepted.filter((message) => message.to === RU)).toHaveLength(
+      1,
+    );
   });
 
   const redisUrl = process.env.TASK1806_TEST_REDIS_URL;

@@ -59,6 +59,7 @@ interface FakeAccount {
   password: string;
   notifyDigest: boolean;
   notifyAttention: boolean;
+  notifyMentions: boolean;
   displayName: string | null;
   avatarColor: UserAvatarColor | null;
   createdAt: number;
@@ -102,6 +103,7 @@ export class FakeServer {
     password: "password123",
     notifyDigest: true,
     notifyAttention: true,
+    notifyMentions: true,
     displayName: "Admin",
     avatarColor: null,
     createdAt: Date.UTC(2026, 0, 15, 12, 0, 0),
@@ -593,6 +595,9 @@ export class FakeServer {
       if (patch.notifyAttention !== undefined) {
         this.account.notifyAttention = patch.notifyAttention;
       }
+      if (patch.notifyMentions !== undefined) {
+        this.account.notifyMentions = patch.notifyMentions;
+      }
       return json(200, this.publicUser());
     }
     if (
@@ -606,9 +611,13 @@ export class FakeServer {
       if (typeof patch.notifyAttention === "boolean") {
         this.account.notifyAttention = patch.notifyAttention;
       }
+      if (typeof patch.notifyMentions === "boolean") {
+        this.account.notifyMentions = patch.notifyMentions;
+      }
       return json(200, {
         notifyDigest: this.account.notifyDigest,
         notifyAttention: this.account.notifyAttention,
+        notifyMentions: this.account.notifyMentions,
       });
     }
     if (path === "/api/v1/users/me/tokens" && method === "GET") {
@@ -1421,6 +1430,9 @@ export class FakeServer {
       avatarPath: null,
       ...(this.account.notifyAttention === false
         ? { notifyAttention: false }
+        : {}),
+      ...(this.account.notifyMentions === false
+        ? { notifyMentions: false }
         : {}),
       createdAt: this.account.createdAt,
       emailVerifiedAt: this.emailVerified ? this.account.createdAt : null,
