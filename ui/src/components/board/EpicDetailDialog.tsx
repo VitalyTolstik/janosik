@@ -15,6 +15,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   LABEL_COLOR_CHIP,
   LIMITS,
+  stripMentionMarkup,
   workflowDoneColumnIds,
   type Board,
   type BoardMemberDto,
@@ -516,7 +517,7 @@ export function EpicDetailDialog({
                     </p>
                   ) : description ? (
                     <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
-                      {description}
+                      {stripMentionMarkup(description)}
                     </p>
                   ) : null}
                 </section>

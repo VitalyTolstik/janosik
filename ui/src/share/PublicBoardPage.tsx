@@ -10,6 +10,7 @@ import type {
 } from "@janosik/shared";
 import { boardReducer } from "@janosik/shared";
 import { BoardTitle } from "@/components/board/BoardTitle";
+import { UserProfileProvider } from "@/components/board/UserProfileDialog";
 import { BrandMark } from "@/components/BrandMark";
 import { DndBoard } from "@/components/board/DndBoard";
 import { useI18n } from "@/i18n";
@@ -253,15 +254,17 @@ export function PublicBoardPage() {
         >
           <DndBoard readOnly onCardClick={openCard} />
           {openCardId !== null ? (
-            <PublicCardDialog
-              token={token}
-              board={board}
-              members={members}
-              cardId={openCardId}
-              includeComments={dto.includeComments}
-              includeAttachments={dto.includeAttachments}
-              onClose={() => setOpenCardId(null)}
-            />
+            <UserProfileProvider boardId={board.id} publicView>
+              <PublicCardDialog
+                token={token}
+                board={board}
+                members={members}
+                cardId={openCardId}
+                includeComments={dto.includeComments}
+                includeAttachments={dto.includeAttachments}
+                onClose={() => setOpenCardId(null)}
+              />
+            </UserProfileProvider>
           ) : null}
         </main>
       </ShareBoardProvider>
