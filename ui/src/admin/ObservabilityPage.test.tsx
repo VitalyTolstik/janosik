@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-import { I18nProvider } from "@/i18n";
+import { formatDate, I18nProvider } from "@/i18n";
+import i18n, { ensureLocale } from "@/i18n/i18n";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/hooks/use-theme";
@@ -17,7 +19,11 @@ import { FakeAdminServer } from "./test/fake-admin-server";
  * panel that describes the build of the UI serving the panel.
  */
 
-const t = (key: Parameters<typeof adminMessage>[0]) => adminMessage(key, "en");
+const t = (
+  key: Parameters<typeof adminMessage>[0],
+  params?: Record<string, string | number>,
+) => adminMessage(key, "en", params);
+const ru = (key: Parameters<typeof adminMessage>[0]) => adminMessage(key, "ru");
 
 function renderObservability() {
   return render(
@@ -55,6 +61,44 @@ function fetchWithManifest(server: FakeAdminServer): typeof fetch {
   }) as typeof fetch;
 }
 
+function renderWith(server: FakeAdminServer) {
+  vi.stubGlobal("fetch", fetchWithManifest(server));
+  return renderObservability();
+}
+
+function requireElement(
+  element: Element | null,
+  description: string,
+): HTMLElement {
+  if (!(element instanceof HTMLElement)) {
+    throw new Error(`Expected ${description} to be in the document`);
+  }
+  return element;
+}
+
+/** The `<tr>` that owns the exact text (e.g. a database table name). */
+function rowFor(name: string): HTMLElement {
+  return requireElement(
+    screen.getByText(name).closest("tr"),
+    `row for ${name}`,
+  );
+}
+
+/** The `<section>` panel that owns the heading with this exact name. */
+function panelFor(heading: string): HTMLElement {
+  return requireElement(
+    screen.getByRole("heading", { name: heading }).closest("section"),
+    `panel for ${heading}`,
+  );
+}
+
+function observabilityRequests(server: FakeAdminServer) {
+  return server.requests.filter(
+    (request) =>
+      request.method === "GET" && request.path === "/admin/observability",
+  );
+}
+
 beforeEach(() => {
   vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
   adminApi.clearAccessToken();
@@ -62,10 +106,14 @@ beforeEach(() => {
   resetAppVersionCache();
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   resetAppVersionCache();
+  // RU scenarios switch the shared i18n singleton; leave EN selected so the
+  // existing EN-only tests stay order-independent.
+  if (!i18n.language.startsWith("en")) await i18n.changeLanguage("en");
+  localStorage.removeItem("janosik-lang");
 });
 
 describe("ObservabilityPage", () => {
@@ -270,6 +318,446 @@ describe("ObservabilityPage", () => {
       "history-reason-writer_gap",
     ]) {
       expect(within(panel).getByTestId(`${id}-value`)).toHaveTextContent("—");
+    }
+  });
+
+  it("shows backend version, environment, uptime, deploy time and commit", async () => {
+    const server = new FakeAdminServer();
+    const startedAt = Date.UTC(2026, 0, 2, 15, 4);
+    server.observability.version = "2.4.0";
+    server.observability.nodeEnv = "production";
+    server.observability.uptimeSec = 5_400;
+    server.observability.deploy = { startedAt, commit: "beefcafe" };
+    server.observability.database.sizeBytes = 12_345_678;
+    server.observability.database.sizePretty = "11.8 MB";
+    renderWith(server);
+
+    expect(
+      await screen.findByText(t("admin.observability.node")),
+    ).toBeVisible();
+    expect(screen.getByText(t("admin.observability.version"))).toBeVisible();
+    expect(screen.getByText("2.4.0")).toBeVisible();
+    expect(screen.getByText("production")).toBeVisible();
+    expect(screen.getByText(t("admin.observability.uptime"))).toBeVisible();
+    expect(screen.getByText("90 min")).toBeVisible();
+    expect(screen.getByText(t("admin.observability.started"))).toBeVisible();
+    expect(screen.getByText(formatDate(startedAt, "en", true))).toBeVisible();
+    expect(screen.getByText("beefcafe")).toBeVisible();
+    expect(screen.getByText(t("admin.observability.dbSize"))).toBeVisible();
+    expect(screen.getByText("11.8 MB")).toBeVisible();
+    // The backend version and the manifest version are two distinct values.
+    expect(screen.getByText("9.9.9")).toBeVisible();
+  });
+
+  it("lists every database table with its row count, KB size and the database total", async () => {
+    const server = new FakeAdminServer();
+    server.observability.database = {
+      sizeBytes: 1_610_612_736,
+      sizePretty: "1.5 GB",
+      tables: [
+        { name: "EmptyTable", rows: 0, sizeBytes: 0 },
+        { name: "TinyTable", rows: 3, sizeBytes: 128 },
+        { name: "Board", rows: 12, sizeBytes: 2_048 },
+        { name: "AuditLog", rows: 5_000, sizeBytes: 1_048_576 },
+        { name: "CommandLog", rows: 900_000, sizeBytes: 5_242_880 },
+      ],
+    };
+    renderWith(server);
+
+    expect(
+      await screen.findByText(t("admin.observability.tables")),
+    ).toBeVisible();
+    expect(screen.getByText("1.5 GB")).toBeVisible();
+    for (const key of [
+      "admin.observability.table.name",
+      "admin.observability.table.rows",
+      "admin.observability.table.size",
+    ] as const) {
+      expect(screen.getByRole("columnheader", { name: t(key) })).toBeVisible();
+    }
+    expect(screen.getByRole("table").querySelectorAll("tbody tr")).toHaveLength(
+      5,
+    );
+
+    // Table cells use whole KB: 128 B rounds to 0 KB and 1 MiB stays 1024 KB.
+    const expected = [
+      ["EmptyTable", "0", "0 KB"],
+      ["TinyTable", "3", "0 KB"],
+      ["Board", "12", "2 KB"],
+      ["AuditLog", "5000", "1024 KB"],
+      ["CommandLog", "900000", "5120 KB"],
+    ] as const;
+    for (const [name, rows, size] of expected) {
+      const row = rowFor(name);
+      expect(within(row).getByText(rows)).toBeVisible();
+      expect(within(row).getByText(size)).toBeVisible();
+    }
+  });
+
+  it("keeps the database total and headers when the API reports no tables", async () => {
+    const server = new FakeAdminServer();
+    server.observability.database = {
+      sizeBytes: 524_288,
+      sizePretty: "512.0 KB",
+      tables: [],
+    };
+    renderWith(server);
+
+    expect(
+      await screen.findByText(t("admin.observability.tables")),
+    ).toBeVisible();
+    expect(screen.getByText("512.0 KB")).toBeVisible();
+    const table = screen.getByRole("table");
+    for (const key of [
+      "admin.observability.table.name",
+      "admin.observability.table.rows",
+      "admin.observability.table.size",
+    ] as const) {
+      expect(
+        within(table).getByRole("columnheader", { name: t(key) }),
+      ).toBeVisible();
+    }
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(0);
+    // No fabricated table row and no size cell when there is nothing to list.
+    expect(screen.queryByText("0 KB")).toBeNull();
+  });
+
+  it("renders each queue with pending/processed/failed counts and its backend", async () => {
+    const server = new FakeAdminServer();
+    server.observability.jobs.queues = [
+      {
+        name: "broadcast",
+        pending: 4,
+        processed: 11,
+        failed: 2,
+        backend: "redis",
+      },
+      {
+        name: "maintenance",
+        pending: 0,
+        processed: 0,
+        failed: 0,
+        backend: "memory",
+      },
+    ];
+    renderWith(server);
+
+    expect(
+      await screen.findByText(t("admin.observability.queues")),
+    ).toBeVisible();
+    const broadcast = screen.getByTestId("admin-queue-broadcast");
+    expect(within(broadcast).getByText("broadcast")).toBeVisible();
+    expect(
+      within(broadcast).getByText(
+        t("admin.observability.queue.counts", {
+          pending: 4,
+          done: 11,
+          failed: 2,
+        }),
+      ),
+    ).toBeVisible();
+    expect(within(broadcast).getByText("redis")).toBeVisible();
+
+    const maintenance = screen.getByTestId("admin-queue-maintenance");
+    expect(
+      within(maintenance).getByText(
+        t("admin.observability.queue.counts", {
+          pending: 0,
+          done: 0,
+          failed: 0,
+        }),
+      ),
+    ).toBeVisible();
+    expect(within(maintenance).getByText("memory")).toBeVisible();
+  });
+
+  it("shows transcode, realtime and demo job counters", async () => {
+    const server = new FakeAdminServer();
+    server.observability.jobs.transcode = { pending: 7, done: 30, failed: 3 };
+    server.observability.jobs.realtime = {
+      boards: 2,
+      clients: 5,
+      slowDrops: 11,
+    };
+    server.observability.jobs.demo = { running: true, boardId: "board-1" };
+    renderWith(server);
+
+    await screen.findByText(t("admin.observability.jobs.transcode"));
+    const jobs = panelFor(t("admin.observability.jobs"));
+    expect(
+      within(jobs).getByText(t("admin.observability.jobs.transcode")),
+    ).toBeVisible();
+    expect(within(jobs).getByText("7 / 30 / 3")).toBeVisible();
+    expect(
+      within(jobs).getByText(t("admin.observability.jobs.realtime")),
+    ).toBeVisible();
+    expect(within(jobs).getByText("2 / 5 / 11")).toBeVisible();
+    expect(
+      within(jobs).getByText(t("admin.observability.jobs.demo")),
+    ).toBeVisible();
+    expect(within(jobs).getByText(t("admin.observability.on"))).toBeVisible();
+  });
+
+  it("renders zero job counters as zero and omits an empty queue grid", async () => {
+    const server = new FakeAdminServer();
+    server.observability.jobs.queues = [];
+    renderWith(server);
+
+    await screen.findByRole("heading", { name: t("admin.observability.jobs") });
+    const jobs = panelFor(t("admin.observability.jobs"));
+    expect(within(jobs).getAllByText("0 / 0 / 0")).toHaveLength(2);
+    expect(within(jobs).getByText(t("admin.observability.off"))).toBeVisible();
+    expect(within(jobs).queryByText("—")).toBeNull();
+    expect(
+      within(jobs).queryByText(t("admin.observability.queues")),
+    ).toBeNull();
+  });
+
+  it("marks healthy and failing checks with text and keeps their details", async () => {
+    const server = new FakeAdminServer();
+    server.observability.health = [
+      { name: "database", ok: true, detail: "SELECT 1" },
+      { name: "worker", ok: false, detail: "connection refused" },
+    ];
+    renderWith(server);
+
+    await screen.findByText("database");
+    const health = panelFor(t("admin.observability.health"));
+    const healthyRow = requireElement(
+      within(health).getByText("database").parentElement,
+      "healthy health row",
+    );
+    expect(
+      within(healthyRow).getByText(t("admin.observability.ok")),
+    ).toBeVisible();
+    expect(within(healthyRow).getByText("SELECT 1")).toBeVisible();
+
+    const failingRow = requireElement(
+      within(health).getByText("worker").parentElement,
+      "failing health row",
+    );
+    // The status is readable as text, not conveyed by colour alone.
+    expect(
+      within(failingRow).getByText(t("admin.observability.fail")),
+    ).toBeVisible();
+    expect(within(failingRow).getByText("connection refused")).toBeVisible();
+  });
+
+  it("renders an available but empty comment history as zero, not unavailable", async () => {
+    const server = new FakeAdminServer();
+    renderWith(server);
+
+    const panel = await screen.findByTestId(
+      "admin-observability-comment-history",
+    );
+    expect(
+      within(panel).queryByTestId("admin-observability-history-unavailable"),
+    ).toBeNull();
+    const value = (id: string) =>
+      within(panel).getByTestId(`${id}-value`).textContent;
+    expect(value("history-revisions")).toBe("0");
+    expect(value("history-revision-bytes")).toBe("0 B");
+    expect(value("history-activity")).toBe("0");
+    expect(value("history-activity-bytes")).toBe("0 B");
+    expect(value("history-derived-trims")).toBe("0");
+    expect(value("history-incomplete")).toBe("0");
+    expect(value("history-over-budget")).toBe("0 / 0");
+    for (const reason of [
+      "history-reason-legacy_cutover",
+      "history-reason-revision_limit",
+      "history-reason-gdpr_erase",
+      "history-reason-writer_gap",
+    ]) {
+      expect(value(reason)).toBe("0");
+    }
+  });
+
+  it("recovers from a failed observability request through Retry", async () => {
+    const server = new FakeAdminServer();
+    server.failNext = ["/admin/observability"];
+    renderWith(server);
+
+    const alert = await screen.findByTestId("admin-error-state");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(within(alert).getByText(t("admin.common.error"))).toBeVisible();
+    expect(within(alert).getByText(t("admin.common.errorHint"))).toBeVisible();
+    // A failed snapshot replaces the whole panel, including the frontend card.
+    expect(screen.queryByTestId("admin-observability-frontend")).toBeNull();
+
+    await userEvent.click(
+      within(alert).getByRole("button", { name: t("admin.common.retry") }),
+    );
+
+    expect(
+      await screen.findByText(t("admin.observability.health")),
+    ).toBeVisible();
+    expect(screen.getByText("0.1.0")).toBeVisible();
+    expect(
+      within(screen.getByTestId("admin-observability-frontend")).getByText(
+        "9.9.9",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId("admin-error-state")).toBeNull();
+    expect(observabilityRequests(server)).toHaveLength(2);
+  });
+
+  it("shows the generic error state for a 503 without leaking the server body", async () => {
+    const server = new FakeAdminServer();
+    server.failNextStatuses.push({
+      path: "/admin/observability",
+      status: 503,
+      body: { message: "upstream unavailable" },
+    });
+    renderWith(server);
+
+    const alert = await screen.findByTestId("admin-error-state");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(within(alert).getByText(t("admin.common.error"))).toBeVisible();
+    expect(within(alert).getByTestId("admin-error-retry")).toBeEnabled();
+    expect(alert).not.toHaveTextContent("upstream unavailable");
+    expect(screen.queryByTestId("admin-observability-frontend")).toBeNull();
+    expect(observabilityRequests(server)).toHaveLength(1);
+  });
+
+  it("renders the database panel in Russian with localized headers and phone labels", async () => {
+    const server = new FakeAdminServer();
+    const startedAt = Date.UTC(2026, 0, 2, 15, 4);
+    server.observability.version = "3.1.4";
+    server.observability.deploy.startedAt = startedAt;
+    server.observability.database.tables = [
+      { name: "Board", rows: 7, sizeBytes: 2_048 },
+    ];
+    // A returning RU visitor has this choice persisted before the panel loads;
+    // the shared singleton is already initialized in tests, so apply it too.
+    localStorage.setItem("janosik-lang", "ru");
+    await ensureLocale("ru");
+    await i18n.changeLanguage("ru");
+    const view = renderWith(server);
+    try {
+      expect(
+        await screen.findByRole("heading", {
+          level: 1,
+          name: ru("admin.observability.title"),
+        }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("heading", {
+          level: 1,
+          name: t("admin.observability.title"),
+        }),
+      ).toBeNull();
+      expect(screen.getByText(ru("admin.observability.version"))).toBeVisible();
+      expect(screen.getByText("3.1.4")).toBeVisible();
+      expect(screen.getByText(ru("admin.observability.started"))).toBeVisible();
+      expect(
+        screen.getByText(formatDate(startedAt, "ru", false)),
+      ).toBeVisible();
+      // The RU catalog string starts with a stray space; the accessible name
+      // is trimmed, so compare the normalized heading text.
+      expect(
+        screen.getByRole("heading", {
+          name: ru("admin.observability.tables").trim(),
+        }),
+      ).toBeVisible();
+      for (const key of [
+        "admin.observability.table.name",
+        "admin.observability.table.rows",
+        "admin.observability.table.size",
+      ] as const) {
+        expect(
+          screen.getByRole("columnheader", { name: ru(key) }),
+        ).toBeVisible();
+      }
+
+      const row = rowFor("Board");
+      expect(within(row).getByText("7")).toBeVisible();
+      expect(within(row).getByText("2 KB")).toBeVisible();
+      const cells = row.querySelectorAll("td");
+      expect(cells).toHaveLength(3);
+      expect(cells[0]).toHaveAttribute(
+        "data-label",
+        ru("admin.observability.table.name"),
+      );
+      expect(cells[1]).toHaveAttribute(
+        "data-label",
+        ru("admin.observability.table.rows"),
+      );
+      expect(cells[2]).toHaveAttribute(
+        "data-label",
+        ru("admin.observability.table.size"),
+      );
+    } finally {
+      view.unmount();
+      await i18n.changeLanguage("en");
+      localStorage.removeItem("janosik-lang");
+    }
+  });
+
+  it("localizes health states, job counters and queue counts in Russian", async () => {
+    const server = new FakeAdminServer();
+    server.observability.jobs.transcode = { pending: 7, done: 30, failed: 3 };
+    server.observability.jobs.realtime = {
+      boards: 2,
+      clients: 5,
+      slowDrops: 11,
+    };
+    server.observability.jobs.demo = { running: true, boardId: "board-1" };
+    server.observability.jobs.queues = [
+      {
+        name: "broadcast",
+        pending: 4,
+        processed: 11,
+        failed: 2,
+        backend: "redis",
+      },
+    ];
+    server.observability.health = [
+      { name: "database", ok: true, detail: "ok" },
+      { name: "worker", ok: false, detail: "connection refused" },
+    ];
+    localStorage.setItem("janosik-lang", "ru");
+    await ensureLocale("ru");
+    await i18n.changeLanguage("ru");
+    const view = renderWith(server);
+    try {
+      const health = await screen.findByRole("heading", {
+        name: ru("admin.observability.health"),
+      });
+      expect(health).toBeVisible();
+      const healthPanel = panelFor(ru("admin.observability.health"));
+      const healthyRow = requireElement(
+        within(healthPanel).getByText("database").parentElement,
+        "healthy health row",
+      );
+      expect(
+        within(healthyRow).getByText(ru("admin.observability.ok")),
+      ).toBeVisible();
+      const failingRow = requireElement(
+        within(healthPanel).getByText("worker").parentElement,
+        "failing health row",
+      );
+      expect(
+        within(failingRow).getByText(ru("admin.observability.fail")),
+      ).toBeVisible();
+      expect(within(failingRow).getByText("connection refused")).toBeVisible();
+
+      expect(screen.getByText("7 / 30 / 3")).toBeVisible();
+      expect(screen.getByText("2 / 5 / 11")).toBeVisible();
+      expect(screen.getByText(ru("admin.observability.on"))).toBeVisible();
+      expect(screen.getByText(ru("admin.observability.queues"))).toBeVisible();
+      expect(
+        screen.getByText(
+          adminMessage("admin.observability.queue.counts", "ru", {
+            pending: 4,
+            done: 11,
+            failed: 2,
+          }),
+        ),
+      ).toBeVisible();
+    } finally {
+      view.unmount();
+      await i18n.changeLanguage("en");
+      localStorage.removeItem("janosik-lang");
     }
   });
 });
