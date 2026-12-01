@@ -1772,6 +1772,7 @@
   "notifications.inbox.markUnreadError": "Не удалось отметить уведомление непрочитанным.",
   "notifications.inbox.mention.boardMember": "Участник доски",
   "notifications.inbox.mention.title": "{{name}} упомянул(а) вас",
+  "notifications.inbox.mention.action": "упомянул(а) вас",
   "notifications.inbox.mention.you": "@Вы",
   "notifications.inbox.linkCopied": "Ссылка скопирована",
   "notifications.inbox.more": "+{{count}} ещё",

@@ -127,10 +127,16 @@ const LABEL_PAIRS = [
 ] as const;
 
 describe.each(themes)("$name theme contrast pairs", ({ name, css, ui }) => {
-  const surfaces = ["--card", "--surface", "--background"].map((token) => ({
-    token,
-    value: css[token],
-  }));
+  const resolveAlias = (value: string): string => {
+    const match = /^var\((--[a-z-]+)\)$/.exec(value);
+    return match ? (css[match[1]] ?? value) : value;
+  };
+  const surfaces = ["--card", "--surface", "--background", "--popover"].map(
+    (token) => ({
+      token,
+      value: resolveAlias(css[token] ?? css["--surface"] ?? "#000000"),
+    }),
+  );
 
   it("muted secondary text clears AA on every surface", () => {
     for (const surface of surfaces) {

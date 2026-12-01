@@ -1,0 +1,35 @@
+[
+  {
+    "check": "page-heading-focus",
+    "value": "inbox-page-title"
+  },
+  {
+    "check": "arrow-right",
+    "value": {
+      "active": "inbox-tab-mentions",
+      "selected": "true"
+    }
+  },
+  {
+    "check": "end",
+    "value": {
+      "active": "inbox-tab-system",
+      "selected": "true"
+    }
+  },
+  {
+    "check": "home",
+    "value": {
+      "active": "inbox-tab-all",
+      "selected": "true"
+    }
+  },
+  {
+    "check": "tab-focus-after-click",
+    "value": "inbox-tab-all"
+  },
+  {
+    "check": "bell-focus-return",
+    "value": "notifications-bell"
+  }
+]

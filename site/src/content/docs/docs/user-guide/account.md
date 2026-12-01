@@ -65,6 +65,11 @@ and a section list on the left: `Profile`, `Security`, `API keys` and
 - `Display name` — shows on cards, in the feed and in the list of online members.
 - `Scheduled digests and due reminders` — uncheck to stop summary e-mails;
   board activity is unaffected.
+- `Attention emails` — operational letters for approvals, assignments, quota
+  and agent events. The in-app inbox stays available when it is off.
+- `Email me about mentions` — mention letters only; mention rows still appear in
+  the bell and `/inbox`. Invitation letters are transactional and ignore these
+  switches.
 - `Email` — your sign-in address, shown read-only. Use `Change` to start the
   change flow.
 

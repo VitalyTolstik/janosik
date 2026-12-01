@@ -1148,6 +1148,11 @@ describe("BoardSwitcher role sections (server mode)", () => {
     const grid = await openSwitcher();
     const error = await screen.findByTestId("switcher-invitations-error");
     expect(error).toHaveTextContent("Couldn’t load invitations — retry");
+    const errorLabel = within(error).getByText(
+      "Couldn’t load invitations — retry",
+    );
+    expect(errorLabel).toHaveClass("whitespace-normal");
+    expect(errorLabel).not.toHaveClass("truncate");
     expect(screen.queryByTestId("switcher-invitations")).toBeNull();
     expect(screen.queryByText("Pending invitations (0)")).toBeNull();
     expect(grid).toHaveTextContent("Alpha");

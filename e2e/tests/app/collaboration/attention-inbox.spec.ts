@@ -157,9 +157,16 @@ test("archived-board mention and assignment rows link and copy a live card deep 
   // The archived board is read-only but reachable via the explicit card link.
   await page.goto(copied);
   await expect(page).toHaveURL(new RegExp(`/board/${board.id}`));
+  const cardDialog = page.getByRole("dialog", { name: "Card details" });
+  await expect(cardDialog).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Switch board" }),
+    cardDialog.getByText("This board is archived and read-only."),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cardDialog).toBeHidden();
+  // Closing the card on an archived board with no other active board sends
+  // the app to the all-archived home, so the header's Switch board control is
+  // not on this surface. The bare ?archived=1 route below covers the header.
 
   // The safe route without a single card (multi-card batch) also stays on the
   // archived board instead of being redirected home.

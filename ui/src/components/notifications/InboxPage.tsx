@@ -685,7 +685,7 @@ export function InboxPage() {
       <div className="mx-auto w-full max-w-[1200px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 min-[1080px]:px-8 min-[1080px]:pt-9">
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="min-w-0 flex-1 basis-[500px]">
-            <p className="text-ui-micro font-semibold uppercase tracking-[0.1em] text-primary">
+            <p className="text-ui-meta font-semibold uppercase tracking-[0.08em] text-primary">
               {t("notifications.inbox.page.eyebrow")}
             </p>
             <h1
