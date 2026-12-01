@@ -387,6 +387,101 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
   });
 });
 
+describe("BoardsService.updateMember — invitation mail (INBOX-10)", () => {
+  const user = {
+    id: "u-1",
+    email: "invitee@example.com",
+    displayName: null,
+    avatarColor: null,
+    avatarPath: null,
+    emailVerifiedAt: new Date(),
+    disabledAt: null,
+    locale: "en",
+  };
+
+  function makeService(
+    member: Record<string, unknown>,
+    updated: Record<string, unknown>,
+  ) {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      boardMember: {
+        findUnique: jest.fn().mockResolvedValue(member),
+        update: jest.fn().mockResolvedValue(updated),
+      },
+      activity: { create: jest.fn() },
+      notificationMail: { deleteMany, createMany },
+    };
+    const kick = jest.fn().mockResolvedValue(undefined);
+    const service = new BoardsService(
+      {} as PrismaService,
+      {
+        run: jest.fn(
+          (_boardId: string, fn: (client: unknown) => Promise<unknown>) =>
+            fn(tx),
+        ),
+      } as never,
+      { publish: jest.fn(), publishUser: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      { load: jest.fn(), loadWithRevision: jest.fn() } as never,
+      { kick } as never,
+    );
+    return { service, deleteMany, createMany, kick };
+  }
+
+  const base = {
+    id: "m-1",
+    boardId: "board-1",
+    userId: "u-1",
+    role: "MEMBER",
+    expiresAt: null,
+    invitedById: "owner",
+    user,
+    board: { title: "Launch" },
+    invitedBy: { displayName: "Owner", email: "owner@example.com" },
+  };
+
+  it("re-stages and kicks for a pending invitation edit", async () => {
+    const member = { ...base, acceptedAt: null, role: "MEMBER" };
+    const updated = { ...member, role: "ADMIN" };
+    const { service, deleteMany, createMany, kick } = makeService(
+      member,
+      updated,
+    );
+
+    await service.updateMember("board-1", "owner", "u-1", {
+      role: "ADMIN",
+    });
+
+    expect(deleteMany).toHaveBeenCalled();
+    expect(createMany).toHaveBeenCalled();
+    expect(kick).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not stage or kick for an accepted member edit", async () => {
+    const member = {
+      ...base,
+      acceptedAt: new Date(),
+      role: "MEMBER",
+    };
+    const updated = { ...member, role: "VIEWER" };
+    const { service, deleteMany, createMany, kick } = makeService(
+      member,
+      updated,
+    );
+
+    await service.updateMember("board-1", "owner", "u-1", {
+      role: "VIEWER",
+    });
+
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(kick).not.toHaveBeenCalled();
+  });
+});
+
 describe("BoardsService.leaveBoard (TASK-177.2)", () => {
   function makeService(
     role: "ADMIN" | "MEMBER" | "VIEWER",

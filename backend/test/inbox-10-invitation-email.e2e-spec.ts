@@ -372,10 +372,11 @@ describe("Invitation email (INBOX-10, e2e)", () => {
     expect(letters).toHaveLength(1);
     expect(letters[0]!.text).toContain("2031");
     expect(letters[0]!.text).not.toContain("Stale invitation");
-    const stale = await prisma.notificationMail.findUniqueOrThrow({
-      where: { id: staleId },
-    });
-    expect(stale.finishedAt).toBeInstanceOf(Date);
+    // Rejected (not sent) invitations leave no tombstone: a later stage of
+    // that identity must be able to deliver.
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: staleId } }),
+    ).toBeNull();
   });
 
   it("re-stages the letter when a pending VIEWER expiry is patched", async () => {
@@ -490,6 +491,27 @@ describe("Invitation email (INBOX-10, e2e)", () => {
         where: { kind: "invitation", finishedAt: null },
       }),
     ).toBe(0);
+  });
+
+  it("deletes a queued letter when an admin removes a pending invitation", async () => {
+    const boardId = await createBoard("Pending removal board");
+    await invite(boardId, INVITEE_EMAIL, "MEMBER");
+    expect(
+      await prisma.notificationMail.count({
+        where: { kind: "invitation", finishedAt: null },
+      }),
+    ).toBe(1);
+
+    await server()
+      .delete(`/api/v1/boards/${boardId}/members/${inviteeId}`)
+      .set(auth(ownerToken))
+      .expect(200);
+
+    expect(
+      await prisma.notificationMail.count({ where: { kind: "invitation" } }),
+    ).toBe(0);
+    await flushMail();
+    expect(invitationLetters(INVITEE_EMAIL)).toHaveLength(0);
   });
 
   it("does not send another letter when an already-delivered invitation is accepted or declined", async () => {

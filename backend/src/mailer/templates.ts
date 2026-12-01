@@ -539,7 +539,9 @@ export function invitationEmail(
         : "A board administrator"
       : vars.inviter;
   const role = invitationRoleLabel(vars.role, ru);
-  const expiry = vars.expiresAt?.trim() ?? "";
+  // Only a VIEWER has a time budget. Ignore a stray TTL on any other role
+  // here as well as at the caller, so the template can never print one.
+  const expiry = vars.role === "VIEWER" ? (vars.expiresAt?.trim() ?? "") : "";
   const board = escapeHtml(vars.board);
   const inviterHtml = escapeHtml(inviter);
   const roleHtml = escapeHtml(role);

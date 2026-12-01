@@ -17,7 +17,8 @@ for this card.
 | Dedupe | `notificationMailId("invitation", boardMemberId, role, expiresAtISO)` — one durable outbox row per invitation identity. `createMany({ skipDuplicates: true })` makes retries/repeats idempotent. |
 | Resend | A new invitation row, a changed role or a new VIEWER expiry is a new identity and sends a new letter; an identical repeat does not. Older **pending** rows are deleted (not finished) so a superseded identity can be staged again (A → B → A before dispatch delivers one A letter). Already-sent rows stay as tombstones. |
 | PATCH pending invitation | `updateMember()` re-stages the letter in the same transaction for role/expiry changes on `acceptedAt: null`, then wakes the dispatcher; accepted members stage nothing. |
-| Accept/decline | The decision transaction deletes any still-queued invitation letter, so nothing arrives after the invitation stopped being actionable. |
+| Accept/decline/remove | The decision transaction and an admin removal of a pending invitation delete still-queued letters, so nothing arrives after the invitation stopped being actionable and no recipient address is retained. |
+| Rejected rows | Dispatch deletes an ineligible invitation row instead of finishing it, so only an actually sent letter is a dedupe tombstone; a later legitimate re-stage of the same identity can deliver. |
 | UI | No UI changes; `/inbox?tab=invitations` and the bell are untouched. |
 
 ## Evidence
@@ -27,9 +28,9 @@ for this card.
 | Clean database gets the new enum value | `migrate-clean.log`, `migration-state.log` |
 | Existing database upgrades in place | `migration-state.log` shows the migration applied after the pre-card migrations and the enum containing `invitation`; the local `janosik_test` DB was migrated from `origin/main` before this card. |
 | EN and RU letters contain the right facts/link and no token | `letter-en.txt`, `letter-en.html`, `letter-ru.txt`, `letter-ru.html` (rendered from the built backend, `render-letters.cjs`) |
-| Backend E2E: EN/RU, ignored preferences, unknown, unverified, disabled, repeat/second pass, PATCH role/expiry, A → B → A, stale identity refused, accept/decline, unchanged in-app feed | `backend-e2e.log` (`inbox-10-invitation-email.e2e-spec.ts`, 15 tests) |
+| Backend E2E: EN/RU, ignored preferences, unknown, unverified, disabled, repeat/second pass, PATCH role/expiry, A → B → A, stale identity refused, accept/decline/remove, unchanged in-app feed | `backend-e2e.log` (`inbox-10-invitation-email.e2e-spec.ts`, 16 tests) |
 | Transient SMTP 451 → retry → exactly one invitation letter | `backend-e2e.log` (`notification-delivery.e2e-spec.ts`, INBOX-10 test) |
-| Full backend E2E regression | `backend-e2e-full.log` — 103 suites, 1360 passed, 1 skipped |
+| Full backend E2E regression | `backend-e2e-full.log` — 103 suites, 1361 passed, 1 skipped |
 | No mention/attention/digest regression | `backend-e2e.log` includes the durable delivery suite; full unit run separately. |
 | Mailpit: one letter, safe link, link opens `/inbox?tab=invitations`, repeat/accept dedupe, PATCH role/expiry correction, unknown gets none | `mailpit-playwright.log` (Playwright stack with Mailpit) |
 
@@ -58,11 +59,11 @@ E2E_PORT=4391 E2E_MAIL_PORT=4891 \
 
 ## Automated checks
 
-- Backend: full `jest --selectProjects unit` — 130 suites / 1111 tests passed.
-- Backend E2E: full `jest --selectProjects e2e` — 103 suites, 1360 passed,
+- Backend: full `jest --selectProjects unit` — 130 suites / 1114 tests passed.
+- Backend E2E: full `jest --selectProjects e2e` — 103 suites, 1361 passed,
   1 skipped (`backend-e2e-full.log`); focused invitation + delivery +
-  invitations run — 3 suites, 32 passed, 1 skipped, where
-  `inbox-10-invitation-email.e2e-spec.ts` has 15 tests.
+  invitations run — 3 suites, 33 passed, 1 skipped, where
+  `inbox-10-invitation-email.e2e-spec.ts` has 16 tests.
 - `npm run typecheck` (backend), `npm run lint` (backend), `npm run build`
   (backend), `npm run openapi:check` — passed.
 - Prettier check on every changed TS/JS file — passed.
@@ -92,11 +93,22 @@ E2E_PORT=4391 E2E_MAIL_PORT=4891 \
   `(boardMemberId, role, expiresAt)` identity can send again; the invitation
   itself is usually long resolved by then, but this is not a permanent
   idempotency record.
-- **Migration rollback:** the enum change is additive. A downgrade runs the
-  previous code against the extra `invitation` label (harmless). PostgreSQL
-  cannot drop one enum value in place; removing it needs a maintenance window
-  that drains the mail queue, deletes `kind = 'invitation'` rows and recreates
-  the type.
+- **Migration rollback is not a plain image downgrade:** an unfinished
+  `NotificationMail` row with `kind = 'invitation'` (SMTP down, retry backoff,
+  rollback right after an invite) cannot be deserialized by the old Prisma
+  client. `NotificationDeliveryService.reconcile()` then fails on every 5 s
+  pass, stopping **all** notification mail. A rolling overlap with old replicas
+  has the same failure mode. Before starting an older image: stop every app
+  instance, delete all invitation rows (or restore the pre-upgrade backup),
+  verify zero remain, then start the old image:
+
+  ```sql
+  DELETE FROM "NotificationMail" WHERE kind = 'invitation';
+  SELECT count(*) FROM "NotificationMail" WHERE kind = 'invitation'; -- 0
+  ```
+
+  The extra enum label can then stay; PostgreSQL cannot drop one enum value in
+  place, and removing it needs a maintenance window that recreates the type.
 - **Template editing:** the invitation letter uses the built-in EN/RU copy and
   is not exposed in the master-panel email-template editor (attention/digest
   overrides are unchanged).

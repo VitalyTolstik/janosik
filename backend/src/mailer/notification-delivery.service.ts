@@ -160,6 +160,13 @@ export class NotificationDeliveryService
           row.kind === "broadcast"
             ? row.userId === null || broadcastRecipient?.id === row.userId
             : await this.eligible(tx, row);
+        // An ineligible invitation was not sent: delete the row instead of
+        // leaving a finished tombstone, so a later legitimate re-stage of the
+        // same identity can deliver. Only an actual SMTP-accepted row dedupes.
+        if (row.kind === "invitation" && !eligible) {
+          await tx.notificationMail.delete({ where: { id } });
+          return;
+        }
         let failedAttempts = row.attempts;
         let terminalFailure = false;
         if (eligible) {

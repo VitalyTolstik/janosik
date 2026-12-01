@@ -129,7 +129,8 @@ describe("invitationEmail (INBOX-10)", () => {
     expect(mail.subject).toContain("приглашение на доску");
     expect(mail.text).toContain("Alice приглашает");
     expect(mail.text).toContain("«Администратор»");
-    expect(mail.text).toContain("Доступ наблюдателя действует до");
+    // ADMIN has no time budget even if the caller passes one.
+    expect(mail.text).not.toContain("Доступ наблюдателя действует до");
     expect(mail.html).toContain('lang="ru"');
     expect(mail.html).toContain("Открыть приглашения");
   });
@@ -142,6 +143,15 @@ describe("invitationEmail (INBOX-10)", () => {
     expect(mail.text).toContain('"Member"');
     expect(mail.text).not.toContain("Viewer access expires");
     expect(mail.html).not.toContain("Viewer access expires");
+  });
+
+  it("ignores a stray expiry for ADMIN/MEMBER inside the template", () => {
+    const mail = invitationEmail({ ...base, role: "ADMIN" }, "en");
+    expect(mail.text).toContain('"Administrator"');
+    expect(mail.text).not.toContain("Viewer access expires");
+    expect(mail.text).not.toContain("1 Dec 2026, 12:00 PM UTC");
+    expect(mail.html).not.toContain("Viewer access expires");
+    expect(mail.html).not.toContain("1 Dec 2026, 12:00 PM UTC");
   });
 
   it("links only to the signed-in invitations tab, never a token URL", () => {

@@ -58,7 +58,10 @@ import {
 } from "@/common/rollback-certainty";
 import { AttentionService } from "@/notifications/attention.service";
 import { deleteBoardMentionAttention } from "@/notifications/mention-attention";
-import { stageInvitationMail } from "@/invitations/invitation-mail";
+import {
+  cancelInvitationMail,
+  stageInvitationMail,
+} from "@/invitations/invitation-mail";
 import { NotificationDeliveryService } from "@/mailer/notification-delivery.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { toBoardSummary, toMemberDto } from "./board-aggregate";
@@ -1823,6 +1826,11 @@ export class BoardsService {
           await this.assertNotLastAdmin(tx, boardId, targetUserId, "remove");
         }
         await tx.boardMember.delete({ where: { id: member.id } });
+        // A pending invitation's letter must not outlive the invitation (and
+        // must not retain the recipient address until dispatch/retention).
+        if (member.acceptedAt === null) {
+          await cancelInvitationMail(tx, member.userId, boardId);
+        }
         await tx.activity.create({
           data: {
             boardId,
