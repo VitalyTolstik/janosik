@@ -692,6 +692,7 @@ batch списывает число своих команд из бюджета 
 | `avatarColor` | string или null | нет         | одно из `USER_AVATAR_COLORS`; `null` возвращает значение по умолчанию |
 | `notifyDigest` | boolean        | нет         | `false` отключает запланированные сводки и напоминания                |
 | `notifyAttention` | boolean     | нет         | `false` отключает немедленные письма-уведомления; in-app inbox продолжает работать |
+| `notifyMentions`  | boolean     | нет         | `false` отключает только письма об упоминаниях; in-app inbox продолжает работать |
 
 Записываются только переданные ключи.
 
@@ -745,7 +746,10 @@ in-app inbox. То же событие уходит письмом его чел
 активным ADMIN доски для подтверждений и заблокированных агентов,
 заявителю и принявшему решение для решения/истечения, держателю резервирования и
 ADMIN для истёкшего резервирования, самому аккаунту для предупреждения о лимите —
-если аккаунт не выключил `notifyAttention`. API-токены никогда не получают
+если аккаунт не выключил `notifyAttention`. Письма об упоминаниях управляются
+отдельным переключателем `notifyMentions`: выключение `notifyAttention` не
+отключает упоминания, а выключение `notifyMentions` не отключает операционные
+письма. Запись in-app inbox создаётся всегда. API-токены никогда не получают
 письма, а события досок, где пользователь больше не участник, скрываются.
 
 | Метод | Путь | Возвращает |
@@ -755,7 +759,7 @@ ADMIN для истёкшего резервирования, самому ак�
 | `POST` | `/users/me/notifications/:id/unread` | `AttentionNotificationDto` (идемпотентная отмена) |
 | `POST` | `/users/me/notifications/read-all` | `{ updated, counts }`; тело `{ boardId?, category? }` |
 | `GET` | `/users/me/notification-settings` | `NotificationSettingsDto` |
-| `PATCH` | `/users/me/notification-settings` | `NotificationSettingsDto`; тело `{ notifyDigest?, notifyAttention? }` |
+| `PATCH` | `/users/me/notification-settings` | `NotificationSettingsDto`; тело `{ notifyDigest?, notifyAttention?, notifyMentions? }` |
 
 Все маршруты доступны только сессии браузера; персональный API-токен получает
 `403 pat_forbidden`. Список идёт от новых к старым с непрозрачным курсором

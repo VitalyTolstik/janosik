@@ -388,6 +388,39 @@ describe("AccountDialog (TASK-36.1)", () => {
     expect(attention).not.toBeDisabled();
   });
 
+  it("locks the mention switch while saving and adopts the server value", async () => {
+    const server = new FakeServer();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderAccount(server, async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notification-settings") {
+        await gate;
+        // The server kept the setting on even though the click turned it off.
+        return Response.json({
+          notifyDigest: true,
+          notifyAttention: true,
+          notifyMentions: true,
+        });
+      }
+      return server.handle(input, init);
+    });
+    await userEvent.click(await screen.findByTestId("account-trigger"));
+    const mentions = await screen.findByTestId("account-notify-mentions");
+    await userEvent.click(mentions);
+    expect(mentions).not.toBeChecked();
+
+    await userEvent.click(screen.getByTestId("account-profile-save"));
+    await waitFor(() => expect(mentions).toBeDisabled());
+    expect(mentions).not.toBeChecked();
+
+    release();
+    await waitFor(() => expect(mentions).toBeChecked());
+    expect(mentions).not.toBeDisabled();
+  });
+
   it("opens the panel on the section named by an account deep link", async () => {
     const server = new FakeServer();
     renderAccount(server, server.handle, "/board/b-1?account=tokens");

@@ -22,6 +22,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `clipboard-write` is denied. Both the card dialog key row and the card
   context menu use it and show exactly one toast.
 
+### Changed
+
+- Mention e-mails now have their own `notifyMentions` profile switch
+  (default on). Accounts that had `notifyAttention: false` will start
+  receiving mention mail again after the upgrade even though operational
+  attention mail stays off; use the new **Email me about mentions** switch to
+  opt out. The in-app mention row is unchanged.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
