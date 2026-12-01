@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type AddressInfo } from "node:net";
 import { Queue, Worker } from "bullmq";
+import type { AttentionNotification, NotificationMail } from "@prisma/client";
+import { mentionMarkdown } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { MailerService } from "@/mailer/mailer.service";
 import {
@@ -92,6 +94,46 @@ async function eventually(check: () => Promise<boolean>): Promise<void> {
       throw new Error("Timed out waiting for notification work");
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
+}
+
+function decodeQuotedPrintable(value: string): string {
+  const cleaned = value.replace(/=\r?\n/g, "");
+  const bytes: number[] = [];
+  for (let index = 0; index < cleaned.length; index += 1) {
+    const hex = cleaned.slice(index + 1, index + 3);
+    if (cleaned[index] === "=" && /^[0-9a-f]{2}$/i.test(hex)) {
+      bytes.push(Number.parseInt(hex, 16));
+      index += 2;
+    } else {
+      bytes.push(cleaned.charCodeAt(index));
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+/** Decode text/html parts enough to assert on visible letter copy. */
+function decodeMimeMessage(raw: string): string {
+  const boundary = /boundary="?([^";\r\n]+)"?/i.exec(raw)?.[1];
+  const sections = boundary === undefined ? [raw] : raw.split(`--${boundary}`);
+  return sections
+    .map((section) => {
+      const part = section.replace(/^\r?\n/, "");
+      const separator = part.search(/\r?\n\r?\n/);
+      if (separator === -1) return "";
+      const headers = part.slice(0, separator);
+      const body = part.slice(separator).replace(/^\r?\n\r?\n/, "");
+      const encoding = /Content-Transfer-Encoding:\s*(\S+)/i
+        .exec(headers)?.[1]
+        ?.toLowerCase();
+      if (encoding === "base64") {
+        return Buffer.from(body.replace(/\s+/g, ""), "base64").toString("utf8");
+      }
+      if (encoding === "quoted-printable") {
+        return decodeQuotedPrintable(body);
+      }
+      return body;
+    })
+    .join("\n");
 }
 
 describe("durable notification delivery (e2e)", () => {
@@ -356,6 +398,134 @@ describe("durable notification delivery (e2e)", () => {
       processed: 0,
       failed: 2,
     });
+  });
+
+  it("delivers mention letters only while notifyMentions is on (INBOX-08)", async () => {
+    const { board, en, ru } = await makeBoard();
+    const attention = new AttentionService(prisma, delivery, templates);
+    const stageMention = async (id: string) => {
+      const card = await prisma.card.create({
+        data: {
+          id: `card-${id}`,
+          columnId: "delivery-col",
+          title: "Mention card",
+          position: 0,
+        },
+      });
+      const comment = await prisma.comment.create({
+        data: {
+          id: `comment-${id}`,
+          cardId: card.id,
+          authorId: en.id,
+          text: `Hello ${mentionMarkdown("Ruby", ru.id)}`,
+        },
+      });
+      await attention.notifyCommentMention({
+        boardId: board.id,
+        cardId: card.id,
+        commentId: comment.id,
+        authorId: en.id,
+        actorName: en.displayName,
+        mentionedUserIds: [ru.id],
+        excerpt: "Hello there",
+      });
+      return prisma.attentionNotification.findUniqueOrThrow({
+        where: { dedupKey: `comment.mention:${comment.id}:${ru.id}` },
+      });
+    };
+
+    // Opted in: the letter reaches SMTP through the real delivery worker.
+    const first = await stageMention("one");
+    expect(first.attentionMailId).not.toBeNull();
+    await delivery.kick();
+    await eventually(
+      async () =>
+        (
+          await prisma.attentionNotification.findUniqueOrThrow({
+            where: { id: first.id },
+          })
+        ).emailedAt !== null,
+    );
+    const accepted = smtp.accepted.filter((message) => message.to === RU);
+    expect(accepted).toHaveLength(1);
+    const decoded = decodeMimeMessage(accepted[0]!.data);
+    expect(decoded).toContain("Mention card");
+    // The privacy contract: the mention letter never carries the excerpt.
+    expect(decoded).not.toContain("Hello there");
+
+    // Staged while on, then opted out before dispatch: the recheck in
+    // `eligible` must drop the letter while the inbox row stays. Silence the
+    // fan-out's fire-and-forget kick so it cannot race the opt-out below.
+    const kick = jest.spyOn(delivery, "kick").mockResolvedValue(undefined);
+    let second!: AttentionNotification;
+    let staged!: NotificationMail;
+    try {
+      second = await stageMention("two");
+      staged = await prisma.notificationMail.findFirstOrThrow({
+        where: { userId: ru.id, finishedAt: null },
+      });
+      await prisma.user.update({
+        where: { id: ru.id },
+        data: { notifyMentions: false },
+      });
+    } finally {
+      kick.mockRestore();
+    }
+    await delivery.kick();
+    await eventually(async () => {
+      const row = await prisma.notificationMail.findUniqueOrThrow({
+        where: { id: staged.id },
+      });
+      return row.finishedAt !== null;
+    });
+    expect(smtp.accepted.filter((message) => message.to === RU)).toHaveLength(
+      1,
+    );
+    expect(
+      (
+        await prisma.attentionNotification.findUniqueOrThrow({
+          where: { id: second.id },
+        })
+      ).emailedAt,
+    ).toBeNull();
+
+    // Opted out at fan-out: the in-app row exists, no letter is staged.
+    const lettersBefore = await prisma.notificationMail.count();
+    const third = await stageMention("three");
+    expect(third.attentionMailId).toBeNull();
+    expect(await prisma.notificationMail.count()).toBe(lettersBefore);
+    await delivery.kick();
+    expect(smtp.accepted.filter((message) => message.to === RU)).toHaveLength(
+      1,
+    );
+  });
+
+  it("drops an attention ledger row with no linked in-app notification (INBOX-08)", async () => {
+    const { en } = await makeBoard();
+    const id = notificationMailId("attention", "orphan-inbox-08");
+    await prisma.notificationMail.create({
+      data: {
+        id,
+        kind: "attention",
+        userId: en.id,
+        boardIds: [],
+        message: {
+          to: EN,
+          subject: "Orphan attention",
+          text: "This row has no linked inbox row.",
+          html: "<p>This row has no linked inbox row.</p>",
+        },
+      },
+    });
+
+    await delivery.kick();
+    await eventually(async () => {
+      const row = await prisma.notificationMail.findUniqueOrThrow({
+        where: { id },
+      });
+      return row.finishedAt !== null;
+    });
+    expect(smtp.accepted).toHaveLength(0);
   });
 
   const redisUrl = process.env.TASK1806_TEST_REDIS_URL;

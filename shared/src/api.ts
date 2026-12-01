@@ -1626,6 +1626,12 @@ export interface AuthUserDto {
    */
   notifyAttention?: boolean;
   /**
+   * INBOX-08 opt-out of mention e-mails only. Omitted means on; the in-app
+   * mention row is always written and operational letters keep using
+   * `notifyAttention`.
+   */
+  notifyMentions?: boolean;
+  /**
    * Canonical language of the interface, announcement banner and email.
    * Omitted for accounts created before localization; the client adopts its
    * current language once, and the server treats "not chosen" as English for
@@ -1804,6 +1810,8 @@ export interface UpdateProfileRequest {
   notifyDigest?: boolean;
   /** Opt out of immediate attention e-mails (TASK-166.9). */
   notifyAttention?: boolean;
+  /** Opt out of mention e-mails only (INBOX-08). */
+  notifyMentions?: boolean;
   /** Canonical language for the UI, announcements and email. */
   locale?: AnnouncementLocale | null;
 }
@@ -2753,10 +2761,13 @@ export interface NotificationSettingsDto {
   notifyDigest: boolean;
   /** Immediate attention e-mails; the in-app inbox is always written. */
   notifyAttention: boolean;
+  /** Mention e-mails only; the in-app mention row is always written. */
+  notifyMentions: boolean;
 }
 
 /** Body of `PATCH /users/me/notification-settings`. */
 export interface UpdateNotificationSettingsRequest {
   notifyDigest?: boolean;
   notifyAttention?: boolean;
+  notifyMentions?: boolean;
 }

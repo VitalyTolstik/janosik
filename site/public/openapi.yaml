@@ -298,6 +298,7 @@ paths:
               properties:
                 notifyDigest: { type: boolean }
                 notifyAttention: { type: boolean }
+                notifyMentions: { type: boolean }
       responses:
         "200":
           description: Updated preferences.
@@ -4389,7 +4390,7 @@ components:
           $ref: "#/components/schemas/AttentionNotificationCounts"
     NotificationSettings:
       type: object
-      required: [notifyDigest, notifyAttention]
+      required: [notifyDigest, notifyAttention, notifyMentions]
       properties:
         notifyDigest:
           { type: boolean, description: Scheduled digests and due reminders. }
@@ -4397,6 +4398,11 @@ components:
           {
             type: boolean,
             description: Immediate emails. The in-app inbox is always active.,
+          }
+        notifyMentions:
+          {
+            type: boolean,
+            description: Mention emails only. The in-app inbox is always active.,
           }
     ApiErrorEnvelope:
       type: object
@@ -8318,6 +8324,8 @@ components:
           type: boolean
         notifyAttention:
           type: boolean
+        notifyMentions:
+          type: boolean
         locale:
           type: string
           enum: [en, ru]
@@ -8530,6 +8538,8 @@ components:
         notifyDigest:
           type: boolean
         notifyAttention:
+          type: boolean
+        notifyMentions:
           type: boolean
         locale:
           type: [string, "null"]

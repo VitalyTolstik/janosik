@@ -14,4 +14,8 @@ export class UpdateNotificationSettingsDto implements UpdateNotificationSettings
   @IsOptional()
   @IsBoolean()
   notifyAttention?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  notifyMentions?: boolean;
 }

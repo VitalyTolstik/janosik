@@ -61,6 +61,7 @@ const RECIPIENT_SELECT = {
   displayName: true,
   locale: true,
   notifyAttention: true,
+  notifyMentions: true,
   disabledAt: true,
 } as const;
 
@@ -70,6 +71,7 @@ interface AttentionRecipient {
   displayName: string | null;
   locale: string | null;
   notifyAttention: boolean;
+  notifyMentions: boolean;
   disabledAt: Date | null;
 }
 
@@ -996,7 +998,11 @@ export class AttentionService {
   async settings(userId: string): Promise<NotificationSettingsDto> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { notifyDigest: true, notifyAttention: true },
+      select: {
+        notifyDigest: true,
+        notifyAttention: true,
+        notifyMentions: true,
+      },
     });
     if (user === null) throw new NotFoundException("User not found");
     return user;
@@ -1013,10 +1019,17 @@ export class AttentionService {
     if (typeof dto.notifyAttention === "boolean") {
       data.notifyAttention = dto.notifyAttention;
     }
+    if (typeof dto.notifyMentions === "boolean") {
+      data.notifyMentions = dto.notifyMentions;
+    }
     const user = await this.prisma.user.update({
       where: { id: userId },
       data,
-      select: { notifyDigest: true, notifyAttention: true },
+      select: {
+        notifyDigest: true,
+        notifyAttention: true,
+        notifyMentions: true,
+      },
     });
     return user;
   }
@@ -1044,7 +1057,13 @@ export class AttentionService {
       const [title = "Attention", ...rest] = letter.text.split("\n");
       const body = (input.inboxBody?.(locale) ?? rest.join("\n")).trim();
       const dedupKey = `${input.dedupKey}:${recipient.id}`;
-      const attentionMailId = recipient.notifyAttention
+      // INBOX-08: a personal mention follows its own switch. Operational
+      // letters (approvals, assignments, quota, agents) keep notifyAttention.
+      const emailEnabled =
+        input.type === "comment.mention"
+          ? recipient.notifyMentions
+          : recipient.notifyAttention;
+      const attentionMailId = emailEnabled
         ? notificationMailId("attention", dedupKey)
         : null;
       const data = {

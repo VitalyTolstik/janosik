@@ -37,6 +37,8 @@ export function ProfileSection() {
   // TASK-153: the documented digest opt-out was unreachable from the UI.
   const [digest, setDigest] = useState(user?.notifyDigest ?? true);
   const [attention, setAttention] = useState(user?.notifyAttention ?? true);
+  // INBOX-08: mention mail is a separate preference from operational alerts.
+  const [mentions, setMentions] = useState(user?.notifyMentions ?? true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [changingEmail, setChangingEmail] = useState(false);
@@ -46,16 +48,18 @@ export function ProfileSection() {
 
   const trimmed = name.trim();
   const attentionChanged = attention !== (user.notifyAttention ?? true);
+  const mentionsChanged = mentions !== (user.notifyMentions ?? true);
   const profileChanged =
     trimmed !== (user.displayName ?? "") ||
     color !== user.avatarColor ||
     digest !== (user.notifyDigest ?? true);
-  const dirty = profileChanged || attentionChanged;
+  const dirty = profileChanged || attentionChanged || mentionsChanged;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!dirty || saving) return;
     const previousAttention = user.notifyAttention ?? true;
+    const previousMentions = user.notifyMentions ?? true;
     let next = user;
     setSaving(true);
     try {
@@ -68,6 +72,7 @@ export function ProfileSection() {
           });
         } catch {
           setAttention(previousAttention);
+          setMentions(previousMentions);
           toast.error(t("account.profile.saveError"));
           return;
         }
@@ -76,28 +81,45 @@ export function ProfileSection() {
         updateUser(next);
         setName(next.displayName ?? "");
       }
-      if (attentionChanged) {
-        // TASK-166.9 owns the attention e-mail switch: the dedicated
-        // endpoint keeps it separate from the profile write.
+      if (attentionChanged || mentionsChanged) {
+        // TASK-166.9 / INBOX-08 own the e-mail switches: the dedicated
+        // endpoint keeps them separate from the profile write.
         try {
           const settings = await api.updateNotificationSettings({
-            notifyAttention: attention,
+            ...(attentionChanged ? { notifyAttention: attention } : {}),
+            ...(mentionsChanged ? { notifyMentions: mentions } : {}),
           });
           setAttention(settings.notifyAttention);
-          updateUser(
-            settings.notifyAttention
-              ? { ...next, notifyAttention: undefined }
-              : { ...next, notifyAttention: false },
-          );
+          setMentions(settings.notifyMentions);
+          updateUser({
+            ...next,
+            ...(settings.notifyAttention
+              ? { notifyAttention: undefined }
+              : { notifyAttention: false }),
+            ...(settings.notifyMentions
+              ? { notifyMentions: undefined }
+              : { notifyMentions: false }),
+          });
         } catch {
           // The checkbox must never claim a setting the server refused.
           setAttention(previousAttention);
-          updateUser(
-            previousAttention
-              ? { ...next, notifyAttention: undefined }
-              : { ...next, notifyAttention: false },
+          setMentions(previousMentions);
+          updateUser({
+            ...next,
+            ...(previousAttention
+              ? { notifyAttention: undefined }
+              : { notifyAttention: false }),
+            ...(previousMentions
+              ? { notifyMentions: undefined }
+              : { notifyMentions: false }),
+          });
+          toast.error(
+            t(
+              attentionChanged
+                ? "account.profile.attentionSaveError"
+                : "account.profile.mentionSaveError",
+            ),
           );
-          toast.error(t("account.profile.attentionSaveError"));
           return;
         }
       }
@@ -308,6 +330,31 @@ export function ProfileSection() {
               className="block text-ui-meta text-muted-foreground"
             >
               {t("account.profile.attentionHint")}
+            </span>
+          </span>
+        </label>
+
+        <label
+          htmlFor="account-notify-mentions"
+          className="flex cursor-pointer items-start gap-2 text-ui-label text-muted-foreground max-lg:min-h-11 max-lg:items-center"
+        >
+          <Checkbox
+            id="account-notify-mentions"
+            data-testid="account-notify-mentions"
+            aria-label={t("account.profile.mentions")}
+            aria-describedby="account-notify-mentions-hint"
+            className="mt-0.5 disabled:opacity-50"
+            checked={mentions}
+            disabled={saving}
+            onCheckedChange={setMentions}
+          />
+          <span>
+            {t("account.profile.mentions")}
+            <span
+              id="account-notify-mentions-hint"
+              className="block text-ui-meta text-muted-foreground"
+            >
+              {t("account.profile.mentionsHint")}
             </span>
           </span>
         </label>

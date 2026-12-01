@@ -20,6 +20,7 @@ interface RecipientFixture {
   displayName: string | null;
   locale: string | null;
   notifyAttention: boolean;
+  notifyMentions: boolean;
   disabledAt: Date | null;
 }
 
@@ -33,6 +34,7 @@ function recipient(
     displayName: id,
     locale: "en",
     notifyAttention: true,
+    notifyMentions: true,
     disabledAt: null,
     ...overrides,
   };
@@ -270,6 +272,19 @@ describe("AttentionService", () => {
     expect(mail.create).not.toHaveBeenCalled();
   });
 
+  it("does not let the mention switch silence operational attention mail", async () => {
+    const { prisma, rows } = makePrisma([
+      recipient("admin-1", { notifyMentions: false }),
+    ]);
+    const { service, mail } = makeService(prisma);
+
+    await service.notifyApprovalRequested(approval);
+    await flush();
+
+    expect(rows).toHaveLength(1);
+    expect(mail.create).toHaveBeenCalledTimes(1);
+  });
+
   it("drops disabled accounts before writing an attention row", async () => {
     const { prisma, rows } = makePrisma([
       recipient("admin-1", { disabledAt: new Date() }),
@@ -384,6 +399,60 @@ describe("AttentionService", () => {
     expect(
       mailPayloads.every((payload) => !payload.includes("Ping @Bob")),
     ).toBe(true);
+  });
+
+  it("keeps the in-app mention row but stages no letter when mention mail is off (INBOX-08)", async () => {
+    const { prisma, rows } = makePrisma([
+      recipient("mentioned-1", { notifyMentions: false }),
+    ]);
+    const { service, mail } = makeService(prisma);
+
+    await service.notifyCommentMention({
+      boardId: "board-1",
+      cardId: "card-1",
+      commentId: "comment-1",
+      authorId: "author",
+      actorName: "Alice",
+      mentionedUserIds: ["mentioned-1"],
+      excerpt: "Ping @Bob",
+    });
+    await flush();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual(
+      expect.objectContaining({
+        type: "comment.mention",
+        userId: "mentioned-1",
+        attentionMailId: null,
+      }),
+    );
+    expect(rows[0]!.body).toContain("Ping @Bob");
+    expect(mail.create).not.toHaveBeenCalled();
+  });
+
+  it("does not let the operational attention switch silence mention mail (INBOX-08)", async () => {
+    const { prisma, rows } = makePrisma([
+      recipient("mentioned-1", {
+        notifyAttention: false,
+        notifyMentions: true,
+      }),
+    ]);
+    const { service, mail } = makeService(prisma);
+
+    await service.notifyCommentMention({
+      boardId: "board-1",
+      cardId: "card-1",
+      commentId: "comment-1",
+      authorId: "author",
+      actorName: "Alice",
+      mentionedUserIds: ["mentioned-1"],
+      excerpt: "Ping @Bob",
+    });
+    await flush();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.attentionMailId).not.toBeNull();
+    expect(mail.create).toHaveBeenCalledTimes(1);
   });
 
   it("stores a plain, bounded excerpt in the mention snapshot (INBOX-06)", async () => {

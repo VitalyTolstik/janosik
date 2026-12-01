@@ -403,11 +403,11 @@ describe("Comment mentions (TASK-177.12, e2e)", () => {
     expect(rows.map((row) => row.userId).sort()).toEqual(expected);
   });
 
-  it("keeps the inbox row but sends no letter after the member opts out", async () => {
+  it("keeps the inbox row but sends no letter when mention mail is off (INBOX-08)", async () => {
     await server()
       .patch("/api/v1/users/me/notification-settings")
       .set(auth(member.token))
-      .send({ notifyAttention: false })
+      .send({ notifyMentions: false })
       .expect(200);
 
     const created = await createComment(
@@ -427,6 +427,36 @@ describe("Comment mentions (TASK-177.12, e2e)", () => {
     expect(
       await prisma.notificationMail.findUnique({ where: { id: staged } }),
     ).toBeNull();
+
+    await server()
+      .patch("/api/v1/users/me/notification-settings")
+      .set(auth(member.token))
+      .send({ notifyMentions: true })
+      .expect(200);
+  });
+
+  it("does not let the operational attention switch silence mention mail (INBOX-08)", async () => {
+    await server()
+      .patch("/api/v1/users/me/notification-settings")
+      .set(auth(member.token))
+      .send({ notifyAttention: false })
+      .expect(200);
+
+    const created = await createComment(
+      `Attention off ${mentionMarkdown("Member", member.id)}`,
+    ).expect(201);
+    const commentId = (created.body as CommentDto).id;
+    const row = await waitForRow(commentId, member.id);
+
+    // INBOX-08 splits the preferences: mentions follow notifyMentions only.
+    expect(row.attentionMailId).not.toBeNull();
+    const staged = notificationMailId(
+      "attention",
+      `comment.mention:${commentId}:${member.id}`,
+    );
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: staged } }),
+    ).not.toBeNull();
 
     await server()
       .patch("/api/v1/users/me/notification-settings")

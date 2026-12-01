@@ -279,6 +279,81 @@ describe("AccountDialog (TASK-36.1)", () => {
     expect(await screen.findByTestId("account-notify-attention")).toBeChecked();
   });
 
+  it("saves the mention email opt-out through the dedicated endpoint", async () => {
+    const server = new FakeServer();
+    await openPanel(server);
+    const mentions = screen.getByTestId("account-notify-mentions");
+    expect(mentions).toBeChecked();
+
+    await userEvent.click(mentions);
+    await userEvent.click(screen.getByTestId("account-profile-save"));
+
+    await waitFor(() => expect(server.account.notifyMentions).toBe(false));
+    expect(server.requests).toContainEqual({
+      method: "PATCH",
+      path: "/api/v1/users/me/notification-settings",
+      body: { notifyMentions: false },
+    });
+    // A settings-only change must not put the mention switch in the profile
+    // write (the app may still adopt the locale through that route).
+    expect(
+      server.requests.some(
+        (request) =>
+          request.method === "PATCH" &&
+          request.path === "/api/v1/users/me" &&
+          Object.prototype.hasOwnProperty.call(
+            (request.body ?? {}) as Record<string, unknown>,
+            "notifyMentions",
+          ),
+      ),
+    ).toBe(false);
+    expect(mentions).not.toBeChecked();
+
+    // The auth state adopted the server value: reopening the panel keeps the
+    // opt-out instead of flashing the default back on.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("account-dialog")).toBeNull(),
+    );
+    await userEvent.click(screen.getByTestId("account-trigger"));
+    expect(
+      await screen.findByTestId("account-notify-mentions"),
+    ).not.toBeChecked();
+  });
+
+  it("loads the mention opt-out from the session", async () => {
+    const server = new FakeServer();
+    server.account.notifyMentions = false;
+    await openPanel(server);
+
+    expect(screen.getByTestId("account-notify-mentions")).not.toBeChecked();
+    expect(screen.getByTestId("account-notify-attention")).toBeChecked();
+  });
+
+  it("reverts the mention switch when the server refuses the save", async () => {
+    const server = new FakeServer();
+    renderAccount(server, async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notification-settings") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return server.handle(input, init);
+    });
+    await userEvent.click(await screen.findByTestId("account-trigger"));
+    const mentions = await screen.findByTestId("account-notify-mentions");
+    expect(mentions).toBeChecked();
+
+    await userEvent.click(mentions);
+    expect(mentions).not.toBeChecked();
+    await userEvent.click(screen.getByTestId("account-profile-save"));
+
+    expect(
+      await screen.findByText("Could not save the mention email setting"),
+    ).toBeVisible();
+    await waitFor(() => expect(mentions).toBeChecked());
+    expect(server.account.notifyMentions).toBe(true);
+  });
+
   it("locks the attention switch while saving and adopts the server value", async () => {
     const server = new FakeServer();
     let release!: () => void;
@@ -291,7 +366,11 @@ describe("AccountDialog (TASK-36.1)", () => {
         await gate;
         // The UI must show what the server stored, even if that differs from
         // the value the click sent.
-        return Response.json({ notifyDigest: true, notifyAttention: true });
+        return Response.json({
+          notifyDigest: true,
+          notifyAttention: true,
+          notifyMentions: true,
+        });
       }
       return server.handle(input, init);
     });
@@ -307,6 +386,39 @@ describe("AccountDialog (TASK-36.1)", () => {
     release();
     await waitFor(() => expect(attention).toBeChecked());
     expect(attention).not.toBeDisabled();
+  });
+
+  it("locks the mention switch while saving and adopts the server value", async () => {
+    const server = new FakeServer();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderAccount(server, async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notification-settings") {
+        await gate;
+        // The server kept the setting on even though the click turned it off.
+        return Response.json({
+          notifyDigest: true,
+          notifyAttention: true,
+          notifyMentions: true,
+        });
+      }
+      return server.handle(input, init);
+    });
+    await userEvent.click(await screen.findByTestId("account-trigger"));
+    const mentions = await screen.findByTestId("account-notify-mentions");
+    await userEvent.click(mentions);
+    expect(mentions).not.toBeChecked();
+
+    await userEvent.click(screen.getByTestId("account-profile-save"));
+    await waitFor(() => expect(mentions).toBeDisabled());
+    expect(mentions).not.toBeChecked();
+
+    release();
+    await waitFor(() => expect(mentions).toBeChecked());
+    expect(mentions).not.toBeDisabled();
   });
 
   it("opens the panel on the section named by an account deep link", async () => {

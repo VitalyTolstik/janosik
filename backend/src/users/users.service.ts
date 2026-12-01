@@ -52,6 +52,9 @@ export class UsersService {
     if (typeof dto.notifyAttention === "boolean") {
       data.notifyAttention = dto.notifyAttention;
     }
+    if (typeof dto.notifyMentions === "boolean") {
+      data.notifyMentions = dto.notifyMentions;
+    }
     // `@IsOptional` lets `null` through; the column accepts it, meaning "not
     // chosen yet" (the client re-adopts the current UI language).
     if (dto.locale !== undefined) {

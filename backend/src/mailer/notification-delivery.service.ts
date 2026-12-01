@@ -250,6 +250,7 @@ export class NotificationDeliveryService
         disabledAt: true,
         email: true,
         notifyAttention: true,
+        notifyMentions: true,
         notifyDigest: true,
       },
     });
@@ -259,8 +260,23 @@ export class NotificationDeliveryService
       user.email !== (row.message as unknown as SentEmail).to
     )
       return false;
-    const enabled =
-      row.kind === "attention" ? user.notifyAttention : user.notifyDigest;
+    let enabled: boolean;
+    if (row.kind === "attention") {
+      // INBOX-08: mention letters follow notifyMentions even when the
+      // preference changed after the letter was staged. The linked in-app row
+      // also proves the event was not withdrawn (comment removed/edited).
+      const notification = await tx.attentionNotification.findFirst({
+        where: { attentionMailId: row.id },
+        select: { type: true },
+      });
+      if (notification === null) return false;
+      enabled =
+        notification.type === "comment.mention"
+          ? user.notifyMentions
+          : user.notifyAttention;
+    } else {
+      enabled = user.notifyDigest;
+    }
     if (!enabled) return false;
     if (row.boardIds.length === 0) return true;
     return (
