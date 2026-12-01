@@ -677,6 +677,7 @@ spends its command count against the token budget.
 | `avatarColor` | string or null | optional | one of `USER_AVATAR_COLORS`; `null` restores the default |
 | `notifyDigest` | boolean       | optional | `false` opts out of scheduled digests and due reminders   |
 | `notifyAttention` | boolean    | optional | `false` opts out of immediate attention e-mails; the in-app inbox is unaffected |
+| `notifyMentions`  | boolean    | optional | `false` opts out of mention e-mails only; the in-app inbox is unaffected |
 
 Only provided keys are written.
 
@@ -724,8 +725,11 @@ board cap produce a deduplicated in-app attention event. The same event is also
 e-mailed to its human audience — active board ADMINs for approvals and blocked
 agents, the requester/decision actor for a decision or expiry, the claimant and
 ADMINs for an expired claim, and the account itself for a quota warning —
-unless that account set `notifyAttention: false`. API tokens are never
-recipients, and events for boards the caller no longer belongs to are hidden.
+unless that account set `notifyAttention: false`. Mention e-mails use the
+separate `notifyMentions` switch; turning `notifyAttention` off does not mute
+mentions, and turning `notifyMentions` off does not mute operational mail. The
+in-app row is always written. API tokens are never recipients, and events for
+boards the caller no longer belongs to are hidden.
 
 | Method | Path | Returns |
 | ------ | ---- | ------- |
@@ -734,7 +738,7 @@ recipients, and events for boards the caller no longer belongs to are hidden.
 | `POST` | `/users/me/notifications/:id/unread` | `AttentionNotificationDto` (idempotent undo) |
 | `POST` | `/users/me/notifications/read-all` | `{ updated, counts }`; body `{ boardId?, category? }` |
 | `GET` | `/users/me/notification-settings` | `NotificationSettingsDto` |
-| `PATCH` | `/users/me/notification-settings` | `NotificationSettingsDto`; body `{ notifyDigest?, notifyAttention? }` |
+| `PATCH` | `/users/me/notification-settings` | `NotificationSettingsDto`; body `{ notifyDigest?, notifyAttention?, notifyMentions? }` |
 
 Every route requires a browser session.
 The list is newest-first with an opaque `at:id` cursor and an `unreadCount`.

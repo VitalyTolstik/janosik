@@ -38,6 +38,7 @@ import {
   type UpdateNotificationSettingsRequest,
   type UpdateProfileRequest,
   type UserAvatarColor,
+  type UserSseEvent,
   type UserTokenDto,
 } from "@janosik/shared";
 import { COMMENT_KINDS, LIMITS } from "@janosik/shared";
@@ -59,6 +60,7 @@ interface FakeAccount {
   password: string;
   notifyDigest: boolean;
   notifyAttention: boolean;
+  notifyMentions: boolean;
   displayName: string | null;
   avatarColor: UserAvatarColor | null;
   createdAt: number;
@@ -102,6 +104,7 @@ export class FakeServer {
     password: "password123",
     notifyDigest: true,
     notifyAttention: true,
+    notifyMentions: true,
     displayName: "Admin",
     avatarColor: null,
     createdAt: Date.UTC(2026, 0, 15, 12, 0, 0),
@@ -164,6 +167,10 @@ export class FakeServer {
   private readonly eventStreams = new Map<
     string,
     Set<ReadableStreamDefaultController<Uint8Array>>
+  >();
+  /** Open `GET /users/me/events` streams (INBOX-09). */
+  private readonly personalStreams = new Set<
+    ReadableStreamDefaultController<Uint8Array>
   >();
 
   private readonly commands = new Map<string, CommandResponse>();
@@ -434,6 +441,35 @@ export class FakeServer {
     this.eventStreams.delete(boardId);
   }
 
+  /** Whether the shared personal inbox stream is open (INBOX-09). */
+  hasPersonalStream(): boolean {
+    return this.personalStreams.size > 0;
+  }
+
+  /** Push one personal frame to every open `/users/me/events` stream. */
+  publishPersonalEvent(event: UserSseEvent): void {
+    const frame = encodeEvent(event);
+    for (const controller of [...this.personalStreams]) {
+      try {
+        controller.enqueue(frame);
+      } catch {
+        /* the stream was cancelled */
+      }
+    }
+  }
+
+  /** Drop every personal stream (a reconnect test). */
+  closePersonalEvents(): void {
+    for (const controller of [...this.personalStreams]) {
+      try {
+        controller.close();
+      } catch {
+        /* already closed */
+      }
+    }
+    this.personalStreams.clear();
+  }
+
   /**
    * Hold the next command response open and return its release. While held
    * the client stays busy — the window in which the bridge must defer
@@ -593,6 +629,9 @@ export class FakeServer {
       if (patch.notifyAttention !== undefined) {
         this.account.notifyAttention = patch.notifyAttention;
       }
+      if (patch.notifyMentions !== undefined) {
+        this.account.notifyMentions = patch.notifyMentions;
+      }
       return json(200, this.publicUser());
     }
     if (
@@ -606,9 +645,13 @@ export class FakeServer {
       if (typeof patch.notifyAttention === "boolean") {
         this.account.notifyAttention = patch.notifyAttention;
       }
+      if (typeof patch.notifyMentions === "boolean") {
+        this.account.notifyMentions = patch.notifyMentions;
+      }
       return json(200, {
         notifyDigest: this.account.notifyDigest,
         notifyAttention: this.account.notifyAttention,
+        notifyMentions: this.account.notifyMentions,
       });
     }
     if (path === "/api/v1/users/me/tokens" && method === "GET") {
@@ -840,6 +883,9 @@ export class FakeServer {
         eventsMatch[1],
         Number(searchParams.get("since") ?? 0),
       );
+    }
+    if (path === "/api/v1/users/me/events" && method === "GET") {
+      return this.personalEvents();
     }
     // TASK-177.2 self-leave: the caller stops being a member. The board
     // leaves `GET /boards`, every board route answers 403 and the live
@@ -1306,6 +1352,25 @@ export class FakeServer {
     });
   }
 
+  /** `GET /users/me/events` — an open personal stream (INBOX-09). */
+  private personalEvents(): Response {
+    const streams = this.personalStreams;
+    let registered: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        registered = controller;
+        streams.add(controller);
+      },
+      cancel: () => {
+        if (registered !== null) streams.delete(registered);
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }
+
   /** Apply one command like the backend: reducer + versions + idempotency. */
   private async command(
     boardId: string,
@@ -1421,6 +1486,9 @@ export class FakeServer {
       avatarPath: null,
       ...(this.account.notifyAttention === false
         ? { notifyAttention: false }
+        : {}),
+      ...(this.account.notifyMentions === false
+        ? { notifyMentions: false }
         : {}),
       createdAt: this.account.createdAt,
       emailVerifiedAt: this.emailVerified ? this.account.createdAt : null,
@@ -1668,7 +1736,7 @@ function json(
 }
 
 /** One `data:` frame, exactly like Nest's `@Sse` serializer writes it. */
-function encodeEvent(event: BoardSseEvent): Uint8Array {
+function encodeEvent(event: BoardSseEvent | UserSseEvent): Uint8Array {
   return new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
 }
 

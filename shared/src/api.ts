@@ -1626,6 +1626,12 @@ export interface AuthUserDto {
    */
   notifyAttention?: boolean;
   /**
+   * INBOX-08 opt-out of mention e-mails only. Omitted means on; the in-app
+   * mention row is always written and operational letters keep using
+   * `notifyAttention`.
+   */
+  notifyMentions?: boolean;
+  /**
    * Canonical language of the interface, announcement banner and email.
    * Omitted for accounts created before localization; the client adopts its
    * current language once, and the server treats "not chosen" as English for
@@ -1804,6 +1810,8 @@ export interface UpdateProfileRequest {
   notifyDigest?: boolean;
   /** Opt out of immediate attention e-mails (TASK-166.9). */
   notifyAttention?: boolean;
+  /** Opt out of mention e-mails only (INBOX-08). */
+  notifyMentions?: boolean;
   /** Canonical language for the UI, announcements and email. */
   locale?: AnnouncementLocale | null;
 }
@@ -2677,8 +2685,10 @@ export interface AttentionNotificationDto {
   body: string | null;
   /**
    * Small, non-sensitive context: ids, risk, action, limit, current.
-   * Assignment rows name the actor in `actorName`; mention rows name the
-   * comment author in `authorName`.
+   * Assignment rows name the actor in `actorName`; new mention rows carry
+   * `actorId`, `actorName`, `boardTitle`, `cardTitle` and an `excerpt`
+   * (plain text, max 160 characters). Legacy mention rows only have
+   * `authorId`/`authorName` plus ids, so clients fall back to `title`/`body`.
    */
   data: Record<string, unknown> | null;
   /** Unix ms; null while unread. */
@@ -2745,16 +2755,50 @@ export interface AttentionNotificationReadAllResponse {
   counts: AttentionNotificationCounts;
 }
 
+/**
+ * `GET /users/me/events` — the personal inbox stream (INBOX-09).
+ *
+ * One channel per recipient, browser-session only. `notification.created`
+ * carries the same DTO as the list endpoint, so a client can prepend the row
+ * without a second fetch; `notification.read` carries the recipient's global
+ * unread total and `notification.read_all` the authoritative per-tab counts.
+ * Invitations still have no read state: `invitation.created`/`resolved`
+ * represent the pending decision itself.
+ *
+ * There is no replay cursor in v1 — a missed frame is healed by the next
+ * focus/poll refresh. `keepalive` frames only keep proxies and the session
+ * check alive.
+ */
+export type UserSseEvent =
+  | { type: "notification.created"; item: AttentionNotificationDto }
+  | { type: "notification.read"; id: string; unreadCount: number }
+  | {
+      type: "notification.read_all";
+      category: NotificationCategoryFilter;
+      updated: number;
+      counts: AttentionNotificationCounts;
+    }
+  | { type: "invitation.created"; invitation: BoardInvitationDto }
+  | {
+      type: "invitation.resolved";
+      id: string;
+      resolution: "accepted" | "declined";
+    }
+  | KeepAliveSseEvent;
+
 /** Per-account notification switches used by the attention/digest flows. */
 export interface NotificationSettingsDto {
   /** Scheduled board digests and due reminders (existing TASK-72 switch). */
   notifyDigest: boolean;
   /** Immediate attention e-mails; the in-app inbox is always written. */
   notifyAttention: boolean;
+  /** Mention e-mails only; the in-app mention row is always written. */
+  notifyMentions: boolean;
 }
 
 /** Body of `PATCH /users/me/notification-settings`. */
 export interface UpdateNotificationSettingsRequest {
   notifyDigest?: boolean;
   notifyAttention?: boolean;
+  notifyMentions?: boolean;
 }

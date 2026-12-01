@@ -1,0 +1,1496 @@
+{
+  "screenshots": [
+    "switcher-2-390-light-en.png",
+    "invitations-2-390-light-en.png",
+    "badge-2-390-light-en.png",
+    "switcher-2-390-dark-en.png",
+    "invitations-2-390-dark-en.png",
+    "badge-2-390-dark-en.png",
+    "switcher-2-768-light-en.png",
+    "invitations-2-768-light-en.png",
+    "badge-2-768-light-en.png",
+    "switcher-2-768-dark-en.png",
+    "invitations-2-768-dark-en.png",
+    "badge-2-768-dark-en.png",
+    "switcher-2-1440-light-en.png",
+    "invitations-2-1440-light-en.png",
+    "badge-2-1440-light-en.png",
+    "switcher-2-1440-dark-en.png",
+    "invitations-2-1440-dark-en.png",
+    "badge-2-1440-dark-en.png",
+    "switcher-1-390-light-en.png",
+    "accepted-1-390-light-en.png",
+    "switcher-1-390-dark-en.png",
+    "accepted-1-390-dark-en.png",
+    "switcher-1-768-light-en.png",
+    "accepted-1-768-light-en.png",
+    "switcher-1-768-dark-en.png",
+    "accepted-1-768-dark-en.png",
+    "switcher-1-1440-light-en.png",
+    "accepted-1-1440-light-en.png",
+    "switcher-1-1440-dark-en.png",
+    "accepted-1-1440-dark-en.png",
+    "switcher-0-390-light-en.png",
+    "declined-0-390-light-en.png",
+    "switcher-0-390-dark-en.png",
+    "declined-0-390-dark-en.png",
+    "switcher-0-768-light-en.png",
+    "declined-0-768-light-en.png",
+    "switcher-0-768-dark-en.png",
+    "declined-0-768-dark-en.png",
+    "switcher-0-1440-light-en.png",
+    "declined-0-1440-light-en.png",
+    "switcher-0-1440-dark-en.png",
+    "declined-0-1440-dark-en.png",
+    "switcher-2-390-light-ru.png",
+    "invitations-2-390-light-ru.png",
+    "badge-2-390-light-ru.png",
+    "switcher-2-390-dark-ru.png",
+    "invitations-2-390-dark-ru.png",
+    "badge-2-390-dark-ru.png",
+    "switcher-2-768-light-ru.png",
+    "invitations-2-768-light-ru.png",
+    "badge-2-768-light-ru.png",
+    "switcher-2-768-dark-ru.png",
+    "invitations-2-768-dark-ru.png",
+    "badge-2-768-dark-ru.png",
+    "switcher-2-1440-light-ru.png",
+    "invitations-2-1440-light-ru.png",
+    "badge-2-1440-light-ru.png",
+    "switcher-2-1440-dark-ru.png",
+    "invitations-2-1440-dark-ru.png",
+    "badge-2-1440-dark-ru.png",
+    "switcher-1-390-light-ru.png",
+    "accepted-1-390-light-ru.png",
+    "switcher-1-390-dark-ru.png",
+    "accepted-1-390-dark-ru.png",
+    "switcher-1-768-light-ru.png",
+    "accepted-1-768-light-ru.png",
+    "switcher-1-768-dark-ru.png",
+    "accepted-1-768-dark-ru.png",
+    "switcher-1-1440-light-ru.png",
+    "accepted-1-1440-light-ru.png",
+    "switcher-1-1440-dark-ru.png",
+    "accepted-1-1440-dark-ru.png",
+    "switcher-0-390-light-ru.png",
+    "declined-0-390-light-ru.png",
+    "switcher-0-390-dark-ru.png",
+    "declined-0-390-dark-ru.png",
+    "switcher-0-768-light-ru.png",
+    "declined-0-768-light-ru.png",
+    "switcher-0-768-dark-ru.png",
+    "declined-0-768-dark-ru.png",
+    "switcher-0-1440-light-ru.png",
+    "declined-0-1440-light-ru.png",
+    "switcher-0-1440-dark-ru.png",
+    "declined-0-1440-dark-ru.png"
+  ],
+  "checks": [
+    {
+      "key": "en-light-390-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-390-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-390-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Inbox, 2 new: 0 unread updates · 2 invitations",
+      "panelHeight": 457.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Inbox, 2 new: 0 unread updates · 2 invitations",
+      "panelHeight": 457.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Inbox, 2 new: 0 unread updates · 2 invitations",
+      "panelHeight": 402.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Inbox, 2 new: 0 unread updates · 2 invitations",
+      "panelHeight": 402.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 253
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Pending invitations (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 93.75,
+        "height": 32
+      },
+      "decline": {
+        "width": 99.36,
+        "height": 32
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Inbox, 2 new: 0 unread updates · 2 invitations",
+      "panelHeight": 354.42,
+      "inviteButtons": [32, 32],
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 253
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Pending invitations (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 93.75,
+        "height": 32
+      },
+      "decline": {
+        "width": 99.36,
+        "height": 32
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Inbox, 2 new: 0 unread updates · 2 invitations",
+      "panelHeight": 354.42,
+      "inviteButtons": [32, 32],
+      "docOverflow": 0
+    },
+    {
+      "key": "shortcut-keyboard",
+      "kind": "focus",
+      "activeElementId": "inbox-page-title"
+    },
+    {
+      "key": "en-light-390-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-390-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Pending invitations (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 293
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Pending invitations (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 93.75,
+        "height": 32
+      },
+      "decline": {
+        "width": 99.36,
+        "height": 32
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 293
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Pending invitations (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 93.75,
+        "height": 32
+      },
+      "decline": {
+        "width": 99.36,
+        "height": 32
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-390-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-390-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-390-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-768-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-768-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 240
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-light-1440-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 240
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "en-dark-1440-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "focus-after-route-entry",
+      "kind": "focus",
+      "activeElementId": "inbox-page-title"
+    },
+    {
+      "key": "ru-light-390-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-390-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-390-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Входящие: 2 новых: 0 непрочитанных обновлений · 2 приглашения",
+      "panelHeight": 457.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Входящие: 2 новых: 0 непрочитанных обновлений · 2 приглашения",
+      "panelHeight": 457.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Входящие: 2 новых: 0 непрочитанных обновлений · 2 приглашения",
+      "panelHeight": 402.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 261
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Входящие: 2 новых: 0 непрочитанных обновлений · 2 приглашения",
+      "panelHeight": 402.42,
+      "inviteButtons": [44, 44],
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 253
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 104.78,
+        "height": 32
+      },
+      "decline": {
+        "width": 120.03,
+        "height": 32
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Входящие: 2 новых: 0 непрочитанных обновлений · 2 приглашения",
+      "panelHeight": 354.42,
+      "inviteButtons": [32, 32],
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-switcher-2",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 253
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (2)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-invitations-2",
+      "kind": "inbox",
+      "invitationRows": 2,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 104.78,
+        "height": 32
+      },
+      "decline": {
+        "width": 120.03,
+        "height": 32
+      },
+      "tabCountInvitations": "2",
+      "tabCountAll": "2",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-badge-2",
+      "kind": "bell",
+      "badge": "2",
+      "ariaLabel": "Входящие: 2 новых: 0 непрочитанных обновлений · 2 приглашения",
+      "panelHeight": 354.42,
+      "inviteButtons": [32, 32],
+      "docOverflow": 0
+    },
+    {
+      "key": "shortcut-keyboard",
+      "kind": "focus",
+      "activeElementId": "inbox-page-title"
+    },
+    {
+      "key": "ru-light-390-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-390-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 297,
+        "height": 44
+      },
+      "decline": {
+        "width": 297,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 301
+      },
+      "row": {
+        "width": 326,
+        "height": 44
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 324.5,
+        "height": 44
+      },
+      "decline": {
+        "width": 326.5,
+        "height": 44
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 293
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 104.78,
+        "height": 32
+      },
+      "decline": {
+        "width": 120.03,
+        "height": 32
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-switcher-1",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 293
+      },
+      "row": {
+        "width": 326,
+        "height": 40
+      },
+      "label": {
+        "text": "Приглашения ждут ответа (1)",
+        "scrollWidth": 248,
+        "clientWidth": 248,
+        "clipped": false
+      },
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-accepted-1",
+      "kind": "inbox",
+      "invitationRows": 1,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": {
+        "width": 104.78,
+        "height": 32
+      },
+      "decline": {
+        "width": 120.03,
+        "height": 32
+      },
+      "tabCountInvitations": "1",
+      "tabCountAll": "1",
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-390-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-390-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-390-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-768-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 244
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-768-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 240
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-light-1440-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-switcher-0",
+      "kind": "switcher",
+      "dialog": {
+        "width": 340,
+        "height": 240
+      },
+      "row": null,
+      "label": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "ru-dark-1440-declined-0",
+      "kind": "inbox",
+      "invitationRows": 0,
+      "notificationRows": 0,
+      "unreadDots": 0,
+      "readActions": false,
+      "accept": null,
+      "decline": null,
+      "docOverflow": 0
+    },
+    {
+      "key": "focus-after-route-entry",
+      "kind": "focus",
+      "activeElementId": "inbox-page-title"
+    }
+  ],
+  "axe": [
+    {
+      "key": "en-light-390-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "en-light-390-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "en-light-390-badge-2",
+      "violations": []
+    },
+    {
+      "key": "en-dark-390-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "en-dark-390-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "en-dark-390-badge-2",
+      "violations": []
+    },
+    {
+      "key": "en-light-1440-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "en-light-1440-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "en-light-1440-badge-2",
+      "violations": []
+    },
+    {
+      "key": "en-dark-1440-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "en-dark-1440-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "en-dark-1440-badge-2",
+      "violations": []
+    },
+    {
+      "key": "ru-light-390-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "ru-light-390-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "ru-light-390-badge-2",
+      "violations": []
+    },
+    {
+      "key": "ru-dark-390-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "ru-dark-390-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "ru-dark-390-badge-2",
+      "violations": []
+    },
+    {
+      "key": "ru-light-1440-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "ru-light-1440-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "ru-light-1440-badge-2",
+      "violations": []
+    },
+    {
+      "key": "ru-dark-1440-switcher-2",
+      "violations": []
+    },
+    {
+      "key": "ru-dark-1440-invitations-2",
+      "violations": []
+    },
+    {
+      "key": "ru-dark-1440-badge-2",
+      "violations": []
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

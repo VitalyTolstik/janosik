@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   Injectable,
   Logger,
@@ -18,6 +17,9 @@ import { BROADCAST_JOB } from "@/ops/broadcast-queue.service";
 import { MAIL_JOB } from "./mail-queue.service";
 import { MailerService } from "./mailer.service";
 import type { SentEmail } from "./mail.types";
+import { invitationMailId } from "./notification-mail-id";
+
+export { notificationMailId } from "./notification-mail-id";
 
 export interface NotificationMailJob {
   deliveryId: string;
@@ -34,11 +36,6 @@ function smtpReplyCode(error: unknown): number | undefined {
   return typeof error.responseCode === "number"
     ? error.responseCode
     : undefined;
-}
-
-export function notificationMailId(...key: string[]): string {
-  // The prefix keeps even an all-decimal hash valid as a BullMQ custom id.
-  return `notification-${createHash("sha256").update(JSON.stringify(key)).digest("hex")}`;
 }
 
 /**
@@ -163,6 +160,13 @@ export class NotificationDeliveryService
           row.kind === "broadcast"
             ? row.userId === null || broadcastRecipient?.id === row.userId
             : await this.eligible(tx, row);
+        // An ineligible invitation was not sent: delete the row instead of
+        // leaving a finished tombstone, so a later legitimate re-stage of the
+        // same identity can deliver. Only an actual SMTP-accepted row dedupes.
+        if (row.kind === "invitation" && !eligible) {
+          await tx.notificationMail.delete({ where: { id } });
+          return;
+        }
         let failedAttempts = row.attempts;
         let terminalFailure = false;
         if (eligible) {
@@ -202,6 +206,14 @@ export class NotificationDeliveryService
               return;
             }
           }
+        }
+        // A terminal invitation failure (550 or exhausted retries) was not
+        // accepted by SMTP. Delete it rather than finishing it, so a later
+        // legitimate resend of the same identity creates and delivers a fresh
+        // letter; only an accepted row may dedupe.
+        if (row.kind === "invitation" && terminalFailure) {
+          await tx.notificationMail.delete({ where: { id } });
+          return;
         }
         const finishedAt = new Date();
         const delivered = eligible && !terminalFailure;
@@ -249,7 +261,9 @@ export class NotificationDeliveryService
       select: {
         disabledAt: true,
         email: true,
+        emailVerifiedAt: true,
         notifyAttention: true,
+        notifyMentions: true,
         notifyDigest: true,
       },
     });
@@ -259,8 +273,51 @@ export class NotificationDeliveryService
       user.email !== (row.message as unknown as SentEmail).to
     )
       return false;
-    const enabled =
-      row.kind === "attention" ? user.notifyAttention : user.notifyDigest;
+    if (row.kind === "invitation") {
+      // INBOX-10: an invitation letter is transactional. It follows no
+      // preference (`notifyAttention`/`notifyDigest`/`notifyMentions`) and
+      // requires no current membership — only the verified account that owns
+      // the mailbox, and a still-pending, unexpired invitation. A letter
+      // queued before accept/decline is dropped here as well as cancelled
+      // in the accept/decline transaction.
+      if (user.emailVerifiedAt === null || row.boardIds.length !== 1) {
+        return false;
+      }
+      const pending = await tx.boardMember.findFirst({
+        where: {
+          boardId: row.boardIds[0],
+          userId: row.userId,
+          acceptedAt: null,
+          board: { deletedAt: null },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        select: { id: true, role: true, expiresAt: true },
+      });
+      // A role/expiry edit stages a new outbox identity and cancels the old
+      // pending one. This recomputation is the final guard: an older queued
+      // row must not send stale copy even if the cancellation raced.
+      return (
+        pending !== null &&
+        row.id === invitationMailId(pending.id, pending.role, pending.expiresAt)
+      );
+    }
+    let enabled: boolean;
+    if (row.kind === "attention") {
+      // INBOX-08: mention letters follow notifyMentions even when the
+      // preference changed after the letter was staged. The linked in-app row
+      // also proves the event was not withdrawn (comment removed/edited).
+      const notification = await tx.attentionNotification.findFirst({
+        where: { attentionMailId: row.id },
+        select: { type: true },
+      });
+      if (notification === null) return false;
+      enabled =
+        notification.type === "comment.mention"
+          ? user.notifyMentions
+          : user.notifyAttention;
+    } else {
+      enabled = user.notifyDigest;
+    }
     if (!enabled) return false;
     if (row.boardIds.length === 0) return true;
     return (

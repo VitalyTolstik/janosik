@@ -1,14 +1,25 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Archive,
   ArchiveRestore,
   Check,
   ChevronDown,
+  ChevronRight,
   Eye,
   Loader2,
   LogOut,
+  Mail,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -41,11 +52,13 @@ import { routes } from "@/routes";
 import { boardColor } from "@/utils/board-color";
 import type {
   Board,
+  BoardInvitationDto,
   BoardStarterLocale,
   BoardTemplateId,
 } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
+import { onInvitationsChanged } from "@/utils/invitations-events";
 
 /**
  * Board switcher — a premium popover anchored to the header: auto-focused
@@ -286,12 +299,68 @@ function BoardSwitcherPanel({
   // TASK-166: server mode has no 10-board product limit. The runtime config
   // owns the operator cap; local mode falls back to the localStorage guard.
   const serverMode = isApiEnabled();
+  // `null` means "not known yet" (loading or a failed first fetch). The row
+  // is rendered only for a confirmed positive count, so an error can never
+  // masquerade as "0 pending invitations".
+  const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
+    null,
+  );
+  const [invitationsError, setInvitationsError] = useState(false);
+  const invitationRequest = useRef(0);
+  // Stable identity for the cross-surface invitation-change signal.
+  const invitationChangeSource = useMemo(() => ({}), []);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
   const createRef = useRef<HTMLInputElement | null>(null);
   const emptyButtonRef = useRef<HTMLButtonElement | null>(null);
   const createSubmitRef = useRef(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+
+  const loadInvitations = useCallback(async () => {
+    if (!serverMode) return;
+    const request = ++invitationRequest.current;
+    try {
+      const next = await api.listInvitations();
+      if (request !== invitationRequest.current) return;
+      setInvitations(next);
+      setInvitationsError(false);
+    } catch {
+      if (request !== invitationRequest.current) return;
+      // Keep the last confirmed list, if any. A failed refresh must not
+      // replace a real count with zero, and must not close the switcher.
+      setInvitationsError(true);
+    }
+  }, [serverMode]);
+
+  useEffect(() => {
+    if (!serverMode) return;
+    void loadInvitations();
+    const refresh = () => void loadInvitations();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    // Accepting/declining in the bell or on /inbox while this panel is open
+    // (phone sheet or a second window) should update the row immediately.
+    const unsubscribe = onInvitationsChanged(
+      invitationChangeSource,
+      (removedId) => {
+        if (removedId !== undefined) {
+          setInvitations(
+            (current) =>
+              current?.filter((row) => row.id !== removedId) ?? current,
+          );
+        }
+        refresh();
+      },
+    );
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+      unsubscribe();
+    };
+  }, [invitationChangeSource, loadInvitations, serverMode]);
 
   // Only active boards are switchable/navigable; archived ones live in
   // their own section below (restore or delete — no navigation).
@@ -358,6 +427,17 @@ function BoardSwitcherPanel({
     onClose();
     navigate(routes.board(target.id));
   };
+
+  const openInvitations = () => {
+    // The inbox page focuses its title on entry (and its tab on a later tab
+    // change), so closing the popover hands focus to a real destination.
+    onClose();
+    navigate(routes.inboxInvitations);
+  };
+
+  const invitationCount = invitations?.length ?? 0;
+  const showInvitationError =
+    invitationsError && (invitations === null || invitations.length === 0);
 
   const canCreateEmpty = createDraft.trim().length > 0;
 
@@ -898,6 +978,51 @@ function BoardSwitcherPanel({
           </div>
         ) : null}
       </div>
+
+      {/* Pending invitations are decisions, not board navigation. The row is
+          only rendered for a confirmed positive count; loading stays
+          invisible and a failed first load offers retry, never a false zero. */}
+      {invitationCount > 0 || showInvitationError ? (
+        <div className="border-t px-1.5 py-1.5">
+          {invitationCount > 0 ? (
+            <button
+              type="button"
+              data-testid="switcher-invitations"
+              onClick={openInvitations}
+              className="flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui-body text-foreground outline-none transition-colors hover:bg-warning/[0.08] focus-visible:ring-2 focus-visible:ring-ring max-[1024.98px]:min-h-11"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-warning/15 text-(--chip-warning)">
+                <Mail size={15} aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {t("board.switcher.pendingInvitations", {
+                  count: invitationCount,
+                })}
+              </span>
+              <ChevronRight
+                size={14}
+                className="shrink-0 text-muted-foreground"
+                aria-hidden
+              />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="switcher-invitations-error"
+              onClick={() => void loadInvitations()}
+              className="flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui-body text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-[1024.98px]:min-h-11"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <Mail size={15} aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {t("board.switcher.invitationsError")}
+              </span>
+              <RefreshCw size={13} className="shrink-0" aria-hidden />
+            </button>
+          )}
+        </div>
+      ) : null}
 
       {/* Create actions: templates are the primary quick-create; an empty
           board is a separate, explicitly name-gated path. */}

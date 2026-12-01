@@ -273,6 +273,22 @@ describe("comment mentions (TASK-177.12)", () => {
     ).toBe("Code: `@Bob`");
   });
 
+  it("redacts malformed, oversized and bare reserved mention URLs", () => {
+    const oversized = "a".repeat(160);
+    const text = [
+      "[@Alice](https://janosik.invalid/mention/user-1?next=evil#frag)",
+      `[@Bob](https://janosik.invalid/mention/${oversized})`,
+      "https://janosik.invalid/mention/bare-id",
+    ].join(" ");
+    const stripped = stripMentionMarkup(text);
+    expect(stripped).toContain("@Alice");
+    expect(stripped).toContain("@Bob");
+    expect(stripped).toContain("@member");
+    expect(stripped).not.toContain("janosik.invalid");
+    expect(stripped).not.toContain("user-1");
+    expect(stripped).not.toContain(oversized);
+  });
+
   it("bounds an excerpt and removes HTML so a row stays plain text", () => {
     const text = `<img src=x onerror=alert(1)> ${"word ".repeat(80)}`;
     const excerpt = commentPlainExcerpt(text, 40);

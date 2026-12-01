@@ -41,11 +41,18 @@ export function useOpenProfile(): (userId: string) => void {
 interface UserProfileProviderProps {
   /** The board the faces on screen belong to; `undefined` before hydration. */
   boardId: string | undefined;
+  /**
+   * Public share/embed contour: show only the sanitized name and avatar.
+   * The public roster deliberately has no role, email or access facts, so
+   * rendering the member card there would invent them.
+   */
+  publicView?: boolean;
   children: ReactNode;
 }
 
 export function UserProfileProvider({
   boardId,
+  publicView = false,
   children,
 }: UserProfileProviderProps) {
   const [userId, setUserId] = useState<string | null>(null);
@@ -56,6 +63,7 @@ export function UserProfileProvider({
       <UserProfileDialog
         boardId={boardId}
         userId={userId}
+        publicView={publicView}
         onOpenChange={(open) => {
           if (!open) setUserId(null);
         }}
@@ -68,6 +76,8 @@ interface UserProfileDialogProps {
   boardId: string | undefined;
   /** Who to show; `null` closes the dialog. */
   userId: string | null;
+  /** Sanitized public card: name/avatar only, no member facts. */
+  publicView?: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -80,6 +90,7 @@ interface UserProfileDialogProps {
 export function UserProfileDialog({
   boardId,
   userId,
+  publicView = false,
   onOpenChange,
 }: UserProfileDialogProps) {
   return (
@@ -88,7 +99,12 @@ export function UserProfileDialog({
         {/* Keyed by member: the body remounts per person, so `now` — frozen
             at mount for the expiry badge — is fresh for every open. */}
         {userId === null ? null : (
-          <UserProfileBody key={userId} boardId={boardId} userId={userId} />
+          <UserProfileBody
+            key={userId}
+            boardId={boardId}
+            userId={userId}
+            publicView={publicView}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -98,9 +114,11 @@ export function UserProfileDialog({
 function UserProfileBody({
   boardId,
   userId,
+  publicView = false,
 }: {
   boardId: string | undefined;
   userId: string;
+  publicView?: boolean;
 }) {
   const { t, lang } = useI18n();
   const { user } = useAuth();
@@ -149,51 +167,58 @@ function UserProfileBody({
             {email || t("profile.title")}
           </DialogDescription>
         </div>
-        <span
-          data-testid="user-profile-status"
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-ui-label font-medium",
-            online
-              ? "border-success/40 bg-success/10 text-(--chip-green)"
-              : "border-border bg-muted text-muted-foreground",
-          )}
-        >
+        {publicView ? null : (
           <span
-            aria-hidden
+            data-testid="user-profile-status"
             className={cn(
-              "h-1.5 w-1.5 rounded-full",
-              online ? "bg-success" : "bg-muted-foreground/50",
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-ui-label font-medium",
+              online
+                ? "border-success/40 bg-success/10 text-(--chip-green)"
+                : "border-border bg-muted text-muted-foreground",
             )}
-          />
-          {online ? t("profile.online") : t("profile.offline")}
-        </span>
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                online ? "bg-success" : "bg-muted-foreground/50",
+              )}
+            />
+            {online ? t("profile.online") : t("profile.offline")}
+          </span>
+        )}
       </DialogHeader>
 
-      <dl
-        data-testid="user-profile-facts"
-        className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-3 text-ui-body"
-      >
-        <dt className="text-muted-foreground">{t("profile.role")}</dt>
-        <dd data-testid="user-profile-role" className="text-right font-medium">
-          {member ? t(ROLE_KEYS[member.role]) : "—"}
-        </dd>
-        {member?.role === "VIEWER" ? (
-          <>
-            <dt className="text-muted-foreground">{t("profile.access")}</dt>
-            <dd
-              data-testid="user-profile-access"
-              className={cn("text-right", expired && "text-danger")}
-            >
-              {member.expiresAt === null
-                ? t("board.members.expires.never")
-                : t("board.members.expires.until", {
-                    date: formatDateOnly(member.expiresAt, lang),
-                  })}
-              {expired ? ` · ${t("board.members.expires.expired")}` : ""}
-            </dd>
-          </>
-        ) : null}
-      </dl>
+      {publicView ? null : (
+        <dl
+          data-testid="user-profile-facts"
+          className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-3 text-ui-body"
+        >
+          <dt className="text-muted-foreground">{t("profile.role")}</dt>
+          <dd
+            data-testid="user-profile-role"
+            className="text-right font-medium"
+          >
+            {member ? t(ROLE_KEYS[member.role]) : "—"}
+          </dd>
+          {member?.role === "VIEWER" ? (
+            <>
+              <dt className="text-muted-foreground">{t("profile.access")}</dt>
+              <dd
+                data-testid="user-profile-access"
+                className={cn("text-right", expired && "text-danger")}
+              >
+                {member.expiresAt === null
+                  ? t("board.members.expires.never")
+                  : t("board.members.expires.until", {
+                      date: formatDateOnly(member.expiresAt, lang),
+                    })}
+                {expired ? ` · ${t("board.members.expires.expired")}` : ""}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      )}
     </>
   );
 }

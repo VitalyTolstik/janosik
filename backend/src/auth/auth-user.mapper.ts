@@ -19,6 +19,7 @@ export const AUTH_USER_SELECT = {
   emailVerifiedAt: true,
   notifyDigest: true,
   notifyAttention: true,
+  notifyMentions: true,
   locale: true,
   createdAt: true,
 } satisfies Prisma.UserSelect;
@@ -45,6 +46,8 @@ export function toAuthUser(user: AuthUserRow): AuthUser {
     ...(user.notifyDigest ? {} : { notifyDigest: false }),
     // TASK-166.9: same convention for the immediate attention e-mails.
     ...(user.notifyAttention ? {} : { notifyAttention: false }),
+    // INBOX-08: mention e-mails default on; the in-app row is unaffected.
+    ...(user.notifyMentions ? {} : { notifyMentions: false }),
     // Announcement localization: omitted while the account has not chosen a
     // language yet, so old accounts keep their browser language until the
     // client adopts it once on the next sign-in.

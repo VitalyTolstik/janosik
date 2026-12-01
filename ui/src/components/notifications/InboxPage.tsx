@@ -25,6 +25,7 @@ import type {
   AttentionNotificationDto,
   AttentionNotificationPage,
   BoardInvitationDto,
+  UserSseEvent,
 } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
@@ -35,6 +36,7 @@ import {
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { usePersonalEvents } from "@/hooks/use-personal-events";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
@@ -43,11 +45,24 @@ import { accountPath } from "@/utils/account-nav";
 import { appShareUrl } from "@/utils/app-path";
 import { copyText } from "@/utils/clipboard";
 import {
+  applyInvitationCreated,
+  applyInvitationResolved,
+  applyNotificationCreated,
+  applyNotificationRead,
+  applyNotificationReadAll,
+  matchesFilter,
+  tabAsFilter,
+} from "@/utils/inbox-live";
+import {
   INBOX_TABS,
   inboxTabFromSearch,
   isInboxTab,
   type InboxTab,
 } from "@/utils/inbox-tab";
+import {
+  announceInvitationsChanged,
+  onInvitationsChanged,
+} from "@/utils/invitations-events";
 
 /**
  * `/inbox` — the full personal inbox (INBOX-04).
@@ -151,13 +166,28 @@ export function InboxPage() {
   const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
     serverMode ? null : [],
   );
+  const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const [invitationsError, setInvitationsError] = useState(false);
   const [invitationBusyId, setInvitationBusyId] = useState<string | null>(null);
 
   const pageRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pageRequest = useRef(0);
+  const pageVersion = useRef(0);
   const invitationRequest = useRef(0);
+  const invitationVersion = useRef(0);
+  const loadPageRef = useRef<(tab: InboxTab, soft?: boolean) => Promise<void>>(
+    async () => undefined,
+  );
+  const loadInvitationsRef = useRef<() => Promise<void>>(async () => undefined);
+  /** Answered invitations; a delayed created frame must not revive them. */
+  const resolvedInvitations = useRef(new Set<string>());
+  const pageStateRef = useRef<AttentionNotificationPage | null>(null);
+  const countsRef = useRef<AttentionNotificationCounts | null>(null);
+  /** Rows this tab already marked read; a delayed duplicate must not revive them. */
+  const readIds = useRef(new Set<string>());
+  // Stable identity for the cross-surface invitation-change signal.
+  const invitationChangeSource = useMemo(() => ({}), []);
   const focusedTab = useRef<InboxTab>(activeTab);
   // Handlers started under one filter may finish after the user switched
   // tabs or pressed "Unread only". Their finally-refetch must read the live
@@ -218,20 +248,47 @@ export function InboxPage() {
   const loadInvitations = useCallback(async () => {
     if (!serverMode) return;
     const request = ++invitationRequest.current;
+    const version = invitationVersion.current;
     try {
       const next = await api.listInvitations();
       if (request !== invitationRequest.current) return;
-      setInvitations(next);
+      if (version !== invitationVersion.current) {
+        if (request === invitationRequest.current) {
+          window.setTimeout(() => {
+            if (request === invitationRequest.current) {
+              void loadInvitationsRef.current();
+            }
+          }, 250);
+        }
+        return;
+      }
+      setInvitations(
+        next.filter((row) => !resolvedInvitations.current.has(row.id)),
+      );
       setInvitationsError(false);
     } catch {
       if (request === invitationRequest.current) setInvitationsError(true);
     }
   }, [serverMode]);
 
+  useEffect(() => {
+    if (!serverMode) return;
+    return onInvitationsChanged(invitationChangeSource, (removedId) => {
+      if (removedId !== undefined) {
+        setInvitations(
+          (current) =>
+            current?.filter((row) => row.id !== removedId) ?? current,
+        );
+      }
+      void loadInvitations();
+    });
+  }, [invitationChangeSource, loadInvitations, serverMode]);
+
   const loadPage = useCallback(
     async (tab: InboxTab, soft = false) => {
       if (!serverMode) return;
       const request = ++pageRequest.current;
+      const version = pageVersion.current;
       if (!soft) {
         setLoading(true);
         setPage(null);
@@ -246,6 +303,18 @@ export function InboxPage() {
           limit: 50,
         });
         if (request !== pageRequest.current) return;
+        if (version !== pageVersion.current) {
+          // A personal frame landed while this snapshot was in flight. Keep
+          // the live row/count and re-read instead of overwriting it.
+          if (request === pageRequest.current) {
+            window.setTimeout(() => {
+              if (request === pageRequest.current) {
+                void loadPageRef.current(tab, true);
+              }
+            }, 250);
+          }
+          return;
+        }
         setPage(next);
         setCounts(next.counts);
       } catch {
@@ -257,9 +326,143 @@ export function InboxPage() {
     [serverMode],
   );
 
+  useEffect(() => {
+    loadPageRef.current = loadPage;
+  }, [loadPage]);
+  useEffect(() => {
+    loadInvitationsRef.current = loadInvitations;
+  }, [loadInvitations]);
+
   const reloadCurrentPage = useCallback(() => {
     void loadPage(activeTabRef.current, true);
   }, [loadPage]);
+
+  useEffect(() => {
+    pageStateRef.current = page;
+  }, [page]);
+  useEffect(() => {
+    countsRef.current = counts;
+  }, [counts]);
+  useEffect(() => {
+    invitationsRef.current = invitations;
+  }, [invitations]);
+
+  const refreshAll = useCallback(() => {
+    reloadCurrentPage();
+    void loadInvitations();
+  }, [loadInvitations, reloadCurrentPage]);
+
+  /**
+   * INBOX-09: the personal stream feeds the page without a reload. Counts
+   * always follow the frame; rows follow only when they belong to the open
+   * tab and the current unread-only filter. Duplicate frames are idempotent,
+   * and a snapshot that started before a frame is discarded by the version
+   * guard in `loadPage`/`loadInvitations`.
+   */
+  const handlePersonalEvent = useCallback(
+    (event: UserSseEvent) => {
+      switch (event.type) {
+        case "notification.created": {
+          pageVersion.current += 1;
+          const current = pageStateRef.current;
+          if (current !== null) {
+            const item = readIds.current.has(event.item.id)
+              ? { ...event.item, readAt: event.item.readAt ?? Date.now() }
+              : event.item;
+            const result = applyNotificationCreated(
+              current,
+              countsRef.current,
+              item,
+              tabAsFilter(activeTabRef.current),
+              unreadOnlyRef.current,
+              50,
+            );
+            pageStateRef.current = result.page;
+            countsRef.current = result.counts;
+            setPage(result.page);
+            if (result.counts !== null) setCounts(result.counts);
+          } else {
+            void loadPage(activeTabRef.current, true);
+          }
+          break;
+        }
+        case "notification.read": {
+          pageVersion.current += 1;
+          readIds.current.add(event.id);
+          const current = pageStateRef.current;
+          if (current === null) break;
+          const result = applyNotificationRead(
+            current,
+            countsRef.current,
+            event.id,
+            event.unreadCount,
+            unreadOnlyRef.current,
+            activeTabRef.current,
+          );
+          pageStateRef.current = result.page;
+          countsRef.current = result.counts;
+          setPage(result.page);
+          if (result.counts !== null) setCounts(result.counts);
+          if (!result.found) reloadCurrentPage();
+          break;
+        }
+        case "notification.read_all": {
+          pageVersion.current += 1;
+          const current = pageStateRef.current;
+          if (current !== null) {
+            for (const row of current.items) {
+              if (matchesFilter(event.category, row.category)) {
+                readIds.current.add(row.id);
+              }
+            }
+          }
+          if (current === null) {
+            countsRef.current = event.counts;
+            setCounts(event.counts);
+            break;
+          }
+          const result = applyNotificationReadAll(
+            current,
+            event.counts,
+            event.category,
+            unreadOnlyRef.current,
+            activeTabRef.current,
+          );
+          pageStateRef.current = result.page;
+          countsRef.current = result.counts;
+          setPage(result.page);
+          setCounts(result.counts);
+          break;
+        }
+        case "invitation.created": {
+          invitationVersion.current += 1;
+          if (resolvedInvitations.current.has(event.invitation.id)) break;
+          if (invitationsRef.current === null) {
+            void loadInvitations();
+            break;
+          }
+          setInvitations((current) =>
+            applyInvitationCreated(current, event.invitation),
+          );
+          break;
+        }
+        case "invitation.resolved": {
+          invitationVersion.current += 1;
+          resolvedInvitations.current.add(event.id);
+          setInvitations((current) =>
+            applyInvitationResolved(current, event.id),
+          );
+          if (event.resolution === "accepted") void refreshBoards();
+          break;
+        }
+        case "keepalive":
+          break;
+      }
+    },
+    [loadInvitations, loadPage, refreshBoards, reloadCurrentPage],
+  );
+
+  usePersonalEvents(handlePersonalEvent, refreshAll, serverMode);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -307,6 +510,8 @@ export function InboxPage() {
   const handleMarkRead = (item: AttentionNotificationDto) => {
     if (item.readAt !== null) return;
     pageRequest.current += 1;
+    pageVersion.current += 1;
+    readIds.current.add(item.id);
     setPage(
       (current) =>
         current && {
@@ -333,6 +538,7 @@ export function InboxPage() {
         );
       })
       .catch(() => {
+        readIds.current.delete(item.id);
         toast.error(t("notifications.inbox.markReadError"));
       })
       .finally(() => {
@@ -343,6 +549,8 @@ export function InboxPage() {
   const handleMarkUnread = (item: AttentionNotificationDto) => {
     if (item.readAt === null) return;
     pageRequest.current += 1;
+    pageVersion.current += 1;
+    readIds.current.delete(item.id);
     setPage(
       (current) =>
         current && {
@@ -381,6 +589,7 @@ export function InboxPage() {
       const result = await api.markAllAttentionRead({
         category: activeTab === "all" ? "all" : activeTab,
       });
+      pageVersion.current += 1;
       setCounts(result.counts);
     } catch {
       toast.error(t("notifications.inbox.markAllError"));
@@ -394,6 +603,13 @@ export function InboxPage() {
     setInvitationBusyId(invitation.id);
     try {
       await api.acceptInvitation(invitation.id);
+      invitationVersion.current += 1;
+      resolvedInvitations.current.add(invitation.id);
+      setInvitations(
+        (current) =>
+          current?.filter((row) => row.id !== invitation.id) ?? current,
+      );
+      announceInvitationsChanged(invitationChangeSource, invitation.id);
       toast.success(
         t("notifications.accepted", { title: invitation.boardTitle }),
       );
@@ -412,6 +628,13 @@ export function InboxPage() {
     setInvitationBusyId(invitation.id);
     try {
       await api.declineInvitation(invitation.id);
+      invitationVersion.current += 1;
+      resolvedInvitations.current.add(invitation.id);
+      setInvitations(
+        (current) =>
+          current?.filter((row) => row.id !== invitation.id) ?? current,
+      );
+      announceInvitationsChanged(invitationChangeSource, invitation.id);
       toast.info(t("notifications.declined", { title: invitation.boardTitle }));
       await loadInvitations();
       reloadCurrentPage();

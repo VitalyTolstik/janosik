@@ -128,13 +128,17 @@ describe("last administrator revalidation", () => {
       const boards = new BoardsService(
         prisma as unknown as PrismaService,
         writer as unknown as BoardWriteService,
-        { publish: jest.fn() } as unknown as RealtimeService,
+        {
+          publish: jest.fn(),
+          publishUser: jest.fn(),
+        } as unknown as RealtimeService,
         {} as AttentionService,
         {} as SecurityAuditService,
         {
           load: jest.fn(),
           loadWithRevision: jest.fn(),
         } as unknown as BoardAggregateLoader,
+        { kick: jest.fn() } as never,
       );
       const call =
         operation === "demote"
@@ -179,6 +183,7 @@ describe("concurrent invitation decisions", () => {
         }),
       },
       activity: { create: jest.fn().mockResolvedValue({}) },
+      notificationMail: { deleteMany: jest.fn().mockResolvedValue({}) },
     };
     const prisma = {
       user: {
@@ -212,7 +217,10 @@ describe("concurrent invitation decisions", () => {
     const service = new InvitationsService(
       prisma as unknown as PrismaService,
       observedWriter as unknown as BoardWriteService,
-      { publish: jest.fn() } as unknown as RealtimeService,
+      {
+        publish: jest.fn(),
+        publishUser: jest.fn(),
+      } as unknown as RealtimeService,
     );
     const accept = service.accept("user", "invite");
     await acceptQueued.promise;

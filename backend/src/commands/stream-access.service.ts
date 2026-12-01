@@ -84,51 +84,64 @@ export class StreamAccessService {
         (await this.apiTokens.isActive(principal.apiTokenId, boardId))
       );
     }
-    if (principal?.via === "jwt") {
-      if (
-        principal.accessTokenExpiresAt !== undefined &&
-        principal.accessTokenExpiresAt <= Date.now()
-      ) {
-        return false;
-      }
-      // Credential/disable fields never ride in the snapshot: a password
-      // change or block must close an open stream on the next tick.
-      const user = await this.prisma.user.findUnique({
-        where: { id: userId },
-        select: {
-          id: true,
-          email: true,
-          passwordHash: true,
-          emailVerifiedAt: true,
-          disabledAt: true,
+    return this.userStreamAllowed(userId, principal);
+  }
+
+  /**
+   * Re-validate an open personal inbox stream (INBOX-09). Only a browser
+   * session may hold one, so a PAT is always refused. The checks mirror the
+   * board stream's JWT branch: token expiry, disabled account, security stamp
+   * and the refresh family (logout). A transient database error is caught by
+   * the caller and keeps the stream open for the next tick.
+   */
+  async userStreamAllowed(
+    userId: string,
+    principal: AuthPrincipal | undefined,
+  ): Promise<boolean> {
+    if (principal?.via !== "jwt") return false;
+    if (
+      principal.accessTokenExpiresAt !== undefined &&
+      principal.accessTokenExpiresAt <= Date.now()
+    ) {
+      return false;
+    }
+    // Credential/disable fields never ride in the snapshot: a password
+    // change or block must close an open stream on the next tick.
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        passwordHash: true,
+        emailVerifiedAt: true,
+        disabledAt: true,
+      },
+    });
+    if (user === null || user.disabledAt !== null) return false;
+    // Impersonation tokens are signed without a stamp; their short TTL and
+    // read-only policy are the control. A normal session must still match
+    // the current credentials.
+    if (
+      principal.impersonatedBy == null &&
+      principal.stamp !== undefined &&
+      principal.stamp !== securityStamp(user)
+    ) {
+      return false;
+    }
+    // Logout/refresh revoke the family, not the already-minted access
+    // token. Without this row the stream would remain readable for the
+    // access token's full lifetime after sign-out.
+    if (principal.sessionFamilyId !== undefined) {
+      const live = await this.prisma.refreshToken.findFirst({
+        where: {
+          userId,
+          familyId: principal.sessionFamilyId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
         },
+        select: { id: true },
       });
-      if (user === null || user.disabledAt !== null) return false;
-      // Impersonation tokens are signed without a stamp; their short TTL and
-      // read-only policy are the control. A normal session must still match
-      // the current credentials.
-      if (
-        principal.impersonatedBy == null &&
-        principal.stamp !== undefined &&
-        principal.stamp !== securityStamp(user)
-      ) {
-        return false;
-      }
-      // Logout/refresh revoke the family, not the already-minted access
-      // token. Without this row the stream would remain readable for the
-      // access token's full lifetime after sign-out.
-      if (principal.sessionFamilyId !== undefined) {
-        const live = await this.prisma.refreshToken.findFirst({
-          where: {
-            userId,
-            familyId: principal.sessionFamilyId,
-            revokedAt: null,
-            expiresAt: { gt: new Date() },
-          },
-          select: { id: true },
-        });
-        if (live === null) return false;
-      }
+      if (live === null) return false;
     }
     return true;
   }

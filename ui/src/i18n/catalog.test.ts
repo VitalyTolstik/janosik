@@ -85,6 +85,31 @@ describe("INBOX-03 inbox panel", () => {
   });
 });
 
+describe("INBOX-05 board switcher invitation shortcut", () => {
+  const keys = [
+    "board.switcher.pendingInvitations",
+    "board.switcher.invitationsError",
+  ];
+
+  it("has the shortcut catalog in EN and RU", () => {
+    for (const key of keys) {
+      for (const [locale, catalog] of Object.entries(CATALOGS)) {
+        expect(catalog[key], `${locale}:${key}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("keeps the pending count placeholder in sync", () => {
+    const key = "board.switcher.pendingInvitations";
+    const placeholders = (value: string) =>
+      [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
+    expect(placeholders(CATALOGS.en[key]!)).toEqual(
+      placeholders(CATALOGS.ru[key]!),
+    );
+    expect(placeholders(CATALOGS.en[key]!)).toEqual(["count"]);
+  });
+});
+
 describe("TASK-177.20 saved views", () => {
   const keys = Object.keys(en).filter((key) => key.startsWith("savedViews."));
 

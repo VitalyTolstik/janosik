@@ -17,6 +17,7 @@ const user = {
   avatarPath: null,
   notifyDigest: true,
   notifyAttention: true,
+  notifyMentions: true,
   locale: null,
   createdAt: new Date(),
 } satisfies User;

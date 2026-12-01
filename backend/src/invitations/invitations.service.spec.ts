@@ -24,6 +24,7 @@ describe("InvitationsService.accept membership lock", () => {
         delete: jest.fn(),
       },
       activity: { create: jest.fn().mockResolvedValue({}) },
+      notificationMail: { deleteMany: jest.fn().mockResolvedValue({}) },
     };
     const run = jest.fn(
       async (
@@ -36,7 +37,7 @@ describe("InvitationsService.accept membership lock", () => {
     const service = new InvitationsService(
       prisma,
       { run } as never,
-      { publish: jest.fn() } as never,
+      { publish: jest.fn(), publishUser: jest.fn() } as never,
     );
 
     await service.accept("invitee-1", "invite-1");
@@ -50,6 +51,56 @@ describe("InvitationsService.accept membership lock", () => {
     expect(tx.boardMember.update).toHaveBeenCalledWith({
       where: { id: "invite-1" },
       data: { acceptedAt: expect.any(Date) },
+    });
+    // INBOX-10: a letter still queued for this invitation must not arrive
+    // after the invitation was accepted.
+    expect(tx.notificationMail.deleteMany).toHaveBeenCalledWith({
+      where: {
+        kind: "invitation",
+        userId: "invitee-1",
+        boardIds: { has: "board-1" },
+        finishedAt: null,
+      },
+    });
+  });
+
+  it("cancels a queued invitation letter when the invitation is declined", async () => {
+    const invitation = {
+      id: "invite-1",
+      boardId: "board-1",
+      role: "MEMBER",
+      expiresAt: null,
+    };
+    const prisma = {
+      boardMember: { findFirst: jest.fn().mockResolvedValue(invitation) },
+    } as unknown as PrismaService;
+    const tx = {
+      boardMember: {
+        findFirst: jest.fn().mockResolvedValue(invitation),
+        delete: jest.fn().mockResolvedValue(invitation),
+      },
+      activity: { create: jest.fn().mockResolvedValue({}) },
+      notificationMail: { deleteMany: jest.fn().mockResolvedValue({}) },
+    };
+    const run = jest.fn(
+      async (_boardId: string, fn: (client: unknown) => Promise<unknown>) =>
+        fn(tx),
+    );
+    const service = new InvitationsService(
+      prisma,
+      { run } as never,
+      { publish: jest.fn(), publishUser: jest.fn() } as never,
+    );
+
+    await service.decline("invitee-1", "invite-1");
+
+    expect(tx.notificationMail.deleteMany).toHaveBeenCalledWith({
+      where: {
+        kind: "invitation",
+        userId: "invitee-1",
+        boardIds: { has: "board-1" },
+        finishedAt: null,
+      },
     });
   });
 });

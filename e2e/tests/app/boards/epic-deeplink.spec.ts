@@ -1,0 +1,318 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+
+import { login } from "@/fixtures/auth.js";
+import type { BoardFixture } from "@/fixtures/board.js";
+import { expect, test } from "@/fixtures/collaboration.js";
+import { appUrl } from "@/helpers/urls.js";
+
+const visualDir = process.env.E2E_JC092_VISUAL_DIR;
+const copyLabel = { en: "Copy link", ru: "Скопировать ссылку" };
+const success = { en: "Epic link copied", ru: "Ссылка на эпик скопирована" };
+const failure = {
+  en: "Could not copy the epic link",
+  ru: "Не удалось скопировать ссылку на эпик",
+};
+
+async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
+  const isRu = lang === "ru";
+  const title = isRu
+    ? "Повтор платежа при временном сбое"
+    : "Payment retries during a temporary outage";
+  const description = isRu
+    ? "Повторяем временно отклонённые платежи без повторного списания."
+    : "Retry temporarily declined payments without charging the customer twice.";
+  const profile = await board.api.patch("/api/v1/users/me", {
+    data: { displayName: isRu ? "Анна Смирнова" : "Anna Smith", locale: lang },
+  });
+  expect(profile.ok()).toBe(true);
+  await board.command({
+    type: "RENAME_BOARD",
+    title: isRu ? "Подготовка релиза" : "Release planning",
+  });
+  const backlog = await board.column(isRu ? "Бэклог" : "Backlog");
+  const doing = await board.column(isRu ? "В работе" : "In progress");
+  const epicId = randomUUID();
+  await board.command({
+    type: "ADD_EPIC",
+    epic: {
+      id: epicId,
+      title,
+      description,
+      color: "rose",
+      status: "active",
+      position: 0,
+      ownerId: board.userId,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  });
+  await board.command({
+    type: "ADD_CARD",
+    newCardId: randomUUID(),
+    columnId: backlog,
+    title: isRu ? "Описать правила повторов" : "Document retry rules",
+    epicId,
+  });
+  await board.command({
+    type: "ADD_CARD",
+    newCardId: randomUUID(),
+    columnId: doing,
+    title: isRu ? "Добавить счётчик повторов" : "Add a retry counter",
+    epicId,
+  });
+  const boardUrl = new URL(`board/${board.id}`, appUrl).href;
+  return {
+    title,
+    description,
+    boardUrl,
+    epicUrl: `${boardUrl}?epic=${epicId}`,
+  };
+}
+
+test("copies the epic URL, opens a middle-click tab, and follows board history", async ({
+  board,
+  context,
+  page,
+}) => {
+  const { title, description, boardUrl, epicUrl } = await seedEpic(board);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await board.open(page);
+  const filteredBoard = `${boardUrl}?f.hasEpic=1`;
+  await page.goto(filteredBoard);
+  const tile = page.getByTestId("backlog-epic").filter({ hasText: title });
+  const name = tile.getByRole("button", { name: title, exact: true });
+
+  await name.click({ button: "right" });
+  await page.getByRole("button", { name: copyLabel.en, exact: true }).click();
+  await expect(page.getByTestId("toast")).toContainText(success.en);
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(epicUrl);
+  await expect(page).toHaveURL(filteredBoard);
+  await expect(tile.getByTestId("epic-tile-menu")).toBeFocused();
+
+  const newTab = context.waitForEvent("page");
+  await name.click({ button: "middle" });
+  const epicTab = await newTab;
+  await expect(epicTab).toHaveURL(epicUrl);
+  await expect(epicTab.getByRole("dialog", { name: title })).toBeVisible();
+  await expect(page).toHaveURL(filteredBoard);
+  await epicTab.close();
+
+  const detail = page.getByRole("dialog", { name: title });
+  await name.click();
+  await expect(detail).toBeVisible();
+  await page.goBack();
+  await expect(detail).toBeHidden();
+  await expect(name).toBeFocused();
+  await page.goForward();
+  await expect(detail).toBeVisible();
+  await page.reload();
+  await expect(detail.getByText(description)).toBeVisible();
+
+  const copy = detail.getByRole("button", { name: copyLabel.en });
+  await page.mouse.move(0, 0);
+  await expect(copy).toHaveCSS("opacity", "0");
+  await detail.getByText("EP-1", { exact: true }).hover();
+  await expect(copy).toHaveCSS("opacity", "1");
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Tab");
+  await expect(copy).toBeFocused();
+  await expect(copy).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("tooltip")).toHaveText(copyLabel.en);
+  await page.evaluate(() => navigator.clipboard.writeText("before copy"));
+  await page.keyboard.press("Enter");
+  await expect(detail.getByRole("status")).toHaveText(success.en);
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(epicUrl);
+  await detail.getByTestId("dialog-close").click();
+  await expect(detail).toBeHidden();
+  await expect(page).toHaveURL(filteredBoard);
+});
+
+test("uses board membership for direct links and lets a viewer copy", async ({
+  board,
+  partner,
+  partnerBrowser,
+}) => {
+  const { title, epicUrl, description } = await seedEpic(board);
+  const { page } = partnerBrowser;
+  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  await page.goto(epicUrl);
+  await expect(
+    page.getByRole("heading", { name: "Board not found" }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: title })).toHaveCount(0);
+
+  await partner.invite("VIEWER");
+  await partner.accept();
+  await page.reload();
+  const detail = page.getByRole("dialog", { name: title });
+  await expect(detail.getByText(description)).toBeVisible();
+  await expect(
+    detail.getByRole("button", { name: copyLabel.en }),
+  ).toBeAttached();
+  await expect(detail.getByTestId("epic-detail-actions")).toHaveCount(0);
+});
+
+test.describe("touch", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+
+  test("keeps the copy button visible and tappable without hover", async ({
+    board,
+    context,
+    page,
+  }) => {
+    const { title, epicUrl } = await seedEpic(board);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await board.open(page);
+    await page.goto(epicUrl);
+    expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(
+      true,
+    );
+
+    const copy = page.getByRole("dialog", { name: title }).getByRole("button", {
+      name: copyLabel.en,
+    });
+    await expect(copy).toHaveCSS("opacity", "1");
+    await expect(copy).toHaveCSS("width", "44px");
+    await copy.tap();
+    await expect(page.getByTestId("toast")).toContainText(success.en);
+  });
+});
+
+if (visualDir) {
+  for (const width of [390, 768, 1440, 1920]) {
+    for (const theme of ["light", "dark"] as const) {
+      for (const lang of ["en", "ru"] as const) {
+        test(`visual evidence at ${width}px / ${theme} / ${lang}`, async ({
+          board,
+          context,
+          page,
+        }) => {
+          const height =
+            width === 390
+              ? 844
+              : width === 768
+                ? 1024
+                : width === 1440
+                  ? 900
+                  : 1080;
+          const { title, boardUrl, epicUrl } = await seedEpic(board, lang);
+          await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+          await page.setViewportSize({ width, height });
+          await page.emulateMedia({
+            colorScheme: theme,
+            reducedMotion: "reduce",
+          });
+          await page.addInitScript(
+            (locale) => localStorage.setItem("janosik-lang", locale),
+            lang,
+          );
+          await login(page, board.user);
+          await expect(page.getByTestId("account-trigger")).toBeVisible();
+          await page.goto(boardUrl);
+          await expect(page.locator("html")).toHaveAttribute(
+            "lang",
+            new RegExp(`^${lang}`),
+          );
+          await expect(page.locator("html")).toHaveClass(
+            new RegExp(`\\b${theme}\\b`),
+          );
+          await page.evaluate(() => document.fonts.ready);
+          const shoot = async (scene: string) => {
+            await page.screenshot({
+              path: resolve(
+                visualDir,
+                `${scene}-${width}-${theme}-${lang}.png`,
+              ),
+              animations: "disabled",
+            });
+          };
+
+          const name = page
+            .getByTestId("backlog-epic")
+            .getByRole("button", { name: title, exact: true });
+          await name.click({ button: "right" });
+          const menuCopy = page.getByRole("button", {
+            name: copyLabel[lang],
+            exact: true,
+          });
+          await menuCopy.hover();
+          const menuBox = (await page.getByRole("dialog").boundingBox())!;
+          expect(menuBox.x).toBeGreaterThanOrEqual(0);
+          expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
+          await shoot("menu");
+
+          await page.goto(epicUrl);
+          const detail = page.getByRole("dialog", { name: title });
+          const key = detail.getByText("EP-1", { exact: true });
+          const copy = detail.getByRole("button", { name: copyLabel[lang] });
+          await key.hover();
+          await expect(copy).toHaveCSS("opacity", "1");
+          const header = detail.locator("header");
+          expect(
+            await header.evaluate((element) => element.scrollWidth),
+          ).toBeLessThanOrEqual(
+            await header.evaluate((element) => element.clientWidth),
+          );
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          const iconBox = (await copy.boundingBox())!;
+          const titleBox = (await detail
+            .getByRole("heading", { name: title })
+            .boundingBox())!;
+          expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(titleBox.y);
+          expect(iconBox.x).toBeGreaterThanOrEqual(0);
+          expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(width);
+          await shoot("hover");
+
+          await page.mouse.move(0, 0);
+          await page.keyboard.press("Tab");
+          await expect(copy).toBeFocused();
+          const tooltip = page.getByRole("tooltip");
+          await expect(tooltip).toHaveText(copyLabel[lang]);
+          const tooltipBox = (await page
+            .locator("[data-radix-popper-content-wrapper]")
+            .filter({ has: tooltip })
+            .boundingBox())!;
+          expect(tooltipBox.y).toBeGreaterThanOrEqual(0);
+          expect(tooltipBox.y + tooltipBox.height).toBeLessThanOrEqual(
+            titleBox.y,
+          );
+          await shoot("focus");
+          await page.keyboard.press("Enter");
+          await expect(page.getByTestId("toast")).toContainText(success[lang]);
+          await shoot("toast");
+
+          if (
+            (width === 390 && theme === "dark" && lang === "ru") ||
+            (width === 1440 && theme === "light" && lang === "en")
+          ) {
+            await expect(page.getByTestId("toast")).toHaveCount(0);
+            await page.evaluate(() => {
+              navigator.clipboard.writeText = () =>
+                Promise.reject(new Error("Clipboard unavailable"));
+              document.execCommand = () => false;
+            });
+            await page.keyboard.press("Enter");
+            const error = page
+              .getByTestId("toast")
+              .filter({ hasText: failure[lang] });
+            await expect(error).toBeVisible();
+            await expect(error).toHaveAttribute("data-variant", "error");
+            await expect(copy).toBeFocused();
+            await shoot("error");
+          }
+        });
+      }
+    }
+  }
+}

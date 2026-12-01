@@ -70,21 +70,30 @@ function makePrisma(options: {
   };
 }
 
-function makeService(prisma: PrismaService): AttentionService {
+function makeService(prisma: PrismaService) {
   const delivery = {
     kick: jest.fn().mockResolvedValue(undefined),
   } as unknown as NotificationDeliveryService;
   const templates = {
     attentionEmail: jest.fn(),
   } as unknown as EmailTemplateService;
-  return new AttentionService(prisma, delivery, templates);
+  const realtime = { publishUser: jest.fn() };
+  return {
+    service: new AttentionService(
+      prisma,
+      delivery,
+      templates,
+      realtime as never,
+    ),
+    realtime,
+  };
 }
 
 describe("AttentionService read model v2 (INBOX-02)", () => {
   describe("markUnread", () => {
     it("clears readAt and returns the updated DTO", async () => {
       const { prisma, updateMany } = makePrisma({ existing: row() });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       const result = await service.markUnread("user-1", "notification-1");
 
@@ -107,7 +116,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
       const { prisma, updateMany } = makePrisma({
         existing: row({ readAt: null }),
       });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       const first = await service.markUnread("user-1", "notification-1");
       const second = await service.markUnread("user-1", "notification-1");
@@ -119,7 +128,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
 
     it("returns 404 for another user's row", async () => {
       const { prisma, updateMany } = makePrisma({ existing: null });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       await expect(
         service.markUnread("user-2", "notification-1"),
@@ -132,7 +141,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
         accessible: [],
         existing: row(),
       });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       await expect(
         service.markUnread("user-1", "notification-1"),
@@ -145,7 +154,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
         accessible: [],
         existing: row({ boardId: null, type: "quota.exceeded" }),
       });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       const result = await service.markUnread("user-1", "notification-1");
 
@@ -155,13 +164,41 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
     });
   });
 
+  describe("markRead SSE frame (INBOX-09)", () => {
+    it("publishes the row id and the global unread total", async () => {
+      const { prisma } = makePrisma({
+        existing: row({ readAt: null }),
+        updated: 1,
+        grouped: [{ type: "comment.mention", _count: { _all: 2 } }],
+      });
+      const { service, realtime } = makeService(prisma);
+
+      await service.markRead("user-1", "notification-1");
+
+      expect(realtime.publishUser).toHaveBeenCalledWith("user-1", {
+        type: "notification.read",
+        id: "notification-1",
+        unreadCount: 2,
+      });
+    });
+
+    it("does not publish when the row was already read", async () => {
+      const { prisma } = makePrisma({ existing: row() });
+      const { service, realtime } = makeService(prisma);
+
+      await service.markRead("user-1", "notification-1");
+
+      expect(realtime.publishUser).not.toHaveBeenCalled();
+    });
+  });
+
   describe("markAllRead", () => {
     it("scopes the update to board and category, then returns unread counts", async () => {
       const { prisma, updateMany, groupBy } = makePrisma({
         updated: 2,
         grouped: [{ type: "card.assigned", _count: { _all: 2 } }],
       });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       const result = await service.markAllRead("user-1", "board-1", "mentions");
 
@@ -190,7 +227,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
 
     it("applies the system exclusion filter for the system category", async () => {
       const { prisma, updateMany } = makePrisma({});
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       await service.markAllRead("user-1", "board-1", "system");
 
@@ -211,7 +248,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
         updated: 1,
         grouped: [{ type: "approval.requested", _count: { _all: 1 } }],
       });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       const result = await service.markAllRead("user-1");
 
@@ -253,7 +290,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
         .mockResolvedValueOnce([
           { type: "approval.requested", _count: { _all: 1 } },
         ]);
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       const first = await service.markAllRead("user-1", "board-1", "all");
       const second = await service.markAllRead("user-1", "board-1", "all");
@@ -266,7 +303,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
       const { prisma, updateMany, groupBy } = makePrisma({
         accessible: ["board-2"],
       });
-      const service = makeService(prisma);
+      const { service } = makeService(prisma);
 
       await expect(
         service.markAllRead("user-1", "board-1", "all"),
@@ -275,11 +312,29 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
       expect(groupBy).not.toHaveBeenCalled();
     });
 
+    it("publishes the authoritative remaining counts after read-all", async () => {
+      const counts = { all: 1, mentions: 0, approvals: 1, system: 0 };
+      const { prisma } = makePrisma({
+        updated: 1,
+        grouped: [{ type: "approval.requested", _count: { _all: 1 } }],
+      });
+      const { service, realtime } = makeService(prisma);
+
+      await service.markAllRead("user-1", undefined, "all");
+
+      expect(realtime.publishUser).toHaveBeenCalledWith("user-1", {
+        type: "notification.read_all",
+        category: "all",
+        updated: 1,
+        counts,
+      });
+    });
+
     it.each(["approval", "", "bogus"])(
       "rejects an unknown category %p with 400",
       async (category) => {
         const { prisma, updateMany, groupBy } = makePrisma({});
-        const service = makeService(prisma);
+        const { service } = makeService(prisma);
 
         await expect(
           service.markAllRead("user-1", "board-1", category as never),

@@ -770,7 +770,11 @@ describe("Attention notifications (e2e)", () => {
       .set(auth(ownerSession))
       .expect(200)
       .then((res) => res.body as NotificationSettingsDto);
-    expect(settings).toEqual({ notifyDigest: true, notifyAttention: true });
+    expect(settings).toEqual({
+      notifyDigest: true,
+      notifyAttention: true,
+      notifyMentions: true,
+    });
 
     const patched = await server()
       .patch("/api/v1/users/me/notification-settings")
@@ -779,6 +783,8 @@ describe("Attention notifications (e2e)", () => {
       .expect(200)
       .then((res) => res.body as NotificationSettingsDto);
     expect(patched.notifyAttention).toBe(false);
+    // INBOX-08: the operational switch does not touch mention mail.
+    expect(patched.notifyMentions).toBe(true);
 
     // Opt-out: the in-app row is still written, the letter is not.
     const cardId = await createCard("Opted out approval");
@@ -807,6 +813,46 @@ describe("Attention notifications (e2e)", () => {
       .set(auth(ownerSession))
       .send({ notifyAttention: true })
       .expect(200);
+  });
+
+  it("accepts notifyMentions on both profile routes and rejects a non-boolean", async () => {
+    const profile = await server()
+      .patch("/api/v1/users/me")
+      .set(auth(ownerSession))
+      .send({ notifyMentions: false })
+      .expect(200);
+    expect(profile.body).toEqual(
+      expect.objectContaining({ notifyMentions: false }),
+    );
+
+    const settings = await server()
+      .get("/api/v1/users/me/notification-settings")
+      .set(auth(ownerSession))
+      .expect(200)
+      .then((res) => res.body as NotificationSettingsDto);
+    expect(settings.notifyMentions).toBe(false);
+
+    const patched = await server()
+      .patch("/api/v1/users/me/notification-settings")
+      .set(auth(ownerSession))
+      .send({ notifyMentions: true })
+      .expect(200)
+      .then((res) => res.body as NotificationSettingsDto);
+    expect(patched.notifyMentions).toBe(true);
+    // The split is one-way: the other switches keep their values.
+    expect(patched.notifyAttention).toBe(true);
+    expect(patched.notifyDigest).toBe(true);
+
+    await server()
+      .patch("/api/v1/users/me")
+      .set(auth(ownerSession))
+      .send({ notifyMentions: "no" })
+      .expect(400);
+    await server()
+      .patch("/api/v1/users/me/notification-settings")
+      .set(auth(ownerSession))
+      .send({ notifyMentions: 1 })
+      .expect(400);
   });
 
   it.each([
