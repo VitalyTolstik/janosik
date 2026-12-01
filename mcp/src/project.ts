@@ -8,6 +8,7 @@
  */
 
 import {
+  blockedCardIds,
   DEFAULT_CARD_PRIORITY,
   boardEpicProgress,
   type Board,
@@ -59,16 +60,13 @@ export interface BoardSummary {
   archivedAt?: number;
 }
 
-/** Ids of every card that a live `blocks` link points at (TASK-46). */
+/**
+ * Ids of every card that an active `blocks` link points at (TASK-46). The
+ * shared rule ignores archived sources and sources in Done columns, so the
+ * MCP summary and its ready/work fallback agree with the server read model.
+ */
 export function blockedIds(board: Board): Set<string> {
-  const blocked = new Set<string>();
-  for (const card of Object.values(board.cards)) {
-    if (card.archivedAt !== undefined || !card.links) continue;
-    for (const link of card.links) {
-      if (link.type === "blocks") blocked.add(link.targetCardId);
-    }
-  }
-  return blocked;
+  return blockedCardIds(board);
 }
 
 function checklistProgress(card: Card): { done: number; total: number } {

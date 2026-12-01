@@ -228,6 +228,8 @@ export function cardFromDetail(dto: BoardCardDetailDto): Card {
  * TASK-200.9: mark cached detail's reverse rows stale, keeping the body and
  * `detailLoaded`. Used when a newer summary/page cannot prove the incoming
  * set is unchanged (same count/blocked but a possible reverse-set swap).
+ * The old rows stay on screen (no empty flash); the link index treats the
+ * detail as non-authoritative and the next detail read replaces the rows.
  */
 function markReverseLinksStale(existing: Card): Card {
   if (
@@ -237,12 +239,10 @@ function markReverseLinksStale(existing: Card): Card {
   ) {
     return existing;
   }
-  const merged: Card = {
+  return {
     ...existing,
     readModel: { ...existing.readModel, reverseLinksStale: true },
   };
-  delete merged.incomingLinks;
-  return merged;
 }
 
 /**

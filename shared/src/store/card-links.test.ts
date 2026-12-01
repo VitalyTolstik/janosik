@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Board, Card, CardLink } from "../types/kanban";
 import {
+  blockedCardIds,
   blocksReaches,
   hasLinkedPair,
   isCardLinkType,
@@ -118,6 +119,110 @@ describe("wouldCloseBlocksCycle", () => {
     const cards = chain();
     expect(wouldCloseBlocksCycle(cards, "c", "a", "relates_to")).toBe(false);
     expect(wouldCloseBlocksCycle(cards, "c", "a", "duplicates")).toBe(false);
+  });
+});
+
+describe("blockedCardIds", () => {
+  const workflow = (doneColumnIds: string[]) => ({
+    schemaVersion: 1 as const,
+    enabled: false,
+    doneColumnIds,
+    transitions: [],
+  });
+
+  function scope(
+    cards: Board["cards"],
+    columns: Array<{ id: string; cardIds: string[] }>,
+    doneColumnIds?: string[],
+  ) {
+    return {
+      cards,
+      columns,
+      ...(doneColumnIds !== undefined
+        ? { workflow: workflow(doneColumnIds) }
+        : {}),
+    };
+  }
+
+  it("ignores a blocker in a configured Done column but keeps the row", () => {
+    const cards = chain();
+    const board = scope(
+      cards,
+      [
+        { id: "todo", cardIds: ["a", "b", "c", "d"] },
+        { id: "done", cardIds: [] },
+      ],
+      ["done"],
+    );
+    // `a` moved to Done: the stored row on `a` is still there…
+    board.columns[0]!.cardIds = ["b", "c", "d"];
+    board.columns[1]!.cardIds = ["a"];
+    expect(cards.a!.links).toHaveLength(2);
+    // …but it no longer blocks.
+    expect(blockedCardIds(board)).toEqual(new Set(["c"]));
+  });
+
+  it("uses the last column when no Done list is configured", () => {
+    const cards = chain();
+    const board = scope(cards, [
+      { id: "todo", cardIds: ["d"] },
+      { id: "last", cardIds: ["a", "b", "c"] },
+    ]);
+    // a→b and b→c: both sources are Done, so nothing is active.
+    expect(blockedCardIds(board)).toEqual(new Set());
+  });
+
+  it("needs every incoming blocker to be inactive", () => {
+    const cards: Board["cards"] = {
+      a: card("a", [{ id: "l1", type: "blocks", targetCardId: "target" }]),
+      c: card("c", [{ id: "l2", type: "blocks", targetCardId: "target" }]),
+      target: card("target"),
+    };
+    const board = scope(cards, [
+      { id: "todo", cardIds: ["c", "target"] },
+      { id: "done", cardIds: ["a"] },
+    ]);
+    expect(blockedCardIds(board)).toEqual(new Set(["target"]));
+
+    board.columns[0]!.cardIds = ["target"];
+    board.columns[1]!.cardIds = ["a", "c"];
+    expect(blockedCardIds(board)).toEqual(new Set());
+  });
+
+  it("does not block for an archived or deleted source", () => {
+    const cards = chain();
+    cards.a = { ...cards.a!, archivedAt: 2 };
+    expect(
+      blockedCardIds(
+        scope(cards, [
+          { id: "todo", cardIds: ["a", "b", "c", "d"] },
+          { id: "done", cardIds: [] },
+        ]),
+      ),
+    ).toEqual(new Set(["c"]));
+    // A detail read may know the row without loading the source card.
+    const details: Board["cards"] = {
+      target: {
+        ...card("target"),
+        incomingLinks: [
+          {
+            id: "l1",
+            type: "blocks",
+            fromCardId: "gone",
+            fromArchived: false,
+            fromDone: true,
+          },
+        ],
+      },
+    };
+    expect(
+      blockedCardIds(
+        scope(details, [
+          { id: "todo", cardIds: ["target"] },
+          { id: "done", cardIds: [] },
+        ]),
+      ),
+    ).toEqual(new Set());
   });
 });
 

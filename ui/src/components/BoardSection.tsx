@@ -274,6 +274,7 @@ export function BoardSection() {
       board.labels,
       serverCardIds,
       epicTitleByCard,
+      board.workflow,
     );
   }, [active, board, filter, serverCardIds, epicTitleByCard]);
 

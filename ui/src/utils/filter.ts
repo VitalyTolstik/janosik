@@ -478,11 +478,21 @@ export function filterCardIds(
    */
   serverMatchIds?: ReadonlySet<string>,
   epicTitleByCard?: ReadonlyMap<string, string>,
+  workflow?: Board["workflow"],
 ): Record<string, string[]> {
   // The link facets need board-wide facts — build them once per run, and
-  // only when one of the facets is actually in play.
+  // only when one of the facets is actually in play. A source in a Done
+  // column is not an active blocker, so the index needs the board layout.
   const needsLinks = filter.blocked || filter.hasLinks;
-  const index = needsLinks ? cardLinkIndex(cards) : null;
+  const index = needsLinks
+    ? cardLinkIndex(cards, {
+        columns: Object.entries(columns).map(([id, cardIds]) => ({
+          id,
+          cardIds,
+        })),
+        workflow,
+      })
+    : null;
   const factsFor = (id: string) => {
     const facts = index?.factsOf(id);
     return {

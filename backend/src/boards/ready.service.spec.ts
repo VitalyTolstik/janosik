@@ -167,8 +167,11 @@ describe("ReadyService.getBoardReady", () => {
     expect(sql).toMatch(/c\."descriptionLength"\s+AS\s+"descriptionChars"/);
     expect(sql).not.toMatch(/c\."description"(?!Length)/);
     expect(sql).toContain("LIMIT ?");
+    expect(sql).toContain('source."columnId" NOT IN');
     expect(query.values).toContain("col-1");
-    expect(query.values).not.toContain("col-2");
+    // The last column is the no-workflow Done fallback, so its sources are
+    // excluded from the blocked-card guard.
+    expect(query.values).toContain("col-2");
     expect(query.values).toContain(30);
 
     // No full aggregate, no per-column or per-card enumeration.
@@ -197,6 +200,35 @@ describe("ReadyService.getBoardReady", () => {
 
     expect(sqlCall(mocks.queryRaw).values).toContain("col-2");
     expect(sqlCall(mocks.queryRaw).values).not.toContain("col-1");
+  });
+
+  it("excludes the configured Done columns from the active-blocker guard", async () => {
+    const mocks = setup();
+    primeSnapshot(mocks);
+    mocks.boardFindFirst.mockResolvedValue(
+      board({
+        workflow: {
+          schemaVersion: 1,
+          enabled: false,
+          initialColumnId: "col-1",
+          doneColumnIds: ["col-2"],
+          transitions: [],
+        },
+        columns: [
+          { id: "col-1", title: "Todo" },
+          { id: "col-2", title: "Review" },
+          { id: "col-3", title: "Shipped" },
+        ],
+      }),
+    );
+
+    await mocks.service.getBoardReady("b1", { userId: "u1" });
+
+    const query = sqlCall(mocks.queryRaw);
+    expect(query.strings?.join("?")).toContain('source."columnId" NOT IN');
+    expect(query.values).toContain("col-2");
+    // Names and locale do not matter: only the configured ids count.
+    expect(query.values).not.toContain("Shipped");
   });
 
   it("falls back to the first column when the configured one is gone", () => {
@@ -514,7 +546,9 @@ describe("ReadyService.listReadyForUser", () => {
     );
     expect(query.values).toContain("col-1");
     expect(query.values).toContain("col-3");
-    // An archived board never contributes a column to the card query.
+    // Each selected board's Done fallback joins the active-blocker guard.
+    expect(query.values).toContain("col-2");
+    // An archived board never contributes a work or Done column.
     expect(query.values).not.toContain("col-4");
   });
 
