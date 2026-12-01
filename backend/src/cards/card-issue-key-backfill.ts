@@ -1,8 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
-import {
-  allocateCardIssueKeys,
-  ensureCardKeyNamespace,
-} from "./card-issue-keys";
+import { lockBoardWrites } from "@/common/board-locks";
+import { reserveCardIssueKeyRange } from "./card-issue-keys";
 
 export interface BackfillOptions {
   /** Cards processed in one transaction/commit. Defaults to 200. */
@@ -35,7 +33,8 @@ export interface BackfillResult {
  * - Concurrency: each batch takes the same per-board advisory lock as every
  *   writer, so the backfill cannot interleave with a card create/restore. It
  *   can run while the app is live.
- * - `dryRun` neither creates a namespace nor consumes a number.
+ * - Every board needs a reserved prefix before its first write batch.
+ *   `dryRun` only counts missing card keys.
  * - Bounded batches keep a large board (up to 12 000 cards) from holding one
  *   long transaction; each batch commits and the next one resumes.
  */
@@ -83,12 +82,16 @@ export async function backfillCardIssueKeys(
         async (tx) => {
           // Same advisory lock key as BoardWriteService: never hand out a key
           // while a writer is editing the same board.
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${board.id}, 0))`;
-          const namespace = await ensureCardKeyNamespace(
-            tx,
-            board.id,
-            board.title,
-          );
+          await lockBoardWrites(tx, [board.id]);
+          const namespace = await tx.boardCardKeyNamespace.findUnique({
+            where: { boardId: board.id },
+            select: { backfillCompletedAt: true },
+          });
+          if (namespace === null) {
+            throw new Error(
+              `Board ${board.id} has no reserved card-key prefix. Run prefix reservation before backfill.`,
+            );
+          }
           const missing = await tx.card.findMany({
             where: { issueKey: null, column: { boardId: board.id } },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -105,12 +108,10 @@ export async function backfillCardIssueKeys(
             return { count: 0 };
           }
 
-          const keys = await allocateCardIssueKeys(
+          const keys = await reserveCardIssueKeyRange(
             tx,
             board.id,
             missing.length,
-            board.title,
-            { allowIncompleteBackfill: true },
           );
           // One UPDATE per row keeps the statement simple and bounded; the
           // batch size caps it. `updatedAt` is intentionally untouched: the

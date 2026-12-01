@@ -116,8 +116,10 @@ and keep the failed deployment's data separately if needed for investigation.
 
 ## Upgrade
 
-Migrations run automatically when the app container starts, so an upgrade has
-no manual migration step.
+Migrations run automatically when the app container starts. For the first
+card-key rollout on a database with existing boards, complete the
+[prefix reservation runbook](https://github.com/VitalyTolstik/janosik/tree/main/design/jc-015)
+before starting the new API. This cutover requires a short maintenance window.
 
 1. Read the release notes and back up the database, uploads and `.env`. Set
    `JANOSIK_TAG` in `.env` to the desired release (for example `v0.3.0`).
