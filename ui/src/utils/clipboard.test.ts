@@ -77,6 +77,29 @@ describe("copyText", () => {
     button.remove();
   });
 
+  it("selects the fallback textarea inside the calling dialog's focus scope", () => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const button = document.createElement("button");
+    dialog.append(button);
+    document.body.append(dialog);
+    button.focus();
+    const execCommand = vi.fn(() => {
+      const target = document.activeElement;
+      return target instanceof HTMLTextAreaElement && dialog.contains(target);
+    });
+    Object.defineProperty(document, "execCommand", {
+      value: execCommand,
+      configurable: true,
+    });
+
+    expect(copyTextWithTextarea("Epic link")).toBe(true);
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(document.activeElement).toBe(button);
+    expect(dialog.querySelector("textarea")).toBeNull();
+    dialog.remove();
+  });
+
   it("returns false instead of throwing when both paths fail", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     setClipboard({ writeText });

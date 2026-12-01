@@ -9,6 +9,7 @@ import { Prisma, Role } from "@prisma/client";
 import {
   NOTIFICATION_CATEGORY_FILTERS,
   NOTIFICATION_TYPES_BY_CATEGORY,
+  commentPlainExcerpt,
   extractMentionUserIds,
   isNotificationCategoryFilter,
   notificationCategory,
@@ -39,6 +40,7 @@ import {
   type AttentionEmailVars,
 } from "@/mailer/templates";
 import { EmailTemplateService } from "@/ops/email-template.service";
+import { RealtimeService } from "@/realtime/realtime.service";
 import {
   deleteCommentMentionAttentionForUsers,
   escapeLikePrefix,
@@ -60,6 +62,7 @@ const RECIPIENT_SELECT = {
   displayName: true,
   locale: true,
   notifyAttention: true,
+  notifyMentions: true,
   disabledAt: true,
 } as const;
 
@@ -69,6 +72,7 @@ interface AttentionRecipient {
   displayName: string | null;
   locale: string | null;
   notifyAttention: boolean;
+  notifyMentions: boolean;
   disabledAt: Date | null;
 }
 
@@ -157,6 +161,7 @@ export class AttentionService {
     private readonly prisma: PrismaService,
     private readonly delivery: NotificationDeliveryService,
     private readonly templates: EmailTemplateService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /** `approval_requested` → every active board ADMIN (ADR §10.5). */
@@ -434,12 +439,18 @@ export class AttentionService {
         await this.members(input.boardId, input.mentionedUserIds)
       ).filter((recipient) => recipient.id !== input.authorId);
       if (recipients.length === 0) return;
+      // INBOX-06: the row snapshot is plain text only. The service boundary
+      // re-runs the excerpt helper so an unexpected caller can never persist
+      // markup, HTML or more than the documented 160 characters.
+      const excerpt = commentPlainExcerpt(input.excerpt);
       await this.notify({
         type: "comment.mention",
         boardId: input.boardId,
         commentId: input.commentId,
         dedupKey: `comment.mention:${input.commentId}`,
         recipients,
+        // The letter intentionally stays excerpt-free; only the inbox row
+        // gets the snapshot below.
         emailVars: () => ({
           board,
           card: card.title,
@@ -451,13 +462,21 @@ export class AttentionService {
               board,
               card: card.title,
               actor: input.actorName,
-              excerpt: input.excerpt,
+              excerpt,
             },
             locale,
           ),
         data: {
+          // INBOX-06 structured snapshot for a rich in-app row. `authorId` /
+          // `authorName` remain as compatibility aliases for rows and clients
+          // written before the rename.
           cardId: input.cardId,
           commentId: input.commentId,
+          actorId: input.authorId,
+          ...(input.actorName !== null ? { actorName: input.actorName } : {}),
+          boardTitle: board,
+          cardTitle: card.title,
+          excerpt,
           authorId: input.authorId,
           ...(input.actorName !== null ? { authorName: input.actorName } : {}),
         },
@@ -881,10 +900,25 @@ export class AttentionService {
     // read then returns exactly the value persisted by the first call.
     const now = new Date();
     if (existing.readAt === null) {
-      await this.prisma.attentionNotification.updateMany({
+      const result = await this.prisma.attentionNotification.updateMany({
         where: { id, userId, readAt: null },
         data: { readAt: now },
       });
+      if (result.count > 0) {
+        // INBOX-09: only the tab that actually changed the row publishes; a
+        // repeated call (from another tab or a retried request) must not
+        // decrement every open tab again. The event is best-effort: a count
+        // query or bus failure must not turn a persisted read into a 5xx.
+        try {
+          this.realtime.publishUser(userId, {
+            type: "notification.read",
+            id,
+            unreadCount: await this.globalUnreadCount(userId),
+          });
+        } catch (error) {
+          this.warn("read event", error);
+        }
+      }
     }
     return toAttentionDto(
       existing.readAt === null ? { ...existing, readAt: now } : existing,
@@ -941,12 +975,21 @@ export class AttentionService {
       },
       data: { readAt: new Date() },
     });
+    // Counts are the remaining unread badges for the same board scope, not
+    // the selected category: the other tabs must stay accurate after a
+    // scoped "mark all read".
+    const counts = await this.unreadCounts(userId, boardFilter);
+    // INBOX-09: other tabs replace their counts from this one frame instead
+    // of each running their own read-all; `updated` is 0 on a repeat.
+    this.realtime.publishUser(userId, {
+      type: "notification.read_all",
+      category,
+      updated: result.count,
+      counts,
+    });
     return {
       updated: result.count,
-      // Counts are the remaining unread badges for the same board scope, not
-      // the selected category: the other tabs must stay accurate after a
-      // scoped "mark all read".
-      counts: await this.unreadCounts(userId, boardFilter),
+      counts,
     };
   }
 
@@ -965,6 +1008,19 @@ export class AttentionService {
     return existing;
   }
 
+  /**
+   * INBOX-09: the recipient's unread total over every board they can still
+   * read. The personal stream's read frame carries it so another tab's badge
+   * can settle without a second list request.
+   */
+  private async globalUnreadCount(userId: string): Promise<number> {
+    const accessible = await this.accessibleBoardIds(userId);
+    const counts = await this.unreadCounts(userId, {
+      OR: [{ boardId: null }, { boardId: { in: [...accessible] } }],
+    });
+    return counts.all;
+  }
+
   /** One grouped query for all four unread tab badges. */
   private async unreadCounts(
     userId: string,
@@ -981,7 +1037,11 @@ export class AttentionService {
   async settings(userId: string): Promise<NotificationSettingsDto> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { notifyDigest: true, notifyAttention: true },
+      select: {
+        notifyDigest: true,
+        notifyAttention: true,
+        notifyMentions: true,
+      },
     });
     if (user === null) throw new NotFoundException("User not found");
     return user;
@@ -998,10 +1058,17 @@ export class AttentionService {
     if (typeof dto.notifyAttention === "boolean") {
       data.notifyAttention = dto.notifyAttention;
     }
+    if (typeof dto.notifyMentions === "boolean") {
+      data.notifyMentions = dto.notifyMentions;
+    }
     const user = await this.prisma.user.update({
       where: { id: userId },
       data,
-      select: { notifyDigest: true, notifyAttention: true },
+      select: {
+        notifyDigest: true,
+        notifyAttention: true,
+        notifyMentions: true,
+      },
     });
     return user;
   }
@@ -1029,7 +1096,13 @@ export class AttentionService {
       const [title = "Attention", ...rest] = letter.text.split("\n");
       const body = (input.inboxBody?.(locale) ?? rest.join("\n")).trim();
       const dedupKey = `${input.dedupKey}:${recipient.id}`;
-      const attentionMailId = recipient.notifyAttention
+      // INBOX-08: a personal mention follows its own switch. Operational
+      // letters (approvals, assignments, quota, agents) keep notifyAttention.
+      const emailEnabled =
+        input.type === "comment.mention"
+          ? recipient.notifyMentions
+          : recipient.notifyAttention;
+      const attentionMailId = emailEnabled
         ? notificationMailId("attention", dedupKey)
         : null;
       const data = {
@@ -1043,9 +1116,11 @@ export class AttentionService {
         data: input.data as Prisma.InputJsonValue | undefined,
         attentionMailId,
       };
+      let createdDto: AttentionNotificationDto | null = null;
       try {
         if (attentionMailId === null) {
-          await this.prisma.attentionNotification.create({ data });
+          const row = await this.prisma.attentionNotification.create({ data });
+          createdDto = toAttentionDto(row);
         } else {
           const message = await this.templates
             .attentionEmail(input.type, input.emailVars(locale), locale)
@@ -1053,8 +1128,8 @@ export class AttentionService {
               this.warn(`attention template ${input.type}`, error);
               return letter;
             });
-          await this.prisma.$transaction(async (tx) => {
-            await tx.attentionNotification.create({ data });
+          const row = await this.prisma.$transaction(async (tx) => {
+            const created = await tx.attentionNotification.create({ data });
             await tx.notificationMail.create({
               data: {
                 id: attentionMailId,
@@ -1064,7 +1139,9 @@ export class AttentionService {
                 message: { to: recipient.email, ...message },
               },
             });
+            return created;
           });
+          createdDto = toAttentionDto(row);
         }
       } catch (error) {
         if (
@@ -1076,7 +1153,16 @@ export class AttentionService {
         this.warn(`attention ${input.type}`, error);
         continue;
       }
+      if (createdDto === null) continue;
       created += 1;
+      // INBOX-09: the row is committed, so the recipient's personal stream
+      // can show it immediately. Best-effort — a Redis outage must not turn
+      // a successful notification into a failed action; the client's poll
+      // heals a missed frame.
+      this.realtime.publishUser(recipient.id, {
+        type: "notification.created",
+        item: createdDto,
+      });
       if (attentionMailId !== null) void this.delivery.kick();
     }
     return created;

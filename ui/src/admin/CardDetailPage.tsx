@@ -764,7 +764,7 @@ export function CardDetailPage() {
             {t("admin.cardDetail.description")}
           </p>
           <p className="whitespace-pre-wrap break-words text-ui-label text-foreground">
-            {card.description}
+            {stripMentionMarkup(card.description)}
           </p>
         </Panel>
       ) : null}

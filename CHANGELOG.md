@@ -21,6 +21,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `execCommand` fallback, so copying works in the embedded browser where
   `clipboard-write` is denied. Both the card dialog key row and the card
   context menu use it and show exactly one toast.
+- Personal inbox SSE (INBOX-09): `GET /users/me/events` (browser sessions
+  only) follows one `janosik:user:<userId>` Redis channel and publishes
+  notification/invitation frames after the write commits. The bell and
+  `/inbox` update without a reload, dedupe duplicate frames, refetch after a
+  reconnect and keep the 30 s poll as the fallback. No schema change.
+- Invitation e-mail (INBOX-10): a board invite now sends one transactional
+  EN/RU letter to an existing, verified account. It names the board, inviter,
+  role, optional VIEWER expiry and links to `/inbox?tab=invitations` — never a
+  token. It ignores the attention/digest/mention preferences and board
+  membership; unknown, unverified or disabled addresses get no letter. A
+  deterministic outbox id over `(boardMemberId, role, expiresAt)` dedupes
+  retries; pending role/expiry edits replace the queued letter, and
+  accept/decline cancels one still queued. Additive
+  `NotificationMailKind.invitation` migration.
+
+### Changed
+
+- Mention e-mails now have their own `notifyMentions` profile switch
+  (default on). Accounts that had `notifyAttention: false` will start
+  receiving mention mail again after the upgrade even though operational
+  attention mail stays off; use the new **Email me about mentions** switch to
+  opt out. The in-app mention row is unchanged.
 
 ## [0.3.0] - 2026-11-30
 

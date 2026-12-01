@@ -56,7 +56,11 @@ export function copyTextWithTextarea(text: string): boolean {
       ? document.activeElement
       : null;
 
-  document.body.appendChild(textarea);
+  // Keep the textarea inside a dialog's focus scope when copying in a modal.
+  const container =
+    previousFocus?.closest('[role="dialog"], [role="alertdialog"]') ??
+    document.body;
+  container.appendChild(textarea);
   let copied: boolean;
   try {
     textarea.focus({ preventScroll: true });

@@ -358,13 +358,29 @@ export function extractMentionUserIds(text: string): string[] {
 }
 
 /**
+ * Any address under the reserved mention prefix, even a malformed or
+ * oversized token a user pasted by hand.
+ */
+const MENTION_URL_FAMILY =
+  /https?:\/\/janosik\.invalid\/mention\/[^\s<>"'`)\]]*/gi;
+const MENTION_MARKDOWN_FAMILY =
+  /\[@?([^\]\n]+)\]\((?:https?:\/\/)?janosik\.invalid\/mention\/[^)]*\)/gi;
+
+/**
  * Markdown tokens replaced by their visible `@Label` for previews/excerpts.
  * Unlike parsing, this replaces every syntactic token — including one a code
  * sample or larger URL hides — so a non-MDX surface never leaks the reserved
- * URL.
+ * URL. The broader pass covers malformed and oversized tokens that are not
+ * valid mentions; a bare reserved URL becomes `@member`.
  */
 export function stripMentionMarkup(text: string): string {
-  return text.replace(MENTION_TOKEN, (_match, label: string) => `@${label}`);
+  return text
+    .replace(MENTION_TOKEN, (_match, label: string) => `@${label}`)
+    .replace(
+      MENTION_MARKDOWN_FAMILY,
+      (_match, label: string) => `@${sanitizeMentionLabel(label) || "member"}`,
+    )
+    .replace(MENTION_URL_FAMILY, "@member");
 }
 
 const MARKDOWN_IMAGE = /!\[([^\]]*)\]\([^)]*\)/g;

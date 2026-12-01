@@ -20,6 +20,7 @@ interface RecipientFixture {
   displayName: string | null;
   locale: string | null;
   notifyAttention: boolean;
+  notifyMentions: boolean;
   disabledAt: Date | null;
 }
 
@@ -33,6 +34,7 @@ function recipient(
     displayName: id,
     locale: "en",
     notifyAttention: true,
+    notifyMentions: true,
     disabledAt: null,
     ...overrides,
   };
@@ -109,10 +111,17 @@ function makeService(prisma: PrismaService) {
       html: "<p>Approval needed</p>",
     }),
   } as unknown as EmailTemplateService & { attentionEmail: jest.Mock };
+  const realtime = { publishUser: jest.fn() };
   return {
-    service: new AttentionService(prisma, delivery, templates),
+    service: new AttentionService(
+      prisma,
+      delivery,
+      templates,
+      realtime as never,
+    ),
     mail: prisma.notificationMail,
     templates,
+    realtime,
   };
 }
 
@@ -131,7 +140,7 @@ describe("AttentionService", () => {
       recipient("admin-1"),
       recipient("admin-2"),
     ]);
-    const { service, mail } = makeService(prisma);
+    const { service, mail, realtime } = makeService(prisma);
 
     await service.notifyApprovalRequested(approval);
     await flush();
@@ -142,6 +151,18 @@ describe("AttentionService", () => {
       "approval.requested",
     ]);
     expect(mail.create).toHaveBeenCalledTimes(2);
+    expect(realtime.publishUser).toHaveBeenCalledTimes(2);
+    expect(realtime.publishUser).toHaveBeenCalledWith(
+      "admin-1",
+      expect.objectContaining({
+        type: "notification.created",
+        item: expect.objectContaining({
+          type: "approval.requested",
+          category: "approval",
+          boardId: "board-1",
+        }),
+      }),
+    );
     expect(mail.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -153,7 +174,7 @@ describe("AttentionService", () => {
 
   it("deduplicates a repeated event: one row and one letter, no P2002 leak", async () => {
     const { prisma, rows } = makePrisma([recipient("admin-1")]);
-    const { service, mail } = makeService(prisma);
+    const { service, mail, realtime } = makeService(prisma);
 
     await service.notifyApprovalRequested(approval);
     await service.notifyApprovalRequested(approval);
@@ -161,6 +182,7 @@ describe("AttentionService", () => {
 
     expect(rows).toHaveLength(1);
     expect(mail.create).toHaveBeenCalledTimes(1);
+    expect(realtime.publishUser).toHaveBeenCalledTimes(1);
   });
 
   it("notifies the requester and the cancelling user once", async () => {
@@ -270,6 +292,19 @@ describe("AttentionService", () => {
     expect(mail.create).not.toHaveBeenCalled();
   });
 
+  it("does not let the mention switch silence operational attention mail", async () => {
+    const { prisma, rows } = makePrisma([
+      recipient("admin-1", { notifyMentions: false }),
+    ]);
+    const { service, mail } = makeService(prisma);
+
+    await service.notifyApprovalRequested(approval);
+    await flush();
+
+    expect(rows).toHaveLength(1);
+    expect(mail.create).toHaveBeenCalledTimes(1);
+  });
+
   it("drops disabled accounts before writing an attention row", async () => {
     const { prisma, rows } = makePrisma([
       recipient("admin-1", { disabledAt: new Date() }),
@@ -334,7 +369,7 @@ describe("AttentionService", () => {
       recipient("mentioned-1"),
       recipient("mentioned-2"),
     ]);
-    const { service, mail } = makeService(prisma);
+    const { service, mail, templates } = makeService(prisma);
     const input = {
       boardId: "board-1",
       cardId: "card-1",
@@ -356,8 +391,110 @@ describe("AttentionService", () => {
     expect(rows.every((row) => row.type === "comment.mention")).toBe(true);
     expect(rows.every((row) => row.commentId === "comment-1")).toBe(true);
     expect(rows[0]!.body).toContain("Ping @Bob");
-    expect((rows[0]!.data as { authorName: string }).authorName).toBe("Alice");
+    expect(rows[0]!.data).toEqual(
+      expect.objectContaining({
+        cardId: "card-1",
+        commentId: "comment-1",
+        actorId: "author",
+        actorName: "Alice",
+        boardTitle: "Board",
+        cardTitle: "Card",
+        excerpt: "Ping @Bob",
+        // Compatibility aliases for pre-INBOX-06 rows/clients.
+        authorId: "author",
+        authorName: "Alice",
+      }),
+    );
     expect(mail.create).toHaveBeenCalledTimes(2);
+    // The letter gets only board/card/actor: the excerpt is in-app only.
+    expect(templates.attentionEmail).toHaveBeenCalledWith(
+      "comment.mention",
+      { board: "Board", card: "Card", actor: "Alice" },
+      "en",
+    );
+    const mailPayloads = (mail.create as unknown as jest.Mock).mock.calls.map(
+      ([call]: [{ data: { message: Record<string, unknown> } }]) =>
+        JSON.stringify(call.data.message),
+    );
+    expect(
+      mailPayloads.every((payload) => !payload.includes("Ping @Bob")),
+    ).toBe(true);
+  });
+
+  it("keeps the in-app mention row but stages no letter when mention mail is off (INBOX-08)", async () => {
+    const { prisma, rows } = makePrisma([
+      recipient("mentioned-1", { notifyMentions: false }),
+    ]);
+    const { service, mail } = makeService(prisma);
+
+    await service.notifyCommentMention({
+      boardId: "board-1",
+      cardId: "card-1",
+      commentId: "comment-1",
+      authorId: "author",
+      actorName: "Alice",
+      mentionedUserIds: ["mentioned-1"],
+      excerpt: "Ping @Bob",
+    });
+    await flush();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual(
+      expect.objectContaining({
+        type: "comment.mention",
+        userId: "mentioned-1",
+        attentionMailId: null,
+      }),
+    );
+    expect(rows[0]!.body).toContain("Ping @Bob");
+    expect(mail.create).not.toHaveBeenCalled();
+  });
+
+  it("does not let the operational attention switch silence mention mail (INBOX-08)", async () => {
+    const { prisma, rows } = makePrisma([
+      recipient("mentioned-1", {
+        notifyAttention: false,
+        notifyMentions: true,
+      }),
+    ]);
+    const { service, mail } = makeService(prisma);
+
+    await service.notifyCommentMention({
+      boardId: "board-1",
+      cardId: "card-1",
+      commentId: "comment-1",
+      authorId: "author",
+      actorName: "Alice",
+      mentionedUserIds: ["mentioned-1"],
+      excerpt: "Ping @Bob",
+    });
+    await flush();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.attentionMailId).not.toBeNull();
+    expect(mail.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores a plain, bounded excerpt in the mention snapshot (INBOX-06)", async () => {
+    const { prisma, rows } = makePrisma([recipient("mentioned-1")]);
+    const { service } = makeService(prisma);
+
+    await service.notifyCommentMention({
+      boardId: "board-1",
+      cardId: "card-1",
+      commentId: "comment-1",
+      authorId: "author",
+      actorName: "Alice",
+      mentionedUserIds: ["mentioned-1"],
+      excerpt: `**Ping** @Bob ${"long ".repeat(60)}`,
+    });
+    await flush();
+
+    const data = rows[0]!.data as { excerpt: string };
+    expect(data.excerpt.startsWith("Ping @Bob")).toBe(true);
+    expect(data.excerpt).not.toContain("**");
+    expect([...data.excerpt].length).toBeLessThanOrEqual(160);
+    expect(rows[0]!.body).toContain(data.excerpt);
   });
 
   it("does not resurrect a mention row after the comment is deleted", async () => {

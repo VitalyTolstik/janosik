@@ -16,6 +16,7 @@ function user(overrides: Partial<User> = {}): User {
     emailVerifiedAt: new Date(0),
     notifyDigest: true,
     notifyAttention: true,
+    notifyMentions: true,
     locale: null,
     createdAt: new Date(0),
     ...overrides,

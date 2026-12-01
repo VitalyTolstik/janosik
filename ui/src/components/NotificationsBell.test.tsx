@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notificationCategory } from "@janosik/shared";
@@ -45,6 +45,13 @@ type FetchHandler = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+  );
+}
+
 function renderBell(server: FakeServer, handler: FetchHandler = server.handle) {
   vi.stubGlobal("fetch", handler);
   return render(
@@ -57,6 +64,7 @@ function renderBell(server: FakeServer, handler: FetchHandler = server.handle) {
                 <ToastProvider>
                   <AuthProvider>
                     <BoardProvider>
+                      <LocationProbe />
                       <NotificationsBell />
                     </BoardProvider>
                   </AuthProvider>
@@ -203,6 +211,23 @@ describe("NotificationsBell (INBOX-03)", () => {
     expect(screen.getByText("Anna mentioned you")).toBeVisible();
     expect(screen.getByText("Approval requested")).toBeVisible();
     expect(screen.getByTestId("inbox-mark-all")).toBeVisible();
+  });
+
+  it("navigates to the real /inbox page from the footer", async () => {
+    const server = new FakeServer();
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+    );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await userEvent.click(bell);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open inbox" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/inbox"),
+    );
   });
 
   it("caps the badge at 99+ while keeping the true aria count", async () => {
@@ -543,7 +568,14 @@ describe("NotificationsBell (INBOX-03)", () => {
       notificationsHandler(server, () => page([])),
     );
 
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 0 unread updates · 1 invitation",
+    );
+    await userEvent.click(bell);
     const row = await screen.findByTestId("invitation-row");
     await userEvent.click(within(row).getByTestId("invitation-accept"));
     await waitFor(() =>
@@ -556,6 +588,11 @@ describe("NotificationsBell (INBOX-03)", () => {
     expect(
       await screen.findByText("You joined «Invited board»"),
     ).toBeInTheDocument();
+    // The answered invitation stops counting before the refetch finishes.
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+    expect(bell).toHaveAccessibleName("Inbox");
 
     server.invitations.push({ ...INVITATION, id: "inv-2" });
     await userEvent.click(await screen.findByTestId("notifications-bell"));
@@ -568,6 +605,37 @@ describe("NotificationsBell (INBOX-03)", () => {
         body: undefined,
       }),
     );
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+  });
+
+  it("keeps notification failures out of the Invitations tab", async () => {
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json({}, { status: 503 });
+      }
+      return server.handle(input, init);
+    };
+    renderBell(server, handler);
+
+    await userEvent.click(await screen.findByTestId("notifications-bell"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the inbox.",
+    );
+    await userEvent.click(screen.getByTestId("inbox-tab-invitations"));
+
+    expect(await screen.findByTestId("invitation-row")).toHaveTextContent(
+      "Invited board",
+    );
+    expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry loading the inbox" }),
+    ).toBeNull();
+    expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
   });
 
   it("keeps a long invitation board title readable", async () => {
@@ -663,5 +731,171 @@ describe("NotificationsBell (INBOX-03)", () => {
     });
 
     expect(screen.queryByTestId("notifications-badge")).toBeNull();
+  });
+
+  it("applies personal notification frames once, then removes them on read", async () => {
+    const server = new FakeServer();
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+    );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
+    await userEvent.click(bell);
+    await screen.findByTestId("inbox-empty");
+
+    const created = item({
+      id: "live-1",
+      type: "comment.mention",
+      title: "Live mention",
+    });
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
+      "1",
+    );
+
+    // A duplicate frame is the same row, not a second unread count.
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(1);
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.read",
+        id: created.id,
+        unreadCount: 0,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+    expect(screen.queryByTestId("inbox-row")).toBeNull();
+
+    // A delayed duplicate of the created frame must not resurrect a read row
+    // or its badge.
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+    expect(screen.queryByTestId("inbox-row")).toBeNull();
+  });
+
+  it("applies read-all counts and invitation frames without a reload", async () => {
+    const server = new FakeServer();
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+    );
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
+    await userEvent.click(bell);
+    await screen.findByTestId("inbox-empty");
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: item({ id: "live-a", type: "comment.mention" }),
+      }),
+    );
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: item({ id: "live-b", type: "approval.requested" }),
+      }),
+    );
+    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
+      "2",
+    );
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.read_all",
+        category: "all",
+        updated: 2,
+        counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "invitation.created",
+        invitation: { ...INVITATION },
+      }),
+    );
+    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
+      "1",
+    );
+    expect(await screen.findByTestId("invitation-row")).toHaveTextContent(
+      "Invited board",
+    );
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "invitation.resolved",
+        id: INVITATION.id,
+        resolution: "declined",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("invitation-row")).toBeNull(),
+    );
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+
+    // A delayed duplicate of the created frame must not revive an answered
+    // invitation or its badge.
+    act(() =>
+      server.publishPersonalEvent({
+        type: "invitation.created",
+        invitation: { ...INVITATION },
+      }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(screen.queryByTestId("invitation-row")).toBeNull();
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+  });
+
+  it("refetches the full snapshot after the personal stream reconnects", async () => {
+    const server = new FakeServer();
+    let listCalls = 0;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        listCalls += 1;
+      }
+      return server.handle(input, init);
+    };
+    renderBell(server, handler);
+    await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
+    const initialCalls = listCalls;
+
+    act(() => server.closePersonalEvents());
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true), {
+      timeout: 4_000,
+    });
+    await waitFor(() => expect(listCalls).toBeGreaterThan(initialCalls), {
+      timeout: 4_000,
+    });
   });
 });

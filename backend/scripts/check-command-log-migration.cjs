@@ -472,8 +472,12 @@ async function checkExisting(prisma, before) {
     Number(inserted[0].seq) > Number(before.seqLast),
     "the next seq is above the old high-water mark",
   );
+  // The migration creates the current month plus a future window. Derive the
+  // suffix instead of pinning November: a real month rollover must not turn
+  // this harness red on an otherwise unchanged branch.
+  const currentMonth = new Date().toISOString().slice(0, 7).replace("-", "");
   assert(
-    inserted[0].part.includes("Command_202611"),
+    inserted[0].part.includes(`Command_${currentMonth}`),
     "the new row routes to the current month",
   );
 

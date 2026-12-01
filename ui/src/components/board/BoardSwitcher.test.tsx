@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board } from "@janosik/shared";
 
@@ -51,6 +51,13 @@ function BoardActionsProbe() {
   return null;
 }
 
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+  );
+}
+
 function renderSwitcher(initialUrl = routes.board("b-1")) {
   return render(
     <ThemeProvider>
@@ -63,8 +70,13 @@ function renderSwitcher(initialUrl = routes.board("b-1")) {
                   <BoardTitle />
                   <BoardSwitcher />
                   <BoardActionsProbe />
+                  <LocationProbe />
                   <Routes>
                     <Route path={routes.home} element={<NoBoardRoute />} />
+                    <Route
+                      path={routes.inbox}
+                      element={<div data-testid="inbox-route" />}
+                    />
                     <Route
                       path={routes.boardPattern}
                       element={<BoardSection />}
@@ -93,6 +105,17 @@ async function openSwitcher() {
   return within(dialog).getByRole("grid", { name: "Switch board" });
 }
 
+const INVITATION = {
+  id: "inv-1",
+  boardId: "invited-board",
+  boardTitle: "Design System",
+  role: "MEMBER" as const,
+  expiresAt: null,
+  createdAt: 1_700_000_000_000,
+  invitedByName: "Anna Meyer",
+  invitedByEmail: "anna@example.com",
+};
+
 describe("BoardSwitcher", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -105,6 +128,18 @@ describe("BoardSwitcher", () => {
     expect(grid).toHaveTextContent("Alpha");
     expect(grid).toHaveTextContent("Beta");
     expect(screen.getAllByRole("row", { selected: true })).toHaveLength(1);
+  });
+
+  it("does not ask for invitations outside server mode", async () => {
+    const listInvitations = vi.spyOn(api, "listInvitations");
+    try {
+      renderSwitcher();
+      await openSwitcher();
+      expect(screen.queryByTestId("switcher-invitations")).toBeNull();
+      expect(listInvitations).not.toHaveBeenCalled();
+    } finally {
+      listInvitations.mockRestore();
+    }
   });
 
   it("counts active cards without archived cards", async () => {
@@ -992,5 +1027,138 @@ describe("BoardSwitcher role sections (server mode)", () => {
           request.method === "POST" && request.path === "/api/v1/boards",
       ),
     ).toHaveLength(0);
+  });
+
+  it("keeps the invitation row out of a zero/invitation-free switcher", async () => {
+    const server = new FakeServer([serverBoard("b-1", "Alpha")]);
+    renderServerSwitcher(server);
+    await openSwitcher();
+    await waitFor(() =>
+      expect(
+        server.requests.some(
+          (request) =>
+            request.method === "GET" && request.path === "/api/v1/invitations",
+        ),
+      ).toBe(true),
+    );
+
+    expect(screen.queryByTestId("switcher-invitations")).toBeNull();
+    expect(screen.queryByTestId("switcher-invitations-error")).toBeNull();
+    await userEvent.type(screen.getByLabelText("Search boards…"), "Alpha");
+    expect(
+      screen.getByRole("grid", { name: "Switch board" }),
+    ).toHaveTextContent("Alpha");
+  });
+
+  it("shows the pending count and opens /inbox?tab=invitations", async () => {
+    const server = new FakeServer([serverBoard("b-1", "Alpha")]);
+    server.invitations.push(
+      { ...INVITATION },
+      { ...INVITATION, id: "inv-2", boardTitle: "Website Redesign" },
+    );
+    renderServerSwitcher(server);
+    await openSwitcher();
+
+    const row = await screen.findByTestId("switcher-invitations");
+    expect(row).toHaveTextContent("Pending invitations (2)");
+    await userEvent.click(row);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/inbox?tab=invitations",
+      ),
+    );
+    expect(screen.getByTestId("inbox-route")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Switch board" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("activates the invitation shortcut from the keyboard", async () => {
+    const server = new FakeServer([serverBoard("b-1", "Alpha")]);
+    server.invitations.push({ ...INVITATION });
+    renderServerSwitcher(server);
+    await openSwitcher();
+
+    const row = await screen.findByTestId("switcher-invitations");
+    row.focus();
+    expect(row).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/inbox?tab=invitations",
+      ),
+    );
+  });
+
+  it("refreshes the pending count on focus and on reopen", async () => {
+    const server = new FakeServer([serverBoard("b-1", "Alpha")]);
+    server.invitations.push({ ...INVITATION });
+    renderServerSwitcher(server);
+    await openSwitcher();
+    expect(await screen.findByTestId("switcher-invitations")).toHaveTextContent(
+      "Pending invitations (1)",
+    );
+
+    server.invitations.push({ ...INVITATION, id: "inv-2" });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("switcher-invitations")).toHaveTextContent(
+        "Pending invitations (2)",
+      ),
+    );
+
+    server.invitations.splice(0);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("switcher-invitations")).toBeNull(),
+    );
+
+    server.invitations.push({ ...INVITATION, id: "inv-3" });
+    await userEvent.keyboard("{Escape}");
+    await openSwitcher();
+    expect(await screen.findByTestId("switcher-invitations")).toHaveTextContent(
+      "Pending invitations (1)",
+    );
+  });
+
+  it("keeps the switcher usable when invitations fail and hides a false zero", async () => {
+    const server = new FakeServer([serverBoard("b-1", "Alpha")]);
+    let failInvitations = true;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(
+          typeof input === "string" ? input : input.toString(),
+          "http://api.test",
+        );
+        if (url.pathname === "/api/v1/invitations" && failInvitations) {
+          throw new TypeError("Failed to fetch");
+        }
+        return server.handle(input, init);
+      },
+    );
+
+    renderSwitcher();
+    const grid = await openSwitcher();
+    const error = await screen.findByTestId("switcher-invitations-error");
+    expect(error).toHaveTextContent("Couldn’t load invitations — retry");
+    expect(screen.queryByTestId("switcher-invitations")).toBeNull();
+    expect(screen.queryByText("Pending invitations (0)")).toBeNull();
+    expect(grid).toHaveTextContent("Alpha");
+    await userEvent.type(screen.getByLabelText("Search boards…"), "Alpha");
+    expect(grid).toHaveTextContent("Alpha");
+
+    failInvitations = false;
+    server.invitations.push({ ...INVITATION });
+    await userEvent.click(error);
+    expect(await screen.findByTestId("switcher-invitations")).toHaveTextContent(
+      "Pending invitations (1)",
+    );
   });
 });
