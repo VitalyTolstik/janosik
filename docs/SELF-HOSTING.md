@@ -499,6 +499,11 @@ docker compose up -d
 If the prebuild is skipped, the index is still created by the migration, but
 the first boot waits for the scan; schedule it in a quiet window.
 
+INBOX-11's `AttentionNotification_cardId_idx` needs the nullable `cardId`
+column first. `db-indexes` adds it with `ADD COLUMN IF NOT EXISTS` before the
+concurrent index, so the prebuild is safe on the previous release's schema;
+the migration uses the same `IF NOT EXISTS` and is then a no-op.
+
 ### Command log growth and retention
 
 The board's command log is a monthly partitioned PostgreSQL table

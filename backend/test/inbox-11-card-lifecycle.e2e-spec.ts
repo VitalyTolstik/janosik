@@ -127,25 +127,34 @@ describe("Card lifecycle attention cleanup (INBOX-11, e2e)", () => {
   async function command(
     action: Record<string, unknown>,
     token: string = owner.token,
+    targetBoard = boardId,
   ): Promise<void> {
     await server()
-      .post(`/api/v1/boards/${boardId}/commands`)
+      .post(`/api/v1/boards/${targetBoard}/commands`)
       .set(auth(token))
       .send({
         commandId: randomUUID(),
-        action: { boardId, at: Date.now(), ...action },
+        action: { boardId: targetBoard, at: Date.now(), ...action },
       })
       .expect(200);
   }
 
-  async function createCard(title: string): Promise<string> {
+  async function createCard(
+    title: string,
+    columnId = "col-1",
+    targetBoard = boardId,
+  ): Promise<string> {
     const cardId = randomUUID();
-    await command({
-      type: "ADD_CARD",
-      newCardId: cardId,
-      columnId: "col-1",
-      title,
-    });
+    await command(
+      {
+        type: "ADD_CARD",
+        newCardId: cardId,
+        columnId,
+        title,
+      },
+      owner.token,
+      targetBoard,
+    );
     return cardId;
   }
 
@@ -429,6 +438,119 @@ describe("Card lifecycle attention cleanup (INBOX-11, e2e)", () => {
         (row) => row.id === legacy.id,
       ),
     ).toBe(false);
+  });
+
+  it("keeps an archived card live after DELETE_COLUMN moves it to the orphan column", async () => {
+    await command({
+      type: "ADD_COLUMN",
+      newColumnId: "col-archive",
+      title: "Archive source",
+    });
+    const cardId = await createCard("Archived card", "col-archive");
+    await command({ type: "ARCHIVE_CARD", cardId });
+    const row = await prisma.attentionNotification.create({
+      data: {
+        userId: member.id,
+        boardId,
+        type: "comment.mention",
+        cardId,
+        dedupKey: `comment.mention:archived-column-${randomUUID()}:${member.id}`,
+        title: "Archived card mention",
+        body: null,
+        data: {
+          cardId,
+          commentId: "archived-column-comment",
+          cardTitle: "Archived card",
+          boardTitle: "Lifecycle board",
+        },
+      },
+    });
+
+    await command({ type: "DELETE_COLUMN", columnId: "col-archive" });
+
+    const archived = await prisma.card.findUniqueOrThrow({
+      where: { id: cardId },
+      select: {
+        archivedAt: true,
+        deletedAt: true,
+        column: { select: { deletedAt: true } },
+      },
+    });
+    expect(archived.archivedAt).not.toBeNull();
+    expect(archived.deletedAt).toBeNull();
+    expect(archived.column.deletedAt).not.toBeNull();
+
+    const page = await inbox(member.token, "?limit=100");
+    expect(page.items.find((item) => item.id === row.id)).toMatchObject({
+      cardId,
+      cardState: "live",
+      boardArchived: false,
+    });
+  });
+
+  it("clears every board row on soft-delete and does not revive them on restore", async () => {
+    const secondBoardId = await server()
+      .post("/api/v1/boards")
+      .set(auth(owner.token))
+      .send({ title: "Second lifecycle board" })
+      .expect(201)
+      .then((res) => res.body.id as string);
+    await command(
+      { type: "ADD_COLUMN", newColumnId: "col-b2", title: "Todo" },
+      owner.token,
+      secondBoardId,
+    );
+    const cardId = await createCard(
+      "Board delete card",
+      "col-b2",
+      secondBoardId,
+    );
+    const mailId = `inbox11-board-mail-${randomUUID()}`;
+    const row = await prisma.attentionNotification.create({
+      data: {
+        userId: owner.id,
+        boardId: secondBoardId,
+        type: "agent.blocked",
+        cardId,
+        dedupKey: `agent.blocked:board-delete-${randomUUID()}:${owner.id}`,
+        title: "Blocked on board delete",
+        body: null,
+        data: { cardId, kind: "blocker" },
+        attentionMailId: mailId,
+      },
+    });
+    await prisma.notificationMail.create({
+      data: {
+        id: mailId,
+        kind: "attention",
+        userId: owner.id,
+        boardIds: [secondBoardId],
+        message: { to: OWNER_EMAIL, subject: "Board delete", html: "<p>x</p>" },
+      },
+    });
+
+    await server()
+      .delete(`/api/v1/boards/${secondBoardId}`)
+      .set(auth(owner.token))
+      .expect(200);
+
+    expect(
+      await prisma.attentionNotification.findUnique({ where: { id: row.id } }),
+    ).toBeNull();
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: mailId } }),
+    ).toBeNull();
+
+    // A restore (admin path) clears the tombstone but cannot recreate a row
+    // that was removed with the board. Simulate the restore at the row level
+    // so the test stays independent from the master-admin contour.
+    await prisma.board.update({
+      where: { id: secondBoardId },
+      data: { deletedAt: null },
+    });
+    const page = await inbox(owner.token, `?boardId=${secondBoardId}`);
+    expect(page.items).toHaveLength(0);
+    expect(page.counts.all).toBe(0);
   });
 
   it("cleans a deleted column's cards and purges leftover rows with the card", async () => {

@@ -1062,6 +1062,7 @@ export class AttentionService {
             select: {
               id: true,
               deletedAt: true,
+              archivedAt: true,
               column: { select: { boardId: true, deletedAt: true } },
             },
           }),
@@ -1180,6 +1181,17 @@ export class AttentionService {
   private async notify(input: AttentionInput): Promise<number> {
     const seen = new Set<string>();
     let created = 0;
+    // INBOX-11: one resolved lifecycle snapshot for every recipient row of
+    // this one event. The card/board are shared, so the stream must not send
+    // `boardArchived: false` by default and then correct it on the next list.
+    let streamContext:
+      | {
+          cardId: string | null;
+          cardState: AttentionNotificationCardState | null;
+          boardArchived: boolean;
+        }
+      | undefined;
+    let streamContextResolved = false;
     for (const recipient of input.recipients) {
       if (seen.has(recipient.id) || recipient.disabledAt !== null) continue;
       seen.add(recipient.id);
@@ -1213,11 +1225,20 @@ export class AttentionService {
         data: input.data as Prisma.InputJsonValue | undefined,
         attentionMailId,
       };
-      let createdDto: AttentionNotificationDto | null = null;
+      let createdRow: {
+        id: string;
+        type: string;
+        boardId: string | null;
+        cardId: string | null;
+        title: string;
+        body: string | null;
+        data: Prisma.JsonValue | null;
+        readAt: Date | null;
+        createdAt: Date;
+      } | null = null;
       try {
         if (attentionMailId === null) {
-          const row = await this.prisma.attentionNotification.create({ data });
-          createdDto = toAttentionDto(row);
+          createdRow = await this.prisma.attentionNotification.create({ data });
         } else {
           const message = await this.templates
             .attentionEmail(input.type, input.emailVars(locale), locale)
@@ -1225,7 +1246,7 @@ export class AttentionService {
               this.warn(`attention template ${input.type}`, error);
               return letter;
             });
-          const row = await this.prisma.$transaction(async (tx) => {
+          createdRow = await this.prisma.$transaction(async (tx) => {
             const created = await tx.attentionNotification.create({ data });
             await tx.notificationMail.create({
               data: {
@@ -1238,7 +1259,6 @@ export class AttentionService {
             });
             return created;
           });
-          createdDto = toAttentionDto(row);
         }
       } catch (error) {
         if (
@@ -1250,8 +1270,21 @@ export class AttentionService {
         this.warn(`attention ${input.type}`, error);
         continue;
       }
-      if (createdDto === null) continue;
+      if (createdRow === null) continue;
       created += 1;
+      if (!streamContextResolved) {
+        streamContextResolved = true;
+        try {
+          streamContext = (await this.notificationContext([createdRow])).get(
+            createdRow.id,
+          );
+        } catch (error) {
+          // The row is committed; a failed context read must not suppress the
+          // stream frame or the queued letter. The next list fetch resolves it.
+          this.warn("notification stream context", error);
+        }
+      }
+      const createdDto = toAttentionDto(createdRow, streamContext);
       // INBOX-09: the row is committed, so the recipient's personal stream
       // can show it immediately. Best-effort — a Redis outage must not turn
       // a successful notification into a failed action; the client's poll
@@ -1426,6 +1459,7 @@ function cardStateOf(
     string,
     {
       deletedAt: Date | null;
+      archivedAt: Date | null;
       column: { boardId: string; deletedAt: Date | null };
     }
   >,
@@ -1440,7 +1474,10 @@ function cardStateOf(
   if (
     card === undefined ||
     card.deletedAt !== null ||
-    card.column.deletedAt !== null ||
+    // DELETE_COLUMN stamps active cards with `deletedAt` and moves archived
+    // cards into the invisible orphan column. An archived card is alive: its
+    // column being soft-deleted is not a card tombstone.
+    (card.column.deletedAt !== null && card.archivedAt === null) ||
     card.column.boardId !== row.boardId
   ) {
     return "deleted";

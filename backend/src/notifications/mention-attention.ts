@@ -82,14 +82,6 @@ export function deleteMentionAttentionForComments(
   });
 }
 
-/** Board soft delete: drop every mention row the board produced. */
-export function deleteBoardMentionAttention(
-  db: MentionAttentionDb,
-  boardId: string,
-): Promise<number> {
-  return deleteRows(db, { type: "comment.mention", boardId });
-}
-
 /**
  * INBOX-11 — every attention row bound to a card (mention, agent blocker,
  * claim expiry, single-card assignment). Called from the card's own delete

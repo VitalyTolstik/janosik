@@ -20,7 +20,8 @@
 -- The upstream pass uses CONCURRENTLY; `IF NOT EXISTS` here then makes the
 -- migration a no-op. A fresh install gets the index inline.
 
-ALTER TABLE "AttentionNotification" ADD COLUMN "cardId" TEXT;
+ALTER TABLE "AttentionNotification"
+  ADD COLUMN IF NOT EXISTS "cardId" TEXT;
 
 CREATE INDEX IF NOT EXISTS "AttentionNotification_cardId_idx"
   ON "AttentionNotification"("cardId");

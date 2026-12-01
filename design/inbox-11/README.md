@@ -24,6 +24,11 @@ board.
 - The hard purge removes leftover card-scoped rows by `cardId` in the same
   chunked transaction as the card; a final board purge removes every remaining
   board-scoped notification and queued letter.
+- Board soft-delete removes every board-scoped notification and its queued
+  letter as part of the tombstone, so a board restore cannot revive mention,
+  agent, claim, assignment or approval rows.
+- An archived card moved to the invisible orphan column by `DELETE_COLUMN`
+  stays `cardState: "live"`; only a real card tombstone is `deleted`.
 - The list DTO now carries `cardId`, `cardState` (`live`/`deleted`) and
   `boardArchived`; `markRead`/`markUnread` return the same resolved context.
   Legacy rows whose card cannot be resolved report `cardState: "deleted"`.

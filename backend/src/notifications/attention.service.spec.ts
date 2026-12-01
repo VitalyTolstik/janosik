@@ -71,7 +71,10 @@ function makePrisma(admins: RecipientFixture[]) {
     notificationMail,
     $transaction: async (work: (tx: PrismaService) => Promise<unknown>) =>
       work(prisma),
-    board: { findFirst: jest.fn().mockResolvedValue({ title: "Board" }) },
+    board: {
+      findFirst: jest.fn().mockResolvedValue({ title: "Board" }),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     boardMember: {
       findMany: jest.fn(
         async (args?: { where?: { userId?: { in?: string[] } } }) => {
@@ -522,6 +525,9 @@ describe("AttentionService", () => {
         id,
         title: `Task ${id}`,
         assigneeId: "assignee",
+        deletedAt: null,
+        archivedAt: null,
+        column: { boardId: "board-1", deletedAt: null },
       }));
 
     it("writes one row and one letter for a single-card assignment", async () => {
@@ -549,6 +555,7 @@ describe("AttentionService", () => {
       expect(rows[0]!.body).toContain("Actor");
       expect(rows[0]!.body).toContain("assigned you a card");
       expect(rows[0]!.body).not.toContain("assigned you 1 cards");
+      expect(rows[0]!.cardId).toBe("card-1");
       expect(rows[0]!.data).toEqual({
         assigneeId: "assignee",
         cardIds: ["card-1"],
@@ -556,6 +563,33 @@ describe("AttentionService", () => {
         actorName: "Actor",
       });
       expect(mail.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("publishes the resolved card/board lifecycle on notification.created", async () => {
+      const made = makePrisma([recipient("assignee")]);
+      (made.prisma.card.findMany as jest.Mock).mockResolvedValue(
+        cards("card-1"),
+      );
+      (made.prisma.board.findMany as jest.Mock).mockResolvedValue([
+        { id: "board-1", archivedAt: new Date() },
+      ]);
+      const { service, realtime } = makeService(made.prisma);
+
+      await service.notifyCardsAssigned({
+        boardId: "board-1",
+        actorId: "owner",
+        assignments: [{ cardId: "card-1", assigneeId: "assignee", seq: 10 }],
+      });
+      await flush();
+
+      expect(realtime.publishUser).toHaveBeenCalledWith("assignee", {
+        type: "notification.created",
+        item: expect.objectContaining({
+          cardId: "card-1",
+          cardState: "live",
+          boardArchived: true,
+        }),
+      });
     });
 
     it("falls back to a generic actor label when the display name is missing", async () => {
@@ -783,11 +817,13 @@ describe("AttentionService", () => {
 
       expect(rows).toHaveLength(1);
       expect(rows[0]!.dedupKey).toBe("card.assigned:2-9:assignee");
+      expect(rows[0]!.cardId).toBeNull();
       expect(rows[0]!.data).toEqual({
         assigneeId: "assignee",
         cardIds: ["card-1", "card-2", "card-3", "card-4"],
         actorName: "Actor",
       });
+      expect(rows[0]!.data).not.toHaveProperty("cardId");
       expect(rows[0]!.body).toContain("Task card-3");
       expect(rows[0]!.body).toContain("and 1 more");
       expect(mail.create).toHaveBeenCalledTimes(1);

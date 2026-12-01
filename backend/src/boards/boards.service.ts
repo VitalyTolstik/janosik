@@ -57,7 +57,7 @@ import {
   rollbackOnThrow,
 } from "@/common/rollback-certainty";
 import { AttentionService } from "@/notifications/attention.service";
-import { deleteBoardMentionAttention } from "@/notifications/mention-attention";
+import { deleteBoardAttention } from "@/notifications/mention-attention";
 import {
   cancelInvitationMail,
   stageInvitationMail,
@@ -1332,8 +1332,10 @@ export class BoardsService {
           where: { id: boardId },
           data: { deletedAt: now },
         });
-        // TASK-177.12: mention notifications are part of the tombstone.
-        await deleteBoardMentionAttention(tx, boardId);
+        // INBOX-11: a board delete is a tombstone for every notification
+        // scope, not only mentions. Removing all board-scoped rows and their
+        // queued letters here means a later board restore cannot revive them.
+        await deleteBoardAttention(tx, boardId);
         // TASK-166: a board delete is account-contour accountability, not a
         // board content event. The row survives the soft-delete + purge.
         await tx.securityAuditLog.create({
