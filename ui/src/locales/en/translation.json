@@ -1710,6 +1710,8 @@
   "notifications.inbox.rail.settings": "Notification settings",
   "notifications.inbox.rail.unreadUpdates": "Unread updates",
   "notifications.inbox.rowActions": "Actions for “{{title}}”",
+  "notifications.inbox.cardDeleted": "Card deleted",
+  "notifications.inbox.boardArchived": "Archived board",
   "notifications.inbox.pill.approval": "Approval",
   "notifications.inbox.pill.mention": "Mention",
   "notifications.inbox.pill.system": "Update",

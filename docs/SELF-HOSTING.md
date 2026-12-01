@@ -478,7 +478,8 @@ npm run db:indexes --workspace backend
 Compose users get the same statements inline on first start; schedule that
 upgrade during a quiet period on a large installation.
 
-INBOX-01 adds `AttentionNotification_userId_type_createdAt_idx`. Build it
+INBOX-01 adds `AttentionNotification_userId_type_createdAt_idx`; INBOX-11
+adds `AttentionNotification_cardId_idx` for card-lifecycle cleanup. Build them
 before this release's `prisma migrate deploy`, not after: the entrypoint
 migrates on boot and the inline migration takes a lock on a large inbox. On a
 direct Node.js deployment the exact order is:

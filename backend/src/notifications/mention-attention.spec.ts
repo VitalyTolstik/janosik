@@ -1,4 +1,7 @@
 import {
+  deleteBoardAttention,
+  deleteCardAttention,
+  deleteCardsAttention,
   deleteCommentMentionAttention,
   deleteCommentMentionAttentionForUsers,
   deleteMentionAttentionForComments,
@@ -73,5 +76,52 @@ describe("mention attention cleanup (TASK-177.12)", () => {
 
   it("escapes legacy prefix metacharacters", () => {
     expect(escapeLikePrefix("a_b%c\\d")).toBe("a\\_b\\%c\\\\d");
+  });
+
+  it("deletes one card's rows by the column and the legacy JSON snapshot", async () => {
+    const db = makeDb([{ id: "row-1", attentionMailId: "mail-1" }]);
+
+    await deleteCardAttention(db, "card-1");
+
+    expect(db.attentionNotification.findMany).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { cardId: "card-1" },
+          { data: { path: ["cardId"], equals: "card-1" } },
+        ],
+      },
+      select: { id: true, attentionMailId: true },
+    });
+    expect(db.notificationMail.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ["mail-1"] } },
+    });
+  });
+
+  it("batches card cleanup for a purge chunk without duplicate ids", async () => {
+    const db = makeDb([]);
+
+    await deleteCardsAttention(db, ["card-1", "card-1", "card-2"]);
+
+    expect(db.attentionNotification.findMany).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { cardId: { in: ["card-1", "card-2"] } },
+          { data: { path: ["cardId"], equals: "card-1" } },
+          { data: { path: ["cardId"], equals: "card-2" } },
+        ],
+      },
+      select: { id: true, attentionMailId: true },
+    });
+  });
+
+  it("removes every board-scoped row on a hard board purge", async () => {
+    const db = makeDb([{ id: "row-1", attentionMailId: null }]);
+
+    await deleteBoardAttention(db, "board-1");
+
+    expect(db.attentionNotification.findMany).toHaveBeenCalledWith({
+      where: { boardId: "board-1" },
+      select: { id: true, attentionMailId: true },
+    });
   });
 });

@@ -16,6 +16,10 @@ import {
 import { OpsSettingsService } from "./ops-settings.service";
 import { AttentionService } from "@/notifications/attention.service";
 import {
+  deleteBoardAttention,
+  deleteCardsAttention,
+} from "@/notifications/mention-attention";
+import {
   COMMENT_ACTIVITY_TYPES,
   COMMENT_HISTORY_STATE_SELECT,
   deleteCommentActivitySnapshots,
@@ -520,6 +524,9 @@ export class MaintenanceService {
           });
           await tx.comment.deleteMany({ where: { cardId: { in: ids } } });
           await tx.attachment.deleteMany({ where: { cardId: { in: ids } } });
+          // INBOX-11: a hard-purged card can never become readable again;
+          // drop its card-scoped notification rows and queued letters too.
+          await deleteCardsAttention(tx, ids);
           return (
             await tx.card.deleteMany({
               where: { id: { in: ids }, ...stale },
@@ -715,6 +722,9 @@ export class MaintenanceService {
         await tx.attachment.deleteMany({
           where: { card: { column: { boardId } } },
         });
+        // INBOX-11: the board is past the restore window. Every board-scoped
+        // notification and queued letter is dead; drop them with the subtree.
+        await deleteBoardAttention(tx, boardId);
         await tx.card.deleteMany({ where: { column: { boardId } } });
         await tx.column.deleteMany({ where: { boardId } });
         await tx.label.deleteMany({ where: { boardId } });

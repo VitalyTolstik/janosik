@@ -2671,6 +2671,14 @@ export function notificationFilterCategory(
 }
 
 /**
+ * Lifecycle state of the card a notification points at. `null` means the row
+ * is not card-scoped (account-level) or has no single card (a coalesced
+ * assignment batch). `deleted` covers a card tombstone, a hard purge, a
+ * deleted column and a legacy row whose card id can no longer be resolved.
+ */
+export type AttentionNotificationCardState = "live" | "deleted";
+
+/**
  * One in-app attention event for the current user. `boardId` is null only for
  * account-level events (the board quota); every board-scoped row is filtered
  * against live membership on read.
@@ -2681,6 +2689,20 @@ export interface AttentionNotificationDto {
   /** Derived from `type`, never stored. */
   category: NotificationCategory;
   boardId: string | null;
+  /**
+   * The card this row is about, from the indexed `cardId` column or the
+   * legacy `data.cardId` snapshot. Null for non-card rows and multi-card
+   * assignment batches. INBOX-11.
+   */
+  cardId: string | null;
+  /**
+   * Resolved on list: whether `cardId` still points at a live card on the
+   * row's board. Legacy rows without a resolvable card report `deleted`, so
+   * the UI renders a non-navigable "Card deleted" row. INBOX-11.
+   */
+  cardState: AttentionNotificationCardState | null;
+  /** True when the row's board is archived; the UI shows an "Archived board" tag. */
+  boardArchived: boolean;
   title: string;
   body: string | null;
   /**

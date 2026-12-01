@@ -966,6 +966,10 @@ function NotificationRow({
   );
   const unread = item.readAt === null;
   const Icon = CATEGORY_ICONS[item.category];
+  // INBOX-11: lifecycle state is resolved by the server; a legacy row without
+  // a resolvable card stays visible but is not a navigation target.
+  const cardDeleted = item.cardState === "deleted";
+  const boardArchived = item.boardArchived === true;
   // INBOX-06: only new mention rows carry the rich snapshot. A legacy row
   // keeps its localized title/body untouched.
   const mention =
@@ -976,15 +980,17 @@ function NotificationRow({
       : mentionExcerptSegments(mention.excerpt, viewerMentionLabels(user));
   const [quoteOpen, quoteClose] = uiLang === "ru" ? ["«", "»"] : ["“", "”"];
   const hintKey =
-    item.type === "comment.mention"
-      ? "notifications.inbox.hint.comment"
-      : target?.kind === "approval"
-        ? "notifications.inbox.hint.approval"
-        : target?.kind === "card"
-          ? "notifications.inbox.hint.card"
-          : target?.kind === "account"
-            ? "notifications.inbox.hint.account"
-            : "notifications.inbox.hint.board";
+    target?.kind === "board"
+      ? "notifications.inbox.hint.board"
+      : item.type === "comment.mention"
+        ? "notifications.inbox.hint.comment"
+        : target?.kind === "approval"
+          ? "notifications.inbox.hint.approval"
+          : target?.kind === "card"
+            ? "notifications.inbox.hint.card"
+            : target?.kind === "account"
+              ? "notifications.inbox.hint.account"
+              : "notifications.inbox.hint.board";
   const label = t(labelKeyFor(item));
   const showRowMenu =
     !compact &&
@@ -1102,7 +1108,7 @@ function NotificationRow({
             {item.body}
           </span>
         ) : null}
-        <span className="mt-1 flex min-w-0 items-center gap-2 text-ui-micro">
+        <span className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-ui-micro">
           <span
             className={cn(
               "shrink-0 rounded-full px-1.5 py-0.5 font-semibold",
@@ -1115,6 +1121,22 @@ function NotificationRow({
           >
             {label}
           </span>
+          {cardDeleted ? (
+            <span
+              data-testid="inbox-card-deleted"
+              className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 font-semibold text-muted-foreground"
+            >
+              {t("notifications.inbox.cardDeleted")}
+            </span>
+          ) : null}
+          {boardArchived ? (
+            <span
+              data-testid="inbox-board-archived"
+              className="shrink-0 rounded-full border border-warning/35 bg-warning/10 px-1.5 py-0.5 font-semibold text-(--chip-warning)"
+            >
+              {t("notifications.inbox.boardArchived")}
+            </span>
+          ) : null}
           {target ? (
             <span className="truncate font-medium text-muted-foreground">
               {t(hintKey)}

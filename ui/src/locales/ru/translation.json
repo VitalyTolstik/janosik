@@ -1792,6 +1792,8 @@
   "notifications.inbox.rail.settings": "Настройки уведомлений",
   "notifications.inbox.rail.unreadUpdates": "Непрочитанные обновления",
   "notifications.inbox.rowActions": "Действия для «{{title}}»",
+  "notifications.inbox.cardDeleted": "Карточка удалена",
+  "notifications.inbox.boardArchived": "Доска в архиве",
   "notifications.inbox.pill.approval": "Согласование",
   "notifications.inbox.pill.mention": "Упоминание",
   "notifications.inbox.pill.system": "Обновление",

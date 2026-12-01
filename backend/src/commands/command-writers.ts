@@ -1,5 +1,9 @@
 import { CARD_ATTACHMENT_WHERE } from "@/attachments/card-attachments";
 import { allocateCardIssueKeys } from "@/cards/card-issue-keys";
+import {
+  deleteCardAttention,
+  deleteCardsAttention,
+} from "@/notifications/mention-attention";
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type {
@@ -948,6 +952,12 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           where: { id: { in: activeIds } },
           data: { deletedAt: now, updatedAt: now, version: { increment: 1 } },
         });
+        // INBOX-11: a board notification must not outlive its card. Delete
+        // every card-scoped row and its queued letter in the same transaction
+        // as the tombstone, so counts and pagination never expose a dead row.
+        // A later restore does not recreate the notifications (same contract
+        // as a deleted comment).
+        await deleteCardsAttention(tx, activeIds);
       }
       // Archived cards were never in `column.cardIds`, so the reducer keeps
       // them untouched; in the DB they still reference this column and would
@@ -1169,6 +1179,10 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           version: { increment: 1 },
         },
       });
+      // INBOX-11: remove card-scoped inbox rows and their queued letters in
+      // the same transaction as the tombstone. Restoring the card does not
+      // revive them; the same contract applies to a deleted comment.
+      await deleteCardAttention(tx, card.id);
       if (sourceColumn !== undefined) {
         await bumpColumnVersion(tx, sourceColumn.id);
       }

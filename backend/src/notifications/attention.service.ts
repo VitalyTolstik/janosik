@@ -16,6 +16,7 @@ import {
   notificationFilterCategory,
 } from "@janosik/shared";
 import type {
+  AttentionNotificationCardState,
   AttentionNotificationCounts,
   AttentionNotificationDto,
   AttentionNotificationListQuery,
@@ -80,6 +81,8 @@ interface AttentionRecipient {
 interface AttentionInput {
   type: AttentionNotificationType;
   boardId: string | null;
+  /** Exact card target for card-scoped categories. */
+  cardId?: string | null;
   /** Exact comment target for comment-scoped categories. */
   commentId?: string | null;
   /** Stable base key; the recipient id is appended by the service. */
@@ -381,6 +384,7 @@ export class AttentionService {
       await this.notify({
         type,
         boardId: input.boardId,
+        cardId: input.cardId,
         commentId: input.commentId,
         dedupKey: `${type}:${input.commentId}`,
         recipients,
@@ -446,6 +450,7 @@ export class AttentionService {
       await this.notify({
         type: "comment.mention",
         boardId: input.boardId,
+        cardId: input.cardId,
         commentId: input.commentId,
         dedupKey: `comment.mention:${input.commentId}`,
         recipients,
@@ -630,6 +635,7 @@ export class AttentionService {
         await this.notify({
           type: "card.assigned",
           boardId: input.boardId,
+          cardId: cardIds.length === 1 ? cardIds[0]! : null,
           dedupKey: `card.assigned:${minSeq}-${maxSeq}`,
           recipients: [recipient],
           emailVars: (locale) => ({
@@ -674,6 +680,7 @@ export class AttentionService {
       await this.notify({
         type: "claim.expired",
         boardId: input.boardId,
+        cardId: input.cardId,
         dedupKey: `claim.expired:${input.cardId}:${input.leaseUntil.getTime()}`,
         recipients: [...admins, ...(claimant === null ? [] : [claimant])],
         emailVars: () => ({
@@ -880,8 +887,13 @@ export class AttentionService {
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
     const last = page[page.length - 1];
+    // INBOX-11: a row's card may have been deleted after the notification was
+    // written (legacy rows, or a card deleted before this release). Resolve
+    // the page's card/board context once so the client can render "Card
+    // deleted" / "Archived board" without probing the board route itself.
+    const contextById = await this.notificationContext(page);
     return {
-      items: page.map(toAttentionDto),
+      items: page.map((row) => toAttentionDto(row, contextById.get(row.id))),
       nextCursor:
         hasMore && last !== undefined
           ? `${last.createdAt.getTime()}:${last.id}`
@@ -920,9 +932,10 @@ export class AttentionService {
         }
       }
     }
-    return toAttentionDto(
-      existing.readAt === null ? { ...existing, readAt: now } : existing,
-    );
+    const updated =
+      existing.readAt === null ? { ...existing, readAt: now } : existing;
+    const context = (await this.notificationContext([updated])).get(updated.id);
+    return toAttentionDto(updated, context);
   }
 
   /** Undo of markRead; idempotent and blocked for inaccessible rows. */
@@ -937,9 +950,10 @@ export class AttentionService {
         data: { readAt: null },
       });
     }
-    return toAttentionDto(
-      existing.readAt !== null ? { ...existing, readAt: null } : existing,
-    );
+    const updated =
+      existing.readAt !== null ? { ...existing, readAt: null } : existing;
+    const context = (await this.notificationContext([updated])).get(updated.id);
+    return toAttentionDto(updated, context);
   }
 
   async markAllRead(
@@ -991,6 +1005,88 @@ export class AttentionService {
       updated: result.count,
       counts,
     };
+  }
+
+  /**
+   * INBOX-11: resolve card and board lifecycle for one inbox page (or one
+   * mark-read response). Two bounded queries per call; an empty page costs
+   * nothing. A card on another board is treated as deleted so a malformed row
+   * can never turn into a cross-board deep link.
+   */
+  private async notificationContext(
+    rows: ReadonlyArray<{
+      id: string;
+      boardId: string | null;
+      type: string;
+      cardId: string | null;
+      data: Prisma.JsonValue | null;
+    }>,
+  ): Promise<
+    Map<
+      string,
+      {
+        cardId: string | null;
+        cardState: AttentionNotificationCardState | null;
+        boardArchived: boolean;
+      }
+    >
+  > {
+    const context = new Map<
+      string,
+      {
+        cardId: string | null;
+        cardState: AttentionNotificationCardState | null;
+        boardArchived: boolean;
+      }
+    >();
+    if (rows.length === 0) return context;
+    const cardRefs = [
+      ...new Set(
+        rows
+          .map((row) => notificationCardId(row))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const boardRefs = [
+      ...new Set(
+        rows
+          .map((row) => row.boardId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const [cards, boards] = await Promise.all([
+      cardRefs.length === 0
+        ? Promise.resolve([])
+        : this.prisma.card.findMany({
+            where: { id: { in: cardRefs } },
+            select: {
+              id: true,
+              deletedAt: true,
+              column: { select: { boardId: true, deletedAt: true } },
+            },
+          }),
+      boardRefs.length === 0
+        ? Promise.resolve([])
+        : this.prisma.board.findMany({
+            where: { id: { in: boardRefs } },
+            select: { id: true, archivedAt: true },
+          }),
+    ]);
+    const cardById = new Map(cards.map((card) => [card.id, card]));
+    const archivedBoardIds = new Set(
+      boards
+        .filter((board) => board.archivedAt !== null)
+        .map((board) => board.id),
+    );
+    for (const row of rows) {
+      context.set(row.id, {
+        cardId: notificationCardId(row),
+        cardState: cardStateOf(row, cardById),
+        boardArchived:
+          row.boardId !== null && archivedBoardIds.has(row.boardId),
+      });
+    }
+    return context;
   }
 
   private async findReadableNotification(userId: string, id: string) {
@@ -1109,6 +1205,7 @@ export class AttentionService {
         userId: recipient.id,
         boardId: input.boardId,
         type: input.type,
+        cardId: input.cardId ?? null,
         commentId: input.commentId ?? null,
         dedupKey,
         title,
@@ -1293,21 +1390,93 @@ function countCategories(
   return counts;
 }
 
-function toAttentionDto(row: {
-  id: string;
-  type: string;
-  boardId: string | null;
-  title: string;
-  body: string | null;
+/** Types that cannot make sense without one specific card. */
+const CARD_REQUIRED_TYPES: ReadonlySet<string> = new Set([
+  "comment.mention",
+  "agent.blocked",
+  "agent.needs_human",
+  "claim.expired",
+]);
+
+/** `data.cardId` from a legacy row, without trusting malformed JSON. */
+function jsonCardId(data: Prisma.JsonValue | null): string | null {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    return null;
+  }
+  const value = (data as Record<string, unknown>).cardId;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** The indexed column wins; the INBOX-06 snapshot covers pre-migration rows. */
+function notificationCardId(row: {
+  cardId?: string | null;
   data: Prisma.JsonValue | null;
-  readAt: Date | null;
-  createdAt: Date;
-}): AttentionNotificationDto {
+}): string | null {
+  return row.cardId ?? jsonCardId(row.data);
+}
+
+function cardStateOf(
+  row: {
+    type: string;
+    boardId: string | null;
+    cardId?: string | null;
+    data: Prisma.JsonValue | null;
+  },
+  cardById: ReadonlyMap<
+    string,
+    {
+      deletedAt: Date | null;
+      column: { boardId: string; deletedAt: Date | null };
+    }
+  >,
+): AttentionNotificationCardState | null {
+  const cardId = notificationCardId(row);
+  if (cardId === null) {
+    // A legacy mention/agent/claim row without any card reference cannot be
+    // navigated anywhere; render it as a deleted card rather than a dead link.
+    return CARD_REQUIRED_TYPES.has(row.type) ? "deleted" : null;
+  }
+  const card = cardById.get(cardId);
+  if (
+    card === undefined ||
+    card.deletedAt !== null ||
+    card.column.deletedAt !== null ||
+    card.column.boardId !== row.boardId
+  ) {
+    return "deleted";
+  }
+  return "live";
+}
+
+function toAttentionDto(
+  row: {
+    id: string;
+    type: string;
+    boardId: string | null;
+    cardId?: string | null;
+    title: string;
+    body: string | null;
+    data: Prisma.JsonValue | null;
+    readAt: Date | null;
+    createdAt: Date;
+  },
+  context?: {
+    cardId: string | null;
+    cardState: AttentionNotificationCardState | null;
+    boardArchived: boolean;
+  },
+): AttentionNotificationDto {
+  const cardId = context?.cardId ?? notificationCardId(row);
   return {
     id: row.id,
     type: row.type as AttentionNotificationType,
     category: notificationCategory(row.type),
     boardId: row.boardId,
+    cardId,
+    // A freshly-created streamed row was verified live by its producer; the
+    // next list fetch supplies the authoritative state.
+    cardState: context?.cardState ?? (cardId === null ? null : "live"),
+    boardArchived: context?.boardArchived ?? false,
     title: row.title,
     body: row.body,
     data:

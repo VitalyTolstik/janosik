@@ -65,6 +65,9 @@ function item(
   return {
     boardId: "b-1",
     category: notificationCategory(patch.type),
+    cardId: null,
+    cardState: null,
+    boardArchived: false,
     title: "Needs attention",
     body: null,
     data: null,
@@ -456,6 +459,60 @@ describe("InboxPanel (INBOX-03)", () => {
       "href",
       "/board/b-1?card=c-1&comment=cm-1",
     );
+  });
+
+  it("renders a deleted-card row without a link and with a Card deleted tag", () => {
+    renderPanel({
+      page: page([
+        item({
+          id: "mention-deleted",
+          type: "comment.mention",
+          cardId: "c-gone",
+          cardState: "deleted",
+          title: "You were mentioned",
+          body: "Alice mentioned you in a comment.",
+          data: { cardId: "c-gone", commentId: "cm-gone" },
+        }),
+      ]),
+      counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+    });
+
+    expect(screen.getByTestId("inbox-card-deleted")).toHaveTextContent(
+      "Card deleted",
+    );
+    expect(screen.queryByTestId("inbox-row-link")).toBeNull();
+    expect(screen.getByText("You were mentioned")).toBeVisible();
+    expect(screen.queryByTestId("inbox-row-actions")).toBeNull();
+    expect(screen.getByTestId("inbox-row")).toHaveAttribute(
+      "data-category",
+      "mention",
+    );
+  });
+
+  it("tags an archived board and links the board, not a dead card route", () => {
+    renderPanel({
+      page: page([
+        item({
+          id: "mention-archived",
+          type: "comment.mention",
+          cardId: "c-live",
+          cardState: "live",
+          boardArchived: true,
+          title: "You were mentioned",
+          data: { cardId: "c-live", commentId: "cm-live" },
+        }),
+      ]),
+      counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
+    });
+
+    expect(screen.getByTestId("inbox-board-archived")).toHaveTextContent(
+      "Archived board",
+    );
+    expect(screen.getByTestId("inbox-row-link")).toHaveAttribute(
+      "href",
+      "/board/b-1",
+    );
+    expect(screen.queryByTestId("inbox-card-deleted")).toBeNull();
   });
 
   it("scopes mark-all to the active tab and hides it on invitations", async () => {
