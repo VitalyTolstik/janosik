@@ -81,7 +81,7 @@ test("filters by an exact creation day and retires the relative window", async (
   // The calendar pads adjacent months, so "1" is ambiguous on the first of a
   // month. Select the exact local date key instead of matching the day text.
   await popover
-    .locator(`button[data-day="${today.toLocaleDateString()}"]`)
+    .locator(`button[data-day="${today.toLocaleDateString("en-US")}"]`)
     .click();
   await closeFilters(page);
 

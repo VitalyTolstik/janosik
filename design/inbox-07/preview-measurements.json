@@ -1,13 +1,21 @@
 {
   "screenshots": [
     "search-390-light-en.png",
+    "search-768-light-en.png",
     "search-1440-light-en.png",
+    "search-1920-light-en.png",
     "search-390-dark-en.png",
+    "search-768-dark-en.png",
     "search-1440-dark-en.png",
+    "search-1920-dark-en.png",
     "search-390-light-ru.png",
+    "search-768-light-ru.png",
     "search-1440-light-ru.png",
+    "search-1920-light-ru.png",
     "search-390-dark-ru.png",
+    "search-768-dark-ru.png",
     "search-1440-dark-ru.png",
+    "search-1920-dark-ru.png",
     "admin-390-light-en.png",
     "admin-1440-light-en.png",
     "admin-390-dark-en.png",
@@ -31,7 +39,17 @@
       "containsLabel": true,
       "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
     },
+    "search-768-light-en.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
     "search-1440-light-en.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
+    "search-1920-light-en.png": {
       "leaked": false,
       "containsLabel": true,
       "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
@@ -41,7 +59,17 @@
       "containsLabel": true,
       "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
     },
+    "search-768-dark-en.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
     "search-1440-dark-en.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
+    "search-1920-dark-en.png": {
       "leaked": false,
       "containsLabel": true,
       "text": "CARDS\nI0DM-001\nDescription mention policy\nCARD\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
@@ -51,7 +79,17 @@
       "containsLabel": true,
       "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
     },
+    "search-768-light-ru.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
     "search-1440-light-ru.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
+    "search-1920-light-ru.png": {
       "leaked": false,
       "containsLabel": true,
       "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
@@ -61,7 +99,17 @@
       "containsLabel": true,
       "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
     },
+    "search-768-dark-ru.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
     "search-1440-dark-ru.png": {
+      "leaked": false,
+      "containsLabel": true,
+      "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
+    },
+    "search-1920-dark-ru.png": {
       "leaked": false,
       "containsLabel": true,
       "text": "КАРТОЧКИ\nI0DM-001\nDescription mention policy\nКАРТОЧКА\n,\nINBOX-07 — description mentions › To do\n\nPing @Visual Owner about the launch brief. Pasted token: @Ghost — profile-only, no notificatio…"
@@ -146,6 +194,40 @@
       "containsLabel": true,
       "text": "EP-1\nАктивен\nINBOX-07 mention preview\nБез владельца\nДаты не заданы\nПрогресс\nВыполнено 1 из 1\nОписание\n\nEpic note: @Visual Owner about the launch brief and the follow-up.\n\nПодзадачи\nTo do\n1\nDescription mention policy\nЗакрыть"
     }
+  },
+  "axe": {
+    "search-390-light-en.png": [],
+    "search-768-light-en.png": [],
+    "search-1440-light-en.png": [],
+    "search-1920-light-en.png": [],
+    "search-390-dark-en.png": [],
+    "search-768-dark-en.png": [],
+    "search-1440-dark-en.png": [],
+    "search-1920-dark-en.png": [],
+    "search-390-light-ru.png": [],
+    "search-768-light-ru.png": [],
+    "search-1440-light-ru.png": [],
+    "search-1920-light-ru.png": [],
+    "search-390-dark-ru.png": [],
+    "search-768-dark-ru.png": [],
+    "search-1440-dark-ru.png": [],
+    "search-1920-dark-ru.png": [],
+    "admin-390-light-en.png": [],
+    "admin-1440-light-en.png": [],
+    "admin-390-dark-en.png": [],
+    "admin-1440-dark-en.png": [],
+    "admin-390-light-ru.png": [],
+    "admin-1440-light-ru.png": [],
+    "admin-390-dark-ru.png": [],
+    "admin-1440-dark-ru.png": [],
+    "epic-390-light-en.png": [],
+    "epic-1440-light-en.png": [],
+    "epic-390-dark-en.png": [],
+    "epic-1440-dark-en.png": [],
+    "epic-390-light-ru.png": [],
+    "epic-1440-light-ru.png": [],
+    "epic-390-dark-ru.png": [],
+    "epic-1440-dark-ru.png": []
   },
   "consoleErrors": []
 }

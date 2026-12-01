@@ -933,7 +933,7 @@ function Snippet({
         ) : (
           <mark
             key={index}
-            className="rounded-[2px] bg-warning/40 px-0.5 text-inherit"
+            className="rounded-[2px] bg-warning/40 px-0.5 text-foreground"
           >
             {segment.text}
           </mark>

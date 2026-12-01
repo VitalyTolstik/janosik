@@ -1243,10 +1243,12 @@ describe("Activity & comments API (e2e)", () => {
         "msn",
       );
       const prefix = "x".repeat(120);
+      // The filler places the plain 40-char lookback inside the readable
+      // label, so this exercises the expand-start branch, not just slicing.
       const description = `${prefix} ${mentionMarkdown(
         "Visual Owner",
         "visual-owner-123",
-      )} about the launch brief and the follow-up review.`;
+      )} a sufficiently long note before launch and review.`;
       await apply(
         boardId,
         scoped(boardId, {
@@ -1314,6 +1316,37 @@ describe("Activity & comments API (e2e)", () => {
       );
       expect(beforeMatch?.text).toBeDefined();
       assertCleanSnippet(beforeMatch!.text!, "xxxxxxxxxx");
+
+      // A malformed token is not a valid mention, and an oversized id is
+      // outside the grammar. Both still belong to the reserved URL family and
+      // must be redacted before the snippet is cut.
+      const oversized = "a".repeat(160);
+      await apply(
+        boardId,
+        scoped(boardId, {
+          type: "UPDATE_CARD",
+          cardId,
+          description: `${prefix} [@Malformed](https://janosik.invalid/mention/visual-owner-123?next=evil#frag) [@Oversized](https://janosik.invalid/mention/${oversized}) https://janosik.invalid/mention/bare-id about the launch brief.`,
+        }),
+      );
+      const malformed = await server()
+        .get(`/api/v1/boards/${boardId}/search?q=launch`)
+        .set(auth(memberToken))
+        .expect(200);
+      const malformedMatch = (
+        malformed.body.matches as Array<{
+          cardId: string;
+          matchIn: string;
+          text?: string;
+        }>
+      ).find(
+        (match) => match.cardId === cardId && match.matchIn === "description",
+      );
+      expect(malformedMatch?.text).toBeDefined();
+      expect(malformedMatch!.text).toContain("launch");
+      expect(malformedMatch!.text).not.toContain("janosik.invalid");
+      expect(malformedMatch!.text).not.toContain("visual-owner-123");
+      expect(malformedMatch!.text).not.toMatch(/a{40,}/);
     });
 
     it("marks a saturated board match list incomplete without losing cardIds", async () => {

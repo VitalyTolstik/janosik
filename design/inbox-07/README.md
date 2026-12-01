@@ -15,21 +15,24 @@ Chromium screenshots (not crops) against the real app and local API.
 
 ## Preview surfaces (search / admin / epic)
 
-The same fixture board also covers the three plain-text previews that used to
-leak clipped mention tokens (24 additional captures):
+The same fixture board also covers the plain-text previews that used to leak
+clipped mention tokens (32 additional captures):
 
 - `search-<width>-<theme>-<lang>.png` — GlobalSearch palette with the query
   `launch`, which sits **after** the mention. The snippet must read
   `@Visual Owner` and must not show `janosik.invalid`, a `mention/<id>` path or
-  a user-id fragment. Widths 390/1440 × EN/RU × light/dark.
+  a user-id fragment. Widths 390/768/1440/1920 × EN/RU × light/dark.
 - `admin-<width>-<theme>-<lang>.png` — the master card detail `DESCRIPTION`
-  panel. Same matrix.
-- `epic-<width>-<theme>-<lang>.png` — the epic detail description. Same matrix.
+  panel. Widths 390/1440 × EN/RU × light/dark.
+- `epic-<width>-<theme>-<lang>.png` — the epic detail description. Same
+  390/1440 matrix.
 - `preview-measurements.json` — one guard row per capture checking
   `leaked` (`janosik.invalid`, `/mention/`, `cmx…` ids, `visual-owner-123`,
   `ghost-user`) against both `innerText` and `innerHTML`, plus
-  `containsLabel` for `@Visual Owner`. The run reported 24 captures, 0 leaks,
-  0 missing labels and 0 console errors.
+  `containsLabel` for `@Visual Owner`. The shared redactor also handles
+  malformed and oversized tokens before the snippet is cut. It also records an
+  axe WCAG A/AA/2.1 AA run for every capture. The run reported 32 captures,
+  0 leaks, 0 missing labels, 0 console errors and 0 axe violations.
 
 ## Matrix
 
@@ -60,6 +63,7 @@ application chrome, dialogs and profile are localized by `?lng=ru`.
 | Dark and light themes use the existing tokens; the public mention link keeps AA contrast and is underlined | all `*-dark-*` / `*-light-*`; axe-core reports **0 violations** on all 32 states |
 | No application console errors from the changed surfaces | `consoleErrors: []` (the known anonymous-boot 401 and the pre-existing `CardContextMenu` ref warning are filtered as noise) |
 | A search query after a mention never shows a clipped URL/id | all `search-*`; `preview-measurements.json` guard `leaked: false`, `containsLabel: true` |
+| The highlighted query stays legible in both themes | all `search-*`; `preview-measurements.json` `axe` has 0 violations on the palette surface (`text-foreground` on the warning tint) |
 | Admin and epic plain-text descriptions strip mention markup | all `admin-*` / `epic-*`; guard rows report `@Visual Owner` and no raw token |
 
 ## Measurements
