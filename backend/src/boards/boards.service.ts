@@ -24,9 +24,11 @@ import type {
 import {
   DEFAULT_BOARD_AGENT_POLICY,
   LIMITS,
+  parseCommentMentions,
   parseExport,
   parseExportValue,
   serializeExport,
+  stripMentionMarkup,
   validateBoardAgentPolicy,
 } from "@janosik/shared";
 import {
@@ -110,14 +112,40 @@ function normalizeSearchQuery(q: string): string | null {
   return query;
 }
 
-/** A short snippet around the first case-insensitive match, with ellipses. */
+/**
+ * A short snippet around the first case-insensitive match, with ellipses.
+ *
+ * The text is converted to its readable form before slicing. Otherwise a
+ * slice that starts inside `https://janosik.invalid/mention/<id>` cuts the
+ * token in half and leaks a URL/id fragment to the search palette. When the
+ * raw slice would land inside a mention token, start the snippet at the
+ * token's readable `@Name` instead so the clipped context still names the
+ * person.
+ */
 function searchSnippet(text: string, query: string): string {
-  const index = text.toLowerCase().indexOf(query.toLowerCase());
-  if (index === -1) return text.slice(0, SEARCH_SNIPPET_MAX);
-  const start = Math.max(0, index - 40);
-  const end = Math.min(text.length, start + SEARCH_SNIPPET_MAX);
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${
-    end < text.length ? "…" : ""
+  const plain = stripMentionMarkup(text);
+  const index = plain.toLowerCase().indexOf(query.toLowerCase());
+  if (index === -1) return plain.slice(0, SEARCH_SNIPPET_MAX);
+  let start = Math.max(0, index - 40);
+
+  const rawIndex = text.toLowerCase().indexOf(query.toLowerCase());
+  if (rawIndex !== -1) {
+    const rawStart = Math.max(0, rawIndex - 40);
+    const clippedMention = parseCommentMentions(text).find(
+      (token) =>
+        token.index <= rawStart && rawStart < token.index + token.length,
+    );
+    if (clippedMention !== undefined) {
+      start = Math.min(
+        start,
+        stripMentionMarkup(text.slice(0, clippedMention.index)).length,
+      );
+    }
+  }
+
+  const end = Math.min(plain.length, start + SEARCH_SNIPPET_MAX);
+  return `${start > 0 ? "…" : ""}${plain.slice(start, end)}${
+    end < plain.length ? "…" : ""
   }`;
 }
 

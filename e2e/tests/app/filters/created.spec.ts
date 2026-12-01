@@ -78,7 +78,11 @@ test("filters by an exact creation day and retires the relative window", async (
   const days = popover.locator("button[data-day]");
   await expect(days.first()).toBeVisible();
   const today = new Date();
-  await days.filter({ hasText: new RegExp(`^${today.getDate()}$`) }).click();
+  // The calendar pads adjacent months, so "1" is ambiguous on the first of a
+  // month. Select the exact local date key instead of matching the day text.
+  await popover
+    .locator(`button[data-day="${today.toLocaleDateString()}"]`)
+    .click();
   await closeFilters(page);
 
   await expectCardTitles(page, ["Today task"]);

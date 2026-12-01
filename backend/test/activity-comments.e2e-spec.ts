@@ -17,7 +17,7 @@ import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
-import { LIMITS } from "@janosik/shared";
+import { LIMITS, mentionMarkdown } from "@janosik/shared";
 
 const ADMIN_EMAIL = "activity-admin@example.com";
 const MEMBER_EMAIL = "activity-member@example.com";
@@ -1235,6 +1235,85 @@ describe("Activity & comments API (e2e)", () => {
         .get(`/api/v1/boards/${boardId}/search?q=card`)
         .set(auth(strangerToken))
         .expect(403);
+    });
+
+    it("never leaks a clipped mention token into a search snippet", async () => {
+      const { boardId, cardId } = await boardWithCard(
+        "Mention snippet board",
+        "msn",
+      );
+      const prefix = "x".repeat(120);
+      const description = `${prefix} ${mentionMarkdown(
+        "Visual Owner",
+        "visual-owner-123",
+      )} about the launch brief and the follow-up review.`;
+      await apply(
+        boardId,
+        scoped(boardId, {
+          type: "UPDATE_CARD",
+          cardId,
+          description,
+        }),
+      );
+
+      const assertCleanSnippet = (text: string, expected: string): void => {
+        expect(text).toContain(expected);
+        expect(text).toContain("@Visual Owner");
+        expect(text).not.toContain("janosik.invalid");
+        expect(text).not.toContain("visual-owner-123");
+      };
+
+      // The query is after the mention; its 40-char lookback starts inside
+      // the reserved URL, which used to slice the token and leak the id.
+      const boardSearch = await server()
+        .get(`/api/v1/boards/${boardId}/search?q=launch`)
+        .set(auth(memberToken))
+        .expect(200);
+      const boardMatch = (
+        boardSearch.body.matches as Array<{
+          cardId: string;
+          matchIn: string;
+          text?: string;
+        }>
+      ).find(
+        (match) => match.cardId === cardId && match.matchIn === "description",
+      );
+      expect(boardMatch?.text).toBeDefined();
+      assertCleanSnippet(boardMatch!.text!, "launch");
+
+      // The palette path uses a separate query but the same snippet helper.
+      const workspace = await server()
+        .get("/api/v1/boards/search?q=launch")
+        .set(auth(memberToken))
+        .expect(200);
+      const workspaceMatch = (
+        workspace.body.matches as Array<{
+          cardId: string;
+          matchIn: string;
+          text?: string;
+        }>
+      ).find(
+        (match) => match.cardId === cardId && match.matchIn === "description",
+      );
+      expect(workspaceMatch?.text).toBeDefined();
+      assertCleanSnippet(workspaceMatch!.text!, "launch");
+
+      // A query before the mention still shows the readable name, not a URL.
+      const before = await server()
+        .get(`/api/v1/boards/${boardId}/search?q=xxxxxxxxxx`)
+        .set(auth(memberToken))
+        .expect(200);
+      const beforeMatch = (
+        before.body.matches as Array<{
+          cardId: string;
+          matchIn: string;
+          text?: string;
+        }>
+      ).find(
+        (match) => match.cardId === cardId && match.matchIn === "description",
+      );
+      expect(beforeMatch?.text).toBeDefined();
+      assertCleanSnippet(beforeMatch!.text!, "xxxxxxxxxx");
     });
 
     it("marks a saturated board match list incomplete without losing cardIds", async () => {

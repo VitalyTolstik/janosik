@@ -13,6 +13,24 @@ The viewer account has the `VIEWER` role, so the card dialog is genuinely
 read-only; the public route runs without a session. Captures are full-viewport
 Chromium screenshots (not crops) against the real app and local API.
 
+## Preview surfaces (search / admin / epic)
+
+The same fixture board also covers the three plain-text previews that used to
+leak clipped mention tokens (24 additional captures):
+
+- `search-<width>-<theme>-<lang>.png` — GlobalSearch palette with the query
+  `launch`, which sits **after** the mention. The snippet must read
+  `@Visual Owner` and must not show `janosik.invalid`, a `mention/<id>` path or
+  a user-id fragment. Widths 390/1440 × EN/RU × light/dark.
+- `admin-<width>-<theme>-<lang>.png` — the master card detail `DESCRIPTION`
+  panel. Same matrix.
+- `epic-<width>-<theme>-<lang>.png` — the epic detail description. Same matrix.
+- `preview-measurements.json` — one guard row per capture checking
+  `leaked` (`janosik.invalid`, `/mention/`, `cmx…` ids, `visual-owner-123`,
+  `ghost-user`) against both `innerText` and `innerHTML`, plus
+  `containsLabel` for `@Visual Owner`. The run reported 24 captures, 0 leaks,
+  0 missing labels and 0 console errors.
+
 ## Matrix
 
 - Widths **390, 768, 1440, 1920**; themes **light, dark**; locales **EN, RU**.
@@ -41,6 +59,8 @@ application chrome, dialogs and profile are localized by `?lng=ru`.
 | No horizontal overflow at any width | `measurements.json` `docOverflow: 0` and `dialogOverflow: 0` on every state |
 | Dark and light themes use the existing tokens; the public mention link keeps AA contrast and is underlined | all `*-dark-*` / `*-light-*`; axe-core reports **0 violations** on all 32 states |
 | No application console errors from the changed surfaces | `consoleErrors: []` (the known anonymous-boot 401 and the pre-existing `CardContextMenu` ref warning are filtered as noise) |
+| A search query after a mention never shows a clipped URL/id | all `search-*`; `preview-measurements.json` guard `leaked: false`, `containsLabel: true` |
+| Admin and epic plain-text descriptions strip mention markup | all `admin-*` / `epic-*`; guard rows report `@Visual Owner` and no raw token |
 
 ## Measurements
 
