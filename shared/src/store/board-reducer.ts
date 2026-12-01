@@ -21,12 +21,21 @@ import {
   UNTITLED_CARD_TITLE,
 } from "../types/kanban";
 import {
+  cardColumnId,
+  cardColumnMap,
   hasLinkedPair,
+  isActiveBlocksSource,
   isCardLinkType,
+  linkScopeDoneColumnIds,
   wouldCloseBlocksCycle,
+  type CardLinkScope,
 } from "./card-links";
 import { COVER_COLORS, COVER_GRADIENTS } from "../types/kanban";
-import { evaluateTransition, readBoardWorkflow } from "../workflow";
+import {
+  evaluateTransition,
+  readBoardWorkflow,
+  workflowDoneColumnIds,
+} from "../workflow";
 import type { BoardWorkflow } from "../workflow";
 import { createSeedBoard } from "./seed-data";
 import { clampText, clamp } from "../utils/text";
@@ -985,7 +994,7 @@ function deleteColumn(board: Board, action: DeleteColumnAction): Board {
   // Targets outside the column lose these cards' relations. Done after the
   // whole column left the map, so a target inside it is skipped and a
   // detail-loaded target sees the exact surviving reverse rows.
-  for (const source of sources) detachSourceLinks(source, cards);
+  for (const source of sources) detachSourceLinks(board, source, cards);
   for (const source of sources) detachIncomingLinks(source, cards);
   return {
     ...board,
@@ -1264,7 +1273,10 @@ function deleteCard(board: Board, action: DeleteCardAction): Board {
   if (!source) return board;
   const cards = { ...board.cards };
   delete cards[action.cardId];
-  detachSourceLinks(source, cards);
+  detachSourceLinks(board, source, cards);
+  // A summary source has no rows to walk, but detail targets know its
+  // reverse row. Remove it (and its degree) even before the refetch.
+  dropIncomingSourceRows(source.id, cards);
   detachIncomingLinks(source, cards);
   const columns = board.columns.map((col) => ({
     ...col,
@@ -1323,41 +1335,177 @@ function archiveCard(
   };
 }
 
+/** The link scope of a reducer board plus a maybe-updated card map. */
+function linkScope(board: Board, cards: Board["cards"]): CardLinkScope {
+  return {
+    cards,
+    columns: board.columns,
+    workflow: board.workflow,
+    columnByCard: cardColumnMap(board.columns),
+  };
+}
+
 /**
- * Keep summary link facts current when a blocker is archived/unarchived.
- * A summary target cannot prove other blockers do not exist, so its
- * `blocked` stays conservative unless the archived row was its only
- * relation; a detail-loaded target has the complete reverse rows and is
- * recomputed exactly.
+ * Is another loaded row still an active `blocks` to `target`? Used when a
+ * detail-loaded target's reverse set is complete. Archived and Done sources
+ * are skipped through the shared `isActiveBlocksSource` rule; a source that
+ * is not loaded falls back to the server flags on the reverse row.
+ */
+function hasActiveIncomingBlock(
+  scope: CardLinkScope,
+  target: Card | undefined,
+  excludedLinkId: string,
+): boolean {
+  for (const card of Object.values(scope.cards ?? {})) {
+    if (!isActiveBlocksSource(scope, card.id)) continue;
+    for (const link of card.links ?? []) {
+      if (
+        link.id !== excludedLinkId &&
+        link.type === "blocks" &&
+        link.targetCardId === target?.id
+      ) {
+        return true;
+      }
+    }
+  }
+  for (const entry of target?.incomingLinks ?? []) {
+    if (
+      entry.id === excludedLinkId ||
+      entry.type !== "blocks" ||
+      entry.fromArchived ||
+      entry.fromDone === true
+    ) {
+      continue;
+    }
+    const source = scope.cards?.[entry.fromCardId];
+    if (source !== undefined) {
+      // Loaded summary or detail: the board layout is fresher than
+      // `fromDone`, which a move can leave behind.
+      if (isActiveBlocksSource(scope, source.id)) return true;
+    } else {
+      // The early guard already dropped archived and Done rows.
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Recompute every read-model `blocked` fact from the rows and reverse rows
+ * this client has. A card whose degree is fully accounted for is exact; a
+ * summary with relations it never loaded keeps its conservative server fact
+ * (the next snapshot settles it).
+ */
+function recomputeBlockedFacts(board: Board): Board["cards"] {
+  const scope = linkScope(board, board.cards);
+  const doneColumnIds = linkScopeDoneColumnIds(scope);
+  const relations = new Map<
+    string,
+    { ids: Set<string>; activeBlocks: boolean }
+  >();
+  const relationOf = (targetId: string) => {
+    let relation = relations.get(targetId);
+    if (relation === undefined) {
+      relation = { ids: new Set(), activeBlocks: false };
+      relations.set(targetId, relation);
+    }
+    return relation;
+  };
+
+  for (const source of Object.values(board.cards)) {
+    const active = isActiveBlocksSource(scope, source.id, doneColumnIds);
+    for (const link of source.links ?? []) {
+      if (
+        link.targetCardId === source.id ||
+        !Object.hasOwn(board.cards, link.targetCardId)
+      ) {
+        continue;
+      }
+      // `linkCount` is the server's degree in BOTH directions. The row
+      // counts once towards the source's outgoing side and once towards
+      // the target's incoming side.
+      relationOf(source.id).ids.add(link.id);
+      const relation = relationOf(link.targetCardId);
+      relation.ids.add(link.id);
+      if (link.type === "blocks" && active) relation.activeBlocks = true;
+    }
+  }
+  for (const target of Object.values(board.cards)) {
+    for (const incoming of target.incomingLinks ?? []) {
+      const relation = relationOf(target.id);
+      if (relation.ids.has(incoming.id)) continue;
+      relation.ids.add(incoming.id);
+      if (incoming.type !== "blocks") continue;
+      const source = board.cards[incoming.fromCardId];
+      // A loaded source — summary or detail — gets its liveness and Done
+      // membership from the board layout, never from a possibly stale
+      // `fromDone` flag. Only a source this node never loaded falls back to
+      // the server flags.
+      const active =
+        source !== undefined
+          ? isActiveBlocksSource(scope, source.id, doneColumnIds)
+          : !incoming.fromArchived && incoming.fromDone !== true;
+      if (active) relation.activeBlocks = true;
+    }
+  }
+
+  let cards: Board["cards"] | null = null;
+  for (const target of Object.values(board.cards)) {
+    if (target.readModel === undefined) continue;
+    const relation = relations.get(target.id);
+    const complete = (relation?.ids.size ?? 0) >= target.readModel.linkCount;
+    const blocked = complete
+      ? (relation?.activeBlocks ?? false)
+      : target.readModel.blocked || (relation?.activeBlocks ?? false);
+    if (blocked === target.readModel.blocked) continue;
+    cards ??= { ...board.cards };
+    cards[target.id] = {
+      ...target,
+      readModel: { ...target.readModel, blocked },
+    };
+  }
+  return cards ?? board.cards;
+}
+
+/**
+ * Keep summary link facts current when a blocker is archived/unarchived or
+ * moved into/out of Done. A summary target cannot prove other blockers do
+ * not exist, so its `blocked` stays conservative unless the changed row was
+ * its only relation; a detail-loaded target has the complete reverse rows
+ * and is recomputed exactly.
  */
 function updateTargetsForArchivedSource(
   board: Board,
   source: Card,
   cards: Board["cards"],
   archived: boolean,
+  sourceDone = false,
 ): void {
+  const inactive = archived || sourceDone;
   for (const link of source.links ?? []) {
     if (link.targetCardId === source.id) continue;
     const target = cards[link.targetCardId] ?? board.cards[link.targetCardId];
     if (target?.readModel === undefined) continue;
     const incomingLinks = (target.incomingLinks ?? []).map((entry) =>
-      entry.id === link.id ? { ...entry, fromArchived: archived } : entry,
+      entry.id === link.id
+        ? { ...entry, fromArchived: archived, fromDone: sourceDone }
+        : entry,
     );
     let blocked = target.readModel.blocked;
     if (target.readModel.detailLoaded) {
       // The reverse rows are complete; use the updated copy, not the stale
       // target object (a column-wide unarchive updates each link in turn).
-      blocked =
-        link.type === "blocks" && !archived
-          ? true
-          : incomingLinks.some(
-              (entry) => entry.type === "blocks" && !entry.fromArchived,
-            );
+      blocked = incomingLinks.some(
+        (entry) =>
+          entry.type === "blocks" &&
+          !entry.fromArchived &&
+          entry.fromDone !== true,
+      );
     } else if (link.type === "blocks") {
-      // Unarchiving a blocker blocks the target again. Archiving may clear
-      // it only when this link was the target's whole degree — otherwise a
-      // summary target keeps its conservative `blocked` fact.
-      blocked = archived
+      // Reactivating a blocker blocks the target again. Deactivating may
+      // clear it only when this link was the target's whole degree —
+      // otherwise a summary target keeps its conservative fact.
+      blocked = inactive
         ? target.readModel.blocked && target.readModel.linkCount > 1
         : true;
     }
@@ -1375,14 +1523,19 @@ function updateTargetsForArchivedSource(
  * A summary target keeps `blocked` unless its degree reaches zero — the only
  * point the client can prove no other blocker exists.
  */
-function detachSourceLinks(source: Card, cards: Board["cards"]): void {
+function detachSourceLinks(
+  board: Board,
+  source: Card,
+  cards: Board["cards"],
+): void {
+  const scope = linkScope(board, cards);
   for (const link of source.links ?? []) {
     if (link.targetCardId === source.id) continue;
     const target = cards[link.targetCardId];
     if (target?.readModel === undefined) continue;
     const linkCount = Math.max(0, target.readModel.linkCount - 1);
     const blocked = target.readModel.detailLoaded
-      ? hasLoadedIncomingBlock(cards, target, link.id)
+      ? hasActiveIncomingBlock(scope, target, link.id)
       : linkCount === 0
         ? false
         : target.readModel.blocked;
@@ -1400,11 +1553,42 @@ function detachSourceLinks(source: Card, cards: Board["cards"]): void {
   }
 }
 
+/**
+ * Drop every detail reverse row held by `sourceId`. Used when a deleted
+ * source is a summary and its row list is not loaded: the target's reverse
+ * set still names the card and must not keep it active until a refetch.
+ */
+function dropIncomingSourceRows(sourceId: string, cards: Board["cards"]): void {
+  for (const card of Object.values(cards)) {
+    if (!card.incomingLinks?.some((entry) => entry.fromCardId === sourceId)) {
+      continue;
+    }
+    const remaining = card.incomingLinks.filter(
+      (entry) => entry.fromCardId !== sourceId,
+    );
+    const removed = card.incomingLinks.length - remaining.length;
+    const next: Card = { ...card };
+    if (remaining.length > 0) next.incomingLinks = remaining;
+    else delete next.incomingLinks;
+    if (card.readModel !== undefined) {
+      next.readModel = {
+        ...card.readModel,
+        linkCount: Math.max(0, card.readModel.linkCount - removed),
+        // The rows just changed without a detail read; the open dialog must
+        // refresh them on its next load.
+        ...(card.readModel.detailLoaded ? { reverseLinksStale: true } : {}),
+      };
+    }
+    cards[card.id] = next;
+  }
+}
+
 /** A restored card brings its outgoing relations back to the targets. */
 function attachSourceLinks(
   board: Board,
   source: Card,
   cards: Board["cards"],
+  sourceDone = false,
 ): void {
   const fromArchived = source.archivedAt !== undefined;
   for (const link of source.links ?? []) {
@@ -1420,7 +1604,8 @@ function attachSourceLinks(
         ...target.readModel,
         linkCount: target.readModel.linkCount + 1,
         blocked:
-          target.readModel.blocked || (link.type === "blocks" && !fromArchived),
+          target.readModel.blocked ||
+          (link.type === "blocks" && !fromArchived && !sourceDone),
       },
       ...(target.readModel.detailLoaded
         ? {
@@ -1431,6 +1616,7 @@ function attachSourceLinks(
                 type: link.type,
                 fromCardId: source.id,
                 fromArchived,
+                fromDone: sourceDone,
               },
             ],
           }
@@ -1517,9 +1703,28 @@ function unarchiveCard(
     options,
   );
   const cards = { ...board.cards, [action.cardId]: nextCard };
-  updateTargetsForArchivedSource(board, nextCard, cards, false);
+  const columns = board.columns.map((col) =>
+    col.id === column.id
+      ? {
+          ...col,
+          cardIds: insertAt(
+            col.cardIds,
+            clamp(action.index ?? col.cardIds.length, 0, col.cardIds.length),
+            action.cardId,
+          ),
+        }
+      : col,
+  );
+  const restoredBoard: Board = { ...board, columns };
+  updateTargetsForArchivedSource(
+    restoredBoard,
+    nextCard,
+    cards,
+    false,
+    workflowDoneColumnIds(restoredBoard).includes(column.id),
+  );
   return {
-    ...board,
+    ...restoredBoard,
     ...(board.archivedCardIds !== undefined
       ? {
           archivedCardIds: board.archivedCardIds.filter(
@@ -1527,18 +1732,6 @@ function unarchiveCard(
           ),
         }
       : {}),
-    columns: board.columns.map((col) =>
-      col.id === column.id
-        ? {
-            ...col,
-            cardIds: insertAt(
-              col.cardIds,
-              clamp(action.index ?? col.cardIds.length, 0, col.cardIds.length),
-              action.cardId,
-            ),
-          }
-        : col,
-    ),
     cards,
   };
 }
@@ -2547,13 +2740,19 @@ function addCardLink(
     target.title,
   );
   const cards = { ...board.cards, [source.id]: nextCard };
+  const sourceColumnId = cardColumnId(board.columns, source.id);
+  const sourceDone =
+    sourceColumnId !== undefined &&
+    workflowDoneColumnIds(board).includes(sourceColumnId);
   if (target.readModel !== undefined) {
     cards[target.id] = {
       ...target,
       readModel: {
         ...target.readModel,
         linkCount: target.readModel.linkCount + 1,
-        ...(action.linkType === "blocks" && source.archivedAt === undefined
+        ...(action.linkType === "blocks" &&
+        source.archivedAt === undefined &&
+        !sourceDone
           ? { blocked: true }
           : {}),
       },
@@ -2566,6 +2765,7 @@ function addCardLink(
                 type: link.type,
                 fromCardId: source.id,
                 fromArchived: source.archivedAt !== undefined,
+                fromDone: sourceDone,
               },
             ],
           }
@@ -2607,7 +2807,7 @@ function removeCardLink(
         },
       },
     };
-    dropTargetLinkFact(cards, action.targetCardId, action.linkId);
+    dropTargetLinkFact(board, cards, action.targetCardId, action.linkId);
     return { ...board, cards };
   }
   const links = source.links ?? [];
@@ -2640,12 +2840,13 @@ function removeCardLink(
     targetTitle,
   );
   const cards = { ...board.cards, [source.id]: stampedCard };
-  dropTargetLinkFact(cards, removed.targetCardId, removed.id);
+  dropTargetLinkFact(board, cards, removed.targetCardId, removed.id);
   return { ...board, cards };
 }
 
 /** Apply one removed relation to the target's summary/detail facts. */
 function dropTargetLinkFact(
+  board: Board,
   cards: Board["cards"],
   targetId: string,
   linkId: string,
@@ -2657,7 +2858,7 @@ function dropTargetLinkFact(
   // keep the server fact unless the degree is now zero. A detail target has
   // the complete reverse rows and is recomputed exactly.
   const blocked = target.readModel.detailLoaded
-    ? hasLoadedIncomingBlock(cards, target, linkId)
+    ? hasActiveIncomingBlock(linkScope(board, cards), target, linkId)
     : linkCount === 0
       ? false
       : target.readModel.blocked;
@@ -2672,38 +2873,6 @@ function dropTargetLinkFact(
         }
       : {}),
   };
-}
-
-/**
- * Is there another loaded incoming `blocks` row to this card? Used only when
- * the target's detail is loaded (complete reverse rows) or against the
- * post-change card map; a summary target keeps its conservative fact.
- */
-function hasLoadedIncomingBlock(
-  cards: Board["cards"],
-  target: Card | undefined,
-  excludedLinkId: string,
-): boolean {
-  for (const card of Object.values(cards)) {
-    for (const link of card.links ?? []) {
-      if (
-        link.id !== excludedLinkId &&
-        link.type === "blocks" &&
-        link.targetCardId === target?.id &&
-        card.archivedAt === undefined
-      ) {
-        return true;
-      }
-    }
-  }
-  return (
-    target?.incomingLinks?.some(
-      (link) =>
-        link.id !== excludedLinkId &&
-        link.type === "blocks" &&
-        !link.fromArchived,
-    ) ?? false
-  );
 }
 
 /** A cover is valid when its type/value pair is one the app can render. */
@@ -2852,7 +3021,24 @@ function moveCard(
     };
   }
 
-  return { ...board, columns: orderChanged ? columns : board.columns, cards };
+  const nextColumns = orderChanged ? columns : board.columns;
+  // Crossing the Done boundary changes which outgoing `blocks` rows are
+  // active. The link rows stay; only the targets' derived facts move.
+  if (!sameColumn) {
+    const doneBefore = new Set(workflowDoneColumnIds(board));
+    const doneAfter = new Set(
+      workflowDoneColumnIds({ ...board, columns: nextColumns }),
+    );
+    if (doneBefore.has(from.id) !== doneAfter.has(to.id)) {
+      cards = recomputeBlockedFacts({
+        ...board,
+        columns: nextColumns,
+        cards,
+      });
+    }
+  }
+
+  return { ...board, columns: nextColumns, cards };
 }
 
 /** Reorder columns with arrayMove semantics (like @dnd-kit's arrayMove). */
@@ -2994,12 +3180,33 @@ function restoreCard(
   const restoredCard: Card =
     card.title.trim() === "" ? { ...card, title: UNTITLED_CARD_TITLE } : card;
   const cards = { ...board.cards, [card.id]: restoredCard };
+  const columns = column
+    ? board.columns.map((c) =>
+        c.id === column.id
+          ? {
+              ...c,
+              cardIds: insertAt(
+                c.cardIds,
+                clamp(action.index ?? c.cardIds.length, 0, c.cardIds.length),
+                card.id,
+              ),
+            }
+          : c,
+      )
+    : board.columns;
+  const restoredBoard: Board = { ...board, columns };
   // The card row (and therefore its relations) survived the soft delete;
   // bring the degree — and, for a live card, the blocked fact — back.
-  attachSourceLinks(board, restoredCard, cards);
-  attachIncomingLinks(board, restoredCard, cards);
+  attachSourceLinks(
+    restoredBoard,
+    restoredCard,
+    cards,
+    column !== undefined &&
+      workflowDoneColumnIds(restoredBoard).includes(column.id),
+  );
+  attachIncomingLinks(restoredBoard, restoredCard, cards);
   return {
-    ...board,
+    ...restoredBoard,
     ...(board.archivedCardIds !== undefined
       ? {
           archivedCardIds:
@@ -3008,20 +3215,6 @@ function restoreCard(
               : board.archivedCardIds.filter((id) => id !== card.id),
         }
       : {}),
-    columns: column
-      ? board.columns.map((c) =>
-          c.id === column.id
-            ? {
-                ...c,
-                cardIds: insertAt(
-                  c.cardIds,
-                  clamp(action.index ?? c.cardIds.length, 0, c.cardIds.length),
-                  card.id,
-                ),
-              }
-            : c,
-        )
-      : board.columns,
     cards,
   };
 }
@@ -3057,15 +3250,21 @@ function restoreColumn(
   if (!action.cards.every((card) => listed.has(card.id))) return board;
   const cards = { ...board.cards };
   for (const card of action.cards) cards[card.id] = card;
-  for (const card of action.cards) attachSourceLinks(board, card, cards);
-  for (const card of action.cards) attachIncomingLinks(board, card, cards);
+  const columns = insertAt(
+    board.columns,
+    clamp(action.index, 0, board.columns.length),
+    column,
+  );
+  const restoredBoard: Board = { ...board, columns };
+  const columnDone = workflowDoneColumnIds(restoredBoard).includes(column.id);
+  for (const card of action.cards) {
+    attachSourceLinks(restoredBoard, card, cards, columnDone);
+  }
+  for (const card of action.cards) {
+    attachIncomingLinks(restoredBoard, card, cards);
+  }
   return {
-    ...board,
-    columns: insertAt(
-      board.columns,
-      clamp(action.index, 0, board.columns.length),
-      column,
-    ),
+    ...restoredBoard,
     cards,
   };
 }
@@ -3183,13 +3382,16 @@ function restoreColumnCards(
   const cards = { ...board.cards };
   for (const card of action.cards) cards[card.id] = card;
   // RESTORE_COLUMN_CARDS changes archive state; unarchived cards block their
-  // targets again, archived ones stop blocking (the degree is unchanged).
+  // targets again unless the column is Done, archived ones stop blocking
+  // (the degree is unchanged).
+  const columnDone = workflowDoneColumnIds(board).includes(column.id);
   for (const card of action.cards) {
     updateTargetsForArchivedSource(
       board,
       card,
       cards,
       card.archivedAt !== undefined,
+      card.archivedAt === undefined && columnDone,
     );
   }
   // The order may only place cards this command rewrote live, or that the
@@ -3396,7 +3598,13 @@ function mergeFreshLinkFacts(
   return merged;
 }
 
-/** Mark cached detail's reverse rows stale without dropping the body. */
+/**
+ * Mark cached detail's reverse rows stale without dropping the body or the
+ * rows. The dialog keeps its last complete view (no empty intermediate
+ * flash); the link index treats the stale detail as non-authoritative and
+ * keeps the fresh server `blocked` fact, and the next detail read replaces
+ * the rows.
+ */
 function markReverseLinksStale(existing: Card): Card {
   if (
     existing.readModel === undefined ||
@@ -3409,17 +3617,27 @@ function markReverseLinksStale(existing: Card): Card {
     ...existing,
     readModel: { ...existing.readModel, reverseLinksStale: true },
   };
-  delete merged.incomingLinks;
   return merged;
 }
 
-/** Identity of the reverse relation set (ids, types, sources, archive state). */
+/**
+ * Identity of the reverse relation set (ids, types, sources, archive/Done
+ * state) plus the server's fresh degree and blocked fact. A summary refresh
+ * can change Done membership without a new `updatedAt`; keeping those facts
+ * in the identity prevents the hydration from being discarded.
+ */
 function sameIncomingLinks(left: Card, right: Card): boolean {
+  if (
+    left.readModel?.linkCount !== right.readModel?.linkCount ||
+    left.readModel?.blocked !== right.readModel?.blocked
+  ) {
+    return false;
+  }
   const key = (card: Card) =>
     (card.incomingLinks ?? [])
       .map(
         (link) =>
-          `${link.id}:${link.type}:${link.fromCardId}:${link.fromArchived ? 1 : 0}`,
+          `${link.id}:${link.type}:${link.fromCardId}:${link.fromArchived ? 1 : 0}:${link.fromDone ? 1 : 0}`,
       )
       .sort()
       .join("|");
@@ -3612,13 +3830,26 @@ export function boardReducer(
       ? state
       : commit(state, index, next, action);
 
+  /**
+   * Refresh derived `blocked` facts for actions that can change which
+   * `blocks` rows are active: link add/remove, archive/restore, a Done
+   * configuration edit or a column-order change under the last-column
+   * fallback. Full-aggregate boards carry no summary facts, so this is a
+   * no-op there; the UI index derives the badge from the rows instead.
+   */
+  const reconciled = (next: Board | null): Board | null => {
+    if (next === null || next === board) return next;
+    const cards = recomputeBlockedFacts(next);
+    return cards === next.cards ? next : { ...next, cards };
+  };
+
   switch (action.type) {
     case "ADD_COLUMN":
-      return committed(addColumn(board, action));
+      return committed(reconciled(addColumn(board, action)));
     case "RENAME_COLUMN":
       return committed(renameColumn(board, action));
     case "DELETE_COLUMN":
-      return committed(deleteColumn(board, action));
+      return committed(reconciled(deleteColumn(board, action)));
     case "RENAME_BOARD":
       return committed(renameBoard(board, action));
     case "ADD_EPIC":
@@ -3636,13 +3867,13 @@ export function boardReducer(
     case "TOUCH_CARD":
       return committed(touchCard(board, action));
     case "DELETE_CARD":
-      return committed(deleteCard(board, action));
+      return committed(reconciled(deleteCard(board, action)));
     case "ARCHIVE_CARD":
-      return committed(archiveCard(board, action, options));
+      return committed(reconciled(archiveCard(board, action, options)));
     case "UNARCHIVE_CARD":
-      return committed(unarchiveCard(board, action, options));
+      return committed(reconciled(unarchiveCard(board, action, options)));
     case "ARCHIVE_COLUMN_CARDS":
-      return committed(archiveColumnCards(board, action, options));
+      return committed(reconciled(archiveColumnCards(board, action, options)));
     case "SET_CARD_LABEL":
       return committed(setCardLabel(board, action, options));
     case "ADD_LABEL":
@@ -3678,19 +3909,19 @@ export function boardReducer(
     case "SET_CARD_TASK_SPEC":
       return committed(setCardTaskSpec(board, action, options));
     case "ADD_CARD_LINK":
-      return committed(addCardLink(board, action, options));
+      return committed(reconciled(addCardLink(board, action, options)));
     case "REMOVE_CARD_LINK":
-      return committed(removeCardLink(board, action, options));
+      return committed(reconciled(removeCardLink(board, action, options)));
     case "SET_CARD_COVER":
       return committed(setCardCover(board, action, options));
     case "DUPLICATE_CARD":
       return committed(duplicateCard(board, action, options));
     case "DUPLICATE_COLUMN":
-      return committed(duplicateColumn(board, action, options));
+      return committed(reconciled(duplicateColumn(board, action, options)));
     case "MOVE_CARD":
       return committed(moveCard(board, action, options));
     case "MOVE_COLUMN":
-      return committed(moveColumn(board, action));
+      return committed(reconciled(moveColumn(board, action)));
     case "SORT_COLUMN":
       return committed(sortColumn(board, action));
     case "SET_COLUMN_CARD_ORDER":
@@ -3702,11 +3933,11 @@ export function boardReducer(
     case "SET_BOARD_COLUMN_STYLE":
       return committed(setBoardColumnStyle(board, action));
     case "SET_BOARD_WORKFLOW":
-      return committed(setBoardWorkflow(board, action));
+      return committed(reconciled(setBoardWorkflow(board, action)));
     case "RESTORE_CARD":
-      return committed(restoreCard(board, action));
+      return committed(reconciled(restoreCard(board, action)));
     case "RESTORE_COLUMN":
-      return committed(restoreColumn(board, action));
+      return committed(reconciled(restoreColumn(board, action)));
     case "RESTORE_LABEL":
       return committed(restoreLabel(board, action));
     case "RESTORE_CHECKLIST":
@@ -3714,7 +3945,7 @@ export function boardReducer(
     case "RESTORE_CHECKLIST_ITEM":
       return committed(restoreChecklistItem(board, action, options));
     case "RESTORE_COLUMN_CARDS":
-      return committed(restoreColumnCards(board, action));
+      return committed(reconciled(restoreColumnCards(board, action)));
     default: {
       // TASK-96: a new board-scoped action that reaches here is a compile
       // error, not a silent no-op.

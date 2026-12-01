@@ -207,9 +207,12 @@ export function DndBoard({
   // edits; `cardsForLinks` is deliberately read through the closure since
   // any change it cares about moves the signature too.
   const cardsForLinks = board?.cards ?? NO_CARDS;
-  const linkSig = linkSignature(cardsForLinks);
+  const linkScope = board
+    ? { columns: board.columns, workflow: board.workflow }
+    : undefined;
+  const linkSig = linkSignature(cardsForLinks, linkScope);
   const linkIndex = useMemo(
-    () => cardLinkIndex(cardsForLinks),
+    () => cardLinkIndex(cardsForLinks, linkScope),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [linkSig],
   );

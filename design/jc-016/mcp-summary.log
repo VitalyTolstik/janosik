@@ -1,0 +1,104 @@
+
+ RUN  v5.0.1 /home/vital/dev/janosik-unblock-done/mcp
+
+ ↓ src/server.test.ts > janosik MCP server > preserves board-wide progress and WIP when reading one epic
+ ↓ src/server.test.ts > janosik MCP server > writes epic CRUD and card membership over the command transport
+ ↓ src/server.test.ts > janosik MCP server > registers the full tool catalog with every toolset
+ ↓ src/server.test.ts > janosik MCP server > lists boards as markdown by default
+ ↓ src/server.test.ts > janosik MCP server > returns structured mutation results and forwards an idempotency key
+ ↓ src/server.test.ts > janosik MCP server > replays import_board with the same key and returns structured ids
+ ↓ src/server.test.ts > janosik MCP server > forwards an idempotency key when creating a share
+ ↓ src/server.test.ts > janosik MCP server > keeps duplicate_card args stable across a keyed retry
+ ↓ src/server.test.ts > janosik MCP server > rejects a blank duplicate title before sending a command
+ ↓ src/server.test.ts > janosik MCP server > rejects a blank duplicate column title before sending a command
+ ↓ src/server.test.ts > janosik MCP server > passes the priority criterion to SORT_COLUMN
+ ↓ src/server.test.ts > janosik MCP server > reads the workflow and validates a card's moves
+ ↓ src/server.test.ts > janosik MCP server > creates a card as a stamped ADD_CARD command
+ ↓ src/server.test.ts > janosik MCP server > maps a WIP conflict to an actionable error result
+ ↓ src/server.test.ts > janosik MCP server > reports a missing card as an error, not a success
+ ↓ src/server.test.ts > janosik MCP server > does not register account-only tools
+ ↓ src/server.test.ts > janosik MCP server > refuses attachment upload unless filesystem access is enabled
+ ↓ src/server.test.ts > janosik MCP server > returns whoami as { user, token, session, server }
+ ↓ src/server.test.ts > janosik MCP server > starts a session and attaches X-Agent-Session to later writes
+ ↓ src/server.test.ts > janosik MCP server > scopes X-Agent-Session to the board that owns it
+ ↓ src/server.test.ts > janosik MCP server > leaves the account-level groups out by default
+ ↓ src/server.test.ts > janosik MCP server > registers only read-only tools in read-only mode
+ ↓ src/server.test.ts > janosik MCP server > keeps card reads available but refuses file output with /Filesystem access is disabled/
+ ↓ src/server.test.ts > janosik MCP server > keeps card reads available but refuses file output with /read-only mode/
+ ↓ src/server.test.ts > janosik MCP server > marks optional document output as writable when local writes are enabled
+ ↓ src/server.test.ts > janosik MCP server > reports a command that changed nothing as an error
+ ↓ src/server.test.ts > janosik MCP server > refuses an id that would re-target the request path
+ ↓ src/server.test.ts > janosik MCP server > validates create_card fields before the card exists
+ ↓ src/server.test.ts > janosik MCP server > reports a failed batch without claiming the card exists
+ ↓ src/server.test.ts > janosik MCP server > moves a card through the targeted intent and retries only that card
+ ↓ src/server.test.ts > janosik MCP server > keeps expectedVersion as the explicit full-board CAS mode
+ ↓ src/server.test.ts > janosik MCP server > updates a card through the targeted PATCH without reading the board
+ ↓ src/server.test.ts > janosik MCP server > retries a patch version conflict on the same card only
+ ↓ src/server.test.ts > janosik MCP server > claims a card through the targeted intent without reading the board
+ ↓ src/server.test.ts > janosik MCP server > falls back to the command API on a pre-200.7 server
+ ↓ src/server.test.ts > janosik MCP server > reports a genuine missing card on an intent-capable server
+ ↓ src/server.test.ts > janosik MCP server > refuses a compare-and-set update when the description changed
+ ↓ src/server.test.ts > janosik MCP server > finds archived cards when include_archived is set
+ ↓ src/server.test.ts > janosik MCP server > refuses an oversized JSON board instead of truncating it
+ ↓ src/server.test.ts > janosik MCP server > projects a board in summary mode without the descriptions
+ ✓ src/server.test.ts > janosik MCP server > projects a Done source as no longer blocking 41ms
+ ↓ src/server.test.ts > janosik MCP server > adds a description snippet in full search mode
+ ↓ src/server.test.ts > janosik MCP server > omits the description in the default search mode
+ ↓ src/server.test.ts > janosik MCP server > posts a typed comment and forwards its idempotency key
+ ↓ src/server.test.ts > janosik MCP server > finds a card by a checklist item
+ ↓ src/server.test.ts > janosik MCP server > includes cards whose comments match the query
+ ↓ src/server.test.ts > janosik MCP server > reports search API failures instead of silently omitting comment matches
+ ↓ src/server.test.ts > janosik MCP server > returns the board version so a write can pin it
+ ↓ src/server.test.ts > janosik MCP server > pins a write to expectedVersion as an ifMatch precondition
+ ↓ src/server.test.ts > janosik MCP server > refuses a write pinned to a stale version
+ ↓ src/server.test.ts > janosik MCP server > reuses a client id as the idempotency key on a create retry
+ ↓ src/server.test.ts > janosik MCP server > reuses field command keys when a create-card call is retried
+ ↓ src/server.test.ts > janosik MCP server > keeps a long client entity id within the command-id limit
+ ↓ src/server.test.ts > janosik MCP server > refuses to move a card into Done with an unticked Definition of Done
+ ↓ src/server.test.ts > janosik MCP server > refuses to move a card into Done without an evidence comment
+ ↓ src/server.test.ts > janosik MCP server > rechecks the current task contract after a human edit (TASK-177.4)
+ ↓ src/server.test.ts > janosik MCP server > rechecks Done from the fresh card context before moving
+ ↓ src/server.test.ts > janosik MCP server > rechecks Done after the destination becomes done on the retry
+ ↓ src/server.test.ts > janosik MCP server > refuses to release another user's live card claim
+ ↓ src/server.test.ts > janosik MCP server > moves a card without a task contract into Done
+ ↓ src/server.test.ts > janosik MCP server > lists the cards ready to work
+ ↓ src/server.test.ts > janosik MCP server > does not offer work from an archived board
+ ↓ src/server.test.ts > janosik MCP server > waits for work and returns a ready card
+ ↓ src/server.test.ts > janosik MCP server > times out when no card is ready
+ ↓ src/server.test.ts > janosik MCP server > long-polls the ready endpoint instead of reading the board
+ ↓ src/server.test.ts > janosik MCP server > long-polls a board with no ready card and returns null on timeout
+ ↓ src/server.test.ts > janosik MCP server > uses the cross-board ready snapshot when boardId is omitted
+ ↓ src/server.test.ts > janosik MCP server > falls back to a full board read on a server without the ready endpoint
+ ↓ src/server.test.ts > janosik MCP server > lists ready cards from the summary endpoint
+ ↓ src/server.test.ts > janosik MCP server > retries list_ready_cards network and 429 failures for a board
+ ↓ src/server.test.ts > janosik MCP server > does not retry wait_for_work network failures past a zero deadline
+ ↓ src/server.test.ts > janosik MCP server > does not retry wait_for_work 429s past a short deadline
+ ↓ src/server.test.ts > janosik MCP server > snapshots a ready board even when timeoutMs is 0
+ ↓ src/server.test.ts > janosik MCP server > snapshots the cross-board ready set even when timeoutMs is 0
+ ↓ src/server.test.ts > janosik MCP server > retries a transient network failure inside the long-poll deadline
+ ↓ src/server.test.ts > janosik MCP server > retries ready_poll_capacity inside the deadline
+ ↓ src/server.test.ts > janosik MCP server > retries cross-board network and capacity failures inside the deadline
+ ↓ src/server.test.ts > janosik MCP server > falls back to a full board read when list_ready_cards gets a 404
+ ↓ src/server.test.ts > janosik MCP server > requests an approval for an exact command plan
+ ↓ src/server.test.ts > janosik MCP server > lists, reads and waits for an approval decision
+ ↓ src/server.test.ts > janosik MCP server > cancels a pending approval
+ ↓ src/server.test.ts > janosik MCP server > passes an approved id as X-Approval-Id on a destructive tool
+ ↓ src/server.test.ts > janosik MCP server > janosik_delete_card uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_unarchive_card uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_move_card uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_duplicate_card uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_clear_column uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_delete_column uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_delete_label uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_delete_checklist uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > janosik_delete_checklist_item uses a fresh commandId for each invocation
+ ↓ src/server.test.ts > janosik MCP server > creates a card with a stable commandId seeded plan
+ ↓ src/server.test.ts > janosik MCP server > applies a destructive MCP action after approval with the same plan command
+ ↓ src/server.test.ts > janosik MCP server > lists, reads and previews runs without exposing an apply tool
+ ↓ src/server.test.ts > janosik MCP server > previews a plan and applies exactly the returned commands and hash
+ ↓ src/server.test.ts > janosik MCP server > passes approvalId on a plan apply and keeps the plan hash
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 95 skipped (96)
+   Start at  23:11:22
+   Duration  739ms (transform 67%, import 26%, tests 6%)

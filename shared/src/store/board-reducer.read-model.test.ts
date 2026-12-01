@@ -5,6 +5,7 @@ import {
   initialBoardState,
   type BoardAction,
 } from "./board-reducer";
+import { invert } from "./invert";
 import type { Board, Card, CardReadModelMeta } from "../types/kanban";
 import {
   BOARD_CARD_DETAIL_BATCH_MAX,
@@ -60,6 +61,9 @@ function board(
     ...SEED,
     columns: [
       { id: "col-backlog", title: "Backlog", cardIds: listed, createdAt: 1 },
+      // The last column is Done under the no-workflow fallback; keeping it
+      // empty lets the backlog blockers below stay active.
+      { id: "col-done", title: "Done", cardIds: [], createdAt: 1 },
     ],
     cards: Object.fromEntries(cards.map((c) => [c.id, c])),
     ...(options.archived !== undefined
@@ -295,7 +299,11 @@ describe("HYDRATE_CARDS", () => {
       40,
     );
     expect(next.cards["card-a"]?.description).toBe("body");
-    expect(next.cards["card-a"]?.incomingLinks).toBeUndefined();
+    // Rows stay on screen until the detail refetch; the stale flag makes the
+    // link index fall back to the fresh server blocked fact.
+    expect(next.cards["card-a"]?.incomingLinks).toEqual([
+      expect.objectContaining({ id: "l1", fromCardId: "card-b" }),
+    ]);
     expect(next.cards["card-a"]?.readModel?.reverseLinksStale).toBe(true);
   });
 
@@ -928,5 +936,231 @@ describe("read-model facts on links", () => {
         linkType: "blocks",
       }),
     ).toBe(initial);
+  });
+});
+
+describe("blocked facts across the Done boundary", () => {
+  function move(cardId: string, fromColumnId: string, toColumnId: string) {
+    return {
+      type: "MOVE_CARD",
+      cardId,
+      fromColumnId,
+      fromIndex: 0,
+      toColumnId,
+      toIndex: 0,
+    } as const;
+  }
+
+  function blockedPair() {
+    const source = card("card-source", {
+      links: [{ id: "l1", type: "blocks", targetCardId: "card-target" }],
+      readModel: meta({ linkCount: 1 }),
+    });
+    const target = card("card-target", {
+      readModel: meta({ linkCount: 1, blocked: true }),
+    });
+    return { source, target };
+  }
+
+  it("clears the badge on a move to Done and undo restores it", () => {
+    const { source, target } = blockedPair();
+    const initial = board([source, target]);
+    const action = move("card-source", "col-backlog", "col-done");
+
+    const moved = reduce(initial, action);
+    expect(moved.cards["card-target"]?.readModel?.blocked).toBe(false);
+    // The row survives the move: no link history is rewritten.
+    expect(moved.cards["card-source"]?.links).toHaveLength(1);
+
+    // Undo history keeps the inverse computed against the pre-command board.
+    const undone = reduce(
+      moved,
+      invert(initial, action as BoardAction)! as unknown as Record<
+        string,
+        unknown
+      >,
+    );
+    expect(undone.cards["card-target"]?.readModel?.blocked).toBe(true);
+  });
+
+  it("keeps a target blocked while another active blocker remains", () => {
+    const { source, target } = blockedPair();
+    const other = card("card-other", {
+      links: [{ id: "l2", type: "blocks", targetCardId: "card-target" }],
+      readModel: meta({ linkCount: 1 }),
+    });
+    const initial = board([source, other, target]);
+
+    const first = reduce(
+      initial,
+      move("card-source", "col-backlog", "col-done"),
+    );
+    expect(first.cards["card-target"]?.readModel?.blocked).toBe(true);
+
+    const second = reduce(first, move("card-other", "col-backlog", "col-done"));
+    expect(second.cards["card-target"]?.readModel?.blocked).toBe(false);
+  });
+
+  it("counts the target's own outgoing relation in the degree check", () => {
+    const source = card("card-source", {
+      links: [{ id: "l1", type: "blocks", targetCardId: "card-target" }],
+      readModel: meta({ linkCount: 1 }),
+    });
+    const other = card("card-other", { readModel: meta({ linkCount: 1 }) });
+    const target = card("card-target", {
+      links: [{ id: "l2", type: "relates_to", targetCardId: "card-other" }],
+      readModel: meta({ detailLoaded: true, linkCount: 2, blocked: true }),
+      incomingLinks: [
+        {
+          id: "l1",
+          type: "blocks",
+          fromCardId: "card-source",
+          fromArchived: false,
+        },
+      ],
+    });
+    const initial = board([source, other, target]);
+
+    const moved = reduce(
+      initial,
+      move("card-source", "col-backlog", "col-done"),
+    );
+    // Both directions are now accounted for: only the unrelated outgoing
+    // row remains, so the target is no longer blocked.
+    expect(moved.cards["card-target"]?.readModel?.blocked).toBe(false);
+  });
+
+  it("uses the board layout for a loaded summary source, not stale fromDone", () => {
+    const source = card("card-source", { readModel: meta({ linkCount: 1 }) });
+    const target = card("card-target", {
+      readModel: meta({ detailLoaded: true, linkCount: 1, blocked: true }),
+      incomingLinks: [
+        {
+          id: "l1",
+          type: "blocks",
+          fromCardId: "card-source",
+          fromArchived: false,
+          fromDone: false,
+        },
+      ],
+    });
+    const initial = board([source, target]);
+    const action = move("card-source", "col-backlog", "col-done");
+
+    const moved = reduce(initial, action);
+    expect(moved.cards["card-target"]?.readModel?.blocked).toBe(false);
+
+    const undone = reduce(
+      moved,
+      invert(initial, action as BoardAction)! as unknown as Record<
+        string,
+        unknown
+      >,
+    );
+    expect(undone.cards["card-target"]?.readModel?.blocked).toBe(true);
+  });
+
+  it("drops a deleted summary source's reverse row immediately", () => {
+    const source = card("card-source", { readModel: meta({ linkCount: 1 }) });
+    const target = card("card-target", {
+      readModel: meta({
+        detailLoaded: true,
+        linkCount: 1,
+        blocked: true,
+      }),
+      incomingLinks: [
+        {
+          id: "l1",
+          type: "blocks",
+          fromCardId: "card-source",
+          fromArchived: false,
+        },
+      ],
+    });
+    const initial = board([source, target]);
+
+    const next = reduce(initial, {
+      type: "DELETE_CARD",
+      cardId: "card-source",
+    });
+    expect(next.cards["card-target"]?.incomingLinks).toBeUndefined();
+    expect(next.cards["card-target"]?.readModel).toMatchObject({
+      linkCount: 0,
+      blocked: false,
+    });
+  });
+
+  it("recomputes when a configured Done list changes", () => {
+    const { source, target } = blockedPair();
+    const initial = board([source, target]);
+    const workflow = (doneColumnIds: string[]) => ({
+      schemaVersion: 1 as const,
+      enabled: false,
+      doneColumnIds,
+      transitions: [],
+    });
+
+    const doneInBacklog = reduce(initial, {
+      type: "SET_BOARD_WORKFLOW",
+      workflow: workflow(["col-backlog"]),
+    } as unknown as Record<string, unknown>);
+    expect(doneInBacklog.cards["card-target"]?.readModel?.blocked).toBe(false);
+
+    const doneInOtherColumn = reduce(doneInBacklog, {
+      type: "SET_BOARD_WORKFLOW",
+      workflow: workflow(["col-done"]),
+    } as unknown as Record<string, unknown>);
+    expect(doneInOtherColumn.cards["card-target"]?.readModel?.blocked).toBe(
+      true,
+    );
+  });
+
+  it("does not block for a fresh link from a Done source", () => {
+    const source = card("card-source", { readModel: meta({ linkCount: 0 }) });
+    const target = card("card-target", {
+      readModel: meta({ linkCount: 0 }),
+    });
+    const initial = board([source, target]);
+    initial.columns = [
+      { ...initial.columns[0]!, cardIds: ["card-target"] },
+      { ...initial.columns[1]!, cardIds: ["card-source"] },
+    ];
+
+    const added = reduce(initial, {
+      type: "ADD_CARD_LINK",
+      cardId: "card-source",
+      linkId: "l1",
+      targetCardId: "card-target",
+      linkType: "blocks",
+    });
+    expect(added.cards["card-target"]?.readModel).toMatchObject({
+      linkCount: 1,
+      blocked: false,
+    });
+
+    const moved = reduce(added, move("card-source", "col-done", "col-backlog"));
+    expect(moved.cards["card-target"]?.readModel?.blocked).toBe(true);
+  });
+
+  it("recomputes when the fallback last column changes", () => {
+    const { source, target } = blockedPair();
+    const initial = board([source, target]);
+
+    // col-backlog is the last column only after col-done moves first.
+    const swapped = reduce(initial, {
+      type: "MOVE_COLUMN",
+      columnId: "col-done",
+      fromIndex: 1,
+      toIndex: 0,
+    });
+    expect(swapped.cards["card-target"]?.readModel?.blocked).toBe(false);
+
+    const back = reduce(swapped, {
+      type: "MOVE_COLUMN",
+      columnId: "col-done",
+      fromIndex: 0,
+      toIndex: 1,
+    });
+    expect(back.cards["card-target"]?.readModel?.blocked).toBe(true);
   });
 });

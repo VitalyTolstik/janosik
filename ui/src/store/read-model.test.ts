@@ -787,7 +787,11 @@ describe("read-model adapters (TASK-200.9)", () => {
       detailLoaded: true,
       reverseLinksStale: true,
     });
-    expect(next.cards["c-1"].incomingLinks).toBeUndefined();
+    // Keep the last complete reverse view until the detail refetch; the
+    // stale flag stops the index from treating it as authoritative.
+    expect(next.cards["c-1"].incomingLinks).toEqual([
+      expect.objectContaining({ id: "l-old", fromCardId: "source-old" }),
+    ]);
     expect(next.cards["c-1"].description).toBe("body");
   });
 
@@ -964,6 +968,8 @@ describe("read-model adapters (TASK-200.9)", () => {
       title: "Board",
       columns: [
         { id: "col-1", title: "Todo", cardIds: ["a", "b"], createdAt: 1 },
+        // Last-column fallback: keep the live blockers out of Done.
+        { id: "col-done", title: "Done", cardIds: [], createdAt: 1 },
       ],
       cards: {
         a: cardFromSummary(summaryCard("a", { linkCount: 0, blocked: false })),
@@ -1247,6 +1253,8 @@ describe("read-model adapters (TASK-200.9)", () => {
       title: "Board",
       columns: [
         { id: "col-1", title: "Todo", cardIds: ["a", "b"], createdAt: 1 },
+        // Last-column fallback: keep the live blockers out of Done.
+        { id: "col-done", title: "Done", cardIds: [], createdAt: 1 },
       ],
       cards: {
         a: source,
@@ -1367,6 +1375,8 @@ describe("read-model adapters (TASK-200.9)", () => {
           cardIds: ["a1", "a2", "b"],
           createdAt: 1,
         },
+        // Last-column fallback: keep the live blockers out of Done.
+        { id: "col-done", title: "Done", cardIds: [], createdAt: 1 },
       ],
       cards: {
         a1: detail("a1", "l-1"),
@@ -1406,7 +1416,7 @@ describe("read-model adapters (TASK-200.9)", () => {
     });
   });
 
-  it("keeps a summary target blocked by a mixed non-blocker relation", () => {
+  it("clears a summary target when the only relation left is a non-blocker", () => {
     const link = (
       source: string,
       linkId: string,
@@ -1441,6 +1451,8 @@ describe("read-model adapters (TASK-200.9)", () => {
           cardIds: ["blocker", "related", "b"],
           createdAt: 1,
         },
+        // Last-column fallback: keep the live blockers out of Done.
+        { id: "col-done", title: "Done", cardIds: [], createdAt: 1 },
       ],
       cards: {
         blocker: link("blocker", "l-1", "blocks"),
@@ -1461,9 +1473,11 @@ describe("read-model adapters (TASK-200.9)", () => {
       linkType: "blocks",
       at: 30,
     } as BoardAction)[0];
+    // Both relations were loaded, so the remaining `relates_to` proves the
+    // target is no longer blocked.
     expect(withoutBlocker.cards.b.readModel).toMatchObject({
       linkCount: 1,
-      blocked: true,
+      blocked: false,
     });
     const withoutLast = boardReducer([withoutBlocker], {
       type: "REMOVE_CARD_LINK",

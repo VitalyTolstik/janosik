@@ -197,4 +197,48 @@ describe("BoardReadModelService query budget", () => {
       service.epicDetail("board-1", "missing", budget),
     ).rejects.toThrow("Epic not found");
   });
+
+  it("does not block for a source in a Done column or a deleted source", async () => {
+    const { tx, prisma } = fakePrisma();
+    const service = new BoardReadModelService(prisma as never);
+    const source = {
+      deletedAt: null,
+      archivedAt: null,
+      columnId: "col-done",
+    };
+    tx.cardLink.findMany.mockResolvedValue([
+      {
+        fromCardId: "card-source",
+        toCardId: "card-target",
+        type: "blocks",
+        fromCard: source,
+        toCard: { deletedAt: null },
+      },
+      {
+        fromCardId: "card-gone",
+        toCardId: "card-target",
+        type: "blocks",
+        fromCard: { ...source, deletedAt: new Date() },
+        toCard: { deletedAt: null },
+      },
+    ]);
+
+    const facts = await (
+      service as unknown as {
+        linkFacts: (
+          tx: unknown,
+          boardId: string,
+          ids: string[],
+          done: ReadonlySet<string>,
+        ) => Promise<Map<string, { degree: number; blocked: boolean }>>;
+      }
+    ).linkFacts(
+      tx,
+      "board-1",
+      ["card-source", "card-target"],
+      new Set(["col-done"]),
+    );
+
+    expect(facts.get("card-target")).toEqual({ degree: 1, blocked: false });
+  });
 });

@@ -166,8 +166,12 @@ export function CardLinks({
   const listId = useId();
 
   const facts = useMemo(
-    () => cardLinkIndex(board.cards).factsOf(cardId),
-    [board.cards, cardId],
+    () =>
+      cardLinkIndex(board.cards, {
+        columns: board.columns,
+        workflow: board.workflow,
+      }).factsOf(cardId),
+    [board, cardId],
   );
   const suggestions = useMemo(
     () => suggestLinkTargets(board.cards, cardId, query),
