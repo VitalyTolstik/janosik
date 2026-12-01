@@ -152,6 +152,12 @@ export interface IncomingCardLink {
   fromCardId: string;
   /** The source is archived, so its `blocks` no longer blocks. */
   fromArchived: boolean;
+  /**
+   * The source sat in a done column when this row was read, so its `blocks`
+   * does not block either. Optional for rows from an older server; the
+   * client then falls back to the source card's column when it has loaded it.
+   */
+  fromDone?: boolean;
 }
 
 /**

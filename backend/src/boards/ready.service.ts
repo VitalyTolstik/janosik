@@ -23,6 +23,7 @@ import {
 import { activeMembershipWhere } from "@/common/membership";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
+import { doneColumnIdsFor } from "./done-columns";
 
 /** A raw row of the per-board ready query. */
 interface ReadyCardRow {
@@ -318,9 +319,20 @@ export class ReadyService {
       return { boards: summaries, limit, cards: [] };
     }
 
+    const doneColumnIds = [
+      ...new Set(
+        selected.flatMap(({ board }) =>
+          doneColumnIdsFor({
+            workflow: board.workflow,
+            columns: board.columns,
+          }),
+        ),
+      ),
+    ];
     const rows = await this.prisma.$queryRaw<CrossBoardReadyCardRow[]>(
       crossBoardReadySql(
         selected.map((entry) => entry.column.id),
+        doneColumnIds,
         limit,
       ),
     );
@@ -375,7 +387,14 @@ export class ReadyService {
       };
     }
     const rows = await this.prisma.$queryRaw<ReadyCardRow[]>(
-      boardReadySql(column.id, limit),
+      boardReadySql(
+        column.id,
+        doneColumnIdsFor({
+          workflow: board.workflow,
+          columns: board.columns,
+        }),
+        limit,
+      ),
     );
     return {
       boardId: board.id,
@@ -622,20 +641,35 @@ const PRIORITY_SQL = Prisma.sql`CASE c."priority"
   ELSE 3
 END`;
 
-/** Source-card liveness guard used by the blocked-card NOT EXISTS. */
-const BLOCKED_SQL = Prisma.sql`NOT EXISTS (
-  SELECT 1
-  FROM "CardLink" link
-  JOIN "Card" source ON source."id" = link."fromCardId"
-  WHERE link."toCardId" = c."id"
-    AND link."type" = 'blocks'
-    AND link."deletedAt" IS NULL
-    AND source."deletedAt" IS NULL
-    AND source."archivedAt" IS NULL
-)`;
+/**
+ * Source-card liveness guard used by the blocked-card NOT EXISTS. A source
+ * in a Done column keeps its row but no longer blocks; the column ids come
+ * from the same `workflowDoneColumnIds` fallback the read model uses.
+ */
+function blockedSql(doneColumnIds: readonly string[]): Prisma.Sql {
+  const doneGuard =
+    doneColumnIds.length === 0
+      ? Prisma.sql``
+      : Prisma.sql`AND source."columnId" NOT IN (${Prisma.join(doneColumnIds)})`;
+  return Prisma.sql`NOT EXISTS (
+    SELECT 1
+    FROM "CardLink" link
+    JOIN "Card" source ON source."id" = link."fromCardId"
+    WHERE link."toCardId" = c."id"
+      AND link."type" = 'blocks'
+      AND link."deletedAt" IS NULL
+      AND source."deletedAt" IS NULL
+      AND source."archivedAt" IS NULL
+      ${doneGuard}
+  )`;
+}
 
 /** The indexed card query for one selected first/work column. */
-function boardReadySql(columnId: string, limit: number): Prisma.Sql {
+function boardReadySql(
+  columnId: string,
+  doneColumnIds: readonly string[],
+  limit: number,
+): Prisma.Sql {
   return Prisma.sql`
     SELECT
       c."id",
@@ -655,7 +689,7 @@ function boardReadySql(columnId: string, limit: number): Prisma.Sql {
         OR c."leaseUntil" IS NULL
         OR c."leaseUntil" <= ${new Date()}
       )
-      AND ${BLOCKED_SQL}
+      AND ${blockedSql(doneColumnIds)}
     ORDER BY ${PRIORITY_SQL}, c."position" ASC, c."id" ASC
     LIMIT ${limit}
   `;
@@ -664,9 +698,15 @@ function boardReadySql(columnId: string, limit: number): Prisma.Sql {
 /**
  * The cross-board variant. It selects only the prepared first/work columns of
  * accessible, non-archived boards and applies one bounded LIMIT, so the cost
- * is one indexed read rather than one read per board.
+ * is one indexed read rather than one read per board. Column ids are global,
+ * so the union of every selected board's Done columns is safe for the
+ * per-source `NOT IN` guard.
  */
-function crossBoardReadySql(columnIds: string[], limit: number): Prisma.Sql {
+function crossBoardReadySql(
+  columnIds: string[],
+  doneColumnIds: readonly string[],
+  limit: number,
+): Prisma.Sql {
   return Prisma.sql`
     SELECT
       c."id",
@@ -690,7 +730,7 @@ function crossBoardReadySql(columnIds: string[], limit: number): Prisma.Sql {
         OR c."leaseUntil" IS NULL
         OR c."leaseUntil" <= ${new Date()}
       )
-      AND ${BLOCKED_SQL}
+      AND ${blockedSql(doneColumnIds)}
     ORDER BY ${PRIORITY_SQL}, col."boardId" ASC, c."position" ASC, c."id" ASC
     LIMIT ${limit}
   `;

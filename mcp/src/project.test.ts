@@ -24,6 +24,8 @@ function board(cards: Card[]): Board {
         cardIds: cards.map((c) => c.id),
         createdAt: 1,
       },
+      // Last-column fallback: keep it empty so col1 blockers are active.
+      { id: "col2", title: "Done", cardIds: [], createdAt: 1 },
     ],
     cards: Object.fromEntries(cards.map((c) => [c.id, c])),
     labels: [{ id: "l1", name: "Design", color: "blue" }],
@@ -88,6 +90,39 @@ describe("summarizeBoard", () => {
     expect(summary.cards.k1!.blocked).toBe(false);
   });
 
+  it("stops blocking when the source reaches the fallback Done column", () => {
+    const source = board([
+      card({
+        id: "k1",
+        links: [{ id: "l1", type: "blocks", targetCardId: "k2" }],
+      }),
+      card({ id: "k2" }),
+    ]);
+    source.columns[0]!.cardIds = ["k2"];
+    source.columns[1]!.cardIds = ["k1"];
+
+    const summary = summarizeBoard(source);
+    expect(summary.cards.k2!.blocked).toBe(false);
+  });
+
+  it("uses a configured Done list instead of the last column", () => {
+    const source = board([
+      card({
+        id: "k1",
+        links: [{ id: "l1", type: "blocks", targetCardId: "k2" }],
+      }),
+      card({ id: "k2" }),
+    ]);
+    source.workflow = {
+      schemaVersion: 1,
+      enabled: false,
+      doneColumnIds: ["col1"],
+      transitions: [],
+    };
+
+    expect(summarizeBoard(source).cards.k2!.blocked).toBe(false);
+  });
+
   it("preserves the board skeleton and column wip limit", () => {
     const source = board([card({ id: "k1" })]);
     source.columns[0]!.wipLimit = 3;
@@ -96,6 +131,7 @@ describe("summarizeBoard", () => {
     expect(summary.labels).toEqual(source.labels);
     expect(summary.columns).toEqual([
       { id: "col1", title: "Todo", cardIds: ["k1"], wipLimit: 3 },
+      { id: "col2", title: "Done", cardIds: [] },
     ]);
   });
 });
