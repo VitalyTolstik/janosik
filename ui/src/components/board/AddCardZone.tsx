@@ -54,7 +54,7 @@ function AddCardZoneBody({
       <button
         type="button"
         data-testid={`card-insert-${index}`}
-        aria-label={t("composer.add")}
+        aria-label={t("composer.addLabel")}
         // Hover-only ghost (TASK-152, C16): keeping it in the tab order made
         // every gap (~12,000 on a full board) a keyboard stop. Pointer users
         // still reach it; keyboard users create cards via the column menu.
@@ -66,7 +66,9 @@ function AddCardZoneBody({
         )}
       >
         <Plus className="h-3 w-3" />
-        <span className="truncate">{t("composer.addShort")}</span>
+        <span aria-hidden="true" className="truncate">
+          {t("composer.addShort")}
+        </span>
       </button>
     </li>
   );

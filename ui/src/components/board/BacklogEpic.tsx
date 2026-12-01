@@ -610,7 +610,7 @@ export function BacklogCardComposer({
         <button
           type="button"
           disabled={disabled}
-          aria-label={label}
+          aria-label={epic ? label : t("composer.addLabel")}
           title={disabled ? disabledReason : undefined}
           data-composer-trigger={columnId}
           className={cn(
@@ -622,7 +622,7 @@ export function BacklogCardComposer({
           )}
         >
           <Plus aria-hidden />
-          <span>{shortLabel}</span>
+          <span aria-hidden={epic ? undefined : true}>{shortLabel}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label={title} className="p-2">

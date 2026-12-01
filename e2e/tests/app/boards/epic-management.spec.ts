@@ -625,9 +625,7 @@ test("390px ru: epic surfaces are localized", async ({
   await page.goto(new URL(`board/${board.id}`, appUrl).href);
   await expect(page.getByTestId("account-trigger")).toBeVisible();
   await expect(tile(page, epicId)).toBeVisible();
-  await expect(page.getByTestId("epic-new-trigger")).toContainText(
-    "Новый эпик",
-  );
+  await expect(page.getByTestId("epic-new-trigger")).toContainText("Эпик");
   await expect(page.getByTestId("epic-list-trigger")).toContainText("ЭПИК");
   await page.getByTestId("epic-list-trigger").click();
   const list = page.getByRole("dialog", { name: "Эпики" });

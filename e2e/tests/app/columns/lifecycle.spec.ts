@@ -117,7 +117,7 @@ test("WIP limit blocks adding cards and bulk archive retains them in archive", a
   await expect(column(page, "In progress")).toContainText("1/1");
   await expect(
     column(page, "In progress").getByRole("button", {
-      name: "Add a card",
+      name: /add a card/i,
       exact: true,
     }),
   ).toBeDisabled();

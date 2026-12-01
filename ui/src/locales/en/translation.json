@@ -1295,6 +1295,7 @@
   "common.saving": "Saving…",
   "composer.add": "Add a card",
   "composer.addShort": "Card",
+  "composer.addLabel": "Card — add a card",
   "composer.hint": "Enter to add, Shift+Enter for a new line",
   "composer.placeholder": "Enter a title for this card…",
   "composer.submit": "Add card",

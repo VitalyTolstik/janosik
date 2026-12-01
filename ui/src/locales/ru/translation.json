@@ -1357,6 +1357,7 @@
   "common.saving": "Сохраняем…",
   "composer.add": "Добавить карточку",
   "composer.addShort": "Карточка",
+  "composer.addLabel": "Карточка — добавить карточку",
   "composer.hint": "Enter — добавить, Shift+Enter — новая строка",
   "composer.placeholder": "Введите название карточки…",
   "composer.submit": "Добавить",

@@ -120,7 +120,7 @@ export function CardComposer({
         type="button"
         disabled={addCardDisabled}
         onClick={() => setComposing(true)}
-        aria-label={t("composer.add")}
+        aria-label={t("composer.addLabel")}
         {...(columnId ? { "data-composer-trigger": columnId } : {})}
         className={cn(
           BOARD_ADD_BUTTON,
@@ -131,7 +131,7 @@ export function CardComposer({
           className="transition-transform group-hover:scale-110"
           aria-hidden
         />
-        <span>{t("composer.addShort")}</span>
+        <span aria-hidden="true">{t("composer.addShort")}</span>
       </button>
     );
     return addCardDisabled ? (

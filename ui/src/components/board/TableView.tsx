@@ -494,12 +494,12 @@ export function TableView({
                 size="sm"
                 className="h-7 gap-1 border-dashed border-primary/40 bg-primary/10 px-2 text-ui-label font-medium text-(--tab-text) hover:bg-primary/20 hover:text-(--tab-text)"
                 data-testid="table-add-card"
-                aria-label={t("composer.add")}
+                aria-label={t("composer.addLabel")}
                 disabled={!anyColumnWithRoom}
                 title={anyColumnWithRoom ? undefined : t("limits.columnsFull")}
               >
                 <Plus className="h-3.5 w-3.5" />
-                {t("composer.addShort")}
+                <span aria-hidden="true">{t("composer.addShort")}</span>
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-64 p-2">

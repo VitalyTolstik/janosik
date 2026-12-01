@@ -280,7 +280,7 @@ it("shows normal empty filters and counts matching cards and completed epics", a
     "title",
     "Cards hidden in this column by filters: 2",
   );
-  expect(backlog.queryByRole("button", { name: "Add a card" })).toBeNull();
+  expect(backlog.queryByRole("button", { name: /add a card/i })).toBeNull();
 
   await user.clear(query);
   await user.type(query, "no match here");
