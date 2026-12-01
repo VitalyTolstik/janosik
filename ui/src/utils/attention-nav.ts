@@ -93,6 +93,25 @@ function boardTarget(
   return { kind: "board", path, href: appPath(path) };
 }
 
+/**
+ * INBOX-11: an archived board is only routable through an explicit
+ * `?card=`/`?archived=1` deep link. Prefer the card when the row has one;
+ * a multi-card assignment batch uses `archived=1` so its copy-link still
+ * opens the read-only board instead of being redirected home.
+ */
+function archivedBoardTarget(
+  boardId: string,
+  cardId: string | null,
+  options: { commentId?: string | null; assigneeId?: string | null } = {},
+): AttentionLinkTarget {
+  const query = new URLSearchParams();
+  if (cardId !== null) query.set("card", cardId);
+  else query.set("archived", "1");
+  if (options.commentId != null) query.set("comment", options.commentId);
+  if (options.assigneeId != null) query.set("f.assignee", options.assigneeId);
+  return boardTarget(boardId, query);
+}
+
 function accountTarget(
   location: AttentionLocation,
   section: AccountSection,
@@ -131,9 +150,16 @@ export function attentionTarget(
     // INBOX-11: a deleted card is a tombstone, never a navigation target. The
     // row stays readable, but opening it cannot resolve a card.
     if (cardDeleted) return null;
-    // An archived board is read-only but still reachable; send the reader to
-    // the board instead of a card route that may refuse the deep link.
-    if (boardArchived) return boardTarget(boardId);
+    // An archived board is read-only but still reachable through the explicit
+    // card deep link that `BoardContext` permits.
+    if (boardArchived) {
+      return archivedBoardTarget(boardId, cardId, {
+        commentId:
+          item.type === "comment.mention"
+            ? stringField(item.data, "commentId")
+            : null,
+      });
+    }
     return cardTarget(
       boardId,
       cardId,
@@ -146,17 +172,16 @@ export function attentionTarget(
   if (item.type === "card.assigned") {
     if (boardId === null) return null;
     if (cardDeleted) return null;
+    const assigneeId = stringField(item.data, "assigneeId");
     // A single assignment opens that card. A coalesced batch has no single
     // card to focus, so the board filter lists exactly the cards now assigned
-    // to the recipient (TASK-177.20). Archived boards keep the useful filter
-    // but open the board route rather than a card.
-    if (!boardArchived && cardId !== null) {
-      return cardTarget(boardId, cardId);
+    // to the recipient (TASK-177.20). Archived boards use the safe
+    // `?card=`/`?archived=1` route so the destination is not redirected home.
+    if (boardArchived) {
+      return archivedBoardTarget(boardId, cardId, { assigneeId });
     }
-    const assigneeId = stringField(item.data, "assigneeId");
-    if (assigneeId === null) {
-      return boardArchived && cardId !== null ? boardTarget(boardId) : null;
-    }
+    if (cardId !== null) return cardTarget(boardId, cardId);
+    if (assigneeId === null) return null;
     const query = new URLSearchParams({ "f.assignee": assigneeId });
     return boardTarget(boardId, query);
   }

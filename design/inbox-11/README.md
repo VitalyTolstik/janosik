@@ -40,10 +40,13 @@ board.
 
 - **Normal row** — unchanged card/comment deep link.
 - **Deleted-card row** — visible history with a `Card deleted` /
-  «Карточка удалена» tag, no anchor, no copy-link action.
+  «Карточка удалена» tag, no anchor, no copy-link action, and a per-row
+  “Mark read” menu action (plus global mark-all).
 - **Archived board row** — visible with an `Archived board` /
-  «Доска в архиве» tag. The link goes to the board rather than a card route, so
-  an archived board never produces a dead card deep link.
+  «Доска в архиве» tag. The link uses the explicit `?card=<live-card>` route
+  (mention/comment included) and copy-link preserves that URL; a multi-card
+  assignment batch uses the safe `?archived=1` route. Both keep the read-only
+  archived board open instead of being redirected home.
 - Counts and tabs come from the API unchanged; the cleanup removes rows before
   they can be counted.
 
@@ -56,10 +59,17 @@ board.
 - states `normal`, `deleted`, `archived`;
 - file names `<state>-<width>-<theme>-<lang>.png`.
 
-`measurements.json` records row counts, lifecycle tags, card links and document
-overflow for every capture. Summary: 48 captures, **0 horizontal overflow**,
-normal rows keep 2 card links, deleted rows keep 0 card links, archived rows
-keep 0 card links and show the archived tag.
+`measurements.json` records row counts, lifecycle tags, card links, document
+overflow, the active HTML theme classes and the computed body/surface colors
+for every capture. Summary: 48 captures, **0 horizontal overflow**, normal rows
+keep 2 card links, deleted rows keep 0 card links, and archived rows show the
+archived tag with 2 safe `?card=` links. Dark captures report `dark` and the
+dark token background; light captures report `light` and the light token
+background.
+
+Theme verification: `verify-themes.py` compares every dark PNG with its light
+counterpart (all 24 pairs are byte-distinct) and prints the measured classes,
+background colors and link/tag counts.
 
 The three console entries are the expected anonymous `POST /auth/refresh` 401
 on the login screen before each state is signed in; they are not page errors.
@@ -70,8 +80,8 @@ on the login screen before each state is signed in; they are not page errors.
 | --- | --- |
 | Normal mention/assignment/approval rows and card links are unchanged | `normal-1440-light-en.png`, `normal-390-dark-ru.png`; `measurements.json` normal rows have `cardLinks: 2` |
 | Deleted-card legacy rows render the tag and no link | `deleted-1440-light-en.png`, `deleted-390-dark-ru.png`; `cardDeleted: 3`, `cardLinks: 0` |
-| Archived board rows render the tag and open the board | `archived-1440-light-en.png`, `archived-390-dark-ru.png`; `boardArchived: 2`, `cardLinks: 0`, hint reads “Open board” |
-| EN/RU and light/dark use the shared tokens and localized tags | all `*-light-en`, `*-dark-ru` captures |
+| Archived board rows render the tag and open the read-only board | `archived-1440-light-en.png`, `archived-390-dark-ru.png`; `boardArchived: 2`, `cardLinks: 2`, hint reads “Open board” |
+| EN/RU and light/dark use the shared tokens and localized tags | all `*-light-en`, `*-dark-ru` captures; `measurements.json` body colors `#f4f5f6` vs `#0b1220`; all 24 dark/light pairs byte-distinct |
 | No horizontal overflow at any width | every `docOverflow: 0` in `measurements.json` |
 | Counts stay consistent with rows | `normal` All 2 / Mentions 1 / Approvals 1; `deleted` All 3 / Mentions 2 / Approvals 1; `archived` All 1 |
 
@@ -108,8 +118,9 @@ non-secret seed trace (emails, board ids, row ids).
 - An already delivered e-mail cannot be recalled; the cleanup removes queued
   `NotificationMail` rows and the in-app row. The same limitation already
   applies to a deleted mention comment.
-- Archived boards are read-only in the product; the inbox link intentionally
-  lands on the board, not on the card, to avoid a route that can reject the
-  deep link.
+- Archived boards are read-only in the product. The inbox link uses the
+  explicit `?card=<live-card>` (or `?archived=1` for a multi-card batch) route
+  so the archived board stays open instead of being redirected home; a
+  genuinely missing card still renders the non-navigable `Card deleted` state.
 - Restoring a card or board does not recreate notifications. This is the
   documented contract, mirrored from the existing deleted-comment behavior.

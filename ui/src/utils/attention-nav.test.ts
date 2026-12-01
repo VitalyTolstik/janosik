@@ -163,7 +163,7 @@ describe("attention-nav card lifecycle (INBOX-11)", () => {
     ).toBeNull();
   });
 
-  it("falls back to the board for an archived board instead of a card link", async () => {
+  it("keeps an archived board reachable through the live card deep link", async () => {
     const { attentionTarget } = await nav();
     expect(
       attentionTarget(
@@ -173,8 +173,8 @@ describe("attention-nav card lifecycle (INBOX-11)", () => {
       ),
     ).toEqual({
       kind: "board",
-      path: "/board/b-1",
-      href: "/app/board/b-1",
+      path: "/board/b-1?card=c-1&comment=m-1",
+      href: "/app/board/b-1?card=c-1&comment=m-1",
     });
   });
 
@@ -243,6 +243,49 @@ describe("attention-nav card lifecycle (INBOX-11)", () => {
       kind: "board",
       path: "/board/b-1?f.assignee=u-1",
       href: "/app/board/b-1?f.assignee=u-1",
+    });
+  });
+
+  it("uses the card deep link for an archived single-card assignment", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "card.assigned",
+          boardId: "b-1",
+          cardId: "c-1",
+          cardState: "live",
+          boardArchived: true,
+          data: { assigneeId: "u-1", cardId: "c-1" },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?card=c-1&f.assignee=u-1",
+      href: "/app/board/b-1?card=c-1&f.assignee=u-1",
+    });
+  });
+
+  it("uses the safe archived route for a multi-card archived assignment", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        {
+          type: "card.assigned",
+          boardId: "b-1",
+          cardState: null,
+          boardArchived: true,
+          data: { assigneeId: "u-1", cardIds: ["c-1", "c-2"] },
+        },
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?archived=1&f.assignee=u-1",
+      href: "/app/board/b-1?archived=1&f.assignee=u-1",
     });
   });
 });

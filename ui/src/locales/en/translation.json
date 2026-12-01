@@ -1684,6 +1684,7 @@
   "notifications.inbox.loading": "Loading inbox…",
   "notifications.inbox.markAll": "Mark all read",
   "notifications.inbox.markAllError": "Could not mark the notifications read.",
+  "notifications.inbox.markRead": "Mark read",
   "notifications.inbox.markReadError": "Could not mark the notification read.",
   "notifications.inbox.markUnread": "Mark unread",
   "notifications.inbox.markUnreadError": "Could not mark the notification unread.",

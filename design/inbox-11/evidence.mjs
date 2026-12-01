@@ -28,6 +28,8 @@ process.env.DATABASE_URL =
   "postgresql://janosik:janosik@localhost:5433/janosik_inbox11";
 const PASSWORD = "correct horse battery";
 const STAMP = Date.now();
+// Keep repeated evidence runs out of each other's per-IP auth throttle bucket.
+const RUN_BUCKET = Math.floor(Date.now() / 60_000) % 200;
 const prisma = new PrismaClient();
 
 const WIDTHS = [
@@ -201,7 +203,7 @@ async function command(token, boardId, action) {
 async function seedState(state, index) {
   const email = `inbox11-visual-${state}-${STAMP}@example.com`;
   const user = await ensureAccount(email, "Mira Sokolova");
-  const login = await loginAccount(email, `10.11.0.${index + 1}`);
+  const login = await loginAccount(email, `10.${RUN_BUCKET}.${index + 1}.1`);
   const account = { ...login, id: user.id, email };
   const title =
     state === "normal"
@@ -449,7 +451,9 @@ async function main() {
         viewport: { width: 1440, height: 900 },
         colorScheme: "light",
         reducedMotion: "reduce",
-        extraHTTPHeaders: { "X-Forwarded-For": `10.20.${index}.1` },
+        extraHTTPHeaders: {
+          "X-Forwarded-For": `10.${RUN_BUCKET}.${index + 10}.1`,
+        },
       });
       const page = await context.newPage();
       page.on("console", (message) => {
@@ -468,10 +472,11 @@ async function main() {
               waitUntil: "domcontentloaded",
             });
             await page.evaluate((nextTheme) => {
-              document.documentElement.classList.toggle(
-                "dark",
-                nextTheme === "dark",
-              );
+              const html = document.documentElement;
+              // use-theme keeps both classes mutually exclusive; removing the
+              // stale light class is what makes the dark palette actually win.
+              html.classList.toggle("light", nextTheme === "light");
+              html.classList.toggle("dark", nextTheme === "dark");
             }, theme);
             await page
               .locator("#inbox-page-title")
@@ -497,8 +502,10 @@ async function main() {
                   document
                     .querySelector("#inbox-page-title")
                     ?.textContent?.includes(expectedTitle) === true &&
-                  document.documentElement.classList.contains("dark") ===
-                    (expectedTheme === "dark"),
+                  document.documentElement.classList.contains(expectedTheme) &&
+                  !document.documentElement.classList.contains(
+                    expectedTheme === "dark" ? "light" : "dark",
+                  ),
                 {
                   expectedTitle: lang === "ru" ? "Входящие" : "Inbox",
                   expectedTheme: theme,
@@ -551,6 +558,12 @@ async function main() {
                 docOverflow:
                   document.documentElement.scrollWidth -
                   document.documentElement.clientWidth,
+                htmlClasses: document.documentElement.className,
+                bodyBackground: getComputedStyle(document.body).backgroundColor,
+                surfaceBackground: getComputedStyle(
+                  document.querySelector('[data-testid="inbox-panel"]') ??
+                    document.body,
+                ).backgroundColor,
                 rowCount: rows.length,
                 cardDeleted: document.querySelectorAll(
                   '[data-testid="inbox-card-deleted"]',

@@ -744,6 +744,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // closing the dialog drops the param and the redirect takes over again.
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
+  // INBOX-11: an archived inbox row may open the board without a card (for a
+  // multi-card assignment batch). `archived=1` is the explicit safe route;
+  // the card link remains the preferred, tighter deep link.
+  const archivedView = searchParams.get("archived") === "1";
   const routeBoardId =
     matchPath(routes.boardPattern, location.pathname)?.params.boardId ?? null;
   // Read by hydration (which board to load first) and by the realtime
@@ -755,7 +759,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const board = routeBoardId
     ? state.find(
         (b) =>
-          b.id === routeBoardId && (!b.archivedAt || hasCard(b, cardParam)),
+          b.id === routeBoardId &&
+          (!b.archivedAt || hasCard(b, cardParam) || archivedView),
       )
     : undefined;
 
@@ -1421,8 +1426,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       : undefined;
     if (routed && !routed.archivedAt) return;
     // Viewing an archived board is allowed only via an explicit ?card=
-    // deep-link onto one of its cards (global search).
-    if (routed?.archivedAt && hasCard(routed, cardParam)) return;
+    // deep-link onto one of its cards (global search) or the inbox's
+    // `?archived=1` safe route for a row without a single live card.
+    if (routed?.archivedAt && (hasCard(routed, cardParam) || archivedView)) {
+      return;
+    }
     // Only the home route and archived boards redirect; anything else — an
     // unknown path, or a board id that is not ours — is a 404.
     const isHome = location.pathname === routes.home;
@@ -1443,6 +1451,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     location.pathname,
     navigate,
     cardParam,
+    archivedView,
     syncStatus,
     homeRedirectPaused,
     toast,

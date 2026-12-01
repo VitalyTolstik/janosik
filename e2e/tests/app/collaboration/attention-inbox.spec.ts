@@ -1,5 +1,7 @@
-import { test, expect } from "@/fixtures/board.js";
+import { test, expect } from "@/fixtures/member.js";
+import { login } from "@/fixtures/auth.js";
 import { createAgentSession } from "@/helpers/agents.js";
+import { appUrl } from "@/helpers/urls.js";
 
 /**
  * INBOX-03: the bell is a preview of the shared inbox panel. A plain row
@@ -98,6 +100,79 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
   } finally {
     await agent.dispose();
   }
+});
+
+test("archived-board mention and assignment rows link and copy a live card deep link", async ({
+  page,
+  context,
+  board,
+  member,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const column = await board.column("Todo");
+  const card = await board.card(column, "Archived board card");
+
+  const mentioned = await member.api.post(`/api/v1/cards/${card}/comments`, {
+    data: {
+      text: `[@Owner](https://janosik.invalid/mention/${board.userId})`,
+    },
+  });
+  expect(mentioned.status(), await mentioned.text()).toBe(201);
+  await member.command({
+    type: "SET_CARD_ASSIGN",
+    cardId: card,
+    assigneeId: board.userId,
+  });
+  await board.command({ type: "ARCHIVE_BOARD" });
+
+  await login(page, board.user);
+  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  await page.goto(new URL("inbox", appUrl).href);
+
+  const archivedTag = page.getByTestId("inbox-board-archived");
+  await expect(archivedTag).toHaveCount(2);
+
+  const mentionRow = page.locator(
+    '[data-testid="inbox-row"][data-attention-type="comment.mention"]',
+  );
+  const assignmentRow = page.locator(
+    '[data-testid="inbox-row"][data-attention-type="card.assigned"]',
+  );
+  for (const row of [mentionRow, assignmentRow]) {
+    const href = await row.getByTestId("inbox-row-link").getAttribute("href");
+    expect(href).not.toBeNull();
+    const target = new URL(href!, appUrl);
+    expect(target.pathname).toContain(`/board/${board.id}`);
+    expect(target.searchParams.get("card")).toBe(card);
+  }
+
+  // Copy-link returns the same safe card deep link, not a bare archive URL.
+  await assignmentRow.getByTestId("inbox-row-actions").click();
+  await page.getByTestId("inbox-row-copy-link").click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const copiedTarget = new URL(copied);
+  expect(copiedTarget.pathname).toContain(`/board/${board.id}`);
+  expect(copiedTarget.searchParams.get("card")).toBe(card);
+
+  // The archived board is read-only but reachable via the explicit card link.
+  await page.goto(copied);
+  await expect(page).toHaveURL(new RegExp(`/board/${board.id}`));
+  await expect(
+    page.getByRole("button", { name: "Switch board" }),
+  ).toBeVisible();
+
+  // The safe route without a single card (multi-card batch) also stays on the
+  // archived board instead of being redirected home.
+  await page.goto(new URL(`board/${board.id}?archived=1`, appUrl).href);
+  await expect(page).toHaveURL(new RegExp(`/board/${board.id}`));
+  await expect(
+    page.getByRole("button", { name: "Switch board" }),
+  ).toBeVisible();
+
+  // A plain row click follows the same link instead of redirecting home.
+  await page.goto(new URL("inbox", appUrl).href);
+  await mentionRow.getByTestId("inbox-row-link").click();
+  await expect(page).toHaveURL(new RegExp(`/board/${board.id}`));
 });
 
 test.describe("390 px inbox sheet", () => {

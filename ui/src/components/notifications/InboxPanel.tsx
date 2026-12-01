@@ -994,7 +994,8 @@ function NotificationRow({
   const label = t(labelKeyFor(item));
   const showRowMenu =
     !compact &&
-    ((!unread && onMarkUnread !== undefined) ||
+    ((unread && target === null && onMarkRead !== undefined) ||
+      (!unread && onMarkUnread !== undefined) ||
       (target !== null && onCopyLink !== undefined));
 
   const follow = (
@@ -1194,6 +1195,16 @@ function NotificationRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-44">
+            {unread && target === null ? (
+              <DropdownMenuItem
+                onSelect={() => onMarkRead(item)}
+                data-testid="inbox-row-mark-read"
+                className="max-lg:min-h-11"
+              >
+                <Check aria-hidden="true" />
+                {t("notifications.inbox.markRead")}
+              </DropdownMenuItem>
+            ) : null}
             {!unread && onMarkUnread !== undefined ? (
               <DropdownMenuItem
                 onSelect={() => onMarkUnread(item)}

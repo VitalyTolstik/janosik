@@ -461,8 +461,9 @@ describe("InboxPanel (INBOX-03)", () => {
     );
   });
 
-  it("renders a deleted-card row without a link and with a Card deleted tag", () => {
-    renderPanel({
+  it("renders a deleted-card row without a link, with a tag and a mark-read action", async () => {
+    const { onMarkRead } = renderPanel({
+      mode: "page",
       page: page([
         item({
           id: "mention-deleted",
@@ -482,10 +483,15 @@ describe("InboxPanel (INBOX-03)", () => {
     );
     expect(screen.queryByTestId("inbox-row-link")).toBeNull();
     expect(screen.getByText("You were mentioned")).toBeVisible();
-    expect(screen.queryByTestId("inbox-row-actions")).toBeNull();
     expect(screen.getByTestId("inbox-row")).toHaveAttribute(
       "data-category",
       "mention",
+    );
+
+    await userEvent.click(screen.getByTestId("inbox-row-actions"));
+    await userEvent.click(screen.getByTestId("inbox-row-mark-read"));
+    expect(onMarkRead).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "mention-deleted" }),
     );
   });
 
@@ -510,7 +516,7 @@ describe("InboxPanel (INBOX-03)", () => {
     );
     expect(screen.getByTestId("inbox-row-link")).toHaveAttribute(
       "href",
-      "/board/b-1",
+      "/board/b-1?card=c-live&comment=cm-live",
     );
     expect(screen.queryByTestId("inbox-card-deleted")).toBeNull();
   });
