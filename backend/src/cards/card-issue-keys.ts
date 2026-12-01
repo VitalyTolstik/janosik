@@ -112,10 +112,9 @@ export async function ensureCardKeyNamespace(
 }
 
 /**
- * Reserve `count` consecutive sequence numbers for a board and return the
- * formatted keys. Must run inside the board write transaction (or a
- * transaction that owns the board): the counter update and the card inserts
- * commit or roll back together.
+ * Reserve consecutive sequence numbers for a board with an existing
+ * namespace. The caller owns the board write transaction, so the counter
+ * update and the card writes commit or roll back together.
  *
  * A retry of an already-applied command never reaches this function — the
  * command log returns its stored result before the writer runs. A retried
@@ -124,8 +123,7 @@ export async function ensureCardKeyNamespace(
  *
  * >999 keeps counting (`1000`, `1001`, …); numbers are never reused.
  */
-/** Reserve a range without looking at card rows; caller owns the board lock. */
-async function incrementCardIssueKeys(
+export async function reserveCardIssueKeyRange(
   tx: Tx,
   boardId: string,
   count: number,
@@ -150,7 +148,7 @@ export async function allocateCardIssueKeys(
     /**
      * Only the backfill itself may allocate while the board still has
      * unkeyed cards. It stamps `backfillCompletedAt` in the final batch and
-     * does not need the catch-up lookup (it already has its own batch).
+     * does not need the catch-up lookup.
      */
     allowIncompleteBackfill?: boolean;
     /** Sink receiving caught-up key pairs (`cardId → JC-002`). */
@@ -161,10 +159,10 @@ export async function allocateCardIssueKeys(
   // A backfill owns its own ordered batch and marker; no extra NULL scan.
   if (options.allowIncompleteBackfill === true) {
     await ensureCardKeyNamespace(tx, boardId, title);
-    return incrementCardIssueKeys(tx, boardId, count);
+    return reserveCardIssueKeyRange(tx, boardId, count);
   }
   await catchUpCardIssueKeys(tx, boardId, options.issued, title);
-  return incrementCardIssueKeys(tx, boardId, count);
+  return reserveCardIssueKeyRange(tx, boardId, count);
 }
 
 /** Fill legacy rows in allocation order without reserving a new-card number. */
@@ -211,7 +209,7 @@ export async function catchUpCardIssueKeys(
     // Completed board with a NULL created by an old writer during the
     // rolling deploy (or a new registry for a small existing board): catch
     // those cards up now, in creation order, then issue the live number.
-    const keys = await incrementCardIssueKeys(tx, boardId, missing.length);
+    const keys = await reserveCardIssueKeyRange(tx, boardId, missing.length);
     for (const [index, card] of missing.entries()) {
       const key = keys[index]!;
       await tx.$executeRaw`

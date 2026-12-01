@@ -14,6 +14,11 @@ import { AppModule } from "@/app.module";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import {
+  assertAllBoardPrefixesReserved,
+  reserveBoardPrefixes,
+  snapshotBoardIds,
+} from "@/cards/board-prefix-reservation";
 import { backfillCardIssueKeys } from "@/cards/card-issue-key-backfill";
 import { CardIssueKeyRepairService } from "@/cards/card-issue-key-repair.service";
 import { MaintenanceService } from "@/ops/maintenance.service";
@@ -110,9 +115,9 @@ describe("Card issue keys (e2e)", () => {
     await command(boardId, { type: "ADD_COLUMN", newColumnId, title });
   }
 
-  it("normalises the board title, issues JC-001 and keeps the prefix on rename", async () => {
-    const board = await createBoard("Janosik core");
-    expect(board.cardKeyPrefix).toBe("JC");
+  it("normalises the board title, issues JB-001 and keeps the prefix on rename", async () => {
+    const board = await createBoard("Janosik board");
+    expect(board.cardKeyPrefix).toBe("JB");
     await addColumn(board.id, "col-jc");
 
     const created = await command(board.id, {
@@ -121,33 +126,33 @@ describe("Card issue keys (e2e)", () => {
       columnId: "col-jc",
       title: "First",
     });
-    expect(created.issueKeys).toEqual({ "card-jc": "JC-001" });
+    expect(created.issueKeys).toEqual({ "card-jc": "JB-001" });
 
     // The optimistic response is not the only path: every projection carries
     // the key, including the list-facing read model and card detail.
     const full = await aggregate(board.id);
-    expect(full.cards["card-jc"]?.issueKey).toBe("JC-001");
+    expect(full.cards["card-jc"]?.issueKey).toBe("JB-001");
     const summary = await server()
       .get(`/api/v1/boards/${board.id}/summary`)
       .set(auth())
       .expect(200);
-    expect(summary.body.board.cardKeyPrefix).toBe("JC");
+    expect(summary.body.board.cardKeyPrefix).toBe("JB");
     expect(
       summary.body.columns[0].cards.find(
         (card: { id: string }) => card.id === "card-jc",
       ).issueKey,
-    ).toBe("JC-001");
+    ).toBe("JB-001");
     const detail = await server()
       .get(`/api/v1/boards/${board.id}/cards/card-jc`)
       .set(auth())
       .expect(200);
-    expect(detail.body.card.issueKey).toBe("JC-001");
+    expect(detail.body.card.issueKey).toBe("JB-001");
 
     await command(board.id, { type: "RENAME_BOARD", title: "Renamed board" });
     const renamed = await aggregate(board.id);
     expect(renamed.title).toBe("Renamed board");
-    expect(renamed.cardKeyPrefix).toBe("JC");
-    expect(renamed.cards["card-jc"]?.issueKey).toBe("JC-001");
+    expect(renamed.cardKeyPrefix).toBe("JB");
+    expect(renamed.cards["card-jc"]?.issueKey).toBe("JB-001");
   });
 
   it("resolves same-title prefixes with a numeric suffix, including after a board is deleted", async () => {
@@ -171,6 +176,113 @@ describe("Card issue keys (e2e)", () => {
     expect(new Set([first.cardKeyPrefix, second.cardKeyPrefix])).toEqual(
       new Set(["RB", "RB2"]),
     );
+  });
+
+  it("resumes frozen prefix reservation before admitting an import with an earlier createdAt", async () => {
+    const title = "Janosik core";
+    const earlierId = "old-jc-a";
+    const laterId = "old-jc-z";
+    const createdAt = new Date("2021-01-01");
+    // Reversed insertion order and tied timestamps exercise the id tiebreaker.
+    await prisma.board.createMany({
+      data: [
+        { id: laterId, title, createdAt, deletedAt: new Date() },
+        { id: earlierId, title, createdAt, archivedAt: new Date() },
+      ],
+    });
+    await prisma.column.create({
+      data: {
+        id: "col-jc-legacy",
+        title: "Todo",
+        boardId: earlierId,
+        position: 0,
+      },
+    });
+    await prisma.card.create({
+      data: {
+        id: "card-jc-legacy",
+        title: "Existing card",
+        columnId: "col-jc-legacy",
+        position: 0,
+      },
+    });
+    const namespace = (boardId: string) =>
+      prisma.boardCardKeyNamespace.findUnique({ where: { boardId } });
+    const oldCard = () =>
+      prisma.card.findUniqueOrThrow({ where: { id: "card-jc-legacy" } });
+
+    const frozenIds = await snapshotBoardIds(prisma);
+    expect(frozenIds.slice(0, 2)).toEqual([earlierId, laterId]);
+    await expect(assertAllBoardPrefixesReserved(prisma)).rejects.toThrow(
+      "has no reserved card-key prefix",
+    );
+    await expect(
+      backfillCardIssueKeys(prisma, { boardId: earlierId }),
+    ).rejects.toThrow("Run prefix reservation before backfill");
+    expect(await namespace(earlierId)).toBeNull();
+
+    // The progress callback runs after the transaction commits.
+    await expect(
+      reserveBoardPrefixes(prisma, frozenIds, () => {
+        throw new Error("Interrupted after first commit");
+      }),
+    ).rejects.toThrow("Interrupted after first commit");
+    const firstReservation = await namespace(earlierId);
+    expect(firstReservation).toMatchObject({
+      prefix: "JC",
+      lastNumber: 0,
+      backfillCompletedAt: null,
+    });
+    expect(await namespace(laterId)).toBeNull();
+    await expect(assertAllBoardPrefixesReserved(prisma)).rejects.toThrow(
+      laterId,
+    );
+
+    expect(await reserveBoardPrefixes(prisma, frozenIds)).toBe(1);
+    expect(await namespace(earlierId)).toEqual(firstReservation);
+    expect(await namespace(laterId)).toMatchObject({
+      prefix: "JC2",
+      lastNumber: 0,
+      backfillCompletedAt: null,
+    });
+    expect(await reserveBoardPrefixes(prisma, frozenIds)).toBe(0);
+    await assertAllBoardPrefixesReserved(prisma);
+    expect((await oldCard()).issueKey).toBeNull();
+
+    const importedAt = Date.parse("2020-01-01");
+    const [imported] = await server()
+      .post("/api/v1/boards/import")
+      .set(auth())
+      .send({
+        app: "janosik",
+        schemaVersion: 4,
+        exportedAt: Date.now(),
+        boards: [
+          {
+            id: "jc-import-source",
+            title,
+            createdAt: importedAt,
+            updatedAt: importedAt,
+            columns: [],
+            cards: {},
+            labels: [],
+          },
+        ],
+      })
+      .expect(201)
+      .then((res) => res.body as Board[]);
+    expect(imported).toMatchObject({
+      cardKeyPrefix: "JC3",
+      createdAt: importedAt,
+    });
+    await expect(reserveBoardPrefixes(prisma, frozenIds)).rejects.toThrow(
+      "Board set or order changed",
+    );
+    expect((await oldCard()).issueKey).toBeNull();
+    expect(
+      (await backfillCardIssueKeys(prisma, { boardId: earlierId })).cards,
+    ).toBe(1);
+    expect((await oldCard()).issueKey).toBe("JC-001");
   });
 
   it("keys starter and template cards through the normal command batch", async () => {
@@ -962,6 +1074,7 @@ describe("Card issue keys (e2e)", () => {
       }),
     ).toBe(0);
 
+    await reserveBoardPrefixes(prisma, await snapshotBoardIds(prisma));
     const run = await backfillCardIssueKeys(prisma, { boardId: board.id });
     expect(run.cards).toBe(2);
     const rows = await prisma.card.findMany({
@@ -997,6 +1110,7 @@ describe("Card issue keys (e2e)", () => {
     await prisma.boardCardKeyNamespace.deleteMany({
       where: { boardId: board.id },
     });
+    await reserveBoardPrefixes(prisma, await snapshotBoardIds(prisma));
 
     // One batch, one card: the namespace still has a missing key and the
     // live allocator must not issue PK-002 ahead of it.
@@ -1047,6 +1161,7 @@ describe("Card issue keys (e2e)", () => {
       where: { boardId: board.id },
     });
 
+    await reserveBoardPrefixes(prisma, await snapshotBoardIds(prisma));
     const run = await backfillCardIssueKeys(prisma, { boardId: board.id });
     expect(run.cards).toBe(3);
     const rows = await prisma.card.findMany({
@@ -1060,11 +1175,12 @@ describe("Card issue keys (e2e)", () => {
     expect(rows.some((row) => row.deletedAt !== null)).toBe(true);
   });
 
-  it("creates a namespace for an empty old board and completes it without numbers", async () => {
+  it("marks the reserved namespace of an empty old board complete without numbers", async () => {
     const board = await createBoard("Empty keys");
     await prisma.boardCardKeyNamespace.deleteMany({
       where: { boardId: board.id },
     });
+    await reserveBoardPrefixes(prisma, await snapshotBoardIds(prisma));
     const run = await backfillCardIssueKeys(prisma, { boardId: board.id });
     expect(run.cards).toBe(0);
     const namespace = await prisma.boardCardKeyNamespace.findUniqueOrThrow({

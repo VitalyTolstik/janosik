@@ -5,7 +5,9 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { demoResetBoot, env } from "@/config/env";
 import { assertBootSecurity } from "@/config/security";
 import { AppModule } from "@/app.module";
+import { assertAllBoardPrefixesReserved } from "@/cards/board-prefix-reservation";
 import { setupApp } from "@/common/app-setup";
+import { PrismaService } from "@/common/prisma/prisma.service";
 import { serveFrontends } from "@/common/serve-frontends";
 import { prepareRuntimeSite } from "@/common/runtime-site";
 import { appBasePrefix } from "@/common/ui-base";
@@ -25,6 +27,7 @@ async function bootstrap(): Promise<void> {
     );
   }
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  await assertAllBoardPrefixesReserved(app.get(PrismaService));
   const siteDir = prepareRuntimeSite(env.SITE_DIR, env.PUBLIC_ORIGIN);
   setupApp(app, { siteDir });
   // TASK-38b/123: one container serves the built frontends too — the
