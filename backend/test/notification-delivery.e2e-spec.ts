@@ -566,6 +566,64 @@ describe("durable notification delivery (e2e)", () => {
     expect(decoded).toContain("Viewer");
   });
 
+  it("re-stages an invitation after a terminal SMTP failure (INBOX-10)", async () => {
+    const { board, en } = await makeBoard();
+    const email = "invite-terminal@example.com";
+    const invitee = await prisma.user.create({
+      data: { email, emailVerifiedAt: new Date(), locale: "en" },
+    });
+    const pending = await prisma.boardMember.create({
+      data: {
+        boardId: board.id,
+        userId: invitee.id,
+        role: "VIEWER",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        acceptedAt: null,
+        invitedById: en.id,
+      },
+    });
+    const stage = () =>
+      prisma.$transaction((tx) =>
+        stageInvitationMail(tx, {
+          invitation: pending,
+          boardTitle: board.title,
+          inviter: en,
+          recipient: invitee,
+        }),
+      );
+
+    const id = await stage();
+    smtp.rejecting.set(email, 550);
+    await delivery.kick();
+
+    // A terminal failure is not a delivery: no tombstone may block a resend.
+    expect(
+      await prisma.notificationMail.findUnique({ where: { id: id! } }),
+    ).toBeNull();
+    expect(
+      smtp.accepted.filter((message) => message.to === email),
+    ).toHaveLength(0);
+
+    smtp.rejecting.delete(email);
+    const resentId = await stage();
+    expect(resentId).toBe(id);
+    await delivery.kick();
+    await eventually(
+      async () =>
+        smtp.accepted.filter((message) => message.to === email).length === 1,
+    );
+    expect(
+      smtp.accepted.filter((message) => message.to === email),
+    ).toHaveLength(1);
+    expect(
+      (
+        await prisma.notificationMail.findUniqueOrThrow({
+          where: { id: id! },
+        })
+      ).finishedAt,
+    ).toBeInstanceOf(Date);
+  });
+
   it("drops an attention ledger row with no linked in-app notification (INBOX-08)", async () => {
     const { en } = await makeBoard();
     const id = notificationMailId("attention", "orphan-inbox-08");

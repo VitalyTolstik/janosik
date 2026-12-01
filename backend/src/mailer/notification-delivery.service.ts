@@ -207,6 +207,14 @@ export class NotificationDeliveryService
             }
           }
         }
+        // A terminal invitation failure (550 or exhausted retries) was not
+        // accepted by SMTP. Delete it rather than finishing it, so a later
+        // legitimate resend of the same identity creates and delivers a fresh
+        // letter; only an accepted row may dedupe.
+        if (row.kind === "invitation" && terminalFailure) {
+          await tx.notificationMail.delete({ where: { id } });
+          return;
+        }
         const finishedAt = new Date();
         const delivered = eligible && !terminalFailure;
         if (row.kind === "attention" && delivered) {
