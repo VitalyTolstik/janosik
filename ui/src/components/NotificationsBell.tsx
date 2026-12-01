@@ -6,6 +6,7 @@ import type {
   AttentionNotificationDto,
   AttentionNotificationPage,
   BoardInvitationDto,
+  UserSseEvent,
 } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
@@ -15,6 +16,7 @@ import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
+import { usePersonalEvents } from "@/hooks/use-personal-events";
 import {
   Popover,
   PopoverContent,
@@ -24,6 +26,15 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
 import { useBoardActions } from "@/store/BoardContext";
+import {
+  applyInvitationCreated,
+  applyInvitationResolved,
+  applyNotificationCreated,
+  applyNotificationRead,
+  applyNotificationReadAll,
+  matchesFilter,
+  tabAsFilter,
+} from "@/utils/inbox-live";
 import type { InboxTab } from "@/utils/inbox-tab";
 import {
   announceInvitationsChanged,
@@ -76,20 +87,33 @@ export function NotificationsBell() {
   const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
     null,
   );
+  const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const [invitationsError, setInvitationsError] = useState(false);
   const [invitationBusyId, setInvitationBusyId] = useState<string | null>(null);
   const invitationRequest = useRef(0);
+  const invitationVersion = useRef(0);
+  /** Answered invitations; a delayed created frame must not revive them. */
+  const resolvedInvitations = useRef(new Set<string>());
   // Stable identity for the cross-surface invitation-change signal.
   const invitationChangeSource = useMemo(() => ({}), []);
   const [page, setPage] = useState<AttentionNotificationPage | null>(null);
   const [counts, setCounts] = useState<AttentionNotificationCounts | null>(
     null,
   );
+  const pageRef = useRef<AttentionNotificationPage | null>(null);
+  const countsRef = useRef<AttentionNotificationCounts | null>(null);
+  /** Rows this tab already marked read; a delayed duplicate must not revive them. */
+  const readIds = useRef(new Set<string>());
   const [pageError, setPageError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<InboxTab>("all");
   const activeTabRef = useRef<InboxTab>("all");
   const pageRequest = useRef(0);
+  const pageVersion = useRef(0);
+  const loadPageRef = useRef<(tab: InboxTab, soft?: boolean) => Promise<void>>(
+    async () => undefined,
+  );
+  const loadInvitationsRef = useRef<() => Promise<void>>(async () => undefined);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const bellRef = useRef<HTMLButtonElement>(null);
@@ -97,10 +121,26 @@ export function NotificationsBell() {
 
   const loadInvitations = useCallback(async () => {
     const request = ++invitationRequest.current;
+    const version = invitationVersion.current;
     try {
       const next = await api.listInvitations();
       if (request !== invitationRequest.current) return;
-      setInvitations(next);
+      if (version !== invitationVersion.current) {
+        // A personal event changed the list while this snapshot was in
+        // flight; the next refresh (or this retry) must start from the
+        // version that includes it.
+        if (request === invitationRequest.current) {
+          window.setTimeout(() => {
+            if (request === invitationRequest.current) {
+              void loadInvitationsRef.current();
+            }
+          }, 250);
+        }
+        return;
+      }
+      setInvitations(
+        next.filter((row) => !resolvedInvitations.current.has(row.id)),
+      );
       setInvitationsError(false);
     } catch {
       // A failed poll keeps the last invitations visible.
@@ -123,6 +163,7 @@ export function NotificationsBell() {
 
   const loadPage = useCallback(async (tab: InboxTab, soft = false) => {
     const request = ++pageRequest.current;
+    const version = pageVersion.current;
     if (!soft) setLoading(true);
     setPageError(false);
     try {
@@ -134,6 +175,19 @@ export function NotificationsBell() {
       // A response for a tab the user already left must not repaint the new
       // tab with the old category's rows or counts.
       if (request !== pageRequest.current || activeTabRef.current !== tab) {
+        return;
+      }
+      if (version !== pageVersion.current) {
+        // A personal event landed while this snapshot was in flight. Discard
+        // it and re-read once instead of letting the stale list overwrite
+        // the row/count the stream just applied.
+        if (request === pageRequest.current) {
+          window.setTimeout(() => {
+            if (request === pageRequest.current) {
+              void loadPageRef.current(tab, true);
+            }
+          }, 250);
+        }
         return;
       }
       setPage(next);
@@ -148,6 +202,148 @@ export function NotificationsBell() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    loadPageRef.current = loadPage;
+  }, [loadPage]);
+  useEffect(() => {
+    loadInvitationsRef.current = loadInvitations;
+  }, [loadInvitations]);
+
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+  useEffect(() => {
+    countsRef.current = counts;
+  }, [counts]);
+  useEffect(() => {
+    invitationsRef.current = invitations;
+  }, [invitations]);
+
+  const refresh = useCallback(() => {
+    void loadInvitations();
+    void loadPage(activeTabRef.current, true);
+  }, [loadInvitations, loadPage]);
+
+  /**
+   * INBOX-09: apply one personal frame without a reload. Every branch bumps
+   * the snapshot version first, so a list request that started before this
+   * frame is discarded instead of overwriting it. Duplicate frames are
+   * no-ops: created rows are keyed by id and a read frame only decrements a
+   * still-unread row.
+   */
+  const handlePersonalEvent = useCallback(
+    (event: UserSseEvent) => {
+      switch (event.type) {
+        case "notification.created": {
+          pageVersion.current += 1;
+          const current = pageRef.current;
+          if (current !== null) {
+            const item = readIds.current.has(event.item.id)
+              ? { ...event.item, readAt: event.item.readAt ?? Date.now() }
+              : event.item;
+            const result = applyNotificationCreated(
+              current,
+              countsRef.current,
+              item,
+              tabAsFilter(activeTabRef.current),
+              true,
+              20,
+            );
+            pageRef.current = result.page;
+            countsRef.current = result.counts;
+            setPage(result.page);
+            if (result.counts !== null) setCounts(result.counts);
+          } else {
+            // No snapshot yet (initial load/error): read it instead of
+            // dropping the frame on the floor.
+            void loadPage(activeTabRef.current, true);
+          }
+          break;
+        }
+        case "notification.read": {
+          pageVersion.current += 1;
+          readIds.current.add(event.id);
+          const current = pageRef.current;
+          if (current === null) break;
+          const result = applyNotificationRead(
+            current,
+            countsRef.current,
+            event.id,
+            event.unreadCount,
+            true,
+            activeTabRef.current,
+          );
+          pageRef.current = result.page;
+          countsRef.current = result.counts;
+          setPage(result.page);
+          if (result.counts !== null) setCounts(result.counts);
+          // An unseen row (already evicted or outside this tab's page) means
+          // the per-category badge needs a wider snapshot than one frame.
+          if (!result.found) void loadPage(activeTabRef.current, true);
+          break;
+        }
+        case "notification.read_all": {
+          pageVersion.current += 1;
+          const current = pageRef.current;
+          if (current !== null) {
+            for (const row of current.items) {
+              if (matchesFilter(event.category, row.category)) {
+                readIds.current.add(row.id);
+              }
+            }
+          }
+          if (current === null) {
+            countsRef.current = event.counts;
+            setCounts(event.counts);
+            break;
+          }
+          const result = applyNotificationReadAll(
+            current,
+            event.counts,
+            event.category,
+            true,
+            activeTabRef.current,
+          );
+          pageRef.current = result.page;
+          countsRef.current = result.counts;
+          setPage(result.page);
+          setCounts(result.counts);
+          break;
+        }
+        case "invitation.created": {
+          invitationVersion.current += 1;
+          if (resolvedInvitations.current.has(event.invitation.id)) break;
+          if (invitationsRef.current === null) {
+            void loadInvitations();
+            break;
+          }
+          setInvitations((current) =>
+            applyInvitationCreated(current, event.invitation),
+          );
+          break;
+        }
+        case "invitation.resolved": {
+          invitationVersion.current += 1;
+          resolvedInvitations.current.add(event.id);
+          setInvitations((current) =>
+            applyInvitationResolved(current, event.id),
+          );
+          if (event.resolution === "accepted") void refreshBoards();
+          break;
+        }
+        case "keepalive":
+          break;
+      }
+    },
+    [loadInvitations, loadPage, refreshBoards],
+  );
+
+  usePersonalEvents(
+    handlePersonalEvent,
+    refresh,
+    isApiEnabled() && user !== null,
+  );
 
   /**
    * The phone board header stacks two rows, so the bell in the first row sits
@@ -238,6 +434,8 @@ export function NotificationsBell() {
     // Invalidate an in-flight refresh before the optimistic update; the next
     // list response reconciles the authoritative state.
     pageRequest.current += 1;
+    pageVersion.current += 1;
+    readIds.current.add(item.id);
     setPage(
       (current) =>
         current && {
@@ -264,6 +462,7 @@ export function NotificationsBell() {
         );
       })
       .catch(() => {
+        readIds.current.delete(item.id);
         toast.error(t("notifications.inbox.markReadError"));
       })
       .finally(() => {
@@ -278,6 +477,7 @@ export function NotificationsBell() {
       await api.markAllAttentionRead({
         category: activeTab === "all" ? "all" : activeTab,
       });
+      pageVersion.current += 1;
     } catch {
       toast.error(t("notifications.inbox.markAllError"));
     } finally {
@@ -292,6 +492,8 @@ export function NotificationsBell() {
       await api.acceptInvitation(invitation.id);
       // Drop the decision immediately: on a phone the sheet closes before the
       // refetch lands, and the badge must not keep counting an answered card.
+      invitationVersion.current += 1;
+      resolvedInvitations.current.add(invitation.id);
       setInvitations(
         (current) =>
           current?.filter((row) => row.id !== invitation.id) ?? current,
@@ -316,6 +518,8 @@ export function NotificationsBell() {
     setInvitationBusyId(invitation.id);
     try {
       await api.declineInvitation(invitation.id);
+      invitationVersion.current += 1;
+      resolvedInvitations.current.add(invitation.id);
       setInvitations(
         (current) =>
           current?.filter((row) => row.id !== invitation.id) ?? current,

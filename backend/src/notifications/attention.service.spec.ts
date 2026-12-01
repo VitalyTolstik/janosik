@@ -111,10 +111,17 @@ function makeService(prisma: PrismaService) {
       html: "<p>Approval needed</p>",
     }),
   } as unknown as EmailTemplateService & { attentionEmail: jest.Mock };
+  const realtime = { publishUser: jest.fn() };
   return {
-    service: new AttentionService(prisma, delivery, templates),
+    service: new AttentionService(
+      prisma,
+      delivery,
+      templates,
+      realtime as never,
+    ),
     mail: prisma.notificationMail,
     templates,
+    realtime,
   };
 }
 
@@ -133,7 +140,7 @@ describe("AttentionService", () => {
       recipient("admin-1"),
       recipient("admin-2"),
     ]);
-    const { service, mail } = makeService(prisma);
+    const { service, mail, realtime } = makeService(prisma);
 
     await service.notifyApprovalRequested(approval);
     await flush();
@@ -144,6 +151,18 @@ describe("AttentionService", () => {
       "approval.requested",
     ]);
     expect(mail.create).toHaveBeenCalledTimes(2);
+    expect(realtime.publishUser).toHaveBeenCalledTimes(2);
+    expect(realtime.publishUser).toHaveBeenCalledWith(
+      "admin-1",
+      expect.objectContaining({
+        type: "notification.created",
+        item: expect.objectContaining({
+          type: "approval.requested",
+          category: "approval",
+          boardId: "board-1",
+        }),
+      }),
+    );
     expect(mail.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -155,7 +174,7 @@ describe("AttentionService", () => {
 
   it("deduplicates a repeated event: one row and one letter, no P2002 leak", async () => {
     const { prisma, rows } = makePrisma([recipient("admin-1")]);
-    const { service, mail } = makeService(prisma);
+    const { service, mail, realtime } = makeService(prisma);
 
     await service.notifyApprovalRequested(approval);
     await service.notifyApprovalRequested(approval);
@@ -163,6 +182,7 @@ describe("AttentionService", () => {
 
     expect(rows).toHaveLength(1);
     expect(mail.create).toHaveBeenCalledTimes(1);
+    expect(realtime.publishUser).toHaveBeenCalledTimes(1);
   });
 
   it("notifies the requester and the cancelling user once", async () => {

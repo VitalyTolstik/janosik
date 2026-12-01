@@ -127,6 +127,13 @@ export class InvitationsService {
       userId,
       change: "accepted",
     });
+    // INBOX-09: other tabs of the same recipient drop the card and refresh
+    // the board switcher without waiting for the 30 s poll.
+    this.realtime.publishUser(userId, {
+      type: "invitation.resolved",
+      id: invitation.id,
+      resolution: "accepted",
+    });
   }
 
   /** Decline a pending invitation — the row is dropped, access never granted. */
@@ -159,6 +166,11 @@ export class InvitationsService {
           details: { userId, role: current.role },
         },
       });
+    });
+    this.realtime.publishUser(userId, {
+      type: "invitation.resolved",
+      id: invitation.id,
+      resolution: "declined",
     });
   }
 

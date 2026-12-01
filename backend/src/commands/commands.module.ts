@@ -28,7 +28,8 @@ import { StreamAccessService } from "./stream-access.service";
     RealtimeFlagGuard,
     StreamAccessService,
   ],
-  // Reused by the master panel to edit board content as the owner (TASK-43).
-  exports: [CommandsService],
+  // Reused by the master panel to edit board content as the owner (TASK-43)
+  // and by the personal inbox stream's session re-validation (INBOX-09).
+  exports: [CommandsService, StreamAccessService],
 })
 export class CommandsModule {}

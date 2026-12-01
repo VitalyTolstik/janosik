@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -1048,5 +1049,123 @@ describe("InboxPage (INBOX-04)", () => {
       },
     });
     expect(results.violations).toEqual([]);
+  });
+
+  it("applies personal created/read/read-all frames to the page and its counts", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const requests: URL[] = [];
+    renderPage(
+      server,
+      notificationsHandler(server, () => page([]), requests),
+    );
+    await waitForPage();
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const created = item({
+      id: "live-1",
+      type: "comment.mention",
+      title: "Live mention",
+    });
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    expect(await screen.findByText("Live mention")).toBeVisible();
+    expect(screen.getByTestId("inbox-tab-count-mentions")).toHaveTextContent(
+      "1",
+    );
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(1);
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.read",
+        id: created.id,
+        unreadCount: 0,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("inbox-tab-count-mentions")).toBeNull(),
+    );
+    // The page keeps read history: the row stays, its unread dot goes away.
+    expect(screen.getByText("Live mention")).toBeVisible();
+    expect(screen.queryByTestId("inbox-unread-dot")).toBeNull();
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: item({ id: "live-2", type: "approval.requested" }),
+      }),
+    );
+    expect(
+      await screen.findByTestId("inbox-tab-count-approvals"),
+    ).toHaveTextContent("1");
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.read_all",
+        category: "all",
+        updated: 1,
+        counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("inbox-tab-count-approvals")).toBeNull(),
+    );
+  });
+
+  it("keeps the 30 s polling fallback when the personal stream is unavailable", async () => {
+    mockMatchMedia(false);
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    expect(document.visibilityState).toBe("visible");
+    const server = new FakeServer();
+    let listCalls = 0;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/events") {
+        return new Response(null, { status: 503 });
+      }
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        listCalls += 1;
+      }
+      return server.handle(input, init);
+    };
+    const intervals: Array<{ task: () => void; ms: number }> = [];
+    vi.spyOn(window, "setInterval").mockImplementation(((
+      task: () => void,
+      ms?: number,
+    ) => {
+      intervals.push({ task, ms: ms ?? 0 });
+      return 1 as unknown as ReturnType<typeof window.setInterval>;
+    }) as typeof window.setInterval);
+
+    renderPage(server, handler);
+    await waitForPage();
+    await waitFor(() => expect(listCalls).toBeGreaterThan(0));
+    const initial = listCalls;
+
+    const polls = intervals.filter((entry) => entry.ms === 30_000);
+    expect(polls.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const poll of polls) poll.task();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listCalls).toBeGreaterThan(initial));
   });
 });
