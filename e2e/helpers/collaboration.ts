@@ -171,10 +171,22 @@ export async function removeMember(page: Page, email: string): Promise<void> {
   await expect(dialog).toBeVisible();
 }
 
-export async function openInvitations(page: Page): Promise<Locator> {
+/** The bell opens the full inbox in the shared workspace panel. */
+export async function openInbox(page: Page): Promise<Locator> {
   await page.getByTestId("notifications-bell").click();
-  await expect(page.getByTestId("invitations-panel")).toBeVisible();
-  return page.getByTestId("invitations-panel");
+  const panel = page.getByTestId("inbox-workspace-panel");
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+export async function openInvitations(page: Page): Promise<Locator> {
+  const panel = await openInbox(page);
+  await panel.getByTestId("inbox-tab-invitations").click();
+  await expect(panel.getByTestId("inbox-tab-invitations")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  return panel;
 }
 
 export function invitationRow(page: Page, boardTitle: string): Locator {

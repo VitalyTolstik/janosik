@@ -1,11 +1,4 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +11,7 @@ import type {
 } from "@janosik/shared";
 
 import { api } from "@/api/client";
-import { AuthProvider } from "@/auth/AuthContext";
+import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -28,6 +21,10 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import { BoardProvider } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
+import {
+  announceInboxSummary,
+  resetInboxSummary,
+} from "@/utils/inbox-summary-events";
 
 const INVITATION = {
   id: "inv-1",
@@ -52,7 +49,20 @@ function LocationProbe() {
   );
 }
 
-function renderBell(server: FakeServer, handler: FetchHandler = server.handle) {
+function SignOutProbe() {
+  const { logout } = useAuth();
+  return (
+    <button type="button" onClick={() => void logout()}>
+      Sign out
+    </button>
+  );
+}
+
+function renderBell(
+  server: FakeServer,
+  handler: FetchHandler = server.handle,
+  entry = "/",
+) {
   vi.stubGlobal("fetch", handler);
   return render(
     <ThemeProvider>
@@ -60,11 +70,12 @@ function renderBell(server: FakeServer, handler: FetchHandler = server.handle) {
         <BoardGlassProvider>
           <I18nProvider>
             <TooltipProvider>
-              <MemoryRouter initialEntries={["/"]}>
+              <MemoryRouter initialEntries={[entry]}>
                 <ToastProvider>
                   <AuthProvider>
                     <BoardProvider>
                       <LocationProbe />
+                      <SignOutProbe />
                       <NotificationsBell />
                     </BoardProvider>
                   </AuthProvider>
@@ -119,20 +130,13 @@ function page(
 function notificationsHandler(
   server: FakeServer,
   read: () => AttentionNotificationPage,
+  requests: URL[] = [],
 ): FetchHandler {
   return async (input, init) => {
     const url = new URL(String(input), "http://api.test");
     if (url.pathname === "/api/v1/users/me/notifications") {
+      requests.push(url);
       return Response.json(read());
-    }
-    if (url.pathname === "/api/v1/users/me/notifications/read-all") {
-      return Response.json({
-        updated: 1,
-        counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
-      });
-    }
-    if (url.pathname.endsWith("/read")) {
-      return Response.json({ ...item({ id: "row", type: "comment.mention" }) });
     }
     return server.handle(input, init);
   };
@@ -154,11 +158,12 @@ function mockMobile() {
   );
 }
 
-describe("NotificationsBell (INBOX-03)", () => {
+describe("NotificationsBell (INBOX-12)", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
+    resetInboxSummary();
   });
 
   afterEach(() => {
@@ -167,21 +172,18 @@ describe("NotificationsBell (INBOX-03)", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens the preview with honest tabs, grouped All and badge aria", async () => {
+  it("shows the server count and opens the full inbox route in one click", async () => {
     const server = new FakeServer();
     server.invitations.push({ ...INVITATION });
-    const unreadMention = item({
-      id: "m1",
-      type: "comment.mention",
-      title: "Anna mentioned you",
-    });
-    const unreadApproval = item({
-      id: "a1",
-      type: "approval.requested",
-      title: "Approval requested",
-    });
-    const handler = notificationsHandler(server, () =>
-      page([unreadMention, unreadApproval]),
+    const requests: URL[] = [];
+    const handler = notificationsHandler(
+      server,
+      () =>
+        page([
+          item({ id: "m1", type: "comment.mention", title: "A mention" }),
+          item({ id: "a1", type: "approval.requested", title: "An approval" }),
+        ]),
+      requests,
     );
     renderBell(server, handler);
 
@@ -192,31 +194,22 @@ describe("NotificationsBell (INBOX-03)", () => {
       ),
     );
     expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3");
+    // The bell reads the shared count endpoint, never a compact list.
+    expect(requests[0]?.searchParams.get("limit")).toBe("1");
+    expect(requests[0]?.searchParams.get("category")).toBeNull();
+    expect(requests[0]?.searchParams.get("unreadOnly")).toBeNull();
 
     await userEvent.click(bell);
 
-    expect(await screen.findByTestId("inbox-panel")).toBeVisible();
-    expect(screen.getByText("2 unread updates · 1 invitation")).toBeVisible();
-    expect(screen.getByTestId("inbox-tab-count-all")).toHaveTextContent("3");
-    expect(screen.getByTestId("inbox-tab-count-mentions")).toHaveTextContent(
-      "1",
-    );
-    expect(screen.getByTestId("inbox-tab-count-invitations")).toHaveTextContent(
-      "1",
-    );
-    expect(screen.getByTestId("inbox-tab-count-approvals")).toHaveTextContent(
-      "1",
-    );
-    expect(screen.getByText("Waiting for you")).toBeVisible();
-    expect(screen.getByTestId("invitation-row")).toHaveTextContent(
-      "Invited board",
-    );
-    expect(screen.getByText("Anna mentioned you")).toBeVisible();
-    expect(screen.getByText("Approval requested")).toBeVisible();
-    expect(screen.getByTestId("inbox-mark-all")).toBeVisible();
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
+    // The removed preview surfaces never mount from the bell.
+    expect(screen.queryByTestId("invitations-panel")).toBeNull();
+    expect(screen.queryByTestId("inbox-panel")).toBeNull();
+    expect(screen.queryByTestId("inbox-sheet-handle")).toBeNull();
   });
 
-  it("navigates to the real /inbox page from the footer", async () => {
+  it("opens the same full inbox route on a phone", async () => {
+    mockMobile();
     const server = new FakeServer();
     renderBell(
       server,
@@ -224,25 +217,75 @@ describe("NotificationsBell (INBOX-03)", () => {
     );
 
     const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(bell).toHaveAccessibleName("Inbox"));
     await userEvent.click(bell);
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Open inbox" }),
+
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("inbox-sheet-handle")).toBeNull();
+  });
+
+  it("focuses an already open inbox panel instead of pushing a duplicate route", async () => {
+    const server = new FakeServer();
+    vi.stubGlobal("fetch", server.handle);
+    render(
+      <I18nProvider>
+        <MemoryRouter initialEntries={["/inbox"]}>
+          <AuthProvider>
+            <BoardProvider>
+              <LocationProbe />
+              <div data-testid="inbox-workspace-panel">
+                <h2 tabIndex={-1}>Inbox</h2>
+              </div>
+              <NotificationsBell />
+            </BoardProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </I18nProvider>,
     );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(bell).toHaveAttribute("aria-current", "page"));
+    expect(bell).toHaveClass("bg-primary/10");
+    await userEvent.click(bell);
+
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
+    expect(screen.getByRole("heading", { name: "Inbox" })).toHaveFocus();
+  });
+
+  it("moves focus to the panel heading after resetting a tab to All", async () => {
+    const server = new FakeServer();
+    vi.stubGlobal("fetch", server.handle);
+    render(
+      <I18nProvider>
+        <MemoryRouter initialEntries={["/inbox?tab=mentions"]}>
+          <AuthProvider>
+            <BoardProvider>
+              <LocationProbe />
+              <div data-testid="inbox-workspace-panel">
+                <h2 tabIndex={-1}>Inbox</h2>
+              </div>
+              <NotificationsBell />
+            </BoardProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await userEvent.click(bell);
+
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
     await waitFor(() =>
-      expect(screen.getByTestId("location")).toHaveTextContent("/inbox"),
+      expect(screen.getByRole("heading", { name: "Inbox" })).toHaveFocus(),
     );
   });
 
-  it("shows a three-digit badge on the app type scale without clipping", async () => {
+  it("keeps a three-digit badge on the app type scale", async () => {
     const server = new FakeServer();
     renderBell(
       server,
-      notificationsHandler(server, () =>
-        page(
-          [item({ id: "m1", type: "comment.mention", title: "One mention" })],
-          { all: 120, mentions: 120 },
-        ),
-      ),
+      notificationsHandler(server, () => page([], { all: 120, mentions: 120 })),
     );
 
     const bell = await screen.findByTestId("notifications-bell");
@@ -259,487 +302,7 @@ describe("NotificationsBell (INBOX-03)", () => {
     );
   });
 
-  it("marks a row read on plain click and stays unread on modifier click", async () => {
-    const operations: Array<{ path: string; body: unknown }> = [];
-    let read = false;
-    const row = item({
-      id: "blocked",
-      type: "agent.blocked",
-      title: "Agent blocked",
-      data: { cardId: "c-1" },
-    });
-    const second = item({
-      id: "handoff",
-      type: "agent.needs_human",
-      title: "Agent handoff",
-      data: { cardId: "c-2" },
-    });
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname === "/api/v1/users/me/notifications") {
-        return Response.json(
-          page([{ ...row, readAt: read ? 1_700_000_000_001 : null }, second]),
-        );
-      }
-      if (url.pathname.endsWith("/blocked/read")) {
-        operations.push({
-          path: url.pathname,
-          body:
-            init?.body === undefined
-              ? undefined
-              : JSON.parse(String(init.body)),
-        });
-        read = true;
-        return Response.json({ ...row, readAt: 1_700_000_000_001 });
-      }
-      if (url.pathname.endsWith("/notifications/read-all")) {
-        operations.push({
-          path: url.pathname,
-          body:
-            init?.body === undefined
-              ? undefined
-              : JSON.parse(String(init.body)),
-        });
-        return Response.json({
-          updated: 1,
-          counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
-        });
-      }
-      return new FakeServer().handle(input, init);
-    };
-    renderBell(new FakeServer(), handler);
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await waitFor(() =>
-      expect(bell).toHaveAccessibleName(
-        "Inbox, 2 new: 2 unread updates · 0 invitations",
-      ),
-    );
-    await userEvent.click(bell);
-    const links = await screen.findAllByTestId("inbox-row-link");
-    await userEvent.click(links[0]!);
-
-    await waitFor(() =>
-      expect(operations.map((op) => op.path)).toContain(
-        "/api/v1/users/me/notifications/blocked/read",
-      ),
-    );
-    expect(screen.queryByTestId("invitations-panel")).not.toBeInTheDocument();
-
-    // Reopen and ctrl-click the remaining unread row: the browser owns the
-    // new tab, no read request.
-    await userEvent.click(bell);
-    expect(await screen.findByText("Agent handoff")).toBeVisible();
-    fireEvent.click(screen.getByTestId("inbox-row-link"), {
-      ctrlKey: true,
-    });
-    expect(
-      operations.filter((op) => op.path.endsWith("/blocked/read")),
-    ).toHaveLength(1);
-  });
-
-  it("keeps the badged unread row when mark-read fails, then reconciles", async () => {
-    const server = new FakeServer();
-    let readCalls = 0;
-    const row = item({
-      id: "blocked",
-      type: "agent.blocked",
-      title: "Agent blocked",
-      data: { cardId: "c-1" },
-    });
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname === "/api/v1/users/me/notifications") {
-        return Response.json(page([row]));
-      }
-      if (url.pathname.endsWith("/blocked/read")) {
-        readCalls += 1;
-        return Response.json({ message: "Unavailable" }, { status: 503 });
-      }
-      return server.handle(input, init);
-    };
-    renderBell(server, handler);
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await userEvent.click(bell);
-    await userEvent.click(await screen.findByTestId("inbox-row-link"));
-
-    await waitFor(() => expect(readCalls).toBe(1));
-    await waitFor(() =>
-      expect(screen.queryByTestId("invitations-panel")).not.toBeInTheDocument(),
-    );
-    expect(
-      await screen.findByText("Could not mark the notification read."),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(bell).toHaveAccessibleName(
-        "Inbox, 1 new: 1 unread update · 0 invitations",
-      ),
-    );
-  });
-
-  it("ignores a stale category response after switching back to All", async () => {
-    const server = new FakeServer();
-    let releaseMentions!: () => void;
-    const mentionsGate = new Promise<void>((resolve) => {
-      releaseMentions = resolve;
-    });
-    let mentionsStarted!: () => void;
-    const startedGate = new Promise<void>((resolve) => {
-      mentionsStarted = resolve;
-    });
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname !== "/api/v1/users/me/notifications") {
-        return server.handle(input, init);
-      }
-      if (url.searchParams.get("category") === "mentions") {
-        mentionsStarted();
-        await mentionsGate;
-        return Response.json(
-          page([
-            item({
-              id: "stale",
-              type: "comment.mention",
-              title: "Stale mention",
-            }),
-          ]),
-        );
-      }
-      return Response.json(
-        page([
-          item({
-            id: "fresh",
-            type: "approval.requested",
-            title: "Fresh approval",
-          }),
-        ]),
-      );
-    };
-    renderBell(server, handler);
-
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
-    expect(await screen.findByText("Fresh approval")).toBeVisible();
-    await userEvent.click(screen.getByTestId("inbox-tab-mentions"));
-    await startedGate;
-    await userEvent.click(screen.getByTestId("inbox-tab-all"));
-    expect(await screen.findByText("Fresh approval")).toBeVisible();
-
-    releaseMentions();
-    await act(async () => {
-      await mentionsGate;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(screen.queryByText("Stale mention")).not.toBeInTheDocument();
-    expect(screen.getByText("Fresh approval")).toBeVisible();
-  });
-
-  it("fetches a coherent unread preview when the newest 20 rows are read", async () => {
-    const server = new FakeServer();
-    const readRows = Array.from({ length: 20 }, (_, index) =>
-      item({
-        id: `read-${index}`,
-        type: "comment.mention",
-        title: `Read row ${index}`,
-        readAt: 1_700_000_000_001,
-      }),
-    );
-    const unread = item({
-      id: "older-unread",
-      type: "comment.mention",
-      title: "Older unread mention",
-    });
-    const requests: URLSearchParams[] = [];
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname !== "/api/v1/users/me/notifications") {
-        return server.handle(input, init);
-      }
-      requests.push(url.searchParams);
-      if (url.searchParams.get("unreadOnly") === "true") {
-        return Response.json(page([unread]));
-      }
-      // Simulates the newest page being read-only; a mixed All preview would
-      // render blank even though counts.all is 1.
-      return Response.json(page(readRows, { all: 1, mentions: 1 }));
-    };
-    renderBell(server, handler);
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await waitFor(() =>
-      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
-    );
-    expect(requests.some((params) => params.get("unreadOnly") === "true")).toBe(
-      true,
-    );
-
-    await userEvent.click(bell);
-    expect(await screen.findByText("Older unread mention")).toBeVisible();
-    expect(screen.queryByText("You’re all caught up")).not.toBeInTheDocument();
-  });
-
-  it("scopes mark-all to the active tab", async () => {
-    const server = new FakeServer();
-    const bodies: unknown[] = [];
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname === "/api/v1/users/me/notifications") {
-        const tab = url.searchParams.get("category");
-        const row = item({
-          id: "m1",
-          type: "comment.mention",
-          title: tab === "mentions" ? "Mention only" : "Mention row",
-        });
-        return Response.json(page([row]));
-      }
-      if (url.pathname.endsWith("/notifications/read-all")) {
-        bodies.push(
-          init?.body === undefined ? undefined : JSON.parse(String(init.body)),
-        );
-        return Response.json({
-          updated: 1,
-          counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
-        });
-      }
-      return server.handle(input, init);
-    };
-    renderBell(server, handler);
-
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
-    await userEvent.click(screen.getByTestId("inbox-tab-mentions"));
-    await userEvent.click(await screen.findByTestId("inbox-mark-all"));
-
-    await waitFor(() =>
-      expect(bodies).toContainEqual({ category: "mentions" }),
-    );
-  });
-
-  it("shows an error with retry and recovers", async () => {
-    const server = new FakeServer();
-    let fail = true;
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname === "/api/v1/users/me/notifications") {
-        if (fail) return Response.json({}, { status: 503 });
-        return Response.json(page([]));
-      }
-      return server.handle(input, init);
-    };
-    renderBell(server, handler);
-
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not load the inbox.",
-    );
-    fail = false;
-    await userEvent.click(
-      screen.getByRole("button", { name: "Retry loading the inbox" }),
-    );
-    expect(await screen.findByText("You’re all caught up")).toBeVisible();
-  });
-
-  it("opens as a bottom sheet on mobile and returns focus on Escape", async () => {
-    mockMobile();
-    const server = new FakeServer();
-    renderBell(
-      server,
-      notificationsHandler(server, () => page([])),
-    );
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await userEvent.click(bell);
-    const sheet = await screen.findByTestId("invitations-panel");
-    expect(sheet).toHaveAttribute("role", "dialog");
-    expect(sheet).toHaveAttribute("aria-modal", "true");
-    expect(screen.getByTestId("inbox-sheet-handle")).toBeVisible();
-    expect(sheet).toHaveClass("max-h-[92dvh]");
-    for (let index = 0; index < 5; index += 1) {
-      await userEvent.tab();
-      expect(sheet.contains(document.activeElement)).toBe(true);
-    }
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByTestId("invitations-panel")).not.toBeInTheDocument(),
-    );
-    expect(bell).toHaveFocus();
-  });
-
-  it("accepts and declines invitations from the preview", async () => {
-    const server = new FakeServer();
-    server.invitations.push({ ...INVITATION });
-    renderBell(
-      server,
-      notificationsHandler(server, () => page([])),
-    );
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await waitFor(() =>
-      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
-    );
-    expect(bell).toHaveAccessibleName(
-      "Inbox, 1 new: 0 unread updates · 1 invitation",
-    );
-    await userEvent.click(bell);
-    const row = await screen.findByTestId("invitation-row");
-    await userEvent.click(within(row).getByTestId("invitation-accept"));
-    await waitFor(() =>
-      expect(server.requests).toContainEqual({
-        method: "POST",
-        path: "/api/v1/invitations/inv-1/accept",
-        body: undefined,
-      }),
-    );
-    expect(
-      await screen.findByText("You joined «Invited board»"),
-    ).toBeInTheDocument();
-    // The answered invitation stops counting before the refetch finishes.
-    await waitFor(() =>
-      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
-    );
-    expect(bell).toHaveAccessibleName("Inbox");
-
-    server.invitations.push({ ...INVITATION, id: "inv-2" });
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
-    const second = await screen.findByTestId("invitation-row");
-    await userEvent.click(within(second).getByTestId("invitation-decline"));
-    await waitFor(() =>
-      expect(server.requests).toContainEqual({
-        method: "POST",
-        path: "/api/v1/invitations/inv-2/decline",
-        body: undefined,
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
-    );
-  });
-
-  it("keeps notification failures out of the Invitations tab", async () => {
-    const server = new FakeServer();
-    server.invitations.push({ ...INVITATION });
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname === "/api/v1/users/me/notifications") {
-        return Response.json({}, { status: 503 });
-      }
-      return server.handle(input, init);
-    };
-    renderBell(server, handler);
-
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not load the inbox.",
-    );
-    await userEvent.click(screen.getByTestId("inbox-tab-invitations"));
-
-    expect(await screen.findByTestId("invitation-row")).toHaveTextContent(
-      "Invited board",
-    );
-    expect(screen.queryByText("Could not load the inbox.")).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Retry loading the inbox" }),
-    ).toBeNull();
-    expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
-  });
-
-  it("keeps a long invitation board title readable", async () => {
-    const server = new FakeServer();
-    const title =
-      "A very long board title that should wrap instead of clipping";
-    server.invitations.push({ ...INVITATION, boardTitle: title });
-    renderBell(
-      server,
-      notificationsHandler(server, () => page([])),
-    );
-
-    await userEvent.click(await screen.findByTestId("notifications-bell"));
-    const heading = await screen.findByText(title);
-    expect(heading).toHaveAttribute("title", title);
-    expect(heading).toHaveClass("line-clamp-2");
-  });
-
-  it("closes on Escape and returns focus to the bell", async () => {
-    const server = new FakeServer();
-    renderBell(
-      server,
-      notificationsHandler(server, () => page([])),
-    );
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await userEvent.click(bell);
-    expect(await screen.findByTestId("invitations-panel")).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByTestId("invitations-panel")).not.toBeInTheDocument(),
-    );
-    expect(bell).toHaveFocus();
-  });
-
-  it("ignores an older list response that resolves after a row was read", async () => {
-    const server = new FakeServer();
-    let unread = true;
-    let holdNext = false;
-    let releaseStale!: () => void;
-    const staleGate = new Promise<void>((resolve) => {
-      releaseStale = resolve;
-    });
-    let staleStarted!: () => void;
-    const staleStartedGate = new Promise<void>((resolve) => {
-      staleStarted = resolve;
-    });
-    const row = item({
-      id: "blocked",
-      type: "agent.blocked",
-      data: { cardId: "c-1" },
-    });
-    const handler: FetchHandler = async (input, init) => {
-      const url = new URL(String(input), "http://api.test");
-      if (url.pathname === "/api/v1/users/me/notifications") {
-        if (holdNext) {
-          holdNext = false;
-          staleStarted();
-          await staleGate;
-          return Response.json(page([{ ...row, readAt: null }]));
-        }
-        return Response.json(page([{ ...row, readAt: unread ? null : 1 }]));
-      }
-      if (url.pathname.endsWith("/blocked/read")) {
-        unread = false;
-        return Response.json({ ...row, readAt: 1 });
-      }
-      return server.handle(input, init);
-    };
-    renderBell(server, handler);
-
-    const bell = await screen.findByTestId("notifications-bell");
-    await waitFor(() =>
-      expect(bell).toHaveAccessibleName(
-        "Inbox, 1 new: 1 unread update · 0 invitations",
-      ),
-    );
-    await userEvent.click(bell);
-    expect(await screen.findByTestId("inbox-row-link")).toBeVisible();
-
-    holdNext = true;
-    fireEvent.focus(window);
-    await staleStartedGate;
-    await userEvent.click(screen.getByTestId("inbox-row-link"));
-    await waitFor(() =>
-      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
-    );
-
-    releaseStale();
-    await act(async () => {
-      await staleGate;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(screen.queryByTestId("notifications-badge")).toBeNull();
-  });
-
-  it("applies personal notification frames once, then removes them on read", async () => {
+  it("applies personal created/read/read-all frames once", async () => {
     const server = new FakeServer();
     renderBell(
       server,
@@ -748,8 +311,9 @@ describe("NotificationsBell (INBOX-03)", () => {
 
     const bell = await screen.findByTestId("notifications-bell");
     await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
-    await userEvent.click(bell);
-    await screen.findByTestId("inbox-empty");
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
 
     const created = item({
       id: "live-1",
@@ -766,14 +330,14 @@ describe("NotificationsBell (INBOX-03)", () => {
       "1",
     );
 
-    // A duplicate frame is the same row, not a second unread count.
+    // A duplicate frame is the same unread row, not a second count.
     act(() =>
       server.publishPersonalEvent({
         type: "notification.created",
         item: created,
       }),
     );
-    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(1);
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
 
     act(() =>
       server.publishPersonalEvent({
@@ -785,10 +349,8 @@ describe("NotificationsBell (INBOX-03)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("notifications-badge")).toBeNull(),
     );
-    expect(screen.queryByTestId("inbox-row")).toBeNull();
 
-    // A delayed duplicate of the created frame must not resurrect a read row
-    // or its badge.
+    // A delayed duplicate created frame must not resurrect the count.
     act(() =>
       server.publishPersonalEvent({
         type: "notification.created",
@@ -799,42 +361,52 @@ describe("NotificationsBell (INBOX-03)", () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
     expect(screen.queryByTestId("notifications-badge")).toBeNull();
-    expect(screen.queryByTestId("inbox-row")).toBeNull();
-  });
-
-  it("applies read-all counts and invitation frames without a reload", async () => {
-    const server = new FakeServer();
-    renderBell(
-      server,
-      notificationsHandler(server, () => page([])),
-    );
-    const bell = await screen.findByTestId("notifications-bell");
-    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
-    await userEvent.click(bell);
-    await screen.findByTestId("inbox-empty");
-
-    act(() =>
-      server.publishPersonalEvent({
-        type: "notification.created",
-        item: item({ id: "live-a", type: "comment.mention" }),
-      }),
-    );
-    act(() =>
-      server.publishPersonalEvent({
-        type: "notification.created",
-        item: item({ id: "live-b", type: "approval.requested" }),
-      }),
-    );
-    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
-      "2",
-    );
 
     act(() =>
       server.publishPersonalEvent({
         type: "notification.read_all",
         category: "all",
-        updated: 2,
+        updated: 0,
         counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+      }),
+    );
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+    expect(bell).toHaveAccessibleName("Inbox");
+  });
+
+  it("tracks invitation frames without reviving an answered invitation", async () => {
+    const server = new FakeServer();
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+    );
+
+    await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "invitation.created",
+        invitation: { ...INVITATION },
+      }),
+    );
+    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
+      "1",
+    );
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "invitation.created",
+        invitation: { ...INVITATION },
+      }),
+    );
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+
+    act(() =>
+      server.publishPersonalEvent({
+        type: "invitation.resolved",
+        id: INVITATION.id,
+        resolution: "declined",
       }),
     );
     await waitFor(() =>
@@ -847,61 +419,317 @@ describe("NotificationsBell (INBOX-03)", () => {
         invitation: { ...INVITATION },
       }),
     );
-    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
-      "1",
-    );
-    expect(await screen.findByTestId("invitation-row")).toHaveTextContent(
-      "Invited board",
-    );
-
-    act(() =>
-      server.publishPersonalEvent({
-        type: "invitation.resolved",
-        id: INVITATION.id,
-        resolution: "declined",
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("invitation-row")).toBeNull(),
-    );
-    expect(screen.queryByTestId("notifications-badge")).toBeNull();
-
-    // A delayed duplicate of the created frame must not revive an answered
-    // invitation or its badge.
-    act(() =>
-      server.publishPersonalEvent({
-        type: "invitation.created",
-        invitation: { ...INVITATION },
-      }),
-    );
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
-    expect(screen.queryByTestId("invitation-row")).toBeNull();
     expect(screen.queryByTestId("notifications-badge")).toBeNull();
   });
 
-  it("refetches the full snapshot after the personal stream reconnects", async () => {
+  it("takes the open page's authoritative counts without refetching", async () => {
     const server = new FakeServer();
-    let listCalls = 0;
+    const requests: URL[] = [];
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([]), requests),
+      "/inbox",
+    );
+    await screen.findByTestId("notifications-bell");
+    // The open page is the only polling surface; the bell waits for its
+    // summary instead of issuing a second snapshot request.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(requests).toHaveLength(0);
+
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
+      "3",
+    );
+    expect(screen.getByTestId("notifications-bell")).toHaveAccessibleName(
+      "Inbox, 3 new: 2 unread updates · 1 invitation",
+    );
+    expect(requests).toHaveLength(0);
+
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 0, mentions: 0, approvals: 0, system: 0 },
+        0,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+  });
+
+  it("keeps the known invitation count while the inbox summary is pending", async () => {
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
     const handler: FetchHandler = async (input, init) => {
       const url = new URL(String(input), "http://api.test");
       if (url.pathname === "/api/v1/users/me/notifications") {
-        listCalls += 1;
+        return Response.json({ message: "Unavailable" }, { status: 503 });
       }
       return server.handle(input, init);
     };
     renderBell(server, handler);
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+
+    await userEvent.click(bell);
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    // No InboxPage summary has arrived yet: keep the bell's last known
+    // invitation snapshot instead of dropping to pageInvitationCount=0.
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+    expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 0 unread updates · 1 invitation",
+    );
+
+    const summarySource = {};
+    act(() =>
+      announceInboxSummary(
+        summarySource,
+        { all: 0, mentions: 0, approvals: 0, system: 0 },
+        2,
+      ),
+    );
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
+
+    // A later null invitation snapshot means that feed is unavailable; keep
+    // the last known count instead of replacing it with zero.
+    act(() => announceInboxSummary(summarySource, null, null));
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
+  });
+
+  it("adopts a summary announced before the bell subscribes", async () => {
+    const server = new FakeServer();
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    renderBell(server, server.handle, "/inbox");
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3"),
+    );
+    expect(bell).toHaveAccessibleName(
+      "Inbox, 3 new: 2 unread updates · 1 invitation",
+    );
+  });
+
+  it("does not replay a previous user's summary after logout", async () => {
+    const serverA = new FakeServer();
+    const first = renderBell(serverA, serverA.handle, "/inbox");
+    await screen.findByTestId("notifications-bell");
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3"),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-bell")).toBeNull(),
+    );
+    first.unmount();
+
+    const serverB = new FakeServer();
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return serverB.handle(input, init);
+    };
+    renderBell(serverB, handler);
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(bell).toHaveAccessibleName("Inbox"));
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+  });
+
+  it("does not replay a previous user's summary after auth loss", async () => {
+    const serverA = new FakeServer();
+    const first = renderBell(serverA, serverA.handle, "/inbox");
+    await screen.findByTestId("notifications-bell");
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3"),
+    );
+
+    act(() => api.onAuthLost?.());
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-bell")).toBeNull(),
+    );
+    first.unmount();
+
+    const serverB = new FakeServer();
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return serverB.handle(input, init);
+    };
+    renderBell(serverB, handler);
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(bell).toHaveAccessibleName("Inbox"));
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+  });
+
+  it("keeps the last badge while the count endpoint is unavailable", async () => {
+    const server = new FakeServer();
+    let fail = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications" && fail) {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return notificationsHandler(server, () =>
+        page([item({ id: "m1", type: "comment.mention" })]),
+      )(input, init);
+    };
+    renderBell(server, handler);
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+
+    fail = true;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+    expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 1 unread update · 0 invitations",
+    );
+  });
+
+  it("refetches the count snapshot after the personal stream reconnects", async () => {
+    const server = new FakeServer();
+    const requests: URL[] = [];
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([]), requests),
+    );
     await screen.findByTestId("notifications-bell");
     await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
-    const initialCalls = listCalls;
+    const initialCalls = requests.length;
 
     act(() => server.closePersonalEvents());
     await waitFor(() => expect(server.hasPersonalStream()).toBe(true), {
       timeout: 4_000,
     });
-    await waitFor(() => expect(listCalls).toBeGreaterThan(initialCalls), {
+    await waitFor(() => expect(requests.length).toBeGreaterThan(initialCalls), {
       timeout: 4_000,
     });
+  });
+
+  it("ignores a stale count response that resolves after a read", async () => {
+    const server = new FakeServer();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const startedGate = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let hold = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        if (hold) {
+          hold = false;
+          started();
+          await gate;
+          return Response.json(page([], { all: 1, mentions: 1 }));
+        }
+        return Response.json(
+          page([item({ id: "m1", type: "comment.mention" })]),
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderBell(server, handler);
+
+    await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+
+    hold = true;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await startedGate;
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 0, mentions: 0, approvals: 0, system: 0 },
+        0,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+
+    release();
+    await act(async () => {
+      await gate;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+  });
+
+  it("keeps the long invitation board title in the server count only", async () => {
+    const server = new FakeServer();
+    server.invitations.push({
+      ...INVITATION,
+      boardTitle:
+        "A very long board title that should never be clipped in the bell",
+    });
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+    );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    expect(within(bell).getByTestId("notifications-badge")).toBeVisible();
   });
 });

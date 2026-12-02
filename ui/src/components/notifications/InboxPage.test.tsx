@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notificationCategory } from "@janosik/shared";
@@ -32,6 +32,7 @@ import { I18nProvider } from "@/i18n";
 import { BoardProvider } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
 import { inboxTabFromSearch } from "@/utils/inbox-tab";
+import { resetInboxSummary } from "@/utils/inbox-summary-events";
 
 const NOW = 1_700_000_000_000;
 
@@ -195,6 +196,52 @@ function renderPage(
   );
 }
 
+function InboxRouteHarness() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <NotificationsBell />
+      <button type="button" onClick={() => navigate("/inbox")}>
+        Open inbox route
+      </button>
+      <button type="button" onClick={() => navigate("/board/b-1")}>
+        Leave inbox route
+      </button>
+      <button type="button" onClick={() => navigate("/inbox?tab=invitations")}>
+        Re-enter inbox link
+      </button>
+      <LocationProbe />
+      {location.pathname === "/inbox" ? <InboxPage /> : null}
+    </>
+  );
+}
+
+function renderRouteHarness(handler: FetchHandler) {
+  vi.stubGlobal("fetch", handler);
+  return render(
+    <ThemeProvider>
+      <BoardBackgroundProvider>
+        <BoardGlassProvider>
+          <I18nProvider>
+            <TooltipProvider>
+              <MemoryRouter initialEntries={["/board/b-1"]}>
+                <ToastProvider>
+                  <AuthProvider>
+                    <BoardProvider>
+                      <InboxRouteHarness />
+                    </BoardProvider>
+                  </AuthProvider>
+                </ToastProvider>
+              </MemoryRouter>
+            </TooltipProvider>
+          </I18nProvider>
+        </BoardGlassProvider>
+      </BoardBackgroundProvider>
+    </ThemeProvider>,
+  );
+}
+
 async function waitForPage() {
   return screen.findByRole("heading", { name: "Inbox" });
 }
@@ -204,6 +251,7 @@ describe("InboxPage (INBOX-04)", () => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
+    resetInboxSummary();
   });
 
   afterEach(() => {
@@ -946,6 +994,317 @@ describe("InboxPage (INBOX-04)", () => {
       expect(screen.queryByTestId("notifications-badge")).toBeNull(),
     );
     expect(screen.queryByTestId("invitation-row")).toBeNull();
+  });
+
+  it("keeps the known invitation badge when the open page invitation feed fails", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    let invitationsFail = false;
+    const base = notificationsHandler(server, () => page([]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (invitationsFail && url.pathname === "/api/v1/invitations") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return base(input, init);
+    };
+    renderRouteHarness(handler);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    invitationsFail = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open inbox route" }),
+    );
+    await waitForPage();
+    expect(
+      await screen.findByText("Could not load board invitations."),
+    ).toBeVisible();
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+
+    // The same null invitation component arrives on the next focus refresh.
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+  });
+
+  it("adopts the page invitation count when notification counts fail", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    let notificationsFail = false;
+    const base = notificationsHandler(server, () => page([]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (
+        notificationsFail &&
+        url.pathname === "/api/v1/users/me/notifications"
+      ) {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return base(input, init);
+    };
+    renderRouteHarness(handler);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    server.invitations.push({ ...INVITATION, id: "inv-2" });
+    notificationsFail = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open inbox route" }),
+    );
+    await waitForPage();
+
+    expect(await screen.findByText("Could not load the inbox.")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2"),
+    );
+  });
+
+  it("does not reuse a stale page count when re-entering by a link", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const row = item({
+      id: "m1",
+      type: "comment.mention",
+      title: "Unread mention",
+    });
+    let invitationsFail = false;
+    const base = notificationsHandler(server, () => page([row]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        // The bell's count snapshot differs from the page's row snapshot so
+        // the test can prove which summary the badge is using.
+        return Response.json(
+          url.searchParams.get("limit") === "1"
+            ? page([], { all: 5, mentions: 5 })
+            : page([row]),
+        );
+      }
+      if (invitationsFail && url.pathname === "/api/v1/invitations") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return base(input, init);
+    };
+    renderRouteHarness(handler);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("5"),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open inbox route" }),
+    );
+    await waitForPage();
+    // The page's summary (1 unread, 0 invitations) replaced the bell's 5.
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Leave inbox route" }),
+    );
+    server.invitations.push({ ...INVITATION });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("6"),
+    );
+
+    invitationsFail = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Re-enter inbox link" }),
+    );
+    await waitForPage();
+    expect(
+      await screen.findByText("Could not load board invitations."),
+    ).toBeVisible();
+    // The new page session invalidated the old 0; the bell's known invite is
+    // used until this page can announce a real invitation snapshot.
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2"),
+    );
+  });
+
+  it("updates the bell badge when the page marks a row read", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let read = false;
+    const row = item({
+      id: "blocked",
+      type: "agent.blocked",
+      cardId: "c-1",
+      title: "Agent blocked",
+      data: { cardId: "c-1" },
+    });
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json(page([{ ...row, readAt: read ? NOW + 1 : null }]));
+      }
+      if (url.pathname.endsWith("/blocked/read")) {
+        read = true;
+        return Response.json({ ...row, readAt: NOW + 1 });
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler, "/inbox", true);
+
+    await waitForPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    await userEvent.click(await screen.findByTestId("inbox-row-link"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+  });
+
+  it("sends exactly one decision for a double click on accept", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const accepted = deferred<Response>();
+    let acceptCalls = 0;
+    const base = notificationsHandler(server, () => page([]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname.endsWith("/accept")) {
+        acceptCalls += 1;
+        return accepted.promise;
+      }
+      return base(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    const button = await screen.findByTestId("invitation-accept");
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(acceptCalls).toBe(1));
+
+    accepted.resolve(Response.json({}));
+    await act(async () => {
+      await accepted.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(acceptCalls).toBe(1);
+  });
+
+  it("answers a second invitation while the first decision is in flight", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push(
+      { ...INVITATION, id: "inv-a", boardTitle: "Alpha board" },
+      { ...INVITATION, id: "inv-b", boardTitle: "Beta board" },
+    );
+    const base = notificationsHandler(server, () => page([]));
+    const gates = new Map<string, ReturnType<typeof deferred<void>>>();
+    const accepted: string[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname.endsWith("/accept")) {
+        const id = url.pathname.split("/").at(-2) ?? "";
+        accepted.push(id);
+        const gate = deferred<void>();
+        gates.set(id, gate);
+        await gate.promise;
+      }
+      return base(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    const rows = await screen.findAllByTestId("invitation-row");
+    const alpha = rows.find((row) => row.textContent?.includes("Alpha board"))!;
+    const beta = rows.find((row) => row.textContent?.includes("Beta board"))!;
+    await userEvent.click(within(alpha).getByTestId("invitation-accept"));
+    await waitFor(() => expect(accepted).toEqual(["inv-a"]));
+
+    expect(within(beta).getByTestId("invitation-accept")).not.toBeDisabled();
+    await userEvent.click(within(beta).getByTestId("invitation-accept"));
+    await waitFor(() => expect(accepted).toEqual(["inv-a", "inv-b"]));
+
+    gates.get("inv-a")?.resolve();
+    gates.get("inv-b")?.resolve();
+    await waitFor(() =>
+      expect(screen.queryByTestId("invitation-row")).toBeNull(),
+    );
+  });
+
+  it("drops a row from a board the user can no longer access", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let accessible = true;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json(
+          accessible
+            ? page([
+                item({
+                  id: "lost-board",
+                  type: "comment.mention",
+                  title: "Mention on a lost board",
+                }),
+              ])
+            : page([]),
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler);
+
+    await waitForPage();
+    expect(await screen.findByText("Mention on a lost board")).toBeVisible();
+
+    accessible = false;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText("Mention on a lost board")).toBeNull(),
+    );
+    expect(await screen.findByText("You’re all caught up")).toBeVisible();
+  });
+
+  it("shows a retryable error when the notification list fails", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let fail = true;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        if (fail) return Response.json({}, { status: 503 });
+        return Response.json(
+          page([item({ id: "m1", type: "comment.mention" })]),
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler);
+
+    await waitForPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the inbox.",
+    );
+    fail = false;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry loading the inbox" }),
+    );
+    expect(await screen.findByTestId("inbox-row")).toBeVisible();
   });
 
   it("declines an invitation from the page, toasts and removes it", async () => {

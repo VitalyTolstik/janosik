@@ -109,7 +109,6 @@ function renderPanel(
   viewer: AuthUserDto | null = null,
 ) {
   const onMarkRead = vi.fn();
-  const onMarkAllRead = vi.fn();
   const onNavigate = vi.fn();
   const onTabChange = vi.fn();
   const onRetry = vi.fn();
@@ -127,9 +126,7 @@ function renderPanel(
     loading: false,
     unavailable: false,
     onRetry,
-    busy: false,
     onMarkRead,
-    onMarkAllRead,
     onNavigate,
     roleOf,
     invitations: [],
@@ -156,7 +153,6 @@ function renderPanel(
     ...result,
     props,
     onMarkRead,
-    onMarkAllRead,
     onNavigate,
     onTabChange,
     onRetry,
@@ -191,7 +187,6 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(tab("invitations")).toHaveTextContent("1");
     expect(tab("approvals")).toHaveTextContent("1");
     expect(screen.queryByTestId("inbox-tab-count-system")).toBeNull();
-    expect(screen.getByText("2 unread updates · 1 invitation")).toBeVisible();
     expect(
       screen.getByRole("tablist", { name: "Inbox filters" }),
     ).toBeVisible();
@@ -212,7 +207,6 @@ describe("InboxPanel (INBOX-03)", () => {
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
-      "Inbox",
       "Waiting for you",
       "Mentions",
       "Approvals & agents",
@@ -272,7 +266,7 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(sectionCount).not.toHaveClass("text-muted-foreground/80");
   });
 
-  it("uses a compact EN approvals label for narrow and zoomed tabs", () => {
+  it("uses a short EN approvals label for narrow tabs", () => {
     renderPanel();
 
     expect(screen.getByTestId("inbox-tab-short-approvals")).toHaveTextContent(
@@ -306,9 +300,7 @@ describe("InboxPanel (INBOX-03)", () => {
             loading={false}
             unavailable={false}
             onRetry={vi.fn()}
-            busy={false}
             onMarkRead={vi.fn()}
-            onMarkAllRead={vi.fn()}
             onNavigate={vi.fn()}
             roleOf={() => "ADMIN"}
             invitations={[]}
@@ -386,7 +378,7 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(onMarkRead).not.toHaveBeenCalled();
   });
 
-  it("renders a rich mention row in the bell with @You and one-line excerpt", async () => {
+  it("renders a rich mention row with @You and a bounded excerpt", async () => {
     const row = item({
       id: "mention-rich",
       type: "comment.mention",
@@ -419,7 +411,7 @@ describe("InboxPanel (INBOX-03)", () => {
     );
     const excerpt = screen.getByTestId("inbox-mention-excerpt");
     expect(excerpt).toHaveTextContent("Could you check this, @You?");
-    expect(excerpt).toHaveClass("line-clamp-1");
+    expect(excerpt).toHaveClass("line-clamp-2");
     expect(screen.getByTestId("inbox-mention-you")).toHaveTextContent("@You");
     expect(within(excerpt).queryByRole("link")).toBeNull();
     expect(
@@ -481,7 +473,6 @@ describe("InboxPanel (INBOX-03)", () => {
   it("uses a two-line excerpt for a rich mention on the inbox page", () => {
     renderPanel(
       {
-        mode: "page",
         activeTab: "mentions",
         page: page([
           item({
@@ -543,7 +534,6 @@ describe("InboxPanel (INBOX-03)", () => {
 
   it("renders a deleted-card row without a link, with a tag and a mark-read action", async () => {
     const { onMarkRead } = renderPanel({
-      mode: "page",
       page: page([
         item({
           id: "mention-deleted",
@@ -601,14 +591,13 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.queryByTestId("inbox-card-deleted")).toBeNull();
   });
 
-  it("scopes mark-all to the active tab and hides it on invitations", async () => {
+  it("leaves mark-all to the page shell and hides read actions on invitations", () => {
     const first = renderPanel({
       page: page([item({ id: "m1", type: "comment.mention" })]),
       counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
     });
-    expect(screen.getByTestId("inbox-mark-all")).toHaveClass("max-lg:min-h-11");
-    await userEvent.click(screen.getByTestId("inbox-mark-all"));
-    expect(first.onMarkAllRead).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
+    expect(screen.queryByTestId("inbox-footer")).toBeNull();
     first.unmount();
 
     renderPanel({
@@ -617,7 +606,6 @@ describe("InboxPanel (INBOX-03)", () => {
       counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
     });
     expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
-    expect(screen.queryByTestId("inbox-footer")).toBeNull();
     expect(screen.getByText("Separate from notifications")).toBeVisible();
   });
 
@@ -683,6 +671,31 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(onDecline).toHaveBeenCalledWith(INVITATION);
   });
 
+  it("disables only the invitation with an in-flight decision", () => {
+    renderPanel({
+      activeTab: "invitations",
+      invitations: [INVITATION, { ...INVITATION, id: "inv-2" }],
+      invitationActions: {
+        busyId: null,
+        busyIds: new Set(["inv-1"]),
+        unavailable: false,
+        onAccept: vi.fn(),
+        onDecline: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+
+    const rows = screen.getAllByTestId("invitation-row");
+    expect(within(rows[0]!).getByTestId("invitation-accept")).toBeDisabled();
+    expect(within(rows[0]!).getByTestId("invitation-decline")).toBeDisabled();
+    expect(
+      within(rows[1]!).getByTestId("invitation-accept"),
+    ).not.toBeDisabled();
+    expect(
+      within(rows[1]!).getByTestId("invitation-decline"),
+    ).not.toBeDisabled();
+  });
+
   it("disables an expired invitation and keeps the retained list on error", () => {
     renderPanel({
       activeTab: "invitations",
@@ -699,14 +712,18 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByTestId("invitation-row")).toBeVisible();
     expect(screen.getByTestId("invitation-accept")).toBeDisabled();
     expect(screen.getByText(/expired/i)).toBeVisible();
+    // The date itself must not split between "Dec" and "2" on a phone.
+    expect(screen.getByTestId("invitation-row").textContent).toContain(
+      "\u00A0",
+    );
     expect(screen.getByRole("alert")).toBeVisible();
     expect(screen.getByTestId("inbox-invitations")).toHaveClass(
       "pb-[max(1rem,env(safe-area-inset-bottom))]",
     );
   });
 
-  it("renders page mode without bell chrome and uses instance-unique ids", () => {
-    const first = renderPanel({ mode: "page" });
+  it("renders one list without a duplicate page title and uses unique ids", () => {
+    const first = renderPanel();
     const panel = screen.getByRole("tabpanel");
     expect(panel.id).not.toBe("inbox-panel-body");
     const tab = screen.getByTestId("inbox-tab-all");
@@ -717,7 +734,7 @@ describe("InboxPanel (INBOX-03)", () => {
     first.unmount();
   });
 
-  it("shows Earlier history in page mode when everything is read", () => {
+  it("shows Earlier history when everything is read", () => {
     const read = item({
       id: "old-mention",
       type: "comment.mention",
@@ -725,7 +742,6 @@ describe("InboxPanel (INBOX-03)", () => {
       readAt: NOW + 1,
     });
     renderPanel({
-      mode: "page",
       page: page([read]),
       counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
       invitations: [],
@@ -736,7 +752,7 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.queryByText("You’re all caught up")).not.toBeInTheDocument();
   });
 
-  it("keeps All on unread metrics and moves read rows to Earlier on page mode", () => {
+  it("keeps counts on unread metrics while showing read rows under Earlier", () => {
     const unread = item({
       id: "new-mention",
       type: "comment.mention",
@@ -751,13 +767,8 @@ describe("InboxPanel (INBOX-03)", () => {
     const data = page([unread, read]);
     const counts = { all: 1, mentions: 1, approvals: 0, system: 0 };
 
-    const bell = renderPanel({ page: data, counts, invitations: [] });
-    expect(screen.getByText("New mention")).toBeVisible();
-    expect(screen.queryByText("Old mention")).not.toBeInTheDocument();
-    expect(screen.queryByText("Earlier")).not.toBeInTheDocument();
-    bell.unmount();
-
-    renderPanel({ mode: "page", page: data, counts, invitations: [] });
+    renderPanel({ page: data, counts, invitations: [] });
+    expect(tab("all")).toHaveTextContent("1");
     expect(screen.getByText("New mention")).toBeVisible();
     expect(screen.getByText("Old mention")).toBeVisible();
     expect(screen.getByText("Earlier")).toBeVisible();

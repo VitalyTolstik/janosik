@@ -59,6 +59,7 @@ import {
   isInboxTab,
   type InboxTab,
 } from "@/utils/inbox-tab";
+import { announceInboxSummary } from "@/utils/inbox-summary-events";
 import {
   announceInvitationsChanged,
   onInvitationsChanged,
@@ -176,7 +177,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   );
   const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const [invitationsError, setInvitationsError] = useState(false);
-  const [invitationBusyId, setInvitationBusyId] = useState<string | null>(null);
+  const [invitationBusyIds, setInvitationBusyIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const invitationDecisions = useRef(new Set<string>());
 
   const pageRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -196,6 +200,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const readIds = useRef(new Set<string>());
   // Stable identity for the cross-surface invitation-change signal.
   const invitationChangeSource = useMemo(() => ({}), []);
+  // Stable identity for the badge-count signal consumed by the bell.
+  const summarySource = useMemo(() => ({}), []);
   const focusedTab = useRef<InboxTab>(activeTab);
   // Handlers started under one filter may finish after the user switched
   // tabs or pressed "Unread only". Their finally-refetch must read the live
@@ -354,6 +360,25 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => {
     invitationsRef.current = invitations;
   }, [invitations]);
+
+  // Opening a new page session invalidates the previous page's badge
+  // snapshot before either request resolves.
+  useEffect(() => {
+    announceInboxSummary(summarySource, null, null);
+  }, [summarySource]);
+
+  // The bell shows the same count as this page without keeping a second
+  // list. Every load, optimistic mutation and live frame publishes whichever
+  // components it has; a failed feed stays null so the bell keeps its last
+  // known value instead of replacing it with zero.
+  useEffect(() => {
+    if (counts === null && invitations === null) return;
+    announceInboxSummary(
+      summarySource,
+      counts,
+      invitations === null ? null : invitations.length,
+    );
+  }, [counts, invitations, summarySource]);
 
   const refreshAll = useCallback(() => {
     reloadCurrentPage();
@@ -607,8 +632,21 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     }
   };
 
+  const setInvitationBusy = (id: string, busy: boolean) => {
+    setInvitationBusyIds((current) => {
+      const next = new Set(current);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   const handleAccept = async (invitation: BoardInvitationDto) => {
-    setInvitationBusyId(invitation.id);
+    // Decisions are keyed by invitation: two clicks on one card never send a
+    // duplicate, while another invitation can still be answered.
+    if (invitationDecisions.current.has(invitation.id)) return;
+    invitationDecisions.current.add(invitation.id);
+    setInvitationBusy(invitation.id, true);
     try {
       await api.acceptInvitation(invitation.id);
       invitationVersion.current += 1;
@@ -628,12 +666,15 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       toast.error(invitationError(error, t));
       await loadInvitations();
     } finally {
-      setInvitationBusyId(null);
+      invitationDecisions.current.delete(invitation.id);
+      setInvitationBusy(invitation.id, false);
     }
   };
 
   const handleDecline = async (invitation: BoardInvitationDto) => {
-    setInvitationBusyId(invitation.id);
+    if (invitationDecisions.current.has(invitation.id)) return;
+    invitationDecisions.current.add(invitation.id);
+    setInvitationBusy(invitation.id, true);
     try {
       await api.declineInvitation(invitation.id);
       invitationVersion.current += 1;
@@ -650,7 +691,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       toast.error(invitationError(error, t));
       await loadInvitations();
     } finally {
-      setInvitationBusyId(null);
+      invitationDecisions.current.delete(invitation.id);
+      setInvitationBusy(invitation.id, false);
     }
   };
 
@@ -662,7 +704,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   };
 
   const invitationActions: InboxInvitationActions = {
-    busyId: invitationBusyId,
+    busyId: null,
+    busyIds: invitationBusyIds,
     unavailable: invitationsError,
     onAccept: (invitation) => void handleAccept(invitation),
     onDecline: (invitation) => void handleDecline(invitation),
@@ -751,11 +794,25 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
             <Button
               asChild
               variant="outline"
-              className="h-9 gap-1.5 max-lg:min-h-11"
+              className={cn(
+                "h-9 gap-1.5 max-lg:min-h-11",
+                embedded && "w-9 px-0 max-lg:w-11",
+              )}
             >
-              <Link to={settingsHref} data-testid="inbox-page-settings">
+              <Link
+                to={settingsHref}
+                data-testid="inbox-page-settings"
+                aria-label={
+                  embedded ? t("notifications.inbox.page.settings") : undefined
+                }
+                title={
+                  embedded ? t("notifications.inbox.page.settings") : undefined
+                }
+              >
                 <Settings2 className="h-4 w-4" aria-hidden="true" />
-                {t("notifications.inbox.page.settings")}
+                <span className={embedded ? "sr-only" : undefined}>
+                  {t("notifications.inbox.page.settings")}
+                </span>
               </Link>
             </Button>
           </div>
@@ -769,9 +826,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               "min-[1080px]:grid-cols-[minmax(0,1fr)_272px] min-[1080px]:items-start",
           )}
         >
-          <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+          <div className="min-w-0 overflow-clip rounded-xl border border-border bg-card shadow-sm">
             <InboxPanel
-              mode="page"
               activeTab={activeTab}
               onTabChange={handleTabChange}
               page={page}
@@ -782,9 +838,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
                 if (activeTab === "invitations") void loadInvitations();
                 else void loadPage(activeTab);
               }}
-              busy={busy}
               onMarkRead={handleMarkRead}
-              onMarkAllRead={() => void handleMarkAllRead()}
               onMarkUnread={handleMarkUnread}
               onCopyLink={handleCopyLink}
               onNavigate={() => {}}
