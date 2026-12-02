@@ -45,7 +45,13 @@ export function NotificationsBell() {
   // the last summary and resumes its own polling when the panel closes.
   const inboxPageOpen =
     location.pathname === routes.inbox && !params.has("account");
+  const inboxListOpen =
+    location.pathname === routes.inbox &&
+    !params.has("tab") &&
+    params.get("unread") !== "1" &&
+    !params.has("account");
   const inboxPageOpenRef = useRef(inboxPageOpen);
+  const focusInboxAfterRoute = useRef(false);
   const [counts, setCounts] = useState<AttentionNotificationCounts | null>(
     null,
   );
@@ -55,7 +61,11 @@ export function NotificationsBell() {
   const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
     null,
   );
-  const [pageInvitationCount, setPageInvitationCount] = useState(0);
+  // null means the open page has not supplied its first invitation snapshot;
+  // the bell keeps its own last known count until then.
+  const [pageInvitationCount, setPageInvitationCount] = useState<number | null>(
+    null,
+  );
   const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const invitationRequest = useRef(0);
   const invitationVersion = useRef(0);
@@ -128,6 +138,9 @@ export function NotificationsBell() {
   }, [invitations]);
   useEffect(() => {
     inboxPageOpenRef.current = inboxPageOpen;
+    // The bell resumes its own invitation polling once the page closes. A
+    // later open must not reuse an old page snapshot before the new summary.
+    if (!inboxPageOpen) setPageInvitationCount(null);
   }, [inboxPageOpen]);
 
   const refresh = useCallback(() => {
@@ -272,11 +285,31 @@ export function NotificationsBell() {
     };
   }, [inboxPageOpen, refresh, user]);
 
+  const focusInboxHeading = useCallback(() => {
+    const panel = document.querySelector(
+      '[data-testid="inbox-workspace-panel"]',
+    );
+    const heading = panel?.querySelector<HTMLElement>("h2");
+    (heading ?? (panel as HTMLElement | null))?.focus({
+      preventScroll: true,
+    });
+  }, []);
+
+  // A tab reset is a route update. Let the InboxPage tab effect settle, then
+  // move focus from the bell to the panel heading after the new paint.
+  useEffect(() => {
+    if (!inboxListOpen || !focusInboxAfterRoute.current) return;
+    focusInboxAfterRoute.current = false;
+    const frame = window.requestAnimationFrame(focusInboxHeading);
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusInboxHeading, inboxListOpen]);
+
   if (!isApiEnabled() || user === null) return null;
 
-  const invitationCount = inboxPageOpen
-    ? pageInvitationCount
-    : (invitations?.length ?? 0);
+  const invitationCount =
+    inboxPageOpen && pageInvitationCount !== null
+      ? pageInvitationCount
+      : (invitations?.length ?? 0);
   const unreadUpdates = counts?.all ?? 0;
   const count = invitationCount + unreadUpdates;
   const badge = String(count);
@@ -285,25 +318,15 @@ export function NotificationsBell() {
     { count: invitationCount },
   )}`;
   const onInbox = location.pathname === routes.inbox;
-  const inboxListOpen =
-    onInbox &&
-    !params.has("tab") &&
-    params.get("unread") !== "1" &&
-    !params.has("account");
 
   const openInbox = () => {
     if (inboxListOpen) {
-      const panel = document.querySelector(
-        '[data-testid="inbox-workspace-panel"]',
-      );
-      const heading = panel?.querySelector<HTMLElement>("h2");
-      (heading ?? (panel as HTMLElement | null))?.focus({
-        preventScroll: true,
-      });
+      focusInboxHeading();
       return;
     }
     // A bell press always lands on the full All tab. The workspace navigation
     // keeps the current board context and filters outside the panel route.
+    focusInboxAfterRoute.current = true;
     navigate(routes.inbox, { replace: onInbox });
   };
 
@@ -321,9 +344,11 @@ export function NotificationsBell() {
       onClick={openInbox}
       className={cn(
         "relative max-lg:h-11 max-lg:w-11 max-lg:min-w-11 max-lg:shrink-0 lg:h-8 lg:w-8 lg:min-w-8",
-        count > 0
-          ? "text-primary hover:text-primary"
-          : "text-muted-foreground hover:text-foreground",
+        onInbox
+          ? "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+          : count > 0
+            ? "text-primary hover:text-primary"
+            : "text-muted-foreground hover:text-foreground",
       )}
     >
       <LazyAnimatedIcon name="bell" size={16} />

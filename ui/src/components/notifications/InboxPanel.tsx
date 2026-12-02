@@ -115,11 +115,23 @@ const CATEGORY_ICONS = {
 } as const;
 
 export interface InboxInvitationActions {
+  /** Legacy single-busy id; kept for callers that render one at a time. */
   busyId: string | null;
+  /** Per-invitation busy state for concurrent decisions. */
+  busyIds?: ReadonlySet<string>;
   unavailable: boolean;
   onAccept: (invitation: BoardInvitationDto) => void;
   onDecline: (invitation: BoardInvitationDto) => void;
   onRetry: () => void;
+}
+
+function invitationBusy(
+  actions: InboxInvitationActions,
+  invitation: BoardInvitationDto,
+): boolean {
+  return (
+    actions.busyIds?.has(invitation.id) ?? actions.busyId === invitation.id
+  );
 }
 
 export interface InboxPanelProps {
@@ -222,7 +234,7 @@ export function InboxPanel({
         role="tablist"
         aria-label={t("notifications.inbox.tabListLabel")}
         aria-orientation="horizontal"
-        className="flex shrink-0 items-end gap-0.5 border-b border-border/70 px-1 min-[441px]:px-2"
+        className="sticky top-0 z-10 flex shrink-0 items-end gap-0.5 border-b border-border/70 bg-popover px-1 min-[441px]:px-2"
         data-testid="inbox-tabs"
       >
         {TABS.map((tab, index) => {
@@ -427,7 +439,7 @@ function AllTab({
               <InvitationCard
                 key={invitation.id}
                 invitation={invitation}
-                busy={invitationActions.busyId === invitation.id}
+                busy={invitationBusy(invitationActions, invitation)}
                 now={now}
                 onAccept={invitationActions.onAccept}
                 onDecline={invitationActions.onDecline}
@@ -666,7 +678,7 @@ function InvitationsTab({
             <InvitationCard
               key={invitation.id}
               invitation={invitation}
-              busy={actions.busyId === invitation.id}
+              busy={invitationBusy(actions, invitation)}
               now={now}
               onAccept={actions.onAccept}
               onDecline={actions.onDecline}
@@ -1099,7 +1111,11 @@ function InvitationCard({
               <span className={cn(expired && "text-danger")}>
                 {" · "}
                 {t("notifications.expires", {
-                  date: formatDateOnly(invitation.expiresAt, lang),
+                  // Keep "Dec 2" (and localized equivalents) on one line.
+                  date: formatDateOnly(invitation.expiresAt, lang).replace(
+                    / /g,
+                    "\u00A0",
+                  ),
                 })}
                 {expired ? ` (${t("notifications.expired")})` : ""}
               </span>

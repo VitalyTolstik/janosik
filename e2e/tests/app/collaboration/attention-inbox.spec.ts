@@ -224,4 +224,55 @@ test.describe("390 px inbox panel", () => {
     await expect(panel).toBeHidden();
     await expect(bell).toBeFocused();
   });
+
+  test("keeps the category strip pinned while the list scrolls", async ({
+    page,
+    board,
+    playwright,
+    testIp,
+  }) => {
+    const column = await board.column("Todo");
+    const card = await board.card(column, "Pinned strip card");
+    const agent = await createAgentSession(playwright, board, testIp, {
+      tokenName: "Pinned strip agent",
+      sessionName: "Pinned strip session",
+      currentCardId: card,
+    });
+    try {
+      for (let index = 0; index < 8; index += 1) {
+        const response = await agent.api.post(
+          `/api/v1/cards/${card}/comments`,
+          {
+            headers: { "X-Agent-Session": agent.session.id },
+            data: { text: `Blocked note ${index}`, kind: "blocker" },
+          },
+        );
+        expect(response.status(), await response.text()).toBe(201);
+      }
+
+      await board.open(page);
+      await page.getByTestId("notifications-bell").tap();
+      const panel = page.getByTestId("inbox-workspace-panel");
+      await expect(panel).toBeVisible();
+      await expect(page.getByTestId("inbox-row").first()).toBeVisible();
+
+      const scroller = panel.locator(".workspace-panel-scroll");
+      await expect
+        .poll(() => scroller.evaluate((node) => node.scrollHeight))
+        .toBeGreaterThan(700);
+      await scroller.evaluate((node) => {
+        node.scrollTop = 320;
+      });
+      const scrollerTop = await scroller.evaluate(
+        (node) => node.getBoundingClientRect().top,
+      );
+      const tabsTop = await page
+        .getByTestId("inbox-tabs")
+        .evaluate((node) => node.getBoundingClientRect().top);
+      expect(Math.abs(tabsTop - scrollerTop)).toBeLessThanOrEqual(2);
+      await expect(page.getByTestId("inbox-tab-all")).toBeVisible();
+    } finally {
+      await agent.dispose();
+    }
+  });
 });

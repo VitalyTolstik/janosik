@@ -66,6 +66,14 @@ test("returns from a cross-board notification and its edit history to the filter
   });
   const savedInboxScroll = await inboxScroll.evaluate((node) => node.scrollTop);
   expect(savedInboxScroll).toBeGreaterThan(0);
+  // The category strip stays in the panel shell rather than scrolling away.
+  const scrollTop = await inboxScroll.evaluate(
+    (node) => node.getBoundingClientRect().top,
+  );
+  const tabsTop = await inbox
+    .getByTestId("inbox-tabs")
+    .evaluate((node) => node.getBoundingClientRect().top);
+  expect(Math.abs(tabsTop - scrollTop)).toBeLessThanOrEqual(2);
 
   const mentionLink = inbox
     .getByTestId("inbox-row-link")

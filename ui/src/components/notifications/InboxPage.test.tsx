@@ -1016,6 +1016,47 @@ describe("InboxPage (INBOX-04)", () => {
     expect(acceptCalls).toBe(1);
   });
 
+  it("answers a second invitation while the first decision is in flight", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push(
+      { ...INVITATION, id: "inv-a", boardTitle: "Alpha board" },
+      { ...INVITATION, id: "inv-b", boardTitle: "Beta board" },
+    );
+    const base = notificationsHandler(server, () => page([]));
+    const gates = new Map<string, ReturnType<typeof deferred<void>>>();
+    const accepted: string[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname.endsWith("/accept")) {
+        const id = url.pathname.split("/").at(-2) ?? "";
+        accepted.push(id);
+        const gate = deferred<void>();
+        gates.set(id, gate);
+        await gate.promise;
+      }
+      return base(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    const rows = await screen.findAllByTestId("invitation-row");
+    const alpha = rows.find((row) => row.textContent?.includes("Alpha board"))!;
+    const beta = rows.find((row) => row.textContent?.includes("Beta board"))!;
+    await userEvent.click(within(alpha).getByTestId("invitation-accept"));
+    await waitFor(() => expect(accepted).toEqual(["inv-a"]));
+
+    expect(within(beta).getByTestId("invitation-accept")).not.toBeDisabled();
+    await userEvent.click(within(beta).getByTestId("invitation-accept"));
+    await waitFor(() => expect(accepted).toEqual(["inv-a", "inv-b"]));
+
+    gates.get("inv-a")?.resolve();
+    gates.get("inv-b")?.resolve();
+    await waitFor(() =>
+      expect(screen.queryByTestId("invitation-row")).toBeNull(),
+    );
+  });
+
   it("drops a row from a board the user can no longer access", async () => {
     mockMatchMedia(false);
     const server = new FakeServer();

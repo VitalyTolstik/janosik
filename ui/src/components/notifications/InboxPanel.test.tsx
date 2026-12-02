@@ -671,6 +671,31 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(onDecline).toHaveBeenCalledWith(INVITATION);
   });
 
+  it("disables only the invitation with an in-flight decision", () => {
+    renderPanel({
+      activeTab: "invitations",
+      invitations: [INVITATION, { ...INVITATION, id: "inv-2" }],
+      invitationActions: {
+        busyId: null,
+        busyIds: new Set(["inv-1"]),
+        unavailable: false,
+        onAccept: vi.fn(),
+        onDecline: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+
+    const rows = screen.getAllByTestId("invitation-row");
+    expect(within(rows[0]!).getByTestId("invitation-accept")).toBeDisabled();
+    expect(within(rows[0]!).getByTestId("invitation-decline")).toBeDisabled();
+    expect(
+      within(rows[1]!).getByTestId("invitation-accept"),
+    ).not.toBeDisabled();
+    expect(
+      within(rows[1]!).getByTestId("invitation-decline"),
+    ).not.toBeDisabled();
+  });
+
   it("disables an expired invitation and keeps the retained list on error", () => {
     renderPanel({
       activeTab: "invitations",
@@ -687,6 +712,10 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByTestId("invitation-row")).toBeVisible();
     expect(screen.getByTestId("invitation-accept")).toBeDisabled();
     expect(screen.getByText(/expired/i)).toBeVisible();
+    // The date itself must not split between "Dec" and "2" on a phone.
+    expect(screen.getByTestId("invitation-row").textContent).toContain(
+      "\u00A0",
+    );
     expect(screen.getByRole("alert")).toBeVisible();
     expect(screen.getByTestId("inbox-invitations")).toHaveClass(
       "pb-[max(1rem,env(safe-area-inset-bottom))]",

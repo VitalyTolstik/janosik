@@ -232,10 +232,39 @@ describe("NotificationsBell (INBOX-12)", () => {
 
     const bell = await screen.findByTestId("notifications-bell");
     await waitFor(() => expect(bell).toHaveAttribute("aria-current", "page"));
+    expect(bell).toHaveClass("bg-primary/10");
     await userEvent.click(bell);
 
     expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
     expect(screen.getByRole("heading", { name: "Inbox" })).toHaveFocus();
+  });
+
+  it("moves focus to the panel heading after resetting a tab to All", async () => {
+    const server = new FakeServer();
+    vi.stubGlobal("fetch", server.handle);
+    render(
+      <I18nProvider>
+        <MemoryRouter initialEntries={["/inbox?tab=mentions"]}>
+          <AuthProvider>
+            <BoardProvider>
+              <LocationProbe />
+              <div data-testid="inbox-workspace-panel">
+                <h2 tabIndex={-1}>Inbox</h2>
+              </div>
+              <NotificationsBell />
+            </BoardProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await userEvent.click(bell);
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Inbox" })).toHaveFocus(),
+    );
   });
 
   it("keeps a three-digit badge on the app type scale", async () => {
@@ -423,6 +452,46 @@ describe("NotificationsBell (INBOX-12)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("notifications-badge")).toBeNull(),
     );
+  });
+
+  it("keeps the known invitation count while the inbox summary is pending", async () => {
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return server.handle(input, init);
+    };
+    renderBell(server, handler);
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+
+    await userEvent.click(bell);
+    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    // No InboxPage summary has arrived yet: keep the bell's last known
+    // invitation snapshot instead of dropping to pageInvitationCount=0.
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+    expect(bell).toHaveAccessibleName(
+      "Inbox, 1 new: 0 unread updates · 1 invitation",
+    );
+
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 0, mentions: 0, approvals: 0, system: 0 },
+        2,
+      ),
+    );
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
   });
 
   it("keeps the last badge while the count endpoint is unavailable", async () => {
