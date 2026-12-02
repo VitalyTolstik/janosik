@@ -571,6 +571,7 @@ test("the token section shows empty and error states", async ({
       route.abort("failed"),
     );
     await freshPage.keyboard.press("Escape");
+    await expect(freshPage.getByTestId("account-dialog")).toBeHidden();
     await openAccount(freshPage, "tokens");
     await expect(
       freshPage.getByText("Could not load your API keys"),

@@ -34,16 +34,20 @@ test("lists a live session, filters it and opens the detail", async ({
     await page.getByTestId("agent-control-trigger").click();
     await page.getByTestId("agent-control-all-agents").click();
     await expect(page.getByTestId("agents-page")).toBeVisible();
-    await expect(page.getByTestId("agents-trigger")).toBeFocused();
-    const railHeading = await page
-      .getByRole("heading", { name: "Agents", exact: true })
-      .boundingBox();
-    const pageHeading = await page
+    // `/agents` now opens in the shared panel over the board header.
+    const agentsPanel = page.getByRole("complementary", { name: "Agents" });
+    await expect(
+      agentsPanel.getByRole("heading", { name: "Agents", exact: true }),
+    ).toBeFocused();
+    const tabs = agentsPanel.getByRole("tablist", { name: "Agents" });
+    await expect(tabs).toBeVisible();
+    const tabsBox = await tabs.boundingBox();
+    const pageHeading = await agentsPanel
       .getByRole("heading", { name: "Attention", exact: true })
       .boundingBox();
-    expect(railHeading).not.toBeNull();
+    expect(tabsBox).not.toBeNull();
     expect(pageHeading).not.toBeNull();
-    expect(Math.abs(railHeading!.y - pageHeading!.y)).toBeLessThanOrEqual(1);
+    expect(pageHeading!.y).toBeGreaterThanOrEqual(tabsBox!.y + tabsBox!.height);
 
     await page.getByTestId("agents-section-sessions").click();
     const row = page.getByTestId(`agent-session-row-${agent.session.id}`);
@@ -102,11 +106,12 @@ test("keeps the shell usable on mobile and restores focus after API keys", async
   await page.setViewportSize({ width: 390, height: 844 });
   await board.open(page);
   await openAgents(page);
-  const scopeBox = await page.getByTestId("agents-header-scope").boundingBox();
-  const accountBox = await page.getByTestId("account-trigger").boundingBox();
-  expect(scopeBox).not.toBeNull();
-  expect(accountBox).not.toBeNull();
-  expect(Math.abs(scopeBox!.y - accountBox!.y)).toBeLessThan(12);
+  // The panel owns the full width below the board header on mobile.
+  const agentsPanel = page.getByRole("complementary", { name: "Agents" });
+  const panelBox = await agentsPanel.boundingBox();
+  expect(panelBox).not.toBeNull();
+  expect(panelBox!.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(391);
   await expect(page.getByTestId("agents-section-sessions")).toHaveAttribute(
     "aria-current",
     "page",
@@ -115,7 +120,13 @@ test("keeps the shell usable on mobile and restores focus after API keys", async
   await createKey.click();
   await expect(page.getByRole("heading", { name: "API keys" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-  await expect(createKey).toBeFocused();
+  // Account is still a separate route until RP-08, so closing it remounts the
+  // agents panel; focus lands on the panel heading rather than the old button.
+  await expect(
+    page
+      .getByRole("complementary", { name: "Agents" })
+      .getByRole("heading", { name: "Agents", exact: true }),
+  ).toBeFocused();
   await page.getByTestId("agents-section-runs").click();
   await expect(page.getByTestId("agents-runs-empty")).toBeVisible();
   expect(
@@ -213,9 +224,10 @@ test("ends a session from the mockup confirmation and hides its controls", async
     );
     await page.getByTestId("agent-action-confirm").click();
 
-    await expect(
-      page.getByTestId("agent-status-completed").first(),
-    ).toBeVisible();
+    // Embedded mode shows the detail instead of the list, so the completed
+    // badge lives in the "Details" pane rather than in the hidden row.
+    const detail = page.getByRole("complementary", { name: "Details" });
+    await expect(detail.getByTestId("agent-status-completed")).toBeVisible();
     await expect(page.getByTestId("agents-session-end")).toHaveCount(0);
     const ended = await readAgentSession(board.api, board.id, agent.session.id);
     expect(ended.status).toBe("completed");

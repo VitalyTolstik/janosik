@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -38,8 +39,33 @@ const BoardViewContext = createContext<
   | null
 >(null);
 
-export function BoardViewProvider({ children }: { children: ReactNode }) {
-  const [view, setView] = useState<BoardView>(readStoredView);
+export function BoardViewProvider({
+  children,
+  boardId,
+}: {
+  children: ReactNode;
+  boardId?: string;
+}) {
+  const [selection, setSelection] = useState(() => ({
+    boardId,
+    view: readStoredView(),
+    views: new Map<string, BoardView>(),
+  }));
+  const view =
+    (boardId ? selection.views.get(boardId) : undefined) ?? selection.view;
+  if (boardId !== selection.boardId) {
+    const views = new Map(selection.views);
+    if (selection.boardId) views.set(selection.boardId, selection.view);
+    setSelection({ boardId, view, views });
+  }
+  const setView = useCallback((next: BoardView) => {
+    setSelection((previous) => {
+      if (previous.view === next) return previous;
+      const views = new Map(previous.views);
+      if (previous.boardId) views.set(previous.boardId, next);
+      return { ...previous, view: next, views };
+    });
+  }, []);
   const { density, setDensity, toggleDensity } = useBoardDensity();
   const openFiltersRef = useRef<() => void>(null);
   const controls = useMemo(
@@ -51,7 +77,7 @@ export function BoardViewProvider({ children }: { children: ReactNode }) {
       toggleDensity,
       openFiltersRef,
     }),
-    [view, density, setDensity, toggleDensity],
+    [view, setView, density, setDensity, toggleDensity],
   );
 
   useEffect(() => {

@@ -20,12 +20,23 @@ export async function openAccount(
   page: Page,
   section: AccountSection = "profile",
 ): Promise<Locator> {
-  await page.getByTestId("account-trigger").click();
   const dialog = page.getByTestId("account-dialog");
+  // The account section is part of the URL now, so a reload can restore the
+  // dialog already open. Clicking the trigger then would hit the modal shield.
+  if (!(await dialog.isVisible().catch(() => false))) {
+    if (new URL(page.url()).searchParams.has("account")) {
+      await expect(dialog).toBeVisible();
+    } else {
+      await page.getByTestId("account-trigger").click();
+    }
+  }
   await expect(dialog).toBeVisible();
   if (section !== "profile") {
-    await dialog.getByTestId(`account-nav-${section}`).click();
-    await expect(dialog.getByTestId(`account-${section}`)).toBeVisible();
+    const panel = dialog.getByTestId(`account-${section}`);
+    if (!(await panel.isVisible().catch(() => false))) {
+      await dialog.getByTestId(`account-nav-${section}`).click();
+    }
+    await expect(panel).toBeVisible();
   }
   return dialog;
 }

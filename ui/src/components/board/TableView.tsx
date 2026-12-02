@@ -566,6 +566,7 @@ export function TableView({
       <div
         ref={tableScrollRef}
         data-testid="table-scroll"
+        data-workspace-scroll="table"
         className="flex-1 overflow-x-auto overflow-y-auto overscroll-contain"
       >
         <table

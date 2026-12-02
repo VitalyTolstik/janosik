@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -39,6 +39,11 @@ import {
   isAccountSection,
   type AccountSection,
 } from "@/utils/account-nav";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import {
+  clearBoardScreen,
+  readWorkspaceRoute,
+} from "@/components/workspace/workspace-route";
 import { ApiTokensSection } from "./ApiTokensSection";
 import { DataPrivacySection } from "./DataPrivacySection";
 import { PreferencesSection } from "./PreferencesSection";
@@ -74,17 +79,27 @@ const SECTIONS: {
 export function AccountDialog({
   onOpenAgents,
   compact = false,
+  routing = false,
 }: {
   onOpenAgents?: () => void;
   compact?: boolean;
+  routing?: boolean;
 }) {
   const { user } = useAuth();
   const { t, lang } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const workspace = useOptionalWorkspacePanel();
+  const address = readWorkspaceRoute(location);
   const requestedSection = searchParams.get(ACCOUNT_QUERY_PARAM);
-  const deepLinkSection = isAccountSection(requestedSection)
-    ? requestedSection
-    : null;
+  const deepLinkSection = routing
+    ? address.screen?.kind === "account"
+      ? address.screen.section
+      : null
+    : isAccountSection(requestedSection)
+      ? requestedSection
+      : null;
+  const global = address.global !== null;
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<AccountSection>("profile");
   const [confirmingLogout, setConfirmingLogout] = useState(false);
@@ -113,19 +128,33 @@ export function AccountDialog({
     lastDeepLink.current = deepLinkSection;
   }, [deepLinkSection]);
 
+  const openSection = useCallback(
+    (target: AccountSection) => {
+      if (!routing) {
+        setSection(target);
+        setOpen(true);
+        return;
+      }
+      const params = new URLSearchParams(location.search);
+      if (!global) clearBoardScreen(params);
+      params.set(ACCOUNT_QUERY_PARAM, target);
+      setSearchParams(params);
+    },
+    [global, location.search, routing, setSearchParams],
+  );
+
   useEffect(() => {
     const openTokens = () => {
       externalTrigger.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
-      setSection("tokens");
-      setOpen(true);
+      openSection("tokens");
     };
     window.addEventListener("janosik:open-api-keys", openTokens);
     return () =>
       window.removeEventListener("janosik:open-api-keys", openTokens);
-  }, []);
+  }, [openSection]);
 
   const measureRail = useCallback(() => {
     const rail = navRail.current;
@@ -192,6 +221,19 @@ export function AccountDialog({
     }
   };
   const handleOpenChange = (next: boolean) => {
+    if (next && routing && !deepLinkSection) {
+      openSection("profile");
+      return;
+    }
+    if (
+      !next &&
+      routing &&
+      workspace?.back &&
+      (address.global?.kind === "agents" || address.global?.kind === "inbox")
+    ) {
+      workspace.back();
+      return;
+    }
     setOpen(next);
     if (!next && searchParams.has(ACCOUNT_QUERY_PARAM)) {
       const params = new URLSearchParams(searchParams);
@@ -201,7 +243,10 @@ export function AccountDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={routing ? deepLinkSection !== null : open}
+      onOpenChange={handleOpenChange}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>

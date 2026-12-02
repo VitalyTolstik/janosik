@@ -1083,6 +1083,7 @@ export function CalendarView({
             ref={calendarGridRef}
             className={cn("grid min-h-0 flex-1 grid-cols-7 overflow-y-auto")}
             data-testid="calendar-grid"
+            data-workspace-scroll="calendar"
           >
             {days.map((day) => {
               const key = dayKey(day);

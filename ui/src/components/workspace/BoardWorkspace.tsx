@@ -14,6 +14,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 
 import {
   WorkspacePanelContext,
+  type WorkspaceRoutePanel,
   type PanelLeaveDecision,
   type PanelLeaveGuard,
 } from "./workspace-panel";
@@ -24,7 +25,7 @@ const MOBILE_QUERY = "(max-width: 720px)";
 
 interface PanelState {
   id: string;
-  pathname: string;
+  routeKey: string;
   origin: HTMLElement | null;
   open: boolean;
   instance: number;
@@ -33,11 +34,20 @@ interface PanelState {
 export function BoardWorkspace({
   chrome,
   children,
+  routePanel,
+  routeKey: screenKey = "",
+  boardSearch = "",
+  back,
 }: {
   chrome: ReactNode;
   children?: ReactNode;
+  routePanel?: WorkspaceRoutePanel;
+  routeKey?: string;
+  boardSearch?: string;
+  back?: () => void;
 }) {
   const { pathname } = useLocation();
+  const routeKey = pathname + screenKey;
   const mobile = useMediaQuery(MOBILE_QUERY);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
@@ -46,13 +56,14 @@ export function BoardWorkspace({
   const pendingLeave = useRef<PanelLeaveDecision | null>(null);
   const [panel, setPanel] = useState<PanelState | null>(null);
 
-  // A different board or top-level page has its own workspace. Query-only
-  // changes can still update the board without resetting the open panel.
-  const current = panel?.pathname === pathname ? panel : null;
+  // Filters may change without resetting the local panel, but a different
+  // destination takes its place.
+  const current = panel?.routeKey === routeKey ? panel : null;
   if (panel && !current) setPanel(null);
-  const open = current?.open === true;
-  const panelId = current?.id ?? null;
-  const instance = current?.instance ?? 0;
+  const routed = current?.open === true ? undefined : routePanel;
+  const open = routed !== undefined || current?.open === true;
+  const panelId = routed?.id ?? current?.id ?? null;
+  const instance = routed?.id ?? current?.instance ?? 0;
   const pageInert = open && mobile;
 
   const registerLeaveGuard = useCallback((guard: PanelLeaveGuard) => {
@@ -95,7 +106,7 @@ export function BoardWorkspace({
 
   const openPanel = useCallback(
     (id: string, origin?: HTMLElement | null) => {
-      if (open && panelId === id) return;
+      if (routePanel || (open && panelId === id)) return;
 
       const focused = document.activeElement;
       const opener =
@@ -106,14 +117,14 @@ export function BoardWorkspace({
       requestLeave(() => {
         setPanel((previous) => ({
           id,
-          pathname,
+          routeKey,
           origin: replaceFromPanel ? (previous?.origin ?? null) : opener,
           open: true,
           instance: (previous?.instance ?? 0) + 1,
         }));
       });
     },
-    [open, panelId, pathname, requestLeave],
+    [open, panelId, requestLeave, routeKey, routePanel],
   );
 
   const closePanel = useCallback(
@@ -121,12 +132,16 @@ export function BoardWorkspace({
       if (!open || panelId !== id) return;
       // An outside click can also start a guarded navigation or panel switch.
       if (!restoreFocus && pendingLeave.current) return;
+      if (routed?.id === id) {
+        routed.close(restoreFocus);
+        return;
+      }
       requestLeave(() => {
         setPanel((previous) =>
           previous?.open &&
           previous.id === id &&
           previous.instance === instance &&
-          previous.pathname === pathname
+          previous.routeKey === routeKey
             ? {
                 ...previous,
                 open: false,
@@ -136,7 +151,7 @@ export function BoardWorkspace({
         );
       });
     },
-    [instance, open, panelId, pathname, requestLeave],
+    [instance, open, panelId, requestLeave, routeKey, routed],
   );
 
   useLayoutEffect(() => {
@@ -144,6 +159,7 @@ export function BoardWorkspace({
     pageRef.current?.toggleAttribute("inert", pageInert);
     outlet?.toggleAttribute("inert", !open);
     if (
+      !open &&
       current?.open === false &&
       current.origin?.isConnected &&
       !current.origin.closest('[inert], [aria-hidden="true"]')
@@ -169,6 +185,9 @@ export function BoardWorkspace({
       open,
       outlet,
       instance,
+      routed,
+      back,
+      boardSearch,
       openPanel,
       closePanel,
       requestLeave,
@@ -180,6 +199,9 @@ export function BoardWorkspace({
       open,
       outlet,
       instance,
+      routed,
+      back,
+      boardSearch,
       openPanel,
       closePanel,
       requestLeave,

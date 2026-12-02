@@ -36,6 +36,7 @@ import { StatusBadge, type StatusTone } from "@/components/agents/status-badge";
 import { TokenInfoDialog } from "@/components/agents/TokenInfoDialog";
 import { useI18n } from "@/i18n";
 import { routes } from "@/routes";
+import { appShareUrl } from "@/utils/app-path";
 import { cn } from "@/lib/utils";
 import { APPROVAL_RISK_KEYS, APPROVAL_STATUS_KEYS } from "@/utils/approval";
 
@@ -301,7 +302,9 @@ export function ApprovalLinks({
   const copyLink = () => {
     const clipboard = navigator.clipboard;
     if (clipboard === undefined) return;
-    const url = `${window.location.origin}${base}&approval=${encodeURIComponent(approval.id)}`;
+    const url = appShareUrl(
+      `${base}&approval=${encodeURIComponent(approval.id)}`,
+    );
     void clipboard.writeText(url).then(
       () => {
         setCopied(true);

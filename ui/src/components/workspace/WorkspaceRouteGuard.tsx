@@ -2,13 +2,17 @@ import { useEffect } from "react";
 import { useBlocker } from "react-router-dom";
 
 import { useWorkspacePanel } from "./workspace-panel";
+import { workspaceScreenKey } from "./workspace-route";
 
-/** Same-page query updates keep the panel mounted. A different page can unmount its form. */
+/** Only navigation that leaves the active screen needs its draft guard. */
 export function WorkspaceRouteGuard() {
   const { hasLeaveGuard, requestLeave } = useWorkspacePanel();
   const navigation = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname && hasLeaveGuard(),
+      hasLeaveGuard() &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        workspaceScreenKey(currentLocation) !==
+          workspaceScreenKey(nextLocation)),
   );
 
   useEffect(() => {

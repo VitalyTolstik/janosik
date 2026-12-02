@@ -300,6 +300,11 @@ test("opens the card dialog from a search hit", async ({ page, board }) => {
   await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
     "Ship release",
   );
+
+  // A cross-board hit must restore the board the search started from.
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
+  await expect(page.getByRole("heading", { name: board.title })).toBeVisible();
 });
 
 test("opens the board from a board-title hit", async ({ page, board }) => {

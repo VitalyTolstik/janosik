@@ -126,6 +126,8 @@ interface CardCommentsProps {
    * An id outside the loaded page is ignored — the card stays the fallback.
    */
   focusId?: string;
+  returnCommentId?: string;
+  onOpenHistory?: (commentId: string) => void;
   /** Undefined while loading, null when unavailable. */
   onCountChange?: (count: ActivityCount | null | undefined) => void;
 }
@@ -144,7 +146,9 @@ export function CardComments({
   boardId,
   readOnly = false,
   focusId,
+  returnCommentId,
   onCountChange,
+  onOpenHistory,
 }: CardCommentsProps) {
   const { t } = useI18n();
   const toast = useToast();
@@ -982,6 +986,8 @@ export function CardComments({
               currentUserId={user?.id}
               readOnly={readOnly}
               highlighted={comment.id === focusId}
+              onOpenHistory={onOpenHistory}
+              restoreEditedFocus={comment.id === returnCommentId}
               onDelete={() => setPendingDelete(comment)}
               onUpdated={(saved) => {
                 const activeKind = loadedKindRef.current;
@@ -1342,6 +1348,8 @@ interface CommentRowProps {
   readOnly: boolean;
   /** Search deep link target (TASK-177.13). */
   highlighted?: boolean;
+  restoreEditedFocus?: boolean;
+  onOpenHistory?: (commentId: string) => void;
   onDelete: () => void;
   /** Replaces the row after a successful inline edit (TASK-176.2). */
   onUpdated: (comment: CommentDto) => void;
@@ -1354,6 +1362,8 @@ function CommentRow({
   currentUserId,
   readOnly,
   highlighted = false,
+  restoreEditedFocus = false,
+  onOpenHistory,
   onDelete,
   onUpdated,
 }: CommentRowProps) {
@@ -1390,6 +1400,14 @@ function CommentRow({
   const [historyOpen, setHistoryOpen] = useState(false);
   const editedButtonRef = useRef<HTMLButtonElement | null>(null);
   const wasHistoryOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!restoreEditedFocus) return;
+    const frame = window.requestAnimationFrame(() =>
+      editedButtonRef.current?.focus({ preventScroll: true }),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [restoreEditedFocus]);
 
   useEffect(() => {
     if (wasHistoryOpenRef.current && !historyOpen) {
@@ -1524,14 +1542,17 @@ function CommentRow({
                   <button
                     ref={editedButtonRef}
                     type="button"
-                    aria-haspopup="dialog"
-                    aria-expanded={historyOpen}
+                    aria-haspopup={onOpenHistory ? undefined : "dialog"}
+                    aria-expanded={onOpenHistory ? undefined : historyOpen}
                     aria-label={t("comment.history.open", {
                       date: editedDate ?? "",
                     })}
                     title={editedDate ?? undefined}
                     data-testid="comment-edited"
-                    onClick={() => setHistoryOpen(true)}
+                    onClick={() => {
+                      if (onOpenHistory) onOpenHistory(comment.id);
+                      else setHistoryOpen(true);
+                    }}
                     className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm px-1 text-ui-meta text-muted-foreground underline decoration-dotted underline-offset-2 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:min-w-11 no-hover:min-h-11 no-hover:min-w-11"
                   >
                     {t("comment.edited")}
@@ -1657,14 +1678,16 @@ function CommentRow({
           )}
         </div>
       </div>
-      <CommentHistoryDialog
-        open={historyOpen}
-        commentId={comment.id}
-        boardId={boardId}
-        cardId={cardId}
-        editedAt={comment.editedAt}
-        onOpenChange={setHistoryOpen}
-      />
+      {onOpenHistory ? null : (
+        <CommentHistoryDialog
+          open={historyOpen}
+          commentId={comment.id}
+          boardId={boardId}
+          cardId={cardId}
+          editedAt={comment.editedAt}
+          onOpenChange={setHistoryOpen}
+        />
+      )}
     </li>
   );
 }

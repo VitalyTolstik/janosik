@@ -1,0 +1,222 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  type Location,
+} from "react-router-dom";
+
+import { routes } from "@/routes";
+
+import {
+  boardWorkspaceParams,
+  canRouteBack,
+  COMMENT_HISTORY,
+  readWorkspaceRoute,
+  WORKSPACE_BOARD,
+} from "./workspace-route";
+import type { WorkspaceRoutePanel } from "./workspace-panel";
+
+interface Entry {
+  location: Location;
+  predecessor: Location | undefined;
+}
+
+interface Trail {
+  current: Entry;
+  from: Location | undefined;
+  entries: Map<string, Entry>;
+}
+
+export function useWorkspaceNavigation(board?: {
+  id: string;
+  archivedAt?: number;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const action = useNavigationType();
+  const address = useMemo(() => readWorkspaceRoute(location), [location]);
+  const { screen, params } = address;
+  const global = address.global !== null;
+  const workspaceBoardId = params.get(WORKSPACE_BOARD);
+  // `/agents` already names its board in `?board=`; do not append a duplicate
+  // context key and keep that legacy deep link byte-for-byte stable.
+  const boardInUrl = board !== undefined && params.get("board") === board.id;
+
+  const [trail, setTrail] = useState<Trail>(() => ({
+    current: { location, predecessor: undefined },
+    from: undefined,
+    entries: new Map(),
+  }));
+  if (trail.current.location.key !== location.key) {
+    const previous = trail.current;
+    const entries = new Map(trail.entries);
+    if (action !== "REPLACE") entries.set(previous.location.key, previous);
+    const predecessor =
+      action === "PUSH"
+        ? previous.location
+        : action === "REPLACE"
+          ? previous.predecessor
+          : entries.get(location.key)?.predecessor;
+    if (entries.size > 80) {
+      const oldest = entries.keys().next();
+      if (!oldest.done) entries.delete(oldest.value);
+    }
+    setTrail({
+      current: { location, predecessor },
+      from: previous.location,
+      entries,
+    });
+  }
+
+  const from = trail.from;
+  const previousScope = from ? readWorkspaceRoute(from) : null;
+  const fromBoard =
+    previousScope?.boardId ?? previousScope?.params.get(WORKSPACE_BOARD);
+  const inheritSearch =
+    board !== undefined &&
+    fromBoard === board.id &&
+    ((global && !workspaceBoardId) ||
+      (!global && screen && previousScope?.global));
+  const workspaceSearch =
+    inheritSearch && from ? boardWorkspaceParams(from.search).toString() : "";
+
+  // Global URLs retain their public paths. Workspace context is independent
+  // of the board filter in Agents, and survives a hard reload.
+  useEffect(() => {
+    if (
+      !board ||
+      (global
+        ? (workspaceBoardId === board.id ||
+            (boardInUrl && board.archivedAt === undefined)) &&
+          !workspaceSearch
+        : !workspaceSearch)
+    )
+      return;
+    const next = new URLSearchParams(location.search);
+    if (global) {
+      if (!boardInUrl) next.set(WORKSPACE_BOARD, board.id);
+      if (board.archivedAt !== undefined) next.set("archived", "1");
+      else next.delete("archived");
+    }
+    for (const [key, value] of new URLSearchParams(workspaceSearch)) {
+      if (!next.has(key)) next.append(key, value);
+    }
+    if (next.toString() === new URLSearchParams(location.search).toString())
+      return;
+    navigate(
+      {
+        pathname: location.pathname,
+        search: next.toString(),
+        hash: location.hash,
+      },
+      { replace: true, state: location.state },
+    );
+  }, [
+    board,
+    boardInUrl,
+    global,
+    location,
+    navigate,
+    workspaceBoardId,
+    workspaceSearch,
+  ]);
+
+  const restoreFocus = useRef(true);
+  const origin = useRef<HTMLElement | null>(null);
+  const previousKind = previousScope?.screen?.kind;
+  useLayoutEffect(() => {
+    if (screen) {
+      if (!previousKind && document.activeElement instanceof HTMLElement) {
+        origin.current = document.activeElement;
+      }
+      return;
+    }
+    if (!previousKind) return;
+    if (!restoreFocus.current) {
+      restoreFocus.current = true;
+      return;
+    }
+    const focus = window.requestAnimationFrame(() => {
+      const current = document.activeElement;
+      if (
+        current instanceof HTMLElement &&
+        current !== document.body &&
+        !current.closest("[inert], [data-workspace-panel]")
+      )
+        return;
+      const source = origin.current;
+      const target =
+        source?.isConnected &&
+        source !== document.body &&
+        !source.closest("[inert], [data-workspace-panel]")
+          ? source
+          : document.querySelector<HTMLElement>(
+              previousKind === "inbox"
+                ? '[data-testid="notifications-bell"]'
+                : '[data-testid="board-main"]',
+            );
+      target?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(focus);
+  }, [previousKind, location.key, screen]);
+
+  const background = boardWorkspaceParams(params);
+  const cleanPath = board ? routes.board(board.id) : routes.home;
+  if (board?.archivedAt !== undefined) background.set("archived", "1");
+  const clean = { pathname: cleanPath, search: background.toString() };
+  const predecessor = trail.current.predecessor;
+  const close = (shouldRestore: boolean) => {
+    restoreFocus.current = shouldRestore;
+    if (
+      predecessor &&
+      predecessor.pathname === cleanPath &&
+      !readWorkspaceRoute(predecessor).screen &&
+      boardWorkspaceParams(predecessor.search).toString() ===
+        background.toString()
+    ) {
+      navigate(-1);
+    } else {
+      navigate(clean, { replace: true });
+    }
+  };
+
+  let fallback: { pathname: string; search: string } | undefined;
+  if (screen?.kind === "comment-history") {
+    const next = new URLSearchParams(params);
+    next.delete(COMMENT_HISTORY);
+    next.set("comment", screen.id);
+    fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "agents" && screen.detail) {
+    const next = new URLSearchParams(params);
+    next.delete(screen.detail.param);
+    if (screen.detail.param !== "session" && next.get("scope") === "all") {
+      next.delete("scope");
+      next.delete("board");
+    }
+    fallback = { pathname: routes.agents, search: next.toString() };
+  } else if (screen?.kind === "agent") {
+    fallback = { pathname: routes.agents, search: params.toString() };
+  }
+  const back =
+    predecessor && canRouteBack(predecessor, location)
+      ? () => navigate(-1)
+      : fallback
+        ? () => navigate(fallback, { replace: true })
+        : undefined;
+
+  const routePanel: WorkspaceRoutePanel | undefined =
+    screen &&
+    ["inbox", "agents", "agent", "comment-history"].includes(screen.kind)
+      ? {
+          id: screen.kind,
+          close:
+            screen.kind === "comment-history" && back
+              ? (focus) => (focus ? back() : close(false))
+              : close,
+          back,
+        }
+      : undefined;
+
+  return { address, routePanel, back, workspaceSearch };
+}

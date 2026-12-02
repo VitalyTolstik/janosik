@@ -97,14 +97,17 @@ const SMALL_BUTTON_CLASS =
 const SMALL_OUTLINE_CLASS = `${SMALL_BUTTON_CLASS} !bg-[color-mix(in_oklab,var(--surface)_65%,transparent)]`;
 const SMALL_PRIMARY_CLASS = `${SMALL_BUTTON_CLASS} !bg-[var(--agent-primary-strong)] hover:!bg-[color-mix(in_oklab,var(--agent-primary-strong)_88%,#fff)]`;
 
-export function AgentsPage() {
+export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
+  const Surface = embedded ? "section" : "main";
   const { t, lang } = useI18n();
-  const verticalRail = useMediaQuery("(min-width: 768px)");
+  const wideRail = useMediaQuery("(min-width: 768px)");
+  const verticalRail = !embedded && wideRail;
   const pageRef = useRef<HTMLElement | null>(null);
   const [params, setParams] = useSearchParams();
   const state = useAgentSessions();
   const { agentControl } = useBoardLive();
-  const mobileApproval = useMediaQuery("(max-width: 1060px)");
+  const narrowViewport = useMediaQuery("(max-width: 1060px)");
+  const mobileApproval = !embedded && narrowViewport;
   const { boards: loadedBoards } = useBoard();
   const allDetailScope = params.get("scope") === "all";
   const filter = useMemo(
@@ -239,10 +242,10 @@ export function AgentsPage() {
           next.delete("approval");
           return next;
         },
-        { replace: true },
+        { replace: !embedded },
       );
     },
-    [setParams],
+    [embedded, setParams],
   );
   const closeRun = useCallback(() => {
     setParams(
@@ -274,10 +277,10 @@ export function AgentsPage() {
           next.delete("time");
           return next;
         },
-        { replace: true },
+        { replace: !embedded },
       );
     },
-    [setParams],
+    [embedded, setParams],
   );
   const setGroupMode = (mode: "board" | "token") => {
     setParams(
@@ -362,10 +365,10 @@ export function AgentsPage() {
           next.delete("run");
           return next;
         },
-        { replace: true },
+        { replace: !embedded },
       );
     },
-    [setParams],
+    [embedded, setParams],
   );
 
   const closeApproval = useCallback(() => {
@@ -912,6 +915,12 @@ export function AgentsPage() {
       (section === "runs" && runs.revokedBoardIds.includes(filter.board)));
   const missingScope =
     !params.has("board") && (params.has("approval") || params.has("run"));
+  // Without a board scope there is no detail to show: keep the list pane (and
+  // its missing-scope recovery) visible instead of hiding both panes.
+  const embeddedDetail =
+    embedded &&
+    !missingScope &&
+    (sessionSheetOpen || runSheetOpen || approvalSheetOpen);
   // A failed approvals request means the Attention timestamp cannot claim
   // freshness, even when the board/session fetch succeeded.
   const freshnessStale =
@@ -975,13 +984,25 @@ export function AgentsPage() {
     );
 
   return (
-    <main
+    <Surface
       ref={pageRef}
-      className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto font-agent-surface text-ui-body leading-[1.45] md:flex-row md:overflow-hidden"
+      className={cn(
+        "relative flex min-h-0 w-full flex-1 flex-col font-agent-surface text-ui-body leading-[1.45]",
+        embedded
+          ? "agents-in-workspace"
+          : "overflow-y-auto md:flex-row md:overflow-hidden",
+      )}
       data-testid="agents-page"
     >
-      <aside className="flex shrink-0 flex-col border-b border-border bg-[color-mix(in_oklab,var(--surface)_58%,var(--background))] px-[10px] pt-4 pb-3 md:w-[198px] md:border-r md:border-b-0 xl:w-[222px] max-md:px-[9px] max-md:pt-1.5 max-md:pb-1.5">
-        <div className="hidden px-1.5 pb-3 md:block">
+      <aside
+        className={cn(
+          "flex shrink-0 flex-col border-b border-border bg-[color-mix(in_oklab,var(--surface)_58%,var(--background))]",
+          embedded
+            ? "px-2.5 py-1.5"
+            : "px-[10px] pt-4 pb-3 md:w-[198px] md:border-r md:border-b-0 xl:w-[222px] max-md:px-[9px] max-md:pt-1.5 max-md:pb-1.5",
+        )}
+      >
+        <div className={embedded ? "hidden" : "hidden px-1.5 pb-3 md:block"}>
           <h1 className="font-agent-display text-ui-title font-bold leading-[1.15] tracking-[-0.025em]">
             {t("agents.title")}
           </h1>
@@ -993,7 +1014,10 @@ export function AgentsPage() {
           role="tablist"
           aria-label={t("agents.title")}
           aria-orientation={verticalRail ? "vertical" : "horizontal"}
-          className="flex gap-[3px] overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible"
+          className={cn(
+            "flex gap-[3px] overflow-x-auto",
+            !embedded && "md:flex-col md:gap-0.5 md:overflow-visible",
+          )}
         >
           {SECTIONS.map((item) => {
             const Icon =
@@ -1077,7 +1101,7 @@ export function AgentsPage() {
             );
           })}
         </nav>
-        <div className="mt-[18px] hidden md:block">
+        <div className={embedded ? "hidden" : "mt-[18px] hidden md:block"}>
           <p className="flex items-center justify-between px-2 pb-[5px] font-agent-surface text-ui-micro font-[650] uppercase tracking-[0.07em] text-muted-foreground">
             <span>{t("agents.shell.boards")}</span>
             <span data-testid="agents-boards-scope">
@@ -1147,7 +1171,13 @@ export function AgentsPage() {
             })}
           </div>
         </div>
-        <div className="mt-auto hidden border-t border-border px-2 pt-3 text-ui-label leading-[1.5] text-muted-foreground md:block">
+        <div
+          className={
+            embedded
+              ? "hidden"
+              : "mt-auto hidden border-t border-border px-2 pt-3 text-ui-label leading-[1.5] text-muted-foreground md:block"
+          }
+        >
           <p>{t("agents.shell.tokenHint")}</p>
           <button
             type="button"
@@ -1163,10 +1193,19 @@ export function AgentsPage() {
         id="agents-panel"
         role="tabpanel"
         aria-labelledby={`agents-tab-${section}`}
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        className={cn(
+          "min-h-0 min-w-0 flex-1 flex-col",
+          embeddedDetail ? "hidden" : "flex",
+        )}
+        hidden={embeddedDetail}
       >
         <div className="mx-auto flex min-h-0 w-full max-w-[980px] flex-1 flex-col px-[14px] pb-6 pt-4 min-[1181px]:px-[18px] min-[1600px]:max-w-[1200px] max-md:px-[10px] max-md:pt-[11px] max-md:pb-[18px]">
-          <header className="mb-3 flex items-start justify-between gap-3 max-lg:mb-[9px] max-lg:flex-wrap">
+          <header
+            className={cn(
+              "mb-3 flex items-start justify-between gap-3 max-lg:mb-[9px] max-lg:flex-wrap",
+              embedded && "flex-wrap",
+            )}
+          >
             <div className="min-w-0 max-lg:min-w-[148px] max-lg:flex-1 max-lg:basis-full lg:max-w-[390px]">
               <h2 className="font-agent-display text-ui-title font-bold leading-[1.2] tracking-[-0.025em]">
                 {t(`agents.shell.${section}`)}
@@ -1856,7 +1895,7 @@ export function AgentsPage() {
           </div>
         </div>
       </section>
-      {approvalSheetOpen ? (
+      {!embedded && approvalSheetOpen ? (
         <button
           type="button"
           aria-label={t("agents.approvals.back")}
@@ -1865,7 +1904,7 @@ export function AgentsPage() {
           className="absolute inset-0 z-40 bg-black/28 min-[1061px]:hidden"
         />
       ) : null}
-      {sessionSheetOpen ? (
+      {!embedded && sessionSheetOpen ? (
         <button
           type="button"
           aria-label={t("agents.detail.back")}
@@ -1874,7 +1913,7 @@ export function AgentsPage() {
           className="absolute inset-0 z-40 bg-black/28 min-[1061px]:hidden"
         />
       ) : null}
-      {runSheetOpen ? (
+      {!embedded && runSheetOpen ? (
         <button
           type="button"
           aria-label={t("agents.runs.backToList")}
@@ -1886,14 +1925,19 @@ export function AgentsPage() {
       <aside
         data-testid="agents-detail-panel"
         className={cn(
-          "hidden shrink-0 flex-col border-l border-border bg-[color-mix(in_oklab,var(--surface)_48%,var(--background))] min-[1061px]:flex min-[1061px]:w-[324px] min-[1181px]:w-[352px] min-[1600px]:w-[400px]",
+          embedded
+            ? embeddedDetail
+              ? "flex w-full min-w-0 flex-col"
+              : "hidden"
+            : "hidden shrink-0 flex-col border-l border-border bg-[color-mix(in_oklab,var(--surface)_48%,var(--background))] min-[1061px]:flex min-[1061px]:w-[324px] min-[1181px]:w-[352px] min-[1600px]:w-[400px]",
           (missingScope || unknownBoard) && "!hidden",
-          ((section === "attention" &&
-            isAttentionAdmin &&
-            selectedApprovalId !== null &&
-            approvalBoardId !== null) ||
-            sessionSheetOpen ||
-            runSheetOpen) &&
+          !embedded &&
+            ((section === "attention" &&
+              isAttentionAdmin &&
+              selectedApprovalId !== null &&
+              approvalBoardId !== null) ||
+              sessionSheetOpen ||
+              runSheetOpen) &&
             "max-[1060px]:absolute max-[1060px]:inset-y-0 max-[1060px]:right-0 max-[1060px]:z-50 max-[1060px]:flex max-[1060px]:w-[min(372px,100%)] max-[1060px]:border-l max-[1060px]:border-border max-[1060px]:bg-background max-[1060px]:pb-[env(safe-area-inset-bottom)] max-[1060px]:shadow-[-24px_0_60px_-36px_rgb(0_0_0/0.7)] max-[760px]:w-full",
         )}
         aria-label={t("agents.shell.details")}
@@ -2010,7 +2054,7 @@ export function AgentsPage() {
           <GenericDetailEmpty />
         )}
       </aside>
-    </main>
+    </Surface>
   );
 }
 

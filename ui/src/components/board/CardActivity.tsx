@@ -46,6 +46,8 @@ interface CardActivityProps {
   readOnly?: boolean;
   /** Search deep link (TASK-177.13): comment row to reveal and highlight. */
   focusCommentId?: string;
+  onOpenCommentHistory?: (commentId: string) => void;
+  returnCommentId?: string;
 }
 
 /**
@@ -65,6 +67,8 @@ export function CardActivity({
   localActivity,
   readOnly = false,
   focusCommentId,
+  onOpenCommentHistory,
+  returnCommentId,
 }: CardActivityProps) {
   const { t, tp } = useI18n();
   const [view, setView] = useState<ActivityView>("comments");
@@ -150,6 +154,8 @@ export function CardActivity({
           boardId={boardId}
           readOnly={readOnly}
           focusId={focusCommentId}
+          onOpenHistory={onOpenCommentHistory}
+          returnCommentId={returnCommentId}
           onCountChange={setCommentCount}
         />
       </div>

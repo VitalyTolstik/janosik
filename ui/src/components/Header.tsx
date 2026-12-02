@@ -41,6 +41,11 @@ import {
   useBoardActions,
   useBoardHistory,
 } from "@/store/BoardContext";
+import {
+  boardWorkspaceParams,
+  clearBoardScreen,
+  readWorkspaceRoute,
+} from "@/components/workspace/workspace-route";
 import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 
 /**
@@ -61,13 +66,12 @@ function findAgentTrigger(): HTMLButtonElement | null {
 }
 
 /** Header: brand, board switcher, search, undo/redo, data and the account. */
-export function Header() {
+export function Header({ workspace = false }: { workspace?: boolean } = {}) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  const isBoardRoute =
-    matchPath(routes.boardPattern, location.pathname) !== null;
-  const isAgentsRoute =
+  const address = readWorkspaceRoute(location);
+  const isAgentsPath =
     matchPath(routes.agents, location.pathname) !== null ||
     matchPath(routes.agentPattern, location.pathname) !== null;
   // Narrow subscriptions on purpose (TASK-21.4): the actions never change
@@ -76,6 +80,10 @@ export function Header() {
   const { canUndo, canRedo } = useBoardHistory();
   const { role } = useBoardAccess();
   const { board, boards } = useBoard();
+  const isBoardRoute =
+    address.boardId !== undefined ||
+    (workspace && address.global !== null && board !== undefined);
+  const isAgentsRoute = isAgentsPath && !isBoardRoute;
   const { view, setView, toggleDensity, openFiltersRef } = useBoardView();
   const openDataRef = useRef<(() => void) | null>(null);
   const brandRef = useRef<HTMLAnchorElement>(null);
@@ -213,15 +221,18 @@ export function Header() {
     }
   }, [isAgentsRoute, location.key, location.state]);
 
-  const agentsParam = isBoardRoute
-    ? new URLSearchParams(location.search).get("agents")
-    : null;
+  const agentsParam =
+    address.screen?.kind === "board-agents" ? address.screen.tab : null;
   const tabForAgentsParam = (value: string): AgentControlTab =>
     value === "live" ? "pause" : value === "runs" ? "runs" : "approvals";
   const agentsValueForTab = (value: AgentControlTab): string =>
     value === "pause" ? "live" : value === "runs" ? "runs" : "inbox";
   const writeAgentsParam = (value: AgentControlTab | null) => {
-    const next = copySearchParamsWithoutLanguageHandoff(location.search);
+    const next = address.global
+      ? boardWorkspaceParams(location.search)
+      : copySearchParamsWithoutLanguageHandoff(location.search);
+    const switching = value !== null && agentsParam === null;
+    if (switching) clearBoardScreen(next);
     if (value === null) {
       next.delete("agents");
       next.delete("approval");
@@ -230,8 +241,11 @@ export function Header() {
       if (value !== "approvals") next.delete("approval");
     }
     navigate(
-      { pathname: location.pathname, search: next.toString() },
-      { replace: true },
+      {
+        pathname: board ? routes.board(board.id) : location.pathname,
+        search: next.toString(),
+      },
+      { replace: !switching, state: location.state },
     );
   };
   const openAgentControl = (value: AgentControlTab) => {
@@ -592,7 +606,11 @@ export function Header() {
           />
         ) : null}
 
-        <AccountDialog onOpenAgents={openAllAgents} compact={isAgentsRoute} />
+        <AccountDialog
+          onOpenAgents={openAllAgents}
+          compact={isAgentsRoute}
+          routing={workspace}
+        />
       </div>
 
       {settings !== null && settings.boardId === settingsBoardId ? (

@@ -1,0 +1,146 @@
+import { test, expect } from "@/fixtures/member.js";
+import { createExtraBoard } from "@/helpers/boards.js";
+import { cardDialog } from "@/helpers/history.js";
+import { appUrl } from "@/helpers/urls.js";
+
+test("returns from a cross-board notification and its edit history to the filtered board", async ({
+  page,
+  board,
+  member,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const col = await board.column("Todo");
+  const card = await board.card(col, "Review this card");
+  const mention = `[@Owner](https://janosik.invalid/mention/${board.userId})`;
+  const created = await member.api.post(`/api/v1/cards/${card}/comments`, {
+    data: { text: `${mention} First draft` },
+  });
+  expect(created.status()).toBe(201);
+  const { id: comment } = (await created.json()) as { id: string };
+  expect(
+    (
+      await member.api.patch(`/api/v1/comments/${comment}`, {
+        data: { text: `${mention} Corrected wording` },
+      })
+    ).ok(),
+  ).toBeTruthy();
+
+  const origin = await createExtraBoard(board.api, "Origin board");
+  const originColumn = await origin.column("Planning");
+  await origin.card(originColumn, "Keep this result");
+  for (let index = 0; index < 5; index++) await origin.column(`More ${index}`);
+  await board.open(page);
+  await page.goto(new URL(`board/${origin.id}?f.q=Keep`, appUrl).href);
+  const main = page.getByTestId("board-main");
+  await expect(main.getByText("Keep this result")).toBeVisible();
+
+  await page.getByTestId("notifications-bell").click();
+  await page.getByRole("button", { name: "Open inbox" }).click();
+  const inbox = page.getByRole("complementary", { name: "Inbox" });
+  await expect(inbox).toBeVisible();
+  await expect(main.getByText("Keep this result")).toBeVisible();
+  await inbox.getByTestId("inbox-tab-mentions").click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("workspaceBoard"))
+    .toBe(origin.id);
+  const outer = main.locator('[data-workspace-scroll="columns"]');
+  await outer.evaluate((node) => {
+    node.scrollLeft = 280;
+  });
+  const saved = await outer.evaluate((node) => node.scrollLeft);
+  expect(saved).toBeGreaterThan(0);
+
+  const mentionLink = inbox.getByTestId("inbox-row-link").first();
+  await expect(mentionLink).toHaveAttribute(
+    "href",
+    new RegExp(`/board/${board.id}\\?card=${card}&comment=${comment}`),
+  );
+  await mentionLink.click();
+  await expect(cardDialog(page)).toBeVisible();
+  await expect(inbox).toBeHidden();
+  const row = cardDialog(page).locator(`[data-comment-id="${comment}"]`);
+  await expect(row).toContainText("Corrected wording");
+  await row.getByTestId("comment-edited").click();
+  const revisions = page.getByRole("complementary", { name: "Edit history" });
+  await expect(revisions).toContainText("Corrected wording");
+  await expect(cardDialog(page)).toBeHidden();
+  await test.info().attach("workspace-comment-history", {
+    body: await page.screenshot({ animations: "disabled" }),
+    contentType: "image/png",
+  });
+  expect(new URL(page.url()).searchParams.get("commentHistory")).toBe(comment);
+
+  await revisions.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(cardDialog(page)).toBeVisible();
+  await expect(row.getByTestId("comment-edited")).toBeFocused();
+  await page.goForward();
+  await expect(revisions).toContainText("Corrected wording");
+  await page.goBack();
+  await cardDialog(page)
+    .getByRole("button", { name: "Back", exact: true })
+    .click();
+  await expect(inbox).toBeVisible();
+  await expect(inbox.getByTestId("inbox-tab-mentions")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByRole("heading", { name: origin.title })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("f.q")).toBe("Keep");
+  await expect
+    .poll(() => outer.evaluate((node) => node.scrollLeft))
+    .toBe(saved);
+  await test.info().attach("workspace-back-to-inbox", {
+    body: await page.screenshot({ animations: "disabled" }),
+    contentType: "image/png",
+  });
+
+  await page.reload();
+  await expect(inbox.getByTestId("inbox-tab-mentions")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByRole("heading", { name: origin.title })).toBeVisible();
+});
+
+test("resolves standalone revisions and refuses a comment from a different card", async ({
+  page,
+  board,
+}) => {
+  const col = await board.column("Todo");
+  const card = await board.card(col, "First card");
+  const otherCard = await board.card(col, "Second card");
+  const created = await board.api.post(`/api/v1/cards/${card}/comments`, {
+    data: { text: "First revision" },
+  });
+  expect(created.status()).toBe(201);
+  const { id: comment } = (await created.json()) as { id: string };
+  expect(
+    (
+      await board.api.patch(`/api/v1/comments/${comment}`, {
+        data: { text: "New revision" },
+      })
+    ).ok(),
+  ).toBeTruthy();
+
+  await board.open(page);
+  function historyUrl(cardId: string) {
+    return new URL(
+      `board/${board.id}?card=${cardId}&commentHistory=${comment}`,
+      appUrl,
+    ).href;
+  }
+  await page.goto(historyUrl(card));
+  const history = page.getByRole("complementary", { name: "Edit history" });
+  await expect(history).toContainText("New revision");
+  await page.reload();
+  await expect(history).toContainText("New revision");
+
+  const rejected = await board.api.get(
+    `/api/v1/cards/${otherCard}/comments/${comment}/revisions`,
+  );
+  expect(rejected.status()).toBe(404);
+  await page.goto(historyUrl(otherCard));
+  await expect(cardDialog(page)).toBeVisible();
+  await expect(history).toBeHidden();
+  await expect(cardDialog(page)).not.toContainText("New revision");
+});

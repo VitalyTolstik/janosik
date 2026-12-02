@@ -21,7 +21,11 @@ test("saving the display name updates the header and survives a reload", async (
   );
 
   await page.reload();
-  await expect(page.getByTestId("account-trigger")).toHaveAccessibleName(
+  // The reload restores `?account=profile`, so the open Radix dialog hides
+  // the header trigger from the accessibility tree; the label still carries
+  // the saved name.
+  await expect(page.getByTestId("account-trigger")).toHaveAttribute(
+    "aria-label",
     /Vera E2E/,
   );
 });

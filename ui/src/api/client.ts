@@ -1457,9 +1457,12 @@ export class ApiClient {
     commentId: string,
     cursor?: string,
     limit?: number,
+    cardId?: string,
   ): Promise<CommentRevisionPage> {
+    const scope =
+      cardId === undefined ? "" : `/cards/${encodeURIComponent(cardId)}`;
     return this.request<CommentRevisionPage>(
-      `/comments/${encodeURIComponent(commentId)}/revisions${pageQuery(cursor, limit)}`,
+      `${scope}/comments/${encodeURIComponent(commentId)}/revisions${pageQuery(cursor, limit)}`,
     );
   }
 

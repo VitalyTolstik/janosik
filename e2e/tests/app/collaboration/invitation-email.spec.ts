@@ -102,6 +102,33 @@ test("the invitee receives one invitation letter with a safe inbox link", async 
   ]);
 });
 
+test("the address from the letter restores the invitations panel on an empty workspace", async ({
+  board,
+  partner,
+  partnerBrowser,
+  request,
+}) => {
+  await partner.invite();
+  const message = await waitForMessage(request, {
+    to: partner.user.email,
+    subjectIncludes: board.title,
+  });
+  const href = message.text.match(
+    /https?:\/\/[^\s]+\/inbox\?tab=invitations/,
+  )?.[0];
+  expect(href).toBeDefined();
+  // `partnerBrowser` already signed the invitee in for this test.
+  const { page } = partnerBrowser;
+  await page.goto(href!);
+  const panel = page.getByRole("complementary", { name: "Inbox" });
+  const tab = panel.getByTestId("inbox-tab-invitations");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByText(board.title, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("board-main")).toHaveCount(0);
+});
+
 test("a repeated invite and an accept do not send another letter", async ({
   board,
   partner,
