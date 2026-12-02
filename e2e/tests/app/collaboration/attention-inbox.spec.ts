@@ -88,8 +88,22 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
       restored.getByRole("link", { name: "Open Agents" }),
     ).toHaveAttribute("href", /\/agents$/);
 
+    // A tab reset from the bell returns to All and hands focus to the panel.
+    await restored.getByTestId("inbox-tab-mentions").click();
+    await expect(restored.getByTestId("inbox-tab-mentions")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await bell.click();
+    await expect(restored.getByTestId("inbox-tab-all")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(
+      restored.getByRole("heading", { name: "Inbox" }),
+    ).toBeFocused();
+
     // Modifier click opens the browser tab without marking the row read.
-    await restored.getByTestId("inbox-tab-all").click();
     const unreadLink = page
       .getByTestId("inbox-row")
       .filter({ has: page.getByTestId("inbox-unread-dot") })

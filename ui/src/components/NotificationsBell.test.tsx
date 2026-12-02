@@ -187,7 +187,7 @@ describe("NotificationsBell (INBOX-12)", () => {
 
     await userEvent.click(bell);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
     // The removed preview surfaces never mount from the bell.
     expect(screen.queryByTestId("invitations-panel")).toBeNull();
     expect(screen.queryByTestId("inbox-panel")).toBeNull();
@@ -206,7 +206,7 @@ describe("NotificationsBell (INBOX-12)", () => {
     await waitFor(() => expect(bell).toHaveAccessibleName("Inbox"));
     await userEvent.click(bell);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByTestId("inbox-sheet-handle")).toBeNull();
   });
@@ -235,7 +235,7 @@ describe("NotificationsBell (INBOX-12)", () => {
     expect(bell).toHaveClass("bg-primary/10");
     await userEvent.click(bell);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
     expect(screen.getByRole("heading", { name: "Inbox" })).toHaveFocus();
   });
 
@@ -261,7 +261,7 @@ describe("NotificationsBell (INBOX-12)", () => {
     const bell = await screen.findByTestId("notifications-bell");
     await userEvent.click(bell);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Inbox" })).toHaveFocus(),
     );
@@ -472,7 +472,7 @@ describe("NotificationsBell (INBOX-12)", () => {
     );
 
     await userEvent.click(bell);
-    expect(screen.getByTestId("location")).toHaveTextContent("/inbox");
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
@@ -491,6 +491,11 @@ describe("NotificationsBell (INBOX-12)", () => {
         2,
       ),
     );
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
+
+    // A later null invitation snapshot means that feed is unavailable; keep
+    // the last known count instead of replacing it with zero.
+    act(() => announceInboxSummary({}, null, null));
     expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
   });
 

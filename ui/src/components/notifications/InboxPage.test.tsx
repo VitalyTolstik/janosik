@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notificationCategory } from "@janosik/shared";
@@ -183,6 +183,46 @@ function renderPage(
                       {withBell ? <NotificationsBell /> : null}
                       <LocationProbe />
                       <InboxPage />
+                    </BoardProvider>
+                  </AuthProvider>
+                </ToastProvider>
+              </MemoryRouter>
+            </TooltipProvider>
+          </I18nProvider>
+        </BoardGlassProvider>
+      </BoardBackgroundProvider>
+    </ThemeProvider>,
+  );
+}
+
+function InboxRouteHarness() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <NotificationsBell />
+      <button type="button" onClick={() => navigate("/inbox")}>
+        Open inbox route
+      </button>
+      <LocationProbe />
+      {location.pathname === "/inbox" ? <InboxPage /> : null}
+    </>
+  );
+}
+
+function renderRouteHarness(handler: FetchHandler) {
+  vi.stubGlobal("fetch", handler);
+  return render(
+    <ThemeProvider>
+      <BoardBackgroundProvider>
+        <BoardGlassProvider>
+          <I18nProvider>
+            <TooltipProvider>
+              <MemoryRouter initialEntries={["/board/b-1"]}>
+                <ToastProvider>
+                  <AuthProvider>
+                    <BoardProvider>
+                      <InboxRouteHarness />
                     </BoardProvider>
                   </AuthProvider>
                 </ToastProvider>
@@ -946,6 +986,78 @@ describe("InboxPage (INBOX-04)", () => {
       expect(screen.queryByTestId("notifications-badge")).toBeNull(),
     );
     expect(screen.queryByTestId("invitation-row")).toBeNull();
+  });
+
+  it("keeps the known invitation badge when the open page invitation feed fails", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    let invitationsFail = false;
+    const base = notificationsHandler(server, () => page([]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (invitationsFail && url.pathname === "/api/v1/invitations") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return base(input, init);
+    };
+    renderRouteHarness(handler);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    invitationsFail = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open inbox route" }),
+    );
+    await waitForPage();
+    expect(
+      await screen.findByText("Could not load board invitations."),
+    ).toBeVisible();
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+
+    // The same null invitation component arrives on the next focus refresh.
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+  });
+
+  it("adopts the page invitation count when notification counts fail", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    let notificationsFail = false;
+    const base = notificationsHandler(server, () => page([]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (
+        notificationsFail &&
+        url.pathname === "/api/v1/users/me/notifications"
+      ) {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return base(input, init);
+    };
+    renderRouteHarness(handler);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    server.invitations.push({ ...INVITATION, id: "inv-2" });
+    notificationsFail = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open inbox route" }),
+    );
+    await waitForPage();
+
+    expect(await screen.findByText("Could not load the inbox.")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2"),
+    );
   });
 
   it("updates the bell badge when the page marks a row read", async () => {

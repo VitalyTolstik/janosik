@@ -362,12 +362,16 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   }, [invitations]);
 
   // The bell shows the same count as this page without keeping a second
-  // list. Every load, optimistic mutation and live frame publishes the
-  // authoritative counts it just applied, invitations included.
+  // list. Every load, optimistic mutation and live frame publishes whichever
+  // components it has; a failed feed stays null so the bell keeps its last
+  // known value instead of replacing it with zero.
   useEffect(() => {
-    if (counts !== null) {
-      announceInboxSummary(summarySource, counts, invitations?.length ?? 0);
-    }
+    if (counts === null && invitations === null) return;
+    announceInboxSummary(
+      summarySource,
+      counts,
+      invitations === null ? null : invitations.length,
+    );
   }, [counts, invitations, summarySource]);
 
   const refreshAll = useCallback(() => {

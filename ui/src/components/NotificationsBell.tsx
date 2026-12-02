@@ -138,9 +138,6 @@ export function NotificationsBell() {
   }, [invitations]);
   useEffect(() => {
     inboxPageOpenRef.current = inboxPageOpen;
-    // The bell resumes its own invitation polling once the page closes. A
-    // later open must not reuse an old page snapshot before the new summary.
-    if (!inboxPageOpen) setPageInvitationCount(null);
   }, [inboxPageOpen]);
 
   const refresh = useCallback(() => {
@@ -169,9 +166,14 @@ export function NotificationsBell() {
     if (!isApiEnabled() || user === null) return;
     return onInboxSummary(summarySource, (next, nextInvitationCount) => {
       countVersion.current += 1;
-      countsRef.current = next;
-      setCounts(next);
-      setPageInvitationCount(nextInvitationCount);
+      if (next !== null) {
+        countsRef.current = next;
+        setCounts(next);
+      }
+      // A null invitation component means the page feed is loading/failed.
+      // Keep the last known badge rather than replacing it with zero.
+      if (nextInvitationCount !== null)
+        setPageInvitationCount(nextInvitationCount);
     });
   }, [summarySource, user]);
 
@@ -327,6 +329,9 @@ export function NotificationsBell() {
     // A bell press always lands on the full All tab. The workspace navigation
     // keeps the current board context and filters outside the panel route.
     focusInboxAfterRoute.current = true;
+    // Entering from outside the page starts a fresh summary session. While it
+    // loads, fall back to the bell's own last known invitation list.
+    if (!inboxPageOpen) setPageInvitationCount(null);
     navigate(routes.inbox, { replace: onInbox });
   };
 
