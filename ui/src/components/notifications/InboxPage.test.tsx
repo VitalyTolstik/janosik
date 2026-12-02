@@ -948,6 +948,138 @@ describe("InboxPage (INBOX-04)", () => {
     expect(screen.queryByTestId("invitation-row")).toBeNull();
   });
 
+  it("updates the bell badge when the page marks a row read", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let read = false;
+    const row = item({
+      id: "blocked",
+      type: "agent.blocked",
+      cardId: "c-1",
+      title: "Agent blocked",
+      data: { cardId: "c-1" },
+    });
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json(page([{ ...row, readAt: read ? NOW + 1 : null }]));
+      }
+      if (url.pathname.endsWith("/blocked/read")) {
+        read = true;
+        return Response.json({ ...row, readAt: NOW + 1 });
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler, "/inbox", true);
+
+    await waitForPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+    await userEvent.click(await screen.findByTestId("inbox-row-link"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+    );
+  });
+
+  it("sends exactly one decision for a double click on accept", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    server.invitations.push({ ...INVITATION });
+    const accepted = deferred<Response>();
+    let acceptCalls = 0;
+    const base = notificationsHandler(server, () => page([]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname.endsWith("/accept")) {
+        acceptCalls += 1;
+        return accepted.promise;
+      }
+      return base(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=invitations");
+
+    await waitForPage();
+    const button = await screen.findByTestId("invitation-accept");
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(acceptCalls).toBe(1));
+
+    accepted.resolve(Response.json({}));
+    await act(async () => {
+      await accepted.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(acceptCalls).toBe(1);
+  });
+
+  it("drops a row from a board the user can no longer access", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let accessible = true;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json(
+          accessible
+            ? page([
+                item({
+                  id: "lost-board",
+                  type: "comment.mention",
+                  title: "Mention on a lost board",
+                }),
+              ])
+            : page([]),
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler);
+
+    await waitForPage();
+    expect(await screen.findByText("Mention on a lost board")).toBeVisible();
+
+    accessible = false;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText("Mention on a lost board")).toBeNull(),
+    );
+    expect(await screen.findByText("You’re all caught up")).toBeVisible();
+  });
+
+  it("shows a retryable error when the notification list fails", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let fail = true;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        if (fail) return Response.json({}, { status: 503 });
+        return Response.json(
+          page([item({ id: "m1", type: "comment.mention" })]),
+        );
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler);
+
+    await waitForPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the inbox.",
+    );
+    fail = false;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry loading the inbox" }),
+    );
+    expect(await screen.findByTestId("inbox-row")).toBeVisible();
+  });
+
   it("declines an invitation from the page, toasts and removes it", async () => {
     mockMatchMedia(false);
     const server = new FakeServer();

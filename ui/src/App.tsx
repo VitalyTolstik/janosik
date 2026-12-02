@@ -458,6 +458,7 @@ function WorkspaceRoutes() {
           id={screen.kind}
           title={t(inbox ? "notifications.inbox.title" : "agents.title")}
           icon={inbox ? Inbox : Bot}
+          testId={inbox ? "inbox-workspace-panel" : undefined}
           viewKey={screen.kind === "agent" ? screen.id : screen.kind}
           flush
         >

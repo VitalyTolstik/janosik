@@ -59,6 +59,7 @@ import {
   isInboxTab,
   type InboxTab,
 } from "@/utils/inbox-tab";
+import { announceInboxSummary } from "@/utils/inbox-summary-events";
 import {
   announceInvitationsChanged,
   onInvitationsChanged,
@@ -177,6 +178,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const [invitationsError, setInvitationsError] = useState(false);
   const [invitationBusyId, setInvitationBusyId] = useState<string | null>(null);
+  const invitationDecision = useRef<string | null>(null);
 
   const pageRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -196,6 +198,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const readIds = useRef(new Set<string>());
   // Stable identity for the cross-surface invitation-change signal.
   const invitationChangeSource = useMemo(() => ({}), []);
+  // Stable identity for the badge-count signal consumed by the bell.
+  const summarySource = useMemo(() => ({}), []);
   const focusedTab = useRef<InboxTab>(activeTab);
   // Handlers started under one filter may finish after the user switched
   // tabs or pressed "Unread only". Their finally-refetch must read the live
@@ -354,6 +358,15 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => {
     invitationsRef.current = invitations;
   }, [invitations]);
+
+  // The bell shows the same count as this page without keeping a second
+  // list. Every load, optimistic mutation and live frame publishes the
+  // authoritative counts it just applied, invitations included.
+  useEffect(() => {
+    if (counts !== null) {
+      announceInboxSummary(summarySource, counts, invitations?.length ?? 0);
+    }
+  }, [counts, invitations, summarySource]);
 
   const refreshAll = useCallback(() => {
     reloadCurrentPage();
@@ -608,6 +621,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   };
 
   const handleAccept = async (invitation: BoardInvitationDto) => {
+    // Two clicks in one frame must not send two decisions. The busy state
+    // disables both buttons on the next paint; this ref closes that gap.
+    if (invitationDecision.current !== null) return;
+    invitationDecision.current = invitation.id;
     setInvitationBusyId(invitation.id);
     try {
       await api.acceptInvitation(invitation.id);
@@ -628,11 +645,14 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       toast.error(invitationError(error, t));
       await loadInvitations();
     } finally {
+      invitationDecision.current = null;
       setInvitationBusyId(null);
     }
   };
 
   const handleDecline = async (invitation: BoardInvitationDto) => {
+    if (invitationDecision.current !== null) return;
+    invitationDecision.current = invitation.id;
     setInvitationBusyId(invitation.id);
     try {
       await api.declineInvitation(invitation.id);
@@ -650,6 +670,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       toast.error(invitationError(error, t));
       await loadInvitations();
     } finally {
+      invitationDecision.current = null;
       setInvitationBusyId(null);
     }
   };
@@ -771,7 +792,6 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         >
           <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
             <InboxPanel
-              mode="page"
               activeTab={activeTab}
               onTabChange={handleTabChange}
               page={page}
@@ -782,9 +802,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
                 if (activeTab === "invitations") void loadInvitations();
                 else void loadPage(activeTab);
               }}
-              busy={busy}
               onMarkRead={handleMarkRead}
-              onMarkAllRead={() => void handleMarkAllRead()}
               onMarkUnread={handleMarkUnread}
               onCopyLink={handleCopyLink}
               onNavigate={() => {}}
