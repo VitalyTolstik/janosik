@@ -227,6 +227,9 @@ export function CardComments({
     target: NonNullable<typeof commentDeleteFocusRef.current>;
   } | null>(null);
   const [deleteDialogCycle, setDeleteDialogCycle] = useState(0);
+  const [failedDeleteFocusFor, setFailedDeleteFocusFor] = useState<
+    string | null
+  >(null);
   const pendingAuthor = useBoardMember(boardId, pendingDelete?.authorId);
   useLayoutEffect(() => {
     if (pendingDeleteFocus === null) return;
@@ -283,6 +286,22 @@ export function CardComments({
       ?.focus();
     setPendingDeleteFocus(null);
   }, [cardId, deleteDialogCycle, pendingDeleteFocus]);
+  // A failed DELETE reinserts the row after the optimistic focus handoff. Put
+  // keyboard focus back on its Delete trigger once the row is mounted again.
+  useLayoutEffect(() => {
+    if (failedDeleteFocusFor === null) return;
+    const row = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>(
+        '[data-testid="comment"]',
+      ) ?? [],
+    ).find((element) => element.dataset.commentId === failedDeleteFocusFor);
+    if (!row) return;
+    const trigger = row.querySelector<HTMLElement>(
+      '[data-testid="comment-delete"]',
+    );
+    trigger?.focus({ preventScroll: true });
+    if (document.activeElement === trigger) setFailedDeleteFocusFor(null);
+  }, [failedDeleteFocusFor, items]);
   const deletingIdRef = useRef<string | null>(null);
   // TASK-185.2: an in-flight list fetch can resolve after the delete frame.
   // Map id → deletion generation so a response that started after the delete
@@ -886,6 +905,7 @@ export function CardComments({
         items.splice(insertAt, 0, comment);
         return { ...current, items, total: previousTotal };
       });
+      setFailedDeleteFocusFor(comment.id);
     } finally {
       if (deletingIdRef.current === comment.id) deletingIdRef.current = null;
     }

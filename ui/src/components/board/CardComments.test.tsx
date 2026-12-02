@@ -775,9 +775,10 @@ describe("CardComments", () => {
     await waitFor(() =>
       expect(screen.getAllByTestId("comment")).toHaveLength(51),
     );
-    expect(screen.getAllByTestId("comment").at(-1)).toHaveAttribute(
-      "data-comment-id",
-      "comment-50",
+    const restored = screen.getAllByTestId("comment").at(-1)!;
+    expect(restored).toHaveAttribute("data-comment-id", "comment-50");
+    await waitFor(() =>
+      expect(within(restored).getByTestId("comment-delete")).toHaveFocus(),
     );
     // The page-2 row and its position survive the error; a page-1 reset would
     // bring the "Show older comments" control back.

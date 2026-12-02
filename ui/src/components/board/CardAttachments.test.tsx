@@ -418,6 +418,29 @@ describe("CardAttachments", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it("returns focus to the trigger and reports an error when delete fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "listAttachments").mockResolvedValue([attachment()]);
+    vi.spyOn(api, "deleteAttachment").mockRejectedValue(
+      new ApiError(500, null),
+    );
+    renderSection();
+
+    const deleteButton = await screen.findByRole("button", {
+      name: "Delete file",
+    });
+    deleteButton.focus();
+    await user.click(deleteButton);
+    await user.click(
+      await screen.findByRole("button", { name: "Delete file" }),
+    );
+    expect(
+      await screen.findByText("Could not delete the file"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+    expect(screen.getByTestId("card-attachment-row")).toBeVisible();
+  });
+
   it("moves focus to the next normal attachment after delete", async () => {
     const user = userEvent.setup();
     const first = attachment({ id: "att-1", fileName: "first.pdf" });

@@ -670,6 +670,15 @@ export function CardAttachments({
       }
     } catch {
       toast.error(t("card.attachments.deleteError"));
+      // The row is still mounted after a failed DELETE; return keyboard focus
+      // to the control that opened the confirmation instead of <body>.
+      if (focusTarget?.trigger?.isConnected) {
+        focusTarget.trigger.focus();
+      } else if (focusTarget?.row?.isConnected) {
+        focusTarget.row
+          .querySelector<HTMLElement>("button:not([disabled])")
+          ?.focus();
+      }
     }
   };
 
