@@ -212,8 +212,9 @@ export function WorkspacePanel({
       data-testid={testId}
     >
       {/* A sectioning element scopes the header/footer landmarks so the card
-          panel never duplicates the app banner/contentinfo. */}
-      <section className="workspace-panel-inner">
+          panel never duplicates the app banner/contentinfo. `display: contents`
+          keeps the header/footer as direct flex items of the panel. */}
+      <section className="workspace-panel-scope">
         <header className="workspace-panel-header">
           {canGoBack ? (
             <Button
@@ -257,25 +258,27 @@ export function WorkspacePanel({
             <X aria-hidden="true" />
           </Button>
         </header>
-        {tabs ? <div className="workspace-panel-tabs">{tabs}</div> : null}
-        <div
-          key={viewKey}
-          ref={onScrollRef}
-          className="workspace-panel-scroll"
-          data-workspace-scroll="self"
-        >
-          <div
-            className={
-              flush ? "workspace-panel-flush" : "workspace-panel-content"
-            }
-          >
-            {children}
-          </div>
-        </div>
-        {footer ? (
-          <footer className="workspace-panel-footer">{footer}</footer>
-        ) : null}
       </section>
+      {tabs ? <div className="workspace-panel-tabs">{tabs}</div> : null}
+      <div
+        key={viewKey}
+        ref={onScrollRef}
+        className="workspace-panel-scroll"
+        data-workspace-scroll="self"
+      >
+        <div
+          className={
+            flush ? "workspace-panel-flush" : "workspace-panel-content"
+          }
+        >
+          {children}
+        </div>
+      </div>
+      {footer ? (
+        <section className="workspace-panel-scope">
+          <footer className="workspace-panel-footer">{footer}</footer>
+        </section>
+      ) : null}
     </Root>,
     outlet,
     instance,
