@@ -19,6 +19,12 @@ export interface InboxSummaryChange {
 type InboxSummaryListener = (change: InboxSummaryChange) => void;
 
 const listeners = new Set<InboxSummaryListener>();
+/**
+ * The page can mount and announce before the bell's auth-gated subscription
+ * exists (CI/full-suite timing). Keep the last snapshot so a late subscriber
+ * can adopt it immediately instead of waiting for the next poll.
+ */
+let latest: InboxSummaryChange | null = null;
 
 export function announceInboxSummary(
   source: object,
@@ -26,7 +32,13 @@ export function announceInboxSummary(
   invitationCount: number | null,
 ): void {
   const change: InboxSummaryChange = { source, counts, invitationCount };
+  latest = change;
   for (const listener of [...listeners]) listener(change);
+}
+
+/** Test/reset hook for an authenticated surface tree being torn down. */
+export function resetInboxSummary(): void {
+  latest = null;
 }
 
 export function onInboxSummary(
@@ -34,13 +46,17 @@ export function onInboxSummary(
   listener: (
     counts: AttentionNotificationCounts | null,
     invitationCount: number | null,
+    summarySource: object,
   ) => void,
 ): () => void {
   const wrapped: InboxSummaryListener = (change) => {
     if (change.source !== source)
-      listener(change.counts, change.invitationCount);
+      listener(change.counts, change.invitationCount, change.source);
   };
   listeners.add(wrapped);
+  if (latest !== null && latest.source !== source) {
+    listener(latest.counts, latest.invitationCount, latest.source);
+  }
   return () => {
     listeners.delete(wrapped);
   };

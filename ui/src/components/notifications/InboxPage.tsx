@@ -361,6 +361,12 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     invitationsRef.current = invitations;
   }, [invitations]);
 
+  // Opening a new page session invalidates the previous page's badge
+  // snapshot before either request resolves.
+  useEffect(() => {
+    announceInboxSummary(summarySource, null, null);
+  }, [summarySource]);
+
   // The bell shows the same count as this page without keeping a second
   // list. Every load, optimistic mutation and live frame publishes whichever
   // components it has; a failed feed stays null so the bell keeps its last

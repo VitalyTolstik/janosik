@@ -21,7 +21,10 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import { BoardProvider } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
-import { announceInboxSummary } from "@/utils/inbox-summary-events";
+import {
+  announceInboxSummary,
+  resetInboxSummary,
+} from "@/utils/inbox-summary-events";
 
 const INVITATION = {
   id: "inv-1",
@@ -150,6 +153,7 @@ describe("NotificationsBell (INBOX-12)", () => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
+    resetInboxSummary();
   });
 
   afterEach(() => {
@@ -484,9 +488,10 @@ describe("NotificationsBell (INBOX-12)", () => {
       "Inbox, 1 new: 0 unread updates · 1 invitation",
     );
 
+    const summarySource = {};
     act(() =>
       announceInboxSummary(
-        {},
+        summarySource,
         { all: 0, mentions: 0, approvals: 0, system: 0 },
         2,
       ),
@@ -495,8 +500,28 @@ describe("NotificationsBell (INBOX-12)", () => {
 
     // A later null invitation snapshot means that feed is unavailable; keep
     // the last known count instead of replacing it with zero.
-    act(() => announceInboxSummary({}, null, null));
+    act(() => announceInboxSummary(summarySource, null, null));
     expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
+  });
+
+  it("adopts a summary announced before the bell subscribes", async () => {
+    const server = new FakeServer();
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    renderBell(server, server.handle, "/inbox");
+
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3"),
+    );
+    expect(bell).toHaveAccessibleName(
+      "Inbox, 3 new: 2 unread updates · 1 invitation",
+    );
   });
 
   it("keeps the last badge while the count endpoint is unavailable", async () => {

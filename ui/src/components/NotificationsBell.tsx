@@ -66,6 +66,8 @@ export function NotificationsBell() {
   const [pageInvitationCount, setPageInvitationCount] = useState<number | null>(
     null,
   );
+  // The page's stable summary source identifies one mounted page session.
+  const pageSummarySource = useRef<object | null>(null);
   const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const invitationRequest = useRef(0);
   const invitationVersion = useRef(0);
@@ -164,17 +166,28 @@ export function NotificationsBell() {
   // counts are authoritative for the badge while both surfaces are mounted.
   useEffect(() => {
     if (!isApiEnabled() || user === null) return;
-    return onInboxSummary(summarySource, (next, nextInvitationCount) => {
-      countVersion.current += 1;
-      if (next !== null) {
-        countsRef.current = next;
-        setCounts(next);
-      }
-      // A null invitation component means the page feed is loading/failed.
-      // Keep the last known badge rather than replacing it with zero.
-      if (nextInvitationCount !== null)
-        setPageInvitationCount(nextInvitationCount);
-    });
+    return onInboxSummary(
+      summarySource,
+      (next, nextInvitationCount, nextSummarySource) => {
+        countVersion.current += 1;
+        const newPageSession = pageSummarySource.current !== nextSummarySource;
+        pageSummarySource.current = nextSummarySource;
+        if (newPageSession) {
+          // A page opened through a link/Back does not pass through the bell
+          // handler; invalidate the old page snapshot as soon as the new
+          // session announces itself.
+          setPageInvitationCount(null);
+        }
+        if (next !== null) {
+          countsRef.current = next;
+          setCounts(next);
+        }
+        // A null invitation component means the page feed is loading/failed.
+        // Keep the last known badge rather than replacing it with zero.
+        if (nextInvitationCount !== null)
+          setPageInvitationCount(nextInvitationCount);
+      },
+    );
   }, [summarySource, user]);
 
   /**

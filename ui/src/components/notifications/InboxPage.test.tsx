@@ -32,6 +32,7 @@ import { I18nProvider } from "@/i18n";
 import { BoardProvider } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
 import { inboxTabFromSearch } from "@/utils/inbox-tab";
+import { resetInboxSummary } from "@/utils/inbox-summary-events";
 
 const NOW = 1_700_000_000_000;
 
@@ -204,6 +205,12 @@ function InboxRouteHarness() {
       <button type="button" onClick={() => navigate("/inbox")}>
         Open inbox route
       </button>
+      <button type="button" onClick={() => navigate("/board/b-1")}>
+        Leave inbox route
+      </button>
+      <button type="button" onClick={() => navigate("/inbox?tab=invitations")}>
+        Re-enter inbox link
+      </button>
       <LocationProbe />
       {location.pathname === "/inbox" ? <InboxPage /> : null}
     </>
@@ -244,6 +251,7 @@ describe("InboxPage (INBOX-04)", () => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
+    resetInboxSummary();
   });
 
   afterEach(() => {
@@ -1055,6 +1063,72 @@ describe("InboxPage (INBOX-04)", () => {
     await waitForPage();
 
     expect(await screen.findByText("Could not load the inbox.")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2"),
+    );
+  });
+
+  it("does not reuse a stale page count when re-entering by a link", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const row = item({
+      id: "m1",
+      type: "comment.mention",
+      title: "Unread mention",
+    });
+    let invitationsFail = false;
+    const base = notificationsHandler(server, () => page([row]));
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        // The bell's count snapshot differs from the page's row snapshot so
+        // the test can prove which summary the badge is using.
+        return Response.json(
+          url.searchParams.get("limit") === "1"
+            ? page([], { all: 5, mentions: 5 })
+            : page([row]),
+        );
+      }
+      if (invitationsFail && url.pathname === "/api/v1/invitations") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return base(input, init);
+    };
+    renderRouteHarness(handler);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("5"),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open inbox route" }),
+    );
+    await waitForPage();
+    // The page's summary (1 unread, 0 invitations) replaced the bell's 5.
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1"),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Leave inbox route" }),
+    );
+    server.invitations.push({ ...INVITATION });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("6"),
+    );
+
+    invitationsFail = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Re-enter inbox link" }),
+    );
+    await waitForPage();
+    expect(
+      await screen.findByText("Could not load board invitations."),
+    ).toBeVisible();
+    // The new page session invalidated the old 0; the bell's known invite is
+    // used until this page can announce a real invitation snapshot.
     await waitFor(() =>
       expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2"),
     );
