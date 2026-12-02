@@ -11,7 +11,7 @@ import type {
 } from "@janosik/shared";
 
 import { api } from "@/api/client";
-import { AuthProvider } from "@/auth/AuthContext";
+import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -49,6 +49,15 @@ function LocationProbe() {
   );
 }
 
+function SignOutProbe() {
+  const { logout } = useAuth();
+  return (
+    <button type="button" onClick={() => void logout()}>
+      Sign out
+    </button>
+  );
+}
+
 function renderBell(
   server: FakeServer,
   handler: FetchHandler = server.handle,
@@ -66,6 +75,7 @@ function renderBell(
                   <AuthProvider>
                     <BoardProvider>
                       <LocationProbe />
+                      <SignOutProbe />
                       <NotificationsBell />
                     </BoardProvider>
                   </AuthProvider>
@@ -522,6 +532,76 @@ describe("NotificationsBell (INBOX-12)", () => {
     expect(bell).toHaveAccessibleName(
       "Inbox, 3 new: 2 unread updates · 1 invitation",
     );
+  });
+
+  it("does not replay a previous user's summary after logout", async () => {
+    const serverA = new FakeServer();
+    const first = renderBell(serverA, serverA.handle, "/inbox");
+    await screen.findByTestId("notifications-bell");
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3"),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-bell")).toBeNull(),
+    );
+    first.unmount();
+
+    const serverB = new FakeServer();
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return serverB.handle(input, init);
+    };
+    renderBell(serverB, handler);
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(bell).toHaveAccessibleName("Inbox"));
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
+  });
+
+  it("does not replay a previous user's summary after auth loss", async () => {
+    const serverA = new FakeServer();
+    const first = renderBell(serverA, serverA.handle, "/inbox");
+    await screen.findByTestId("notifications-bell");
+    act(() =>
+      announceInboxSummary(
+        {},
+        { all: 2, mentions: 1, approvals: 1, system: 0 },
+        1,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("notifications-badge")).toHaveTextContent("3"),
+    );
+
+    act(() => api.onAuthLost?.());
+    await waitFor(() =>
+      expect(screen.queryByTestId("notifications-bell")).toBeNull(),
+    );
+    first.unmount();
+
+    const serverB = new FakeServer();
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      return serverB.handle(input, init);
+    };
+    renderBell(serverB, handler);
+    const bell = await screen.findByTestId("notifications-bell");
+    await waitFor(() => expect(bell).toHaveAccessibleName("Inbox"));
+    expect(screen.queryByTestId("notifications-badge")).toBeNull();
   });
 
   it("keeps the last badge while the count endpoint is unavailable", async () => {

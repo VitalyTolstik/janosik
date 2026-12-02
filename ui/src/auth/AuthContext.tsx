@@ -21,6 +21,7 @@ import {
   getImpersonationToken,
 } from "@/impersonation";
 import { setSessionHint } from "@/auth/session-hint";
+import { resetInboxSummary } from "@/utils/inbox-summary-events";
 
 /**
  * Session state (TASK-29).
@@ -102,6 +103,9 @@ export { AuthContext };
 function clearSessionCaches(): void {
   clearAvatarCache();
   clearCommentDrafts();
+  // The inbox summary replay cache is per signed-in user. A logout or 401
+  // must not leak user A's aggregate badge into user B's late subscription.
+  resetInboxSummary();
 }
 
 export function AuthProvider({
