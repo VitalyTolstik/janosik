@@ -481,6 +481,21 @@ describe("AccountDialog (TASK-36.1)", () => {
     );
   });
 
+  it("consumes a language handoff when the deep-linked panel closes", async () => {
+    const server = new FakeServer();
+    renderAccount(server, server.handle, "/board/b-1?lng=ru&account=tokens");
+    expect(await screen.findByTestId("account-dialog")).toBeVisible();
+
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("account-dialog")).toBeNull(),
+    );
+    expect(screen.getByTestId("account-location").textContent).toBe(
+      "/board/b-1",
+    );
+  });
+
   it("switches between the sections without closing", async () => {
     const server = new FakeServer();
     await openPanel(server);

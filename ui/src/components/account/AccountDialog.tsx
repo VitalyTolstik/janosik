@@ -39,6 +39,7 @@ import {
   isAccountSection,
   type AccountSection,
 } from "@/utils/account-nav";
+import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   clearBoardScreen,
@@ -215,7 +216,7 @@ export function AccountDialog({
   const selectSection = (next: AccountSection) => {
     setSection(next);
     if (searchParams.has(ACCOUNT_QUERY_PARAM)) {
-      const params = new URLSearchParams(searchParams);
+      const params = copySearchParamsWithoutLanguageHandoff(searchParams);
       params.set(ACCOUNT_QUERY_PARAM, next);
       setSearchParams(params, { replace: true });
     }
@@ -236,7 +237,7 @@ export function AccountDialog({
     }
     setOpen(next);
     if (!next && searchParams.has(ACCOUNT_QUERY_PARAM)) {
-      const params = new URLSearchParams(searchParams);
+      const params = copySearchParamsWithoutLanguageHandoff(searchParams);
       params.delete(ACCOUNT_QUERY_PARAM);
       setSearchParams(params, { replace: true });
     }
