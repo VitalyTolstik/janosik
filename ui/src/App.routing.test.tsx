@@ -60,11 +60,16 @@ describe("BrowserRouter routing", () => {
     expect(
       await screen.findByRole("heading", { name: "Inbox" }, { timeout: 5000 }),
     ).toBeVisible();
-    expect(screen.getByTestId("inbox-tab-invitations")).toHaveAttribute(
+    expect(await screen.findByTestId("inbox-tab-invitations")).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(screen.getByText("Personal inbox")).toBeVisible();
+    expect(
+      (await screen.findByTestId("inbox-page")).closest(
+        "[data-workspace-panel]",
+      ),
+    ).not.toBeNull();
+    expect(screen.getByTestId("board-main")).toBeVisible();
     expect(screen.queryByText("Page not found")).toBeNull();
   });
 

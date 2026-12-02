@@ -44,6 +44,7 @@ export class CommentRevisionsService {
     commentId: string,
     cursorRaw?: string,
     limitRaw?: string,
+    cardId?: string,
   ): Promise<CommentRevisionPage> {
     // One repeatable-read snapshot keeps the live row, the §3.5 pair and the
     // returned page consistent while an edit may be committing alongside.
@@ -52,6 +53,7 @@ export class CommentRevisionsService {
         const comment = await tx.comment.findFirst({
           where: {
             id: commentId,
+            cardId,
             deletedAt: null,
             card: {
               deletedAt: null,

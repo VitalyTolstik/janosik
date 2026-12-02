@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
+import { History, Loader2 } from "lucide-react";
 import type {
   CommentHistoryIncompleteReason,
   CommentRevisionCause,
@@ -9,6 +9,7 @@ import type {
 } from "@janosik/shared";
 
 import { api, ApiError } from "@/api/client";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,6 +38,8 @@ type Status = "loading" | "ready" | "error";
 
 interface CommentHistoryDialogProps {
   open: boolean;
+  embedded?: boolean;
+  issueKey?: string;
   commentId: string;
   boardId: string;
   cardId: string;
@@ -84,6 +87,8 @@ function erasesHistory(page: CommentRevisionPage): boolean {
  */
 export function CommentHistoryDialog({
   open,
+  embedded = false,
+  issueKey,
   commentId,
   boardId,
   cardId,
@@ -93,6 +98,7 @@ export function CommentHistoryDialog({
   const { t, lang } = useI18n();
   const hour12 = useHour12();
   const { activity } = useBoardLive();
+  const scopeCardId = embedded ? cardId : undefined;
 
   const [status, setStatus] = useState<Status>("loading");
   const [items, setItems] = useState<CommentRevisionDto[]>([]);
@@ -213,6 +219,7 @@ export function CommentHistoryDialog({
           commentId,
           undefined,
           PAGE_SIZE,
+          scopeCardId,
         );
         if (seq !== seqRef.current) return;
         itemsRef.current = page.items;
@@ -237,7 +244,13 @@ export function CommentHistoryDialog({
         setStatus("error");
       }
     },
-    [commentId, keepFocusOutOfUnmountingContent, onOpenChange, reset],
+    [
+      commentId,
+      keepFocusOutOfUnmountingContent,
+      onOpenChange,
+      reset,
+      scopeCardId,
+    ],
   );
 
   useEffect(() => {
@@ -282,7 +295,12 @@ export function CommentHistoryDialog({
     setLoadingOlder(true);
     setOlderError(false);
     try {
-      const page = await api.listCommentRevisions(commentId, cursor, PAGE_SIZE);
+      const page = await api.listCommentRevisions(
+        commentId,
+        cursor,
+        PAGE_SIZE,
+        scopeCardId,
+      );
       if (session !== sessionRef.current) return;
       if (erasesHistory(page)) {
         if (page.items.length === 0) {
@@ -336,6 +354,7 @@ export function CommentHistoryDialog({
     }
   }, [
     commentId,
+    scopeCardId,
     clearHistory,
     loadFirst,
     loadingOlder,
@@ -377,7 +396,12 @@ export function CommentHistoryDialog({
     const seq = seqRef.current;
     const session = sessionRef.current;
     try {
-      const page = await api.listCommentRevisions(commentId, undefined, 1);
+      const page = await api.listCommentRevisions(
+        commentId,
+        undefined,
+        1,
+        scopeCardId,
+      );
       if (session !== sessionRef.current) return;
       if (clearsHistory(page)) {
         // A privacy clear wins even if a page load started after this recheck
@@ -417,7 +441,7 @@ export function CommentHistoryDialog({
         onOpenChange(false);
       }
     }
-  }, [clearHistory, commentId, loadFirst, onOpenChange, reset]);
+  }, [clearHistory, commentId, scopeCardId, loadFirst, onOpenChange, reset]);
 
   useEffect(() => {
     if (!open) return;
@@ -467,6 +491,182 @@ export function CommentHistoryDialog({
           })
         : t("comment.history.banner.generic");
 
+  const subtitle =
+    editedAt === undefined
+      ? t("comment.history.description")
+      : t("comment.history.subtitle", {
+          date: formatDate(editedAt, lang, hour12),
+        });
+  const content = (
+    <>
+      {banner !== null ? (
+        <p
+          role="status"
+          data-testid="comment-history-banner"
+          data-reason={reason ?? undefined}
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-ui-body leading-relaxed text-foreground"
+        >
+          {banner}
+        </p>
+      ) : null}
+
+      {stale ? (
+        <div
+          role="status"
+          data-testid="comment-history-stale"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-ui-label text-muted-foreground"
+        >
+          <span>{t("comment.history.stale")}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="comment-history-refresh"
+            className="max-md:min-h-11 no-hover:min-h-11"
+            onClick={() => {
+              keepFocusInDialog();
+              void loadFirst(true);
+            }}
+          >
+            {t("comment.history.refresh")}
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto pr-1">
+        {status === "loading" ? (
+          <SkeletonRegion
+            label={t("comment.history.loading")}
+            testId="comment-history-loading"
+            className="space-y-2"
+          >
+            <div className="space-y-2">
+              {Array.from({ length: 3 }, (_, index) => (
+                <div
+                  key={index}
+                  className="h-20 w-full rounded-lg border border-border/50 bg-skeleton/40"
+                />
+              ))}
+            </div>
+          </SkeletonRegion>
+        ) : status === "error" ? (
+          <div
+            role="alert"
+            data-testid="comment-history-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
+          >
+            <span>{t("comment.history.loadError")}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="comment-history-retry"
+              className="max-md:min-h-11 no-hover:min-h-11"
+              onClick={() => {
+                keepFocusInDialog();
+                void loadFirst(true);
+              }}
+            >
+              {t("comment.history.retry")}
+            </Button>
+          </div>
+        ) : items.length === 0 ? (
+          <p
+            data-testid="comment-history-empty"
+            className="rounded-md border border-dashed border-border/70 px-3 py-6 text-center text-ui-body text-muted-foreground"
+          >
+            {t("comment.history.empty")}
+          </p>
+        ) : (
+          <>
+            <ol
+              className="space-y-2"
+              data-testid="comment-history-list"
+              aria-label={t("comment.history.listLabel")}
+            >
+              {items.map((revision) => (
+                <RevisionItem key={revision.id} revision={revision} />
+              ))}
+            </ol>
+
+            {nextCursor !== null ? (
+              <Button
+                ref={showOlderRef}
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loadingOlder}
+                data-testid="comment-history-show-older"
+                className="max-md:min-h-11 no-hover:min-h-11"
+                onClick={() => {
+                  keepFocusInDialog();
+                  void loadOlder();
+                }}
+              >
+                {loadingOlder ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {t("comment.history.showOlder")}
+              </Button>
+            ) : (
+              <p
+                ref={endRef}
+                tabIndex={-1}
+                data-testid="comment-history-end"
+                className="rounded text-ui-meta text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t("comment.history.end")}
+              </p>
+            )}
+
+            {olderError ? (
+              <div
+                role="alert"
+                data-testid="comment-history-older-error"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
+              >
+                <span>{t("comment.history.olderError")}</span>
+                <Button
+                  ref={olderRetryRef}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="comment-history-older-retry"
+                  className="max-md:min-h-11 no-hover:min-h-11"
+                  onClick={() => {
+                    keepFocusInDialog();
+                    void loadOlder();
+                  }}
+                >
+                  {t("comment.history.retry")}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+    </>
+  );
+  if (embedded) {
+    return (
+      <WorkspacePanel
+        id="comment-history"
+        title={t("comment.history.title")}
+        subtitle={issueKey ?? subtitle}
+        icon={History}
+      >
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          data-testid="comment-history-dialog"
+          data-reason={reason ?? undefined}
+          className="space-y-3 outline-none"
+        >
+          {content}
+        </div>
+      </WorkspacePanel>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -479,161 +679,10 @@ export function CommentHistoryDialog({
       >
         <DialogHeader className="pr-12">
           <DialogTitle>{t("comment.history.title")}</DialogTitle>
-          <DialogDescription>
-            {editedAt === undefined
-              ? t("comment.history.description")
-              : t("comment.history.subtitle", {
-                  date: formatDate(editedAt, lang, hour12),
-                })}
-          </DialogDescription>
+          <DialogDescription>{subtitle}</DialogDescription>
         </DialogHeader>
 
-        {banner !== null ? (
-          <p
-            role="status"
-            data-testid="comment-history-banner"
-            data-reason={reason ?? undefined}
-            className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-ui-body leading-relaxed text-foreground"
-          >
-            {banner}
-          </p>
-        ) : null}
-
-        {stale ? (
-          <div
-            role="status"
-            data-testid="comment-history-stale"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-ui-label text-muted-foreground"
-          >
-            <span>{t("comment.history.stale")}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="comment-history-refresh"
-              className="max-md:min-h-11 no-hover:min-h-11"
-              onClick={() => {
-                keepFocusInDialog();
-                void loadFirst(true);
-              }}
-            >
-              {t("comment.history.refresh")}
-            </Button>
-          </div>
-        ) : null}
-
-        <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto pr-1">
-          {status === "loading" ? (
-            <SkeletonRegion
-              label={t("comment.history.loading")}
-              testId="comment-history-loading"
-              className="space-y-2"
-            >
-              <div className="space-y-2">
-                {Array.from({ length: 3 }, (_, index) => (
-                  <div
-                    key={index}
-                    className="h-20 w-full rounded-lg border border-border/50 bg-skeleton/40"
-                  />
-                ))}
-              </div>
-            </SkeletonRegion>
-          ) : status === "error" ? (
-            <div
-              role="alert"
-              data-testid="comment-history-error"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
-            >
-              <span>{t("comment.history.loadError")}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="comment-history-retry"
-                className="max-md:min-h-11 no-hover:min-h-11"
-                onClick={() => {
-                  keepFocusInDialog();
-                  void loadFirst(true);
-                }}
-              >
-                {t("comment.history.retry")}
-              </Button>
-            </div>
-          ) : items.length === 0 ? (
-            <p
-              data-testid="comment-history-empty"
-              className="rounded-md border border-dashed border-border/70 px-3 py-6 text-center text-ui-body text-muted-foreground"
-            >
-              {t("comment.history.empty")}
-            </p>
-          ) : (
-            <>
-              <ol
-                className="space-y-2"
-                data-testid="comment-history-list"
-                aria-label={t("comment.history.listLabel")}
-              >
-                {items.map((revision) => (
-                  <RevisionItem key={revision.id} revision={revision} />
-                ))}
-              </ol>
-
-              {nextCursor !== null ? (
-                <Button
-                  ref={showOlderRef}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={loadingOlder}
-                  data-testid="comment-history-show-older"
-                  className="max-md:min-h-11 no-hover:min-h-11"
-                  onClick={() => {
-                    keepFocusInDialog();
-                    void loadOlder();
-                  }}
-                >
-                  {loadingOlder ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : null}
-                  {t("comment.history.showOlder")}
-                </Button>
-              ) : (
-                <p
-                  ref={endRef}
-                  tabIndex={-1}
-                  data-testid="comment-history-end"
-                  className="rounded text-ui-meta text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {t("comment.history.end")}
-                </p>
-              )}
-
-              {olderError ? (
-                <div
-                  role="alert"
-                  data-testid="comment-history-older-error"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
-                >
-                  <span>{t("comment.history.olderError")}</span>
-                  <Button
-                    ref={olderRetryRef}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="comment-history-older-retry"
-                    className="max-md:min-h-11 no-hover:min-h-11"
-                    onClick={() => {
-                      keepFocusInDialog();
-                      void loadOlder();
-                    }}
-                  >
-                    {t("comment.history.retry")}
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
+        {content}
       </DialogContent>
     </Dialog>
   );

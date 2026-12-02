@@ -35,8 +35,13 @@ import { routes } from "@/routes";
  * a MEMBER/VIEWER sees the same evidence read-only, and an agent token cannot
  * drive the control plane at all.
  */
-export function AgentDetailPage() {
-  const { tokenId = "" } = useParams();
+export function AgentDetailPage({
+  embedded = false,
+  workspaceTokenId,
+}: { embedded?: boolean; workspaceTokenId?: string } = {}) {
+  const { tokenId: routeTokenId = "" } = useParams();
+  const tokenId = workspaceTokenId ?? routeTokenId;
+  const Surface = embedded ? "section" : "main";
   const { t } = useI18n();
   const state = useAgentSessions();
   useEffect(() => {
@@ -64,7 +69,7 @@ export function AgentDetailPage() {
 
   if (state.loading) {
     return (
-      <main className="flex min-h-0 flex-1 flex-col px-4 pt-4 pb-4 sm:px-6">
+      <Surface className="flex min-h-0 flex-1 flex-col px-4 pt-4 pb-4 sm:px-6">
         <SkeletonRegion
           label={t("agents.loading")}
           testId="agent-detail-loading"
@@ -74,13 +79,13 @@ export function AgentDetailPage() {
           <Skeleton variant="card" height={140} />
           <Skeleton variant="card" height={180} />
         </SkeletonRegion>
-      </main>
+      </Surface>
     );
   }
 
   if (state.error && state.rows.length === 0) {
     return (
-      <main className="flex flex-1 items-center justify-center p-6">
+      <Surface className="flex flex-1 items-center justify-center p-6">
         <div
           className="max-w-md rounded-xl border border-danger/40 bg-danger/10 p-4 text-center"
           data-testid="agent-detail-error"
@@ -99,13 +104,13 @@ export function AgentDetailPage() {
             {t("agents.retry")}
           </Button>
         </div>
-      </main>
+      </Surface>
     );
   }
 
   if (group === undefined) {
     return (
-      <main className="flex flex-1 items-center justify-center p-6">
+      <Surface className="flex flex-1 items-center justify-center p-6">
         <div
           className="flex max-w-md flex-col items-center gap-3 text-center"
           data-testid="agent-not-found"
@@ -133,7 +138,7 @@ export function AgentDetailPage() {
             </Link>
           </Button>
         </div>
-      </main>
+      </Surface>
     );
   }
 
@@ -143,23 +148,25 @@ export function AgentDetailPage() {
   const readOnly = !canControlAny && live.length > 0;
 
   return (
-    <main
+    <Surface
       className="flex min-h-0 w-full flex-1 flex-col px-4 pt-4 pb-4 sm:px-6"
       data-testid="agent-detail-page"
     >
-      <div className="mb-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          asChild
-          className="-ml-2 max-md:min-h-11"
-        >
-          <Link to={routes.agents} data-testid="agent-back">
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-            {t("agents.back")}
-          </Link>
-        </Button>
-      </div>
+      {embedded ? null : (
+        <div className="mb-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            asChild
+            className="-ml-2 max-md:min-h-11"
+          >
+            <Link to={routes.agents} data-testid="agent-back">
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+              {t("agents.back")}
+            </Link>
+          </Button>
+        </div>
+      )}
 
       <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
@@ -292,7 +299,7 @@ export function AgentDetailPage() {
           onSaved={(session) => state.replaceSession(session)}
         />
       ) : null}
-    </main>
+    </Surface>
   );
 }
 

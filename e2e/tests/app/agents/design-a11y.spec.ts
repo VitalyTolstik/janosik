@@ -41,12 +41,14 @@ test("board-scope combobox follows the ARIA keyboard model", async ({
 }) => {
   await board.open(page);
   await openAgents(page);
-  const scope = page.getByTestId("agents-header-scope");
+  // `/agents` sits in the shared panel now, so the toolbar board filter is
+  // the same BoardScopeSelect instead of the old standalone header scope.
+  const scope = page.getByTestId("agents-filter-board");
   await scope.focus();
 
   await page.keyboard.press("ArrowDown");
   await expect(scope).toHaveAttribute("aria-expanded", "true");
-  const listbox = page.getByTestId("agents-header-scope-listbox");
+  const listbox = page.getByTestId("agents-filter-board-listbox");
   await expect(listbox).toBeVisible();
   const listboxBg = await listbox.evaluate(
     (node) => getComputedStyle(node).backgroundColor,
@@ -317,12 +319,14 @@ test("header gutters stay route-appropriate", async ({ page, createUser }) => {
   // Non-board app shell keeps the original 24 px tablet gutters.
   await page.setViewportSize({ width: 768, height: 900 });
   await page.goto(appUrl);
+  await expect(page.locator("html")).toHaveClass(/__janosik-ready/);
   await expect(page.locator("header").first()).toBeVisible();
   expect(await gutters()).toEqual({ left: "24px", right: "24px" });
 
   // The agents shell keeps its explicit 14 px edge at desktop width.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("agents", appUrl).href);
+  await expect(page.locator("html")).toHaveClass(/__janosik-ready/);
   await expect(page.getByTestId("agents-page")).toBeVisible();
   expect(await gutters()).toEqual({ left: "14px", right: "14px" });
 });

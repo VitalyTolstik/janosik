@@ -265,8 +265,14 @@ test("admin content and boards navigation keep the app base", async ({
   board,
 }) => {
   const agents = appLink("agents");
+  const agentsUrl = new URL(agents);
   await signInAt(page, board.user, agents);
-  await expect(page).toHaveURL(agents);
+  // The panel pins the background board in `workspaceBoard`; the app base is
+  // the invariant this admin test guards.
+  await expect(page).toHaveURL(
+    (url) =>
+      url.origin === agentsUrl.origin && url.pathname === agentsUrl.pathname,
+  );
   await expect(page.getByTestId("agents-page")).toBeVisible();
 
   await loginAsMaster(page, ownerCredentials());

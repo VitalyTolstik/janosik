@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { Epic } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
@@ -33,6 +33,14 @@ import { EpicDetailDialog } from "@/components/board/EpicDetailDialog";
 import type { EpicFormValues } from "@/components/board/EpicForm";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useBoardView } from "@/components/board/BoardViewProvider";
+import { CommentHistoryDialog } from "@/components/board/CommentHistoryDialog";
+import { useBoardSearch } from "@/components/workspace/use-board-search";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import {
+  clearBoardScreen,
+  COMMENT_HISTORY,
+  readWorkspaceRoute,
+} from "@/components/workspace/workspace-route";
 import { ViewSwitcher } from "@/components/board/ViewSwitcher";
 import { BoardAppearanceMenu } from "@/components/board/BoardAppearanceMenu";
 import { SavedViewsMenuBoundary } from "@/components/board/SavedViewsMenuBoundary";
@@ -127,8 +135,14 @@ export function BoardSection() {
   // link and browser Back/Forward all carry the same filtered view. Writes
   // use `replace` so typing a query does not fill the history with a step per
   // keystroke; the open-card param (`?card=`) is preserved by the serializer.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { state: locationState } = useLocation();
+  const [searchParams, setSearchParams] = useBoardSearch(board?.id);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const workspace = useOptionalWorkspacePanel();
+  const { state: locationState } = location;
+  const screen = useMemo(() => readWorkspaceRoute(location).screen, [location]);
+  const historyId =
+    workspace && screen?.kind === "comment-history" ? screen.id : null;
   const boardLoaded = board !== undefined;
   const boardEpics = board?.epics;
   const knownEpicIds = useMemo(
@@ -337,9 +351,7 @@ export function BoardSection() {
     target: HTMLElement;
   } | null>(null);
   // A card link takes precedence if an address explicitly contains both IDs.
-  const epicParam = searchParams.get("card")
-    ? null
-    : searchParams.get(EPIC_DETAIL_PARAM);
+  const epicParam = screen?.kind === "epic" ? screen.id : null;
   const detailEntry = epicParam === null ? undefined : epics?.get(epicParam);
   const closeEpicDetail = useCallback(() => {
     setSearchParams(
@@ -578,11 +590,10 @@ export function BoardSection() {
         epicDetailOpener.current = focus ? { epicId, target: focus } : null;
         setSearchParams(
           (current) => {
-            const next = copySearchParamsWithoutLanguageHandoff(current);
+            const next = clearBoardScreen(
+              copySearchParamsWithoutLanguageHandoff(current),
+            );
             next.set(EPIC_DETAIL_PARAM, epicId);
-            next.delete("card");
-            next.delete("comment");
-            next.delete("attachment");
             return next;
           },
           { state: action === "edit" ? { editEpic: epicId } : null },
@@ -655,179 +666,114 @@ export function BoardSection() {
       ? tableOrder.ids
       : visibleCardIds;
 
-  // The open card mirrors the `?card=` URL param (shareable card links and
-  // the global-search "open the card itself" behaviour): navigating with the
-  // param opens the dialog in any view; closing the dialog clears the param.
-  // Every open path — click included — writes the param, so the address bar
-  // is always a copy-pasteable link to the open card.
-  const [openCardId, setOpenCardId] = useState<string | null>(null);
-  // The card deliberately closed a moment ago. The close handler clears the
-  // `?card=` param asynchronously; a board update landing in that window
-  // (e.g. the server commit of a "Duplicate card" click) would otherwise
-  // re-run this effect with the stale param and reopen the just-closed
-  // dialog — the "closed → flashed open → closed" churn. The marker only
-  // suppresses the SAME card and resets once the URL caught up, so deep
-  // links and browser Back keep working.
-  const closedCardRef = useRef<string | null>(null);
-  // The dead card id already reported, so StrictMode's double effect never
-  // toasts the same miss twice.
-  const missingCardRef = useRef<string | null>(null);
-  // A card that belongs to the board (e.g. an archived card listed by the
-  // summary) but whose summary/detail has not loaded yet.
-  const resolvingCardRef = useRef<string | null>(null);
+  // The URL is the only selection. Card detail resolves asynchronously
+  // for partial server boards, and a response from a previous URL may not
+  // overwrite the next screen.
+  const cardParam =
+    screen?.kind === "card"
+      ? screen.id
+      : screen?.kind === "comment-history"
+        ? screen.card
+        : null;
+  const openCardId =
+    board &&
+    cardParam &&
+    Object.prototype.hasOwnProperty.call(board.cards, cardParam)
+      ? cardParam
+      : null;
+  const knownCard = board && hasCard(board, cardParam);
+  const closedCard = useRef<string | null>(null);
   useEffect(() => {
-    const cardParam = searchParams.get("card");
-    const cardExists = board !== undefined && hasCard(board, cardParam);
-    // A `?card=` that is not on this board (typo, deleted card, stale link):
-    // drop the dead param so the address bar stops advertising a card that
-    // cannot open, and say why nothing happened. The board must be loaded
-    // first, or a cold boot would strip a valid deep link before it resolves.
-    if (cardParam && board && !cardExists) {
-      // The card the user just closed (or deleted) is not "missing": the
-      // close handler clears the deep link, but the board update can land
-      // one render before the param cleanup settles. Only a card that was
-      // not just closed with the dialog still reports.
-      const justClosed = closedCardRef.current === cardParam;
-      const strip = () => {
-        const next = copySearchParamsWithoutLanguageHandoff(searchParams);
-        // The row params only ever accompany a live card deep link.
-        next.delete("card");
-        next.delete("comment");
-        next.delete("attachment");
-        setSearchParams(next, { replace: true });
-      };
-      // TASK-200.9: the read model loads only the first page per column, so
-      // a deep link can name a card whose summary has not arrived yet. Ask
-      // for that one card's detail before declaring it missing; the detail
-      // read also proves it belongs to this board.
-      if (serverMode && !justClosed && missingCardRef.current !== cardParam) {
-        missingCardRef.current = cardParam;
-        void loadCardDetail(board.id, cardParam)
-          .then((card) => {
-            if (card !== null) {
-              setOpenCardId(cardParam);
-              return;
-            }
-            if (missingCardRef.current === cardParam) {
-              toast.error(t("card.notFound"));
-            }
-            strip();
-          })
-          .catch(() => {
-            // A transient failure keeps the deep link in the address bar so
-            // a later load can still resolve it (and retry the detail read).
-            missingCardRef.current = null;
-          });
-        return;
-      }
-      if (!justClosed && missingCardRef.current !== cardParam) {
-        missingCardRef.current = cardParam;
-        toast.error(t("card.notFound"));
-      }
-      strip();
+    if (!cardParam) {
+      closedCard.current = null;
       return;
     }
     if (
-      cardParam &&
-      board &&
-      cardExists &&
-      board.cards[cardParam] === undefined
-    ) {
-      // The id is proven to belong to the board (archived ids are complete in
-      // the summary) but its detail has not streamed in. Open only after the
-      // detail read lands; the dialog never mounts with a half card.
-      if (resolvingCardRef.current !== cardParam) {
-        resolvingCardRef.current = cardParam;
-        void loadCardDetail(board.id, cardParam)
-          .then((card) => {
-            if (card !== null) {
-              setOpenCardId(cardParam);
-              return;
-            }
-            if (missingCardRef.current !== cardParam) {
-              missingCardRef.current = cardParam;
-              toast.error(t("card.notFound"));
-            }
-            const next = copySearchParamsWithoutLanguageHandoff(searchParams);
-            next.delete("card");
-            next.delete("comment");
-            next.delete("attachment");
-            setSearchParams(next, { replace: true });
-          })
-          .catch(() => {
-            resolvingCardRef.current = null;
-          });
-      }
+      !boardId ||
+      openCardId ||
+      closedCard.current === cardParam ||
+      (!serverMode && knownCard)
+    )
       return;
+    let cancelled = false;
+    const reportMissing = () => {
+      if (cancelled) return;
+      toast.error(t("card.notFound"));
+      setSearchParams(
+        (current) =>
+          clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
+        { replace: true },
+      );
+    };
+    if (serverMode) {
+      void loadCardDetail(boardId, cardParam)
+        .then((card) => {
+          if (card === null) reportMissing();
+        })
+        .catch(() => {
+          if (!cancelled) toast.error(t("sync.loadFailed"));
+        });
+    } else {
+      reportMissing();
     }
-    if (cardParam && cardExists) {
-      // A marker for a different card must not outlive the navigation: it
-      // could otherwise suppress a later genuine "missing card" toast.
-      if (
-        closedCardRef.current !== null &&
-        closedCardRef.current !== cardParam
-      ) {
-        closedCardRef.current = null;
-      }
-      if (openCardId !== cardParam && closedCardRef.current !== cardParam) {
-        setOpenCardId(cardParam);
-      }
-    } else if (!cardParam && openCardId) {
-      // The param disappeared without the dialog closing itself (browser
-      // Back after a click-open) — close the dialog with it.
-      setOpenCardId(null);
-    }
-    if (!cardParam) {
-      closedCardRef.current = null;
-      missingCardRef.current = null;
-      resolvingCardRef.current = null;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to URL changes only; including openCardId would reopen the dialog right after the user closes it (the close handler clears the param asynchronously)
+    return () => {
+      cancelled = true;
+    };
   }, [
-    searchParams,
-    board,
-    serverMode,
+    boardId,
+    cardParam,
+    knownCard,
     loadCardDetail,
+    openCardId,
+    serverMode,
     setSearchParams,
     t,
     toast,
   ]);
+
   const handleCardClick = useCallback(
     (cardId: string) => {
-      setOpenCardId(cardId);
-      // A history push, not a replace: Back then closes the dialog. The
-      // functional update keeps this callback stable across URL changes, so
-      // opening a card does not hand every table row a fresh `onOpen` prop.
-      // A plain card click starts at the top, so a leftover search deep link
-      // to a comment/attachment must not follow it.
+      if (screen?.kind === "card" && screen.id === cardId) return;
+      closedCard.current = null;
       setSearchParams((current) => {
-        const next = copySearchParamsWithoutLanguageHandoff(current);
+        const next = clearBoardScreen(
+          copySearchParamsWithoutLanguageHandoff(current),
+        );
         next.set("card", cardId);
-        next.delete(EPIC_DETAIL_PARAM);
-        next.delete("comment");
-        next.delete("attachment");
         return next;
       });
     },
-    [setSearchParams],
+    [screen, setSearchParams],
   );
 
   const closeCard = () => {
-    closedCardRef.current = openCardId;
-    setOpenCardId(null);
-    // The dialog can receive Escape while the click's URL update is still
-    // pending. Replace the URL even if the last render had no card param.
+    closedCard.current = cardParam;
     setSearchParams(
-      (current) => {
-        const next = copySearchParamsWithoutLanguageHandoff(current);
-        next.delete("card");
-        next.delete("comment");
-        next.delete("attachment");
-        return next;
-      },
+      (current) =>
+        clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
       { replace: true },
     );
   };
+  const [historyReturn, setHistoryReturn] = useState<{
+    cardId: string;
+    commentId: string;
+  }>();
+  const openCommentHistory = (commentId: string) => {
+    if (!cardParam) return;
+    setHistoryReturn({ cardId: cardParam, commentId });
+    const next = copySearchParamsWithoutLanguageHandoff(searchParams);
+    next.set(COMMENT_HISTORY, commentId);
+    navigate({ pathname: location.pathname, search: next.toString() });
+  };
+  const closeCommentHistory = useCallback(
+    (open: boolean) => {
+      if (open || !historyId) return;
+      const next = copySearchParamsWithoutLanguageHandoff(searchParams);
+      next.delete(COMMENT_HISTORY);
+      setSearchParams(next, { replace: true });
+    },
+    [historyId, searchParams, setSearchParams],
+  );
 
   if (!board) {
     return (
@@ -841,7 +787,10 @@ export function BoardSection() {
   // (TASK-177.13). The dialog scrolls to it and highlights it; an id that is
   // not in the loaded page/list is ignored, so the fallback is the card with
   // its dialog open at the top. The params never enable anything on their own.
-  const focusCommentId = searchParams.get("comment") ?? undefined;
+  const returnCommentId =
+    historyReturn?.cardId === openCardId ? historyReturn?.commentId : undefined;
+  const focusCommentId =
+    returnCommentId ?? searchParams.get("comment") ?? undefined;
   const focusAttachmentId = searchParams.get("attachment") ?? undefined;
   // Selection is a write affordance and only exists where cards are rows.
   const selectionEnabled = !readOnly && (view === "board" || view === "table");
@@ -997,15 +946,33 @@ export function BoardSection() {
         >
           <CardDialog
             cardId={openCardId}
-            open={openCardId !== null}
+            open={openCardId !== null && historyId === null}
             readOnly={readOnly}
-            focusCommentId={focusCommentId}
-            focusAttachmentId={focusAttachmentId}
+            focusCommentId={historyId === null ? focusCommentId : undefined}
+            focusAttachmentId={
+              historyId === null ? focusAttachmentId : undefined
+            }
+            onOpenCommentHistory={workspace ? openCommentHistory : undefined}
+            onWorkspaceBack={workspace?.back}
+            returnCommentId={historyId === null ? returnCommentId : undefined}
             onOpenChange={(open) => {
               if (!open) closeCard();
             }}
           />
         </ErrorBoundary>
+
+        {historyId !== null && openCardId !== null ? (
+          <CommentHistoryDialog
+            key={historyId}
+            embedded
+            open
+            boardId={board.id}
+            cardId={openCardId}
+            commentId={historyId}
+            issueKey={board.cards[openCardId]?.issueKey}
+            onOpenChange={closeCommentHistory}
+          />
+        ) : null}
 
         {detailEntry ? (
           <EpicDetailDialog

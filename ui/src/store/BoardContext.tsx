@@ -11,12 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  useLocation,
-  useNavigate,
-  useSearchParams,
-  matchPath,
-} from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   BOARD_CARD_DETAIL_BATCH_MAX,
@@ -95,6 +90,10 @@ import {
   type DebouncedPersistence,
 } from "@/utils/persistence";
 import { routes } from "@/routes";
+import {
+  readWorkspaceRoute,
+  WORKSPACE_BOARD,
+} from "@/components/workspace/workspace-route";
 import { conditionLabel } from "@/utils/workflow";
 import { useToast } from "@/components/Toast";
 import { useI18n } from "@/i18n";
@@ -749,8 +748,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // multi-card assignment batch). `archived=1` is the explicit safe route;
   // the card link remains the preferred, tighter deep link.
   const archivedView = searchParams.get("archived") === "1";
-  const routeBoardId =
-    matchPath(routes.boardPattern, location.pathname)?.params.boardId ?? null;
+  const address = readWorkspaceRoute(location);
+  const [recentBoardId, setRecentBoardId] = useState<string>();
+  const workspaceBoardId = address.params.get(WORKSPACE_BOARD);
+  const globalWorkspace = address.global !== null;
+  const workspaceBoard = globalWorkspace
+    ? (state.find(
+        (b) =>
+          b.id ===
+            (workspaceBoardId ??
+              recentBoardId ??
+              address.params.get("board")) &&
+          (!b.archivedAt || archivedView),
+      ) ?? state.find((b) => !b.archivedAt))
+    : undefined;
+  const routeBoardId = address.boardId ?? workspaceBoard?.id ?? null;
   // Read by hydration (which board to load first) and by the realtime
   // handlers, which outlive the render they were created in (U-5).
   const routeBoardIdRef = useRef(routeBoardId);
@@ -764,6 +776,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           (!b.archivedAt || hasCard(b, cardParam) || archivedView),
       )
     : undefined;
+  if (board && board.id !== recentBoardId) setRecentBoardId(board.id);
 
   // Latest state, readable from stable callbacks. `apply` below is the only
   // writer — and the only caller of `dispatchRaw` — so the ref is always the
@@ -1436,7 +1449,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     // A cold boot still has an empty `state` while the boards are on their
     // way: redirecting then would drop a `?card=` deep link (the URL is
     // replaced before the board it points at has loaded).
-    if (syncStatus !== "ready") return;
+    if (syncStatus !== "ready" || globalWorkspace) return;
     // The first-run picker holds the home route while it shows the created
     // board's success panel; closing it resumes the redirect.
     if (homeRedirectPaused && location.pathname === routes.home) return;
@@ -1462,7 +1475,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     const firstActive = state.find((b) => !b.archivedAt);
     const target = firstActive ? routes.board(firstActive.id) : routes.home;
     if (location.pathname !== target) {
-      navigate(target, { replace: true });
+      const search = isHome ? location.search : "";
+      navigate(
+        { pathname: target, search },
+        { replace: true, state: location.state },
+      );
     }
   }, [
     routeBoardId,
@@ -1473,6 +1490,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     archivedView,
     syncStatus,
     homeRedirectPaused,
+    globalWorkspace,
+    location.search,
+    location.state,
     toast,
     t,
   ]);
@@ -3267,7 +3287,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           <BoardAccessContext.Provider value={access}>
             <BoardIdentityContext.Provider value={identity}>
               <BoardStateContext.Provider value={stateValue}>
-                <BoardViewProvider>{children}</BoardViewProvider>
+                <BoardViewProvider boardId={board?.id}>
+                  {children}
+                </BoardViewProvider>
               </BoardStateContext.Provider>
             </BoardIdentityContext.Provider>
           </BoardAccessContext.Provider>

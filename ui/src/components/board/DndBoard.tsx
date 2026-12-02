@@ -998,6 +998,7 @@ export function DndBoard({
       onDragCancel={handleDragCancel}
     >
       <div
+        data-workspace-scroll="columns"
         className="flex min-h-0 flex-1 items-stretch gap-3 overflow-x-auto pb-4"
         style={epics ? EPIC_THEME : undefined}
       >

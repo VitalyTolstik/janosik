@@ -39,6 +39,7 @@ test("changing the password lets the account sign in with the new one", async ({
   ).toBeVisible();
 
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("account-dialog")).toBeHidden();
   await signOutThroughUi(page);
   await login(page, { ...account.user, password: NEW_PASSWORD });
   await expect(page.getByTestId("account-trigger")).toBeVisible();

@@ -1,0 +1,107 @@
+import { matchPath, type Location } from "react-router-dom";
+
+import { EPIC_DETAIL_PARAM, routes } from "@/routes";
+import { ACCOUNT_QUERY_PARAM, isAccountSection } from "@/utils/account-nav";
+
+export const WORKSPACE_BOARD = "workspaceBoard";
+export const COMMENT_HISTORY = "commentHistory";
+
+export function readWorkspaceRoute({
+  pathname,
+  search,
+}: Pick<Location, "pathname" | "search">) {
+  const params = new URLSearchParams(search);
+  const boardId = matchPath(routes.boardPattern, pathname)?.params.boardId;
+  const agentId = matchPath(routes.agentPattern, pathname)?.params.tokenId;
+  const section = params.get("section");
+  const detail =
+    section === "runs"
+      ? "run"
+      : section !== "sessions" && params.has("approval")
+        ? "approval"
+        : "session";
+  const detailId = params.get(detail);
+  const global = agentId
+    ? { kind: "agent" as const, id: decodeRouteId(agentId) }
+    : matchPath(routes.agents, pathname)
+      ? {
+          kind: "agents" as const,
+          detail: detailId ? { param: detail, id: detailId } : null,
+        }
+      : matchPath(routes.inbox, pathname)
+        ? { kind: "inbox" as const }
+        : null;
+
+  const account = params.get(ACCOUNT_QUERY_PARAM);
+  const card = boardId && params.get("card");
+  const epic = boardId && params.get(EPIC_DETAIL_PARAM);
+  const agents = boardId && params.get("agents");
+  const history = params.get(COMMENT_HISTORY);
+  const screen = agents
+    ? { kind: "board-agents" as const, tab: agents }
+    : card
+      ? history
+        ? { kind: "comment-history" as const, id: history, card }
+        : { kind: "card" as const, id: card }
+      : epic
+        ? { kind: "epic" as const, id: epic }
+        : isAccountSection(account) && (global || boardId || pathname === "/")
+          ? { kind: "account" as const, section: account }
+          : global;
+
+  return { boardId, global, screen, params };
+}
+
+function decodeRouteId(id: string) {
+  // matchPath (unlike useParams inside Routes) returns the raw segment.
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+}
+
+export function workspaceScreenKey(
+  location: Pick<Location, "pathname" | "search">,
+) {
+  const { screen } = readWorkspaceRoute(location);
+  return screen ? JSON.stringify(screen) : "";
+}
+
+export function boardWorkspaceParams(search: string | URLSearchParams) {
+  return new URLSearchParams(
+    [...new URLSearchParams(search)].filter(
+      ([key]) => key.startsWith("f.") || key === "archived",
+    ),
+  );
+}
+
+export function clearBoardScreen(params: URLSearchParams) {
+  for (const key of [
+    "card",
+    "comment",
+    "attachment",
+    COMMENT_HISTORY,
+    EPIC_DETAIL_PARAM,
+    "agents",
+    "approval",
+    ACCOUNT_QUERY_PARAM,
+  ])
+    params.delete(key);
+  return params;
+}
+
+export function canRouteBack(
+  from: Pick<Location, "pathname" | "search">,
+  current: Pick<Location, "pathname" | "search">,
+) {
+  const before = workspaceScreenKey(from);
+  const crossBoard = from.pathname !== current.pathname;
+  // A screen can Back to the previous screen. A clean board location also
+  // counts when it belongs to a different board: a search hit or a card link
+  // from another board must be able to restore the board it came from.
+  return (
+    (before !== "" || crossBoard) &&
+    (before !== workspaceScreenKey(current) || crossBoard)
+  );
+}

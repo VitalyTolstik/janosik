@@ -113,13 +113,17 @@ export class CommentsController {
    * through `PATCH /comments/:commentId`.
    */
   @UseGuards(CardAccessGuard)
-  @Get("comments/:commentId/revisions")
+  @Get([
+    "comments/:commentId/revisions",
+    "cards/:cardId/comments/:commentId/revisions",
+  ])
   revisions(
     @Param("commentId") commentId: string,
     @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
+    @Param("cardId") cardId?: string,
   ): Promise<CommentRevisionPage> {
-    return this.revisionsService.list(commentId, cursor, limit);
+    return this.revisionsService.list(commentId, cursor, limit, cardId);
   }
 
   @UseGuards(CardAccessGuard)

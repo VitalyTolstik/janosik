@@ -12,6 +12,7 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  ArrowLeft,
   ArrowRightLeft,
   Copy,
   CopyPlus,
@@ -120,6 +121,9 @@ interface CardDialogProps {
    */
   focusCommentId?: string;
   focusAttachmentId?: string;
+  onOpenCommentHistory?: (commentId: string) => void;
+  onWorkspaceBack?: () => void;
+  returnCommentId?: string;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -181,6 +185,9 @@ export function CardDialog({
   readOnly = false,
   focusCommentId,
   focusAttachmentId,
+  onOpenCommentHistory,
+  onWorkspaceBack,
+  returnCommentId,
   onOpenChange,
 }: CardDialogProps) {
   const {
@@ -1098,6 +1105,18 @@ export function CardDialog({
           }}
         >
           <DialogHeader className="shrink-0 pr-16 text-left">
+            {onWorkspaceBack ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onWorkspaceBack}
+                className="w-fit gap-1"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden />
+                {t("workspacePanel.back")}
+              </Button>
+            ) : null}
             <DialogTitle className="sr-only">
               {t("card.detailsTitle")}
             </DialogTitle>
@@ -1693,6 +1712,8 @@ export function CardDialog({
                   localActivity={card.activity}
                   readOnly={readOnly}
                   focusCommentId={focusCommentId}
+                  onOpenCommentHistory={onOpenCommentHistory}
+                  returnCommentId={returnCommentId}
                 />
               </div>
             </div>

@@ -8,7 +8,15 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { Archive, Info, Loader2, Plus, Sparkles } from "lucide-react";
+import {
+  Archive,
+  Bot,
+  Inbox,
+  Info,
+  Loader2,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import {
   LIMITS,
   type BoardStarterLocale,
@@ -31,8 +39,16 @@ import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header } from "@/components/Header";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import { useWorkspacePanel } from "@/components/workspace/workspace-panel";
+import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation";
+import { workspaceScreenKey } from "@/components/workspace/workspace-route";
+import {
+  useWorkspaceScroll,
+  type WorkspaceScrollPositions,
+} from "@/components/workspace/use-workspace-scroll";
+import { useBoardView } from "@/components/board/BoardViewProvider";
 import { WorkspaceRouteGuard } from "@/components/workspace/WorkspaceRouteGuard";
-import { InboxPage } from "@/components/notifications/InboxPage";
 import { NoticeStack } from "@/components/notifications/NoticeStack";
 import {
   UpdateAvailabilityProvider,
@@ -65,6 +81,12 @@ import { allBoardsArchived } from "@/utils/board-list";
  * (TASK-36).
  */
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
+
+const InboxPage = lazy(() =>
+  import("@/components/notifications/InboxPage").then(({ InboxPage }) => ({
+    default: InboxPage,
+  })),
+);
 
 /**
  * The agents console spans every board and is not part of the board view
@@ -296,13 +318,23 @@ export function NoBoardRoute() {
  * `BoardSection`: per-board UI state (the card filter above all) cannot leak
  * from the previous board, whose label ids do not exist here.
  */
-function BoardRoute() {
+function BoardRoute({
+  scroll,
+  emptyFallback,
+}: {
+  scroll: WorkspaceScrollPositions;
+  emptyFallback: boolean;
+}) {
   const { board } = useBoard();
+  const { view } = useBoardView();
+  const root = useRef<HTMLDivElement>(null);
+  useWorkspaceScroll(root, JSON.stringify([board?.id, view]), scroll);
   // The shell only renders once the boards are loaded, so a missing board here
   // is a genuinely unknown id — show the 404 rather than an empty board.
-  if (!board) return <NotFoundPage variant="board" />;
+  if (!board)
+    return emptyFallback ? <NoBoardRoute /> : <NotFoundPage variant="board" />;
   return (
-    <div key={board.id} className="flex min-h-0 min-w-0 flex-1">
+    <div ref={root} key={board.id} className="flex min-h-0 min-w-0 flex-1">
       <BoardSection />
     </div>
   );
@@ -372,33 +404,100 @@ function BoardShell() {
   return (
     <UserProfileProvider boardId={board?.id}>
       <BoardPeopleProvider>
-        <BoardWorkspace
-          chrome={
-            <>
-              <Header />
-              <BoardNotices />
-              <WorkspaceRouteGuard />
-            </>
-          }
-        >
-          <Routes>
-            <Route path={routes.home} element={<NoBoardRoute />} />
-            <Route path={routes.boardPattern} element={<BoardRoute />} />
-            <Route path={routes.inbox} element={<InboxPage />} />
-            <Route path={routes.agents} element={<AgentsPage />} />
-            <Route path={routes.agentPattern} element={<AgentDetailPage />} />
-            {/* The support "view as" entry (U-8): the token was taken from
-                the hash at boot; the session lands on the home redirect. */}
-            <Route
-              path={routes.impersonate}
-              element={<Navigate to={routes.home} replace />}
-            />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </BoardWorkspace>
+        <WorkspaceRoutes />
       </BoardPeopleProvider>
     </UserProfileProvider>
   );
+}
+
+function WorkspaceRoutes() {
+  const { board } = useBoard();
+  const { t } = useI18n();
+  const location = useLocation();
+  const {
+    address: { boardId, global, screen },
+    routePanel,
+    back,
+    workspaceSearch,
+  } = useWorkspaceNavigation(board);
+  const [boardScroll] = useState<WorkspaceScrollPositions>(() => new Map());
+  const [panelScroll] = useState<WorkspaceScrollPositions>(() => new Map());
+  const inbox = screen?.kind === "inbox";
+  const agents = screen?.kind === "agents" || screen?.kind === "agent";
+  const routeKey = workspaceScreenKey(location);
+  return (
+    <BoardWorkspace
+      routePanel={routePanel}
+      routeKey={routeKey}
+      boardSearch={workspaceSearch}
+      back={back}
+      chrome={
+        <>
+          <Header workspace />
+          <BoardNotices />
+          <WorkspaceRouteGuard />
+        </>
+      }
+    >
+      {boardId || global ? (
+        <BoardRoute scroll={boardScroll} emptyFallback={global !== null} />
+      ) : (
+        <Routes>
+          <Route path={routes.home} element={<NoBoardRoute />} />
+          <Route
+            path={routes.impersonate}
+            element={<Navigate to={routes.home} replace />}
+          />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      )}
+      {inbox || agents ? (
+        <GlobalWorkspacePanel
+          scroll={panelScroll}
+          scrollKey={location.pathname + location.search}
+          id={screen.kind}
+          title={t(inbox ? "notifications.inbox.title" : "agents.title")}
+          icon={inbox ? Inbox : Bot}
+          viewKey={screen.kind === "agent" ? screen.id : screen.kind}
+          flush
+        >
+          <Suspense
+            fallback={
+              <div className="grid min-h-24 place-items-center">
+                <Loader2
+                  className="h-5 w-5 animate-spin text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
+            }
+          >
+            {inbox ? (
+              <InboxPage embedded />
+            ) : screen.kind === "agent" ? (
+              <AgentDetailPage embedded workspaceTokenId={screen.id} />
+            ) : (
+              <AgentsPage embedded />
+            )}
+          </Suspense>
+        </GlobalWorkspacePanel>
+      ) : null}
+    </BoardWorkspace>
+  );
+}
+
+function GlobalWorkspacePanel({
+  scroll,
+  scrollKey,
+  ...props
+}: React.ComponentProps<typeof WorkspacePanel> & {
+  scroll: WorkspaceScrollPositions;
+  scrollKey: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { outlet } = useWorkspacePanel();
+  // The portal target is registered after the first commit.
+  useWorkspaceScroll(ref, scrollKey, scroll, undefined, outlet);
+  return <WorkspacePanel {...props} onScrollRef={ref} />;
 }
 
 /**

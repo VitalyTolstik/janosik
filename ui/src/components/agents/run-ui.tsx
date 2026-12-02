@@ -39,6 +39,7 @@ import { useToast } from "@/components/Toast";
 import { formatDate, formatDateOnly, useHour12, useI18n } from "@/i18n";
 import { useBoardLive } from "@/store/board-live";
 import { cn } from "@/lib/utils";
+import { appShareUrl } from "@/utils/app-path";
 import { routes } from "@/routes";
 import { StatusBadge, type StatusTone } from "./status-badge";
 import {
@@ -1557,7 +1558,7 @@ function shortTokenId(id: string): string {
 
 function absoluteUrl(path: string): string {
   if (typeof window === "undefined") return path;
-  return new URL(path, window.location.origin).href;
+  return appShareUrl(path);
 }
 
 async function copyText(value: string): Promise<void> {

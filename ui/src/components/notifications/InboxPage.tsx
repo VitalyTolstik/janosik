@@ -141,13 +141,15 @@ function currentTabUnread(
   return counts.system;
 }
 
-export function InboxPage() {
+export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
+  const Surface = embedded ? "section" : "main";
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
   const serverMode = isApiEnabled();
-  const desktopRail = useMediaQuery("(min-width: 1080px)");
+  const wideViewport = useMediaQuery("(min-width: 1080px)");
+  const desktopRail = !embedded && wideViewport;
   const { roleOf, refreshBoards } = useBoardActions();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab");
@@ -161,7 +163,13 @@ export function InboxPage() {
   );
   const [loading, setLoading] = useState(serverMode);
   const [pageError, setPageError] = useState(false);
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const unreadOnly = searchParams.get("unread") === "1";
+  const toggleUnreadOnly = () => {
+    const next = new URLSearchParams(searchParams);
+    if (unreadOnly) next.delete("unread");
+    else next.set("unread", "1");
+    setSearchParams(next, { replace: true, state: location.state });
+  };
   const [busy, setBusy] = useState(false);
   const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
     serverMode ? null : [],
@@ -219,10 +227,10 @@ export function InboxPage() {
   // frame lets the closing bell finish its own focus return first.
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
-      headingRef.current?.focus({ preventScroll: true });
+      if (!embedded) headingRef.current?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [embedded]);
 
   // Deep links are forgiving: an unknown `?tab=` never crashes or blanks the
   // page. Drop it from the address so back/forward and copied links agree
@@ -676,30 +684,42 @@ export function InboxPage() {
   );
 
   return (
-    <main
+    <Surface
       ref={pageRef}
-      aria-labelledby="inbox-page-title"
+      aria-labelledby={embedded ? undefined : "inbox-page-title"}
       data-testid="inbox-page"
-      className="min-h-0 w-full flex-1 overflow-y-auto bg-background text-foreground"
+      className={cn(
+        "min-h-0 w-full flex-1 text-foreground",
+        !embedded && "overflow-y-auto bg-background",
+      )}
     >
-      <div className="mx-auto w-full max-w-[1200px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 min-[1080px]:px-8 min-[1080px]:pt-9">
+      <div
+        className={cn(
+          "mx-auto w-full",
+          embedded
+            ? "p-4"
+            : "max-w-[1200px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 min-[1080px]:px-8 min-[1080px]:pt-9",
+        )}
+      >
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-          <div className="min-w-0 flex-1 basis-[500px]">
-            <p className="text-ui-meta font-semibold uppercase tracking-[0.08em] text-primary">
-              {t("notifications.inbox.page.eyebrow")}
-            </p>
-            <h1
-              ref={headingRef}
-              id="inbox-page-title"
-              tabIndex={-1}
-              className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.025em] focus:outline-none sm:text-[30px]"
-            >
-              {t("notifications.inbox.title")}
-            </h1>
-            <p className="mt-1.5 max-w-[70ch] text-ui-body leading-[1.5] text-muted-foreground">
-              {t("notifications.inbox.page.description")}
-            </p>
-          </div>
+          {embedded ? null : (
+            <div className="min-w-0 flex-1 basis-[500px]">
+              <p className="text-ui-meta font-semibold uppercase tracking-[0.08em] text-primary">
+                {t("notifications.inbox.page.eyebrow")}
+              </p>
+              <h1
+                ref={headingRef}
+                id="inbox-page-title"
+                tabIndex={-1}
+                className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.025em] focus:outline-none sm:text-[30px]"
+              >
+                {t("notifications.inbox.title")}
+              </h1>
+              <p className="mt-1.5 max-w-[70ch] text-ui-body leading-[1.5] text-muted-foreground">
+                {t("notifications.inbox.page.description")}
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 max-[560px]:w-full">
             {showReadActions ? (
@@ -708,7 +728,7 @@ export function InboxPage() {
                   type="button"
                   variant={unreadOnly ? "secondary" : "outline"}
                   aria-pressed={unreadOnly}
-                  onClick={() => setUnreadOnly((current) => !current)}
+                  onClick={toggleUnreadOnly}
                   data-testid="inbox-page-unread-only"
                   className="h-9 gap-1.5 max-lg:min-h-11"
                 >
@@ -743,7 +763,8 @@ export function InboxPage() {
 
         <div
           className={cn(
-            "mt-5 grid min-w-0 gap-6 min-[1080px]:mt-7",
+            "grid min-w-0 gap-6",
+            embedded ? "mt-3" : "mt-5 min-[1080px]:mt-7",
             desktopRail &&
               "min-[1080px]:grid-cols-[minmax(0,1fr)_272px] min-[1080px]:items-start",
           )}
@@ -783,7 +804,7 @@ export function InboxPage() {
           ) : null}
         </div>
       </div>
-    </main>
+    </Surface>
   );
 }
 

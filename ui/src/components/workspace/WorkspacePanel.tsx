@@ -24,6 +24,9 @@ interface WorkspacePanelProps {
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
+  /** Render the existing surface edge to edge within the common scrollport. */
+  flush?: boolean;
+  onScrollRef?: RefObject<HTMLDivElement>;
   children: ReactNode;
   /** A nested screen can replace the content and receive initial focus. */
   viewKey?: string;
@@ -43,6 +46,8 @@ export function WorkspacePanel({
   actions,
   tabs,
   footer,
+  flush,
+  onScrollRef,
   children,
   viewKey,
   initialFocusRef,
@@ -60,6 +65,7 @@ export function WorkspacePanel({
     closePanel,
     requestLeave,
     registerLeaveGuard,
+    routed,
   } = panel;
   const active = panelId === id && open;
   const titleId = useId();
@@ -79,6 +85,12 @@ export function WorkspacePanel({
     });
   }, [active, hasGuard, instance, registerLeaveGuard]);
   const requestClose = useCallback(() => closePanel(id), [closePanel, id]);
+  const routeBack = routed?.id === id ? routed.back : undefined;
+  const back = useCallback(() => {
+    if (routeBack) routeBack();
+    else if (onBack) requestLeave(onBack);
+  }, [onBack, requestLeave, routeBack]);
+  const canGoBack = Boolean(routeBack || onBack);
 
   useEffect(() => {
     if (!active) return;
@@ -113,9 +125,9 @@ export function WorkspacePanel({
             if (!event.defaultPrevented && !isOverlayOpen()) escape();
           }, 0);
         }
-      } else if (onBack && event.altKey && event.key === "ArrowLeft") {
+      } else if (canGoBack && event.altKey && event.key === "ArrowLeft") {
         event.preventDefault();
-        requestLeave(onBack);
+        back();
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -123,19 +135,26 @@ export function WorkspacePanel({
       document.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(pendingEscape);
     };
-  }, [active, outlet, onBack, onEscape, requestClose, requestLeave]);
+  }, [active, back, canGoBack, outlet, onEscape, requestClose]);
 
   useEffect(() => {
     if (!active || !outlet) return;
     let pressedOutside = false;
+    let pointerUrl = "";
     const isOutside = (event: Event) =>
       !event.composedPath().includes(outlet) && !isOverlayEvent(event);
     const onPointerDown = (event: PointerEvent) => {
+      pointerUrl = window.location.href;
       pressedOutside =
         event.isPrimary && event.button === 0 && isOutside(event);
     };
     const onClick = (event: MouseEvent) => {
-      const dismiss = pressedOutside && event.detail > 0 && isOutside(event);
+      const dismiss =
+        pressedOutside &&
+        event.detail > 0 &&
+        !event.defaultPrevented &&
+        window.location.href === pointerUrl &&
+        isOutside(event);
       pressedOutside = false;
       if (dismiss) closePanel(id, { restoreFocus: false });
     };
@@ -159,14 +178,14 @@ export function WorkspacePanel({
       data-workspace-panel=""
     >
       <header className="workspace-panel-header">
-        {onBack ? (
+        {canGoBack ? (
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="workspace-panel-button"
             aria-label={t("workspacePanel.back")}
-            onClick={() => requestLeave(onBack)}
+            onClick={back}
           >
             <ArrowLeft aria-hidden="true" />
           </Button>
@@ -202,8 +221,19 @@ export function WorkspacePanel({
         </Button>
       </header>
       {tabs ? <div className="workspace-panel-tabs">{tabs}</div> : null}
-      <div key={viewKey} className="workspace-panel-scroll">
-        <div className="workspace-panel-content">{children}</div>
+      <div
+        key={viewKey}
+        ref={onScrollRef}
+        className="workspace-panel-scroll"
+        data-workspace-scroll="self"
+      >
+        <div
+          className={
+            flush ? "workspace-panel-flush" : "workspace-panel-content"
+          }
+        >
+          {children}
+        </div>
       </div>
       {footer ? (
         <footer className="workspace-panel-footer">{footer}</footer>

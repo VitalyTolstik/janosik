@@ -801,6 +801,7 @@ function ColumnViewBody({
           ref={scrollRef}
           onScroll={onScroll}
           data-testid="column-card-scroll"
+          data-workspace-scroll={column.id}
           className="flex-1 overflow-y-auto px-2 pb-1"
           style={backlog && { overflowAnchor: "none" }}
         >

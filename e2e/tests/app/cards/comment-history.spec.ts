@@ -217,7 +217,7 @@ test.describe("comment edit history at 390 px", () => {
     await row.getByTestId("comment-edited").click();
     const dialog = commentHistory(page);
     await expect(
-      page.getByRole("dialog", { name: "История правок" }),
+      page.getByRole("complementary", { name: "История правок" }),
     ).toBeVisible();
     await expect(dialog.getByTestId("comment-history-revision")).toHaveCount(1);
     await expect(dialog).toContainText("Правка 1");
@@ -273,10 +273,11 @@ test.describe("live comment history over SSE", () => {
         })
       ).ok(),
     ).toBeTruthy();
-    await expect(row).toContainText("Live third from another session");
+    await expect(cardDialog(page)).toBeHidden();
     await expect(dialog.getByTestId("comment-history-stale")).toBeVisible();
     await dialog.getByTestId("comment-history-refresh").click();
     await expect(dialog.getByTestId("comment-history-revision")).toHaveCount(2);
+    await expect(dialog).toContainText("Live third from another session");
 
     // Author delete cleans the row and closes the open list.
     expect(
@@ -359,7 +360,12 @@ test.describe("comment edit history at 768 px", () => {
     const toggle = dialog.getByTestId("comment-history-snapshot-toggle-22");
     const toggleBox = await toggle.boundingBox();
     expect(toggleBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-    const closeBox = await dialog.getByTestId("dialog-close").boundingBox();
+    // The history now lives in the shared workspace panel, so its close
+    // control is the panel header button rather than the old dialog X.
+    const panel = page.getByRole("complementary", { name: "Edit history" });
+    const closeBox = await panel
+      .getByRole("button", { name: "Close panel" })
+      .boundingBox();
     expect(closeBox?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(closeBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
