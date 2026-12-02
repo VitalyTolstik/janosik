@@ -296,11 +296,26 @@ export function AccountDialog({
         }}
         onEscapeKeyDown={keepOpenForNestedDialog}
         onCloseAutoFocus={(event) => {
-          if (externalTrigger.current?.isConnected) {
-            event.preventDefault();
-            externalTrigger.current.focus();
-          }
+          const trigger = externalTrigger.current;
           externalTrigger.current = null;
+          if (trigger === null) return;
+          // The panel-owned opener was replaced by the account route. Radix
+          // would otherwise restore the header Account trigger or <body>;
+          // hand focus to the destination panel title instead.
+          event.preventDefault();
+          if (trigger.isConnected) {
+            trigger.focus();
+            return;
+          }
+          const focusDestination = () => {
+            document
+              .querySelector<HTMLElement>(
+                '[data-workspace-panel] h2[tabindex="-1"]',
+              )
+              ?.focus({ preventScroll: true });
+          };
+          window.requestAnimationFrame(focusDestination);
+          window.setTimeout(focusDestination, 0);
         }}
         data-testid="account-dialog"
         // Fixed, viewport-bound height: sections differ in content length,

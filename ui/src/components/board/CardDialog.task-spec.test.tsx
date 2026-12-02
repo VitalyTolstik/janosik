@@ -91,19 +91,19 @@ describe("CardDialog task spec and claim (TASK-177.4)", () => {
     localStorage.setItem("janosik-boards", JSON.stringify([AGENT_BOARD]));
   });
 
-  it("lets Escape cancel the inline spec editor without closing the card", async () => {
+  it("keeps the dialog and the draft open on Escape inside the spec editor", async () => {
     renderDialog();
     const dialog = await screen.findByRole("dialog", { name: "Card details" });
     fireEvent.click(await screen.findByTestId("card-task-spec-edit"));
     const input = screen.getByTestId("card-task-spec-criteria-input");
-    fireEvent.change(input, { target: { value: "discard this draft" } });
+    fireEvent.change(input, { target: { value: "draft that must survive" } });
     input.focus();
 
     await userEvent.keyboard("{Escape}");
 
     expect(screen.getByRole("dialog", { name: "Card details" })).toBe(dialog);
-    expect(screen.queryByTestId("card-task-spec-form")).toBeNull();
-    expect(await screen.findByTestId("card-task-spec-edit")).toHaveFocus();
+    expect(screen.getByTestId("card-task-spec-form")).toBeInTheDocument();
+    expect(input).toHaveValue("draft that must survive");
   });
 
   it("focuses the surviving Edit control after confirming Clear", async () => {

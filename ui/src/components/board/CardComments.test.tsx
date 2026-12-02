@@ -623,6 +623,19 @@ describe("CardComments", () => {
     );
   });
 
+  it("restores the delete trigger when the confirmation is cancelled", async () => {
+    const server = new FakeServer([seedBoard()]);
+    server.seedComments("card-1", [comment({ text: "Keep me" })]);
+    renderComments(server);
+
+    const trigger = await screen.findByTestId("comment-delete");
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.getByText("Keep me")).toBeInTheDocument();
+  });
+
   it("moves focus to the surviving comment after a delete", async () => {
     const server = new FakeServer([seedBoard()]);
     server.seedComments("card-1", [

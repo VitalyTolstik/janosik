@@ -215,6 +215,7 @@ export function CardComments({
   const commentDeleteFocusRef = useRef<{
     cardId: string;
     commentId: string;
+    trigger: HTMLElement | null;
     row: HTMLElement | null;
     nextRow: HTMLElement | null;
     prevRow: HTMLElement | null;
@@ -268,8 +269,9 @@ export function CardComments({
     }
     // Empty thread: the composer is the next useful keyboard stop; a
     // read-only thread falls back to the section header.
+    // The data-testid sits on the editor wrapper, not the editable surface.
     const composer = composerRef.current?.querySelector<HTMLElement>(
-      '[data-testid="comment-input"], [contenteditable="true"], textarea, input',
+      '[contenteditable="true"], textarea, input',
     );
     composer?.focus();
     if (composer !== undefined && document.activeElement === composer) {
@@ -1080,6 +1082,7 @@ export function CardComments({
                 commentDeleteFocusRef.current = {
                   cardId,
                   commentId: comment.id,
+                  trigger: event.currentTarget,
                   row,
                   nextRow:
                     (row?.nextElementSibling as HTMLElement | null) ?? null,
@@ -1147,17 +1150,27 @@ export function CardComments({
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
-          if (!open) {
-            commentDeleteFocusRef.current = null;
-            setPendingDelete(null);
-          }
+          if (!open) setPendingDelete(null);
         }}
         title={t("comment.deleteTitle", { name: pendingAuthorName })}
         description={t("comment.deleteDescription")}
         confirmLabel={t("comment.deleteConfirm")}
         destructive
         onConfirm={() => void handleDelete()}
-        onClosed={() => setDeleteDialogCycle((cycle) => cycle + 1)}
+        onClosed={() => {
+          // A confirmed delete consumed the ref; Cancel still owns it and
+          // must return to the trigger instead of dropping focus to <body>.
+          const focus = commentDeleteFocusRef.current;
+          commentDeleteFocusRef.current = null;
+          if (focus?.trigger?.isConnected) {
+            focus.trigger.focus();
+          } else if (focus?.row?.isConnected) {
+            focus.row
+              .querySelector<HTMLElement>('[data-testid="comment-delete"]')
+              ?.focus();
+          }
+          setDeleteDialogCycle((cycle) => cycle + 1);
+        }}
       >
         {pendingDelete ? (
           <figure

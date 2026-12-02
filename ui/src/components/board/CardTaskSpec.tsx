@@ -272,15 +272,6 @@ export function CardTaskSpec({
               event.preventDefault();
               save();
             }}
-            onKeyDown={(event) => {
-              // Innermost editor owns Escape: cancel the staged contract and
-              // return focus to Edit instead of leaving the card open with a
-              // dead key.
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              event.stopPropagation();
-              closeEditor();
-            }}
           >
             <div className="space-y-1">
               <label

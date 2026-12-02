@@ -149,6 +149,7 @@ export type RestoreAttachmentOutcome =
 /** Where focus came from and where it may go after a detached-row action. */
 interface BinFocusTarget {
   section: HTMLElement | null;
+  trigger: HTMLElement | null;
   row: HTMLElement | null;
   nextRow: HTMLElement | null;
   prevRow: HTMLElement | null;
@@ -259,6 +260,7 @@ export function CardAttachments({
     );
     const activeAtClick = document.activeElement;
     pendingDeleteFocusRef.current = {
+      trigger,
       row: row ?? null,
       nextRow: (row?.nextElementSibling as HTMLElement | null) ?? null,
       prevRow: (row?.previousElementSibling as HTMLElement | null) ?? null,
@@ -561,6 +563,7 @@ export function CardAttachments({
         activeAtStart === document.body);
     const focusTarget: BinFocusTarget = {
       section,
+      trigger: trigger ?? null,
       row,
       nextRow,
       prevRow,
@@ -959,10 +962,23 @@ export function CardAttachments({
         confirmLabel={t("card.attachments.remove")}
         destructive
         onConfirm={() => void onConfirmDelete()}
-        onClosed={() => setDeleteDialogCycle((cycle) => cycle + 1)}
+        onClosed={() => {
+          // A successful delete consumed the ref before its request; a
+          // cancelled confirmation still owns it and must return focus to the
+          // trigger that opened the dialog.
+          const focus = pendingDeleteFocusRef.current;
+          pendingDeleteFocusRef.current = null;
+          if (focus?.trigger?.isConnected) {
+            focus.trigger.focus();
+          } else if (focus?.row?.isConnected) {
+            focus.row
+              .querySelector<HTMLElement>("button:not([disabled])")
+              ?.focus();
+          }
+          setDeleteDialogCycle((cycle) => cycle + 1);
+        }}
         onOpenChange={(open) => {
           if (!open) {
-            pendingDeleteFocusRef.current = null;
             setPendingDelete(null);
             setPendingDeleteDetached(false);
           }

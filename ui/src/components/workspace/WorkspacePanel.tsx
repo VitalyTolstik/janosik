@@ -29,6 +29,8 @@ interface WorkspacePanelProps {
   testId?: string;
   /** Card screens keep the historical "Close" name used by deep-link flows. */
   closeLabel?: string;
+  /** Opt-in keyboard access for panels whose own content has no tab stops. */
+  focusableScroll?: boolean;
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
@@ -55,6 +57,7 @@ export function WorkspacePanel({
   role,
   testId,
   closeLabel,
+  focusableScroll,
   actions,
   tabs,
   footer,
@@ -265,8 +268,10 @@ export function WorkspacePanel({
         ref={onScrollRef}
         className="workspace-panel-scroll"
         data-workspace-scroll="self"
-        tabIndex={0}
-        aria-label={t("workspacePanel.scrollLabel")}
+        tabIndex={focusableScroll ? 0 : undefined}
+        aria-label={
+          focusableScroll ? t("workspacePanel.scrollLabel") : undefined
+        }
       >
         <div
           className={

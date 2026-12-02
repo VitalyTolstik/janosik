@@ -144,6 +144,7 @@ export function AttachmentPanel({
       }
       icon={previewIcon}
       testId="attachment-panel"
+      focusableScroll
       onScrollRef={scrollRef}
       initialFocusRef={scrollRef}
       flush

@@ -402,6 +402,22 @@ describe("CardAttachments", () => {
     );
   });
 
+  it("restores the delete trigger when the confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "listAttachments").mockResolvedValue([attachment()]);
+    const remove = vi.spyOn(api, "deleteAttachment");
+    renderSection();
+
+    const deleteButton = await screen.findByRole("button", {
+      name: "Delete file",
+    });
+    deleteButton.focus();
+    await user.click(deleteButton);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it("moves focus to the next normal attachment after delete", async () => {
     const user = userEvent.setup();
     const first = attachment({ id: "att-1", fileName: "first.pdf" });

@@ -59,6 +59,61 @@ test("deletes an own comment after confirmation and it stays deleted", async ({
   expect(body.items).toHaveLength(0);
 });
 
+test("cancelling the confirmation returns focus to the delete trigger", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Comments");
+  const cardId = await board.card(column, "Cancel delete");
+  const created = await board.api.post(`/api/v1/cards/${cardId}/comments`, {
+    data: { text: "Keep this comment" },
+  });
+  expect(created.status()).toBe(201);
+  await board.open(page);
+  await openCard(page, "Cancel delete");
+  const dialog = cardDialog(page);
+  const comment = dialog
+    .getByTestId("comment")
+    .filter({ hasText: "Keep this comment" });
+  await comment.hover();
+  const trigger = comment.getByTestId("comment-delete");
+  await trigger.click();
+  const confirm = page.getByRole("dialog", {
+    name: /^Delete .+’s comment\?$/,
+  });
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await expect(comment).toBeVisible();
+});
+
+test("deleting the only comment returns focus to the composer", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Comments");
+  const cardId = await board.card(column, "Empty thread");
+  const created = await board.api.post(`/api/v1/cards/${cardId}/comments`, {
+    data: { text: "Only comment" },
+  });
+  expect(created.status()).toBe(201);
+  await board.open(page);
+  await openCard(page, "Empty thread");
+  const dialog = cardDialog(page);
+  const comment = dialog
+    .getByTestId("comment")
+    .filter({ hasText: "Only comment" });
+  await comment.hover();
+  await comment.getByTestId("comment-delete").click();
+  const confirm = page.getByRole("dialog", {
+    name: /^Delete .+’s comment\?$/,
+  });
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog.getByTestId("comment-empty")).toBeVisible();
+  await expect(
+    dialog.getByTestId("comment-input").locator('[contenteditable="true"]'),
+  ).toBeFocused();
+});
+
 test.describe("mobile touch targets", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
