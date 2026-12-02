@@ -12,13 +12,13 @@ import {
   Archive,
   ArchiveRestore,
   Check,
-  ArrowLeft,
   ArrowRightLeft,
   Copy,
   CopyPlus,
   MoreHorizontal,
   ExternalLink,
   Plus,
+  SquareKanban,
   Trash2,
 } from "lucide-react";
 
@@ -41,6 +41,7 @@ import { CardLinks } from "@/components/board/CardLinks";
 import { CardEpic } from "@/components/board/CardEpic";
 import { CardCoverPicker } from "@/components/board/CardCoverPicker";
 import { ArchivedBoardNotice } from "@/components/board/ArchivedBoardNotice";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { LabelPicker } from "@/components/board/LabelPicker";
 // MDXEditor + Lexical are ~half of the app bundle but only needed once the
 // user opens a card — load them on demand (TASK-19). vi.mock in tests
@@ -88,7 +89,7 @@ import {
 } from "@/utils/embedAttachments";
 import type { DescriptionEditorHandle } from "@/components/editor/DescriptionEditor";
 import { useBoard, useBoardAccess } from "@/store/BoardContext";
-import { hasCardDetail } from "@/store/read-model";
+import { cardById, hasCardDetail } from "@/store/read-model";
 import {
   boardMoveBlockReason,
   moveTargetBlockReason,
@@ -122,8 +123,14 @@ interface CardDialogProps {
   focusCommentId?: string;
   focusAttachmentId?: string;
   onOpenCommentHistory?: (commentId: string) => void;
-  onWorkspaceBack?: () => void;
+  onOpenAttachment?: (attachment: AttachmentDto) => void;
   returnCommentId?: string;
+  /**
+   * `panel` renders the same card inside the shared right workspace panel
+   * (RP-03). The default keeps the centered dialog for surfaces that are not
+   * inside BoardWorkspace (public card view, unit tests).
+   */
+  surface?: "dialog" | "panel";
   onOpenChange: (open: boolean) => void;
 }
 
@@ -172,8 +179,8 @@ function conflictedKey(boardId: string, cardId: string): string {
   return `${boardId}:${cardId}`;
 }
 
-/** Four rows of text-ui-body plus the textarea padding: past this the title scrolls. */
-const TITLE_MAX_HEIGHT = 100;
+/** Four text-xl lines plus the textarea padding/border: past this it scrolls. */
+const TITLE_MAX_HEIGHT = 132;
 
 /**
  * Card detail popover: edit the title, pick a label, move the card to another
@@ -186,10 +193,12 @@ export function CardDialog({
   focusCommentId,
   focusAttachmentId,
   onOpenCommentHistory,
-  onWorkspaceBack,
+  onOpenAttachment,
   returnCommentId,
+  surface = "dialog",
   onOpenChange,
 }: CardDialogProps) {
+  const inPanel = surface === "panel";
   const {
     board,
     updateCard,
@@ -216,13 +225,27 @@ export function CardDialog({
   const boardId = board?.id ?? "";
   // Declared before the handlers so event callbacks can reference it without
   // a temporal-dead-zone access (TASK-156).
-  const card = board && cardId ? board.cards[cardId] : undefined;
+  // A card that was already visible and then left the store was deleted; an
+  // id that never resolved is still loading its detail.
+  const [seenCardFor, setSeenCardFor] = useState<string | null>(null);
+  // `?card=` is user input: a bare lookup would resolve `constructor` or
+  // `__proto__` to a prototype member and render it as a loaded card.
+  const card = cardById(board?.cards, cardId);
+  if (card !== undefined && cardId !== null && seenCardFor !== cardId) {
+    setSeenCardFor(cardId);
+  }
   const { t, lang } = useI18n();
   const closeNewEpicRef = useRef<(() => void) | null>(null);
   const onNewEpicOpenChange = useCallback((close: (() => void) | null) => {
     closeNewEpicRef.current = close;
   }, []);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  // The id whose detail read proved the card is gone. The same screen keeps
+  // showing the loading surface until then, so an unhydrated direct link is
+  // never reported as deleted.
+  const [missingDetailFor, setMissingDetailFor] = useState<string | null>(null);
+  const [detailErrorFor, setDetailErrorFor] = useState<string | null>(null);
+  const [detailRetryTick, setDetailRetryTick] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
   const [linkEditorCardId, setLinkEditorCardId] = useState<string | null>(null);
@@ -269,6 +292,9 @@ export function CardDialog({
   const wasOpenRef = useRef(false);
   const pendingFocusReturnRef = useRef(false);
   useLayoutEffect(() => {
+    // The workspace panel and the route trail restore focus to the card that
+    // opened the screen; a second restore here would fight the panel.
+    if (inPanel) return;
     if (open && !wasOpenRef.current) {
       const active = document.activeElement;
       openerRef.current =
@@ -278,7 +304,7 @@ export function CardDialog({
       pendingFocusReturnRef.current = true;
     }
     wasOpenRef.current = open;
-  }, [open]);
+  }, [inPanel, open]);
   // Close-path focus return. Radix restores focus from the content's unmount
   // hook, but the board clears `cardId` in the same update, so the dialog is
   // replaced by its "nothing to show" branch before that hook can run. One
@@ -286,7 +312,7 @@ export function CardDialog({
   // position back on the card, or on the board landmark when the card is
   // gone (deleted/archived while the dialog was open).
   useEffect(() => {
-    if (open || !pendingFocusReturnRef.current) return;
+    if (inPanel || open || !pendingFocusReturnRef.current) return;
     pendingFocusReturnRef.current = false;
     const opener = openerRef.current;
     const timer = window.setTimeout(() => {
@@ -297,7 +323,7 @@ export function CardDialog({
       target?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [inPanel, open]);
   const hour12 = useHour12();
   const toast = useToast();
   // Fires the "too long" toast once per crossing (not on every keystroke
@@ -745,13 +771,31 @@ export function CardDialog({
     }, TITLE_COMMIT_DELAY_MS);
   };
   const titleText = titleDraft;
+  // The title input mounts only after the detail read; include that transition
+  // or the first measurement runs while titleRef is still null.
+  const titleInputMounted = card !== undefined && hasCardDetail(card);
   useLayoutEffect(() => {
     const el = titleRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, TITLE_MAX_HEIGHT)}px`;
-    el.style.overflowY = el.scrollHeight > TITLE_MAX_HEIGHT ? "auto" : "hidden";
-  }, [cardId, open, titleText]);
+    const measure = () => {
+      // Width changes (panel slide, viewport resize, font load) change the
+      // wrap count; recalc instead of keeping a stale overflow decision.
+      el.style.height = "auto";
+      // scrollHeight excludes the border while the CSS height is border-box.
+      const borders = el.offsetHeight - el.clientHeight;
+      const needed = el.scrollHeight + borders;
+      el.style.height = `${Math.min(needed, TITLE_MAX_HEIGHT)}px`;
+      el.style.overflowY = needed > TITLE_MAX_HEIGHT ? "auto" : "hidden";
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cardId, open, titleInputMounted, titleText]);
 
   // The editor is memoized, so its `onChange` must keep one identity for the
   // whole card session (TASK-156): the latest closure is read through a ref.
@@ -916,7 +960,7 @@ export function CardDialog({
   // the description editor is uncontrolled and reads its value once.
   useEffect(() => {
     if (!open || !boardId || !cardId) return;
-    const cached = board?.cards[cardId];
+    const cached = cardById(board?.cards, cardId);
     if (
       hasCardDetail(cached) &&
       cached?.readModel?.reverseLinksStale !== true
@@ -924,9 +968,18 @@ export function CardDialog({
       return;
     }
     let cancelled = false;
-    void loadCardDetail(boardId, cardId).catch(() => {
-      if (!cancelled) toast.error(t("sync.loadFailed"));
-    });
+    void loadCardDetail(boardId, cardId)
+      .then((loaded) => {
+        // NotFound differs from a network failure: only the server's null
+        // answer switches the loading surface to the deleted state.
+        if (!cancelled && loaded === null) setMissingDetailFor(cardId);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDetailErrorFor(cardId);
+          toast.error(t("sync.loadFailed"));
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -937,6 +990,7 @@ export function CardDialog({
     open,
     boardId,
     cardId,
+    detailRetryTick,
     card?.updatedAt,
     card?.readModel?.detailLoaded,
     card?.readModel?.reverseLinksStale,
@@ -945,39 +999,169 @@ export function CardDialog({
     toast,
   ]);
 
+  // Every early state keeps the same surface as the loaded card: the panel
+  // may not collapse to a centered modal or to an empty outlet.
+  const emptyPanel = (title: string, description: string) =>
+    inPanel ? (
+      <WorkspacePanel
+        id="card"
+        title={t("card.detailsTitle")}
+        subtitle={board?.title}
+        icon={SquareKanban}
+        role="dialog"
+        ariaLabel={t("card.detailsTitle")}
+        testId="card-dialog"
+        closeLabel={t("common.close")}
+      >
+        <div
+          role="status"
+          data-testid="card-panel-empty"
+          className="space-y-2 rounded-md border border-dashed border-border/70 px-3 py-6"
+        >
+          <h3 className="text-ui-body font-semibold">{title}</h3>
+          <p className="text-ui-body text-muted-foreground">{description}</p>
+        </div>
+      </WorkspacePanel>
+    ) : (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    );
+
+  const retryDetail = () => {
+    setDetailErrorFor(null);
+    setDetailRetryTick((tick) => tick + 1);
+  };
+  const detailErrorNotice = (
+    <div
+      role="alert"
+      data-testid="card-detail-error"
+      className="space-y-3 rounded-md border border-dashed border-border/70 p-4"
+    >
+      <p className="text-ui-body text-muted-foreground">
+        {t("card.loadError")}
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={retryDetail}>
+        {t("sync.retry")}
+      </Button>
+    </div>
+  );
+  const detailErrorSurface = () =>
+    inPanel ? (
+      <WorkspacePanel
+        id="card"
+        title={t("card.detailsTitle")}
+        subtitle={board?.title}
+        icon={SquareKanban}
+        role="dialog"
+        ariaLabel={t("card.detailsTitle")}
+        testId="card-dialog"
+        closeLabel={t("common.close")}
+      >
+        {detailErrorNotice}
+      </WorkspacePanel>
+    ) : (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("card.detailsTitle")}</DialogTitle>
+          </DialogHeader>
+          {detailErrorNotice}
+        </DialogContent>
+      </Dialog>
+    );
+
+  const loadingSurface = () =>
+    inPanel ? (
+      <WorkspacePanel
+        id="card"
+        title={t("card.detailsTitle")}
+        subtitle={board?.title}
+        icon={SquareKanban}
+        role="dialog"
+        ariaLabel={t("card.detailsTitle")}
+        testId="card-dialog"
+        closeLabel={t("common.close")}
+        flush
+      >
+        <div className="space-y-3 p-4" data-testid="card-detail-loading">
+          <p className="text-ui-meta text-muted-foreground">
+            {t("card.loading")}
+          </p>
+          <CardDescriptionSkeleton />
+        </div>
+      </WorkspacePanel>
+    ) : (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("card.detailsTitle")}</DialogTitle>
+            <DialogDescription>{t("card.loading")}</DialogDescription>
+          </DialogHeader>
+          <div data-testid="card-detail-loading">
+            <CardDescriptionSkeleton />
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+
   if (!board || !cardId) {
     // Dialog stays closed when there's nothing to show.
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("card.notFoundTitle")}</DialogTitle>
-            <DialogDescription>{t("card.notFoundDesc")}</DialogDescription>
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
-    );
+    return emptyPanel(t("card.notFoundTitle"), t("card.notFoundDesc"));
   }
 
-  // Card may have been deleted while the dialog was open.
   if (!card) {
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("card.notFoundTitle")}</DialogTitle>
-            <DialogDescription>{t("card.deletedDesc")}</DialogDescription>
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
-    );
+    if (detailErrorFor === cardId) return detailErrorSurface();
+    // A direct link may point at a card outside the loaded summary page; the
+    // detail read decides between "still loading" and "deleted". A card this
+    // surface already showed and that then left the store is deleted now.
+    const gone = missingDetailFor === cardId || seenCardFor === cardId;
+    return gone
+      ? emptyPanel(t("card.notFoundTitle"), t("card.deletedDesc"))
+      : loadingSurface();
   }
 
-  // The summary is enough to frame the dialog (title/close), but every
+  // The summary is enough to frame the surface (title/close), but every
   // editor below expects its own fields. Keep the sections out until the
   // single detail read lands so an empty uncontrolled editor can never
   // overwrite a description that was only not loaded yet.
   if (!hasCardDetail(card)) {
+    if (inPanel) {
+      return (
+        <WorkspacePanel
+          id="card"
+          title={card.issueKey ?? t("card.detailsTitle")}
+          subtitle={board.title}
+          icon={SquareKanban}
+          role="dialog"
+          ariaLabel={t("card.detailsTitle")}
+          testId="card-dialog"
+          closeLabel={t("common.close")}
+          flush
+        >
+          <div className="space-y-3 p-4" data-testid="card-detail-loading">
+            <h3 className="text-ui-title font-bold tracking-[-0.02em] wrap-anywhere">
+              {card.title}
+            </h3>
+            {detailErrorFor === cardId ? (
+              detailErrorNotice
+            ) : (
+              <>
+                <p className="text-ui-meta text-muted-foreground">
+                  {t("card.loading")}
+                </p>
+                <CardDescriptionSkeleton />
+              </>
+            )}
+          </div>
+        </WorkspacePanel>
+      );
+    }
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
@@ -992,7 +1176,11 @@ export function CardDialog({
             className="min-h-0 flex-1 px-4 py-4"
             data-testid="card-detail-loading"
           >
-            <CardDescriptionSkeleton />
+            {detailErrorFor === cardId ? (
+              detailErrorNotice
+            ) : (
+              <CardDescriptionSkeleton />
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -1054,689 +1242,736 @@ export function CardDialog({
     unarchiveCard(card.id, columnId);
   };
 
-  return (
-    <>
-      <Dialog
-        open={open}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            closeNewEpicRef.current?.();
-            setLinkEditorCardId(null);
-            setLabelPickerOpen(false);
-            setDeleteConfirm(false);
-          }
-          onOpenChange(nextOpen);
-        }}
-      >
-        <DialogContent
-          className="card-details-dialog h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] gap-0 overflow-hidden sm:max-w-5xl"
-          closeClassName="right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center md:h-11 md:w-11 lg:h-8 lg:w-8"
-          onEscapeKeyDown={(event) => {
-            // The inline task-spec editor owns Escape: keep the dialog and
-            // its staged draft open. Radix runs this on document capture, so
-            // a bubble-phase stopPropagation in the form would be too late.
-            if (closeNewEpicRef.current) {
-              event.preventDefault();
-              closeNewEpicRef.current();
-              return;
-            }
-            if (taskSpecEditingRef.current) {
-              event.preventDefault();
-              return;
-            }
-            // The inline link editor closes first; the card stays open.
-            if (linkEditorCardId === card.id) {
-              event.preventDefault();
-              setLinkEditorCardId(null);
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            // Return the keyboard position to the card that opened the dialog
-            // (U-04). Radix only remembers a `DialogTrigger`; a card opened
-            // from the board has none, so its default restore lands on
-            // <body>. The normal board close goes through `cardId = null`
-            // (see the effect above); this hook covers a close that keeps the
-            // dialog mounted. Never guess a fallback here: on unmount the
-            // board may already belong to the next screen.
-            const opener = openerRef.current;
-            if (opener?.isConnected !== true) return;
-            event.preventDefault();
-            opener.focus();
-          }}
+  // The same actions menu serves both surfaces: floating in the dialog
+  // header and inline in the workspace-panel header.
+  const cardActionsMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 max-lg:h-11 max-lg:w-11"
+          aria-label={t("card.actions")}
         >
-          <DialogHeader className="shrink-0 pr-16 text-left">
-            {onWorkspaceBack ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onWorkspaceBack}
-                className="w-fit gap-1"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden />
-                {t("workspacePanel.back")}
-              </Button>
-            ) : null}
-            <DialogTitle className="sr-only">
-              {t("card.detailsTitle")}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              {t("card.detailsSubtitle")}
-            </DialogDescription>
-            {/* The mobile close is 44 px while this 32 px trigger is not:
-                offset the top by 6 px so both icons share a centre line. */}
-            <div className="absolute right-[calc(max(0.75rem,env(safe-area-inset-right))_+_3rem)] top-[calc(max(0.75rem,env(safe-area-inset-top))_+_0.375rem)] md:right-[calc(max(1rem,env(safe-area-inset-right))_+_3.25rem)] md:top-[max(1rem,env(safe-area-inset-top))] lg:right-[calc(max(1rem,env(safe-area-inset-right))_+_2.25rem)]">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    aria-label={t("card.actions")}
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      window.open(
-                        appShareUrl(cardPath(board.id, card.id)),
-                        "_blank",
-                        "noopener,noreferrer",
-                      )
-                    }
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    {t("card.menu.openNewTab")}
-                  </DropdownMenuItem>
-                  {!readOnly && !card.archivedAt && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        // Keep the item focusable: a truly disabled menu item
-                        // skips keyboard focus, so neither keyboard nor touch
-                        // users could learn why duplication is unavailable.
-                        aria-disabled={duplicateDisabled || undefined}
-                        className={duplicateDisabled ? "opacity-50" : undefined}
-                        title={
-                          duplicateDisabled
-                            ? duplicateDisabledReason
-                            : undefined
-                        }
-                        onSelect={
-                          duplicateDisabled
-                            ? () => toast.info(duplicateDisabledReason)
-                            : handleDuplicate
-                        }
-                      >
-                        <CopyPlus className="h-4 w-4" />
-                        {t("card.duplicate")}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={handleArchive}>
-                        <Archive className="h-4 w-4" />
-                        {t("card.archive")}
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                  {!readOnly && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => setDeleteConfirm(true)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        {card.archivedAt
-                          ? t("card.deleteForever")
-                          : t("card.delete")}
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-            {board?.archivedAt !== undefined ? (
-              <ArchivedBoardNotice
-                boardId={board.id}
-                className="mb-2"
-                onOpenArchive={() => setArchiveOpen(true)}
-                onRestored={() =>
-                  window.requestAnimationFrame(() => titleRef.current?.focus())
-                }
-              />
-            ) : null}
-            <div className="space-y-1.5">
-              {/* Card details header: only the key + title (owner's call).
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuItem
+          onSelect={() =>
+            window.open(
+              appShareUrl(cardPath(board.id, card.id)),
+              "_blank",
+              "noopener,noreferrer",
+            )
+          }
+        >
+          <ExternalLink className="h-4 w-4" />
+          {t("card.menu.openNewTab")}
+        </DropdownMenuItem>
+        {!readOnly && !card.archivedAt && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              // Keep the item focusable: a truly disabled menu item
+              // skips keyboard focus, so neither keyboard nor touch
+              // users could learn why duplication is unavailable.
+              aria-disabled={duplicateDisabled || undefined}
+              className={duplicateDisabled ? "opacity-50" : undefined}
+              title={duplicateDisabled ? duplicateDisabledReason : undefined}
+              onSelect={
+                duplicateDisabled
+                  ? () => toast.info(duplicateDisabledReason)
+                  : handleDuplicate
+              }
+            >
+              <CopyPlus className="h-4 w-4" />
+              {t("card.duplicate")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={handleArchive}>
+              <Archive className="h-4 w-4" />
+              {t("card.archive")}
+            </DropdownMenuItem>
+          </>
+        )}
+        {!readOnly && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => setDeleteConfirm(true)}
+            >
+              <Trash2 className="h-4 w-4" />
+              {card.archivedAt ? t("card.deleteForever") : t("card.delete")}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  // Card heading shared by the dialog and the workspace panel.
+  const cardHeading = (
+    <>
+      {board?.archivedAt !== undefined ? (
+        <ArchivedBoardNotice
+          boardId={board.id}
+          className="mb-2"
+          onOpenArchive={() => setArchiveOpen(true)}
+          onRestored={() =>
+            window.requestAnimationFrame(() => titleRef.current?.focus())
+          }
+        />
+      ) : null}
+      <div className="space-y-1.5">
+        {/* Card details header: only the key + title (owner's call).
                   The copy-link action lives on this row — hover/focus only —
                   and nowhere else in the dialog. */}
-              <div
-                data-testid="card-issue-key-row"
-                className="group/key flex min-h-6 w-fit max-w-full items-center gap-1 text-ui-micro font-semibold tracking-wide text-muted-foreground"
-              >
-                {card.issueKey ? (
-                  <span data-testid="card-issue-key" className="select-all">
-                    {card.issueKey}
-                  </span>
-                ) : null}
-                <span className="opacity-100 transition-opacity no-hover:opacity-100 sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
-                  <CopyCardLinkButton
-                    key={card.id}
-                    url={appShareUrl(cardPath(board.id, card.id))}
-                  />
-                </span>
-              </div>
-              <label htmlFor="card-title-input" className="sr-only">
-                {t("card.titleLabel")}
-              </label>
-              <div className="card-title-row group/title flex w-fit max-w-full items-start gap-0">
-                <div className="grid w-max min-w-0 max-w-[calc(100%-1.75rem)] grid-cols-[minmax(0,1fr)]">
-                  <span
-                    aria-hidden="true"
-                    className="invisible col-start-1 row-start-1 max-h-[100px] w-max max-w-full overflow-hidden whitespace-pre-wrap break-words border border-transparent px-2 py-2 text-xl font-semibold"
-                  >
-                    {titleDraft || t("card.titlePlaceholder")}
-                  </span>
-                  <Textarea
-                    id="card-title-input"
-                    ref={titleRef}
-                    name="card-title"
-                    autoFocus
-                    readOnly={readOnly}
-                    value={titleDraft}
-                    maxLength={LIMITS.cardTitle}
-                    onChange={(e) => {
-                      onTitleChange(e.target.value);
-                    }}
-                    onBlur={() => {
-                      if (!readOnly) flushTitle();
-                    }}
-                    onFocus={(e) => e.target.select()}
-                    rows={1}
-                    className="col-start-1 row-start-1 min-h-10 min-w-0 resize-none break-words border-transparent bg-transparent px-2 text-xl font-semibold shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-                    placeholder={t("card.titlePlaceholder")}
-                    aria-describedby={
-                      [
-                        !readOnly && titleDraft.trim() === ""
-                          ? "card-title-blank-hint"
-                          : null,
-                        showRemaining(titleDraft.length, LIMITS.cardTitle)
-                          ? "card-title-counter"
-                          : null,
-                      ]
-                        .filter((id): id is string => id !== null)
-                        .join(" ") || undefined
-                    }
-                  />
-                </div>
-              </div>
-              {/* Live counter appears only near the limit — constant
+        <div
+          data-testid="card-issue-key-row"
+          className="group/key flex min-h-6 w-fit max-w-full items-center gap-1 text-ui-micro font-semibold tracking-wide text-muted-foreground"
+        >
+          {card.issueKey ? (
+            <span data-testid="card-issue-key" className="select-all">
+              {card.issueKey}
+            </span>
+          ) : null}
+          <span className="opacity-100 transition-opacity no-hover:opacity-100 sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
+            <CopyCardLinkButton
+              key={card.id}
+              url={appShareUrl(cardPath(board.id, card.id))}
+            />
+          </span>
+        </div>
+        <label htmlFor="card-title-input" className="sr-only">
+          {t("card.titleLabel")}
+        </label>
+        <div className="card-title-row group/title flex w-fit max-w-full items-start gap-0">
+          <div className="grid w-max min-w-0 max-w-[calc(100%-1.75rem)] grid-cols-[minmax(0,1fr)]">
+            <span
+              aria-hidden="true"
+              style={{ maxHeight: TITLE_MAX_HEIGHT }}
+              className="invisible col-start-1 row-start-1 w-max max-w-full overflow-hidden whitespace-pre-wrap break-words border border-transparent px-2 py-2 text-xl font-semibold"
+            >
+              {titleDraft || t("card.titlePlaceholder")}
+            </span>
+            <Textarea
+              id="card-title-input"
+              ref={titleRef}
+              name="card-title"
+              // The panel focuses its heading first; focusing the field
+              // in a freshly revealed drawer would jump the board.
+              autoFocus={!inPanel}
+              readOnly={readOnly}
+              value={titleDraft}
+              maxLength={LIMITS.cardTitle}
+              onChange={(e) => {
+                onTitleChange(e.target.value);
+              }}
+              onBlur={() => {
+                if (!readOnly) flushTitle();
+              }}
+              onFocus={(e) => e.target.select()}
+              rows={1}
+              className="col-start-1 row-start-1 min-h-10 min-w-0 resize-none break-words border-transparent bg-transparent px-2 text-xl font-semibold shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              placeholder={t("card.titlePlaceholder")}
+              aria-describedby={
+                [
+                  !readOnly && titleDraft.trim() === ""
+                    ? "card-title-blank-hint"
+                    : null,
+                  showRemaining(titleDraft.length, LIMITS.cardTitle)
+                    ? "card-title-counter"
+                    : null,
+                ]
+                  .filter((id): id is string => id !== null)
+                  .join(" ") || undefined
+              }
+            />
+          </div>
+        </div>
+        {/* Live counter appears only near the limit — constant
                   character counts are noise for a 300-char title. */}
-              <LimitCounter
-                id="card-title-counter"
-                length={titleDraft.length}
-                limit={LIMITS.cardTitle}
-                testId="card-title-counter"
-              />
-              {!readOnly && titleDraft.trim() === "" ? (
-                <p
-                  id="card-title-blank-hint"
-                  role="status"
-                  aria-live="polite"
-                  data-testid="card-title-blank-hint"
-                  className="text-ui-label text-amber-700 dark:text-amber-400"
-                >
-                  {t(
-                    (card?.title ?? "").trim() === ""
-                      ? "card.titleBlankHintAdd"
-                      : "card.titleBlankHint",
-                  )}
-                </p>
-              ) : null}
-              {titleConflict && !readOnly ? (
-                <div
-                  role="alert"
-                  data-testid="card-title-conflict"
-                  className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-ui-body text-foreground"
-                >
-                  <span className="min-w-0 flex-1">
-                    {t("card.titleConflict")}
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7"
-                    data-testid="card-title-conflict-reload"
-                    onClick={reloadTitle}
-                  >
-                    {t("card.descriptionConflictReload")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7"
-                    data-testid="card-title-conflict-keep"
-                    onClick={keepMyTitle}
-                  >
-                    {t("card.descriptionConflictKeep")}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
+        <LimitCounter
+          id="card-title-counter"
+          length={titleDraft.length}
+          limit={LIMITS.cardTitle}
+          testId="card-title-counter"
+        />
+        {!readOnly && titleDraft.trim() === "" ? (
+          <p
+            id="card-title-blank-hint"
+            role="status"
+            aria-live="polite"
+            data-testid="card-title-blank-hint"
+            className="text-ui-label text-amber-700 dark:text-amber-400"
+          >
+            {t(
+              (card?.title ?? "").trim() === ""
+                ? "card.titleBlankHintAdd"
+                : "card.titleBlankHint",
+            )}
+          </p>
+        ) : null}
+        {titleConflict && !readOnly ? (
+          <div
+            role="alert"
+            data-testid="card-title-conflict"
+            className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-ui-body text-foreground"
+          >
+            <span className="min-w-0 flex-1">{t("card.titleConflict")}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7"
+              data-testid="card-title-conflict-reload"
+              onClick={reloadTitle}
+            >
+              {t("card.descriptionConflictReload")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7"
+              data-testid="card-title-conflict-keep"
+              onClick={keepMyTitle}
+            >
+              {t("card.descriptionConflictKeep")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
-            <div className="space-y-1.5 pl-2">
-              <span className="sr-only">{t("card.labelLabel")}</span>
-              <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-1.5 pl-2">
+        <span className="sr-only">{t("card.labelLabel")}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <LabelPicker
+            labels={board.labels}
+            selected={card.labelIds}
+            // While the full picker is open its buttons own the label
+            // names; keep the header chips display-only so the same
+            // label is not exposed as two competing controls.
+            readOnly={readOnly || labelPickerOpen}
+            chipsOnly
+            onToggle={(labelId) => toggleCardLabel(card.id, labelId)}
+            onCreate={() => {}}
+            onRename={() => {}}
+            onRecolor={() => {}}
+            onDelete={() => {}}
+          />
+          {!readOnly && (
+            <Popover open={labelPickerOpen} onOpenChange={setLabelPickerOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 rounded-md px-2 text-ui-label text-muted-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t("card.menu.labels")}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="w-80 max-w-[calc(100vw-3rem)]"
+              >
                 <LabelPicker
                   labels={board.labels}
                   selected={card.labelIds}
-                  // While the full picker is open its buttons own the label
-                  // names; keep the header chips display-only so the same
-                  // label is not exposed as two competing controls.
-                  readOnly={readOnly || labelPickerOpen}
-                  chipsOnly
+                  readOnly={readOnly}
                   onToggle={(labelId) => toggleCardLabel(card.id, labelId)}
-                  onCreate={() => {}}
-                  onRename={() => {}}
-                  onRecolor={() => {}}
-                  onDelete={() => {}}
+                  onCreate={handleCreateLabel}
+                  onRename={renameLabel}
+                  onRecolor={setLabelColor}
+                  onDelete={deleteLabel}
                 />
-                {!readOnly && (
-                  <Popover
-                    open={labelPickerOpen}
-                    onOpenChange={setLabelPickerOpen}
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
+      </div>
+    </>
+  );
+
+  // Card fields shared by the dialog and the workspace panel. The dialog
+  // keeps the two-column arrangement; the narrower panel stacks the same
+  // sections instead of squeezing the editor.
+  const cardDetails = (
+    <div
+      className={cn(
+        "grid min-w-0",
+        !inPanel && "md:grid-cols-[minmax(0,1fr)_320px]",
+      )}
+    >
+      <aside
+        aria-label={t("card.properties")}
+        className={cn(
+          "card-details-properties space-y-3 border-b border-border/60 bg-muted/20 py-4",
+          inPanel
+            ? "px-4"
+            : "px-6 md:col-start-2 md:row-start-1 md:border-b-0 md:border-l md:py-5",
+        )}
+      >
+        {card.archivedAt && !readOnly ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm">
+                <ArchiveRestore className="h-4 w-4" />
+                {t("card.unarchive")}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48">
+              <DropdownMenuLabel>{t("card.restoreTo")}</DropdownMenuLabel>
+              {board.columns.map((column) => {
+                const reason = restoreTargetBlockReason(
+                  board,
+                  card,
+                  column,
+                  role,
+                  t,
+                );
+                return (
+                  <DropdownMenuItem
+                    key={column.id}
+                    disabled={reason !== null}
+                    title={reason ?? undefined}
+                    onSelect={() => handleRestore(column.id)}
                   >
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 gap-1 rounded-md px-2 text-ui-label text-muted-foreground"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        {t("card.menu.labels")}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      align="start"
-                      className="w-80 max-w-[calc(100vw-3rem)]"
+                    <span className="truncate">{column.title}</span>
+                    {column.wipLimit !== undefined && (
+                      <span className="ml-auto pl-2 text-ui-meta tabular-nums text-muted-foreground">
+                        {column.cardIds.length}/{column.wipLimit}
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {!readOnly && !card.archivedAt && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ui-label font-medium text-muted-foreground">
+              {t("card.columnLabel")}
+            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="text-ui-label">
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  {currentColumn?.title ?? "—"}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuLabel>{t("card.moveTo")}</DropdownMenuLabel>
+                {board.columns.map((column) => {
+                  const current = column.id === currentColumn?.id;
+                  const reason = current
+                    ? null
+                    : moveTargetBlockReason(
+                        {
+                          workflow: board.workflow,
+                          card,
+                          fromColumnId: currentColumn?.id ?? column.id,
+                          fromTitle: currentColumn?.title ?? "",
+                          target: column,
+                          role,
+                        },
+                        t,
+                      );
+                  return (
+                    <DropdownMenuItem
+                      key={column.id}
+                      disabled={current || reason !== null}
+                      title={reason ?? undefined}
+                      onSelect={() => handleMove(column.id)}
+                      data-testid={`card-dialog-move-${column.id}`}
+                      className="items-start"
                     >
-                      <LabelPicker
-                        labels={board.labels}
-                        selected={card.labelIds}
-                        readOnly={readOnly}
-                        onToggle={(labelId) =>
-                          toggleCardLabel(card.id, labelId)
-                        }
-                        onCreate={handleCreateLabel}
-                        onRename={renameLabel}
-                        onRecolor={setLabelColor}
-                        onDelete={deleteLabel}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">
+                          {current ? "✓ " : ""}
+                          {column.title}
+                        </span>
+                        {reason ? (
+                          <span
+                            className="block whitespace-normal text-ui-body leading-snug text-muted-foreground"
+                            data-testid={`card-dialog-move-reason-${column.id}`}
+                          >
+                            {reason}
+                          </span>
+                        ) : null}
+                      </span>
+                      {column.wipLimit !== undefined && (
+                        <span className="ml-auto pl-2 text-ui-meta tabular-nums text-muted-foreground">
+                          {column.cardIds.length}/{column.wipLimit}
+                        </span>
+                      )}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+
+        <CardPriority
+          cardId={card.id}
+          priority={card.priority}
+          readOnly={readOnly}
+        />
+
+        <CardDueDate
+          cardId={card.id}
+          dueDate={card.dueDate}
+          readOnly={readOnly}
+        />
+
+        <CardAssignee
+          boardId={board.id}
+          cardId={card.id}
+          assigneeId={card.assigneeId}
+          readOnly={readOnly}
+        />
+
+        <CardEpic
+          key={card.id}
+          board={board}
+          card={card}
+          readOnly={readOnly}
+          onNewOpenChange={onNewEpicOpenChange}
+        />
+
+        {readOnly ? null : (
+          <>
+            <CardCoverPicker cardId={card.id} cover={card.cover} />
+          </>
+        )}
+
+        <div
+          className="col-span-full space-y-1 border-t border-border/60 pt-3 text-ui-meta text-muted-foreground"
+          data-testid="card-dates"
+        >
+          <p>
+            {t("card.created", {
+              date: formatDate(card.createdAt, lang, hour12),
+            })}
+          </p>
+          {card.updatedAt > card.createdAt && (
+            <p>
+              {t("card.updated", {
+                date: formatDate(card.updatedAt, lang, hour12),
+              })}
+            </p>
+          )}
+        </div>
+      </aside>
+      <div
+        ref={contentRef}
+        data-testid="card-dialog-content"
+        className={cn(
+          "min-w-0 space-y-6 py-5",
+          inPanel ? "px-4" : "px-6 md:col-start-1 md:row-start-1",
+        )}
+      >
+        <CollapsibleSection
+          title={t("card.descriptionLabel")}
+          testId="card-description-toggle"
+          contentClassName="mt-1.5 space-y-1.5"
+        >
+          {/* WYSIWYG Markdown (MDXEditor) — formatting lives in the
+                  editor toolbar; no separate preview toggle needed. The
+                  editor surface can't take maxLength (contenteditable), so
+                  oversized pastes are clamped here with a visible toast. */}
+          <Suspense
+            fallback={
+              /* Same footprint as the empty editor (toolbar + body)
+                     so the dialog rows don't jump while the chunk streams
+                     in (first open only). */
+              <SkeletonRegion
+                label={t("card.description.loading")}
+                testId="card-description-skeleton"
+              >
+                <CardDescriptionSkeleton />
+              </SkeletonRegion>
+            }
+          >
+            {/* The blur wrapper closes the staging window: leaving the
+                    editor is what commits the description. */}
+            {descriptionSync.conflict && !readOnly ? (
+              <div
+                role="alert"
+                data-testid="card-description-conflict"
+                className="mb-1.5 flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-ui-body text-foreground"
+              >
+                <span className="min-w-0 flex-1">
+                  {t("card.descriptionConflict")}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  data-testid="card-description-conflict-reload"
+                  onClick={reloadDescription}
+                >
+                  {t("card.descriptionConflictReload")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7"
+                  data-testid="card-description-conflict-keep"
+                  onClick={keepMyDescription}
+                >
+                  {t("card.descriptionConflictKeep")}
+                </Button>
               </div>
+            ) : null}
+            <div
+              onBlur={() => {
+                // A pending conflict is decided by the notice, not by
+                // leaving the editor.
+                if (!descriptionSync.conflict) flushStagedDescription();
+              }}
+              onPasteCapture={onDescriptionPaste}
+            >
+              <MemoDescriptionEditor
+                ref={descriptionEditorRef}
+                key={`${card.id}:${overflowTick}:${descriptionSync.epoch}`}
+                value={
+                  heldDraft !== null ? heldDraft : (card.description ?? "")
+                }
+                readOnly={readOnly}
+                onChange={onDescriptionChange}
+                placeholder={t("card.descriptionPlaceholder")}
+              />
             </div>
-          </DialogHeader>
+          </Suspense>
+          <LimitCounter
+            length={(card.description ?? "").length}
+            limit={LIMITS.description}
+            testId="card-description-counter"
+          />
+        </CollapsibleSection>
+
+        <CardClaim
+          key={`claim:${card.id}`}
+          boardId={board.id}
+          cardId={card.id}
+          claimedBy={card.claimedBy}
+          leaseUntil={card.leaseUntil}
+          role={role}
+          userId={user?.id}
+          readOnly={readOnly}
+          onReleased={focusTaskSpecControl}
+        />
+
+        <CardTaskSpec
+          key={`task-spec:${card.id}`}
+          cardId={card.id}
+          acceptanceCriteria={card.acceptanceCriteria}
+          definitionOfDone={card.definitionOfDone}
+          canEdit={canEditCardTaskSpec(role, readOnly)}
+          onEditingChange={handleTaskSpecEditing}
+        />
+
+        <CardLinks
+          cardId={card.id}
+          board={board}
+          readOnly={readOnly}
+          showEmpty={linkEditorCardId === card.id}
+          onCancel={() => setLinkEditorCardId(null)}
+          onAdd={() => {
+            setLinkEditorCardId(card.id);
+            requestAnimationFrame(() => {
+              contentRef.current
+                ?.querySelector<HTMLInputElement>(
+                  "[data-testid=card-links-input]",
+                )
+                ?.focus();
+            });
+          }}
+        />
+
+        <CardAttachments
+          key={`attachments:${card.id}`}
+          cardId={card.id}
+          boardId={board.id}
+          readOnly={readOnly}
+          focusId={focusAttachmentId}
+          onOpenAttachment={onOpenAttachment}
+          onRestoreToDescription={
+            readOnly ? undefined : restoreAttachmentToDescription
+          }
+        />
+
+        <CardChecklists
+          cardId={card.id}
+          checklists={card.checklists ?? []}
+          readOnly={readOnly}
+        />
+
+        {/* Last on purpose: the thread is the part that grows and
+                scrolls, everything above stays put. */}
+        <CardActivity
+          key={card.id}
+          cardId={card.id}
+          boardId={board.id}
+          updatedAt={card.updatedAt}
+          localActivity={card.activity}
+          readOnly={readOnly}
+          focusCommentId={focusCommentId}
+          onOpenCommentHistory={onOpenCommentHistory}
+          returnCommentId={returnCommentId}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {inPanel ? (
+        <WorkspacePanel
+          id="card"
+          title={card.issueKey ?? t("card.detailsTitle")}
+          subtitle={board.title}
+          icon={SquareKanban}
+          role="dialog"
+          ariaLabel={t("card.detailsTitle")}
+          testId="card-dialog"
+          closeLabel={t("common.close")}
+          actions={cardActionsMenu}
+          viewKey={card.id}
+          flush
+          onEscape={() => {
+            // Escape closes the innermost editor first; the panel (and the
+            // staged draft) stays until a second Escape.
+            if (closeNewEpicRef.current) {
+              closeNewEpicRef.current();
+              return true;
+            }
+            if (taskSpecEditingRef.current) return true;
+            if (linkEditorCardId === card.id) {
+              setLinkEditorCardId(null);
+              return true;
+            }
+            return false;
+          }}
+        >
+          <div className="border-b border-border/60 px-4 py-4">
+            {cardHeading}
+          </div>
           <div
             className={cn(
-              "-mx-6 mt-4 min-h-0 flex-1 overflow-y-auto border-t border-border/60",
-              // A deep-linked comment/file sits at the scroll tail; reserving
-              // room below it lets the initial reveal keep the row clear of
-              // the dialog edge after the lazy composer settles.
+              "border-t border-border/60",
+              // Keep a deep-linked comment/file clear of the panel edge after
+              // the lazy composer settles.
               (focusCommentId !== undefined ||
                 focusAttachmentId !== undefined) &&
                 "pb-24",
             )}
           >
-            <div className="grid min-w-0 md:grid-cols-[minmax(0,1fr)_320px]">
-              <aside
-                aria-label={t("card.properties")}
-                className="card-details-properties space-y-3 border-b border-border/60 bg-muted/20 px-6 py-4 md:col-start-2 md:row-start-1 md:border-b-0 md:border-l md:py-5"
-              >
-                {card.archivedAt && !readOnly ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline" size="sm">
-                        <ArchiveRestore className="h-4 w-4" />
-                        {t("card.unarchive")}
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="w-48">
-                      <DropdownMenuLabel>
-                        {t("card.restoreTo")}
-                      </DropdownMenuLabel>
-                      {board.columns.map((column) => {
-                        const reason = restoreTargetBlockReason(
-                          board,
-                          card,
-                          column,
-                          role,
-                          t,
-                        );
-                        return (
-                          <DropdownMenuItem
-                            key={column.id}
-                            disabled={reason !== null}
-                            title={reason ?? undefined}
-                            onSelect={() => handleRestore(column.id)}
-                          >
-                            <span className="truncate">{column.title}</span>
-                            {column.wipLimit !== undefined && (
-                              <span className="ml-auto pl-2 text-ui-meta tabular-nums text-muted-foreground">
-                                {column.cardIds.length}/{column.wipLimit}
-                              </span>
-                            )}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
-                {!readOnly && !card.archivedAt && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ui-label font-medium text-muted-foreground">
-                      {t("card.columnLabel")}
-                    </span>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-ui-label"
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5" />
-                          {currentColumn?.title ?? "—"}
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-48">
-                        <DropdownMenuLabel>
-                          {t("card.moveTo")}
-                        </DropdownMenuLabel>
-                        {board.columns.map((column) => {
-                          const current = column.id === currentColumn?.id;
-                          const reason = current
-                            ? null
-                            : moveTargetBlockReason(
-                                {
-                                  workflow: board.workflow,
-                                  card,
-                                  fromColumnId: currentColumn?.id ?? column.id,
-                                  fromTitle: currentColumn?.title ?? "",
-                                  target: column,
-                                  role,
-                                },
-                                t,
-                              );
-                          return (
-                            <DropdownMenuItem
-                              key={column.id}
-                              disabled={current || reason !== null}
-                              title={reason ?? undefined}
-                              onSelect={() => handleMove(column.id)}
-                              data-testid={`card-dialog-move-${column.id}`}
-                              className="items-start"
-                            >
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate">
-                                  {current ? "✓ " : ""}
-                                  {column.title}
-                                </span>
-                                {reason ? (
-                                  <span
-                                    className="block whitespace-normal text-ui-body leading-snug text-muted-foreground"
-                                    data-testid={`card-dialog-move-reason-${column.id}`}
-                                  >
-                                    {reason}
-                                  </span>
-                                ) : null}
-                              </span>
-                              {column.wipLimit !== undefined && (
-                                <span className="ml-auto pl-2 text-ui-meta tabular-nums text-muted-foreground">
-                                  {column.cardIds.length}/{column.wipLimit}
-                                </span>
-                              )}
-                            </DropdownMenuItem>
-                          );
-                        })}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                )}
-
-                <CardPriority
-                  cardId={card.id}
-                  priority={card.priority}
-                  readOnly={readOnly}
-                />
-
-                <CardDueDate
-                  cardId={card.id}
-                  dueDate={card.dueDate}
-                  readOnly={readOnly}
-                />
-
-                <CardAssignee
-                  boardId={board.id}
-                  cardId={card.id}
-                  assigneeId={card.assigneeId}
-                  readOnly={readOnly}
-                />
-
-                <CardEpic
-                  key={card.id}
-                  board={board}
-                  card={card}
-                  readOnly={readOnly}
-                  onNewOpenChange={onNewEpicOpenChange}
-                />
-
-                {readOnly ? null : (
-                  <>
-                    <CardCoverPicker cardId={card.id} cover={card.cover} />
-                  </>
-                )}
-
-                <div
-                  className="col-span-full space-y-1 border-t border-border/60 pt-3 text-ui-meta text-muted-foreground"
-                  data-testid="card-dates"
-                >
-                  <p>
-                    {t("card.created", {
-                      date: formatDate(card.createdAt, lang, hour12),
-                    })}
-                  </p>
-                  {card.updatedAt > card.createdAt && (
-                    <p>
-                      {t("card.updated", {
-                        date: formatDate(card.updatedAt, lang, hour12),
-                      })}
-                    </p>
-                  )}
-                </div>
-              </aside>
-              <div
-                ref={contentRef}
-                data-testid="card-dialog-content"
-                className="min-w-0 space-y-6 px-6 py-5 md:col-start-1 md:row-start-1"
-              >
-                <CollapsibleSection
-                  title={t("card.descriptionLabel")}
-                  testId="card-description-toggle"
-                  contentClassName="mt-1.5 space-y-1.5"
-                >
-                  {/* WYSIWYG Markdown (MDXEditor) — formatting lives in the
-                  editor toolbar; no separate preview toggle needed. The
-                  editor surface can't take maxLength (contenteditable), so
-                  oversized pastes are clamped here with a visible toast. */}
-                  <Suspense
-                    fallback={
-                      /* Same footprint as the empty editor (toolbar + body)
-                     so the dialog rows don't jump while the chunk streams
-                     in (first open only). */
-                      <SkeletonRegion
-                        label={t("card.description.loading")}
-                        testId="card-description-skeleton"
-                      >
-                        <CardDescriptionSkeleton />
-                      </SkeletonRegion>
-                    }
-                  >
-                    {/* The blur wrapper closes the staging window: leaving the
-                    editor is what commits the description. */}
-                    {descriptionSync.conflict && !readOnly ? (
-                      <div
-                        role="alert"
-                        data-testid="card-description-conflict"
-                        className="mb-1.5 flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-ui-body text-foreground"
-                      >
-                        <span className="min-w-0 flex-1">
-                          {t("card.descriptionConflict")}
-                        </span>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7"
-                          data-testid="card-description-conflict-reload"
-                          onClick={reloadDescription}
-                        >
-                          {t("card.descriptionConflictReload")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-7"
-                          data-testid="card-description-conflict-keep"
-                          onClick={keepMyDescription}
-                        >
-                          {t("card.descriptionConflictKeep")}
-                        </Button>
-                      </div>
-                    ) : null}
-                    <div
-                      onBlur={() => {
-                        // A pending conflict is decided by the notice, not by
-                        // leaving the editor.
-                        if (!descriptionSync.conflict) flushStagedDescription();
-                      }}
-                      onPasteCapture={onDescriptionPaste}
-                    >
-                      <MemoDescriptionEditor
-                        ref={descriptionEditorRef}
-                        key={`${card.id}:${overflowTick}:${descriptionSync.epoch}`}
-                        value={
-                          heldDraft !== null
-                            ? heldDraft
-                            : (card.description ?? "")
-                        }
-                        readOnly={readOnly}
-                        onChange={onDescriptionChange}
-                        placeholder={t("card.descriptionPlaceholder")}
-                      />
-                    </div>
-                  </Suspense>
-                  <LimitCounter
-                    length={(card.description ?? "").length}
-                    limit={LIMITS.description}
-                    testId="card-description-counter"
-                  />
-                </CollapsibleSection>
-
-                <CardClaim
-                  key={`claim:${card.id}`}
-                  boardId={board.id}
-                  cardId={card.id}
-                  claimedBy={card.claimedBy}
-                  leaseUntil={card.leaseUntil}
-                  role={role}
-                  userId={user?.id}
-                  readOnly={readOnly}
-                  onReleased={focusTaskSpecControl}
-                />
-
-                <CardTaskSpec
-                  key={`task-spec:${card.id}`}
-                  cardId={card.id}
-                  acceptanceCriteria={card.acceptanceCriteria}
-                  definitionOfDone={card.definitionOfDone}
-                  canEdit={canEditCardTaskSpec(role, readOnly)}
-                  onEditingChange={handleTaskSpecEditing}
-                />
-
-                <CardLinks
-                  cardId={card.id}
-                  board={board}
-                  readOnly={readOnly}
-                  showEmpty={linkEditorCardId === card.id}
-                  onCancel={() => setLinkEditorCardId(null)}
-                  onAdd={() => {
-                    setLinkEditorCardId(card.id);
-                    requestAnimationFrame(() => {
-                      contentRef.current
-                        ?.querySelector<HTMLInputElement>(
-                          "[data-testid=card-links-input]",
-                        )
-                        ?.focus();
-                    });
-                  }}
-                />
-
-                <CardAttachments
-                  key={`attachments:${card.id}`}
-                  cardId={card.id}
-                  boardId={board.id}
-                  readOnly={readOnly}
-                  focusId={focusAttachmentId}
-                  onRestoreToDescription={
-                    readOnly ? undefined : restoreAttachmentToDescription
-                  }
-                />
-
-                <CardChecklists
-                  cardId={card.id}
-                  checklists={card.checklists ?? []}
-                  readOnly={readOnly}
-                />
-
-                {/* Last on purpose: the thread is the part that grows and
-                scrolls, everything above stays put. */}
-                <CardActivity
-                  key={card.id}
-                  cardId={card.id}
-                  boardId={board.id}
-                  updatedAt={card.updatedAt}
-                  localActivity={card.activity}
-                  readOnly={readOnly}
-                  focusCommentId={focusCommentId}
-                  onOpenCommentHistory={onOpenCommentHistory}
-                  returnCommentId={returnCommentId}
-                />
-              </div>
-            </div>
+            {cardDetails}
           </div>
-        </DialogContent>
-        <ConfirmDialog
-          open={deleteConfirm && !readOnly}
-          onOpenChange={setDeleteConfirm}
-          title={
-            card.archivedAt
-              ? t("card.deleteForeverTitle")
-              : t("card.deleteTitle")
-          }
-          description={
-            card.archivedAt
-              ? t("card.deleteForeverDescription", { title: card.title })
-              : t("card.deleteDescription", { title: card.title })
-          }
-          confirmLabel={t("card.deleteConfirm")}
-          destructive
-          onConfirm={handleDelete}
-        />
-      </Dialog>
+        </WorkspacePanel>
+      ) : (
+        <Dialog
+          open={open}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              closeNewEpicRef.current?.();
+              setLinkEditorCardId(null);
+              setLabelPickerOpen(false);
+              setDeleteConfirm(false);
+            }
+            onOpenChange(nextOpen);
+          }}
+        >
+          <DialogContent
+            className="card-details-dialog h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] gap-0 overflow-hidden sm:max-w-5xl"
+            closeClassName="right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center md:h-11 md:w-11 lg:h-8 lg:w-8"
+            onEscapeKeyDown={(event) => {
+              // The inline task-spec editor owns Escape: keep the dialog and
+              // its staged draft open. Radix runs this on document capture, so
+              // a bubble-phase stopPropagation in the form would be too late.
+              if (closeNewEpicRef.current) {
+                event.preventDefault();
+                closeNewEpicRef.current();
+                return;
+              }
+              if (taskSpecEditingRef.current) {
+                event.preventDefault();
+                return;
+              }
+              // The inline link editor closes first; the card stays open.
+              if (linkEditorCardId === card.id) {
+                event.preventDefault();
+                setLinkEditorCardId(null);
+              }
+            }}
+            onCloseAutoFocus={(event) => {
+              // Return the keyboard position to the card that opened the dialog
+              // (U-04). Radix only remembers a `DialogTrigger`; a card opened
+              // from the board has none, so its default restore lands on
+              // <body>. The normal board close goes through `cardId = null`
+              // (see the effect above); this hook covers a close that keeps the
+              // dialog mounted. Never guess a fallback here: on unmount the
+              // board may already belong to the next screen.
+              const opener = openerRef.current;
+              if (opener?.isConnected !== true) return;
+              event.preventDefault();
+              opener.focus();
+            }}
+          >
+            <DialogHeader className="shrink-0 pr-16 text-left">
+              <DialogTitle className="sr-only">
+                {t("card.detailsTitle")}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                {t("card.detailsSubtitle")}
+              </DialogDescription>
+              {/* The mobile close is 44 px while this 32 px trigger is not:
+                offset the top by 6 px so both icons share a centre line. */}
+              <div className="absolute right-[calc(max(0.75rem,env(safe-area-inset-right))_+_3rem)] top-[calc(max(0.75rem,env(safe-area-inset-top))_+_0.375rem)] md:right-[calc(max(1rem,env(safe-area-inset-right))_+_3.25rem)] md:top-[max(1rem,env(safe-area-inset-top))] lg:right-[calc(max(1rem,env(safe-area-inset-right))_+_2.25rem)]">
+                {cardActionsMenu}
+              </div>
+              {cardHeading}
+            </DialogHeader>
+            <div
+              className={cn(
+                "-mx-6 mt-4 min-h-0 flex-1 overflow-y-auto border-t border-border/60",
+                // A deep-linked comment/file sits at the scroll tail; reserving
+                // room below it lets the initial reveal keep the row clear of
+                // the dialog edge after the lazy composer settles.
+                (focusCommentId !== undefined ||
+                  focusAttachmentId !== undefined) &&
+                  "pb-24",
+              )}
+            >
+              {cardDetails}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {/* Short destructive confirm, shared by the dialog and panel surfaces. */}
+      <ConfirmDialog
+        open={deleteConfirm && !readOnly}
+        onOpenChange={setDeleteConfirm}
+        title={
+          card.archivedAt ? t("card.deleteForeverTitle") : t("card.deleteTitle")
+        }
+        description={
+          card.archivedAt
+            ? t("card.deleteForeverDescription", { title: card.title })
+            : t("card.deleteDescription", { title: card.title })
+        }
+        confirmLabel={t("card.deleteConfirm")}
+        destructive
+        onConfirm={handleDelete}
+      />
       {/* The header is inert behind this mandatory card dialog, so the
           archived notice provides the real entry to the viewed board's
           archive. */}

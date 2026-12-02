@@ -34,6 +34,11 @@ type AxeResults = {
   incomplete: AxeResult[];
 };
 
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8//8/AwAFAgEAmmHRGwAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 async function axeIssues(page: Page, context?: string) {
   // Evaluate the source through the DevTools protocol rather than injecting a
   // <script>: the app's CSP only allows same-origin scripts, while CDP
@@ -415,5 +420,47 @@ test.describe("card a11y at 390 px", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.locator("main")).toHaveCount(1);
     await expectNoAxeIssues(page, '[role="dialog"]');
+  });
+});
+
+test.describe("attachment preview at 390 px", () => {
+  // A short viewport guarantees the preview + metadata overflow even for a
+  // 1 px image, so keyboard scrolling is exercised.
+  test.use({ viewport: { width: 390, height: 400 }, hasTouch: true });
+
+  test("scrollport is keyboard-focusable, scrolls and has no axe issues", async ({
+    page,
+    board,
+  }) => {
+    const column = await board.column("Files");
+    const cardId = await board.card(column, "Preview scroll");
+    const uploaded = await board.api.post(
+      `/api/v1/cards/${cardId}/attachments`,
+      {
+        multipart: {
+          file: { name: "pixel.png", mimeType: "image/png", buffer: PNG },
+        },
+      },
+    );
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+
+    await board.open(page);
+    await page
+      .getByTestId("card-title")
+      .filter({ hasText: "Preview scroll" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Card details" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("card-attachment-open").click();
+
+    const panel = page.getByTestId("attachment-panel");
+    await expect(panel).toBeVisible();
+    const scroll = panel.locator('[data-workspace-scroll="self"]');
+    await expect(scroll).toBeFocused();
+    await page.keyboard.press("PageDown");
+    await expect
+      .poll(() => scroll.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+    await expectNoAxeIssues(page, '[data-testid="attachment-panel"]');
   });
 });

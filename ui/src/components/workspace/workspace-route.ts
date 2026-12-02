@@ -5,6 +5,7 @@ import { ACCOUNT_QUERY_PARAM, isAccountSection } from "@/utils/account-nav";
 
 export const WORKSPACE_BOARD = "workspaceBoard";
 export const COMMENT_HISTORY = "commentHistory";
+export const ATTACHMENT_PREVIEW = "attachment";
 
 export function readWorkspaceRoute({
   pathname,
@@ -37,12 +38,15 @@ export function readWorkspaceRoute({
   const epic = boardId && params.get(EPIC_DETAIL_PARAM);
   const agents = boardId && params.get("agents");
   const history = params.get(COMMENT_HISTORY);
+  const attachment = card && params.get(ATTACHMENT_PREVIEW);
   const screen = agents
     ? { kind: "board-agents" as const, tab: agents }
     : card
       ? history
         ? { kind: "comment-history" as const, id: history, card }
-        : { kind: "card" as const, id: card }
+        : attachment
+          ? { kind: "attachment" as const, id: attachment, card }
+          : { kind: "card" as const, id: card }
       : epic
         ? { kind: "epic" as const, id: epic }
         : isAccountSection(account) && (global || boardId || pathname === "/")
@@ -80,7 +84,7 @@ export function clearBoardScreen(params: URLSearchParams) {
   for (const key of [
     "card",
     "comment",
-    "attachment",
+    ATTACHMENT_PREVIEW,
     COMMENT_HISTORY,
     EPIC_DETAIL_PARAM,
     "agents",

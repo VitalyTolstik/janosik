@@ -617,6 +617,46 @@ describe("CardComments", () => {
           request.path === "/api/v1/comments/comment-1",
       ),
     ).toHaveLength(1);
+    // The empty thread falls back to the composer, not <body>.
+    await waitFor(() =>
+      expect(screen.getByTestId("comment-input")).toHaveFocus(),
+    );
+  });
+
+  it("restores the delete trigger when the confirmation is cancelled", async () => {
+    const server = new FakeServer([seedBoard()]);
+    server.seedComments("card-1", [comment({ text: "Keep me" })]);
+    renderComments(server);
+
+    const trigger = await screen.findByTestId("comment-delete");
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.getByText("Keep me")).toBeInTheDocument();
+  });
+
+  it("moves focus to the surviving comment after a delete", async () => {
+    const server = new FakeServer([seedBoard()]);
+    server.seedComments("card-1", [
+      comment({ id: "comment-1", text: "First" }),
+      comment({ id: "comment-2", text: "Second" }),
+    ]);
+    renderComments(server);
+
+    const first = (await screen.findAllByTestId("comment")).find(
+      (row) => row.dataset.commentId === "comment-1",
+    );
+    fireEvent.click(within(first as HTMLElement).getByTestId("comment-delete"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(screen.queryByText("First")).not.toBeInTheDocument(),
+    );
+
+    const remaining = screen.getByTestId("comment");
+    await waitFor(() =>
+      expect(remaining.contains(document.activeElement)).toBe(true),
+    );
   });
 
   it("sends exactly one DELETE when the confirmation is activated twice", async () => {
@@ -735,9 +775,10 @@ describe("CardComments", () => {
     await waitFor(() =>
       expect(screen.getAllByTestId("comment")).toHaveLength(51),
     );
-    expect(screen.getAllByTestId("comment").at(-1)).toHaveAttribute(
-      "data-comment-id",
-      "comment-50",
+    const restored = screen.getAllByTestId("comment").at(-1)!;
+    expect(restored).toHaveAttribute("data-comment-id", "comment-50");
+    await waitFor(() =>
+      expect(within(restored).getByTestId("comment-delete")).toHaveFocus(),
     );
     // The page-2 row and its position survive the error; a page-1 reset would
     // bring the "Show older comments" control back.

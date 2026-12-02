@@ -7,6 +7,10 @@ import {
 } from "@/components/board/comment-delete";
 
 describe("commentExcerpt", () => {
+  it("decodes Markdown space entities instead of showing &#x20;", () => {
+    expect(commentExcerpt("&#x20;edited by review")).toBe("edited by review");
+  });
+
   it("collapses multi-line whitespace to one line", () => {
     expect(commentExcerpt("  Rename the\nmigration\t table  ")).toBe(
       "Rename the migration table",

@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
@@ -395,6 +396,72 @@ describe("CardAttachments", () => {
       ).not.toBeInTheDocument(),
     );
     expect(api.deleteAttachment).toHaveBeenCalledWith("att-1");
+    // The empty list makes the section header the keyboard fallback.
+    await waitFor(() =>
+      expect(screen.getByTestId("card-attachments-toggle")).toHaveFocus(),
+    );
+  });
+
+  it("restores the delete trigger when the confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "listAttachments").mockResolvedValue([attachment()]);
+    const remove = vi.spyOn(api, "deleteAttachment");
+    renderSection();
+
+    const deleteButton = await screen.findByRole("button", {
+      name: "Delete file",
+    });
+    deleteButton.focus();
+    await user.click(deleteButton);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the trigger and reports an error when delete fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "listAttachments").mockResolvedValue([attachment()]);
+    vi.spyOn(api, "deleteAttachment").mockRejectedValue(
+      new ApiError(500, null),
+    );
+    renderSection();
+
+    const deleteButton = await screen.findByRole("button", {
+      name: "Delete file",
+    });
+    deleteButton.focus();
+    await user.click(deleteButton);
+    await user.click(
+      await screen.findByRole("button", { name: "Delete file" }),
+    );
+    expect(
+      await screen.findByText("Could not delete the file"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+    expect(screen.getByTestId("card-attachment-row")).toBeVisible();
+  });
+
+  it("moves focus to the next normal attachment after delete", async () => {
+    const user = userEvent.setup();
+    const first = attachment({ id: "att-1", fileName: "first.pdf" });
+    const second = attachment({ id: "att-2", fileName: "second.pdf" });
+    vi.spyOn(api, "listAttachments").mockResolvedValue([first, second]);
+    vi.spyOn(api, "deleteAttachment").mockResolvedValue({ status: "ok" });
+    renderSection();
+
+    const rows = await screen.findAllByTestId("card-attachment-row");
+    await user.click(
+      within(rows[0]!).getByRole("button", { name: "Delete file" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Delete file" }),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId("card-attachment-row")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "second.pdf" })).toHaveFocus(),
+    );
   });
 
   it("lets the uploader remove a detached file with its own not-recoverable warning", async () => {
@@ -705,6 +772,57 @@ describe("CardAttachments", () => {
       resolveSave({ ok: true });
     });
 
+    await waitFor(() =>
+      expect(screen.getAllByTestId("card-attachment-restore")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", {
+          name: "Restore first.pdf to description",
+        }),
+      ),
+    );
+  });
+
+  it("applies the focus handoff after removal even when body got focus while the row was disabled", async () => {
+    // The old rAF handoff could run before React removed the row, see body +
+    // a still-connected row and bail. A synchronous frame reproduces that
+    // commit race deterministically; the layout-effect handoff must survive.
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    const user = userEvent.setup();
+    const first = attachment({ id: "att-1", fileName: "first.pdf" });
+    const second = attachment({ id: "att-2", fileName: "second.pdf" });
+    let resolveSave!: (outcome: { ok: true }) => void;
+    vi.spyOn(api, "listAttachments").mockResolvedValue([]);
+    vi.mocked(api.listDetachedAttachments).mockResolvedValue([first, second]);
+    renderSection({
+      onRestoreToDescription: vi.fn(
+        () =>
+          new Promise<{ ok: true }>((resolve) => {
+            resolveSave = resolve;
+          }),
+      ),
+    });
+
+    const group = await screen.findByTestId("card-detached-attachments");
+    await user.click(group.querySelector("summary")!);
+    const restores = screen.getAllByTestId("card-attachment-restore");
+    await user.click(restores[1]!);
+    await waitFor(() =>
+      expect(restores[1]).toHaveAttribute("aria-busy", "true"),
+    );
+    // A non-modal panel has no focus guard: Chrome leaves the removed row's
+    // focus on <body> instead of the dialog container.
+    document.body.setAttribute("tabindex", "-1");
+    document.body.focus();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => {
+      resolveSave({ ok: true });
+    });
     await waitFor(() =>
       expect(screen.getAllByTestId("card-attachment-restore")).toHaveLength(1),
     );

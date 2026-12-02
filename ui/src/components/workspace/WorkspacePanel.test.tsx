@@ -13,7 +13,7 @@ import {
   RouterProvider,
   useLocation,
 } from "react-router-dom";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
 import { I18nProvider } from "@/i18n";
@@ -39,6 +39,26 @@ function PanelHarness() {
       </WorkspacePanel>
       <WorkspacePanel id="second" title="Second" icon={Keyboard}>
         <p>Second view</p>
+      </WorkspacePanel>
+    </>
+  );
+}
+
+function BackHarness({ onBack }: { onBack: () => void }) {
+  const { openPanel } = useWorkspacePanel();
+
+  return (
+    <>
+      <button onClick={(event) => openPanel("back", event.currentTarget)}>
+        Open back panel
+      </button>
+      <WorkspacePanel
+        id="back"
+        title="Back panel"
+        icon={Keyboard}
+        onBack={onBack}
+      >
+        <input aria-label="Draft" />
       </WorkspacePanel>
     </>
   );
@@ -252,6 +272,24 @@ it("lets the same inline confirmation cancel or resume a board switch", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
   expect(await screen.findByText("/board/second")).toBeVisible();
   expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+it("leaves Alt+Left to text editing instead of panel Back", () => {
+  const onBack = vi.fn();
+  renderWorkspace(<BackHarness onBack={onBack} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open back panel" }));
+
+  const draft = screen.getByRole("textbox", { name: "Draft" });
+  draft.focus();
+  fireEvent.keyDown(draft, { key: "ArrowLeft", altKey: true });
+  expect(onBack).not.toHaveBeenCalled();
+
+  // Outside an editable field the shortcut still owns panel Back.
+  fireEvent.keyDown(screen.getByRole("heading", { name: "Back panel" }), {
+    key: "ArrowLeft",
+    altKey: true,
+  });
+  expect(onBack).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the draft when the user cancels an outside dismissal", async () => {

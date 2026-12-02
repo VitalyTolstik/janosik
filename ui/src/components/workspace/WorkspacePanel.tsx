@@ -12,7 +12,8 @@ import { ArrowLeft, X, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { isOverlayEvent, isOverlayOpen } from "@/utils/overlay";
+import { isEditableTarget } from "@/utils/keyboard";
+import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
 
 import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
 
@@ -21,6 +22,15 @@ interface WorkspacePanelProps {
   title: string;
   icon: LucideIcon;
   subtitle?: string;
+  /** Accessible name when the visible title is an identifier (card key). */
+  ariaLabel?: string;
+  /** Card screens behave like a non-modal dialog; global panels stay asides. */
+  role?: "dialog";
+  testId?: string;
+  /** Card screens keep the historical "Close" name used by deep-link flows. */
+  closeLabel?: string;
+  /** Opt-in keyboard access for panels whose own content has no tab stops. */
+  focusableScroll?: boolean;
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
@@ -43,6 +53,11 @@ export function WorkspacePanel({
   title,
   icon: Icon,
   subtitle,
+  ariaLabel,
+  role,
+  testId,
+  closeLabel,
+  focusableScroll,
   actions,
   tabs,
   footer,
@@ -70,7 +85,16 @@ export function WorkspacePanel({
   const active = panelId === id && open;
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const setPanelRef = useCallback((node: HTMLElement | null) => {
+    panelRef.current = node;
+  }, []);
   const guardRef = useRef(onBeforeLeave);
+  // A card panel is itself a non-modal dialog. Escape must still work when it
+  // is the only overlay on screen, but not while a nested menu or confirm
+  // dialog owns the key.
+  const escapeOwnedByPanel = () =>
+    (findOpenOverlay() ?? panelRef.current) === panelRef.current;
 
   useLayoutEffect(() => {
     guardRef.current = onBeforeLeave;
@@ -111,7 +135,7 @@ export function WorkspacePanel({
       if (!onEscape?.()) requestClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || isOverlayOpen())
+      if (event.defaultPrevented || event.isComposing || !escapeOwnedByPanel())
         return;
       if (event.key === "Escape") {
         if (event.target instanceof Node && outlet?.contains(event.target)) {
@@ -122,10 +146,15 @@ export function WorkspacePanel({
           // Wait until dispatch completes before applying the panel fallback.
           window.clearTimeout(pendingEscape);
           pendingEscape = window.setTimeout(() => {
-            if (!event.defaultPrevented && !isOverlayOpen()) escape();
+            if (!event.defaultPrevented && escapeOwnedByPanel()) escape();
           }, 0);
         }
-      } else if (canGoBack && event.altKey && event.key === "ArrowLeft") {
+      } else if (
+        canGoBack &&
+        event.altKey &&
+        event.key === "ArrowLeft" &&
+        !isEditableTarget(event.target)
+      ) {
         event.preventDefault();
         back();
       }
@@ -171,61 +200,78 @@ export function WorkspacePanel({
 
   if (panelId !== id || !outlet) return null;
 
+  // `dialog` is not allowed on <aside>. A section keeps the semantic
+  // header/footer landmarks scoped while exposing the non-modal dialog role.
+  const Root = role === "dialog" ? "section" : "aside";
   return createPortal(
-    <aside
+    <Root
+      ref={setPanelRef}
       className="workspace-panel"
-      aria-labelledby={titleId}
+      role={role}
+      aria-modal={role === "dialog" ? false : undefined}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabel ? undefined : titleId}
       data-workspace-panel=""
+      data-testid={testId}
     >
-      <header className="workspace-panel-header">
-        {canGoBack ? (
+      {/* A sectioning element scopes the header/footer landmarks so the card
+          panel never duplicates the app banner/contentinfo. `display: contents`
+          keeps the header/footer as direct flex items of the panel. */}
+      <section className="workspace-panel-scope">
+        <header className="workspace-panel-header">
+          {canGoBack ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="workspace-panel-button"
+              aria-label={t("workspacePanel.back")}
+              onClick={back}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </Button>
+          ) : null}
+          <span className="workspace-panel-icon" aria-hidden="true">
+            <Icon size={17} strokeWidth={1.8} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2
+              id={titleId}
+              ref={titleRef}
+              tabIndex={-1}
+              className="text-ui-title font-bold tracking-[-0.02em] wrap-anywhere outline-none"
+            >
+              {title}
+            </h2>
+            {subtitle ? (
+              <p className="mt-0.5 text-ui-meta text-muted-foreground">
+                {subtitle}
+              </p>
+            ) : null}
+          </div>
+          {actions}
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="workspace-panel-button"
-            aria-label={t("workspacePanel.back")}
-            onClick={back}
+            aria-label={closeLabel ?? t("workspacePanel.close")}
+            onClick={requestClose}
           >
-            <ArrowLeft aria-hidden="true" />
+            <X aria-hidden="true" />
           </Button>
-        ) : null}
-        <span className="workspace-panel-icon" aria-hidden="true">
-          <Icon size={17} strokeWidth={1.8} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2
-            id={titleId}
-            ref={titleRef}
-            tabIndex={-1}
-            className="text-ui-title font-bold tracking-[-0.02em] wrap-anywhere outline-none"
-          >
-            {title}
-          </h2>
-          {subtitle ? (
-            <p className="mt-0.5 text-ui-meta text-muted-foreground">
-              {subtitle}
-            </p>
-          ) : null}
-        </div>
-        {actions}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="workspace-panel-button"
-          aria-label={t("workspacePanel.close")}
-          onClick={requestClose}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </header>
+        </header>
+      </section>
       {tabs ? <div className="workspace-panel-tabs">{tabs}</div> : null}
       <div
         key={viewKey}
         ref={onScrollRef}
         className="workspace-panel-scroll"
         data-workspace-scroll="self"
+        tabIndex={focusableScroll ? 0 : undefined}
+        aria-label={
+          focusableScroll ? t("workspacePanel.scrollLabel") : undefined
+        }
       >
         <div
           className={
@@ -236,9 +282,11 @@ export function WorkspacePanel({
         </div>
       </div>
       {footer ? (
-        <footer className="workspace-panel-footer">{footer}</footer>
+        <section className="workspace-panel-scope">
+          <footer className="workspace-panel-footer">{footer}</footer>
+        </section>
       ) : null}
-    </aside>,
+    </Root>,
     outlet,
     instance,
   );

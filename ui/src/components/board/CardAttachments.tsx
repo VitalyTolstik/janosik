@@ -47,7 +47,7 @@ function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function mimeIcon(mimeType: string) {
+export function mimeIcon(mimeType: string) {
   if (mimeType.startsWith("image/")) return FileImage;
   if (mimeType.startsWith("video/")) return FileVideo;
   if (mimeType.startsWith("audio/")) return FileAudio;
@@ -60,7 +60,7 @@ function mimeIcon(mimeType: string) {
 }
 
 /** Screen-reader label for the type glyph (the glyph itself is decorative). */
-function mimeLabelKey(mimeType: string): MessageKey {
+export function mimeLabelKey(mimeType: string): MessageKey {
   if (mimeType.startsWith("image/")) return "card.attachments.typeImage";
   if (mimeType.startsWith("video/")) return "card.attachments.typeVideo";
   if (mimeType.startsWith("audio/")) return "card.attachments.typeAudio";
@@ -149,6 +149,7 @@ export type RestoreAttachmentOutcome =
 /** Where focus came from and where it may go after a detached-row action. */
 interface BinFocusTarget {
   section: HTMLElement | null;
+  trigger: HTMLElement | null;
   row: HTMLElement | null;
   nextRow: HTMLElement | null;
   prevRow: HTMLElement | null;
@@ -168,6 +169,11 @@ interface CardAttachmentsProps {
   focusId?: string;
   /** Live attachment count for the section badge. */
   onCountChange?: (count: number) => void;
+  /**
+   * Open a nested preview screen for files the panel can render. Without it
+   * (public/standalone card surfaces) the file name downloads normally.
+   */
+  onOpenAttachment?: (attachment: AttachmentDto) => void;
   /**
    * TASK-177.9 (G-13): append the file's inline markdown to the description.
    * The card dialog owns the description draft/conflict state, so it performs
@@ -192,6 +198,7 @@ export function CardAttachments({
   readOnly = false,
   focusId,
   onCountChange,
+  onOpenAttachment,
   onRestoreToDescription,
 }: CardAttachmentsProps) {
   const { t, lang } = useI18n();
@@ -247,52 +254,112 @@ export function CardAttachments({
     onRestoreRef.current = onRestoreToDescription;
   }, [onRestoreToDescription]);
   const pendingDeleteFocusRef = useRef<BinFocusTarget | null>(null);
+  const rememberDeleteFocus = (trigger: HTMLElement | null) => {
+    const row = trigger?.closest<HTMLElement>(
+      '[data-testid="card-detached-attachment-row"], [data-testid="card-attachment-row"]',
+    );
+    const activeAtClick = document.activeElement;
+    pendingDeleteFocusRef.current = {
+      trigger,
+      row: row ?? null,
+      nextRow: (row?.nextElementSibling as HTMLElement | null) ?? null,
+      prevRow: (row?.previousElementSibling as HTMLElement | null) ?? null,
+      section: row?.closest("section") ?? null,
+      hadFocus:
+        row != null &&
+        (row.contains(activeAtClick) || activeAtClick === document.body),
+    };
+  };
 
   /**
-   * After an action, hand focus on only if the acted-on row owned focus when
-   * the action started. Chrome moves focus to the dialog container when the
-   * row unmounts, so that fallback counts as "lost", not as a user move.
-   * Prefer the next sibling row's restore action, then the previous sibling,
-   * then the bin summary, then the section header.
+   * Focus handoff after a row action is queued, not raced: the restore save
+   * and the row removal commit in different ticks, and Chrome can drop the
+   * disabled button's focus to <body> while the row is still mounted. The
+   * pending target is applied from a layout effect after the list commit so
+   * "body + row still connected" is never mistaken for a deliberate move.
    */
+  const [pendingBinFocus, setPendingBinFocus] = useState<{
+    target: BinFocusTarget;
+    cardId: string;
+  } | null>(null);
+  const [deleteDialogCycle, setDeleteDialogCycle] = useState(0);
   const focusAfterBinChange = (target: BinFocusTarget) => {
     if (target.row === null || !target.hadFocus) return;
-    window.requestAnimationFrame(() => {
-      if (!aliveRef.current) return;
-      const active = document.activeElement;
-      const row = target.row!;
-      // Only the CardDialog container itself is Chrome's post-unmount
-      // fallback. Any focused control, body, focus guard or foreign dialog
-      // means the user or an overlay owns focus: never take it away.
-      const ownerDialog =
-        target.section?.closest<HTMLElement>('[role="dialog"]') ?? null;
-      if (ownerDialog === null || active !== ownerDialog) return;
-      if (row.isConnected) {
-        row
-          .querySelector<HTMLElement>('[data-testid="card-attachment-restore"]')
-          ?.focus();
+    setPendingBinFocus({ target, cardId: cardIdRef.current });
+  };
+  useLayoutEffect(() => {
+    if (pendingBinFocus === null) return;
+    if (!aliveRef.current || pendingBinFocus.cardId !== cardIdRef.current) {
+      setPendingBinFocus(null);
+      return;
+    }
+    const { target } = pendingBinFocus;
+    const row = target.row!;
+    const active = document.activeElement;
+    const ownerDialog =
+      target.section?.closest<HTMLElement>('[role="dialog"]') ?? null;
+    // Wait for the confirmation overlay to finish its close animation; its
+    // own focus restore would overwrite us. onClosed reruns this effect.
+    if (
+      active instanceof Element &&
+      active.closest('[data-state="closed"]') !== null
+    ) {
+      return;
+    }
+    // Body/documentElement/dialog container is the browser's post-action
+    // fallback. A control in the closing confirmation dialog is the same
+    // state, not a deliberate user move.
+    const lostToChrome =
+      active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      (ownerDialog !== null && active === ownerDialog);
+    if (!lostToChrome) {
+      setPendingBinFocus(null);
+      return;
+    }
+    // A refused restore can leave the row in place while the disabled button
+    // still owns this commit; retry once the busy flag clears.
+    const rowAction = row.isConnected
+      ? (row.querySelector<HTMLButtonElement>(
+          '[data-testid="card-attachment-restore"]',
+        ) ?? row.querySelector<HTMLButtonElement>("button:not([disabled])"))
+      : null;
+    if (rowAction?.disabled === true) return;
+    if (rowAction) {
+      rowAction.focus();
+      if (document.activeElement === rowAction) {
+        setPendingBinFocus(null);
         return;
       }
-      for (const sibling of [target.nextRow, target.prevRow]) {
-        if (sibling?.isConnected !== true) continue;
-        const restore = sibling.querySelector<HTMLElement>(
-          '[data-testid="card-attachment-restore"]',
-        );
-        if (restore) {
-          restore.focus();
+    }
+    for (const sibling of [target.nextRow, target.prevRow]) {
+      if (sibling?.isConnected !== true) continue;
+      const nextAction =
+        sibling.querySelector<HTMLElement>(
+          '[data-testid="card-attachment-restore"], [data-testid="card-attachment-open"]',
+        ) ?? sibling.querySelector<HTMLElement>("button:not([disabled])");
+      if (nextAction) {
+        nextAction.focus();
+        if (document.activeElement === nextAction) {
+          setPendingBinFocus(null);
           return;
         }
       }
-      const summary = target.section?.querySelector<HTMLElement>("summary");
-      if (summary) {
-        summary.focus();
-        if (document.activeElement === summary) return;
+    }
+    const summary = target.section?.querySelector<HTMLElement>("summary");
+    if (summary) {
+      summary.focus();
+      if (document.activeElement === summary) {
+        setPendingBinFocus(null);
+        return;
       }
-      target.section
-        ?.querySelector<HTMLElement>('[data-testid="card-attachments-toggle"]')
-        ?.focus();
-    });
-  };
+    }
+    target.section
+      ?.querySelector<HTMLElement>('[data-testid="card-attachments-toggle"]')
+      ?.focus();
+    setPendingBinFocus(null);
+  }, [deleteDialogCycle, pendingBinFocus, restoringId]);
   // Search deep link (TASK-177.13): reveal the matched file once the first
   // list page lands. Row identity is read from data attributes, not spliced
   // into a selector, so a hand-edited URL is only ever an id comparison.
@@ -496,6 +563,7 @@ export function CardAttachments({
         activeAtStart === document.body);
     const focusTarget: BinFocusTarget = {
       section,
+      trigger: trigger ?? null,
       row,
       nextRow,
       prevRow,
@@ -602,6 +670,15 @@ export function CardAttachments({
       }
     } catch {
       toast.error(t("card.attachments.deleteError"));
+      // The row is still mounted after a failed DELETE; return keyboard focus
+      // to the control that opened the confirmation instead of <body>.
+      if (focusTarget?.trigger?.isConnected) {
+        focusTarget.trigger.focus();
+      } else if (focusTarget?.row?.isConnected) {
+        focusTarget.row
+          .querySelector<HTMLElement>("button:not([disabled])")
+          ?.focus();
+      }
     }
   };
 
@@ -654,12 +731,19 @@ export function CardAttachments({
                 tabIndex={highlighted ? -1 : undefined}
               >
                 <AttachmentPreview attachment={attachment} />
-                <span
-                  className="min-w-0 flex-1 truncate"
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title={attachment.fileName}
+                  data-testid="card-attachment-open"
+                  onClick={() =>
+                    onOpenAttachment && attachment.mimeType.startsWith("image/")
+                      ? onOpenAttachment(attachment)
+                      : void onDownload(attachment)
+                  }
                 >
                   {attachment.fileName}
-                </span>
+                </button>
                 {attachment.transcodeStatus === "pending" ? (
                   <span
                     className="flex shrink-0 items-center gap-1 text-ui-meta text-muted-foreground"
@@ -689,7 +773,8 @@ export function CardAttachments({
                     variant="ghost"
                     size="icon"
                     aria-label={t("card.attachments.remove")}
-                    onClick={() => {
+                    onClick={(event) => {
+                      rememberDeleteFocus(event.currentTarget);
                       setPendingDeleteDetached(false);
                       setPendingDelete(attachment);
                     }}
@@ -825,24 +910,7 @@ export function CardAttachments({
                           name: attachment.fileName,
                         })}
                         onClick={(event) => {
-                          const row = event.currentTarget.closest<HTMLElement>(
-                            '[data-testid="card-detached-attachment-row"]',
-                          );
-                          const activeAtClick = document.activeElement;
-                          pendingDeleteFocusRef.current = {
-                            row,
-                            nextRow:
-                              (row?.nextElementSibling as HTMLElement | null) ??
-                              null,
-                            prevRow:
-                              (row?.previousElementSibling as HTMLElement | null) ??
-                              null,
-                            section: row?.closest("section") ?? null,
-                            hadFocus:
-                              row !== null &&
-                              (row.contains(activeAtClick) ||
-                                activeAtClick === document.body),
-                          };
+                          rememberDeleteFocus(event.currentTarget);
                           setPendingDeleteDetached(true);
                           setPendingDelete(attachment);
                         }}
@@ -903,9 +971,23 @@ export function CardAttachments({
         confirmLabel={t("card.attachments.remove")}
         destructive
         onConfirm={() => void onConfirmDelete()}
+        onClosed={() => {
+          // A successful delete consumed the ref before its request; a
+          // cancelled confirmation still owns it and must return focus to the
+          // trigger that opened the dialog.
+          const focus = pendingDeleteFocusRef.current;
+          pendingDeleteFocusRef.current = null;
+          if (focus?.trigger?.isConnected) {
+            focus.trigger.focus();
+          } else if (focus?.row?.isConnected) {
+            focus.row
+              .querySelector<HTMLElement>("button:not([disabled])")
+              ?.focus();
+          }
+          setDeleteDialogCycle((cycle) => cycle + 1);
+        }}
         onOpenChange={(open) => {
           if (!open) {
-            pendingDeleteFocusRef.current = null;
             setPendingDelete(null);
             setPendingDeleteDetached(false);
           }

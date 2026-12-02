@@ -3,8 +3,10 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
 } from "react";
 import { Check, ChevronDown, Loader2, Pencil, Trash2 } from "lucide-react";
 import type {
@@ -210,7 +212,96 @@ export function CardComments({
   const draft = composer.draft?.text ?? "";
   const kind = composer.draft?.kind ?? DEFAULT_COMMENT_KIND;
   const [pendingDelete, setPendingDelete] = useState<CommentDto | null>(null);
+  const commentDeleteFocusRef = useRef<{
+    cardId: string;
+    commentId: string;
+    trigger: HTMLElement | null;
+    row: HTMLElement | null;
+    nextRow: HTMLElement | null;
+    prevRow: HTMLElement | null;
+    section: HTMLElement | null;
+    hadFocus: boolean;
+  } | null>(null);
+  const [pendingDeleteFocus, setPendingDeleteFocus] = useState<{
+    cardId: string;
+    target: NonNullable<typeof commentDeleteFocusRef.current>;
+  } | null>(null);
+  const [deleteDialogCycle, setDeleteDialogCycle] = useState(0);
+  const [failedDeleteFocusFor, setFailedDeleteFocusFor] = useState<
+    string | null
+  >(null);
   const pendingAuthor = useBoardMember(boardId, pendingDelete?.authorId);
+  useLayoutEffect(() => {
+    if (pendingDeleteFocus === null) return;
+    if (!aliveRef.current || pendingDeleteFocus.cardId !== cardId) {
+      setPendingDeleteFocus(null);
+      return;
+    }
+    const active = document.activeElement;
+    // The confirmation dialog is still animating out; its own close-focus
+    // would overwrite anything we set now. Wait for onClosed to rerun this.
+    if (
+      active instanceof Element &&
+      active.closest('[data-state="closed"]') !== null
+    ) {
+      return;
+    }
+    // Chrome may leave activeElement on the removed trigger or on a closed
+    // dialog container; both are the same lost-focus state.
+    const lostToChrome =
+      active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      (active instanceof HTMLElement && !active.isConnected);
+    if (!lostToChrome) {
+      setPendingDeleteFocus(null);
+      return;
+    }
+    const { target } = pendingDeleteFocus;
+    const focusRow = (row: HTMLElement | null) => {
+      if (row?.isConnected !== true) return false;
+      const action = row.querySelector<HTMLElement>(
+        '[data-testid="comment-author"]',
+      );
+      action?.focus();
+      return document.activeElement === action;
+    };
+    if (focusRow(target.nextRow) || focusRow(target.prevRow)) {
+      setPendingDeleteFocus(null);
+      return;
+    }
+    // Empty thread: the composer is the next useful keyboard stop; a
+    // read-only thread falls back to the section header.
+    // The data-testid sits on the editor wrapper, not the editable surface.
+    const composer = composerRef.current?.querySelector<HTMLElement>(
+      '[contenteditable="true"], textarea, input',
+    );
+    composer?.focus();
+    if (composer !== undefined && document.activeElement === composer) {
+      setPendingDeleteFocus(null);
+      return;
+    }
+    target.section
+      ?.querySelector<HTMLElement>('[data-testid="activity-toggle"]')
+      ?.focus();
+    setPendingDeleteFocus(null);
+  }, [cardId, deleteDialogCycle, pendingDeleteFocus]);
+  // A failed DELETE reinserts the row after the optimistic focus handoff. Put
+  // keyboard focus back on its Delete trigger once the row is mounted again.
+  useLayoutEffect(() => {
+    if (failedDeleteFocusFor === null) return;
+    const row = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>(
+        '[data-testid="comment"]',
+      ) ?? [],
+    ).find((element) => element.dataset.commentId === failedDeleteFocusFor);
+    if (!row) return;
+    const trigger = row.querySelector<HTMLElement>(
+      '[data-testid="comment-delete"]',
+    );
+    trigger?.focus({ preventScroll: true });
+    if (document.activeElement === trigger) setFailedDeleteFocusFor(null);
+  }, [failedDeleteFocusFor, items]);
   const deletingIdRef = useRef<string | null>(null);
   // TASK-185.2: an in-flight list fetch can resolve after the delete frame.
   // Map id → deletion generation so a response that started after the delete
@@ -764,12 +855,23 @@ export function CardComments({
     markCommentDeleted(comment.id);
     const index = itemsRef.current.findIndex((item) => item.id === comment.id);
     const previousTotal = total;
+    const focusTarget =
+      commentDeleteFocusRef.current?.commentId === comment.id
+        ? commentDeleteFocusRef.current
+        : null;
+    commentDeleteFocusRef.current = null;
     setPendingDelete(null);
     setThread((current) => ({
       ...current,
       items: current.items.filter((item) => item.id !== comment.id),
       total: undefined,
     }));
+    if (focusTarget?.hadFocus) {
+      setPendingDeleteFocus({
+        cardId: focusTarget.cardId,
+        target: focusTarget,
+      });
+    }
     try {
       await api.deleteComment(comment.id);
       if (loadedKindRef.current !== undefined) adjustUnfilteredCount(-1);
@@ -803,6 +905,7 @@ export function CardComments({
         items.splice(insertAt, 0, comment);
         return { ...current, items, total: previousTotal };
       });
+      setFailedDeleteFocusFor(comment.id);
     } finally {
       if (deletingIdRef.current === comment.id) deletingIdRef.current = null;
     }
@@ -957,7 +1060,6 @@ export function CardComments({
         </>
       ) : null}
 
-      {/* An editable empty thread already has the composer as its prompt. */}
       {!loaded ? (
         <SkeletonRegion
           label={t("comment.loading")}
@@ -971,8 +1073,11 @@ export function CardComments({
             kind: kindLabel(loadedKind, t),
           })}
         </p>
-      ) : items.length === 0 && (readOnly || !serverMode || user === null) ? (
-        <p className="py-1 pl-[36px] text-ui-body text-muted-foreground">
+      ) : items.length === 0 ? (
+        <p
+          data-testid="comment-empty"
+          className="py-1 pl-[36px] text-ui-body text-muted-foreground"
+        >
           {t("comment.empty")}
         </p>
       ) : items.length > 0 ? (
@@ -988,7 +1093,29 @@ export function CardComments({
               highlighted={comment.id === focusId}
               onOpenHistory={onOpenHistory}
               restoreEditedFocus={comment.id === returnCommentId}
-              onDelete={() => setPendingDelete(comment)}
+              onDelete={(event) => {
+                const row =
+                  event.currentTarget.closest<HTMLElement>(
+                    '[data-testid="comment"]',
+                  ) ?? null;
+                const activeAtClick = document.activeElement;
+                commentDeleteFocusRef.current = {
+                  cardId,
+                  commentId: comment.id,
+                  trigger: event.currentTarget,
+                  row,
+                  nextRow:
+                    (row?.nextElementSibling as HTMLElement | null) ?? null,
+                  prevRow:
+                    (row?.previousElementSibling as HTMLElement | null) ?? null,
+                  section: row?.closest("section") ?? null,
+                  hadFocus:
+                    row !== null &&
+                    (row.contains(activeAtClick) ||
+                      activeAtClick === document.body),
+                };
+                setPendingDelete(comment);
+              }}
               onUpdated={(saved) => {
                 const activeKind = loadedKindRef.current;
                 if (activeKind !== undefined && saved.kind !== activeKind) {
@@ -1050,6 +1177,20 @@ export function CardComments({
         confirmLabel={t("comment.deleteConfirm")}
         destructive
         onConfirm={() => void handleDelete()}
+        onClosed={() => {
+          // A confirmed delete consumed the ref; Cancel still owns it and
+          // must return to the trigger instead of dropping focus to <body>.
+          const focus = commentDeleteFocusRef.current;
+          commentDeleteFocusRef.current = null;
+          if (focus?.trigger?.isConnected) {
+            focus.trigger.focus();
+          } else if (focus?.row?.isConnected) {
+            focus.row
+              .querySelector<HTMLElement>('[data-testid="comment-delete"]')
+              ?.focus();
+          }
+          setDeleteDialogCycle((cycle) => cycle + 1);
+        }}
       >
         {pendingDelete ? (
           <figure
@@ -1350,7 +1491,7 @@ interface CommentRowProps {
   highlighted?: boolean;
   restoreEditedFocus?: boolean;
   onOpenHistory?: (commentId: string) => void;
-  onDelete: () => void;
+  onDelete: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Replaces the row after a successful inline edit (TASK-176.2). */
   onUpdated: (comment: CommentDto) => void;
 }

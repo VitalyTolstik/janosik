@@ -148,6 +148,18 @@ describe("compact fallback close (TASK-156 review)", () => {
     expect(screen.queryByTestId("error-compact")).toBeNull();
   });
 
+  it("tells the owner immediately when a route fallback must close", () => {
+    const onError = vi.fn();
+    render(
+      <ErrorBoundary compact onError={onError}>
+        <Boom />
+      </ErrorBoundary>,
+    );
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("error-compact")).toBeInTheDocument();
+  });
+
   it("keeps the reload escape hatch when no onReset is given", () => {
     render(
       <ErrorBoundary compact>

@@ -97,6 +97,7 @@ describe("CardDialog task spec and claim (TASK-177.4)", () => {
     fireEvent.click(await screen.findByTestId("card-task-spec-edit"));
     const input = screen.getByTestId("card-task-spec-criteria-input");
     fireEvent.change(input, { target: { value: "draft that must survive" } });
+    input.focus();
 
     await userEvent.keyboard("{Escape}");
 

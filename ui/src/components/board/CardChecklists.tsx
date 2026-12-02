@@ -132,6 +132,14 @@ export function CardChecklists({
         )
       }
     >
+      {checklists.length === 0 ? (
+        <p
+          data-testid="checklists-empty"
+          className="text-ui-body text-muted-foreground"
+        >
+          {t("checklist.empty")}
+        </p>
+      ) : null}
       {checklists.map((checklist) => (
         <ChecklistCard
           key={checklist.id}

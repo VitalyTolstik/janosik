@@ -57,6 +57,10 @@
   box-shadow: -12px 0 30px -26px rgb(0 0 0 / 65%);
 }
 
+.workspace-panel-scope {
+  display: contents;
+}
+
 .workspace-panel-header,
 .workspace-panel-footer {
   display: flex;
@@ -115,6 +119,11 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
+}
+
+.workspace-panel-scroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .workspace-panel-content {

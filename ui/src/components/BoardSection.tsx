@@ -27,6 +27,7 @@ import {
   BoardSelectionToggle,
 } from "@/components/board/BulkActionBar";
 import { CardDialog } from "@/components/board/CardDialog";
+import { AttachmentPanel } from "@/components/board/AttachmentPanel";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { EpicCreateDialog } from "@/components/board/EpicCreateDialog";
 import { EpicDetailDialog } from "@/components/board/EpicDetailDialog";
@@ -141,8 +142,13 @@ export function BoardSection() {
   const workspace = useOptionalWorkspacePanel();
   const { state: locationState } = location;
   const screen = useMemo(() => readWorkspaceRoute(location).screen, [location]);
+  // A routed workspace panel is what makes the card a panel screen. A
+  // standalone BoardSection (public view, tests) keeps the centered dialog.
+  const routedWorkspace = workspace?.routed !== undefined;
   const historyId =
-    workspace && screen?.kind === "comment-history" ? screen.id : null;
+    routedWorkspace && screen?.kind === "comment-history" ? screen.id : null;
+  const attachmentId =
+    routedWorkspace && screen?.kind === "attachment" ? screen.id : null;
   const boardLoaded = board !== undefined;
   const boardEpics = board?.epics;
   const knownEpicIds = useMemo(
@@ -672,7 +678,7 @@ export function BoardSection() {
   const cardParam =
     screen?.kind === "card"
       ? screen.id
-      : screen?.kind === "comment-history"
+      : screen?.kind === "comment-history" || screen?.kind === "attachment"
         ? screen.card
         : null;
   const openCardId =
@@ -683,6 +689,14 @@ export function BoardSection() {
       : null;
   const knownCard = board && hasCard(board, cardParam);
   const closedCard = useRef<string | null>(null);
+  // One nested screen owns the return focus. A single record (instead of one
+  // state per screen) makes it impossible for a comment and an attachment
+  // return target to race after Back.
+  const [nestedReturn, setNestedReturn] = useState<{
+    cardId: string;
+    kind: "comment" | "attachment";
+    id: string;
+  }>();
   useEffect(() => {
     if (!cardParam) {
       closedCard.current = null;
@@ -735,6 +749,7 @@ export function BoardSection() {
     (cardId: string) => {
       if (screen?.kind === "card" && screen.id === cardId) return;
       closedCard.current = null;
+      setNestedReturn(undefined);
       setSearchParams((current) => {
         const next = clearBoardScreen(
           copySearchParamsWithoutLanguageHandoff(current),
@@ -748,23 +763,39 @@ export function BoardSection() {
 
   const closeCard = () => {
     closedCard.current = cardParam;
+    setNestedReturn(undefined);
     setSearchParams(
       (current) =>
         clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
       { replace: true },
     );
   };
-  const [historyReturn, setHistoryReturn] = useState<{
-    cardId: string;
-    commentId: string;
-  }>();
   const openCommentHistory = (commentId: string) => {
     if (!cardParam) return;
-    setHistoryReturn({ cardId: cardParam, commentId });
+    // Only one nested screen can own the return focus.
+    setNestedReturn({ cardId: cardParam, kind: "comment", id: commentId });
     const next = copySearchParamsWithoutLanguageHandoff(searchParams);
     next.set(COMMENT_HISTORY, commentId);
     navigate({ pathname: location.pathname, search: next.toString() });
   };
+  const openAttachment = (attachmentId: string) => {
+    if (!cardParam) return;
+    setNestedReturn({
+      cardId: cardParam,
+      kind: "attachment",
+      id: attachmentId,
+    });
+    const next = copySearchParamsWithoutLanguageHandoff(searchParams);
+    next.delete("comment");
+    next.set("attachment", attachmentId);
+    // A real history step: Back and the panel header return to this card.
+    navigate({ pathname: location.pathname, search: next.toString() });
+  };
+  const closeAttachment = useCallback(() => {
+    const next = copySearchParamsWithoutLanguageHandoff(searchParams);
+    next.delete("attachment");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const closeCommentHistory = useCallback(
     (open: boolean) => {
       if (open || !historyId) return;
@@ -788,10 +819,17 @@ export function BoardSection() {
   // not in the loaded page/list is ignored, so the fallback is the card with
   // its dialog open at the top. The params never enable anything on their own.
   const returnCommentId =
-    historyReturn?.cardId === openCardId ? historyReturn?.commentId : undefined;
+    nestedReturn?.cardId === openCardId && nestedReturn.kind === "comment"
+      ? nestedReturn.id
+      : undefined;
   const focusCommentId =
     returnCommentId ?? searchParams.get("comment") ?? undefined;
-  const focusAttachmentId = searchParams.get("attachment") ?? undefined;
+  const returnAttachmentId =
+    nestedReturn?.cardId === openCardId && nestedReturn.kind === "attachment"
+      ? nestedReturn.id
+      : undefined;
+  const focusAttachmentId =
+    returnAttachmentId ?? searchParams.get("attachment") ?? undefined;
   // Selection is a write affordance and only exists where cards are rows.
   const selectionEnabled = !readOnly && (view === "board" || view === "table");
   const savedViewsUnavailable = (
@@ -941,19 +979,35 @@ export function BoardSection() {
           the same crash (TASK-156 review). */}
         <ErrorBoundary
           compact
-          resetKey={openCardId ?? "closed"}
+          resetKey={cardParam ? `card:${cardParam}` : "closed"}
           onReset={closeCard}
+          onError={() => {
+            // The compact fallback renders in the board page; on mobile that
+            // page is inert behind the panel, so close the route instead of
+            // leaving an empty outlet with no way out. Defer past the error
+            // commit so the close navigation is not swallowed by recovery.
+            if (cardParam) window.setTimeout(closeCard, 0);
+          }}
         >
           <CardDialog
-            cardId={openCardId}
-            open={openCardId !== null && historyId === null}
+            cardId={cardParam}
+            open={
+              cardParam !== null && historyId === null && attachmentId === null
+            }
+            surface={routedWorkspace ? "panel" : "dialog"}
             readOnly={readOnly}
             focusCommentId={historyId === null ? focusCommentId : undefined}
             focusAttachmentId={
-              historyId === null ? focusAttachmentId : undefined
+              historyId === null && attachmentId === null
+                ? focusAttachmentId
+                : undefined
             }
             onOpenCommentHistory={workspace ? openCommentHistory : undefined}
-            onWorkspaceBack={workspace?.back}
+            onOpenAttachment={
+              routedWorkspace
+                ? (attachment) => openAttachment(attachment.id)
+                : undefined
+            }
             returnCommentId={historyId === null ? returnCommentId : undefined}
             onOpenChange={(open) => {
               if (!open) closeCard();
@@ -972,6 +1026,22 @@ export function BoardSection() {
             issueKey={board.cards[openCardId]?.issueKey}
             onOpenChange={closeCommentHistory}
           />
+        ) : null}
+
+        {attachmentId !== null && cardParam !== null ? (
+          <ErrorBoundary
+            compact
+            resetKey={`attachment:${attachmentId}`}
+            onReset={closeAttachment}
+            onError={() => window.setTimeout(closeAttachment, 0)}
+          >
+            <AttachmentPanel
+              key={`${cardParam}:${attachmentId}`}
+              cardId={cardParam}
+              attachmentId={attachmentId}
+              issueKey={board.cards[cardParam]?.issueKey}
+            />
+          </ErrorBoundary>
         ) : null}
 
         {detailEntry ? (
