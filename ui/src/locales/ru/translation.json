@@ -1204,6 +1204,7 @@
   "card.unarchive": "Вернуть на доску",
   "card.updated": "Обновлена {{date}}",
   "checklist.add": "Добавить чек-лист",
+  "checklist.empty": "Чек-листов пока нет",
   "checklist.badgeTooltip": "Выполнено {{done}} из {{total}}",
   "checklist.defaultTitle": "Чек-лист",
   "checklist.delete": "Удалить чек-лист",
@@ -3071,5 +3072,6 @@
   "agentControl.live.tokenCount_few": "{{count}} токена",
   "agentControl.live.tokenCount_many": "{{count}} токенов",
   "workspacePanel.back": "Назад",
-  "workspacePanel.close": "Закрыть панель"
+  "workspacePanel.close": "Закрыть панель",
+  "workspacePanel.scrollLabel": "Содержимое панели"
 }

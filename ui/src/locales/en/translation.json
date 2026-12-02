@@ -1148,6 +1148,7 @@
   "card.unarchive": "Send back to board",
   "card.updated": "Updated {{date}}",
   "checklist.add": "Add checklist",
+  "checklist.empty": "No checklists yet",
   "checklist.badgeTooltip": "{{done}} of {{total}} done",
   "checklist.defaultTitle": "Checklist",
   "checklist.delete": "Delete checklist",
@@ -2906,5 +2907,6 @@
   "agents.approvals.emptyFiltered": "No approvals match these filters",
   "agents.approvals.emptyFilteredBody": "The queue is empty for this scope and search.",
   "workspacePanel.back": "Back",
-  "workspacePanel.close": "Close panel"
+  "workspacePanel.close": "Close panel",
+  "workspacePanel.scrollLabel": "Panel content"
 }

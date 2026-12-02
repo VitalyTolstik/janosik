@@ -617,6 +617,33 @@ describe("CardComments", () => {
           request.path === "/api/v1/comments/comment-1",
       ),
     ).toHaveLength(1);
+    // The empty thread falls back to the composer, not <body>.
+    await waitFor(() =>
+      expect(screen.getByTestId("comment-input")).toHaveFocus(),
+    );
+  });
+
+  it("moves focus to the surviving comment after a delete", async () => {
+    const server = new FakeServer([seedBoard()]);
+    server.seedComments("card-1", [
+      comment({ id: "comment-1", text: "First" }),
+      comment({ id: "comment-2", text: "Second" }),
+    ]);
+    renderComments(server);
+
+    const first = (await screen.findAllByTestId("comment")).find(
+      (row) => row.dataset.commentId === "comment-1",
+    );
+    fireEvent.click(within(first as HTMLElement).getByTestId("comment-delete"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(screen.queryByText("First")).not.toBeInTheDocument(),
+    );
+
+    const remaining = screen.getByTestId("comment");
+    await waitFor(() =>
+      expect(remaining.contains(document.activeElement)).toBe(true),
+    );
   });
 
   it("sends exactly one DELETE when the confirmation is activated twice", async () => {

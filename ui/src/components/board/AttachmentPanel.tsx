@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import { Download, FileImage, Loader2 } from "lucide-react";
 import type { AttachmentDto } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
+import { mimeIcon, mimeLabelKey } from "@/components/board/CardAttachments";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,6 +43,9 @@ export function AttachmentPanel({
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // The preview can be taller than a phone screen; start on the scrollport so
+  // PageDown/arrow keys work without tabbing through the header first.
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -116,6 +120,12 @@ export function AttachmentPanel({
   };
 
   const image = attachment !== null && attachment.mimeType.startsWith("image/");
+  const kindLabel = !image
+    ? attachment
+      ? t(mimeLabelKey(attachment.mimeType))
+      : t("card.attachments.previewLabel")
+    : t("card.attachments.previewLabel");
+  const previewIcon = attachment ? mimeIcon(attachment.mimeType) : FileImage;
   const statusMessage =
     status === "forbidden"
       ? t("card.attachments.previewForbidden")
@@ -129,13 +139,13 @@ export function AttachmentPanel({
       title={attachment?.fileName ?? t("card.attachments.previewLabel")}
       subtitle={
         attachment
-          ? [issueKey, t("card.attachments.previewLabel")]
-              .filter(Boolean)
-              .join(" · ")
+          ? [issueKey, kindLabel].filter(Boolean).join(" · ")
           : issueKey
       }
-      icon={FileImage}
+      icon={previewIcon}
       testId="attachment-panel"
+      onScrollRef={scrollRef}
+      initialFocusRef={scrollRef}
       flush
       footer={
         attachment ? (
@@ -200,8 +210,11 @@ export function AttachmentPanel({
             </div>
           ) : (
             <p className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-3 py-3 text-ui-body text-muted-foreground">
-              <FileImage className="h-4 w-4 shrink-0" aria-hidden />
-              {t("card.attachments.typeFile")}
+              {createElement(previewIcon, {
+                className: "h-4 w-4 shrink-0",
+                "aria-hidden": true,
+              })}
+              {kindLabel}
             </p>
           )}
           <dl className="grid grid-cols-[minmax(5rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-ui-body">

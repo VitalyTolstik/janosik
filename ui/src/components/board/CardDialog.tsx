@@ -179,8 +179,8 @@ function conflictedKey(boardId: string, cardId: string): string {
   return `${boardId}:${cardId}`;
 }
 
-/** Four rows of text-ui-body plus the textarea padding: past this the title scrolls. */
-const TITLE_MAX_HEIGHT = 100;
+/** Four text-xl lines plus the textarea padding/border: past this it scrolls. */
+const TITLE_MAX_HEIGHT = 132;
 
 /**
  * Card detail popover: edit the title, pick a label, move the card to another
@@ -771,13 +771,31 @@ export function CardDialog({
     }, TITLE_COMMIT_DELAY_MS);
   };
   const titleText = titleDraft;
+  // The title input mounts only after the detail read; include that transition
+  // or the first measurement runs while titleRef is still null.
+  const titleInputMounted = card !== undefined && hasCardDetail(card);
   useLayoutEffect(() => {
     const el = titleRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, TITLE_MAX_HEIGHT)}px`;
-    el.style.overflowY = el.scrollHeight > TITLE_MAX_HEIGHT ? "auto" : "hidden";
-  }, [cardId, open, titleText]);
+    const measure = () => {
+      // Width changes (panel slide, viewport resize, font load) change the
+      // wrap count; recalc instead of keeping a stale overflow decision.
+      el.style.height = "auto";
+      // scrollHeight excludes the border while the CSS height is border-box.
+      const borders = el.offsetHeight - el.clientHeight;
+      const needed = el.scrollHeight + borders;
+      el.style.height = `${Math.min(needed, TITLE_MAX_HEIGHT)}px`;
+      el.style.overflowY = needed > TITLE_MAX_HEIGHT ? "auto" : "hidden";
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cardId, open, titleInputMounted, titleText]);
 
   // The editor is memoized, so its `onChange` must keep one identity for the
   // whole card session (TASK-156): the latest closure is read through a ref.
@@ -1232,7 +1250,7 @@ export function CardDialog({
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8"
+          className="h-8 w-8 max-lg:h-11 max-lg:w-11"
           aria-label={t("card.actions")}
         >
           <MoreHorizontal className="h-4 w-4" />
@@ -1332,7 +1350,8 @@ export function CardDialog({
           <div className="grid w-max min-w-0 max-w-[calc(100%-1.75rem)] grid-cols-[minmax(0,1fr)]">
             <span
               aria-hidden="true"
-              className="invisible col-start-1 row-start-1 max-h-[100px] w-max max-w-full overflow-hidden whitespace-pre-wrap break-words border border-transparent px-2 py-2 text-xl font-semibold"
+              style={{ maxHeight: TITLE_MAX_HEIGHT }}
+              className="invisible col-start-1 row-start-1 w-max max-w-full overflow-hidden whitespace-pre-wrap break-words border border-transparent px-2 py-2 text-xl font-semibold"
             >
               {titleDraft || t("card.titlePlaceholder")}
             </span>

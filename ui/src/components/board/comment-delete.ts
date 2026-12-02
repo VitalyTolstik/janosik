@@ -1,4 +1,5 @@
 import { userLabel } from "@/utils/avatar";
+import { decodeTextEntities } from "@/utils/text-entities";
 
 /** Longest plain-text preview shown before deleting a comment (TASK-177.17). */
 export const DELETE_EXCERPT_LENGTH = 240;
@@ -26,7 +27,7 @@ function excerptUnits(text: string): string[] {
  * half at the boundary.
  */
 export function commentExcerpt(text: string): string {
-  const compact = text.replace(/\s+/g, " ").trim();
+  const compact = decodeTextEntities(text).replace(/\s+/g, " ").trim();
   const chars = excerptUnits(compact);
   if (chars.length <= DELETE_EXCERPT_LENGTH) return compact;
   return `${chars

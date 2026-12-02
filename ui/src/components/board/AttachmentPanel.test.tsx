@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AttachmentDto } from "@janosik/shared";
+
 import { api, ApiError } from "@/api/client";
 import { AttachmentPanel } from "@/components/board/AttachmentPanel";
 import { ToastProvider } from "@/components/Toast";
@@ -67,6 +69,28 @@ describe("AttachmentPanel error states", () => {
       expect(screen.queryByTestId("attachment-missing")).toBeNull();
     },
   );
+
+  it("labels a non-image preview by its real type, not as an image", async () => {
+    const textFile: AttachmentDto = {
+      id: "att-1",
+      cardId: "card-1",
+      fileName: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 12,
+      uploadedById: "user-1",
+      transcodeStatus: "none",
+      hasThumbnail: false,
+      hasPoster: false,
+      createdAt: Date.UTC(2026, 8, 20, 10, 0),
+    };
+    vi.mocked(api.listAttachments).mockResolvedValue([textFile]);
+    vi.mocked(api.listDetachedAttachments).mockResolvedValue([]);
+
+    renderPanel();
+
+    expect(await screen.findByText("Text")).toBeVisible();
+    expect(screen.queryByText("Image preview")).toBeNull();
+  });
 
   it("renders a network failure as a retryable load error", async () => {
     vi.mocked(api.listAttachments).mockRejectedValue(new Error("offline"));

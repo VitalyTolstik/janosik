@@ -265,6 +265,8 @@ export function WorkspacePanel({
         ref={onScrollRef}
         className="workspace-panel-scroll"
         data-workspace-scroll="self"
+        tabIndex={0}
+        aria-label={t("workspacePanel.scrollLabel")}
       >
         <div
           className={

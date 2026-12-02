@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { useBoardLive } from "@/store/board-live";
 import { COMMENT_HISTORY_RELEASE } from "@/utils/comment-history-release";
 import { diffSides, type DiffSegment } from "@/utils/diff-words";
+import { decodeTextEntities } from "@/utils/text-entities";
 
 /** Same page the API defaults to (TASK-185.3 §3.3). */
 const PAGE_SIZE = 20;
@@ -693,7 +694,9 @@ function RevisionItem({ revision }: { revision: CommentRevisionDto }) {
   const hour12 = useHour12();
   const [full, setFull] = useState(false);
   const snapshotId = useId();
-  const sides = diffSides(revision.beforeText, revision.afterText);
+  const beforeText = decodeTextEntities(revision.beforeText);
+  const afterText = decodeTextEntities(revision.afterText);
+  const sides = diffSides(beforeText, afterText);
   const editorName = revision.editorName?.trim()
     ? revision.editorName
     : t("comment.history.editorUnavailable");
@@ -755,7 +758,7 @@ function RevisionItem({ revision }: { revision: CommentRevisionDto }) {
         <DiffHalf label={t("comment.history.before")}>
           {sides === null ? (
             <span className="whitespace-pre-wrap text-foreground/80">
-              {revision.beforeText}
+              {beforeText}
             </span>
           ) : (
             <DiffSegments segments={sides.left} />
@@ -764,7 +767,7 @@ function RevisionItem({ revision }: { revision: CommentRevisionDto }) {
         <DiffHalf label={t("comment.history.after")}>
           {sides === null ? (
             <span className="whitespace-pre-wrap text-foreground/80">
-              {revision.afterText}
+              {afterText}
             </span>
           ) : (
             <DiffSegments segments={sides.right} />
@@ -810,7 +813,7 @@ function RevisionItem({ revision }: { revision: CommentRevisionDto }) {
             dir="auto"
             className="whitespace-pre-wrap break-words text-ui-body text-foreground/80 [overflow-wrap:anywhere]"
           >
-            {revision.beforeText}
+            {beforeText}
           </div>
           <p className="mt-2 text-ui-meta text-muted-foreground">
             {t("comment.history.after")}
@@ -820,7 +823,7 @@ function RevisionItem({ revision }: { revision: CommentRevisionDto }) {
             dir="auto"
             className="whitespace-pre-wrap break-words text-ui-body text-foreground/80 [overflow-wrap:anywhere]"
           >
-            {revision.afterText}
+            {afterText}
           </div>
         </div>
       ) : null}

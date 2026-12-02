@@ -104,6 +104,12 @@ test("fills the phone viewport under the header in light and dark", async ({
   expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
   expect(box?.width ?? 0).toBeLessThanOrEqual(390);
   expect(box?.width ?? 0).toBeGreaterThanOrEqual(389);
+  const actions = await dialog
+    .getByRole("button", { name: "Card actions" })
+    .boundingBox();
+  expect(
+    Math.min(actions?.width ?? 0, actions?.height ?? 0),
+  ).toBeGreaterThanOrEqual(44);
   await expect(page.locator("[data-workspace-page]")).toHaveAttribute(
     "inert",
     "",
@@ -130,6 +136,41 @@ test("fills the phone viewport under the header in light and dark", async ({
   await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
     "Phone panel",
   );
+});
+
+test("keeps a long title readable without an inner scrollbar at narrow widths", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Titles");
+  const title =
+    "RP-03 · Открывать карточки, редактор, комментарии и вложения справа";
+  const cardId = await board.card(column, title);
+  await board.open(page);
+  await page.goto(new URL(`board/${board.id}?card=${cardId}`, appUrl).href);
+
+  const dialog = cardDialog(page);
+  const input = dialog.getByRole("textbox", { name: "Title" });
+  await expect(dialog).toBeVisible();
+  for (const width of [390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(input).toHaveValue(title);
+    const metrics = await input.evaluate((element) => ({
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      overflowY: getComputedStyle(element).overflowY,
+      inlineOverflowY: element.style.overflowY,
+      inlineHeight: element.style.height,
+    }));
+    expect(
+      metrics.overflowY,
+      `title overflow at ${width}: ${JSON.stringify(metrics)}`,
+    ).toBe("hidden");
+    expect(
+      metrics.scrollHeight,
+      `title clipping at ${width}`,
+    ).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  }
 });
 
 test("opens an image attachment and returns to the same card", async ({

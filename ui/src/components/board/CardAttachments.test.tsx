@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
@@ -395,6 +396,33 @@ describe("CardAttachments", () => {
       ).not.toBeInTheDocument(),
     );
     expect(api.deleteAttachment).toHaveBeenCalledWith("att-1");
+    // The empty list makes the section header the keyboard fallback.
+    await waitFor(() =>
+      expect(screen.getByTestId("card-attachments-toggle")).toHaveFocus(),
+    );
+  });
+
+  it("moves focus to the next normal attachment after delete", async () => {
+    const user = userEvent.setup();
+    const first = attachment({ id: "att-1", fileName: "first.pdf" });
+    const second = attachment({ id: "att-2", fileName: "second.pdf" });
+    vi.spyOn(api, "listAttachments").mockResolvedValue([first, second]);
+    vi.spyOn(api, "deleteAttachment").mockResolvedValue({ status: "ok" });
+    renderSection();
+
+    const rows = await screen.findAllByTestId("card-attachment-row");
+    await user.click(
+      within(rows[0]!).getByRole("button", { name: "Delete file" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Delete file" }),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId("card-attachment-row")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "second.pdf" })).toHaveFocus(),
+    );
   });
 
   it("lets the uploader remove a detached file with its own not-recoverable warning", async () => {
