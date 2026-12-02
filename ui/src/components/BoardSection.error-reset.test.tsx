@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -111,20 +111,16 @@ describe("BoardSection compact boundary reset (TASK-156 review)", () => {
     vi.restoreAllMocks();
   });
 
-  it("closes the crashed card and clears its deep link on reset", () => {
+  it("closes the crashed card route so the mobile panel cannot be left empty", async () => {
     renderBoard();
 
-    // The deep link opens the broken card inside the contained boundary.
-    expect(screen.getByTestId("error-compact")).toBeInTheDocument();
-    expect(screen.getByTestId("route-probe").textContent).toBe(
-      "?card=card-broken&lng=ru&keep=1",
+    // The crash handler closes the card route immediately: the compact
+    // fallback would otherwise render in the inert board page on mobile.
+    await waitFor(() =>
+      expect(screen.getByTestId("route-probe").textContent).toBe("?keep=1"),
     );
-
-    // Close: the fallback resets, the card closes and the deep link goes.
-    fireEvent.click(screen.getByTestId("error-compact-close"));
     expect(screen.queryByTestId("error-compact")).toBeNull();
     expect(screen.getByTestId("card-dialog-stub").textContent).toBe("closed");
-    expect(screen.getByTestId("route-probe").textContent).toBe("?keep=1");
 
     // The boundary is healthy for the next card.
     fireEvent.click(screen.getByText("Fine card"));

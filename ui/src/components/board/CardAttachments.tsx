@@ -255,59 +255,83 @@ export function CardAttachments({
   const pendingDeleteFocusRef = useRef<BinFocusTarget | null>(null);
 
   /**
-   * After an action, hand focus on only if the acted-on row owned focus when
-   * the action started. Chrome moves focus to the dialog container when the
-   * row unmounts, so that fallback counts as "lost", not as a user move.
-   * Prefer the next sibling row's restore action, then the previous sibling,
-   * then the bin summary, then the section header.
+   * Focus handoff after a row action is queued, not raced: the restore save
+   * and the row removal commit in different ticks, and Chrome can drop the
+   * disabled button's focus to <body> while the row is still mounted. The
+   * pending target is applied from a layout effect after the list commit so
+   * "body + row still connected" is never mistaken for a deliberate move.
    */
+  const [pendingBinFocus, setPendingBinFocus] = useState<{
+    target: BinFocusTarget;
+    cardId: string;
+  } | null>(null);
   const focusAfterBinChange = (target: BinFocusTarget) => {
     if (target.row === null || !target.hadFocus) return;
-    window.requestAnimationFrame(() => {
-      if (!aliveRef.current) return;
-      const active = document.activeElement;
-      const row = target.row!;
-      const ownerDialog =
-        target.section?.closest<HTMLElement>('[role="dialog"]') ?? null;
-      // Chrome drops focus to <body> when the acted-on row unmounts in a
-      // non-modal panel; a modal leaves it on the dialog container. Both are
-      // the same "focus lost to chrome" state. Any other focused control,
-      // focus guard or foreign dialog owns focus: never take it away.
-      const lostToChrome =
-        active === null ||
-        active === document.body ||
-        active === document.documentElement ||
-        (ownerDialog !== null && active === ownerDialog);
-      if (!lostToChrome) return;
-      // Clicking empty space in the panel can also land on <body>. If the row
-      // survived, that was a deliberate move away, not an unmount fallback.
-      if (active === document.body && row.isConnected) return;
-      if (row.isConnected) {
-        row
-          .querySelector<HTMLElement>('[data-testid="card-attachment-restore"]')
-          ?.focus();
+    setPendingBinFocus({ target, cardId: cardIdRef.current });
+  };
+  useLayoutEffect(() => {
+    if (pendingBinFocus === null) return;
+    if (!aliveRef.current || pendingBinFocus.cardId !== cardIdRef.current) {
+      setPendingBinFocus(null);
+      return;
+    }
+    const { target } = pendingBinFocus;
+    const row = target.row!;
+    const active = document.activeElement;
+    const ownerDialog =
+      target.section?.closest<HTMLElement>('[role="dialog"]') ?? null;
+    // Body/documentElement/dialog container is the browser's post-action
+    // fallback. Any real control means the user moved focus: leave it.
+    const lostToChrome =
+      active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      (ownerDialog !== null && active === ownerDialog);
+    if (!lostToChrome) {
+      setPendingBinFocus(null);
+      return;
+    }
+    // A refused restore can leave the row in place while the disabled button
+    // still owns this commit; retry once the busy flag clears.
+    const rowRestore = row.isConnected
+      ? row.querySelector<HTMLButtonElement>(
+          '[data-testid="card-attachment-restore"]',
+        )
+      : null;
+    if (rowRestore?.disabled === true) return;
+    if (row.isConnected) {
+      rowRestore?.focus();
+      if (document.activeElement === rowRestore) {
+        setPendingBinFocus(null);
         return;
       }
-      for (const sibling of [target.nextRow, target.prevRow]) {
-        if (sibling?.isConnected !== true) continue;
-        const restore = sibling.querySelector<HTMLElement>(
-          '[data-testid="card-attachment-restore"]',
-        );
-        if (restore) {
-          restore.focus();
+    }
+    for (const sibling of [target.nextRow, target.prevRow]) {
+      if (sibling?.isConnected !== true) continue;
+      const restore = sibling.querySelector<HTMLElement>(
+        '[data-testid="card-attachment-restore"]',
+      );
+      if (restore) {
+        restore.focus();
+        if (document.activeElement === restore) {
+          setPendingBinFocus(null);
           return;
         }
       }
-      const summary = target.section?.querySelector<HTMLElement>("summary");
-      if (summary) {
-        summary.focus();
-        if (document.activeElement === summary) return;
+    }
+    const summary = target.section?.querySelector<HTMLElement>("summary");
+    if (summary) {
+      summary.focus();
+      if (document.activeElement === summary) {
+        setPendingBinFocus(null);
+        return;
       }
-      target.section
-        ?.querySelector<HTMLElement>('[data-testid="card-attachments-toggle"]')
-        ?.focus();
-    });
-  };
+    }
+    target.section
+      ?.querySelector<HTMLElement>('[data-testid="card-attachments-toggle"]')
+      ?.focus();
+    setPendingBinFocus(null);
+  }, [pendingBinFocus, restoringId]);
   // Search deep link (TASK-177.13): reveal the matched file once the first
   // list page lands. Row identity is read from data attributes, not spliced
   // into a selector, so a hand-edited URL is only ever an id comparison.

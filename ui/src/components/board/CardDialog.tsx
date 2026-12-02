@@ -244,6 +244,8 @@ export function CardDialog({
   // showing the loading surface until then, so an unhydrated direct link is
   // never reported as deleted.
   const [missingDetailFor, setMissingDetailFor] = useState<string | null>(null);
+  const [detailErrorFor, setDetailErrorFor] = useState<string | null>(null);
+  const [detailRetryTick, setDetailRetryTick] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
   const [linkEditorCardId, setLinkEditorCardId] = useState<string | null>(null);
@@ -955,7 +957,10 @@ export function CardDialog({
         if (!cancelled && loaded === null) setMissingDetailFor(cardId);
       })
       .catch(() => {
-        if (!cancelled) toast.error(t("sync.loadFailed"));
+        if (!cancelled) {
+          setDetailErrorFor(cardId);
+          toast.error(t("sync.loadFailed"));
+        }
       });
     return () => {
       cancelled = true;
@@ -967,6 +972,7 @@ export function CardDialog({
     open,
     boardId,
     cardId,
+    detailRetryTick,
     card?.updatedAt,
     card?.readModel?.detailLoaded,
     card?.readModel?.reverseLinksStale,
@@ -1005,6 +1011,49 @@ export function CardDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    );
+
+  const retryDetail = () => {
+    setDetailErrorFor(null);
+    setDetailRetryTick((tick) => tick + 1);
+  };
+  const detailErrorNotice = (
+    <div
+      role="alert"
+      data-testid="card-detail-error"
+      className="space-y-3 rounded-md border border-dashed border-border/70 p-4"
+    >
+      <p className="text-ui-body text-muted-foreground">
+        {t("card.loadError")}
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={retryDetail}>
+        {t("sync.retry")}
+      </Button>
+    </div>
+  );
+  const detailErrorSurface = () =>
+    inPanel ? (
+      <WorkspacePanel
+        id="card"
+        title={t("card.detailsTitle")}
+        subtitle={board?.title}
+        icon={SquareKanban}
+        role="dialog"
+        ariaLabel={t("card.detailsTitle")}
+        testId="card-dialog"
+        closeLabel={t("common.close")}
+      >
+        {detailErrorNotice}
+      </WorkspacePanel>
+    ) : (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("card.detailsTitle")}</DialogTitle>
+          </DialogHeader>
+          {detailErrorNotice}
         </DialogContent>
       </Dialog>
     );
@@ -1049,6 +1098,7 @@ export function CardDialog({
   }
 
   if (!card) {
+    if (detailErrorFor === cardId) return detailErrorSurface();
     // A direct link may point at a card outside the loaded summary page; the
     // detail read decides between "still loading" and "deleted". A card this
     // surface already showed and that then left the store is deleted now.
@@ -1080,10 +1130,16 @@ export function CardDialog({
             <h3 className="text-ui-title font-bold tracking-[-0.02em] wrap-anywhere">
               {card.title}
             </h3>
-            <p className="text-ui-meta text-muted-foreground">
-              {t("card.loading")}
-            </p>
-            <CardDescriptionSkeleton />
+            {detailErrorFor === cardId ? (
+              detailErrorNotice
+            ) : (
+              <>
+                <p className="text-ui-meta text-muted-foreground">
+                  {t("card.loading")}
+                </p>
+                <CardDescriptionSkeleton />
+              </>
+            )}
           </div>
         </WorkspacePanel>
       );
@@ -1102,7 +1158,11 @@ export function CardDialog({
             className="min-h-0 flex-1 px-4 py-4"
             data-testid="card-detail-loading"
           >
-            <CardDescriptionSkeleton />
+            {detailErrorFor === cardId ? (
+              detailErrorNotice
+            ) : (
+              <CardDescriptionSkeleton />
+            )}
           </div>
         </DialogContent>
       </Dialog>

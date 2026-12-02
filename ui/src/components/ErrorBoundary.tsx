@@ -49,6 +49,11 @@ interface ErrorBoundaryProps {
    * Without it the fallback keeps offering the reload only.
    */
   onReset?: () => void;
+  /**
+   * Called once after the boundary catches. Owners use it to close a route
+   * whose fallback would otherwise render inside an inert mobile page.
+   */
+  onError?: () => void;
 }
 
 interface ErrorBoundaryState {
@@ -70,6 +75,7 @@ export class ErrorBoundary extends Component<
     // The technical details stay in the console only — the fallback screen
     // never exposes the raw error to end users.
     console.error("Janosik crashed:", error, info.componentStack);
+    this.props.onError?.();
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {

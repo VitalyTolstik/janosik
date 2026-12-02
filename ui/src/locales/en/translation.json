@@ -1082,6 +1082,7 @@
   "card.descriptionConflict": "Someone else changed this description while you were editing.",
   "card.descriptionConflictKeep": "Keep mine",
   "card.descriptionConflictReload": "Reload",
+  "card.loadError": "Could not load this card",
   "card.loading": "Loading card details…",
   "card.descriptionLabel": "Description",
   "card.descriptionPlaceholder": "Add a more detailed description…",

@@ -717,7 +717,14 @@ describe("CardAttachments", () => {
     );
   });
 
-  it("hands focus to the surviving row when a non-modal panel drops it to body", async () => {
+  it("applies the focus handoff after removal even when body got focus while the row was disabled", async () => {
+    // The old rAF handoff could run before React removed the row, see body +
+    // a still-connected row and bail. A synchronous frame reproduces that
+    // commit race deterministically; the layout-effect handoff must survive.
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
     const user = userEvent.setup();
     const first = attachment({ id: "att-1", fileName: "first.pdf" });
     const second = attachment({ id: "att-2", fileName: "second.pdf" });

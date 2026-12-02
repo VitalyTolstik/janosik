@@ -689,13 +689,13 @@ export function BoardSection() {
       : null;
   const knownCard = board && hasCard(board, cardParam);
   const closedCard = useRef<string | null>(null);
-  const [historyReturn, setHistoryReturn] = useState<{
+  // One nested screen owns the return focus. A single record (instead of one
+  // state per screen) makes it impossible for a comment and an attachment
+  // return target to race after Back.
+  const [nestedReturn, setNestedReturn] = useState<{
     cardId: string;
-    commentId: string;
-  }>();
-  const [attachmentReturn, setAttachmentReturn] = useState<{
-    cardId: string;
-    attachmentId: string;
+    kind: "comment" | "attachment";
+    id: string;
   }>();
   useEffect(() => {
     if (!cardParam) {
@@ -749,7 +749,7 @@ export function BoardSection() {
     (cardId: string) => {
       if (screen?.kind === "card" && screen.id === cardId) return;
       closedCard.current = null;
-      setAttachmentReturn(undefined);
+      setNestedReturn(undefined);
       setSearchParams((current) => {
         const next = clearBoardScreen(
           copySearchParamsWithoutLanguageHandoff(current),
@@ -763,7 +763,7 @@ export function BoardSection() {
 
   const closeCard = () => {
     closedCard.current = cardParam;
-    setAttachmentReturn(undefined);
+    setNestedReturn(undefined);
     setSearchParams(
       (current) =>
         clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
@@ -772,14 +772,19 @@ export function BoardSection() {
   };
   const openCommentHistory = (commentId: string) => {
     if (!cardParam) return;
-    setHistoryReturn({ cardId: cardParam, commentId });
+    // Only one nested screen can own the return focus.
+    setNestedReturn({ cardId: cardParam, kind: "comment", id: commentId });
     const next = copySearchParamsWithoutLanguageHandoff(searchParams);
     next.set(COMMENT_HISTORY, commentId);
     navigate({ pathname: location.pathname, search: next.toString() });
   };
   const openAttachment = (attachmentId: string) => {
     if (!cardParam) return;
-    setAttachmentReturn({ cardId: cardParam, attachmentId });
+    setNestedReturn({
+      cardId: cardParam,
+      kind: "attachment",
+      id: attachmentId,
+    });
     const next = copySearchParamsWithoutLanguageHandoff(searchParams);
     next.delete("comment");
     next.set("attachment", attachmentId);
@@ -814,12 +819,14 @@ export function BoardSection() {
   // not in the loaded page/list is ignored, so the fallback is the card with
   // its dialog open at the top. The params never enable anything on their own.
   const returnCommentId =
-    historyReturn?.cardId === openCardId ? historyReturn?.commentId : undefined;
+    nestedReturn?.cardId === openCardId && nestedReturn.kind === "comment"
+      ? nestedReturn.id
+      : undefined;
   const focusCommentId =
     returnCommentId ?? searchParams.get("comment") ?? undefined;
   const returnAttachmentId =
-    attachmentReturn?.cardId === openCardId
-      ? attachmentReturn?.attachmentId
+    nestedReturn?.cardId === openCardId && nestedReturn.kind === "attachment"
+      ? nestedReturn.id
       : undefined;
   const focusAttachmentId =
     returnAttachmentId ?? searchParams.get("attachment") ?? undefined;
@@ -974,6 +981,13 @@ export function BoardSection() {
           compact
           resetKey={cardParam ? `card:${cardParam}` : "closed"}
           onReset={closeCard}
+          onError={() => {
+            // The compact fallback renders in the board page; on mobile that
+            // page is inert behind the panel, so close the route instead of
+            // leaving an empty outlet with no way out. Defer past the error
+            // commit so the close navigation is not swallowed by recovery.
+            if (cardParam) window.setTimeout(closeCard, 0);
+          }}
         >
           <CardDialog
             cardId={cardParam}
@@ -1019,6 +1033,7 @@ export function BoardSection() {
             compact
             resetKey={`attachment:${attachmentId}`}
             onReset={closeAttachment}
+            onError={() => window.setTimeout(closeAttachment, 0)}
           >
             <AttachmentPanel
               key={`${cardParam}:${attachmentId}`}
