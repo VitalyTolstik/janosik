@@ -101,7 +101,9 @@ export const comparison: Category[] = [
     titleKey: "pricing.cat.board",
     rows: [
       { labelKey: "pricing.row.views", cells: [true, true] },
+      { labelKey: "pricing.row.epics", cells: [true, true] },
       { labelKey: "pricing.row.cards", cells: [true, true] },
+      { labelKey: "pricing.row.workflow", cells: [true, true] },
       { labelKey: "pricing.row.offline", cells: [true, true] },
       { labelKey: "pricing.row.filters", cells: [true, true] },
     ],
@@ -110,7 +112,9 @@ export const comparison: Category[] = [
     titleKey: "pricing.cat.collab",
     rows: [
       { labelKey: "pricing.row.realtime", cells: [true, true] },
+      { labelKey: "pricing.row.inbox", cells: [true, true] },
       { labelKey: "pricing.row.agents", cells: [true, true] },
+      { labelKey: "pricing.row.governance", cells: [true, true] },
       { labelKey: "pricing.row.members", cells: limitCells("members") },
       { labelKey: "pricing.row.boards", cells: limitCells("boards") },
       { labelKey: "pricing.row.storage", cells: limitCells("storage") },
@@ -123,6 +127,7 @@ export const comparison: Category[] = [
       { labelKey: "pricing.row.admin", cells: [true, true] },
       { labelKey: "pricing.row.roles", cells: [true, true] },
       { labelKey: "pricing.row.audit", cells: [true, true] },
+      { labelKey: "pricing.row.scale", cells: [true, true] },
     ],
   },
   {

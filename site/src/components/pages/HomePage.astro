@@ -4,7 +4,9 @@ import type { Lang, UIKey } from "../../i18n/ui";
 import { localizedUrl, useTranslations } from "../../i18n/utils";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { withBase } from "../../utils/url";
-import MediaSlot, { type MediaVariant } from "../MediaSlot.astro";
+import FeatureShowcase from "../FeatureShowcase.astro";
+import InteractiveDemo from "../InteractiveDemo.astro";
+import MediaSlot from "../MediaSlot.astro";
 
 interface Props {
   lang: Lang;
@@ -16,78 +18,16 @@ const t = useTranslations(lang);
 const title = t("seo.home.title");
 const description = t("seo.home.description");
 
-// Feature clips rendered by the `video/` workspace into `site/public/media`.
-// Each slot variant maps to one clip; the poster doubles as its still.
-const clipSlug: Record<MediaVariant, string> = {
-  swarm: "hero-swarm",
-  board: "feature-board",
-  realtime: "feature-realtime",
-  cards: "feature-cards",
-  sharing: "feature-sharing",
-  selfhost: "feature-selfhost",
-  watch: "feature-watch",
-};
-
-const clip = (variant: MediaVariant) => {
-  const slug = clipSlug[variant];
-  return {
-    mp4: withBase(`/media/${slug}.mp4`),
-    webm: withBase(`/media/${slug}.webm`),
-    poster: withBase(`/media/${slug}.jpg`),
-    mp4Dark: withBase(`/media/${slug}-dark.mp4`),
-    webmDark: withBase(`/media/${slug}-dark.webm`),
-    posterDark: withBase(`/media/${slug}-dark.jpg`),
-  };
-};
-
-// Icons are inline so they inherit `currentColor`; the `-icon` svg shells are
-// identical, only the geometry differs.
 const icon = (paths: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
-// The big features get their own row with a media slot, alternating sides.
-const rows: {
-  title: UIKey;
-  body: UIKey;
-  variant: MediaVariant;
-  slot: UIKey;
-  flip?: boolean;
-}[] = [
-  {
-    title: "home.row.board.title",
-    body: "home.row.board.body",
-    variant: "board",
-    slot: "home.slot.board",
-  },
-  {
-    title: "home.row.realtime.title",
-    body: "home.row.realtime.body",
-    variant: "realtime",
-    slot: "home.slot.realtime",
-    flip: true,
-  },
-  {
-    title: "home.row.cards.title",
-    body: "home.row.cards.body",
-    variant: "cards",
-    slot: "home.slot.cards",
-  },
-  {
-    title: "home.row.sharing.title",
-    body: "home.row.sharing.body",
-    variant: "sharing",
-    slot: "home.slot.sharing",
-    flip: true,
-  },
-  {
-    title: "home.row.watch.title",
-    body: "home.row.watch.body",
-    variant: "watch",
-    slot: "home.slot.watch",
-  },
+const heroStats: { val: UIKey; lbl: UIKey }[] = [
+  { val: "home.hero.stat1.val", lbl: "home.hero.stat1.lbl" },
+  { val: "home.hero.stat2.val", lbl: "home.hero.stat2.lbl" },
+  { val: "home.hero.stat3.val", lbl: "home.hero.stat3.lbl" },
+  { val: "home.hero.stat4.val", lbl: "home.hero.stat4.lbl" },
 ];
 
-// The rest of the board's craft, as a light two-column list.
 const more: { icon: string; key: UIKey }[] = [
   {
     icon: icon(
@@ -125,7 +65,7 @@ const more: { icon: string; key: UIKey }[] = [
   },
   {
     icon: icon(
-      '<path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.5-2.9"/><path d="M2 8.8A15 15 0 0 1 8 6.1"/><path d="m2 2 20 20"/>',
+      '<path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.5-2.9"/><path d="M2 8.8A15 15 0 0 1 8 6.1"/>',
     ),
     key: "home.more.offline",
   },
@@ -165,7 +105,6 @@ const more: { icon: string; key: UIKey }[] = [
   },
 ];
 
-// The swarm section: how agents drive the board and how you watch them.
 const swarmSteps: { title: UIKey; body: UIKey }[] = [
   { title: "home.swarm.step1.title", body: "home.swarm.step1.body" },
   { title: "home.swarm.step2.title", body: "home.swarm.step2.body" },
@@ -180,8 +119,11 @@ const swarmPoints: UIKey[] = [
   "home.swarm.point4",
 ];
 
-// A real request/response from the command API (the same one the UI uses).
-const codeSample = `POST /api/v1/boards/:id/commands
+const codeTabs: { id: string; label: UIKey; code: string }[] = [
+  {
+    id: "command",
+    label: "home.swarm.tab.command",
+    code: `POST /api/v1/boards/:id/commands
 {
   "commandId": "cmd_7f3a91",
   "action": {
@@ -196,7 +138,59 @@ const codeSample = `POST /api/v1/boards/:id/commands
 }
 
 200 OK
-{ "seq": 412, "versions": { "card:card_demo07": 8 } }`;
+{ "seq": 412, "versions": { "card:card_demo07": 8 }, "runId": null }`,
+  },
+  {
+    id: "mcp",
+    label: "home.swarm.tab.mcp",
+    code: `{
+  "mcpServers": {
+    "janosik": {
+      "command": "npx",
+      "args": ["-y", "@janosik/mcp"],
+      "env": {
+        "JANOSIK_URL": "https://boards.example.com",
+        "JANOSIK_TOKEN": "jnk_live_…"
+      }
+    }
+  }
+}
+
+# Or run the shared Streamable HTTP gateway for agent fleets:
+docker compose --profile mcp up -d`,
+  },
+  {
+    id: "plan",
+    label: "home.swarm.tab.plan",
+    code: `// 1. Dry-run preview (writes nothing)
+janosik_plan_changes({ boardId: "b1", commands: [...] })
+// -> { planHash: "sha256:9f4c82a1…", canApply: false, requiresApproval: true }
+
+// 2. Request human ADMIN approval & wait
+janosik_request_approval({ boardId: "b1", kind: "destructive", plan })
+janosik_wait_for_decision({ boardId: "b1", approvalId: "apr_01", timeoutSeconds: 60 })
+
+// 3. Apply atomically once approved
+janosik_apply_plan({ boardId: "b1", planHash, approvalId: "apr_01", commands })`,
+  },
+  {
+    id: "wait",
+    label: "home.swarm.tab.wait",
+    code: `// Zero-polling work pickup via GET /boards/:id/ready?wait=55
+const job = await mcp.call("janosik_wait_for_work", {
+  boardId: "brd_launch",
+  timeoutMs: 55000
+});
+
+if (job.card) {
+  await mcp.call("janosik_claim_card", {
+    boardId: "brd_launch",
+    cardId: job.card.id,
+    leaseMinutes: 15
+  });
+}`,
+  },
+];
 
 const ossPoints: UIKey[] = [
   "home.oss.point1",
@@ -222,8 +216,6 @@ const faq: { q: UIKey; a: UIKey }[] = [
   { q: "home.faq.q8", a: "home.faq.a8" },
 ];
 
-// Semantic FAQ markup. Google retired FAQ rich results, so this exists to help
-// AI engines and other consumers parse the answers, not to win a snippet.
 const faqSchema = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
@@ -240,13 +232,17 @@ const faqSchema = {
     <canvas class="hero-garden" aria-hidden="true"></canvas>
     <div class="container hero-grid">
       <div class="hero-copy">
+        <span class="hero-badge">{t("home.hero.badge")}</span>
         <h1 class="hero-title">{t("home.hero.title")}</h1>
         <p class="lead hero-lead">{t("home.hero.lead")}</p>
         <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" href="#demo" data-cta="hero-demo">
+            {t("cta.demo")}
+          </a>
           <a
-            class="btn btn-primary btn-lg"
-            href={appLink(lang, "register")}
-            data-cta="hero-signup"
+            class="btn btn-ghost btn-lg"
+            href={localizedUrl("/docs/getting-started/", lang)}
+            data-cta="hero-selfhost"
           >
             {t("cta.primary")}
           </a>
@@ -264,10 +260,30 @@ const faqSchema = {
         class="hero-slot"
         variant="swarm"
         label={t("home.slot.swarm")}
-        {...clip("swarm")}
+        mp4={withBase("/media/hero-swarm.mp4")}
+        webm={withBase("/media/hero-swarm.webm")}
+        poster={withBase("/media/hero-swarm.jpg")}
+        mp4Dark={withBase("/media/hero-swarm-dark.mp4")}
+        webmDark={withBase("/media/hero-swarm-dark.webm")}
+        posterDark={withBase("/media/hero-swarm-dark.jpg")}
       />
     </div>
+
+    <div class="container">
+      <dl class="hero-stats">
+        {heroStats.map((stat) => (
+          <div class="hero-stat">
+            <dt>{t(stat.lbl)}</dt>
+            <dd>{t(stat.val)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   </section>
+
+  <InteractiveDemo {lang} />
+
+  <FeatureShowcase {lang} />
 
   <section class="section" id="swarm">
     <div class="container">
@@ -287,10 +303,32 @@ const faqSchema = {
         </ol>
 
         <div class="swarm-aside">
-          <figure class="swarm-code">
-            <pre class="code"><code>{codeSample}</code></pre>
-            <figcaption class="sr-only">{t("home.swarm.code")}</figcaption>
-          </figure>
+          <div class="code-tabs" data-code-tabs>
+            <div class="code-tablist" role="tablist">
+              {codeTabs.map((tab, index) => (
+                <button
+                  type="button"
+                  role="tab"
+                  class:list={["code-tab", index === 0 && "is-active"]}
+                  aria-selected={index === 0 ? "true" : "false"}
+                  data-code-tab={tab.id}
+                >
+                  {t(tab.label)}
+                </button>
+              ))}
+            </div>
+            {codeTabs.map((tab, index) => (
+              <figure
+                class="swarm-code"
+                data-code-panel={tab.id}
+                hidden={index !== 0}
+              >
+                <pre class="code"><code>{tab.code}</code></pre>
+                <figcaption class="sr-only">{t("home.swarm.code")}</figcaption>
+              </figure>
+            ))}
+          </div>
+
           <ul class="oss-points">
             {swarmPoints.map((point) => (
               <li>
@@ -310,34 +348,6 @@ const faqSchema = {
             ))}
           </ul>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="features">
-    <div class="container">
-      <div class="section-head">
-        <h2>{t("home.features.title")}</h2>
-        <p class="lead">{t("home.features.lead")}</p>
-      </div>
-
-      <div class="feature-rows">
-        {rows.map((row) => (
-          <article
-            class:list={["feature-row", row.flip && "feature-row--flip"]}
-          >
-            <div class="feature-row-copy">
-              <h3>{t(row.title)}</h3>
-              <p class="muted">{t(row.body)}</p>
-            </div>
-            <MediaSlot
-              class="feature-row-slot"
-              variant={row.variant}
-              label={t(row.slot)}
-              {...clip(row.variant)}
-            />
-          </article>
-        ))}
       </div>
     </div>
   </section>
@@ -400,7 +410,12 @@ const faqSchema = {
           class="oss-slot"
           variant="selfhost"
           label={t("home.slot.selfhost")}
-          {...clip("selfhost")}
+          mp4={withBase("/media/feature-selfhost.mp4")}
+          webm={withBase("/media/feature-selfhost.webm")}
+          poster={withBase("/media/feature-selfhost.jpg")}
+          mp4Dark={withBase("/media/feature-selfhost-dark.mp4")}
+          webmDark={withBase("/media/feature-selfhost-dark.webm")}
+          posterDark={withBase("/media/feature-selfhost-dark.jpg")}
         />
       </div>
     </div>
@@ -463,12 +478,15 @@ const faqSchema = {
         <h2>{t("home.cta.title")}</h2>
         <p class="lead">{t("home.cta.lead")}</p>
         <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" href="#demo" data-cta="footer-demo">
+            {t("cta.demo")}
+          </a>
           <a
-            class="btn btn-primary btn-lg"
+            class="btn btn-ghost btn-lg"
             href={appLink(lang, "register")}
             data-cta="footer-signup"
           >
-            {t("cta.primary")}
+            {t("cta.signup")}
           </a>
           <a
             class="btn btn-ghost btn-lg"
@@ -485,4 +503,27 @@ const faqSchema = {
 
 <script>
   import "../../scripts/hero-garden";
+
+  document.querySelectorAll<HTMLElement>("[data-code-tabs]").forEach((box) => {
+    const tabs = Array.from(
+      box.querySelectorAll<HTMLButtonElement>("[data-code-tab]"),
+    );
+    const panels = Array.from(
+      box.querySelectorAll<HTMLElement>("[data-code-panel]"),
+    );
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const id = tab.dataset.codeTab;
+        tabs.forEach((t) => {
+          const on = t.dataset.codeTab === id;
+          t.classList.toggle("is-active", on);
+          t.setAttribute("aria-selected", String(on));
+        });
+        panels.forEach((panel) => {
+          const on = panel.dataset.codePanel === id;
+          panel.hidden = !on;
+        });
+      });
+    });
+  });
 </script>

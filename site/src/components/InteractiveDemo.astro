@@ -1,0 +1,39 @@
+---
+import type { Lang } from "../i18n/ui";
+import { useTranslations } from "../i18n/utils";
+import "../styles/interactive-demo.css";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = useTranslations(lang);
+---
+
+<section class="section demo-section" id="demo">
+  <div class="container">
+    <div class="section-head demo-head">
+      <div>
+        <span class="eyebrow">{t("demo.eyebrow")}</span>
+        <h2>{t("demo.title")}</h2>
+        <p class="lead">{t("demo.lead")}</p>
+      </div>
+      <div class="demo-hints" aria-label={t("demo.hintsLabel")}>
+        <span>{t("demo.hint1")}</span>
+        <span>{t("demo.hint2")}</span>
+        <span>{t("demo.hint3")}</span>
+      </div>
+    </div>
+
+    <div class="demo-root" data-demo-root data-lang={lang}>
+      <div class="dm-shell dm-shell--ssr">
+        <p class="muted">{t("demo.loading")}</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/interactive-demo";
+</script>

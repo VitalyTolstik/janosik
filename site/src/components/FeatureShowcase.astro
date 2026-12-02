@@ -1,0 +1,360 @@
+---
+import type { Lang, UIKey } from "../i18n/ui";
+import { useTranslations } from "../i18n/utils";
+import { withBase } from "../utils/url";
+import MediaSlot, { type MediaVariant } from "./MediaSlot.astro";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = useTranslations(lang);
+
+type PillarId = "board" | "cards" | "agents" | "collab" | "platform";
+
+const pillars: {
+  id: PillarId;
+  tab: UIKey;
+  title: UIKey;
+  lead: UIKey;
+  cards: { title: UIKey; body: UIKey; badge: string }[];
+}[] = [
+  {
+    id: "board",
+    tab: "features.tab.board",
+    title: "features.panel.board.title",
+    lead: "features.panel.board.lead",
+    cards: [
+      {
+        badge: "01",
+        title: "features.panel.board.c1.title",
+        body: "features.panel.board.c1.body",
+      },
+      {
+        badge: "02",
+        title: "features.panel.board.c2.title",
+        body: "features.panel.board.c2.body",
+      },
+      {
+        badge: "03",
+        title: "features.panel.board.c3.title",
+        body: "features.panel.board.c3.body",
+      },
+      {
+        badge: "04",
+        title: "features.panel.board.c4.title",
+        body: "features.panel.board.c4.body",
+      },
+    ],
+  },
+  {
+    id: "cards",
+    tab: "features.tab.cards",
+    title: "features.panel.cards.title",
+    lead: "features.panel.cards.lead",
+    cards: [
+      {
+        badge: "01",
+        title: "features.panel.cards.c1.title",
+        body: "features.panel.cards.c1.body",
+      },
+      {
+        badge: "02",
+        title: "features.panel.cards.c2.title",
+        body: "features.panel.cards.c2.body",
+      },
+      {
+        badge: "03",
+        title: "features.panel.cards.c3.title",
+        body: "features.panel.cards.c3.body",
+      },
+      {
+        badge: "04",
+        title: "features.panel.cards.c4.title",
+        body: "features.panel.cards.c4.body",
+      },
+    ],
+  },
+  {
+    id: "agents",
+    tab: "features.tab.agents",
+    title: "features.panel.agents.title",
+    lead: "features.panel.agents.lead",
+    cards: [
+      {
+        badge: "01",
+        title: "features.panel.agents.c1.title",
+        body: "features.panel.agents.c1.body",
+      },
+      {
+        badge: "02",
+        title: "features.panel.agents.c2.title",
+        body: "features.panel.agents.c2.body",
+      },
+      {
+        badge: "03",
+        title: "features.panel.agents.c3.title",
+        body: "features.panel.agents.c3.body",
+      },
+      {
+        badge: "04",
+        title: "features.panel.agents.c4.title",
+        body: "features.panel.agents.c4.body",
+      },
+    ],
+  },
+  {
+    id: "collab",
+    tab: "features.tab.collab",
+    title: "features.panel.collab.title",
+    lead: "features.panel.collab.lead",
+    cards: [
+      {
+        badge: "01",
+        title: "features.panel.collab.c1.title",
+        body: "features.panel.collab.c1.body",
+      },
+      {
+        badge: "02",
+        title: "features.panel.collab.c2.title",
+        body: "features.panel.collab.c2.body",
+      },
+      {
+        badge: "03",
+        title: "features.panel.collab.c3.title",
+        body: "features.panel.collab.c3.body",
+      },
+      {
+        badge: "04",
+        title: "features.panel.collab.c4.title",
+        body: "features.panel.collab.c4.body",
+      },
+    ],
+  },
+  {
+    id: "platform",
+    tab: "features.tab.platform",
+    title: "features.panel.platform.title",
+    lead: "features.panel.platform.lead",
+    cards: [
+      {
+        badge: "01",
+        title: "features.panel.platform.c1.title",
+        body: "features.panel.platform.c1.body",
+      },
+      {
+        badge: "02",
+        title: "features.panel.platform.c2.title",
+        body: "features.panel.platform.c2.body",
+      },
+      {
+        badge: "03",
+        title: "features.panel.platform.c3.title",
+        body: "features.panel.platform.c3.body",
+      },
+      {
+        badge: "04",
+        title: "features.panel.platform.c4.title",
+        body: "features.panel.platform.c4.body",
+      },
+    ],
+  },
+];
+
+const tours: {
+  variant: MediaVariant;
+  slug: string;
+  tab: UIKey;
+  slot: UIKey;
+}[] = [
+  {
+    variant: "swarm",
+    slug: "hero-swarm",
+    tab: "tours.clip.swarm",
+    slot: "home.slot.swarm",
+  },
+  {
+    variant: "board",
+    slug: "feature-board",
+    tab: "tours.clip.board",
+    slot: "home.slot.board",
+  },
+  {
+    variant: "watch",
+    slug: "feature-watch",
+    tab: "tours.clip.watch",
+    slot: "home.slot.watch",
+  },
+  {
+    variant: "cards",
+    slug: "feature-cards",
+    tab: "tours.clip.cards",
+    slot: "home.slot.cards",
+  },
+  {
+    variant: "realtime",
+    slug: "feature-realtime",
+    tab: "tours.clip.realtime",
+    slot: "home.slot.realtime",
+  },
+  {
+    variant: "sharing",
+    slug: "feature-sharing",
+    tab: "tours.clip.sharing",
+    slot: "home.slot.sharing",
+  },
+];
+
+const clip = (slug: string) => ({
+  mp4: withBase(`/media/${slug}.mp4`),
+  webm: withBase(`/media/${slug}.webm`),
+  poster: withBase(`/media/${slug}.jpg`),
+  mp4Dark: withBase(`/media/${slug}-dark.mp4`),
+  webmDark: withBase(`/media/${slug}-dark.webm`),
+  posterDark: withBase(`/media/${slug}-dark.jpg`),
+});
+---
+
+<section class="section" id="features">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">{t("features.eyebrow")}</span>
+      <h2>{t("features.title")}</h2>
+      <p class="lead">{t("features.lead")}</p>
+    </div>
+
+    <div class="fp-shell" data-feature-tabs>
+      <div class="fp-tablist" role="tablist" aria-label={t("features.title")}>
+        {pillars.map((p, index) => (
+          <button
+            type="button"
+            role="tab"
+            class:list={["fp-tab", index === 0 && "is-active"]}
+            aria-selected={index === 0 ? "true" : "false"}
+            data-fp-tab={p.id}
+          >
+            {t(p.tab)}
+          </button>
+        ))}
+      </div>
+
+      {pillars.map((p, index) => (
+        <div
+          class:list={["fp-panel", index === 0 && "is-active"]}
+          role="tabpanel"
+          data-fp-panel={p.id}
+          hidden={index !== 0}
+        >
+          <div class="fp-panel-head">
+            <h3>{t(p.title)}</h3>
+            <p class="muted">{t(p.lead)}</p>
+          </div>
+          <div class="fp-grid">
+            {p.cards.map((card) => (
+              <article class="fp-card">
+                <span class="fp-num">{card.badge}</span>
+                <h4>{t(card.title)}</h4>
+                <p class="muted">{t(card.body)}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <div class="tours" data-tours>
+      <div class="tours-head">
+        <div>
+          <h3>{t("tours.title")}</h3>
+          <p class="muted">{t("tours.lead")}</p>
+        </div>
+        <div class="tours-tabs" role="tablist" aria-label={t("tours.title")}>
+          {tours.map((item, index) => (
+            <button
+              type="button"
+              role="tab"
+              class:list={["tours-tab", index === 0 && "is-active"]}
+              aria-selected={index === 0 ? "true" : "false"}
+              data-tour-tab={item.slug}
+            >
+              {t(item.tab)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div class="tours-stage">
+        {tours.map((item, index) => (
+          <div
+            class:list={["tours-slide", index === 0 && "is-active"]}
+            data-tour-panel={item.slug}
+            hidden={index !== 0}
+          >
+            <MediaSlot
+              variant={item.variant}
+              label={t(item.slot)}
+              {...clip(item.slug)}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document
+    .querySelectorAll<HTMLElement>("[data-feature-tabs]")
+    .forEach((box) => {
+      const tabs = Array.from(
+        box.querySelectorAll<HTMLButtonElement>("[data-fp-tab]"),
+      );
+      const panels = Array.from(
+        box.querySelectorAll<HTMLElement>("[data-fp-panel]"),
+      );
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const id = tab.dataset.fpTab;
+          tabs.forEach((t) => {
+            const on = t.dataset.fpTab === id;
+            t.classList.toggle("is-active", on);
+            t.setAttribute("aria-selected", String(on));
+          });
+          panels.forEach((panel) => {
+            const on = panel.dataset.fpPanel === id;
+            panel.classList.toggle("is-active", on);
+            panel.hidden = !on;
+          });
+        });
+      });
+    });
+
+  document.querySelectorAll<HTMLElement>("[data-tours]").forEach((box) => {
+    const tabs = Array.from(
+      box.querySelectorAll<HTMLButtonElement>("[data-tour-tab]"),
+    );
+    const panels = Array.from(
+      box.querySelectorAll<HTMLElement>("[data-tour-panel]"),
+    );
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const slug = tab.dataset.tourTab;
+        tabs.forEach((t) => {
+          const on = t.dataset.tourTab === slug;
+          t.classList.toggle("is-active", on);
+          t.setAttribute("aria-selected", String(on));
+        });
+        panels.forEach((panel) => {
+          const on = panel.dataset.tourPanel === slug;
+          panel.classList.toggle("is-active", on);
+          panel.hidden = !on;
+          panel.querySelectorAll<HTMLVideoElement>("video").forEach((video) => {
+            if (!on) video.pause();
+            else if (video.offsetParent !== null) video.play().catch(() => {});
+          });
+        });
+      });
+    });
+  });
+</script>

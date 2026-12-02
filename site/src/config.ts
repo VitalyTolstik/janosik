@@ -26,6 +26,7 @@ export const site = {
 
 /** Primary navigation. `key` is an i18n key; `href` is a base-less path. */
 export const nav = [
+  { key: "nav.demo", href: "/#demo" },
   { key: "nav.features", href: "/#features" },
   { key: "nav.pricing", href: "/pricing" },
   { key: "nav.docs", href: "/docs" },
