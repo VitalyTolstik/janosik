@@ -4,9 +4,10 @@ import { createAgentSession } from "@/helpers/agents.js";
 import { appUrl } from "@/helpers/urls.js";
 
 /**
- * INBOX-03: the bell is a preview of the shared inbox panel. A plain row
- * click marks read then follows the deep link; modifier/middle click leaves
- * the row unread. Approvals stay in Agents and the phone surface is a sheet.
+ * INBOX-12: one bell click opens the full inbox in the shared workspace panel
+ * on every width. A plain row click marks read then follows the deep link and
+ * Back returns to the same list; modifier click leaves the row unread.
+ * Approval decisions stay in Agents, linked from the same panel.
  */
 test("attention rows deep-link, mark read on plain click and keep modifier clicks unread", async ({
   page,
@@ -37,9 +38,11 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     );
     await bell.click();
 
-    const panel = page.getByTestId("invitations-panel");
+    const panel = page.getByTestId("inbox-workspace-panel");
     await expect(panel).toBeVisible();
+    await expect(page).toHaveURL(/\/inbox(?:\?|$)/);
     await expect(page.getByTestId("inbox-tabs")).toBeVisible();
+    await expect(page.getByTestId("inbox-sheet-handle")).toHaveCount(0);
     const rows = page.getByTestId("inbox-row");
     await expect(rows).toHaveCount(2);
     await expect(page.getByTestId("inbox-tab-count-all")).toHaveText("2");
@@ -58,26 +61,35 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeVisible();
     expect(new URL(page.url()).searchParams.get("card")).toBe(card);
-    await page.keyboard.press("Escape");
+    // Back from the card restores the previous inbox list and tab.
+    await page
+      .getByRole("dialog", { name: "Card details" })
+      .getByRole("button", { name: "Back", exact: true })
+      .click();
     await expect(
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeHidden();
+    const restored = page.getByTestId("inbox-workspace-panel");
+    await expect(restored).toBeVisible();
+    await expect(page.getByTestId("inbox-tab-all")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await expect(bell).toHaveAccessibleName(
       "Inbox, 1 new: 1 unread update · 0 invitations",
     );
 
     // Approvals tab is an update list with a link to the decision surface.
-    await bell.click();
-    await page.getByTestId("inbox-tab-approvals").click();
+    await restored.getByTestId("inbox-tab-approvals").click();
     await expect(
-      page.getByText("Approval decisions happen in Agents"),
+      restored.getByText("Approval decisions happen in Agents"),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "Open Agents" }),
+      restored.getByRole("link", { name: "Open Agents" }),
     ).toHaveAttribute("href", /\/agents$/);
 
     // Modifier click opens the browser tab without marking the row read.
-    await page.getByTestId("inbox-tab-all").click();
+    await restored.getByTestId("inbox-tab-all").click();
     const unreadLink = page
       .getByTestId("inbox-row")
       .filter({ has: page.getByTestId("inbox-unread-dot") })
@@ -93,8 +105,7 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     );
 
     // Mark-all is the active tab's scope; All clears the remaining update.
-    await bell.click();
-    await page.getByTestId("inbox-mark-all").click();
+    await restored.getByTestId("inbox-page-mark-all").click();
     await expect(bell).toHaveAccessibleName("Inbox");
     await expect(page.getByTestId("notifications-badge")).toHaveCount(0);
   } finally {
@@ -182,14 +193,14 @@ test("archived-board mention and assignment rows link and copy a live card deep 
   await expect(page).toHaveURL(new RegExp(`/board/${board.id}`));
 });
 
-test.describe("390 px inbox sheet", () => {
+test.describe("390 px inbox panel", () => {
   test.use({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
   });
 
-  test("opens as a bottom sheet, traps focus and closes on Escape", async ({
+  test("opens the full inbox in the shared panel and closes on Escape", async ({
     page,
     board,
   }) => {
@@ -197,18 +208,20 @@ test.describe("390 px inbox sheet", () => {
     const bell = page.getByTestId("notifications-bell");
     await bell.tap();
 
-    const sheet = page.getByTestId("invitations-panel");
-    await expect(sheet).toBeVisible();
-    await expect(sheet).toHaveClass(/max-h-\[92dvh\]/);
-    await expect(page.getByTestId("inbox-sheet-handle")).toBeVisible();
+    const panel = page.getByTestId("inbox-workspace-panel");
+    await expect(panel).toBeVisible();
+    await expect(page).toHaveURL(/\/inbox(?:\?|$)/);
+    await expect(page.getByTestId("inbox-sheet-handle")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByTestId("inbox-tab-all")).toBeVisible();
     await expect(page.getByTestId("inbox-tab-mentions")).toBeVisible();
     await expect(page.getByTestId("inbox-tab-invitations")).toBeVisible();
     await expect(page.getByTestId("inbox-tab-approvals")).toBeVisible();
     await expect(page.getByTestId("inbox-tab-system")).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Inbox" })).toBeFocused();
 
     await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(bell).toBeFocused();
   });
 });

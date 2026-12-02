@@ -75,23 +75,24 @@ test("the notifications bell is reachable on the phone board", async ({
   await expectNoPageOverflow(page, "phone board with the notifications bell");
 
   await bell.tap();
-  const panel = page.getByTestId("invitations-panel");
+  const panel = page.getByTestId("inbox-workspace-panel");
   await expect(panel).toBeVisible();
+  // The shared panel slides in; wait for the 260 ms motion before measuring.
+  await expect
+    .poll(async () => {
+      const box = await panel.boundingBox();
+      return box === null ? Number.POSITIVE_INFINITY : box.x + box.width;
+    })
+    .toBeLessThanOrEqual(390.5);
   await expectInsideViewport(panel, "notifications panel");
 
-  // INBOX-03: the phone bell is a modal bottom sheet, not a floating
-  // popover. Its scrim owns the page while open; focus stays inside. Unlike
-  // the old popover it may cover the two-row header on short viewports; the
-  // contract is focus containment, Escape and returning to the bell.
-  await expect(panel).toHaveAttribute("role", "dialog");
-  await expect(panel).toHaveAttribute("aria-modal", "true");
-  await expect(page.getByTestId("inbox-sheet-handle")).toBeVisible();
-  for (let i = 0; i < 5; i += 1) {
-    await page.keyboard.press("Tab");
-    expect(
-      await panel.evaluate((dialog) => dialog.contains(document.activeElement)),
-    ).toBe(true);
-  }
+  // INBOX-12: the phone bell opens the same full inbox in the common
+  // workspace panel, not a modal bottom sheet. The board page is inert while
+  // the panel is open; Escape returns focus to the bell.
+  await expect(page).toHaveURL(/\/inbox(?:\?|$)/);
+  await expect(panel).toHaveRole("complementary");
+  await expect(page.getByTestId("inbox-sheet-handle")).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Inbox" })).toBeFocused();
 
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();

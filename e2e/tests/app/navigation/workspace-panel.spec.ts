@@ -17,6 +17,13 @@ test("returns from a cross-board notification and its edit history to the filter
   });
   expect(created.status()).toBe(201);
   const { id: comment } = (await created.json()) as { id: string };
+  // Enough mention rows to give the inbox a real scroll position to restore.
+  for (let index = 0; index < 12; index++) {
+    const extra = await member.api.post(`/api/v1/cards/${card}/comments`, {
+      data: { text: `${mention} Follow-up ${index}` },
+    });
+    expect(extra.status()).toBe(201);
+  }
   expect(
     (
       await member.api.patch(`/api/v1/comments/${comment}`, {
@@ -35,9 +42,9 @@ test("returns from a cross-board notification and its edit history to the filter
   await expect(main.getByText("Keep this result")).toBeVisible();
 
   await page.getByTestId("notifications-bell").click();
-  await page.getByRole("button", { name: "Open inbox" }).click();
-  const inbox = page.getByRole("complementary", { name: "Inbox" });
+  const inbox = page.getByTestId("inbox-workspace-panel");
   await expect(inbox).toBeVisible();
+  await expect(page).toHaveURL(/\/inbox(?:\?|$)/);
   await expect(main.getByText("Keep this result")).toBeVisible();
   await inbox.getByTestId("inbox-tab-mentions").click();
   await expect
@@ -50,12 +57,27 @@ test("returns from a cross-board notification and its edit history to the filter
   const saved = await outer.evaluate((node) => node.scrollLeft);
   expect(saved).toBeGreaterThan(0);
 
-  const mentionLink = inbox.getByTestId("inbox-row-link").first();
+  const inboxScroll = inbox.locator(".workspace-panel-scroll");
+  await expect
+    .poll(() => inboxScroll.evaluate((node) => node.scrollHeight))
+    .toBeGreaterThan(600);
+  await inboxScroll.evaluate((node) => {
+    node.scrollTop = 240;
+  });
+  const savedInboxScroll = await inboxScroll.evaluate((node) => node.scrollTop);
+  expect(savedInboxScroll).toBeGreaterThan(0);
+
+  const mentionLink = inbox
+    .getByTestId("inbox-row-link")
+    .filter({ hasText: "First draft" })
+    .first();
   await expect(mentionLink).toHaveAttribute(
     "href",
     new RegExp(`/board/${board.id}\\?card=${card}&comment=${comment}`),
   );
-  await mentionLink.click();
+  // Click without scrolling the list so the saved position is the one a
+  // user would actually return to.
+  await mentionLink.evaluate((node) => (node as HTMLElement).click());
   await expect(cardDialog(page)).toBeVisible();
   await expect(inbox).toBeHidden();
   const row = cardDialog(page).locator(`[data-comment-id="${comment}"]`);
@@ -84,6 +106,9 @@ test("returns from a cross-board notification and its edit history to the filter
     "aria-selected",
     "true",
   );
+  await expect
+    .poll(() => inboxScroll.evaluate((node) => node.scrollTop))
+    .toBe(savedInboxScroll);
   await expect(page.getByRole("heading", { name: origin.title })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("f.q")).toBe("Keep");
   await expect
