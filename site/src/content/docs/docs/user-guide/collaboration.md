@@ -59,26 +59,28 @@ admin is needed and refreshes the roster.
 
 ## Invitations
 
-The bell in the header lists your pending board invitations. Each row shows
-the board, who invited you, the role and a viewer's expiry. Use `Accept` to
-join the board — it then appears in your switcher — or `Decline` to refuse.
-Invitations appear only once you have confirmed your email address. If they
-fail to load, use **Retry loading invitations** in the bell. Invitation mail is
-transactional: a verified account receives it even when the notification
-switches below are off, and its link opens `/inbox?tab=invitations`.
+The bell in the header opens your pending board invitations in the Inbox
+panel. Each row shows the board, who invited you, the role and a viewer's
+expiry. Use `Accept` to join the board — it then appears in your switcher — or
+`Decline` to refuse. Invitations appear only once you have confirmed your
+email address. If they fail to load, use **Retry loading invitations** in the
+panel. Invitation mail is transactional: a verified account receives it even
+when the notification switches below are off, and its link opens
+`/inbox?tab=invitations`.
 
 ## Attention inbox
 
-Open the bell in the header to see the personal inbox preview: tabs for All,
-Mentions, Invitations, Approvals and System, with unread counts. The badge
-counts unread attention notifications plus pending invitations. The preview
-lists the newest items; **Mark all read** applies to the active tab, and
-invitations keep their own accept/decline lifecycle.
+One click on the header bell opens the full personal Inbox in the shared right
+panel, on desktop and phone alike. It shows tabs for All, Mentions,
+Invitations, Approvals and System, with unread counts, the latest 50 rows,
+per-row actions (`Mark read`, `Mark unread`, `Copy link`), an unread-only
+filter and the read history under **Earlier**. The category strip stays
+pinned while the list scrolls. The badge counts unread attention notifications
+plus pending invitations.
 
-**Open inbox** in the bell footer opens the full `/inbox` page. It reuses the
-same rows and tabs and adds the latest 50 rows, per-row actions (`Mark read`,
-`Mark unread`, `Copy link`), an unread-only filter and a summary rail on wide
-screens. On a phone the bell opens the same surface as a bottom sheet.
+**Mark all read** applies to the active tab, and invitations keep their own
+accept/decline lifecycle. The panel heading takes focus when the bell opens
+it; on a phone Escape closes the panel and returns focus to the bell.
 
 The five tabs mean:
 
