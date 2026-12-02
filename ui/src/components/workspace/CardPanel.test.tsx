@@ -36,7 +36,7 @@ const BOARD = {
       id: "card-1",
       title: "Panel card",
       description: "Panel description",
-      labelIds: [],
+      labelIds: ["label-1"],
       createdAt: 1,
       updatedAt: 1,
     },
@@ -48,7 +48,7 @@ const BOARD = {
       updatedAt: 2,
     },
   },
-  labels: [],
+  labels: [{ id: "label-1", name: "Design", color: "green" }],
   createdAt: 1,
   updatedAt: 1,
 };
@@ -143,6 +143,20 @@ describe("RP-03 card workspace panel", () => {
     const panel = await screen.findByRole("dialog", { name: "Card details" });
     expect(within(panel).getByRole("textbox", { name: "Title" })).toHaveValue(
       "Other card",
+    );
+  });
+
+  it("does not resolve a prototype id as a card even when labels exist", async () => {
+    renderBoard("/board/board-panel?card=constructor");
+
+    // The unknown id stays a loading card until BoardSection reports it
+    // missing; it must never render the prototype function as a card.
+    expect(screen.queryByTestId("error-compact")).not.toBeInTheDocument();
+    expect(await screen.findByText("Card not found")).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Card details" }),
+      ).not.toBeInTheDocument(),
     );
   });
 

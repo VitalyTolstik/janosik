@@ -89,7 +89,7 @@ import {
 } from "@/utils/embedAttachments";
 import type { DescriptionEditorHandle } from "@/components/editor/DescriptionEditor";
 import { useBoard, useBoardAccess } from "@/store/BoardContext";
-import { hasCardDetail } from "@/store/read-model";
+import { cardById, hasCardDetail } from "@/store/read-model";
 import {
   boardMoveBlockReason,
   moveTargetBlockReason,
@@ -225,13 +225,25 @@ export function CardDialog({
   const boardId = board?.id ?? "";
   // Declared before the handlers so event callbacks can reference it without
   // a temporal-dead-zone access (TASK-156).
-  const card = board && cardId ? board.cards[cardId] : undefined;
+  // A card that was already visible and then left the store was deleted; an
+  // id that never resolved is still loading its detail.
+  const [seenCardFor, setSeenCardFor] = useState<string | null>(null);
+  // `?card=` is user input: a bare lookup would resolve `constructor` or
+  // `__proto__` to a prototype member and render it as a loaded card.
+  const card = cardById(board?.cards, cardId);
+  if (card !== undefined && cardId !== null && seenCardFor !== cardId) {
+    setSeenCardFor(cardId);
+  }
   const { t, lang } = useI18n();
   const closeNewEpicRef = useRef<(() => void) | null>(null);
   const onNewEpicOpenChange = useCallback((close: (() => void) | null) => {
     closeNewEpicRef.current = close;
   }, []);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  // The id whose detail read proved the card is gone. The same screen keeps
+  // showing the loading surface until then, so an unhydrated direct link is
+  // never reported as deleted.
+  const [missingDetailFor, setMissingDetailFor] = useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
   const [linkEditorCardId, setLinkEditorCardId] = useState<string | null>(null);
@@ -928,7 +940,7 @@ export function CardDialog({
   // the description editor is uncontrolled and reads its value once.
   useEffect(() => {
     if (!open || !boardId || !cardId) return;
-    const cached = board?.cards[cardId];
+    const cached = cardById(board?.cards, cardId);
     if (
       hasCardDetail(cached) &&
       cached?.readModel?.reverseLinksStale !== true
@@ -936,9 +948,15 @@ export function CardDialog({
       return;
     }
     let cancelled = false;
-    void loadCardDetail(boardId, cardId).catch(() => {
-      if (!cancelled) toast.error(t("sync.loadFailed"));
-    });
+    void loadCardDetail(boardId, cardId)
+      .then((loaded) => {
+        // NotFound differs from a network failure: only the server's null
+        // answer switches the loading surface to the deleted state.
+        if (!cancelled && loaded === null) setMissingDetailFor(cardId);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error(t("sync.loadFailed"));
+      });
     return () => {
       cancelled = true;
     };
@@ -991,14 +1009,53 @@ export function CardDialog({
       </Dialog>
     );
 
+  const loadingSurface = () =>
+    inPanel ? (
+      <WorkspacePanel
+        id="card"
+        title={t("card.detailsTitle")}
+        subtitle={board?.title}
+        icon={SquareKanban}
+        role="dialog"
+        ariaLabel={t("card.detailsTitle")}
+        testId="card-dialog"
+        closeLabel={t("common.close")}
+        flush
+      >
+        <div className="space-y-3 p-4" data-testid="card-detail-loading">
+          <p className="text-ui-meta text-muted-foreground">
+            {t("card.loading")}
+          </p>
+          <CardDescriptionSkeleton />
+        </div>
+      </WorkspacePanel>
+    ) : (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("card.detailsTitle")}</DialogTitle>
+            <DialogDescription>{t("card.loading")}</DialogDescription>
+          </DialogHeader>
+          <div data-testid="card-detail-loading">
+            <CardDescriptionSkeleton />
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+
   if (!board || !cardId) {
     // Dialog stays closed when there's nothing to show.
     return emptyPanel(t("card.notFoundTitle"), t("card.notFoundDesc"));
   }
 
-  // Card may have been deleted while the dialog was open.
   if (!card) {
-    return emptyPanel(t("card.notFoundTitle"), t("card.deletedDesc"));
+    // A direct link may point at a card outside the loaded summary page; the
+    // detail read decides between "still loading" and "deleted". A card this
+    // surface already showed and that then left the store is deleted now.
+    const gone = missingDetailFor === cardId || seenCardFor === cardId;
+    return gone
+      ? emptyPanel(t("card.notFoundTitle"), t("card.deletedDesc"))
+      : loadingSurface();
   }
 
   // The summary is enough to frame the surface (title/close), but every

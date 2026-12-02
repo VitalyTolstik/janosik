@@ -108,6 +108,9 @@ test("refuses a prototype property as a card id", async ({
   board,
   navigation,
 }) => {
+  // A non-empty label catalog makes the prototype lookup crash before the
+  // safe own-property card lookup in CardDialog.
+  await board.label("Bug", "red");
   await board.open(page);
 
   await page.goto(`${navigation.boardUrl}?card=constructor`);

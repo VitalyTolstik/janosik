@@ -689,6 +689,14 @@ export function BoardSection() {
       : null;
   const knownCard = board && hasCard(board, cardParam);
   const closedCard = useRef<string | null>(null);
+  const [historyReturn, setHistoryReturn] = useState<{
+    cardId: string;
+    commentId: string;
+  }>();
+  const [attachmentReturn, setAttachmentReturn] = useState<{
+    cardId: string;
+    attachmentId: string;
+  }>();
   useEffect(() => {
     if (!cardParam) {
       closedCard.current = null;
@@ -741,6 +749,7 @@ export function BoardSection() {
     (cardId: string) => {
       if (screen?.kind === "card" && screen.id === cardId) return;
       closedCard.current = null;
+      setAttachmentReturn(undefined);
       setSearchParams((current) => {
         const next = clearBoardScreen(
           copySearchParamsWithoutLanguageHandoff(current),
@@ -754,16 +763,13 @@ export function BoardSection() {
 
   const closeCard = () => {
     closedCard.current = cardParam;
+    setAttachmentReturn(undefined);
     setSearchParams(
       (current) =>
         clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
       { replace: true },
     );
   };
-  const [historyReturn, setHistoryReturn] = useState<{
-    cardId: string;
-    commentId: string;
-  }>();
   const openCommentHistory = (commentId: string) => {
     if (!cardParam) return;
     setHistoryReturn({ cardId: cardParam, commentId });
@@ -773,12 +779,18 @@ export function BoardSection() {
   };
   const openAttachment = (attachmentId: string) => {
     if (!cardParam) return;
+    setAttachmentReturn({ cardId: cardParam, attachmentId });
     const next = copySearchParamsWithoutLanguageHandoff(searchParams);
     next.delete("comment");
     next.set("attachment", attachmentId);
     // A real history step: Back and the panel header return to this card.
     navigate({ pathname: location.pathname, search: next.toString() });
   };
+  const closeAttachment = useCallback(() => {
+    const next = copySearchParamsWithoutLanguageHandoff(searchParams);
+    next.delete("attachment");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const closeCommentHistory = useCallback(
     (open: boolean) => {
       if (open || !historyId) return;
@@ -805,7 +817,12 @@ export function BoardSection() {
     historyReturn?.cardId === openCardId ? historyReturn?.commentId : undefined;
   const focusCommentId =
     returnCommentId ?? searchParams.get("comment") ?? undefined;
-  const focusAttachmentId = searchParams.get("attachment") ?? undefined;
+  const returnAttachmentId =
+    attachmentReturn?.cardId === openCardId
+      ? attachmentReturn?.attachmentId
+      : undefined;
+  const focusAttachmentId =
+    returnAttachmentId ?? searchParams.get("attachment") ?? undefined;
   // Selection is a write affordance and only exists where cards are rows.
   const selectionEnabled = !readOnly && (view === "board" || view === "table");
   const savedViewsUnavailable = (
@@ -955,7 +972,7 @@ export function BoardSection() {
           the same crash (TASK-156 review). */}
         <ErrorBoundary
           compact
-          resetKey={openCardId ?? "closed"}
+          resetKey={cardParam ? `card:${cardParam}` : "closed"}
           onReset={closeCard}
         >
           <CardDialog
@@ -998,12 +1015,18 @@ export function BoardSection() {
         ) : null}
 
         {attachmentId !== null && cardParam !== null ? (
-          <AttachmentPanel
-            key={`${cardParam}:${attachmentId}`}
-            cardId={cardParam}
-            attachmentId={attachmentId}
-            issueKey={board.cards[cardParam]?.issueKey}
-          />
+          <ErrorBoundary
+            compact
+            resetKey={`attachment:${attachmentId}`}
+            onReset={closeAttachment}
+          >
+            <AttachmentPanel
+              key={`${cardParam}:${attachmentId}`}
+              cardId={cardParam}
+              attachmentId={attachmentId}
+              issueKey={board.cards[cardParam]?.issueKey}
+            />
+          </ErrorBoundary>
         ) : null}
 
         {detailEntry ? (

@@ -717,6 +717,50 @@ describe("CardAttachments", () => {
     );
   });
 
+  it("hands focus to the surviving row when a non-modal panel drops it to body", async () => {
+    const user = userEvent.setup();
+    const first = attachment({ id: "att-1", fileName: "first.pdf" });
+    const second = attachment({ id: "att-2", fileName: "second.pdf" });
+    let resolveSave!: (outcome: { ok: true }) => void;
+    vi.spyOn(api, "listAttachments").mockResolvedValue([]);
+    vi.mocked(api.listDetachedAttachments).mockResolvedValue([first, second]);
+    renderSection({
+      onRestoreToDescription: vi.fn(
+        () =>
+          new Promise<{ ok: true }>((resolve) => {
+            resolveSave = resolve;
+          }),
+      ),
+    });
+
+    const group = await screen.findByTestId("card-detached-attachments");
+    await user.click(group.querySelector("summary")!);
+    const restores = screen.getAllByTestId("card-attachment-restore");
+    await user.click(restores[1]!);
+    await waitFor(() =>
+      expect(restores[1]).toHaveAttribute("aria-busy", "true"),
+    );
+    // A non-modal panel has no focus guard: Chrome leaves the removed row's
+    // focus on <body> instead of the dialog container.
+    document.body.setAttribute("tabindex", "-1");
+    document.body.focus();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => {
+      resolveSave({ ok: true });
+    });
+    await waitFor(() =>
+      expect(screen.getAllByTestId("card-attachment-restore")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", {
+          name: "Restore first.pdf to description",
+        }),
+      ),
+    );
+  });
+
   it("keeps focus on the row when a restore is refused and the row stays", async () => {
     const user = userEvent.setup();
     const file = attachment();

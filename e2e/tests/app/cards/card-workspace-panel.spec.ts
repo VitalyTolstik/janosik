@@ -158,13 +158,24 @@ test("opens an image attachment and returns to the same card", async ({
   await expect(preview.getByRole("img", { name: "pixel.png" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("attachment")).toBe(attachmentId);
 
-  // Reload keeps the nested preview and Back still lands on the card.
-  await page.reload();
-  await expect(preview.getByRole("img", { name: "pixel.png" })).toBeVisible();
+  // Back returns to the same card and hands focus back to the attachment row.
+  const row = dialog
+    .getByTestId("card-attachment-row")
+    .filter({ hasText: "pixel.png" });
   await preview.getByRole("button", { name: "Back", exact: true }).click();
   await expect(dialog).toBeVisible();
   expect(new URL(page.url()).searchParams.get("attachment")).toBeNull();
   await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
     "Preview target",
   );
+  await expect(row).toBeFocused();
+
+  // Reload keeps the nested preview and Back still lands on the card.
+  await dialog.getByTestId("card-attachment-open").click();
+  await expect(preview.getByRole("img", { name: "pixel.png" })).toBeVisible();
+  await page.reload();
+  await expect(preview.getByRole("img", { name: "pixel.png" })).toBeVisible();
+  await preview.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("attachment")).toBeNull();
 });

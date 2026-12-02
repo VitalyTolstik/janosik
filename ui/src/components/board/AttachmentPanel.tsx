@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, FileImage, Loader2 } from "lucide-react";
 import type { AttachmentDto } from "@janosik/shared";
 
-import { api, isApiEnabled } from "@/api/client";
+import { api, ApiError, isApiEnabled } from "@/api/client";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,9 +36,9 @@ export function AttachmentPanel({
   const hour12 = useHour12();
   const toast = useToast();
   const [attachment, setAttachment] = useState<AttachmentDto | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "missing">(
-    "loading",
-  );
+  const [status, setStatus] = useState<
+    "loading" | "ready" | "missing" | "forbidden" | "deleted" | "error"
+  >("loading");
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -61,8 +61,18 @@ export function AttachmentPanel({
           null;
         setAttachment(found);
         setStatus(found ? "ready" : "missing");
-      } catch {
-        if (alive) setStatus("missing");
+      } catch (error) {
+        if (!alive) return;
+        // A 403 is not a deleted file, and a dropped connection is neither.
+        setStatus(
+          error instanceof ApiError
+            ? error.status === 403
+              ? "forbidden"
+              : error.status === 404
+                ? "deleted"
+                : "error"
+            : "error",
+        );
       }
     };
     void load();
@@ -106,6 +116,12 @@ export function AttachmentPanel({
   };
 
   const image = attachment !== null && attachment.mimeType.startsWith("image/");
+  const statusMessage =
+    status === "forbidden"
+      ? t("card.attachments.previewForbidden")
+      : status === "deleted" || status === "missing"
+        ? t("card.attachments.previewDeleted")
+        : t("card.attachments.previewNetwork");
 
   return (
     <WorkspacePanel
@@ -155,10 +171,11 @@ export function AttachmentPanel({
       ) : attachment === null ? (
         <p
           role="status"
-          data-testid="attachment-missing"
+          data-testid={`attachment-${status}`}
+          data-status={status}
           className="m-4 rounded-md border border-dashed border-border/70 px-3 py-6 text-center text-ui-body text-muted-foreground"
         >
-          {t("card.attachments.loadError")}
+          {statusMessage}
         </p>
       ) : (
         <div className="space-y-4 p-4">

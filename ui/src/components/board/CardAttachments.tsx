@@ -267,12 +267,21 @@ export function CardAttachments({
       if (!aliveRef.current) return;
       const active = document.activeElement;
       const row = target.row!;
-      // Only the CardDialog container itself is Chrome's post-unmount
-      // fallback. Any focused control, body, focus guard or foreign dialog
-      // means the user or an overlay owns focus: never take it away.
       const ownerDialog =
         target.section?.closest<HTMLElement>('[role="dialog"]') ?? null;
-      if (ownerDialog === null || active !== ownerDialog) return;
+      // Chrome drops focus to <body> when the acted-on row unmounts in a
+      // non-modal panel; a modal leaves it on the dialog container. Both are
+      // the same "focus lost to chrome" state. Any other focused control,
+      // focus guard or foreign dialog owns focus: never take it away.
+      const lostToChrome =
+        active === null ||
+        active === document.body ||
+        active === document.documentElement ||
+        (ownerDialog !== null && active === ownerDialog);
+      if (!lostToChrome) return;
+      // Clicking empty space in the panel can also land on <body>. If the row
+      // survived, that was a deliberate move away, not an unmount fallback.
+      if (active === document.body && row.isConnected) return;
       if (row.isConnected) {
         row
           .querySelector<HTMLElement>('[data-testid="card-attachment-restore"]')

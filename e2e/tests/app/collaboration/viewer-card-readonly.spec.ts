@@ -118,6 +118,9 @@ test("a VIEWER gets no mutating card affordances", async ({
 
   await openCard(partnerBrowser.page, "Read only card");
   const dialog = cardDialog(partnerBrowser.page);
+  // RP-03 VIEWER path: the read-only card is the same right-hand panel.
+  await expect(dialog).toHaveAttribute("data-workspace-panel");
+  await expect(partnerBrowser.page.getByTestId("board-main")).toBeVisible();
 
   await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveJSProperty(
     "readOnly",
