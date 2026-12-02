@@ -27,6 +27,7 @@ import {
   BoardSelectionToggle,
 } from "@/components/board/BulkActionBar";
 import { CardDialog } from "@/components/board/CardDialog";
+import { AttachmentPanel } from "@/components/board/AttachmentPanel";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { EpicCreateDialog } from "@/components/board/EpicCreateDialog";
 import { EpicDetailDialog } from "@/components/board/EpicDetailDialog";
@@ -141,8 +142,13 @@ export function BoardSection() {
   const workspace = useOptionalWorkspacePanel();
   const { state: locationState } = location;
   const screen = useMemo(() => readWorkspaceRoute(location).screen, [location]);
+  // A routed workspace panel is what makes the card a panel screen. A
+  // standalone BoardSection (public view, tests) keeps the centered dialog.
+  const routedWorkspace = workspace?.routed !== undefined;
   const historyId =
-    workspace && screen?.kind === "comment-history" ? screen.id : null;
+    routedWorkspace && screen?.kind === "comment-history" ? screen.id : null;
+  const attachmentId =
+    routedWorkspace && screen?.kind === "attachment" ? screen.id : null;
   const boardLoaded = board !== undefined;
   const boardEpics = board?.epics;
   const knownEpicIds = useMemo(
@@ -672,7 +678,7 @@ export function BoardSection() {
   const cardParam =
     screen?.kind === "card"
       ? screen.id
-      : screen?.kind === "comment-history"
+      : screen?.kind === "comment-history" || screen?.kind === "attachment"
         ? screen.card
         : null;
   const openCardId =
@@ -763,6 +769,14 @@ export function BoardSection() {
     setHistoryReturn({ cardId: cardParam, commentId });
     const next = copySearchParamsWithoutLanguageHandoff(searchParams);
     next.set(COMMENT_HISTORY, commentId);
+    navigate({ pathname: location.pathname, search: next.toString() });
+  };
+  const openAttachment = (attachmentId: string) => {
+    if (!cardParam) return;
+    const next = copySearchParamsWithoutLanguageHandoff(searchParams);
+    next.delete("comment");
+    next.set("attachment", attachmentId);
+    // A real history step: Back and the panel header return to this card.
     navigate({ pathname: location.pathname, search: next.toString() });
   };
   const closeCommentHistory = useCallback(
@@ -945,15 +959,24 @@ export function BoardSection() {
           onReset={closeCard}
         >
           <CardDialog
-            cardId={openCardId}
-            open={openCardId !== null && historyId === null}
+            cardId={cardParam}
+            open={
+              cardParam !== null && historyId === null && attachmentId === null
+            }
+            surface={routedWorkspace ? "panel" : "dialog"}
             readOnly={readOnly}
             focusCommentId={historyId === null ? focusCommentId : undefined}
             focusAttachmentId={
-              historyId === null ? focusAttachmentId : undefined
+              historyId === null && attachmentId === null
+                ? focusAttachmentId
+                : undefined
             }
             onOpenCommentHistory={workspace ? openCommentHistory : undefined}
-            onWorkspaceBack={workspace?.back}
+            onOpenAttachment={
+              routedWorkspace
+                ? (attachment) => openAttachment(attachment.id)
+                : undefined
+            }
             returnCommentId={historyId === null ? returnCommentId : undefined}
             onOpenChange={(open) => {
               if (!open) closeCard();
@@ -971,6 +994,15 @@ export function BoardSection() {
             commentId={historyId}
             issueKey={board.cards[openCardId]?.issueKey}
             onOpenChange={closeCommentHistory}
+          />
+        ) : null}
+
+        {attachmentId !== null && cardParam !== null ? (
+          <AttachmentPanel
+            key={`${cardParam}:${attachmentId}`}
+            cardId={cardParam}
+            attachmentId={attachmentId}
+            issueKey={board.cards[cardParam]?.issueKey}
           />
         ) : null}
 

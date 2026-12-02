@@ -12,7 +12,7 @@ import { ArrowLeft, X, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { isOverlayEvent, isOverlayOpen } from "@/utils/overlay";
+import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
 
 import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
 
@@ -21,6 +21,13 @@ interface WorkspacePanelProps {
   title: string;
   icon: LucideIcon;
   subtitle?: string;
+  /** Accessible name when the visible title is an identifier (card key). */
+  ariaLabel?: string;
+  /** Card screens behave like a non-modal dialog; global panels stay asides. */
+  role?: "dialog";
+  testId?: string;
+  /** Card screens keep the historical "Close" name used by deep-link flows. */
+  closeLabel?: string;
   actions?: ReactNode;
   tabs?: ReactNode;
   footer?: ReactNode;
@@ -43,6 +50,10 @@ export function WorkspacePanel({
   title,
   icon: Icon,
   subtitle,
+  ariaLabel,
+  role,
+  testId,
+  closeLabel,
   actions,
   tabs,
   footer,
@@ -70,7 +81,16 @@ export function WorkspacePanel({
   const active = panelId === id && open;
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const setPanelRef = useCallback((node: HTMLElement | null) => {
+    panelRef.current = node;
+  }, []);
   const guardRef = useRef(onBeforeLeave);
+  // A card panel is itself a non-modal dialog. Escape must still work when it
+  // is the only overlay on screen, but not while a nested menu or confirm
+  // dialog owns the key.
+  const escapeOwnedByPanel = () =>
+    (findOpenOverlay() ?? panelRef.current) === panelRef.current;
 
   useLayoutEffect(() => {
     guardRef.current = onBeforeLeave;
@@ -111,7 +131,7 @@ export function WorkspacePanel({
       if (!onEscape?.()) requestClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || isOverlayOpen())
+      if (event.defaultPrevented || event.isComposing || !escapeOwnedByPanel())
         return;
       if (event.key === "Escape") {
         if (event.target instanceof Node && outlet?.contains(event.target)) {
@@ -122,7 +142,7 @@ export function WorkspacePanel({
           // Wait until dispatch completes before applying the panel fallback.
           window.clearTimeout(pendingEscape);
           pendingEscape = window.setTimeout(() => {
-            if (!event.defaultPrevented && !isOverlayOpen()) escape();
+            if (!event.defaultPrevented && escapeOwnedByPanel()) escape();
           }, 0);
         }
       } else if (canGoBack && event.altKey && event.key === "ArrowLeft") {
@@ -171,13 +191,22 @@ export function WorkspacePanel({
 
   if (panelId !== id || !outlet) return null;
 
+  // `dialog` is not an allowed role on <aside>; card screens use a plain div
+  // so axe and the accessibility tree agree with the intended non-modal
+  // dialog semantics.
+  const Root = role === "dialog" ? "div" : "aside";
   return createPortal(
-    <aside
+    <Root
+      ref={setPanelRef}
       className="workspace-panel"
-      aria-labelledby={titleId}
+      role={role}
+      aria-modal={role === "dialog" ? false : undefined}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabel ? undefined : titleId}
       data-workspace-panel=""
+      data-testid={testId}
     >
-      <header className="workspace-panel-header">
+      <div className="workspace-panel-header">
         {canGoBack ? (
           <Button
             type="button"
@@ -214,12 +243,12 @@ export function WorkspacePanel({
           variant="ghost"
           size="icon"
           className="workspace-panel-button"
-          aria-label={t("workspacePanel.close")}
+          aria-label={closeLabel ?? t("workspacePanel.close")}
           onClick={requestClose}
         >
           <X aria-hidden="true" />
         </Button>
-      </header>
+      </div>
       {tabs ? <div className="workspace-panel-tabs">{tabs}</div> : null}
       <div
         key={viewKey}
@@ -235,10 +264,8 @@ export function WorkspacePanel({
           {children}
         </div>
       </div>
-      {footer ? (
-        <footer className="workspace-panel-footer">{footer}</footer>
-      ) : null}
-    </aside>,
+      {footer ? <div className="workspace-panel-footer">{footer}</div> : null}
+    </Root>,
     outlet,
     instance,
   );

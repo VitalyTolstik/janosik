@@ -65,11 +65,19 @@ test("card details adapt to desktop and mobile without losing actions", async ({
   await page.mouse.up();
   await page.keyboard.press("Escape");
 
+  // RP-03: the card lives in the narrow right panel, so the properties and
+  // the editor stack vertically instead of squeezing two columns into it.
+  const desktopDialog = await dialog.boundingBox();
   const desktopMain = await main.boundingBox();
   const desktopSidebar = await sidebar.boundingBox();
+  expect(desktopDialog).not.toBeNull();
   expect(desktopMain).not.toBeNull();
   expect(desktopSidebar).not.toBeNull();
-  expect(desktopSidebar!.x).toBeGreaterThan(desktopMain!.x);
+  expect(desktopMain!.y).toBeGreaterThanOrEqual(
+    desktopSidebar!.y + desktopSidebar!.height - 1,
+  );
+  expect(desktopSidebar!.x).toBeGreaterThanOrEqual(desktopDialog!.x - 1);
+  expect(desktopDialog!.width).toBeLessThan(640);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileMain = await main.boundingBox();

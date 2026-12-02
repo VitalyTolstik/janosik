@@ -73,9 +73,12 @@ test("dismisses the panel on an outside click without stealing board focus", asy
   await page.keyboard.press("?");
   await expect(panel).toBeVisible();
   await cardTitle(page, "Card to open").click();
+  // RP-03: the card replaces the shortcuts panel in the same right-hand
+  // slot rather than opening a centered modal on top of it.
+  await expect(panel).toBeHidden();
   await expect(page.getByTestId("board-workspace")).toHaveAttribute(
     "data-panel-open",
-    "false",
+    "true",
   );
   await expect(cardDialog(page)).toBeVisible();
 });

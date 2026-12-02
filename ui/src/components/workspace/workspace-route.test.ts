@@ -38,9 +38,16 @@ describe("workspace URLs", () => {
     ["/board/core?agents=runs", { kind: "board-agents", tab: "runs" }],
     ["/board/core?agents=live&card=c", { kind: "board-agents", tab: "live" }],
     ["/board/core?card=c&comment=m", { kind: "card", id: "c" }],
-    ["/board/core?card=c&comment=m&attachment=a", { kind: "card", id: "c" }],
+    [
+      "/board/core?card=c&comment=m&attachment=a",
+      { kind: "attachment", card: "c", id: "a" },
+    ],
     [
       "/board/core?card=c&commentHistory=m",
+      { kind: "comment-history", card: "c", id: "m" },
+    ],
+    [
+      "/board/core?card=c&commentHistory=m&attachment=a",
       { kind: "comment-history", card: "c", id: "m" },
     ],
     ["/board/core?epic=e&card=c", { kind: "card", id: "c" }],

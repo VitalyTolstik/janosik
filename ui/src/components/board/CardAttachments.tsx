@@ -169,6 +169,11 @@ interface CardAttachmentsProps {
   /** Live attachment count for the section badge. */
   onCountChange?: (count: number) => void;
   /**
+   * Open a nested preview screen for files the panel can render. Without it
+   * (public/standalone card surfaces) the file name downloads normally.
+   */
+  onOpenAttachment?: (attachment: AttachmentDto) => void;
+  /**
    * TASK-177.9 (G-13): append the file's inline markdown to the description.
    * The card dialog owns the description draft/conflict state, so it performs
    * the save through the normal `UPDATE_CARD` path; the server then clears
@@ -192,6 +197,7 @@ export function CardAttachments({
   readOnly = false,
   focusId,
   onCountChange,
+  onOpenAttachment,
   onRestoreToDescription,
 }: CardAttachmentsProps) {
   const { t, lang } = useI18n();
@@ -654,12 +660,19 @@ export function CardAttachments({
                 tabIndex={highlighted ? -1 : undefined}
               >
                 <AttachmentPreview attachment={attachment} />
-                <span
-                  className="min-w-0 flex-1 truncate"
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title={attachment.fileName}
+                  data-testid="card-attachment-open"
+                  onClick={() =>
+                    onOpenAttachment && attachment.mimeType.startsWith("image/")
+                      ? onOpenAttachment(attachment)
+                      : void onDownload(attachment)
+                  }
                 >
                   {attachment.fileName}
-                </span>
+                </button>
                 {attachment.transcodeStatus === "pending" ? (
                   <span
                     className="flex shrink-0 items-center gap-1 text-ui-meta text-muted-foreground"

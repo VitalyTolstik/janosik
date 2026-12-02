@@ -9,6 +9,7 @@ import {
 import { routes } from "@/routes";
 
 import {
+  ATTACHMENT_PREVIEW,
   boardWorkspaceParams,
   canRouteBack,
   COMMENT_HISTORY,
@@ -187,6 +188,12 @@ export function useWorkspaceNavigation(board?: {
     next.delete(COMMENT_HISTORY);
     next.set("comment", screen.id);
     fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "attachment") {
+    // The attachment is a nested view of the card: Back (and Escape) returns
+    // to the card, never straight to the board.
+    const next = new URLSearchParams(params);
+    next.delete(ATTACHMENT_PREVIEW);
+    fallback = { pathname: location.pathname, search: next.toString() };
   } else if (screen?.kind === "agents" && screen.detail) {
     const next = new URLSearchParams(params);
     next.delete(screen.detail.param);
@@ -205,13 +212,24 @@ export function useWorkspaceNavigation(board?: {
         ? () => navigate(fallback, { replace: true })
         : undefined;
 
+  // Card screens live in the same right panel. The card sheet itself closes
+  // to the board; its nested history/preview screens close to the card.
+  const nestedCardScreen =
+    screen?.kind === "comment-history" || screen?.kind === "attachment";
   const routePanel: WorkspaceRoutePanel | undefined =
     screen &&
-    ["inbox", "agents", "agent", "comment-history"].includes(screen.kind)
+    [
+      "inbox",
+      "agents",
+      "agent",
+      "comment-history",
+      "attachment",
+      "card",
+    ].includes(screen.kind)
       ? {
           id: screen.kind,
           close:
-            screen.kind === "comment-history" && back
+            nestedCardScreen && back
               ? (focus) => (focus ? back() : close(false))
               : close,
           back,
