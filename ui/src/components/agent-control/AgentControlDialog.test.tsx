@@ -281,7 +281,7 @@ describe("agent control (TASK-166.14)", () => {
     expect(await screen.findByText("Approval granted")).toBeInTheDocument();
   });
 
-  it("groups the queue and names the requesting agent from the token list", async () => {
+  it("names the requesting agent without repeating the filter heading", async () => {
     const row = approval();
     mockInbox.mockResolvedValue([row]);
     vi.spyOn(api, "getApproval").mockResolvedValue(row);
@@ -585,6 +585,9 @@ describe("agent control (TASK-166.14)", () => {
     await userEvent.click(screen.getByTestId("approval-refresh"));
     await userEvent.click(screen.getByTestId("approval-filter-all"));
     expect(await screen.findByTestId("approval-row-decided-1")).toBeVisible();
+    const allQueue = screen.getByTestId("approval-queue");
+    expect(within(allQueue).getByText("Needs decision")).toBeInTheDocument();
+    expect(within(allQueue).getByText("Recently decided")).toBeInTheDocument();
     expect(
       screen.getAllByTestId(/^approval-row-(pending-|decided-1)/).at(-1),
     ).toHaveAttribute("data-testid", "approval-row-decided-1");

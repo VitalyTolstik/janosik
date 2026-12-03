@@ -908,7 +908,7 @@ html[lang="ru"] .agent-control-surface .ac-title {
 }
 
 /* Portalled footers are flex siblings after .ac-body, so they can grow with
-   the reject form or show a list-only hint without covering content. */
+   the reject form without covering content. */
 .agent-control-surface .ac-foot-static {
   position: static;
   left: auto;
