@@ -131,12 +131,30 @@ test("follows the cursor ten at a time and scrolls inside the panel", async ({
   await page.route(/\/api\/v1\/users\/me\/notifications\?/, (route) =>
     fulfillPage(route, requests),
   );
+  await page.route(/\/api\/v1\/invitations$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        Array.from({ length: 25 }, (_, index) => ({
+          id: `invitation-${index}`,
+          boardId: `board-${index}`,
+          boardTitle: `Board ${index}`,
+          role: "MEMBER",
+          expiresAt: null,
+          createdAt: Date.now() - index * 1_000,
+          invitedByName: "Anna",
+          invitedByEmail: "anna@example.com",
+        })),
+      ),
+    });
+  });
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await openInbox(page, "en");
 
-    for (const tab of ["all", "approvals", "system"] as const) {
+    for (const tab of ["all", "mentions", "approvals", "system"] as const) {
       await page.getByTestId(`inbox-tab-${tab}`).click();
       await expect(page.getByTestId("inbox-tab-" + tab)).toHaveAttribute(
         "aria-selected",
@@ -197,5 +215,28 @@ test("follows the cursor ten at a time and scrolls inside the panel", async ({
         ),
       ).toBe(true);
     }
+
+    await page.getByTestId("inbox-tab-invitations").click();
+    await expect(page.getByTestId("invitation-row")).toHaveCount(25);
+    const invitations = page.getByTestId("inbox-scroll");
+    await expect
+      .poll(() => invitations.evaluate((node) => node.scrollHeight))
+      .toBeGreaterThan(await invitations.evaluate((node) => node.clientHeight));
+    const invitationsTabsTop = await page
+      .getByTestId("inbox-tabs")
+      .evaluate((node) => node.getBoundingClientRect().top);
+    await invitations.hover();
+    await page.mouse.wheel(0, 260);
+    await expect
+      .poll(() => invitations.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(0);
+    expect(
+      Math.abs(
+        (await page
+          .getByTestId("inbox-tabs")
+          .evaluate((node) => node.getBoundingClientRect().top)) -
+          invitationsTabsTop,
+      ),
+    ).toBeLessThanOrEqual(2);
   }
 });

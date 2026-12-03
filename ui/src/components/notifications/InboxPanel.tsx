@@ -46,6 +46,7 @@ import {
 } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
+import { ShowMoreButton } from "@/components/ui/show-more-button";
 import {
   attentionTarget,
   type AttentionLinkTarget,
@@ -374,20 +375,11 @@ export function InboxPanel({
         hasMore &&
         onLoadMore !== undefined ? (
           <div className="px-4 pb-3 pt-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loadingMore}
-              aria-busy={loadingMore}
+            <ShowMoreButton
               onClick={onLoadMore}
-              data-testid="inbox-load-more"
-              className="h-9 w-full text-ui-label max-lg:min-h-11"
-            >
-              {loadingMore
-                ? t("notifications.inbox.loadingMore")
-                : t("notifications.inbox.loadMore")}
-            </Button>
+              loading={loadingMore}
+              testId="inbox-load-more"
+            />
           </div>
         ) : null}
       </div>
@@ -426,7 +418,11 @@ function AllTab({
 }) {
   const { t } = useI18n();
   if (empty) {
-    return <InboxEmpty tab="all" settingsHref={settingsHref} />;
+    return (
+      <div className="pb-2" data-testid="inbox-tab-pane">
+        <InboxEmpty tab="all" settingsHref={settingsHref} />
+      </div>
+    );
   }
 
   const unread = items.filter((item) => item.readAt === null);
@@ -596,17 +592,23 @@ function CategoryTab({
   const unread = items.filter((item) => item.readAt === null);
   const earlier = items.filter((item) => item.readAt !== null);
   const showEmpty = items.length === 0;
+  const approvalNote =
+    tab === "approvals" ? <ApprovalNote onNavigate={onNavigate} /> : null;
   return (
-    <div className="pb-2">
-      {tab === "approvals" ? <ApprovalNote onNavigate={onNavigate} /> : null}
+    <div className="pb-2" data-testid="inbox-tab-pane">
       {showEmpty ? (
         loading ? (
           <InboxSkeleton label={t("notifications.inbox.loading")} />
         ) : (
-          <InboxEmpty tab={tab} settingsHref={settingsHref} />
+          <>
+            <InboxEmpty tab={tab} settingsHref={settingsHref} />
+            {/* The note must not push the shared empty-state circle down. */}
+            {approvalNote}
+          </>
         )
       ) : (
         <>
+          {approvalNote}
           {unread.length > 0 ? (
             <Section
               title={t("notifications.inbox.sections.new")}
@@ -674,7 +676,7 @@ function InvitationsTab({
   }
   return (
     <div
-      className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
+      className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
       data-testid="inbox-invitations"
     >
       {actions.unavailable ? (
@@ -687,7 +689,7 @@ function InvitationsTab({
       {invitations.length === 0 ? (
         <InboxEmpty tab="invitations" settingsHref={settingsHref} />
       ) : (
-        <ul className="space-y-2" data-testid="notifications-list">
+        <ul className="space-y-2 pt-3" data-testid="notifications-list">
           {invitations.map((invitation) => (
             <InvitationCard
               key={invitation.id}
@@ -1252,7 +1254,10 @@ function InboxEmpty({
       className="flex flex-col items-center px-6 py-8 text-center"
       data-testid="inbox-empty"
     >
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-(--agent-tone-primary)">
+      <span
+        data-testid="inbox-empty-icon"
+        className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-(--agent-tone-primary)"
+      >
         <Check className="h-5 w-5" aria-hidden="true" />
       </span>
       <h2 className="mt-3 text-ui-body font-semibold">

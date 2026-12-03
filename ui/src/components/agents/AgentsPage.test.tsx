@@ -669,10 +669,11 @@ describe("AgentsPage", () => {
     await waitFor(() =>
       expect(screen.getByTestId("agents-count-runs")).toHaveTextContent("11"),
     );
-    await waitFor(() => expect(total).toHaveTextContent("7 runs shown"));
-    expect(total).toHaveAttribute("data-has-more", "true");
-    await userEvent.click(screen.getByTestId("agents-runs-more"));
     await waitFor(() => expect(total).toHaveTextContent("10 runs shown"));
+    expect(total).toHaveAttribute("data-has-more", "true");
+    expect(screen.getByTestId("agents-runs-more")).toHaveTextContent(
+      "Show more",
+    );
     await userEvent.click(screen.getByTestId("agents-runs-more"));
 
     await waitFor(() => expect(total).toHaveTextContent("11 runs shown"));
@@ -1698,6 +1699,40 @@ describe("AgentsPage", () => {
       "page",
     );
     expect(screen.queryByTestId("agents-live-sessions")).toBeNull();
+  });
+
+  it("reveals Sessions ten at a time with the shared Show more control", async () => {
+    const rows = Array.from({ length: 25 }, (_, index) =>
+      session({
+        id: `session-page-${index}`,
+        name: `Paged session ${index}`,
+        status: index % 2 === 0 ? "active" : "completed",
+        endedAt: index % 2 === 0 ? null : Date.now() - 1_000,
+      }),
+    );
+    hoisted.listAgentSessions.mockImplementation((boardId: string) =>
+      Promise.resolve(boardId === "board-1" ? rows : []),
+    );
+    renderPage("/agents?section=sessions");
+
+    expect(await screen.findByTestId("agents-session-list")).toBeVisible();
+    expect(screen.getAllByTestId(/^agent-session-row-/)).toHaveLength(10);
+    expect(screen.getByTestId("agents-count-sessions")).toHaveTextContent("25");
+    expect(screen.getByTestId("agents-group-meta-board-1")).toHaveTextContent(
+      "25 sessions",
+    );
+    const more = screen.getByTestId("agents-sessions-more");
+    expect(more).toHaveTextContent("Show more");
+
+    await userEvent.click(more);
+    expect(screen.getAllByTestId(/^agent-session-row-/)).toHaveLength(20);
+    expect(screen.getByTestId("agents-group-meta-board-1")).toHaveTextContent(
+      "25 sessions",
+    );
+
+    await userEvent.click(screen.getByTestId("agents-sessions-more"));
+    expect(screen.getAllByTestId(/^agent-session-row-/)).toHaveLength(25);
+    expect(screen.queryByTestId("agents-sessions-more")).toBeNull();
   });
 
   it("opens a live session in the right panel from Attention without leaving the tab", async () => {

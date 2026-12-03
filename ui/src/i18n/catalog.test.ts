@@ -35,6 +35,13 @@ describe("common notification labels (H-1)", () => {
   });
 });
 
+describe("JC-125 shared Show more control", () => {
+  it("uses one exact label in both locales", () => {
+    expect(CATALOGS.en["common.showMore"]).toBe("Show more");
+    expect(CATALOGS.ru["common.showMore"]).toBe("Показать больше");
+  });
+});
+
 describe("JC-025 empty assignee avatar", () => {
   it("localizes the assignee-none trigger in EN and RU", () => {
     expect(CATALOGS.en["card.assignee.none"]).toBe("Assignee: None");

@@ -519,7 +519,7 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByTestId("inbox-mention-you")).toHaveTextContent("@You");
   });
 
-  it("falls back to the stored title and body for a legacy mention row", () => {
+  it("localizes a legacy mention title and keeps its stored body", () => {
     renderPanel({
       page: page([
         item({
@@ -538,7 +538,8 @@ describe("InboxPanel (INBOX-03)", () => {
       counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
     });
 
-    expect(screen.getByText("You were mentioned")).toBeVisible();
+    expect(screen.getByText("Alice mentioned you")).toBeVisible();
+    expect(screen.queryByText("You were mentioned")).toBeNull();
     expect(
       screen.getByText(
         "Alice mentioned you in a comment on card “Ship it” on board “Launch”.",

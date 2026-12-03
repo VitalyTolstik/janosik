@@ -103,6 +103,12 @@ async function colorViolations(page: Page): Promise<string[]> {
   });
 }
 
+async function emptyIconTop(page: Page): Promise<number> {
+  const box = await page.getByTestId("inbox-empty-icon").boundingBox();
+  if (box === null) throw new Error("empty-state icon is not laid out");
+  return Math.round(box.y);
+}
+
 for (const locale of ["en", "ru"] as const) {
   test(`dark /inbox empty states and approval banner pass contrast (${locale})`, async ({
     page,
@@ -131,6 +137,7 @@ for (const locale of ["en", "ru"] as const) {
       ).toBeVisible();
       await expect(page.locator("html")).toHaveClass(/dark/);
 
+      const iconTops: number[] = [];
       for (const tab of TABS) {
         const button = page.getByTestId(`inbox-tab-${tab}`);
         await button.click();
@@ -147,11 +154,16 @@ for (const locale of ["en", "ru"] as const) {
               : "Separate from notifications",
           ),
         ).toHaveCount(0);
+        iconTops.push(await emptyIconTop(page));
         expect(
           await colorViolations(page),
           `${locale}:${width}:${tab}`,
         ).toEqual([]);
       }
+      expect(
+        new Set(iconTops).size,
+        `${locale}:${width}: empty-state icon tops ${iconTops.join(", ")}`,
+      ).toBe(1);
 
       await page.getByTestId("inbox-tab-approvals").click();
       await expect(
@@ -195,6 +207,30 @@ for (const locale of ["en", "ru"] as const) {
     });
   }
 }
+
+test("empty-state top offset is identical in all five light-mode tabs", async ({
+  page,
+  board,
+}) => {
+  await board.open(page);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(new URL("inbox?lng=en", appUrl).href);
+    await expect(page.getByTestId("inbox-page")).toBeVisible();
+    await expect(page.getByTestId("inbox-empty")).toBeVisible();
+
+    const iconTops: number[] = [];
+    for (const tab of TABS) {
+      await page.getByTestId(`inbox-tab-${tab}`).click();
+      await expect(page.getByTestId("inbox-empty")).toBeVisible();
+      iconTops.push(await emptyIconTop(page));
+    }
+    expect(
+      new Set(iconTops).size,
+      `${width}: empty-state icon tops ${iconTops.join(", ")}`,
+    ).toBe(1);
+  }
+});
 
 test("compact tabs keep every label visible with a 3-digit count", async ({
   page,

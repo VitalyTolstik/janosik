@@ -336,9 +336,14 @@ describe("InboxPage (INBOX-04)", () => {
       if (url.pathname === "/api/v1/users/me/notifications") {
         requests.push(url);
         const cursor = url.searchParams.get("cursor");
+        const limit = Number(url.searchParams.get("limit") ?? "10");
+        if (cursor !== null) {
+          return Response.json({ ...page(second), nextCursor: null });
+        }
+        const rows = [...first, ...second].slice(0, limit);
         return Response.json({
-          ...page(cursor === null ? first : second),
-          nextCursor: cursor === null ? "cursor-1" : null,
+          ...page(rows),
+          nextCursor: rows.length < 20 ? "cursor-1" : null,
         });
       }
       return server.handle(input, init);
@@ -359,12 +364,160 @@ describe("InboxPage (INBOX-04)", () => {
     expect(requests[1]?.searchParams.get("cursor")).toBe("cursor-1");
     expect(requests[1]?.searchParams.get("limit")).toBe("10");
 
-    // The 30s/focus soft refresh must not collapse the two loaded pages.
+    // The 30s/focus soft refresh re-reads the revealed window plus one row.
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
     await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
+    expect(requests[2]?.searchParams.get("cursor")).toBeNull();
+    expect(requests[2]?.searchParams.get("limit")).toBe("21");
     expect(screen.getAllByTestId("inbox-row")).toHaveLength(20);
+  });
+
+  it("does not skip a burst of new notifications past the loaded cursor", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const oldRows = Array.from({ length: 20 }, (_, index) =>
+      item({
+        id: `old-${index}`,
+        type: "card.assigned",
+        data: { actorName: `Old ${index + 1}`, cardIds: ["c-1"] },
+      }),
+    );
+    const newRows = Array.from({ length: 11 }, (_, index) =>
+      item({
+        id: `new-${index}`,
+        type: "card.assigned",
+        data: { actorName: `New ${index + 1}`, cardIds: ["c-1"] },
+      }),
+    );
+    let arrived = false;
+    const requests: URL[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname !== "/api/v1/users/me/notifications") {
+        return server.handle(input, init);
+      }
+      requests.push(url);
+      const cursor = url.searchParams.get("cursor");
+      const limit = Number(url.searchParams.get("limit") ?? "10");
+      const all = arrived ? [...newRows, ...oldRows] : oldRows;
+      if (cursor === "old-cursor") {
+        return Response.json({ ...page(oldRows.slice(10)), nextCursor: null });
+      }
+      if (cursor === "burst-cursor") {
+        return Response.json({
+          ...page(all.slice(21)),
+          nextCursor: null,
+        });
+      }
+      const rows = all.slice(0, limit);
+      return Response.json({
+        ...page(rows),
+        nextCursor:
+          rows.length < all.length
+            ? arrived
+              ? "burst-cursor"
+              : "old-cursor"
+            : null,
+      });
+    };
+    renderPage(server, handler, "/inbox?tab=system");
+
+    await waitForPage();
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(20),
+    );
+
+    arrived = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
+    expect(requests[2]?.searchParams.get("limit")).toBe("21");
+    expect(requests[2]?.searchParams.get("cursor")).toBeNull();
+
+    // The fresh 21-row window includes all eleven new rows, so the eleventh
+    // is visible rather than living in the gap after the stale cursor.
+    expect(
+      await screen.findByText("New 11 assigned you cards (1)."),
+    ).toBeVisible();
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(21);
+    expect(screen.getByTestId("inbox-load-more")).toBeVisible();
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(4));
+    expect(requests[3]?.searchParams.get("cursor")).toBe("burst-cursor");
+  });
+
+  it("drops paginated rows that become read under the unread-only filter", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const rows = Array.from({ length: 20 }, (_, index) =>
+      item({
+        id: `unread-${index}`,
+        type: "card.assigned",
+        data: { actorName: `Unread ${index}`, cardIds: ["c-1"] },
+      }),
+    );
+    let readId: string | null = null;
+    let allRead = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname !== "/api/v1/users/me/notifications") {
+        return server.handle(input, init);
+      }
+      const cursor = url.searchParams.get("cursor");
+      const limit = Number(url.searchParams.get("limit") ?? "10");
+      const visible = allRead ? [] : rows.filter((row) => row.id !== readId);
+      if (cursor === "unread-cursor") {
+        return Response.json({
+          ...page(visible.slice(10)),
+          nextCursor: null,
+        });
+      }
+      if (cursor === "unread-cursor-2") {
+        return Response.json({ ...page(visible.slice(20)), nextCursor: null });
+      }
+      return Response.json({
+        ...page(visible.slice(0, limit)),
+        nextCursor:
+          visible.length > limit
+            ? readId === null
+              ? "unread-cursor"
+              : "unread-cursor-2"
+            : null,
+      });
+    };
+    renderPage(server, handler, "/inbox?tab=system&unread=1");
+
+    await waitForPage();
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(20),
+    );
+
+    readId = "unread-15";
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(19),
+    );
+    expect(
+      screen.queryByText("Unread 15 assigned you cards (1)."),
+    ).not.toBeInTheDocument();
+
+    allRead = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.queryAllByTestId("inbox-row")).toHaveLength(0),
+    );
+    expect(await screen.findByText("Nothing here")).toBeVisible();
   });
 
   it("renders the rich mention snapshot with a two-line excerpt", async () => {

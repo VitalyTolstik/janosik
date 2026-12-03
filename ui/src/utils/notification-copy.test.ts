@@ -122,7 +122,7 @@ describe("localizedNotificationCopy", () => {
     ).toBe("Лимит плана достигнут");
   });
 
-  it("falls back to stored copy for unknown types and mentions", () => {
+  it("falls back to stored copy for unknown types and rich mentions", () => {
     const unknown = {
       ...item("comment.mention"),
       type: "legacy.unknown" as AttentionNotificationDto["type"],
@@ -145,6 +145,21 @@ describe("localizedNotificationCopy", () => {
       ),
     ).toEqual({
       title: "Stored English title",
+      body: "Stored English body",
+    });
+  });
+
+  it("localizes the framing title of a legacy mention", () => {
+    expect(
+      localizedNotificationCopy(
+        item("comment.mention", {
+          title: "You were mentioned",
+          data: { authorName: "Alice", cardId: "c-1" },
+        }),
+        translator("ru"),
+      ),
+    ).toEqual({
+      title: "Alice упомянул(а) вас",
       body: "Stored English body",
     });
   });

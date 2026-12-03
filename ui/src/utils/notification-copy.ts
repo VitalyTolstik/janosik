@@ -69,7 +69,20 @@ export function localizedNotificationCopy(
   t: Translate,
 ): NotificationCopy {
   if (item.type === "comment.mention") {
-    return { title: item.title, body: item.body };
+    const data = item.data ?? {};
+    // A rich mention row builds its own localized framing; its excerpt and
+    // actor text stay exactly as written.
+    if (typeof data.excerpt === "string" && data.excerpt.trim() !== "") {
+      return { title: item.title, body: item.body };
+    }
+    const name = text(data.actorName) ?? text(data.authorName);
+    if (name === null) {
+      return { title: item.title, body: item.body };
+    }
+    return {
+      title: t("notifications.inbox.mention.title", { name }),
+      body: item.body,
+    };
   }
 
   const titleKey = (TITLES as Record<string, MessageKey>)[item.type];

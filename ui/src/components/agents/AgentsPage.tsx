@@ -75,6 +75,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { ShowMoreButton } from "@/components/ui/show-more-button";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useI18n } from "@/i18n";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -96,6 +97,9 @@ const SMALL_BUTTON_CLASS =
   "h-7 min-h-0 gap-[6px] rounded-[6px] px-[9px] py-0 text-ui-label leading-none font-[650] max-lg:h-11 max-lg:min-h-11";
 const SMALL_OUTLINE_CLASS = `${SMALL_BUTTON_CLASS} !bg-[color-mix(in_oklab,var(--surface)_65%,transparent)]`;
 const SMALL_PRIMARY_CLASS = `${SMALL_BUTTON_CLASS} !bg-[var(--agent-primary-strong)] hover:!bg-[color-mix(in_oklab,var(--agent-primary-strong)_88%,#fff)]`;
+
+/** One visible page for Sessions and Runs, matching the Inbox. */
+const PAGE_SIZE = 10;
 
 export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const Surface = embedded ? "section" : "main";
@@ -133,7 +137,8 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [approvalIntent, setApprovalIntent] = useState<"reject" | null>(null);
   const [autoRunId, setAutoRunId] = useState<string | null>(null);
-  const [runVisibleCount, setRunVisibleCount] = useState(7);
+  const [runVisibleCount, setRunVisibleCount] = useState(PAGE_SIZE);
+  const [sessionVisibleCount, setSessionVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
     const previous = document.title;
@@ -492,9 +497,9 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
       void loadMoreCount();
   }, [countLoading, countLoadingMore, countHasMore, countError, loadMoreCount]);
   useEffect(() => {
-    // A new filter starts at the mockup's first page of seven.
+    // A new filter starts at the shared first page of ten.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the visible page on filter change
-    setRunVisibleCount(7);
+    setRunVisibleCount(PAGE_SIZE);
   }, [
     runFilter.board,
     runFilter.kind,
@@ -502,6 +507,17 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
     runFilter.status,
     runFilter.time,
     runFilter.token,
+  ]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the visible page on filter/group change
+    setSessionVisibleCount(PAGE_SIZE);
+  }, [
+    filter.board,
+    filter.status,
+    filter.time,
+    filter.token,
+    filter.query,
+    groupMode,
   ]);
   const visibleRunRows = useMemo(
     () => runs.rows.slice(0, runVisibleCount),
@@ -797,6 +813,20 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
         group.boardId === undefined ? 0 : (pendingCounts[group.boardId] ?? 0),
     }));
   }, [filtered, groupMode, pendingCounts]);
+  const hasMoreSessions = sessionVisibleCount < filtered.length;
+  const visibleSessionGroups = useMemo(() => {
+    const visibleIds = new Set(
+      filtered.slice(0, sessionVisibleCount).map((row) => row.id),
+    );
+    return sessionGroups
+      .map((group) => ({
+        ...group,
+        totalCount: group.rows.length,
+        staleCount: group.rows.filter((row) => row.stale).length,
+        rows: group.rows.filter((row) => visibleIds.has(row.id)),
+      }))
+      .filter((group) => group.rows.length > 0);
+  }, [filtered, sessionGroups, sessionVisibleCount]);
   const sessionDetailRow = useMemo(() => {
     if (section !== "sessions" && section !== "attention") return undefined;
     if (selectedSession !== null) {
@@ -1767,41 +1797,30 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                     }
                     conflicts={displayedConflicts}
                   />
-                  <div className="flex items-center justify-between gap-2 px-2 py-2.5 text-ui-meta text-muted-foreground">
+                  <div className="px-2 py-2.5 text-ui-meta text-muted-foreground">
                     <span data-testid="agents-runs-footer-total">
                       {t("agents.runs.footerShown", {
                         shown: visibleRunRows.length,
                         total: runs.rows.length,
                       })}
                     </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      data-testid="agents-runs-more"
-                      disabled={
-                        runs.loadingMore ||
-                        (visibleRunRows.length >= runs.rows.length &&
-                          !runs.hasMore)
-                      }
-                      onClick={() => {
-                        if (visibleRunRows.length < runs.rows.length) {
-                          setRunVisibleCount((value) => value + 7);
-                        } else {
-                          void runs.loadMore().then(() => {
-                            setRunVisibleCount((value) => value + 7);
-                          });
-                        }
-                      }}
-                      className={`${SMALL_BUTTON_CLASS} max-md:h-11 max-md:min-h-11`}
-                    >
-                      {runs.loadingMore ? (
-                        <RefreshCw
-                          className="h-3.5 w-3.5 animate-spin"
-                          aria-hidden
-                        />
-                      ) : null}
-                      {t("agentControl.runs.loadMore")}
-                    </Button>
+                    {visibleRunRows.length < runs.rows.length ||
+                    runs.hasMore ? (
+                      <ShowMoreButton
+                        testId="agents-runs-more"
+                        loading={runs.loadingMore}
+                        onClick={() => {
+                          if (visibleRunRows.length < runs.rows.length) {
+                            setRunVisibleCount((value) => value + PAGE_SIZE);
+                          } else {
+                            void runs.loadMore().then(() => {
+                              setRunVisibleCount((value) => value + PAGE_SIZE);
+                            });
+                          }
+                        }}
+                        className="mt-2"
+                      />
+                    ) : null}
                   </div>
                 </>
               )
@@ -1880,15 +1899,27 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 ) : sessionGroups.length === 0 ? (
                   <FilteredEmpty onClear={clearFilters} />
                 ) : (
-                  <SessionGroupList
-                    groups={sessionGroups}
-                    mode={groupMode}
-                    selectedId={sessionDetailRow?.id ?? null}
-                    now={now}
-                    staleBoardIds={state.staleBoardIds}
-                    boardLoadedAt={state.boardLoadedAt}
-                    onSelect={openSession}
-                  />
+                  <>
+                    <SessionGroupList
+                      groups={visibleSessionGroups}
+                      mode={groupMode}
+                      selectedId={sessionDetailRow?.id ?? null}
+                      now={now}
+                      staleBoardIds={state.staleBoardIds}
+                      boardLoadedAt={state.boardLoadedAt}
+                      onSelect={openSession}
+                    />
+                    {hasMoreSessions ? (
+                      <div className="px-2 pt-2">
+                        <ShowMoreButton
+                          testId="agents-sessions-more"
+                          onClick={() =>
+                            setSessionVisibleCount((value) => value + PAGE_SIZE)
+                          }
+                        />
+                      </div>
+                    ) : null}
+                  </>
                 )}
               </>
             )}

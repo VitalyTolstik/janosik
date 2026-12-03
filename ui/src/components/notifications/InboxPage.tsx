@@ -145,30 +145,21 @@ function currentTabUnread(
   return counts.system;
 }
 
+/** The API caps one inbox page at 100 rows. */
+const MAX_INBOX_PAGE_SIZE = 100;
+
 /**
- * A soft poll returns the newest page only. Once the reader has explicitly
- * loaded older rows, keep them below the fresh first page and keep the older
- * cursor, so a 30s refresh cannot collapse the list back to page one.
+ * A soft poll keeps the rows the reader already revealed. Once older pages
+ * were loaded, ask for one more row than they hold: the fresh window then
+ * covers any burst of new notifications without carrying an old cursor over a
+ * gap. A new-burst page this large is still bounded, and the server's fresh
+ * cursor continues from its last row.
  */
-function mergeSoftPage(
-  previous: AttentionNotificationPage | null,
-  next: AttentionNotificationPage,
-): AttentionNotificationPage {
-  if (
-    previous === null ||
-    previous.items.length <= next.items.length ||
-    previous.items.length <= INBOX_PAGE_SIZE
-  ) {
-    return next;
+function softPageLimit(previous: AttentionNotificationPage | null): number {
+  if (previous === null || previous.items.length <= INBOX_PAGE_SIZE) {
+    return INBOX_PAGE_SIZE;
   }
-  const firstIds = new Set(next.items.map((item) => item.id));
-  const older = previous.items.filter((item) => !firstIds.has(item.id));
-  if (older.length === 0) return next;
-  return {
-    ...next,
-    items: [...next.items, ...older],
-    nextCursor: previous.nextCursor,
-  };
+  return Math.min(MAX_INBOX_PAGE_SIZE, previous.items.length + 1);
 }
 
 export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
@@ -348,8 +339,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           category: tab === "all" || tab === "invitations" ? undefined : tab,
           unreadOnly: unreadOnlyRef.current,
           // The first page is deliberately small; "Show more" follows the
-          // server cursor instead of fetching the whole history up front.
-          limit: INBOX_PAGE_SIZE,
+          // server cursor instead of fetching the whole history up front. A
+          // soft refresh widens only to the rows already revealed plus one, so
+          // a new-notification burst cannot leave an unfetched gap.
+          limit: soft ? softPageLimit(pageStateRef.current) : INBOX_PAGE_SIZE,
         });
         if (request !== pageRequest.current) return;
         if (version !== pageVersion.current) {
@@ -364,7 +357,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           }
           return;
         }
-        setPage((current) => (soft ? mergeSoftPage(current, next) : next));
+        setPage(next);
         setCounts(next.counts);
       } catch {
         if (request === pageRequest.current) setPageError(true);
@@ -502,9 +495,11 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               item,
               tabAsFilter(activeTabRef.current),
               unreadOnlyRef.current,
-              // Keep every explicitly loaded older row; a new frame must not
-              // collapse a paged list back to the first page.
-              Math.max(INBOX_PAGE_SIZE, current.items.length + 1),
+              // A first-page frame keeps the page at ten; once the reader has
+              // revealed older rows, keep them instead of collapsing.
+              current.items.length > INBOX_PAGE_SIZE
+                ? current.items.length + 1
+                : INBOX_PAGE_SIZE,
             );
             pageStateRef.current = result.page;
             countsRef.current = result.counts;
@@ -861,32 +856,39 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           )}
 
           <div className="flex flex-wrap items-center gap-2 max-[560px]:w-full">
-            {showReadActions ? (
-              <>
-                <Button
-                  type="button"
-                  variant={unreadOnly ? "secondary" : "outline"}
-                  aria-pressed={unreadOnly}
-                  onClick={toggleUnreadOnly}
-                  data-testid="inbox-page-unread-only"
-                  className="h-9 gap-1.5 max-lg:min-h-11"
-                >
-                  <Mail className="h-4 w-4" aria-hidden="true" />
-                  {t("notifications.inbox.page.unreadOnly")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || tabUnread === 0}
-                  onClick={() => void handleMarkAllRead()}
-                  data-testid="inbox-page-mark-all"
-                  className="h-9 gap-1.5 max-lg:min-h-11"
-                >
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  {t("notifications.inbox.markAll")}
-                </Button>
-              </>
-            ) : null}
+            <Button
+              type="button"
+              variant={unreadOnly ? "secondary" : "outline"}
+              aria-pressed={unreadOnly}
+              aria-hidden={!showReadActions || undefined}
+              disabled={!showReadActions}
+              onClick={toggleUnreadOnly}
+              data-testid={
+                showReadActions ? "inbox-page-unread-only" : undefined
+              }
+              className={cn(
+                "h-9 gap-1.5 max-lg:min-h-11",
+                !showReadActions && "invisible",
+              )}
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              {t("notifications.inbox.page.unreadOnly")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              aria-hidden={!showReadActions || undefined}
+              disabled={!showReadActions || busy || tabUnread === 0}
+              onClick={() => void handleMarkAllRead()}
+              data-testid={showReadActions ? "inbox-page-mark-all" : undefined}
+              className={cn(
+                "h-9 gap-1.5 max-lg:min-h-11",
+                !showReadActions && "invisible",
+              )}
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />
+              {t("notifications.inbox.markAll")}
+            </Button>
             <Button
               asChild
               variant="outline"
