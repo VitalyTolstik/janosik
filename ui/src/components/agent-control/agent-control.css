@@ -1580,3 +1580,9 @@ html[lang="ru"] .agent-control-surface .ac-title {
     min-height: 44px;
   }
 }
+
+/* The 1600px modal rule widens the run list for the old dialog; the shared
+   panel must keep the single-column width at every viewport. */
+.ac-panel .ac-content [data-testid="agent-run-list"] {
+  width: 100%;
+}
