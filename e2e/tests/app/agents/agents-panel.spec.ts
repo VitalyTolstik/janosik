@@ -89,9 +89,17 @@ test("stacks session -> agent -> run and keeps the panel usable at 390", async (
     await expect(page.getByTestId("agent-detail-info")).toContainText(
       board.title,
     );
+    await expect(
+      page
+        .getByTestId("agent-detail-info")
+        .getByRole("link", { name: board.title }),
+    ).toHaveAttribute("href", `/board/${board.id}?agents=live`);
     const runRow = page.getByTestId(`agent-detail-run-${run.runId}`);
     await expect(runRow).toBeVisible();
     await expect(runRow).toContainText("added 2 cards");
+    expect(await runRow.getAttribute("href")).toContain(
+      `board=${board.id}&run=${run.runId}`,
+    );
 
     await runRow.click();
     await expect(page.getByTestId("agent-run-detail")).toBeVisible();
