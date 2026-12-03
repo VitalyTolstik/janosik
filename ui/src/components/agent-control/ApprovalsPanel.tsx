@@ -349,8 +349,8 @@ export function ApprovalsPanel({
           pending && "bg-warning/3",
           selectedId === row.id
             ? pending
-              ? "bg-warning/6"
-              : "bg-primary/6"
+              ? "bg-warning/14"
+              : "bg-primary/14"
             : "hover:bg-hover/48",
         )}
       >
