@@ -158,6 +158,9 @@ export function BoardSection() {
   // A routed workspace panel is what makes the card a panel screen. A
   // standalone BoardSection (public view, tests) keeps the centered dialog.
   const routedWorkspace = workspace?.routed !== undefined;
+  // The shell can route a new screen even when no panel is open yet: `+ Epic`
+  // and the tile menu must enter the panel, not fall back to a centered dialog.
+  const workspaceShell = workspace !== null;
   const historyId =
     routedWorkspace && screen?.kind === "comment-history" ? screen.id : null;
   const attachmentId =
@@ -682,7 +685,7 @@ export function BoardSection() {
       }
       if (action === "create") {
         if (readOnly) return;
-        if (routedWorkspace) {
+        if (workspaceShell) {
           openEpicCreate();
         } else {
           epicFocus.current = focus;
@@ -719,7 +722,7 @@ export function BoardSection() {
       }
       if (readOnly) return;
       if (action === "complete" || action === "delete") {
-        if (routedWorkspace) {
+        if (workspaceShell) {
           // The tile menu asks the panel to show its inline confirmation. Open
           // the detail first when it is not already the active screen.
           epicPromptNonce.current += 1;
@@ -752,9 +755,9 @@ export function BoardSection() {
       openEpicList,
       readOnly,
       requestEpicConfirm,
-      routedWorkspace,
       setEpicStatus,
       setSearchParams,
+      workspaceShell,
     ],
   );
 

@@ -270,6 +270,30 @@ describe("RP-07 epic workspace panel", () => {
     expect(screen.getByTestId("route-probe")).toHaveTextContent("?epics=1");
   });
 
+  it("routes board +Epic and tile-menu completion into the panel", async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    await user.click(screen.getByTestId("epic-new-trigger"));
+    const create = await screen.findByRole("dialog", { name: "New epic" });
+    expect(create).toHaveAttribute("data-testid", "epic-create-panel");
+    expect(screen.getByTestId("route-probe")).toHaveTextContent(
+      "?epics=1&create=1",
+    );
+    await user.click(within(create).getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("dialog", { name: "Epics" })).toBeVisible();
+
+    cleanup();
+    renderBoard();
+    await user.click(screen.getAllByTestId("epic-tile-menu")[0]);
+    await user.click(await screen.findByTestId("epic-menu-complete"));
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    expect(within(detail).getByTestId("epic-confirm")).toBeVisible();
+    // The old centered "Complete …?" confirmation must not own the screen.
+    expect(screen.queryByRole("dialog", { name: /Complete .*\?/ })).toBeNull();
+  });
+
   it("creates in the panel, replaces create with detail and returns to the list", async () => {
     const user = userEvent.setup();
     renderBoard();
