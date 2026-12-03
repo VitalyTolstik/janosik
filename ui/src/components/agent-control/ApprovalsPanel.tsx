@@ -587,11 +587,15 @@ export function ApprovalsPanel({
                 }
                 footerActive={!mobile || mobileDetailOpen}
                 focusBack={mobile && mobileDetailOpen}
-                onBack={() => {
-                  setMobileDetailOpen(false);
-                  setSelectedId(null);
-                  dropApprovalParam();
-                }}
+                onBack={
+                  narrow
+                    ? undefined
+                    : () => {
+                        setMobileDetailOpen(false);
+                        setSelectedId(null);
+                        dropApprovalParam();
+                      }
+                }
                 onChanged={() => {
                   if (selectedId !== null)
                     selectApproval(selectedId, mobileDetailOpen);
