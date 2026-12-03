@@ -102,6 +102,12 @@ const AgentDetailPage = lazy(() =>
     default: module.AgentDetailPage,
   })),
 );
+/** Board-scoped agent control (RP-05) lives in the shared workspace panel. */
+const BoardAgentsPanel = lazy(() =>
+  import("@/components/agent-control/BoardAgentsPanel").then((module) => ({
+    default: module.BoardAgentsPanel,
+  })),
+);
 
 /**
  * The public read-only board share (TASK-58) is its own lazy chunk, outside
@@ -424,6 +430,7 @@ function WorkspaceRoutes() {
   const [panelScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const inbox = screen?.kind === "inbox";
   const agents = screen?.kind === "agents" || screen?.kind === "agent";
+  const boardAgents = screen?.kind === "board-agents";
   const routeKey = workspaceScreenKey(location);
   return (
     <BoardWorkspace
@@ -451,7 +458,14 @@ function WorkspaceRoutes() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       )}
-      {inbox || agents ? (
+      {boardAgents ? (
+        <Suspense fallback={null}>
+          <BoardAgentsPanel
+            scroll={panelScroll}
+            scrollKey={location.pathname + location.search}
+          />
+        </Suspense>
+      ) : inbox || agents ? (
         <GlobalWorkspacePanel
           scroll={panelScroll}
           scrollKey={location.pathname + location.search}

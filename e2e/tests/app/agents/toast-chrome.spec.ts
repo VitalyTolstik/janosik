@@ -138,7 +138,7 @@ test("1600×900 toast clears the centred desktop sheet footer", async ({
   await expectToastClear(page, dialog, toast);
 });
 
-test("768 Runs footer reserves the tablet action row", async ({
+test("768 Runs panel keeps the list and filters usable", async ({
   page,
   board,
 }) => {
@@ -147,11 +147,10 @@ test("768 Runs footer reserves the tablet action row", async ({
   const dialog = await openControl(page);
   await dialog.getByTestId("agent-runs-tab").click();
   await expect(dialog.getByTestId("agent-runs-panel")).toBeVisible();
-
-  const padding = await page
-    .locator(".ac-body--overlay-footer")
-    .evaluate((element) =>
-      Number.parseFloat(getComputedStyle(element).paddingBottom),
-    );
-  expect(padding).toBeGreaterThanOrEqual(61);
+  await expect(page.getByTestId("agent-runs-empty")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });

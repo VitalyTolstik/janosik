@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpRight,
   Bot,
+  Loader2,
   Pause,
   Play,
   KeyRound,
@@ -23,8 +24,8 @@ import { cn } from "@/lib/utils";
 import { useBoardLive } from "@/store/board-live";
 import { useBoardActions, useBoardState } from "@/store/BoardContext";
 import { AgentPauseBadge } from "@/components/agents/agents-ui";
-import { AgentConfirmDialog } from "@/components/agents/AgentConfirmDialog";
 import { AgentControlError } from "./AgentControlError";
+import { AgentConfirmDialog } from "@/components/agents/AgentConfirmDialog";
 import {
   AgentActionDialog,
   type AgentActionTarget,
@@ -95,12 +96,14 @@ function LiveSessionRow({
   now,
   cardTitles,
   onAction,
+  narrow = false,
 }: {
   session: AgentSessionDto;
   admin: boolean;
   now: number;
   cardTitles: Map<string, string>;
   onAction: (action: AgentSessionAction, session: AgentSessionDto) => void;
+  narrow?: boolean;
 }) {
   const { t, lang } = useI18n();
   const terminal = isTerminalStatus(session.status);
@@ -113,7 +116,12 @@ function LiveSessionRow({
       data-testid={`agent-session-row-${session.id}`}
       data-status={session.status}
       data-paused={session.paused ? "true" : "false"}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border-soft py-2 last:border-b-0 min-[761px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1.25fr)_auto] min-[761px]:gap-2"
+      data-narrow={narrow ? "true" : "false"}
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border-soft py-2 last:border-b-0",
+        !narrow &&
+          "min-[761px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1.25fr)_auto] min-[761px]:gap-2",
+      )}
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -165,7 +173,14 @@ function LiveSessionRow({
         ) : null}
       </div>
 
-      <div className="min-w-0 max-[760px]:col-start-1 max-[760px]:row-start-2">
+      <div
+        className={cn(
+          "min-w-0",
+          narrow
+            ? "col-start-1 row-start-2"
+            : "max-[760px]:col-start-1 max-[760px]:row-start-2",
+        )}
+      >
         <b className="block truncate text-ui-label font-[550] leading-[1.35]">
           {session.currentCardId === null
             ? t("agentControl.live.noCurrentCard")
@@ -179,7 +194,14 @@ function LiveSessionRow({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-1 max-[760px]:col-start-2 max-[760px]:row-start-1 max-[760px]:row-span-2 max-[760px]:w-[112px] max-[760px]:content-center">
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-end gap-1",
+          narrow
+            ? "col-start-2 row-span-2 row-start-1 w-[112px] content-center"
+            : "max-[760px]:col-start-2 max-[760px]:row-span-2 max-[760px]:row-start-1 max-[760px]:w-[112px] max-[760px]:content-center",
+        )}
+      >
         {admin && !terminal ? (
           <>
             {sessionPaused ? (
@@ -221,6 +243,131 @@ function LiveSessionRow({
             </Button>
           </>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+function BoardPauseInline({
+  kind,
+  busy,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  kind: "pause" | "resume";
+  busy: boolean;
+  error: string | null;
+  onConfirm: (reason: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [reason, setReason] = useState("");
+  const pause = kind === "pause";
+  const Icon = pause ? Pause : Play;
+  return (
+    <div
+      className="ac-panel-confirm"
+      role="group"
+      aria-label={t(
+        pause
+          ? "agentControl.pause.boardPauseTitle"
+          : "agentControl.pause.boardResumeTitle",
+      )}
+      data-testid={pause ? "board-pause-dialog" : "board-resume-dialog"}
+      data-inline="true"
+    >
+      <div className="flex items-start gap-2.5">
+        <span
+          className={cn(
+            "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border",
+            pause
+              ? "border-danger/40 text-[color:var(--danger)]"
+              : "border-primary/35 text-[color:var(--primary)]",
+          )}
+          aria-hidden
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <b className="block text-ui-label font-[650] leading-[1.35]">
+            {t(
+              pause
+                ? "agentControl.pause.boardPauseTitle"
+                : "agentControl.pause.boardResumeTitle",
+            )}
+          </b>
+          <p className="mt-0.5 text-ui-meta leading-[1.5] text-muted-foreground">
+            {t(
+              pause
+                ? "agentControl.pause.boardPauseBody"
+                : "agentControl.pause.boardResumeBody",
+            )}
+          </p>
+        </div>
+      </div>
+      <div className="mt-2 text-ui-label leading-[1.55]">
+        <label
+          htmlFor={pause ? "board-pause-reason" : "board-resume-reason"}
+          className="block text-ui-label leading-[15.5px] font-semibold text-muted-foreground"
+        >
+          {t("agentControl.pause.reasonLabel")}
+        </label>
+        <Textarea
+          id={pause ? "board-pause-reason" : "board-resume-reason"}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          rows={2}
+          maxLength={500}
+          placeholder={t(
+            pause
+              ? "agentControl.pause.boardReasonPlaceholder"
+              : "agentControl.pause.boardResumeReasonPlaceholder",
+          )}
+          data-testid={pause ? "board-pause-reason" : "board-resume-reason"}
+          className="mt-1 min-h-[62px] resize-y rounded-[6px] border-border bg-background px-2 py-2 text-ui-body leading-[1.55] !inline-block focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15"
+          autoFocus
+        />
+      </div>
+      {error !== null ? (
+        <p
+          role="alert"
+          data-testid="board-pause-error"
+          className="mt-1.5 text-ui-meta text-[color:var(--danger)]"
+        >
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="board-pause-cancel"
+          disabled={busy}
+          onClick={onClose}
+          className="min-h-9 max-[760px]:min-h-11"
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={pause ? "destructive" : "default"}
+          data-testid={pause ? "board-pause-confirm" : "board-resume-confirm"}
+          disabled={busy}
+          onClick={() => onConfirm(reason.trim())}
+          className="min-h-9 min-w-[122px] max-[760px]:min-h-11"
+        >
+          {busy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : null}
+          {t(
+            pause
+              ? "agentControl.pause.pauseAgents"
+              : "agentControl.pause.resumeAgents",
+          )}
+        </Button>
       </div>
     </div>
   );
@@ -274,8 +421,6 @@ function BoardPauseDialog({
       cancelTestId="board-pause-cancel"
       confirmClassName="min-w-[122px]"
     >
-      {/* Inline-block textarea + inherited 11.5/1.55 line box: the baseline
-          gap below the field is the prototype's, not extra footer padding. */}
       <div className="mt-[10px] mb-[2px] text-ui-label leading-[1.55]">
         <label
           htmlFor={pause ? "board-pause-reason" : "board-resume-reason"}
@@ -303,6 +448,196 @@ function BoardPauseDialog({
   );
 }
 
+function AgentActionInline({
+  action,
+  row,
+  onClose,
+  onSaved,
+}: {
+  action: AgentSessionAction;
+  row: AgentActionTarget;
+  onClose: () => void;
+  onSaved: (session: AgentSessionDto) => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const title =
+    action === "pause"
+      ? t("agents.action.pauseTitle")
+      : action === "resume"
+        ? t("agents.action.resumeTitle")
+        : t("agents.action.endTitle");
+  const body =
+    action === "pause"
+      ? t("agents.action.pauseBody")
+      : action === "resume"
+        ? t("agents.action.resumeBody")
+        : t("agents.action.endBody");
+  const confirmLabel =
+    action === "pause"
+      ? t("agents.action.confirmPause")
+      : action === "resume"
+        ? t("agents.action.confirmResume")
+        : t("agents.action.confirmEnd");
+  const Icon = action === "pause" ? Pause : action === "resume" ? Play : Square;
+  const agentLabel = row.agentLabel ?? row.tokenName ?? row.name ?? row.id;
+  const reasonPlaceholder =
+    action === "resume"
+      ? t("agents.action.resumeReasonPlaceholder")
+      : t("agents.action.reasonPlaceholder");
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated =
+        action === "pause"
+          ? await api.pauseAgentSession(
+              row.boardId,
+              row.id,
+              reason.trim() || undefined,
+            )
+          : action === "resume"
+            ? await api.resumeAgentSession(
+                row.boardId,
+                row.id,
+                reason.trim() || undefined,
+              )
+            : await api.endAgentSession(row.boardId, row.id, {
+                status: "completed",
+              });
+      onSaved(updated);
+      toast.success(
+        t(
+          action === "pause"
+            ? "agents.toast.paused"
+            : action === "resume"
+              ? "agents.toast.resumed"
+              : "agents.toast.ended",
+        ),
+      );
+      onClose();
+    } catch (submitError) {
+      const message =
+        submitError instanceof ApiError
+          ? submitError.status === 403
+            ? t("agents.toast.forbidden")
+            : submitError.status === 409
+              ? t("agents.toast.closed")
+              : submitError.status === 0
+                ? t("agents.toast.offline")
+                : t("agents.toast.failed")
+          : t("agents.toast.failed");
+      setError(message);
+      toast.error(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="ac-panel-confirm"
+      role="group"
+      aria-label={title}
+      data-testid="agent-action-inline"
+      data-action={action}
+    >
+      <div className="flex items-start gap-2.5">
+        <span
+          className={cn(
+            "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border",
+            action === "end"
+              ? "border-danger/40 text-[color:var(--danger)]"
+              : "border-border text-muted-foreground",
+          )}
+          aria-hidden
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <b className="block text-ui-label font-[650] leading-[1.35]">
+            {title}
+          </b>
+          <p className="mt-0.5 text-ui-meta leading-[1.5] text-muted-foreground">
+            {body}
+          </p>
+        </div>
+      </div>
+      {action === "end" ? (
+        <p
+          data-testid="agent-action-target"
+          className="mt-2 rounded-r-[5px] border-l-2 border-warning bg-[color-mix(in_oklab,var(--warning)_6%,transparent)] px-2 py-1.5 text-ui-meta leading-[1.5] text-foreground"
+        >
+          {agentLabel}
+          {row.name !== null && row.name !== agentLabel ? ` · ${row.name}` : ""}
+          {row.cardTitle != null && row.cardTitle !== ""
+            ? ` · ${row.cardTitle}`
+            : ""}
+        </p>
+      ) : (
+        <div className="mt-2 text-ui-label leading-[1.55]">
+          <label
+            htmlFor="agent-action-reason-inline"
+            className="block text-ui-label leading-[15.5px] font-semibold text-muted-foreground"
+          >
+            {t("agents.action.reason")}
+          </label>
+          <Textarea
+            id="agent-action-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            rows={2}
+            maxLength={500}
+            placeholder={reasonPlaceholder}
+            data-testid="agent-action-reason"
+            className="mt-1 min-h-[62px] resize-y rounded-[6px] border-border bg-background px-2 py-2 text-ui-body leading-[1.55] !inline-block focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15"
+            autoFocus
+          />
+        </div>
+      )}
+      {error !== null ? (
+        <p
+          role="alert"
+          className="mt-1.5 text-ui-meta text-[color:var(--danger)]"
+        >
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="agent-action-cancel"
+          disabled={busy}
+          onClick={onClose}
+          className="min-h-9 max-[760px]:min-h-11"
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={action === "end" ? "destructive" : "default"}
+          data-testid="agent-action-confirm"
+          disabled={busy}
+          onClick={() => void submit()}
+          className="min-h-9 max-[760px]:min-h-11"
+        >
+          {busy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : null}
+          {confirmLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function LiveStatusCard({
   paused,
   pausedAt,
@@ -311,6 +646,7 @@ function LiveStatusCard({
   onPause,
   onResume,
   onManageTokens,
+  narrow = false,
 }: {
   paused: boolean;
   pausedAt: number | null;
@@ -319,6 +655,7 @@ function LiveStatusCard({
   onPause: () => void;
   onResume: () => void;
   onManageTokens: () => void;
+  narrow?: boolean;
 }) {
   const { t, lang } = useI18n();
   return (
@@ -363,8 +700,13 @@ function LiveStatusCard({
               data-testid="live-status-resume"
               onClick={onResume}
             >
-              <Play className="icon" aria-hidden="true" />
-              {t("agentControl.pause.resumeAgents")}
+              <span
+                data-testid={narrow ? "board-resume" : undefined}
+                className="inline-flex items-center gap-[6px]"
+              >
+                <Play className="icon" aria-hidden="true" />
+                {t("agentControl.pause.resumeAgents")}
+              </span>
             </button>
           ) : (
             <button
@@ -373,8 +715,13 @@ function LiveStatusCard({
               data-testid="live-status-pause"
               onClick={onPause}
             >
-              <Pause className="icon" aria-hidden="true" />
-              {t("agentControl.pause.pauseAgents")}
+              <span
+                data-testid={narrow ? "board-pause" : undefined}
+                className="inline-flex items-center gap-[6px]"
+              >
+                <Pause className="icon" aria-hidden="true" />
+                {t("agentControl.pause.pauseAgents")}
+              </span>
             </button>
           )
         ) : (
@@ -399,10 +746,13 @@ export function PausePanel({
   role,
   onChanged,
   onClose,
+  narrow = false,
 }: {
   role: "ADMIN" | "MEMBER" | "VIEWER" | undefined;
   onChanged?: () => void;
   onClose?: () => void;
+  /** RP-05: stack the Live row for the shared right panel. */
+  narrow?: boolean;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -424,6 +774,15 @@ export function PausePanel({
     action: AgentSessionAction;
     session: AgentSessionDto;
   } | null>(null);
+  const actionTrigger = useRef<HTMLElement | null>(null);
+  const closeAction = () => {
+    setAction(null);
+    const target = actionTrigger.current;
+    actionTrigger.current = null;
+    if (target !== null && target.isConnected) {
+      window.requestAnimationFrame(() => target.focus());
+    }
+  };
   const admin = role === "ADMIN";
   const boardId = board?.id;
   const boardTitle = board?.title ?? boardId ?? "";
@@ -695,6 +1054,33 @@ export function PausePanel({
         ) : null}
       </div>
 
+      {narrow && boardDialog !== null ? (
+        <BoardPauseInline
+          kind={boardDialog}
+          busy={boardBusy}
+          error={boardError}
+          onConfirm={(reason) => {
+            if (boardDialog === "pause") void confirmBoardPause(reason);
+            else void confirmBoardResume(reason);
+          }}
+          onClose={() => {
+            if (!boardBusy) {
+              setBoardDialog(null);
+              setBoardError(null);
+            }
+          }}
+        />
+      ) : null}
+
+      {narrow && action !== null && actionTarget !== null ? (
+        <AgentActionInline
+          action={action.action}
+          row={actionTarget}
+          onClose={closeAction}
+          onSaved={onSaved}
+        />
+      ) : null}
+
       <div className="ac-panel-scroll">
         {sessions === null && !sessionsError ? (
           <SessionSkeleton label={t("agentControl.sessions.loading")} />
@@ -747,6 +1133,7 @@ export function PausePanel({
                 setBoardDialog("resume");
               }}
               onManageTokens={openTokens}
+              narrow={narrow}
             />
 
             {groups.map((group) => (
@@ -793,9 +1180,14 @@ export function PausePanel({
                     admin={admin}
                     now={now}
                     cardTitles={cardTitles}
-                    onAction={(nextAction, row) =>
-                      setAction({ action: nextAction, session: row })
-                    }
+                    narrow={narrow}
+                    onAction={(nextAction, row) => {
+                      actionTrigger.current =
+                        document.activeElement instanceof HTMLElement
+                          ? document.activeElement
+                          : null;
+                      setAction({ action: nextAction, session: row });
+                    }}
                   />
                 ))}
               </section>
@@ -881,7 +1273,7 @@ export function PausePanel({
         </div>
       </footer>
 
-      {boardDialog !== null ? (
+      {!narrow && boardDialog !== null ? (
         <BoardPauseDialog
           kind={boardDialog}
           busy={boardBusy}
@@ -899,7 +1291,7 @@ export function PausePanel({
         />
       ) : null}
 
-      {action !== null && actionTarget !== null ? (
+      {!narrow && action !== null && actionTarget !== null ? (
         <AgentActionDialog
           action={action.action}
           row={actionTarget}

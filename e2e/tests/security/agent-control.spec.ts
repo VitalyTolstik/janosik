@@ -95,6 +95,7 @@ async function openRunHistory(page: Page, runId: string): Promise<void> {
     "true",
   );
   await expect(page.getByTestId(`agent-run-row-${runId}`)).toBeVisible();
+  await page.getByTestId(`agent-run-row-${runId}`).click();
 }
 
 test.describe.configure({ timeout: 90_000 });

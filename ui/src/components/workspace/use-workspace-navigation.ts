@@ -216,6 +216,7 @@ export function useWorkspaceNavigation(board?: {
   // to the board; its nested history/preview screens close to the card.
   const nestedCardScreen =
     screen?.kind === "comment-history" || screen?.kind === "attachment";
+  const boardAgentsScreen = screen?.kind === "board-agents";
   const routePanel: WorkspaceRoutePanel | undefined =
     screen &&
     [
@@ -225,6 +226,7 @@ export function useWorkspaceNavigation(board?: {
       "comment-history",
       "attachment",
       "card",
+      "board-agents",
     ].includes(screen.kind)
       ? {
           id: screen.kind,
@@ -232,7 +234,9 @@ export function useWorkspaceNavigation(board?: {
             nestedCardScreen && back
               ? (focus) => (focus ? back() : close(false))
               : close,
-          back,
+          // Board agents owns its detail Back (list -> detail -> list) inside
+          // the panel; Browser Back still closes the whole routed panel.
+          ...(boardAgentsScreen ? {} : { back }),
         }
       : undefined;
 

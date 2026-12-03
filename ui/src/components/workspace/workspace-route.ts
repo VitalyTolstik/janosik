@@ -69,6 +69,12 @@ export function workspaceScreenKey(
   location: Pick<Location, "pathname" | "search">,
 ) {
   const { screen } = readWorkspaceRoute(location);
+  if (screen?.kind === "board-agents") {
+    // The tab is reflected in the URL, but switching tabs must not reset the
+    // shared panel's route state (or animate it as a new screen). The tab is
+    // handled inside BoardAgentsPanel.
+    return JSON.stringify({ kind: screen.kind });
+  }
   return screen ? JSON.stringify(screen) : "";
 }
 

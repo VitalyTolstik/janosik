@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, History, Info, Loader2, RefreshCw } from "lucide-react";
 import type {
   AgentSessionDto,
@@ -19,7 +19,9 @@ import { useBoardState } from "@/store/BoardContext";
 import {
   EMPTY_RUN_FILTER,
   hasRunFilter,
+  readRunFilter,
   runFilterOptions,
+  writeRunFilter,
   type AgentRunFilter,
   type RunBoardScope,
   type RunKindFilter,
@@ -37,14 +39,23 @@ type Role = BoardRole | undefined;
  * the same status/kind/time/token/session filters, list and detail. Preview is
  * available to every member; applying a rollback remains board-ADMIN only.
  */
-export function RunsPanel({ role }: { role: Role }) {
+export function RunsPanel({
+  role,
+  narrow = false,
+}: {
+  role: Role;
+  /** RP-05: force the one-pane list/detail layout inside the right panel. */
+  narrow?: boolean;
+}) {
   const { t } = useI18n();
   const { board } = useBoardState();
   const boardId = board?.id;
   const boardTitle = board?.title;
-  const [filter, setFilter] = useState<AgentRunFilter>(EMPTY_RUN_FILTER);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const filter = useMemo(() => readRunFilter(params), [params]);
+  const selectedId = params.get("run");
+  const mobileDetailOpen = selectedId !== null;
+  const [pinnedRunId, setPinnedRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -177,29 +188,44 @@ export function RunsPanel({ role }: { role: Role }) {
     [filter.session, sessionNames, t],
   );
 
-  const patch = (next: Partial<AgentRunFilter>) => {
-    setFilter((current) => ({ ...current, ...next }));
-    setSelectedId(null);
-    setMobileDetailOpen(false);
+  const writeFilter = (next: Partial<AgentRunFilter>) => {
+    const search = new URLSearchParams(params);
+    writeRunFilter(search, { ...filter, ...next });
+    search.delete("run");
+    setParams(search, { replace: true });
   };
-  const clearFilters = () => {
-    setFilter(EMPTY_RUN_FILTER);
-    setSelectedId(null);
-    setMobileDetailOpen(false);
+  const patch = (next: Partial<AgentRunFilter>) => writeFilter(next);
+  const clearFilters = () => writeFilter(EMPTY_RUN_FILTER);
+  const selectRun = (runId: string) => {
+    const search = new URLSearchParams(params);
+    search.set("run", runId);
+    setParams(search, { replace: true });
   };
-  // Pin the open run when a refresh prepends a newer row (for example the
-  // revert run created by `run.reverted`). Only fall back to the newest row
-  // when the selected one is gone: a filter change or a revoked board.
+  const closeDetail = () => {
+    const search = new URLSearchParams(params);
+    search.delete("run");
+    setParams(search, { replace: true });
+  };
+  // The panel variant keeps the URL as the only selection source. The legacy
+  // wide dialog still auto-selects the newest run and must keep it pinned
+  // when a refresh prepends the audit run created by a rollback.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- pin the open run across list refreshes
-    setSelectedId((current) =>
+    if (narrow) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pin the wide dialog's first run across refreshes
+    setPinnedRunId((current) =>
       current !== null && runs.rows.some((row) => row.id === current)
         ? current
         : (runs.rows[0]?.id ?? null),
     );
-  }, [runs.rows]);
+  }, [narrow, runs.rows]);
   const selected: RunSummaryDto | null =
-    runs.rows.find((row) => row.id === selectedId) ?? runs.rows[0] ?? null;
+    selectedId !== null
+      ? (runs.rows.find((row) => row.id === selectedId) ?? null)
+      : narrow
+        ? null
+        : (runs.rows.find((row) => row.id === pinnedRunId) ??
+          runs.rows[0] ??
+          null);
   if (!isApiEnabled()) {
     return (
       <p className="p-4 text-ui-body text-muted-foreground">
@@ -259,7 +285,7 @@ export function RunsPanel({ role }: { role: Role }) {
             <p>{t("agentControl.runs.emptyBody")}</p>
           </div>
         </div>
-        {foot}
+        {narrow ? null : foot}
       </div>
     );
   }
@@ -292,7 +318,9 @@ export function RunsPanel({ role }: { role: Role }) {
       className="flex h-full min-h-0 flex-col"
       data-testid="agent-runs-panel"
     >
-      <div className="ac-toolbar">
+      <div
+        className={cn("ac-toolbar", narrow && selectedId !== null && "hidden")}
+      >
         <h3>{t("agents.shell.runs")}</h3>
         <span className="meta">
           {runs.loading
@@ -320,7 +348,12 @@ export function RunsPanel({ role }: { role: Role }) {
         </button>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-[5px] border-b border-border px-2.5 py-[7px]">
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center gap-[5px] border-b border-border px-2.5 py-[7px]",
+          narrow && selectedId !== null && "hidden",
+        )}
+      >
         <SelectField
           value={filter.status}
           options={options.status}
@@ -366,9 +399,15 @@ export function RunsPanel({ role }: { role: Role }) {
       <div className="flex min-h-0 flex-1">
         <div
           data-testid="agent-run-list"
+          data-workspace-scroll="agent-runs"
           className={cn(
-            "min-h-0 w-full overflow-y-auto border-border md:w-[286px] md:flex-none md:border-r",
-            mobileDetailOpen && "hidden md:block",
+            "min-h-0 w-full overflow-y-auto border-border",
+            narrow
+              ? mobileDetailOpen && "hidden"
+              : cn(
+                  "md:w-[286px] md:flex-none md:border-r",
+                  mobileDetailOpen && "hidden md:block",
+                ),
           )}
         >
           {runs.loading ? (
@@ -470,10 +509,7 @@ export function RunsPanel({ role }: { role: Role }) {
               <RunList
                 rows={visibleRows}
                 selectedId={selected?.id ?? null}
-                onSelect={(run) => {
-                  setSelectedId(run.id);
-                  setMobileDetailOpen(true);
-                }}
+                onSelect={(run) => selectRun(run.id)}
                 now={now}
                 variant="board"
                 testIdPrefix="agent-run"
@@ -512,7 +548,13 @@ export function RunsPanel({ role }: { role: Role }) {
         <div
           className={cn(
             "min-h-0 min-w-0 flex-1 flex-col",
-            mobileDetailOpen ? "flex" : "hidden md:flex",
+            narrow
+              ? mobileDetailOpen
+                ? "flex"
+                : "hidden"
+              : mobileDetailOpen
+                ? "flex"
+                : "hidden md:flex",
           )}
         >
           {selected === null ? (
@@ -537,14 +579,14 @@ export function RunsPanel({ role }: { role: Role }) {
               variant="board"
               tokenLabel={tokenLabel}
               sessionLabel={sessionLabel}
-              onClose={() => setMobileDetailOpen(false)}
+              onClose={closeDetail}
               onChanged={() => runs.reload()}
             />
           )}
         </div>
       </div>
 
-      {foot}
+      {narrow ? null : foot}
     </div>
   );
 }

@@ -112,6 +112,7 @@ test("run history previews and reverts a PAT batch from the UI", async ({
   const row = page.getByTestId(`agent-run-row-${run.runId}`);
   await expect(row).toBeVisible();
   await expect(row).toContainText("added 2 cards");
+  await row.click();
   await expect(page.getByTestId("agent-run-detail")).toBeVisible();
   await expect(page.getByTestId("agent-run-status")).toHaveAttribute(
     "data-status",
@@ -191,6 +192,7 @@ test("an open board runs list shows a PAT run from another session without reloa
   await expect(page.getByTestId(`agent-run-row-${run.runId}`)).toBeVisible({
     timeout: 15_000,
   });
+  await page.getByTestId(`agent-run-row-${run.runId}`).click();
   await expect(page.getByTestId("agent-run-detail")).toBeVisible();
   await expect(page.getByTestId("agent-run-status")).toHaveAttribute(
     "data-status",
@@ -461,6 +463,7 @@ test("a member reads run history and previews conflicts but cannot apply", async
     await expect(
       memberPage.getByTestId(`agent-run-row-${run.runId}`),
     ).toBeVisible();
+    await memberPage.getByTestId(`agent-run-row-${run.runId}`).click();
     await expect(
       memberPage.getByTestId("agent-run-can-revert"),
     ).toHaveAttribute("data-can-revert", "true");
