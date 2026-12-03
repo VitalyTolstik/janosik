@@ -15,7 +15,7 @@ test("keeps the agents refresh control inside the panel at every width", async (
     await page.setViewportSize({ width, height: 900 });
     await page.goto(new URL("agents", appUrl).href);
     await expect(page.getByTestId("agents-page")).toBeVisible();
-    const panel = page.getByRole("complementary", { name: "Agents" });
+    const panel = page.getByRole("complementary", { name: "All agents" });
     const panelBox = await panel.boundingBox();
     expect(panelBox).not.toBeNull();
 

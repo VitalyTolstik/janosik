@@ -708,6 +708,10 @@ export function SessionDetail({
       ? routes.board(row.boardId)
       : `${routes.board(row.boardId)}?card=${encodeURIComponent(row.currentCardId)}`;
   const agentControlHref = routes.agentControl(row.boardId, "live");
+  const agentHref = `${routes.agent(row.apiTokenId)}?${new URLSearchParams({
+    board: row.boardId,
+    section: "sessions",
+  }).toString()}`;
   const bannerTone =
     row.stale || row.paused
       ? "border-[color-mix(in_oklab,var(--warning)_34%,var(--border))] bg-[color-mix(in_oklab,var(--warning)_6%,transparent)]"
@@ -804,7 +808,14 @@ export function SessionDetail({
           />
           <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
             <MetaField label={t("agents.detail.agent")}>
-              {agentLabel(row)}
+              <Link
+                to={agentHref}
+                data-testid="agents-session-open-agent"
+                className="block truncate text-[color:var(--agent-tone-primary)] hover:underline"
+                title={agentLabel(row)}
+              >
+                {agentLabel(row)}
+              </Link>
             </MetaField>
             <MetaField label={t("agents.detail.clientModel")}>
               {[row.clientName, row.model]

@@ -38,6 +38,7 @@ import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header } from "@/components/Header";
+import { AgentsPanelFooter } from "@/components/agents/AgentsPanelFooter";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useWorkspacePanel } from "@/components/workspace/workspace-panel";
@@ -491,10 +492,24 @@ function WorkspaceRoutes() {
           scroll={panelScroll}
           scrollKey={location.pathname + location.search}
           id={screen.kind}
-          title={t(inbox ? "notifications.inbox.title" : "agents.title")}
+          title={
+            inbox
+              ? t("notifications.inbox.title")
+              : screen.kind === "agents"
+                ? t("agents.shell.allAgents")
+                : screen.kind === "agent"
+                  ? t("agents.shell.agent")
+                  : t("agents.title")
+          }
+          subtitle={
+            screen.kind === "agents"
+              ? t("agents.shell.allAgentsHint")
+              : undefined
+          }
           icon={inbox ? Inbox : Bot}
           testId={inbox ? "inbox-workspace-panel" : undefined}
           viewKey={screen.kind === "agent" ? screen.id : screen.kind}
+          footer={screen.kind === "agents" ? <AgentsPanelFooter /> : undefined}
           flush
           fill={inbox}
         >

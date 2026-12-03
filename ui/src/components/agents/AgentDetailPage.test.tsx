@@ -15,6 +15,9 @@ const hoisted = vi.hoisted(() => ({
   pauseAgentSession: vi.fn(),
   resumeAgentSession: vi.fn(),
   endAgentSession: vi.fn(),
+  pauseToken: vi.fn(),
+  resumeToken: vi.fn(),
+  agentRuns: vi.fn(),
 }));
 
 vi.mock("@/api/client", () => ({
@@ -27,7 +30,13 @@ vi.mock("@/api/client", () => ({
     pauseAgentSession: hoisted.pauseAgentSession,
     resumeAgentSession: hoisted.resumeAgentSession,
     endAgentSession: hoisted.endAgentSession,
+    pauseToken: hoisted.pauseToken,
+    resumeToken: hoisted.resumeToken,
   },
+}));
+
+vi.mock("@/components/agents/use-agent-runs", () => ({
+  useAgentRuns: hoisted.agentRuns,
 }));
 
 vi.mock("@/store/BoardContext", () => ({
@@ -96,10 +105,41 @@ function renderDetail(tokenId = "token-1") {
   );
 }
 
+function renderEmbedded(tokenId = "token-1") {
+  return render(
+    <I18nProvider>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[`/agents/${tokenId}`]}>
+          <AgentDetailPage embedded workspaceTokenId={tokenId} />
+        </MemoryRouter>
+      </ToastProvider>
+    </I18nProvider>,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.listBoards.mockResolvedValue(BOARDS);
-  hoisted.listTokens.mockResolvedValue([{ id: "token-1", name: "QA agent" }]);
+  hoisted.listTokens.mockResolvedValue([
+    { id: "token-1", name: "QA agent", paused: false },
+  ]);
+  hoisted.agentRuns.mockReturnValue({
+    rows: [],
+    loading: false,
+    loadingMore: false,
+    error: false,
+    errorBoardIds: [],
+    revokedBoardIds: [],
+    staleBoardIds: [],
+    hasMore: false,
+    total: 0,
+    lastLoadedAt: null,
+    revision: 0,
+    reload: vi.fn(),
+    loadMore: vi.fn(),
+  });
+  hoisted.pauseToken.mockResolvedValue({ id: "token-1", paused: true });
+  hoisted.resumeToken.mockResolvedValue({ id: "token-1", paused: false });
   hoisted.me.mockResolvedValue({ id: "user-1", token: null });
   hoisted.listAgentSessions.mockImplementation((boardId: string) =>
     Promise.resolve(
@@ -239,5 +279,68 @@ describe("AgentDetailPage", () => {
     renderDetail("token-missing");
 
     expect(await screen.findByTestId("agent-not-found")).toBeVisible();
+  });
+
+  it("renders the compact panel agent card with token info and recent runs", async () => {
+    hoisted.agentRuns.mockReturnValue({
+      ...hoisted.agentRuns(),
+      rows: [
+        {
+          id: "run-1",
+          boardId: "board-1",
+          boardTitle: "Launch",
+          boardRole: "ADMIN",
+          apiTokenId: "token-1",
+          agentSessionId: "session-1",
+          actorId: "user-1",
+          kind: "batch",
+          status: "applied",
+          clientRunId: null,
+          planHash: null,
+          approvalId: null,
+          commandCount: 2,
+          firstSeq: 1,
+          lastSeq: 2,
+          revertsRunId: null,
+          createdAt: Date.now() - 60_000,
+          appliedAt: Date.now() - 60_000,
+          revertedAt: null,
+          commandSummary: { actionTypes: ["ADD_CARD"], title: null },
+        },
+      ],
+    });
+
+    renderEmbedded();
+
+    const info = await screen.findByTestId("agent-detail-info");
+    expect(info).toHaveTextContent("QA agent");
+    expect(info).toHaveTextContent("Launch");
+    expect(info).toHaveTextContent("Sessions");
+    expect(
+      await screen.findByTestId("agent-detail-run-run-1"),
+    ).toHaveTextContent("added 2 cards");
+    expect(screen.queryByTestId("agent-detail-runs-empty")).toBeNull();
+  });
+
+  it("pauses an owned token from the panel footer", async () => {
+    renderEmbedded();
+
+    await screen.findByTestId("agent-detail-info");
+    await userEvent.click(screen.getByTestId("agent-detail-pause"));
+    expect(screen.getByTestId("agent-detail-pause-dialog")).toBeVisible();
+    await userEvent.click(screen.getByTestId("agent-detail-pause-confirm"));
+
+    await waitFor(() =>
+      expect(hoisted.pauseToken).toHaveBeenCalledWith("token-1"),
+    );
+  });
+
+  it("keeps another user's token read-only in the panel", async () => {
+    hoisted.listTokens.mockResolvedValue([]);
+    renderEmbedded();
+
+    await screen.findByTestId("agent-detail-info");
+    expect(screen.getByTestId("agent-detail-readonly")).toBeVisible();
+    expect(screen.queryByTestId("agent-detail-pause")).toBeNull();
   });
 });

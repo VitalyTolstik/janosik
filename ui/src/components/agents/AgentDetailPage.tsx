@@ -3,7 +3,10 @@ import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Bot,
+  ChevronRight,
   ExternalLink,
+  History,
+  KeyRound,
   Pause,
   Play,
   Square,
@@ -11,7 +14,9 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
+import { api } from "@/api/client";
 import { AgentAttribution } from "./AgentAttribution";
+import { AgentConfirmDialog } from "./AgentConfirmDialog";
 import { AgentLastSeen, AgentPauseBadge, AgentStaleBadge } from "./agents-ui";
 import { SessionStatePill } from "./session-ui";
 import {
@@ -23,10 +28,17 @@ import {
   isLiveSession,
   lastSeenAt,
   shortId,
+  type AgentGroup,
   type AgentSessionRow,
 } from "./agent-model";
-import { useAgentSessions } from "./use-agent-sessions";
+import {
+  useAgentSessions,
+  type AgentSessionsState,
+} from "./use-agent-sessions";
+import { useAgentRuns } from "./use-agent-runs";
+import { EMPTY_RUN_FILTER, runTitle } from "./run-model";
 import { formatDate, useHour12, useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
 
 /**
@@ -139,6 +151,12 @@ export function AgentDetailPage({
           </Button>
         </div>
       </Surface>
+    );
+  }
+
+  if (embedded) {
+    return (
+      <EmbeddedAgentDetail group={group} state={state} tokenId={tokenId} />
     );
   }
 
@@ -522,6 +540,348 @@ function Stat({
         {label}
       </div>
     </div>
+  );
+}
+
+/**
+ * RP-06: inside the shared right panel the token detail is a compact agent
+ * card, not the full-page 14-session report. It keeps the token identity, the
+ * boards it touched, its latest runs and the owner-only pause action, while
+ * the session list stays in the global Sessions tab.
+ */
+function EmbeddedAgentDetail({
+  group,
+  state,
+  tokenId,
+}: {
+  group: AgentGroup;
+  state: AgentSessionsState;
+  tokenId: string;
+}) {
+  const { t, lang } = useI18n();
+  const hour12 = useHour12();
+  const boards = uniqueBoards(group.rows);
+  const runs = useAgentRuns(state.boards, {
+    enabled: !state.isAgentToken,
+    boardsLoading: state.loading,
+    filter: { ...EMPTY_RUN_FILTER, token: tokenId },
+  });
+  const ownToken = state.tokens.find((token) => token.id === tokenId);
+  const own =
+    ownToken !== undefined || group.rows.some((row) => row.isOwnToken);
+  const paused = ownToken?.paused === true;
+  const [confirm, setConfirm] = useState<"pause" | "resume" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const boardTitle = (boardId: string) =>
+    state.boards.find((board) => board.id === boardId)?.title ?? boardId;
+  const status = paused
+    ? t("agents.status.paused")
+    : group.liveCount > 0
+      ? t("agents.status.active")
+      : t("agents.status.idle");
+
+  const applyTokenAction = async () => {
+    if (confirm === null || !ownToken) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (confirm === "pause") await api.pauseToken(tokenId);
+      else await api.resumeToken(tokenId);
+      state.reload();
+      setConfirm(null);
+    } catch {
+      setError(t("agents.error.title"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      className="flex min-h-0 w-full flex-1 flex-col px-3.5 pt-3 pb-3 font-agent-surface"
+      data-testid="agent-detail-page"
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <section
+          className="rounded-xl border border-border bg-card/75 p-3.5"
+          data-testid="agent-detail-info"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h1
+                className="truncate text-ui-title font-semibold tracking-[-0.02em] text-foreground"
+                data-testid="agent-detail-name"
+              >
+                {group.name}
+              </h1>
+              <p className="mt-0.5 truncate font-mono text-ui-meta text-muted-foreground">
+                {tokenId}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  "rounded-md border px-2 py-0.5 text-ui-micro font-semibold",
+                  paused
+                    ? "border-warning/35 bg-warning/10 text-[color:var(--agent-tone-warning)]"
+                    : "border-success/35 bg-success/10 text-[color:var(--agent-tone-success)]",
+                )}
+                data-testid="agent-detail-status"
+              >
+                {status}
+              </span>
+              {group.rows.some((row) => row.stale) ? <AgentStaleBadge /> : null}
+            </div>
+          </div>
+
+          <h2 className="mt-3 text-ui-micro font-[650] uppercase tracking-[0.06em] text-muted-foreground">
+            {t("agents.agentDetail.info")}
+          </h2>
+          <dl className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Field label={t("agents.agentDetail.key")}>
+              <span className="font-medium text-foreground">{group.name}</span>
+            </Field>
+            <Field label={t("agents.agentDetail.board")}>
+              {boards.length === 1 ? (
+                <Link
+                  to={routes.agentControl(boards[0], "live")}
+                  className="text-[color:var(--agent-tone-primary)] hover:underline"
+                >
+                  {boardTitle(boards[0])}
+                </Link>
+              ) : (
+                <span>
+                  {t("agents.agentDetail.boards", { count: boards.length })}
+                </span>
+              )}
+            </Field>
+            <Field label={t("agents.agentDetail.lastActivity")}>
+              <AgentLastSeen at={group.lastSeen} />
+            </Field>
+          </dl>
+
+          {boards.length > 1 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {boards.map((boardId) => (
+                <Link
+                  key={boardId}
+                  to={routes.agentControl(boardId, "live")}
+                  className="inline-flex min-h-8 max-w-full items-center rounded-[4px] border border-border bg-surface px-2 text-ui-meta text-muted-foreground hover:text-foreground"
+                  title={boardTitle(boardId)}
+                >
+                  <span className="truncate">{boardTitle(boardId)}</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
+
+          <Link
+            to={`${routes.agents}?${new URLSearchParams({
+              section: "sessions",
+              agent: tokenId,
+            }).toString()}`}
+            data-testid="agent-detail-sessions-link"
+            className="mt-2.5 inline-flex min-h-9 items-center gap-1 text-ui-label font-semibold text-[color:var(--agent-tone-primary)] hover:underline"
+          >
+            {t("agents.stats.sessions")}: {group.rows.length}
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
+        </section>
+
+        <section className="mt-3" data-testid="agent-detail-runs">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <h2 className="text-ui-label font-[650] text-foreground">
+              {t("agents.agentDetail.recentRuns")}
+            </h2>
+            <Link
+              to={`${routes.agents}?${new URLSearchParams({
+                section: "runs",
+                agent: tokenId,
+              }).toString()}`}
+              className="inline-flex min-h-9 items-center text-ui-meta font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {t("agents.shell.viewAll")}
+            </Link>
+          </div>
+          {runs.loading ? (
+            <p className="rounded-lg border border-border bg-card/50 px-3 py-3 text-ui-body text-muted-foreground">
+              {t("agents.loading")}
+            </p>
+          ) : runs.rows.length === 0 ? (
+            <p
+              className="rounded-lg border border-dashed border-border px-3 py-3 text-ui-body text-muted-foreground"
+              data-testid="agent-detail-runs-empty"
+            >
+              {t("agents.agentDetail.noRuns")}
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {runs.rows.slice(0, 3).map((run) => (
+                <li key={run.id}>
+                  <Link
+                    to={`${routes.agents}?${new URLSearchParams({
+                      section: "runs",
+                      board: run.boardId,
+                      run: run.id,
+                    }).toString()}`}
+                    data-testid={`agent-detail-run-${run.id}`}
+                    className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-card/70 px-2.5 py-2 hover:border-primary/40 hover:bg-hover/40"
+                  >
+                    <span
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-border bg-surface text-muted-foreground"
+                      aria-hidden
+                    >
+                      <History className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block truncate text-ui-label font-[650] text-foreground">
+                        {runTitle(run, t, group.name)}
+                      </b>
+                      <span className="mt-0.5 block truncate text-ui-meta text-muted-foreground">
+                        {boardTitle(run.boardId)} ·{" "}
+                        {formatDate(run.createdAt, lang, hour12)}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="mt-3" data-testid="agent-session-list">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <h2 className="text-ui-label font-[650] text-foreground">
+              {t("agents.stats.sessions")} · {group.rows.length}
+            </h2>
+            <Link
+              to={`${routes.agents}?${new URLSearchParams({
+                section: "sessions",
+                agent: tokenId,
+              }).toString()}`}
+              className="inline-flex min-h-9 items-center text-ui-meta font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {t("agents.shell.viewAll")}
+            </Link>
+          </div>
+          <ul className="space-y-1.5">
+            {group.rows
+              .slice()
+              .sort(
+                (a, b) =>
+                  Number(isLiveSession(b)) - Number(isLiveSession(a)) ||
+                  lastSeenAt(b) - lastSeenAt(a),
+              )
+              .slice(0, 5)
+              .map((row) => (
+                <li key={row.id}>
+                  <Link
+                    to={`${routes.agents}?${new URLSearchParams({
+                      section: "sessions",
+                      board: row.boardId,
+                      session: row.id,
+                    }).toString()}`}
+                    data-testid={`agent-detail-session-${row.id}`}
+                    className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-card/60 px-2.5 py-2 hover:border-primary/40 hover:bg-hover/40"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <b className="block truncate text-ui-label font-[650] text-foreground">
+                        {row.name ?? shortId(row.id)}
+                      </b>
+                      <span className="mt-0.5 block truncate text-ui-meta text-muted-foreground">
+                        {row.boardTitle}
+                        {row.clientName === null ? "" : ` · ${row.clientName}`}
+                      </span>
+                    </span>
+                    <SessionStatePill session={row} />
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+          </ul>
+        </section>
+      </div>
+
+      <div className="sticky bottom-0 -mx-3.5 mt-3 shrink-0 border-t border-border bg-surface/95 px-3.5 pt-2.5 pb-[max(10px,env(safe-area-inset-bottom))]">
+        {state.isAgentToken ? (
+          <p className="m-0 flex items-start gap-1.5 text-ui-label leading-[1.45] text-muted-foreground">
+            <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            {t("agents.agentOnly")}
+          </p>
+        ) : own && ownToken ? (
+          <div className="flex items-center justify-between gap-2">
+            <p className="m-0 min-w-0 text-ui-meta leading-[1.35] text-muted-foreground">
+              {paused
+                ? t("agents.agentDetail.resumeBody")
+                : t("agents.agentDetail.pauseBody")}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="agent-detail-pause"
+              className="shrink-0 max-md:min-h-11"
+              onClick={() => setConfirm(paused ? "resume" : "pause")}
+            >
+              {paused ? (
+                <Play className="h-3.5 w-3.5" aria-hidden />
+              ) : (
+                <Pause className="h-3.5 w-3.5" aria-hidden />
+              )}
+              {paused
+                ? t("agents.agentDetail.resume")
+                : t("agents.agentDetail.pause")}
+            </Button>
+          </div>
+        ) : (
+          <p
+            className="m-0 text-ui-label leading-[1.45] text-muted-foreground"
+            data-testid="agent-detail-readonly"
+          >
+            {t("agents.agentDetail.ownerOnly")}
+          </p>
+        )}
+      </div>
+
+      <AgentConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setConfirm(null);
+        }}
+        icon={confirm === "resume" ? Play : Pause}
+        tone="primary"
+        title={
+          confirm === "resume"
+            ? t("agents.agentDetail.resumeTitle")
+            : t("agents.agentDetail.pauseTitle")
+        }
+        description={
+          confirm === "resume"
+            ? t("agents.agentDetail.resumeBody")
+            : t("agents.agentDetail.pauseBody")
+        }
+        confirmLabel={
+          confirm === "resume"
+            ? t("agents.agentDetail.resume")
+            : t("agents.agentDetail.pause")
+        }
+        onConfirm={() => void applyTokenAction()}
+        busy={busy}
+        error={error}
+        testId="agent-detail-pause-dialog"
+        confirmTestId="agent-detail-pause-confirm"
+        cancelTestId="agent-detail-pause-cancel"
+      />
+    </section>
   );
 }
 
