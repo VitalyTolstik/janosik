@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Ellipsis,
+  Layers,
   Link2,
   Pencil,
   Plus,
@@ -53,6 +54,7 @@ import {
 import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { EPIC_THEME } from "@/components/board/epic-theme";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useCardLabels } from "@/hooks/use-card-labels";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
@@ -62,14 +64,28 @@ import { cardById } from "@/store/read-model";
 import { userLabel } from "@/utils/avatar";
 import type { BacklogEpic } from "@/utils/backlog-rows";
 
+export type EpicConfirmKind = "complete" | "delete";
+
+/** A tile menu can ask an already-open detail panel to show its confirmation. */
+export interface EpicDetailPrompt {
+  epicId: string;
+  kind: EpicConfirmKind;
+  nonce: number;
+}
+
 interface EpicDetailDialogProps {
   board: Board;
   entry: BacklogEpic;
   members: BoardMemberDto[];
   open: boolean;
   readOnly: boolean;
+  /** The shared right workspace panel (RP-07) instead of the centered modal. */
+  surface?: "dialog" | "panel";
   /** Open straight into the edit form (the tile menu's "Edit epic"). */
   initialEditing?: boolean;
+  /** Open straight into an inline complete/delete confirmation. */
+  prompt?: EpicDetailPrompt | null;
+  onPromptHandled?: () => void;
   onReturnFocus: () => void;
   onOpenChange: (open: boolean) => void;
   onCopyLink: (epicId: string) => Promise<boolean>;
@@ -79,6 +95,9 @@ interface EpicDetailDialogProps {
   onRequestReopen: (epicId: string) => void;
   onRequestDelete: (epicId: string) => void;
   onSave: (epicId: string, values: EpicFormValues) => Promise<boolean>;
+  /** Panel-only direct actions after the inline confirmation. */
+  onConfirmComplete?: (epicId: string) => void;
+  onConfirmDelete?: (epicId: string) => void;
 }
 
 function formatDates(
@@ -155,6 +174,8 @@ function ChildRow({
  * Epic detail groups subtasks by their real board columns. The description is
  * fetched lazily through `GET /boards/:id/epics/:epicId` when the summary
  * did not carry it (server mode); local boards already have it.
+ *
+ * The same content backs the legacy dialog and the RP-07 workspace panel.
  */
 export function EpicDetailDialog({
   board,
@@ -162,7 +183,10 @@ export function EpicDetailDialog({
   members,
   open,
   readOnly,
+  surface = "dialog",
   initialEditing = false,
+  prompt = null,
+  onPromptHandled,
   onReturnFocus,
   onOpenChange,
   onCopyLink,
@@ -172,17 +196,26 @@ export function EpicDetailDialog({
   onRequestReopen,
   onRequestDelete,
   onSave,
+  onConfirmComplete,
+  onConfirmDelete,
 }: EpicDetailDialogProps) {
   const { t, tp, lang } = useI18n();
+  const inPanel = surface === "panel";
   const { epic, code, done, total } = entry;
   const openCount = Math.max(0, total - done);
   const owner = useBoardMember(board.id, epic.ownerId);
   const bodyId = useId();
+  const confirmTitleId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLButtonElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const confirmFocusPending = useRef(false);
   const openingCard = useRef(false);
+  const handledPrompt = useRef<number | null>(null);
   const [copyResult, setCopyResult] = useState<boolean | null>(null);
   const [editing, setEditing] = useState(initialEditing);
   const [adding, setAdding] = useState(false);
+  const [confirm, setConfirm] = useState<EpicConfirmKind | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
     {},
   );
@@ -214,6 +247,27 @@ export function EpicDetailDialog({
       alive = false;
     };
   }, [board.id, epic.id, epic.description, open, reload]);
+
+  useEffect(() => {
+    if (
+      prompt === null ||
+      prompt.epicId !== epic.id ||
+      handledPrompt.current === prompt.nonce
+    )
+      return;
+    handledPrompt.current = prompt.nonce;
+    setEditing(false);
+    setConfirm(prompt.kind);
+    onPromptHandled?.();
+  }, [epic.id, onPromptHandled, prompt]);
+
+  useEffect(() => {
+    if (confirm === null) return;
+    const frame = window.requestAnimationFrame(() =>
+      confirmCancelRef.current?.focus({ preventScroll: true }),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [confirm]);
 
   const loaded = remote.epicId === epic.id ? remote : undefined;
   const description =
@@ -260,6 +314,525 @@ export function EpicDetailDialog({
     }
   };
 
+  const restoreActionsFocus = () => {
+    window.requestAnimationFrame(() =>
+      actionsRef.current?.focus({ preventScroll: true }),
+    );
+  };
+
+  const requestConfirm = (kind: EpicConfirmKind) => {
+    if (!inPanel) {
+      if (kind === "delete") onRequestDelete(epic.id);
+      else onRequestComplete(epic.id);
+      return;
+    }
+    confirmFocusPending.current = true;
+    setConfirm(kind);
+  };
+
+  const resolveConfirm = () => {
+    if (confirm === null) return;
+    const kind = confirm;
+    setConfirm(null);
+    if (kind === "delete") {
+      if (onConfirmDelete) onConfirmDelete(epic.id);
+      else onRequestDelete(epic.id);
+    } else if (onConfirmComplete) {
+      onConfirmComplete(epic.id);
+    } else {
+      onRequestComplete(epic.id);
+    }
+    restoreActionsFocus();
+  };
+
+  const openEdit = () => {
+    setEditing(true);
+  };
+
+  const actionsMenu =
+    readOnly || editing ? null : (
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={actionsRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "max-lg:size-11",
+              !inPanel &&
+                "absolute top-3 right-12 max-sm:top-[max(1.75rem,env(safe-area-inset-top))]",
+            )}
+            aria-label={t("epic.actions")}
+            data-testid="epic-detail-actions"
+          >
+            <Ellipsis aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="min-w-40"
+          onCloseAutoFocus={(event) => {
+            if (!inPanel || !confirmFocusPending.current) return;
+            // The menu's focus restore otherwise lands on the trigger after
+            // the inline confirmation already took focus.
+            event.preventDefault();
+            confirmFocusPending.current = false;
+            confirmCancelRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <DropdownMenuItem
+            disabled={descriptionLoading || descriptionError}
+            onSelect={openEdit}
+            data-testid="epic-edit"
+          >
+            <Pencil className="text-muted-foreground" aria-hidden />
+            {t("epic.editAction")}
+          </DropdownMenuItem>
+          {epic.status === "active" ? (
+            <DropdownMenuItem
+              onSelect={() => requestConfirm("complete")}
+              data-testid="epic-complete"
+            >
+              <CheckCircle2 className="text-muted-foreground" aria-hidden />
+              {t("epic.completeAction")}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              onSelect={() => onRequestReopen(epic.id)}
+              data-testid="epic-reopen"
+            >
+              <RotateCcw className="text-muted-foreground" aria-hidden />
+              {t("epic.reopen")}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => requestConfirm("delete")}
+            data-testid="epic-delete"
+          >
+            <Trash2 aria-hidden />
+            {t("epic.deleteAction")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+
+  const meta = (
+    <>
+      <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2">
+        <div className="group/key inline-flex shrink-0 items-center gap-1">
+          <span className="text-ui-meta text-muted-foreground">{code}</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("epic.copyLink")}
+                onClick={() => void onCopyLink(epic.id).then(setCopyResult)}
+                className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover/key:opacity-100 focus-visible:opacity-100 no-hover:size-11 no-hover:opacity-100"
+              >
+                <Link2 aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
+          </Tooltip>
+        </div>
+        <span
+          className={cn(
+            "rounded-full border px-1.5 text-ui-micro font-semibold",
+            epic.status === "completed"
+              ? "border-border bg-muted text-muted-foreground"
+              : "border-(--epic-border) bg-(--epic-surface) text-(--epic-ink)",
+          )}
+        >
+          {t(
+            epic.status === "completed"
+              ? "epic.statusCompleted"
+              : "epic.statusActive",
+          )}
+        </span>
+      </div>
+      <span role="status" className="sr-only">
+        {copyResult === null
+          ? null
+          : t(copyResult ? "epic.linkCopied" : "epic.linkCopyError")}
+      </span>
+    </>
+  );
+
+  const metadata = (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ui-label text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        {activeOwner ? (
+          <UserAvatar
+            userId={activeOwner.userId}
+            displayName={activeOwner.displayName}
+            email={activeOwner.email}
+            color={activeOwner.avatarColor}
+            avatarPath={activeOwner.avatarPath}
+            className="size-4 text-[8px]"
+          />
+        ) : (
+          <UserRound className="size-3.5" aria-hidden />
+        )}
+        {ownerName ?? t("epic.noOwner")}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <CalendarDays className="size-3.5" aria-hidden />
+        {formatDates(epic, lang, t)}
+      </span>
+    </div>
+  );
+
+  const progress = (
+    <>
+      <div className="mt-4 flex flex-wrap justify-between gap-x-2 text-ui-label">
+        <span className="text-muted-foreground">{t("epic.progressLabel")}</span>
+        <span className="font-medium tabular-nums">
+          {t("epic.progress", { done, total })}
+        </span>
+      </div>
+      <div
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border"
+        role="progressbar"
+        aria-label={t("epic.progressLabel")}
+        aria-valuenow={done}
+        aria-valuemax={Math.max(1, total)}
+        aria-valuetext={t("epic.progress", { done, total })}
+      >
+        <span
+          className="block h-full rounded-full"
+          style={{
+            backgroundColor:
+              epic.status === "completed"
+                ? "var(--muted-foreground)"
+                : "var(--epic-accent)",
+            width: `${total === 0 ? 0 : (done / total) * 100}%`,
+          }}
+        />
+      </div>
+    </>
+  );
+
+  const completedWarning =
+    epic.status === "completed" && openCount > 0 ? (
+      <p
+        role="status"
+        data-testid="epic-completed-open"
+        className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-ui-label text-(--chip-warning)"
+      >
+        {tp("epic.completedWithOpen", openCount)}
+      </p>
+    ) : null;
+
+  const confirmation =
+    confirm === null ? null : (
+      <section
+        aria-labelledby={confirmTitleId}
+        data-testid="epic-confirm"
+        className={cn(
+          "rounded-lg border p-3",
+          confirm === "delete"
+            ? "border-danger/40 bg-danger/5"
+            : "border-warning/40 bg-warning/10",
+        )}
+      >
+        <h3
+          id={confirmTitleId}
+          className={cn(
+            "text-ui-body font-semibold",
+            confirm === "delete" && "text-(--chip-red)",
+          )}
+        >
+          {confirm === "delete"
+            ? t("epic.deleteTitle", { title: epic.title })
+            : t("epic.completeTitle", { title: epic.title })}
+        </h3>
+        <p className="mt-1 text-ui-label text-muted-foreground">
+          {confirm === "delete"
+            ? `${tp("epic.deleteBody", total)}${
+                total > done ? ` ${tp("epic.deleteOpen", total - done)}` : ""
+              }`
+            : openCount > 0
+              ? tp("epic.completeOpen", openCount, {
+                  open: openCount,
+                  total,
+                })
+              : t("epic.completeAll")}
+        </p>
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <Button
+            ref={confirmCancelRef}
+            type="button"
+            variant="outline"
+            className="max-lg:h-11"
+            onClick={() => {
+              setConfirm(null);
+              restoreActionsFocus();
+            }}
+          >
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant={confirm === "delete" ? "destructive" : "default"}
+            className="max-lg:h-11"
+            data-testid="epic-confirm-action"
+            onClick={resolveConfirm}
+          >
+            {confirm === "delete"
+              ? t("epic.deleteConfirm")
+              : t("epic.completeConfirm")}
+          </Button>
+        </div>
+      </section>
+    );
+
+  const editor = editing ? (
+    descriptionLoading ? (
+      <div role="status" className="space-y-2">
+        <span className="sr-only">{t("common.loading")}</span>
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+    ) : descriptionError ? (
+      // Never initialise the edit form from a failed lazy read: an
+      // empty description would silently overwrite the stored body.
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-ui-body text-muted-foreground">
+          {t("epic.descriptionUnavailable")}{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-foreground"
+            onClick={() => {
+              setRemote({ epicId: epic.id, status: "loading" });
+              setReload((value) => value + 1);
+            }}
+          >
+            {t("board.retryRead")}
+          </button>
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="max-lg:h-11"
+          onClick={() => setEditing(false)}
+        >
+          {t("common.cancel")}
+        </Button>
+      </div>
+    ) : (
+      <EpicForm
+        epic={{
+          ...epic,
+          ...(description !== undefined ? { description } : {}),
+        }}
+        members={members}
+        submitLabel={t("epic.saveChanges")}
+        busy={saving}
+        onSubmit={save}
+        onCancel={() => setEditing(false)}
+      />
+    )
+  ) : (
+    <div className="min-w-0 space-y-5">
+      {description || descriptionLoading || descriptionError ? (
+        <section aria-labelledby={`${bodyId}-description`}>
+          <h3
+            id={`${bodyId}-description`}
+            className="mb-1 text-ui-label font-semibold text-muted-foreground"
+          >
+            {t("epic.description")}
+          </h3>
+          {descriptionLoading ? (
+            <div role="status" className="space-y-1.5">
+              <span className="sr-only">{t("common.loading")}</span>
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-4/5" />
+            </div>
+          ) : descriptionError ? (
+            <p className="text-ui-body text-muted-foreground">
+              {t("epic.descriptionUnavailable")}{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 hover:text-foreground"
+                onClick={() => {
+                  setRemote({ epicId: epic.id, status: "loading" });
+                  setReload((value) => value + 1);
+                }}
+              >
+                {t("board.retryRead")}
+              </button>
+            </p>
+          ) : description ? (
+            <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
+              {stripMentionMarkup(description)}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      <section aria-labelledby={bodyId + "-subtasks"}>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 id={bodyId + "-subtasks"} className="text-ui-title font-semibold">
+            {t("epic.subtasksHeading")}
+          </h3>
+          {!readOnly ? (
+            <button
+              type="button"
+              disabled={addDisabled}
+              onClick={() => setAdding(true)}
+              className={cn(
+                BOARD_ADD_BUTTON,
+                "bg-(--epic-surface) text-(--epic-ink) hover:bg-(--epic-track)",
+              )}
+              data-testid="epic-add-subtask"
+            >
+              <Plus aria-hidden />
+              {t("epic.addSubtask")}
+            </button>
+          ) : null}
+        </div>
+        {adding && !readOnly ? (
+          <div className="mb-3">
+            <EpicSubtaskForm
+              title={t("epic.newSubtask", { title: epic.title })}
+              onSubmit={(value) => {
+                if (backlogId === undefined || addDisabled) return;
+                setExpandedGroups((current) => ({
+                  ...current,
+                  [backlogId]: true,
+                }));
+                onAddSubtask(epic.id, value);
+              }}
+              onCancel={() => setAdding(false)}
+            />
+          </div>
+        ) : null}
+        {groups.length === 0 ? (
+          <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-ui-label text-muted-foreground">
+            {t("epic.noCards")}
+          </p>
+        ) : (
+          <div>
+            {groups.map(({ id, title, cardIds }, index) => {
+              const expanded = expandedGroups[id] ?? id === defaultGroupId;
+              const listId = bodyId + "-column-" + index;
+              return (
+                <div
+                  key={id}
+                  className="border-t border-border"
+                  data-testid="epic-column-group"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={listId}
+                    onClick={() =>
+                      setExpandedGroups((current) => ({
+                        ...current,
+                        [id]: !expanded,
+                      }))
+                    }
+                    className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-ui-body font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring max-lg:min-h-11"
+                  >
+                    <ChevronRight
+                      aria-hidden
+                      className={cn(
+                        "size-4 shrink-0 text-muted-foreground",
+                        expanded && "rotate-90",
+                      )}
+                    />
+                    <span className="min-w-0 break-words">{title}</span>
+                    <span className="shrink-0 text-ui-meta text-muted-foreground tabular-nums">
+                      {cardIds.length}
+                    </span>
+                  </button>
+                  <ul id={listId} hidden={!expanded} className="pb-1 pl-3">
+                    {expanded &&
+                      cardIds.map((cardId) => {
+                        const card = cardById(board.cards, cardId);
+                        return card ? (
+                          <ChildRow
+                            key={cardId}
+                            card={card}
+                            board={board}
+                            onOpen={openChildCard}
+                          />
+                        ) : null;
+                      })}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
+  const labelsSection =
+    labels.length > 0 ? (
+      <section aria-labelledby={`${bodyId}-labels`} className="mt-5">
+        <h3
+          id={`${bodyId}-labels`}
+          className="mb-1 text-ui-label font-semibold text-muted-foreground"
+        >
+          {t("epic.labels")}
+        </h3>
+        <EpicLabelChips labels={labels} />
+      </section>
+    ) : null;
+
+  const content = (
+    <>
+      {completedWarning}
+      {confirmation ?? editor}
+      {confirmation === null ? labelsSection : null}
+    </>
+  );
+
+  if (inPanel) {
+    return (
+      <WorkspacePanel
+        id="epics"
+        title={epic.title}
+        subtitle={board.title}
+        icon={Layers}
+        role="dialog"
+        testId="epic-detail-panel"
+        closeLabel={t("common.close")}
+        actions={actionsMenu}
+        viewKey={epic.id}
+        onEscape={() => {
+          if (confirm !== null) {
+            setConfirm(null);
+            restoreActionsFocus();
+            return true;
+          }
+          if (editing) {
+            setEditing(false);
+            return true;
+          }
+          if (adding) {
+            setAdding(false);
+            return true;
+          }
+          return false;
+        }}
+      >
+        <div className="min-w-0" style={EPIC_THEME}>
+          {meta}
+          {metadata}
+          {progress}
+          <div className="mt-4 min-w-0">{content}</div>
+        </div>
+      </WorkspacePanel>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -280,365 +853,18 @@ export function EpicDetailDialog({
       >
         <header className="relative shrink-0 border-b border-border px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 max-sm:pt-[max(2.25rem,env(safe-area-inset-top))]">
           <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2 pr-20">
-            <div className="group/key inline-flex shrink-0 items-center gap-1">
-              <span className="text-ui-meta text-muted-foreground">{code}</span>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("epic.copyLink")}
-                    onClick={() => void onCopyLink(epic.id).then(setCopyResult)}
-                    className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover/key:opacity-100 focus-visible:opacity-100 no-hover:size-11 no-hover:opacity-100"
-                  >
-                    <Link2 aria-hidden />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
-              </Tooltip>
-            </div>
-            <span
-              className={cn(
-                "rounded-full border px-1.5 text-ui-micro font-semibold",
-                epic.status === "completed"
-                  ? "border-border bg-muted text-muted-foreground"
-                  : "border-(--epic-border) bg-(--epic-surface) text-(--epic-ink)",
-              )}
-            >
-              {t(
-                epic.status === "completed"
-                  ? "epic.statusCompleted"
-                  : "epic.statusActive",
-              )}
-            </span>
+            {meta}
           </div>
-          <span role="status" className="sr-only">
-            {copyResult === null
-              ? null
-              : t(copyResult ? "epic.linkCopied" : "epic.linkCopyError")}
-          </span>
-          {!readOnly && !editing ? (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute top-3 right-12 max-lg:size-11 max-sm:top-[max(1.75rem,env(safe-area-inset-top))]"
-                  aria-label={t("epic.actions")}
-                  data-testid="epic-detail-actions"
-                >
-                  <Ellipsis aria-hidden />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-40">
-                <DropdownMenuItem
-                  disabled={descriptionLoading || descriptionError}
-                  onSelect={() => setEditing(true)}
-                  data-testid="epic-edit"
-                >
-                  <Pencil className="text-muted-foreground" aria-hidden />
-                  {t("epic.editAction")}
-                </DropdownMenuItem>
-                {epic.status === "active" ? (
-                  <DropdownMenuItem
-                    onSelect={() => onRequestComplete(epic.id)}
-                    data-testid="epic-complete"
-                  >
-                    <CheckCircle2
-                      className="text-muted-foreground"
-                      aria-hidden
-                    />
-                    {t("epic.completeAction")}
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem
-                    onSelect={() => onRequestReopen(epic.id)}
-                    data-testid="epic-reopen"
-                  >
-                    <RotateCcw className="text-muted-foreground" aria-hidden />
-                    {t("epic.reopen")}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={() => onRequestDelete(epic.id)}
-                  data-testid="epic-delete"
-                >
-                  <Trash2 aria-hidden />
-                  {t("epic.deleteAction")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
+          {actionsMenu}
           <DialogTitle className="mt-1.5 break-words text-ui-title leading-tight">
             {epic.title}
           </DialogTitle>
-          <DialogDescription asChild>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ui-label text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                {activeOwner ? (
-                  <UserAvatar
-                    userId={activeOwner.userId}
-                    displayName={activeOwner.displayName}
-                    email={activeOwner.email}
-                    color={activeOwner.avatarColor}
-                    avatarPath={activeOwner.avatarPath}
-                    className="size-4 text-[8px]"
-                  />
-                ) : (
-                  <UserRound className="size-3.5" aria-hidden />
-                )}
-                {ownerName ?? t("epic.noOwner")}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays className="size-3.5" aria-hidden />
-                {formatDates(epic, lang, t)}
-              </span>
-            </div>
-          </DialogDescription>
-          <div className="mt-4 flex flex-wrap justify-between gap-x-2 text-ui-label">
-            <span className="text-muted-foreground">
-              {t("epic.progressLabel")}
-            </span>
-            <span className="font-medium tabular-nums">
-              {t("epic.progress", { done, total })}
-            </span>
-          </div>
-          <div
-            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border"
-            role="progressbar"
-            aria-label={t("epic.progressLabel")}
-            aria-valuenow={done}
-            aria-valuemax={Math.max(1, total)}
-            aria-valuetext={t("epic.progress", { done, total })}
-          >
-            <span
-              className="block h-full rounded-full"
-              style={{
-                backgroundColor:
-                  epic.status === "completed"
-                    ? "var(--muted-foreground)"
-                    : "var(--epic-accent)",
-                width: `${total === 0 ? 0 : (done / total) * 100}%`,
-              }}
-            />
-          </div>
+          <DialogDescription asChild>{metadata}</DialogDescription>
+          {progress}
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4">
-          {epic.status === "completed" && openCount > 0 ? (
-            <p
-              role="status"
-              data-testid="epic-completed-open"
-              className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-ui-label text-(--chip-warning)"
-            >
-              {tp("epic.completedWithOpen", openCount)}
-            </p>
-          ) : null}
-
-          {editing ? (
-            descriptionLoading ? (
-              <div role="status" className="space-y-2">
-                <span className="sr-only">{t("common.loading")}</span>
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-            ) : descriptionError ? (
-              // Never initialise the edit form from a failed lazy read: an
-              // empty description would silently overwrite the stored body.
-              <div className="flex flex-col items-start gap-2">
-                <p className="text-ui-body text-muted-foreground">
-                  {t("epic.descriptionUnavailable")}{" "}
-                  <button
-                    type="button"
-                    className="underline underline-offset-2 hover:text-foreground"
-                    onClick={() => {
-                      setRemote({ epicId: epic.id, status: "loading" });
-                      setReload((value) => value + 1);
-                    }}
-                  >
-                    {t("board.retryRead")}
-                  </button>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="max-lg:h-11"
-                  onClick={() => setEditing(false)}
-                >
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            ) : (
-              <EpicForm
-                epic={{
-                  ...epic,
-                  ...(description !== undefined ? { description } : {}),
-                }}
-                members={members}
-                submitLabel={t("epic.saveChanges")}
-                busy={saving}
-                onSubmit={save}
-                onCancel={() => setEditing(false)}
-              />
-            )
-          ) : (
-            <div className="min-w-0 space-y-5">
-              {description || descriptionLoading || descriptionError ? (
-                <section aria-labelledby={`${bodyId}-description`}>
-                  <h3
-                    id={`${bodyId}-description`}
-                    className="mb-1 text-ui-label font-semibold text-muted-foreground"
-                  >
-                    {t("epic.description")}
-                  </h3>
-                  {descriptionLoading ? (
-                    <div role="status" className="space-y-1.5">
-                      <span className="sr-only">{t("common.loading")}</span>
-                      <Skeleton className="h-3 w-full" />
-                      <Skeleton className="h-3 w-4/5" />
-                    </div>
-                  ) : descriptionError ? (
-                    <p className="text-ui-body text-muted-foreground">
-                      {t("epic.descriptionUnavailable")}{" "}
-                      <button
-                        type="button"
-                        className="underline underline-offset-2 hover:text-foreground"
-                        onClick={() => {
-                          setRemote({ epicId: epic.id, status: "loading" });
-                          setReload((value) => value + 1);
-                        }}
-                      >
-                        {t("board.retryRead")}
-                      </button>
-                    </p>
-                  ) : description ? (
-                    <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
-                      {stripMentionMarkup(description)}
-                    </p>
-                  ) : null}
-                </section>
-              ) : null}
-              <section aria-labelledby={bodyId + "-subtasks"}>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h3
-                    id={bodyId + "-subtasks"}
-                    className="text-ui-title font-semibold"
-                  >
-                    {t("epic.subtasksHeading")}
-                  </h3>
-                  {!readOnly ? (
-                    <button
-                      type="button"
-                      disabled={addDisabled}
-                      onClick={() => setAdding(true)}
-                      className={cn(
-                        BOARD_ADD_BUTTON,
-                        "bg-(--epic-surface) text-(--epic-ink) hover:bg-(--epic-track)",
-                      )}
-                      data-testid="epic-add-subtask"
-                    >
-                      <Plus aria-hidden />
-                      {t("epic.addSubtask")}
-                    </button>
-                  ) : null}
-                </div>
-                {adding && !readOnly ? (
-                  <div className="mb-3">
-                    <EpicSubtaskForm
-                      title={t("epic.newSubtask", { title: epic.title })}
-                      onSubmit={(value) => {
-                        if (backlogId === undefined || addDisabled) return;
-                        setExpandedGroups((current) => ({
-                          ...current,
-                          [backlogId]: true,
-                        }));
-                        onAddSubtask(epic.id, value);
-                      }}
-                      onCancel={() => setAdding(false)}
-                    />
-                  </div>
-                ) : null}
-                {groups.length === 0 ? (
-                  <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-ui-label text-muted-foreground">
-                    {t("epic.noCards")}
-                  </p>
-                ) : (
-                  <div>
-                    {groups.map(({ id, title, cardIds }, index) => {
-                      const expanded =
-                        expandedGroups[id] ?? id === defaultGroupId;
-                      const listId = bodyId + "-column-" + index;
-                      return (
-                        <div
-                          key={id}
-                          className="border-t border-border"
-                          data-testid="epic-column-group"
-                        >
-                          <button
-                            type="button"
-                            aria-expanded={expanded}
-                            aria-controls={listId}
-                            onClick={() =>
-                              setExpandedGroups((current) => ({
-                                ...current,
-                                [id]: !expanded,
-                              }))
-                            }
-                            className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-ui-body font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring max-lg:min-h-11"
-                          >
-                            <ChevronRight
-                              aria-hidden
-                              className={cn(
-                                "size-4 shrink-0 text-muted-foreground",
-                                expanded && "rotate-90",
-                              )}
-                            />
-                            <span className="min-w-0 break-words">{title}</span>
-                            <span className="shrink-0 text-ui-meta text-muted-foreground tabular-nums">
-                              {cardIds.length}
-                            </span>
-                          </button>
-                          <ul
-                            id={listId}
-                            hidden={!expanded}
-                            className="pb-1 pl-3"
-                          >
-                            {expanded &&
-                              cardIds.map((cardId) => {
-                                const card = cardById(board.cards, cardId);
-                                return card ? (
-                                  <ChildRow
-                                    key={cardId}
-                                    card={card}
-                                    board={board}
-                                    onOpen={openChildCard}
-                                  />
-                                ) : null;
-                              })}
-                          </ul>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-          {labels.length > 0 ? (
-            <section aria-labelledby={`${bodyId}-labels`} className="mt-5">
-              <h3
-                id={`${bodyId}-labels`}
-                className="mb-1 text-ui-label font-semibold text-muted-foreground"
-              >
-                {t("epic.labels")}
-              </h3>
-              <EpicLabelChips labels={labels} />
-            </section>
-          ) : null}
+          {content}
         </div>
       </DialogContent>
     </Dialog>

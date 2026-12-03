@@ -334,7 +334,14 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
     <button
       type="button"
       title={epic.title}
-      onClick={(event) => onEpicAction?.("open", epic.id, event.currentTarget)}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey) {
+          event.preventDefault();
+          onEpicAction?.("open-new-tab", epic.id, null);
+          return;
+        }
+        onEpicAction?.("open", epic.id, event.currentTarget);
+      }}
       className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left text-ui-body font-semibold leading-tight hover:underline focus-visible:outline-2 focus-visible:outline-ring"
     >
       <span

@@ -1,6 +1,11 @@
 import { matchPath, type Location } from "react-router-dom";
 
-import { EPIC_DETAIL_PARAM, routes } from "@/routes";
+import {
+  EPIC_CREATE_PARAM,
+  EPIC_DETAIL_PARAM,
+  EPIC_LIST_PARAM,
+  routes,
+} from "@/routes";
 import { ACCOUNT_QUERY_PARAM, isAccountSection } from "@/utils/account-nav";
 
 export const WORKSPACE_BOARD = "workspaceBoard";
@@ -36,6 +41,7 @@ export function readWorkspaceRoute({
   const account = params.get(ACCOUNT_QUERY_PARAM);
   const card = boardId && params.get("card");
   const epic = boardId && params.get(EPIC_DETAIL_PARAM);
+  const epicList = boardId && params.get(EPIC_LIST_PARAM);
   const agents = boardId && params.get("agents");
   const history = params.get(COMMENT_HISTORY);
   const attachment = card && params.get(ATTACHMENT_PREVIEW);
@@ -49,9 +55,13 @@ export function readWorkspaceRoute({
           : { kind: "card" as const, id: card }
       : epic
         ? { kind: "epic" as const, id: epic }
-        : isAccountSection(account) && (global || boardId || pathname === "/")
-          ? { kind: "account" as const, section: account }
-          : global;
+        : epicList
+          ? params.get(EPIC_CREATE_PARAM)
+            ? { kind: "epic-create" as const }
+            : { kind: "epic-list" as const }
+          : isAccountSection(account) && (global || boardId || pathname === "/")
+            ? { kind: "account" as const, section: account }
+            : global;
 
   return { boardId, global, screen, params };
 }
@@ -93,10 +103,23 @@ export function clearBoardScreen(params: URLSearchParams) {
     ATTACHMENT_PREVIEW,
     COMMENT_HISTORY,
     EPIC_DETAIL_PARAM,
+    EPIC_LIST_PARAM,
+    EPIC_CREATE_PARAM,
     "agents",
     "approval",
     ACCOUNT_QUERY_PARAM,
   ])
+    params.delete(key);
+  return params;
+}
+
+/**
+ * Close the card layers without losing an epic it was opened from. A card
+ * over an epic (`?epic=e&card=c`) returns to that epic; every other card
+ * screen still closes to the board.
+ */
+export function clearCardScreen(params: URLSearchParams) {
+  for (const key of ["card", "comment", ATTACHMENT_PREVIEW, COMMENT_HISTORY])
     params.delete(key);
   return params;
 }

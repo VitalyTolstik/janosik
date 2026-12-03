@@ -43,7 +43,7 @@ import { ColumnAccentPicker } from "@/components/board/ColumnAccentPicker";
 import { columnAccentVars } from "@/utils/column-accent";
 import { ColumnMenu } from "@/components/board/ColumnMenu";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
-import { EpicListPopover } from "@/components/board/EpicListPopover";
+import { EpicListTrigger } from "@/components/board/EpicListPopover";
 import { EPIC_THEME } from "@/components/board/epic-theme";
 import { RenameColumnDialog } from "@/components/board/RenameColumnDialog";
 import { SortableCard } from "@/components/board/SortableCard";
@@ -733,7 +733,7 @@ function ColumnViewBody({
                 : visibleCount}
             </span>
             {backlog && backlog.epicCount > 0 && epics && isBacklog ? (
-              <EpicListPopover
+              <EpicListTrigger
                 entries={epics}
                 boardId={boardId!}
                 count={backlog.epicCount}
@@ -749,6 +749,13 @@ function ColumnViewBody({
                 }
                 onOpenEpic={(id, focus) => onEpicAction?.("open", id, focus)}
                 onCreate={(focus) => onEpicAction?.("create", null, focus)}
+                onOpenList={(focus, newTab) =>
+                  onEpicAction?.(
+                    newTab ? "open-list-new-tab" : "open-list",
+                    null,
+                    focus,
+                  )
+                }
               />
             ) : null}
             {readOnly ? null : (

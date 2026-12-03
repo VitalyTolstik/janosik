@@ -1,5 +1,13 @@
-import { Search } from "lucide-react";
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Layers, Search } from "lucide-react";
+import {
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
+import type { Board } from "@janosik/shared";
 
 import { EpicDot } from "@/components/board/EpicAssignmentParts";
 import { Button } from "@/components/ui/button";
@@ -22,19 +30,27 @@ import { cn } from "@/lib/utils";
 import { useBoardMember } from "@/store/board-live";
 import { userLabel } from "@/utils/avatar";
 import type { BacklogEpic } from "@/utils/backlog-rows";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 
 type EpicTab = "all" | "active" | "completed";
 
 const TABS: EpicTab[] = ["all", "active", "completed"];
 
+function isModifierClick(event: MouseEvent<HTMLElement>) {
+  return event.metaKey || event.ctrlKey || event.shiftKey;
+}
+
 function EpicListRow({
   entry,
   boardId,
   onOpen,
+  onOpenNewTab,
 }: {
   entry: BacklogEpic;
   boardId: string;
   onOpen: () => void;
+  onOpenNewTab?: () => void;
 }) {
   const { t, tp } = useI18n();
   const owner = useBoardMember(boardId, entry.epic.ownerId);
@@ -47,7 +63,19 @@ function EpicListRow({
         type="button"
         data-testid="epic-list-row"
         data-epic-id={entry.epic.id}
-        onClick={onOpen}
+        onClick={(event) => {
+          if (isModifierClick(event) && onOpenNewTab) {
+            event.preventDefault();
+            onOpenNewTab();
+            return;
+          }
+          onOpen();
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1 || !onOpenNewTab) return;
+          event.preventDefault();
+          onOpenNewTab();
+        }}
         className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <EpicDot />
@@ -99,18 +127,19 @@ function EpicListRow({
   );
 }
 
-function EpicListPanel({
+/** Search, status tabs and rows; the footer create action lives in the shell. */
+function EpicListContent({
   entries,
   boardId,
-  readOnly,
   onOpenEpic,
-  onCreate,
+  onOpenEpicNewTab,
+  className,
 }: {
   entries: ReadonlyMap<string, BacklogEpic>;
   boardId: string;
-  readOnly: boolean;
   onOpenEpic: (id: string) => void;
-  onCreate: () => void;
+  onOpenEpicNewTab?: (id: string) => void;
+  className?: string;
 }) {
   const { t } = useI18n();
   const searchId = useId();
@@ -146,7 +175,7 @@ function EpicListPanel({
   };
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="shrink-0 space-y-2 border-b border-border px-3 pb-2 pt-3">
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
@@ -205,6 +234,7 @@ function EpicListPanel({
         role="tabpanel"
         aria-label={t("epic.listTitle")}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
+        data-testid="epic-list-scroll"
       >
         {rows.length === 0 ? (
           <p className="px-3 py-6 text-center text-ui-label text-muted-foreground">
@@ -218,11 +248,43 @@ function EpicListPanel({
                 entry={entry}
                 boardId={boardId}
                 onOpen={() => onOpenEpic(entry.epic.id)}
+                onOpenNewTab={
+                  onOpenEpicNewTab
+                    ? () => onOpenEpicNewTab(entry.epic.id)
+                    : undefined
+                }
               />
             ))}
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The legacy popover/bottom-sheet content, kept for standalone boards. */
+function EpicListPanel({
+  entries,
+  boardId,
+  readOnly,
+  onOpenEpic,
+  onCreate,
+}: {
+  entries: ReadonlyMap<string, BacklogEpic>;
+  boardId: string;
+  readOnly: boolean;
+  onOpenEpic: (id: string) => void;
+  onCreate: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <EpicListContent
+        entries={entries}
+        boardId={boardId}
+        onOpenEpic={onOpenEpic}
+        className="flex-1"
+      />
       {readOnly ? null : (
         <div className="shrink-0 border-t border-border p-1">
           <Button
@@ -240,13 +302,64 @@ function EpicListPanel({
   );
 }
 
+/** RP-07: the epic list itself, mounted in the shared right workspace panel. */
+export function EpicListWorkspacePanel({
+  board,
+  entries,
+  readOnly,
+  onOpenEpic,
+  onOpenEpicNewTab,
+  onCreate,
+}: {
+  board: Board;
+  entries: ReadonlyMap<string, BacklogEpic>;
+  readOnly: boolean;
+  onOpenEpic: (id: string) => void;
+  onOpenEpicNewTab: (id: string) => void;
+  onCreate: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <WorkspacePanel
+      id="epics"
+      title={t("epic.listTitle")}
+      subtitle={board.title}
+      icon={Layers}
+      role="dialog"
+      testId="epic-list-panel"
+      closeLabel={t("common.close")}
+      fill
+      flush
+      footer={
+        readOnly ? undefined : (
+          <Button
+            type="button"
+            className="w-full justify-start max-lg:h-11"
+            onClick={onCreate}
+            data-testid="epic-list-new"
+          >
+            {t("epic.newAction")}
+          </Button>
+        )
+      }
+    >
+      <EpicListContent
+        entries={entries}
+        boardId={board.id}
+        onOpenEpic={onOpenEpic}
+        onOpenEpicNewTab={onOpenEpicNewTab}
+        className="h-full"
+      />
+    </WorkspacePanel>
+  );
+}
+
 /**
- * The Backlog `Epics N` chip (E4). Desktop opens a compact popover; at 390
- * the same panel becomes a full-width bottom sheet with a dialog focus trap.
- * Rows close the surface and open the epic detail; `+ New epic` opens the
- * create dialog.
+ * The Backlog `Epics N` chip. Inside the workspace shell a plain click opens
+ * the epic list panel (modifier/middle click opens a separate tab); a
+ * standalone BoardSection keeps the historical popover and bottom sheet.
  */
-export function EpicListPopover({
+export function EpicListTrigger({
   entries,
   boardId,
   count,
@@ -254,6 +367,7 @@ export function EpicListPopover({
   title,
   onOpenEpic,
   onCreate,
+  onOpenList,
 }: {
   entries: ReadonlyMap<string, BacklogEpic>;
   boardId: string;
@@ -262,11 +376,21 @@ export function EpicListPopover({
   title?: string;
   onOpenEpic: (id: string, focus: HTMLElement | null) => void;
   onCreate: (focus: HTMLElement | null) => void;
+  onOpenList?: (focus: HTMLElement | null, newTab: boolean) => void;
 }) {
   const { t, tp } = useI18n();
   const mobile = useMediaQuery("(max-width: 639px)");
+  const workspace = useOptionalWorkspacePanel();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const openList = (event: MouseEvent<HTMLButtonElement> | null) => {
+    if (workspace && onOpenList) {
+      onOpenList(triggerRef.current, event !== null && isModifierClick(event));
+      return true;
+    }
+    return false;
+  };
 
   const trigger = (
     <button
@@ -274,11 +398,22 @@ export function EpicListPopover({
       type="button"
       data-testid="epic-list-trigger"
       aria-haspopup="dialog"
-      aria-expanded={open}
+      aria-expanded={workspace ? undefined : open}
       aria-label={`${tp("epic.codeCount", count)} — ${t("epic.listFor", {
         count,
       })}`}
       title={title ?? tp("epic.codeCount", count)}
+      onClick={(event) => {
+        if (openList(event)) event.preventDefault();
+        else setOpen(true);
+      }}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        if (workspace && onOpenList) {
+          event.preventDefault();
+          onOpenList(triggerRef.current, true);
+        }
+      }}
       className="group inline-flex max-w-24 shrink-0 cursor-pointer items-center justify-center text-ui-micro font-bold text-(--epic-ink) focus-visible:outline-none max-lg:min-h-11 max-lg:min-w-11"
     >
       {/* The 44px touch target stays on the button; the visible pill must not
@@ -291,6 +426,8 @@ export function EpicListPopover({
       </span>
     </button>
   );
+
+  if (workspace && onOpenList) return trigger;
 
   const close = () => setOpen(false);
   const panel = (
