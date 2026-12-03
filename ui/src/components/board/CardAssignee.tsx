@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useI18n } from "@/i18n";
-import { cn } from "@/lib/utils";
 import { useBoardActions } from "@/store/BoardContext";
 import { useBoardMembersList } from "@/store/board-live";
 import { splitHighlight } from "@/utils/filter";
@@ -41,7 +40,6 @@ export function CardAssignee({
   assigneeId,
   readOnly = false,
   variant = "row",
-  compact = false,
 }: {
   /** The board whose roster the search runs over. */
   boardId: string;
@@ -55,13 +53,6 @@ export function CardAssignee({
    * variant renders only the trigger and popover (no row label/readout).
    */
   variant?: "row" | "avatar";
-  /**
-   * The tile is in compact density. The "Card actions" button occupies the
-   * compact card's top-right corner (always on touch, on focus at desktop),
-   * which overlaps the bottom-right avatar; reserve its lane so both stay
-   * tappable.
-   */
-  compact?: boolean;
 }) {
   const { t } = useI18n();
   const { setCardAssign } = useBoardActions();
@@ -158,10 +149,7 @@ export function CardAssignee({
                   onMouseDown={(event) => event.stopPropagation()}
                   onTouchStart={(event) => event.stopPropagation()}
                   onClick={(event) => event.stopPropagation()}
-                  className={cn(
-                    "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2 max-lg:-translate-y-px max-lg:after:hidden max-lg:focus-visible:ring-inset max-lg:focus-visible:ring-offset-0",
-                    compact && "mr-10",
-                  )}
+                  className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2 max-lg:-translate-y-px max-lg:after:hidden max-lg:focus-visible:ring-inset max-lg:focus-visible:ring-offset-0"
                 >
                   <CircleUserRound className="h-3.5 w-3.5" aria-hidden />
                 </button>

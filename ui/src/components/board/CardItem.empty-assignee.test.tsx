@@ -174,10 +174,12 @@ describe("empty assignee avatar (JC-025)", () => {
     expect(button.className).toContain("max-lg:focus-visible:ring-inset");
   });
 
-  it("reserves the compact card-actions lane", () => {
+  it("keeps the empty avatar in the compact meta row", () => {
     renderCard({ compact: true });
 
-    expect(emptyAvatar().classList.contains("mr-10")).toBe(true);
+    expect(screen.getByTestId("card-compact-meta")).toContainElement(
+      emptyAvatar(),
+    );
   });
 
   it("keeps the labels row clear of the 44px empty avatar", () => {

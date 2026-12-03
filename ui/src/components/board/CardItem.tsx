@@ -366,7 +366,7 @@ function CardItemView({
         className={cn(
           "group relative cursor-pointer overflow-hidden rounded-lg border border-border/70 bg-card shadow-sm transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-md",
           compact
-            ? "flex h-16 flex-col justify-center gap-0.5 px-3 py-1.5"
+            ? "flex h-16 flex-col justify-center gap-0.5 px-3 py-1"
             : "flex h-[132px] flex-col gap-1 px-3 py-2",
           (selectionMode || selected) && "pl-9 max-lg:pl-12",
           selected &&
@@ -534,21 +534,15 @@ function CardItemView({
                 style={{ background: coverBackground(card.cover) }}
               />
             ) : null}
-            <span
-              data-testid="card-issue-key"
-              className="flex h-4 shrink-0 items-center truncate text-ui-micro font-semibold leading-4 tracking-wide text-muted-foreground"
-              title={card.issueKey}
-            >
-              {card.issueKey}
-            </span>
             <div className="flex min-h-6 min-w-0 items-center gap-2">
-              <p
-                title={card.title}
-                data-testid="card-title"
-                className="min-w-0 flex-1 truncate text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]"
+              <span
+                data-testid="card-issue-key"
+                className="flex h-4 shrink-0 items-center truncate text-ui-micro font-semibold leading-4 tracking-wide text-muted-foreground"
+                title={card.issueKey}
               >
-                <HighlightedText text={card.title} query={highlight ?? ""} />
-              </p>
+                {card.issueKey}
+              </span>
+              {epicChip ? <EpicChip {...epicChip} showTitle={false} /> : null}
               <div
                 data-testid="card-compact-meta"
                 className="ml-auto flex shrink-0 items-center gap-1.5"
@@ -596,9 +590,6 @@ function CardItemView({
                     {done}/{total}
                   </span>
                 ) : null}
-                {epicChip ? (
-                  <EpicChip {...epicChip} showTitle={showEpicTitle} />
-                ) : null}
                 <PriorityBadge priority={priority} />
                 {card.assigneeId ? (
                   <AssigneeBadge
@@ -610,7 +601,6 @@ function CardItemView({
                     boardId={boardId}
                     cardId={card.id}
                     variant="avatar"
-                    compact
                   />
                 ) : null}
                 {/* Foreign-change dot only — the animated ring is full-face. */}
@@ -624,6 +614,13 @@ function CardItemView({
                 ) : null}
               </div>
             </div>
+            <p
+              title={card.title}
+              data-testid="card-title"
+              className="w-full min-w-0 truncate text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]"
+            >
+              <HighlightedText text={card.title} query={highlight ?? ""} />
+            </p>
           </>
         ) : (
           <>
@@ -793,7 +790,6 @@ function CardItemView({
                     boardId={boardId}
                     cardId={card.id}
                     variant="avatar"
-                    compact={compact}
                   />
                 ) : null}
               </div>
