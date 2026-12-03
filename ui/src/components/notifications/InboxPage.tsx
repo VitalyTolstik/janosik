@@ -150,16 +150,16 @@ const MAX_INBOX_PAGE_SIZE = 100;
 
 /**
  * A soft poll keeps the rows the reader already revealed. Once older pages
- * were loaded, ask for one more row than they hold: the fresh window then
- * covers any burst of new notifications without carrying an old cursor over a
- * gap. A new-burst page this large is still bounded, and the server's fresh
- * cursor continues from its last row.
+ * were loaded, re-read exactly that many newest rows: the server's fresh
+ * cursor then continues from the window's tail, so a burst of new
+ * notifications cannot leave an unfetched gap and the window cannot grow on
+ * every poll.
  */
 function softPageLimit(previous: AttentionNotificationPage | null): number {
   if (previous === null || previous.items.length <= INBOX_PAGE_SIZE) {
     return INBOX_PAGE_SIZE;
   }
-  return Math.min(MAX_INBOX_PAGE_SIZE, previous.items.length + 1);
+  return Math.min(MAX_INBOX_PAGE_SIZE, previous.items.length);
 }
 
 export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
@@ -332,6 +332,12 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         setLoadingMore(false);
         setLoading(true);
         setPage(null);
+      } else {
+        // A soft snapshot replaces the window; an in-flight Show more is
+        // relative to the old cursor and must not merge into the new one.
+        moreRequest.current += 1;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
       }
       setPageError(false);
       try {
@@ -340,8 +346,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           unreadOnly: unreadOnlyRef.current,
           // The first page is deliberately small; "Show more" follows the
           // server cursor instead of fetching the whole history up front. A
-          // soft refresh widens only to the rows already revealed plus one, so
-          // a new-notification burst cannot leave an unfetched gap.
+          // soft refresh widens only to the rows already revealed, so a
+          // new-notification burst cannot leave an unfetched gap.
           limit: soft ? softPageLimit(pageStateRef.current) : INBOX_PAGE_SIZE,
         });
         if (request !== pageRequest.current) return;
@@ -359,6 +365,11 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         }
         setPage(next);
         setCounts(next.counts);
+        if (soft) {
+          moreRequest.current += 1;
+          loadingMoreRef.current = false;
+          setLoadingMore(false);
+        }
       } catch {
         if (request === pageRequest.current) setPageError(true);
       } finally {
@@ -489,22 +500,33 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
             const item = readIds.current.has(event.item.id)
               ? { ...event.item, readAt: event.item.readAt ?? Date.now() }
               : event.item;
+            const inserted = !current.items.some((row) => row.id === item.id);
+            const limit =
+              current.items.length > INBOX_PAGE_SIZE
+                ? current.items.length + 1
+                : INBOX_PAGE_SIZE;
             const result = applyNotificationCreated(
               current,
               countsRef.current,
               item,
               tabAsFilter(activeTabRef.current),
               unreadOnlyRef.current,
-              // A first-page frame keeps the page at ten; once the reader has
-              // revealed older rows, keep them instead of collapsing.
-              current.items.length > INBOX_PAGE_SIZE
-                ? current.items.length + 1
-                : INBOX_PAGE_SIZE,
+              limit,
             );
             pageStateRef.current = result.page;
             countsRef.current = result.counts;
             setPage(result.page);
             if (result.counts !== null) setCounts(result.counts);
+            // A full first page was trimmed: its old cursor starts after the
+            // row that just fell off. Re-read the visible window so the
+            // server hands back a cursor after the new tenth row.
+            if (
+              inserted &&
+              current.items.length >= limit &&
+              result.page.items.some((row) => row.id === item.id)
+            ) {
+              void loadPage(activeTabRef.current, true);
+            }
           } else {
             void loadPage(activeTabRef.current, true);
           }
