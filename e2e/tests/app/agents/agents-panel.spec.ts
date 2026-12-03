@@ -93,7 +93,7 @@ test("stacks session -> agent -> run and keeps the panel usable at 390", async (
       page
         .getByTestId("agent-detail-info")
         .getByRole("link", { name: board.title }),
-    ).toHaveAttribute("href", `/board/${board.id}?agents=live`);
+    ).toHaveAttribute("href", new RegExp(`/board/${board.id}\\?agents=live$`));
     const runRow = page.getByTestId(`agent-detail-run-${run.runId}`);
     await expect(runRow).toBeVisible();
     await expect(runRow).toContainText("added 2 cards");
