@@ -146,9 +146,6 @@ test("keeps the Russian session row inside the 464–568 panel", async ({
   playwright,
   testIp,
 }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("janosik-lang", "ru");
-  });
   const agent = await createAgentSession(playwright, board, testIp, {
     tokenName: "RU panel agent",
     sessionName: "RU panel session",
@@ -156,6 +153,9 @@ test("keeps the Russian session row inside the 464–568 panel", async ({
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await board.open(page);
+    await page.evaluate(() => {
+      localStorage.setItem("janosik-lang", "ru");
+    });
     await page.goto(
       new URL(`agents?section=sessions&board=${board.id}`, appUrl).href,
     );
