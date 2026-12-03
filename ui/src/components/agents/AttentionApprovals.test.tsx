@@ -214,10 +214,10 @@ describe("AttentionApprovals", () => {
     const header = (
       await screen.findByTestId("agents-approval-detail")
     ).querySelector("header");
-    expect(header?.className).toContain("pt-[11px]");
-    expect(header?.className).toContain("pb-[9px]");
-    const subRow = header?.querySelector("div[class*='-mt-0.5']");
-    expect(subRow?.className).toContain("mb-2");
+    expect(header?.className).toContain("pt-3.5");
+    expect(header?.className).toContain("pb-2.5");
+    const subRow = header?.querySelector("div[class*='mt-1.5']");
+    expect(subRow?.className).toContain("mb-2.5");
   });
   beforeEach(() => {
     vi.clearAllMocks();

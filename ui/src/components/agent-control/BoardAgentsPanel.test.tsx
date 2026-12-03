@@ -205,6 +205,18 @@ describe("BoardAgentsPanel (RP-05)", () => {
     expect(screen.getByTestId("board-agents-all")).toBeVisible();
   });
 
+  it("keeps the compact Live tab free of the desktop pause explainer", async () => {
+    renderPanel("/board/board-1?agents=live");
+    expect(await screen.findByText("Release bot")).toBeVisible();
+    expect(
+      screen.queryByText(
+        "Pause is a board-wide safety switch, not a policy change. In-flight finishes; claims stay.",
+      ),
+    ).toBeNull();
+    expect(screen.queryByTestId("pause-footer-note")).toBeNull();
+    expect(screen.queryByTestId("pause-semantics")).toBeNull();
+  });
+
   it("ignores a detail id that belongs to another tab", async () => {
     renderPanel("/board/board-1?agents=inbox&run=run-from-another-tab");
     await screen.findByTestId("agent-control-dialog");

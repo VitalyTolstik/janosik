@@ -107,6 +107,39 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const wideRail = useMediaQuery("(min-width: 768px)");
   const verticalRail = !embedded && wideRail;
   const pageRef = useRef<HTMLElement | null>(null);
+
+  // The embedded section nav is sticky. Native focus scrolling treats an
+  // element under the sticky nav as visible, so bring keyboard focus back
+  // below the nav before its outline is painted.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!embedded || page === null) return;
+    const scroller = page.closest<HTMLElement>(".workspace-panel-scroll");
+    if (scroller === null) return;
+    let timer: number | undefined;
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const nav = page.querySelector<HTMLElement>("aside");
+      if (nav === null || nav.contains(target)) return;
+      const adjust = () => {
+        const navRect = nav.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        if (targetRect.top < navRect.bottom) {
+          scroller.scrollTop -= navRect.bottom - targetRect.top + 8;
+        }
+      };
+      adjust();
+      // Native focus scrolling may run after focusin; correct it once more.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(adjust, 0);
+    };
+    page.addEventListener("focusin", onFocus);
+    return () => {
+      window.clearTimeout(timer);
+      page.removeEventListener("focusin", onFocus);
+    };
+  }, [embedded]);
   const [params, setParams] = useSearchParams();
   const state = useAgentSessions();
   const { agentControl } = useBoardLive();
@@ -1028,7 +1061,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
         className={cn(
           "flex shrink-0 flex-col border-b border-border bg-[color-mix(in_oklab,var(--surface)_58%,var(--background))]",
           embedded
-            ? "px-2.5 py-1.5"
+            ? "sticky top-0 z-20 px-2.5 py-1.5"
             : "px-[10px] pt-4 pb-3 md:w-[198px] md:border-r md:border-b-0 xl:w-[222px] max-md:px-[9px] max-md:pt-1.5 max-md:pb-1.5",
         )}
       >
@@ -1081,7 +1114,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 onClick={() => setSection(item)}
                 data-testid={`agents-section-${item}`}
                 className={cn(
-                  "flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground hover:bg-hover hover:text-foreground md:min-h-[36px] md:flex-none max-md:min-h-11 max-md:flex-none max-md:gap-2 max-md:rounded-[5px]",
+                  "flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground hover:bg-hover hover:text-foreground min-[1025px]:min-h-[36px] md:flex-none max-md:min-h-11 max-md:flex-none max-md:gap-2 max-md:rounded-[5px]",
                   section === item &&
                     "border-border bg-surface text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-surface",
                 )}

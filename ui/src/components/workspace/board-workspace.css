@@ -121,6 +121,12 @@
   scrollbar-width: thin;
 }
 
+/* The embedded agents nav is sticky, so keyboard/scrollIntoView targets need
+   to stop below it instead of being hidden underneath. */
+.workspace-panel-scroll:has(.agents-in-workspace) {
+  scroll-padding-top: 72px;
+}
+
 /* The inbox owns its own list scrollport: the panel chrome must not scroll
    underneath the sticky category strip. */
 .workspace-panel-scroll--fill {

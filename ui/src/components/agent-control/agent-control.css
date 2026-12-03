@@ -1386,11 +1386,11 @@ html[lang="ru"] .agent-control-surface .ac-title {
   min-width: 0;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  padding: 0 8px 0 10px;
+  background: color-mix(in oklab, var(--surface) 58%, var(--background));
+  padding: 6px 8px 6px 10px;
 }
 
 .ac-panel-tabs {
@@ -1398,7 +1398,7 @@ html[lang="ru"] .agent-control-surface .ac-title {
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1523,12 +1523,22 @@ html[lang="ru"] .agent-control-surface .ac-title {
 }
 
 @media (max-width: 480px) {
-  .ac-panel-status {
-    display: none;
-  }
-
   .ac-panel-tabs-row {
     padding-right: 4px;
+  }
+}
+
+/* At phone widths the three RU tabs are wider than the panel. Trim the
+   shared tab metrics slightly so the active tab stays fully visible; the
+   selected-tab scroll effect remains the fallback for longer locales. */
+@media (max-width: 400px) {
+  .ac-panel-tabs-row {
+    padding-left: 6px;
+  }
+
+  .ac-panel-tab {
+    gap: 6px;
+    padding-inline: 6px;
   }
 }
 

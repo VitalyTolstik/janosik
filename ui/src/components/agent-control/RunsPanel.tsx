@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowUpRight, History, Info, Loader2, RefreshCw } from "lucide-react";
+import { ArrowUpRight, History, Info, RefreshCw } from "lucide-react";
 import type {
   AgentSessionDto,
   BoardRole,
@@ -11,6 +11,7 @@ import type {
 import { api, isApiEnabled } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
+import { ShowMoreButton } from "@/components/ui/show-more-button";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -518,7 +519,7 @@ export function RunsPanel({
                 conflicts={displayedConflicts}
                 groupMode="day"
               />
-              <div className="flex items-center justify-between gap-2 px-2.5 py-2.5 text-ui-meta text-muted-foreground">
+              <div className="px-2 py-2.5 text-ui-meta text-muted-foreground">
                 <span
                   data-testid="agent-runs-total"
                   data-shown={shown}
@@ -527,19 +528,14 @@ export function RunsPanel({
                 >
                   {t("agents.runs.shownOf", { shown, total })}
                 </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid="agent-runs-more"
-                  disabled={runs.loadingMore || !canLoadMore}
-                  onClick={() => void loadMore()}
-                  className="h-6 min-h-0 rounded-[5px] px-[7px] text-ui-meta font-[650] leading-none max-md:h-11 max-md:min-h-11"
-                >
-                  {runs.loadingMore ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                  ) : null}
-                  {t("agentControl.runs.loadMore")}
-                </Button>
+                {canLoadMore ? (
+                  <ShowMoreButton
+                    testId="agent-runs-more"
+                    loading={runs.loadingMore}
+                    onClick={() => void loadMore()}
+                    className="mt-2"
+                  />
+                ) : null}
               </div>
             </>
           )}

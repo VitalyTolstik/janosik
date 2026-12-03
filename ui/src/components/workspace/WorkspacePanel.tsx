@@ -22,7 +22,7 @@ interface WorkspacePanelProps {
   id: string;
   title: string;
   icon: LucideIcon;
-  subtitle?: string;
+  subtitle?: ReactNode;
   /** Accessible name when the visible title is an identifier (card key). */
   ariaLabel?: string;
   /** Card screens behave like a non-modal dialog; global panels stay asides. */
@@ -247,10 +247,10 @@ export function WorkspacePanel({
             >
               {title}
             </h2>
-            {subtitle ? (
-              <p className="mt-0.5 text-ui-meta text-muted-foreground">
+            {subtitle !== undefined ? (
+              <div className="mt-0.5 text-ui-meta text-muted-foreground">
                 {subtitle}
-              </p>
+              </div>
             ) : null}
           </div>
           {actions}
