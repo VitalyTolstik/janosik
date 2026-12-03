@@ -73,15 +73,26 @@ function QueueSkeleton() {
 
 export function ApprovalsPanel({
   queueState,
+  narrow = false,
 }: {
   queueState: BoardApprovalQueue;
+  /** RP-05: force the one-pane list/detail layout inside the right panel. */
+  narrow?: boolean;
 }) {
   const { t, lang } = useI18n();
   const { board } = useBoardState();
   const [params, setParams] = useSearchParams();
-  const mobile = useMediaQuery("(max-width: 760px)");
-  const [filter, setFilter] = useState<ApprovalFilter>("needs");
-  const [search, setSearch] = useState("");
+  const viewportMobile = useMediaQuery("(max-width: 760px)");
+  const mobile = narrow || viewportMobile;
+  const initialFilter = params.get("approvalFilter");
+  const [filter, setFilter] = useState<ApprovalFilter>(
+    initialFilter === "decided" || initialFilter === "all"
+      ? initialFilter
+      : "needs",
+  );
+  const [search, setSearch] = useState(
+    () => params.get("approvalSearch") ?? "",
+  );
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     params.get("approval"),
   );
@@ -216,6 +227,14 @@ export function ApprovalsPanel({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- close the sheet once the loaded queue has no selectable row
     if (selectedId === null) setMobileDetailOpen(false);
   }, [current, mobile, selectedId]);
+  useEffect(() => {
+    if (!narrow) return;
+    // The workspace panel header owns Back in the embedded panel. The URL is
+    // the source of truth, so clearing `approval` closes the detail pane and
+    // selecting a row opens it.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follow the shared URL
+    setMobileDetailOpen(requestedApprovalId !== null);
+  }, [narrow, requestedApprovalId]);
   const loadingList = current === null;
   const pendingRows = useMemo(
     () =>
@@ -273,21 +292,37 @@ export function ApprovalsPanel({
     setParams(next, { replace: true });
   };
 
+  const writeView = (nextFilter: ApprovalFilter, nextSearch: string) => {
+    const next = new URLSearchParams(params);
+    if (nextFilter === "needs") next.delete("approvalFilter");
+    else next.set("approvalFilter", nextFilter);
+    if (nextSearch.trim() === "") next.delete("approvalSearch");
+    else next.set("approvalSearch", nextSearch);
+    next.delete("approval");
+    setParams(next, { replace: true });
+  };
+
   const changeFilter = (next: ApprovalFilter) => {
     setFilter(next);
     setSelectedId(null);
-    dropApprovalParam();
+    writeView(next, search);
   };
 
   const changeSearch = (next: string) => {
     setSearch(next);
     setSelectedId(null);
-    dropApprovalParam();
+    writeView(filter, next);
   };
 
   const clearSearchAndFilter = () => {
-    changeSearch("");
-    changeFilter("needs");
+    setSearch("");
+    setFilter("needs");
+    setSelectedId(null);
+    const next = new URLSearchParams(params);
+    next.delete("approvalFilter");
+    next.delete("approvalSearch");
+    next.delete("approval");
+    setParams(next, { replace: true });
   };
 
   const selectApproval = (id: string, openDetail = true) => {
@@ -356,7 +391,7 @@ export function ApprovalsPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="ac-toolbar">
+      <div className={cn("ac-toolbar", narrow && mobileDetailOpen && "hidden")}>
         <h3>{t("agents.approvals.title")}</h3>
         <div
           role="group"
@@ -416,6 +451,7 @@ export function ApprovalsPanel({
         )}
       >
         <div
+          data-workspace-scroll="agent-approvals"
           className={cn(
             "ac-list",
             (loadingList || listError) && "!w-full !border-r-0",
@@ -551,10 +587,25 @@ export function ApprovalsPanel({
                 }
                 footerActive={!mobile || mobileDetailOpen}
                 focusBack={mobile && mobileDetailOpen}
-                onBack={() => setMobileDetailOpen(false)}
+                onBack={
+                  narrow
+                    ? undefined
+                    : () => {
+                        setMobileDetailOpen(false);
+                        setSelectedId(null);
+                        dropApprovalParam();
+                      }
+                }
                 onChanged={() => {
-                  if (selectedId !== null)
+                  if (narrow) {
+                    // The panel is one pane: return to the list after a
+                    // decision so the filter/search toolbar is reachable.
+                    setMobileDetailOpen(false);
+                    setSelectedId(null);
+                    dropApprovalParam();
+                  } else if (selectedId !== null) {
                     selectApproval(selectedId, mobileDetailOpen);
+                  }
                   void reload();
                 }}
               />

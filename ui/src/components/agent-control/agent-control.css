@@ -1371,3 +1371,230 @@ html[lang="ru"] .agent-control-surface .ac-title {
     width: 360px;
   }
 }
+
+/* RP-05: board agent control inside the shared workspace panel ------------ */
+.agent-control-surface.ac-panel {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.ac-panel-tabs-row {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  padding: 0 8px 0 10px;
+}
+
+.ac-panel-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ac-panel-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ac-panel-tab {
+  flex: none;
+  white-space: nowrap;
+}
+
+.ac-panel .ac-content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* The panel is only 464-568 px wide even on a desktop viewport, so a
+   list + 316 px detail split cannot fit. Use the same one-pane master/detail
+   contract as the phone modal, independent of the viewport media query. */
+.ac-panel .ac-split {
+  position: relative;
+}
+
+.ac-panel .ac-list {
+  width: 100%;
+  border-right: 0;
+}
+
+.ac-panel .ac-detail {
+  display: none;
+}
+
+.ac-panel .ac-split.is-detail-open .ac-list {
+  display: none;
+}
+
+.ac-panel .ac-split.is-detail-open .ac-detail {
+  display: flex;
+  flex: 1;
+}
+
+.ac-panel .ac-toolbar {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 9px;
+}
+
+.ac-panel .ac-toolbar h3 {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.ac-panel .ac-search {
+  flex: 1 1 130px;
+  min-width: 110px;
+}
+
+.ac-panel .ac-foot,
+.ac-panel .ac-foot-static {
+  min-height: 0;
+  border-top: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.ac-panel .ac-foot .ac-foot-note,
+.ac-panel .ac-foot .ac-foot-mobile-hint {
+  font-size: 12px;
+}
+
+.ac-panel-footer {
+  display: flex;
+  min-height: 49px;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in oklab, var(--surface) 88%, var(--background));
+  padding: 7px 12px calc(7px + env(safe-area-inset-bottom));
+}
+
+.ac-panel-footer-dynamic {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.ac-panel-footer-dynamic:empty {
+  display: none;
+}
+
+.ac-panel-footer-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.ac-panel-footer-link:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.ac-panel-footer-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .ac-panel-status {
+    display: none;
+  }
+
+  .ac-panel-tabs-row {
+    padding-right: 4px;
+  }
+}
+
+/* The 464-568 px panel is narrower than the modal's tablet breakpoints.
+   Stack the Live status copy and its actions instead of squeezing the copy
+   into a 100 px column beside the buttons. */
+.ac-panel .live-status-card {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ac-panel .live-status-main {
+  flex-basis: calc(100% - 38px);
+}
+
+.ac-panel .live-status-actions {
+  width: 100%;
+  margin-left: 0;
+  margin-top: 2px;
+  justify-content: flex-start;
+}
+
+.ac-panel .live-status-actions .btn {
+  min-height: 36px;
+}
+
+.ac-panel .ac-foot {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ac-panel .ac-foot .ac-foot-actions {
+  margin-left: auto;
+}
+
+/* Inline confirmations inside the Live panel: the same content as the old
+   board-pause/agent-action dialogs, but they stay in the shared surface. */
+.ac-panel-confirm {
+  flex: none;
+  margin: 8px 10px 0;
+  border: 1px solid color-mix(in oklab, var(--warning) 40%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--warning) 5%, var(--surface));
+  padding: 10px;
+}
+
+@media (max-width: 1024px) {
+  .ac-panel .live-status-actions .btn {
+    min-height: 44px;
+  }
+}
+
+/* The 1600px modal rule widens the run list for the old dialog; the shared
+   panel must keep the single-column width at every viewport. */
+.ac-panel .ac-content [data-testid="agent-run-list"] {
+  width: 100%;
+}
+
+/* The generic .agent-control-surface .ac-toolbar rule sets display:flex; it
+   otherwise beats Tailwind's one-class .hidden when a detail is open. */
+.ac-panel .ac-toolbar.hidden {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .ac-panel-footer-link {
+    min-height: 44px;
+  }
+}

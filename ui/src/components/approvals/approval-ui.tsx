@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -436,6 +436,7 @@ export function ApprovalDecisionForm({
   layout?: "stacked" | "inline";
 }) {
   const { t } = useI18n();
+  const approveButtonRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"reject" | null>(initialMode);
   const [approveOpen, setApproveOpen] = useState(false);
   const [comment, setComment] = useState("");
@@ -522,6 +523,82 @@ export function ApprovalDecisionForm({
     );
   }
 
+  if (layout === "inline" && approveOpen) {
+    const closeApprove = () => {
+      setApproveOpen(false);
+      window.requestAnimationFrame(() => approveButtonRef.current?.focus());
+    };
+    return (
+      <div
+        role="group"
+        aria-label={t("agents.approvals.approveTitle")}
+        data-testid="approval-approve-dialog"
+        data-inline="true"
+        className="rounded-[7px] border border-warning/40 bg-[color-mix(in_oklab,var(--warning)_6%,var(--surface))] p-2.5"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          closeApprove();
+        }}
+      >
+        <div className="flex items-start gap-2">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] border border-border bg-background/40 text-muted-foreground">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <b className="block text-ui-label font-[650] leading-[1.35]">
+              {t("agents.approvals.approveTitle")}
+            </b>
+            <p className="mt-0.5 text-ui-meta leading-[1.45] text-muted-foreground">
+              {t("agents.approvals.approveDescription")}
+            </p>
+          </div>
+        </div>
+        <div className="mt-2 rounded-r-[5px] border-l-2 border-warning bg-[color-mix(in_oklab,var(--warning)_6%,transparent)] px-2 py-1.5 text-ui-meta leading-[1.5] text-foreground">
+          <b className="font-[650]">
+            {impactTitle ?? t("agents.approvals.approveImpactTitle")}
+          </b>{" "}
+          {impactText ?? t("agents.approvals.approveImpactBody")}
+        </div>
+        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 rounded-[5px] border border-border bg-background/30 px-1.5 py-1">
+          <code
+            title={planHash}
+            className="min-w-0 flex-1 overflow-hidden font-mono text-ui-micro whitespace-nowrap text-ellipsis text-muted-foreground"
+          >
+            {planHash.slice(0, 26)}…
+          </code>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={closeApprove}
+            disabled={submitting}
+            className="min-h-9 min-w-[61px]"
+          >
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            data-testid="approval-confirm"
+            autoFocus
+            onClick={() => void submitApprove()}
+            disabled={submitting || busy}
+            className="min-h-9 min-w-[103px]"
+          >
+            {submitting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : null}
+            {t("agents.approvals.confirmApprove")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <div
@@ -604,6 +681,7 @@ export function ApprovalDecisionForm({
             {t("agentControl.approvals.reject")}
           </Button>
           <Button
+            ref={approveButtonRef}
             type="button"
             size="sm"
             data-testid="approval-approve"
@@ -621,7 +699,10 @@ export function ApprovalDecisionForm({
         </div>
       </div>
 
-      <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
+      <Dialog
+        open={layout !== "inline" && approveOpen}
+        onOpenChange={setApproveOpen}
+      >
         <DialogContent
           className="w-[min(440px,calc(100vw-1.5rem))] max-w-[440px] gap-0 overflow-hidden rounded-[10px] border-border bg-surface p-0 font-agent-surface sm:rounded-[10px]"
           data-testid="approval-approve-dialog"

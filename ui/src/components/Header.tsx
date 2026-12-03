@@ -1,10 +1,9 @@
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
-import { ChevronRight, Info, Loader2 } from "lucide-react";
+import { ChevronRight, Info } from "lucide-react";
 
 import { AccountDialog } from "@/components/account/AccountDialog";
 import { BrandMark } from "@/components/BrandMark";
 import { AgentControlButton } from "@/components/agent-control/AgentControlButton";
-import type { AgentControlTab } from "@/components/agent-control/AgentControlDialog";
 import { usePendingApprovals } from "@/components/agents/use-pending-approvals";
 import { BoardMenu } from "@/components/BoardMenu";
 import { BoardScopeSelect } from "@/components/agents/BoardScopeSelect";
@@ -20,13 +19,7 @@ import { useBoardView } from "@/components/board/BoardViewProvider";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { Button } from "@/components/ui/button";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useEffect, useRef, useState } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -48,22 +41,7 @@ import {
 } from "@/components/workspace/workspace-route";
 import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 
-/**
- * The approvals/pause dialog is its own lazy chunk: the board loads on the
- * critical path, and most sessions never open agent control at all.
- */
-const AgentControlDialog = lazy(() =>
-  import("@/components/agent-control/AgentControlDialog").then((module) => ({
-    default: module.AgentControlDialog,
-  })),
-);
-
-const AGENT_TRIGGER_SELECTOR =
-  '[data-testid="agent-control-trigger"], [data-testid="agent-runs-trigger"]';
-
-function findAgentTrigger(): HTMLButtonElement | null {
-  return document.querySelector<HTMLButtonElement>(AGENT_TRIGGER_SELECTOR);
-}
+type BoardAgentTab = "inbox" | "live" | "runs";
 
 /** Header: brand, board switcher, search, undo/redo, data and the account. */
 export function Header({ workspace = false }: { workspace?: boolean } = {}) {
@@ -186,32 +164,8 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
       restoreBoardSettingsFocus();
     }
   }, [canOpenSettings, isBoardRoute, settings, settingsBoardId]);
-  const [agentControlOpen, setAgentControlOpen] = useState(false);
-  const agentTrigger = useRef<HTMLButtonElement | null>(null);
   const agentsLink = useRef<HTMLAnchorElement | null>(null);
-  const [agentControlTab, setAgentControlTab] =
-    useState<AgentControlTab>("approvals");
-
-  const restoreAgentTrigger = (event: Event) => {
-    const trigger = agentTrigger.current?.isConnected
-      ? agentTrigger.current
-      : findAgentTrigger();
-    if (trigger !== null) {
-      event.preventDefault();
-      agentTrigger.current = trigger;
-      trigger.focus();
-      return;
-    }
-    // Browser Back replaced the board header: its trigger is detached. Hand
-    // focus to the mounted global entry instead of letting Radix drop it on
-    // BODY.
-    if (isAgentsRoute) {
-      event.preventDefault();
-      agentsLink.current?.focus();
-    }
-  };
   const openAllAgents = () => {
-    setAgentControlOpen(false);
     navigate(routes.agents, { state: { focusAgentsEntry: true } });
   };
 
@@ -221,25 +175,42 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
     }
   }, [isAgentsRoute, location.key, location.state]);
 
+  // The board-scoped agent panel keeps the URL as its source of truth. The
+  // header button only writes `?agents=inbox|live|runs`; the shared workspace
+  // panel owns the surface, close/back and detail selection.
+  useEffect(() => {
+    const onOpenSettings = (event: Event) => {
+      if (!canOpenSettings || settingsBoardId === undefined) return;
+      const detail = (
+        event as CustomEvent<{ boardId?: string; section?: string }>
+      ).detail;
+      if (detail?.boardId !== settingsBoardId) return;
+      setSettings({
+        boardId: settingsBoardId,
+        section: detail.section === "agents" ? "agents" : "workflow",
+      });
+    };
+    window.addEventListener("janosik:open-board-settings", onOpenSettings);
+    return () =>
+      window.removeEventListener("janosik:open-board-settings", onOpenSettings);
+  }, [canOpenSettings, settingsBoardId, setSettings]);
+
   const agentsParam =
     address.screen?.kind === "board-agents" ? address.screen.tab : null;
-  const tabForAgentsParam = (value: string): AgentControlTab =>
-    value === "live" ? "pause" : value === "runs" ? "runs" : "approvals";
-  const agentsValueForTab = (value: AgentControlTab): string =>
-    value === "pause" ? "live" : value === "runs" ? "runs" : "inbox";
-  const writeAgentsParam = (value: AgentControlTab | null) => {
+  const agentsValueForTab = (value: BoardAgentTab): string =>
+    value === "live" ? "live" : value === "runs" ? "runs" : "inbox";
+  const openAgentControl = (value: BoardAgentTab) => {
     const next = address.global
       ? boardWorkspaceParams(location.search)
       : copySearchParamsWithoutLanguageHandoff(location.search);
-    const switching = value !== null && agentsParam === null;
+    const switching = agentsParam === null;
     if (switching) clearBoardScreen(next);
-    if (value === null) {
-      next.delete("agents");
-      next.delete("approval");
-    } else {
-      next.set("agents", agentsValueForTab(value));
-      if (value !== "approvals") next.delete("approval");
-    }
+    next.set("agents", agentsValueForTab(value));
+    // A header-driven tab switch always starts on the new tab's list. Keeping
+    // a run/approval id would make the panel show a detail that belongs to the
+    // previous tab under the wrong header.
+    next.delete("run");
+    next.delete("approval");
     navigate(
       {
         pathname: board ? routes.board(board.id) : location.pathname,
@@ -248,84 +219,6 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
       { replace: !switching, state: location.state },
     );
   };
-  const openAgentControl = (value: AgentControlTab) => {
-    setAgentControlTab(value);
-    setAgentControlOpen(true);
-    writeAgentsParam(value);
-  };
-  const closeAgentControl = () => {
-    setAgentControlOpen(false);
-    writeAgentsParam(null);
-  };
-
-  // `Open board` on the agent surfaces deep-links into the board-scoped Agent
-  // control dialog (TASK-179 pixel parity): `?agents=inbox|live|runs`.
-  // The param stays in the URL so reload/back/forward reopen the same tab.
-  const lastAgentsParam = useRef<string | null>(agentsParam);
-  const restoreAgentsFocus = useRef(false);
-  useEffect(() => {
-    if (!isBoardRoute) {
-      // The board header unmounts with its trigger; the dialog state lives on
-      // this shared Header. Reset it so Back to /agents cannot orphan the
-      // board-scoped modal over the global page.
-      lastAgentsParam.current = null;
-      return;
-    }
-    if (agentsParam === null) {
-      // Browser Back from a pinned tab closes the dialog again; the initial
-      // board load without a param must stay closed.
-      if (lastAgentsParam.current !== null) {
-        setAgentControlOpen(false);
-      }
-    } else {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the deep link is the effect's purpose
-      setAgentControlTab(tabForAgentsParam(agentsParam));
-      setAgentControlOpen(true);
-    }
-    lastAgentsParam.current = agentsParam;
-  }, [agentsParam, isBoardRoute]);
-
-  // A route change away from a board is not a Dialog close event: Radix never
-  // sees `onOpenChange`, and the old trigger is already detached. Close here
-  // so the board-scoped modal cannot outlive its route, then restore focus to
-  // the global Agents entry one task later (after Radix's own focus cleanup).
-  useEffect(() => {
-    if (isBoardRoute) return;
-    if (agentControlOpen) {
-      restoreAgentsFocus.current = true;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- leaving the board must unmount the modal
-      setAgentControlOpen(false);
-    }
-    // The board trigger unmounts with its header. Dropping the stale node
-    // lets the reopen resolver attach the freshly mounted button.
-    agentTrigger.current = null;
-  }, [agentControlOpen, isBoardRoute]);
-
-  useEffect(() => {
-    if (!restoreAgentsFocus.current || agentControlOpen) return;
-    if (!isAgentsRoute) {
-      restoreAgentsFocus.current = false;
-      return;
-    }
-    const focusEntry = () => {
-      restoreAgentsFocus.current = false;
-      agentsLink.current?.focus();
-    };
-    // Run after Radix's own close-auto-focus task, which would otherwise drop
-    // focus on BODY because the board trigger is detached.
-    const timer = window.setTimeout(focusEntry, 0);
-    return () => window.clearTimeout(timer);
-  }, [agentControlOpen, isAgentsRoute]);
-
-  // A `?agents=` deep link opens the dialog without a click, so the return
-  // trigger was never stored. Resolve the header entry once it is mounted so
-  // Escape returns focus there instead of leaving it on BODY. A stale ref from
-  // the previous board visit is detached; replace it with the live button.
-  useEffect(() => {
-    if (!agentControlOpen || agentTrigger.current?.isConnected) return;
-    const trigger = findAgentTrigger();
-    if (trigger !== null) agentTrigger.current = trigger;
-  }, [agentControlOpen, agentsParam, location.pathname]);
 
   return (
     <header
@@ -455,11 +348,10 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
             <PeopleMenu />
             {!archived ? (
               <AgentControlButton
-                onOpen={(trigger) => {
-                  agentTrigger.current = trigger;
-                  // Members start on read-only Live; admins start in Inbox.
-                  openAgentControl(role === "ADMIN" ? "approvals" : "pause");
-                }}
+                // Members start on read-only Live; admins start in Inbox.
+                onOpen={() =>
+                  openAgentControl(role === "ADMIN" ? "inbox" : "live")
+                }
               />
             ) : null}
           </>
@@ -625,48 +517,9 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
           onOpenLiveControls={() => {
             // Board Settings closes first (with its dirty guard); keep the
             // board route and expose the same durable Live deep link.
-            openAgentControl("pause");
+            openAgentControl("live");
           }}
         />
-      ) : null}
-
-      {agentControlOpen ? (
-        <Suspense
-          fallback={
-            <Dialog open onOpenChange={setAgentControlOpen}>
-              <DialogContent onCloseAutoFocus={restoreAgentTrigger}>
-                <DialogTitle>{t("agentControl.title")}</DialogTitle>
-                <DialogDescription
-                  className="flex items-center gap-2"
-                  role="status"
-                  data-testid="agent-control-fallback"
-                >
-                  <Loader2
-                    className="h-4 w-4 animate-spin motion-reduce:animate-none"
-                    aria-hidden
-                  />
-                  {t("common.loading")}
-                </DialogDescription>
-              </DialogContent>
-            </Dialog>
-          }
-        >
-          <AgentControlDialog
-            open={agentControlOpen}
-            onOpenChange={(open) => {
-              if (open) setAgentControlOpen(true);
-              else closeAgentControl();
-            }}
-            onTabChange={(next) => writeAgentsParam(next)}
-            initialTab={agentControlTab}
-            onOpenAllAgents={openAllAgents}
-            onOpenPolicy={() => {
-              closeAgentControl();
-              openSettings("agents");
-            }}
-            onCloseAutoFocus={restoreAgentTrigger}
-          />
-        </Suspense>
       ) : null}
     </header>
   );

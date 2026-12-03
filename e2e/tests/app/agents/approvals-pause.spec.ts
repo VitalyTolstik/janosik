@@ -150,6 +150,9 @@ test("an agent request appears live, is approved with a reason and consumed afte
     "data-status",
     "approved",
   );
+  // Leave the detail before reload: the panel is one pane, so the filter
+  // toolbar is intentionally hidden while a detail is open.
+  await page.getByRole("button", { name: "Back" }).first().click();
 
   // The agent applies the same plan with the approval id. The detail is not
   // pinned across the Needs → Decided transition and does not subscribe to

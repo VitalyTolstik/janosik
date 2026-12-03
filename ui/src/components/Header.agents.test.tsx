@@ -180,51 +180,60 @@ describe("agent entry points in the header", () => {
     }
   });
 
-  it("keeps one board entry and returns focus to its trigger", async () => {
+  it("opens the board agents panel deep link from the header entry", async () => {
     renderHeader("/board/board-1", new FakeServer([board]));
     const trigger = await screen.findByTestId("agent-control-trigger");
     expect(screen.queryByTestId("agents-trigger")).not.toBeInTheDocument();
     await userEvent.click(trigger);
-    const dialog = await screen.findByTestId("agent-control-dialog");
-    expect(
-      within(dialog).getByTestId("agent-control-all-agents"),
-    ).toBeVisible();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Close" }),
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/board/board-1?agents=inbox",
+      ),
     );
-    await waitFor(() => expect(trigger).toHaveFocus());
+    // RP-05: the surface lives in the routed workspace panel, not a modal.
+    expect(screen.queryByTestId("agent-control-dialog")).toBeNull();
+    expect(trigger).toBeInTheDocument();
   });
 
-  it("keeps ?agents= durable and syncs tab changes back to the URL", async () => {
+  it("clears a detail when the header switches the agent tab", async () => {
+    renderHeader(
+      "/board/board-1?agents=runs&run=run-from-runs",
+      new FakeServer([board]),
+    );
+    await userEvent.click(await screen.findByTestId("agent-control-trigger"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/board/board-1?agents=inbox",
+      ),
+    );
+    expect(screen.getByTestId("location")).not.toHaveTextContent("run=");
+  });
+
+  it("keeps ?agents= durable and leaves tab switching to the panel", async () => {
     renderHeader(
       "/board/board-1?agents=live&lng=ru&card=c-1&f.q=release&keep=1",
       new FakeServer([board]),
     );
-    const dialog = await screen.findByTestId("agent-control-dialog");
-    expect(dialog).toBeVisible();
-    expect(screen.getByTestId("agent-pause-tab")).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/board/board-1?agents=live&lng=ru&card=c-1&f.q=release&keep=1",
     );
-    expect(screen.getByTestId("location")).toHaveTextContent("agents=live");
-
-    await userEvent.click(screen.getByTestId("agent-runs-tab"));
-    await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe(
-        "/board/board-1?agents=runs&card=c-1&f.q=release&keep=1",
-      ),
-    );
+    expect(screen.queryByTestId("agent-control-dialog")).toBeNull();
   });
 
-  it("closes the board dialog on browser Back and restores the Agents entry", async () => {
-    renderHeader("/board/board-1?agents=live", new FakeServer([board]), {
-      entries: [
-        "/agents?section=sessions&session=session-1",
+  it("keeps browser Back and Forward on the routed panel URL", async () => {
+    renderHeader(
+      "/agents?section=sessions&session=session-1",
+      new FakeServer([board]),
+    );
+    await screen.findByTestId("agents-trigger");
+
+    fireEvent.click(screen.getByTestId("open-board"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
         "/board/board-1?agents=live",
-      ],
-      index: 1,
-    });
-    expect(await screen.findByTestId("agent-control-dialog")).toBeVisible();
+      ),
+    );
+    expect(screen.queryByTestId("agent-control-dialog")).toBeNull();
 
     fireEvent.click(screen.getByTestId("history-back"));
     await waitFor(() =>
@@ -233,87 +242,14 @@ describe("agent entry points in the header", () => {
       ),
     );
     expect(screen.queryByTestId("agent-control-dialog")).toBeNull();
-    await waitFor(() =>
-      expect(screen.getByTestId("agents-trigger")).toHaveFocus(),
-    );
 
-    // Forward reopens the same board tab from the durable ?agents= param.
     fireEvent.click(screen.getByTestId("history-forward"));
-    const reopened = await screen.findByTestId("agent-control-dialog");
-    expect(reopened).toBeVisible();
-    expect(screen.getByTestId("location")).toHaveTextContent("agents=live");
-
-    // Escaping the reopened modal must focus the freshly mounted board
-    // trigger, not the detached one from before Back and not BODY.
-    const boardTrigger = screen.getByTestId("agent-control-trigger");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByTestId("agent-control-dialog")).toBeNull(),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("location")).not.toHaveTextContent("agents="),
-    );
-    await waitFor(() => expect(boardTrigger).toHaveFocus());
-  });
-
-  it("restores the board trigger after Back, reopen and the dialog X", async () => {
-    renderHeader(
-      "/agents?section=sessions&session=session-1",
-      new FakeServer([board]),
-    );
-    await screen.findByTestId("agents-trigger");
-
-    await userEvent.click(screen.getByTestId("open-board"));
-    expect(await screen.findByTestId("agent-control-dialog")).toBeVisible();
-
-    fireEvent.click(screen.getByTestId("history-back"));
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(
-        "/agents?section=sessions&session=session-1",
+        "/board/board-1?agents=live",
       ),
     );
-    await waitFor(() =>
-      expect(screen.getByTestId("agents-trigger")).toHaveFocus(),
-    );
-
-    await userEvent.click(screen.getByTestId("open-board"));
-    const dialog = await screen.findByTestId("agent-control-dialog");
-    const boardTrigger = screen.getByTestId("agent-control-trigger");
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Close" }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("agent-control-dialog")).toBeNull(),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("location")).not.toHaveTextContent("agents="),
-    );
-    await waitFor(() => expect(boardTrigger).toHaveFocus());
-  });
-
-  it("opens the global console from board control", async () => {
-    renderHeader("/board/board-1", new FakeServer([board]));
-    await userEvent.click(await screen.findByTestId("agent-control-trigger"));
-    await userEvent.click(
-      await screen.findByTestId("agent-control-all-agents"),
-    );
-    expect(screen.getByTestId("location")).toHaveTextContent("/agents");
-    expect(screen.getByTestId("agents-trigger")).toHaveAttribute(
-      "href",
-      "/agents",
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("agents-trigger")).toHaveFocus(),
-    );
-    expect(
-      screen.queryByTestId("agent-control-trigger"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Switch board" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("board-settings-trigger"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-control-dialog")).toBeNull();
   });
 
   it.each(["/agents", "/agents/", "/agents/token-1"])(
