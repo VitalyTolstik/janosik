@@ -253,7 +253,7 @@ test.describe("390 px inbox panel", () => {
       currentCardId: card,
     });
     try {
-      for (let index = 0; index < 8; index += 1) {
+      for (let index = 0; index < 14; index += 1) {
         const response = await agent.api.post(
           `/api/v1/cards/${card}/comments`,
           {
@@ -270,12 +270,24 @@ test.describe("390 px inbox panel", () => {
       await expect(panel).toBeVisible();
       await expect(page.getByTestId("inbox-row").first()).toBeVisible();
 
+      // The first page holds ten rows; load the rest so the list is taller
+      // than the panel in every viewport before measuring wheel/touch scroll.
+      const loadMore = page.getByTestId("inbox-load-more");
+      if (await loadMore.isVisible().catch(() => false)) {
+        await loadMore.click();
+      }
+      await expect
+        .poll(() => page.getByTestId("inbox-row").count())
+        .toBeGreaterThanOrEqual(14);
+
       // JC-125: the list owns its scroll within the panel; the sticky
       // category strip sits above it and never scrolls away.
       const scroller = page.getByTestId("inbox-scroll");
       await expect
-        .poll(() => scroller.evaluate((node) => node.scrollHeight))
-        .toBeGreaterThan(700);
+        .poll(() =>
+          scroller.evaluate((node) => node.scrollHeight - node.clientHeight),
+        )
+        .toBeGreaterThan(100);
       const tabsBefore = await page
         .getByTestId("inbox-tabs")
         .evaluate((node) => node.getBoundingClientRect().top);

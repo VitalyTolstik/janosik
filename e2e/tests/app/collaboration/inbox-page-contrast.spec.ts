@@ -104,7 +104,13 @@ async function colorViolations(page: Page): Promise<string[]> {
 }
 
 async function emptyIconTop(page: Page): Promise<number> {
-  const box = await page.getByTestId("inbox-empty-icon").boundingBox();
+  const icon = page.getByTestId("inbox-empty-icon");
+  // A tab switch briefly replaces the empty state; wait until the icon is
+  // actually laid out before measuring its top edge.
+  await expect
+    .poll(async () => (await icon.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(0);
+  const box = await icon.boundingBox();
   if (box === null) throw new Error("empty-state icon is not laid out");
   return Math.round(box.y);
 }
