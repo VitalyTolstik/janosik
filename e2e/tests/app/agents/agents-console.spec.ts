@@ -35,19 +35,23 @@ test("lists a live session, filters it and opens the detail", async ({
     await page.getByTestId("agent-control-all-agents").click();
     await expect(page.getByTestId("agents-page")).toBeVisible();
     // `/agents` now opens in the shared panel over the board header.
-    const agentsPanel = page.getByRole("complementary", { name: "Agents" });
+    const agentsPanel = page.getByRole("complementary", {
+      name: "All agents",
+    });
     await expect(
-      agentsPanel.getByRole("heading", { name: "Agents", exact: true }),
+      agentsPanel.getByRole("heading", { name: "All agents", exact: true }),
     ).toBeFocused();
     const tabs = agentsPanel.getByRole("tablist", { name: "Agents" });
     await expect(tabs).toBeVisible();
     const tabsBox = await tabs.boundingBox();
-    const pageHeading = await agentsPanel
-      .getByRole("heading", { name: "Attention", exact: true })
+    const filters = await agentsPanel
+      .getByTestId("agents-filters")
       .boundingBox();
     expect(tabsBox).not.toBeNull();
-    expect(pageHeading).not.toBeNull();
-    expect(pageHeading!.y).toBeGreaterThanOrEqual(tabsBox!.y + tabsBox!.height);
+    expect(filters).not.toBeNull();
+    // RP-06: the panel header names the surface, so the section heading is
+    // screen-reader-only; the filters start directly below the tabs.
+    expect(filters!.y).toBeGreaterThanOrEqual(tabsBox!.y + tabsBox!.height);
 
     await page.getByTestId("agents-section-sessions").click();
     const row = page.getByTestId(`agent-session-row-${agent.session.id}`);
@@ -107,7 +111,7 @@ test("keeps the shell usable on mobile and restores focus after API keys", async
   await board.open(page);
   await openAgents(page);
   // The panel owns the full width below the board header on mobile.
-  const agentsPanel = page.getByRole("complementary", { name: "Agents" });
+  const agentsPanel = page.getByRole("complementary", { name: "All agents" });
   const panelBox = await agentsPanel.boundingBox();
   expect(panelBox).not.toBeNull();
   expect(panelBox!.x).toBeGreaterThanOrEqual(0);
@@ -124,8 +128,8 @@ test("keeps the shell usable on mobile and restores focus after API keys", async
   // agents panel; focus lands on the panel heading rather than the old button.
   await expect(
     page
-      .getByRole("complementary", { name: "Agents" })
-      .getByRole("heading", { name: "Agents", exact: true }),
+      .getByRole("complementary", { name: "All agents" })
+      .getByRole("heading", { name: "All agents", exact: true }),
   ).toBeFocused();
   await page.getByTestId("agents-section-runs").click();
   await expect(page.getByTestId("agents-runs-empty")).toBeVisible();

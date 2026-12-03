@@ -2438,7 +2438,7 @@ describe("AgentsPage", () => {
     expect(within(staleRow).queryByTestId("agent-status-stale")).toBeNull();
   });
 
-  it("matches the mockup session detail: no board folder, token link or run chip", async () => {
+  it("matches the mockup session detail and links to the agent card", async () => {
     renderPage("/agents?section=sessions&board=board-1&session=session-1");
 
     const detail = await screen.findByTestId("agents-session-detail-hint");
@@ -2448,6 +2448,10 @@ describe("AgentsPage", () => {
     expect(
       screen.getByTestId("agents-session-open-board").querySelector("svg"),
     ).toBeNull();
+    expect(screen.getByTestId("agents-session-open-agent")).toHaveAttribute(
+      "href",
+      "/agents/token-1?board=board-1&section=sessions",
+    );
 
     const currentWork = screen.getByTestId("agents-session-current-work");
     const cardLink = within(currentWork).getAllByRole("link")[0];

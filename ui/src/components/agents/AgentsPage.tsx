@@ -1236,7 +1236,15 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
               embedded && "flex-wrap",
             )}
           >
-            <div className="min-w-0 max-lg:min-w-[148px] max-lg:flex-1 max-lg:basis-full lg:max-w-[390px]">
+            <div
+              className={cn(
+                "min-w-0 max-lg:min-w-[148px] max-lg:flex-1 max-lg:basis-full lg:max-w-[390px]",
+                // RP-06: the shared panel already names the surface. Keep the
+                // section heading for screen readers, but do not repeat it
+                // above the filters in the narrow chrome.
+                embedded && "sr-only",
+              )}
+            >
               <h2 className="font-agent-display text-ui-title font-bold leading-[1.2] tracking-[-0.025em]">
                 {t(`agents.shell.${section}`)}
               </h2>
@@ -2301,7 +2309,7 @@ function AttentionLiveSessions({
         </button>
       </div>
       <div
-        className="min-w-0 overflow-x-auto"
+        className="@container min-w-0 overflow-x-auto"
         data-testid="agents-live-session-table"
       >
         <SessionTableHeader />

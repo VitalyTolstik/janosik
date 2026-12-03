@@ -364,11 +364,11 @@ export function SessionTableHeader() {
     <div
       aria-hidden="true"
       data-testid="agent-session-table-head"
-      className="agents-session-grid hidden min-h-[26px] items-center gap-2 border-b border-border px-2 py-[5px] text-ui-micro font-[650] tracking-[0.04em] text-[color:color-mix(in_oklab,var(--muted-foreground)_76%,transparent)] uppercase min-[761px]:grid min-[761px]:grid-cols-[minmax(128px,1.35fr)_minmax(120px,1.2fr)_112px_104px] min-[1181px]:grid-cols-[minmax(140px,1.4fr)_minmax(140px,1.35fr)_minmax(108px,1.1fr)_112px_104px] min-[1181px]:gap-2.5"
+      className="agents-session-grid hidden min-h-[26px] items-center gap-2 border-b border-border px-2 py-[5px] text-ui-micro font-[650] tracking-[0.04em] text-[color:color-mix(in_oklab,var(--muted-foreground)_76%,transparent)] uppercase @min-[761px]:grid @min-[761px]:grid-cols-[minmax(128px,1.35fr)_minmax(120px,1.2fr)_112px_104px] @min-[1181px]:grid-cols-[minmax(140px,1.4fr)_minmax(140px,1.35fr)_minmax(108px,1.1fr)_112px_104px] @min-[1181px]:gap-2.5"
     >
       <span>{t("agents.table.agent")}</span>
       <span>{t("agents.table.session")}</span>
-      <span className="hidden min-[1181px]:block">
+      <span className="hidden @min-[1181px]:block">
         {t("agents.table.card")}
       </span>
       <span>{t("agents.table.heartbeat")}</span>
@@ -378,7 +378,7 @@ export function SessionTableHeader() {
 }
 
 const ROW_GRID =
-  "agents-session-grid grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border-soft px-2 py-1.5 text-left transition-colors last:border-b-0 hover:bg-hover/46 max-[760px]:px-1.5 max-[760px]:py-2 min-[761px]:min-h-[47px] min-[761px]:grid-cols-[minmax(128px,1.35fr)_minmax(120px,1.2fr)_112px_104px] min-[761px]:gap-2 min-[1181px]:grid-cols-[minmax(140px,1.4fr)_minmax(140px,1.35fr)_minmax(108px,1.1fr)_112px_104px] min-[1181px]:gap-2.5";
+  "agents-session-grid grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border-soft px-2 py-1.5 text-left transition-colors last:border-b-0 hover:bg-hover/46 @max-[760px]:px-1.5 @max-[760px]:py-2 @min-[761px]:min-h-[47px] @min-[761px]:grid-cols-[minmax(128px,1.35fr)_minmax(120px,1.2fr)_112px_104px] @min-[761px]:gap-2 @min-[1181px]:grid-cols-[minmax(140px,1.4fr)_minmax(140px,1.35fr)_minmax(108px,1.1fr)_112px_104px] @min-[1181px]:gap-2.5";
 
 export function SessionRow({
   row,
@@ -413,7 +413,7 @@ export function SessionRow({
           "bg-primary/6 shadow-[inset_2px_0_0_var(--primary)] hover:bg-primary/6",
       )}
     >
-      <span className="flex min-w-0 items-start gap-1.5 max-[760px]:col-start-1 max-[760px]:row-start-1">
+      <span className="flex min-w-0 items-start gap-1.5 @max-[760px]:col-start-1 @max-[760px]:row-start-1">
         <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[6px] border border-border bg-surface text-muted-foreground">
           <Bot className="h-3.5 w-3.5" aria-hidden />
         </span>
@@ -428,15 +428,15 @@ export function SessionRow({
           </span>
         </span>
       </span>
-      <span className="min-w-0 max-[760px]:col-start-2 max-[760px]:row-start-1 max-[760px]:text-right">
-        <b className="block truncate text-ui-label font-[550] leading-[1.35] max-[760px]:font-medium max-[760px]:text-muted-foreground">
+      <span className="min-w-0 @max-[760px]:col-start-2 @max-[760px]:row-start-1 @max-[760px]:text-right">
+        <b className="block truncate text-ui-label font-[550] leading-[1.35] @max-[760px]:font-medium @max-[760px]:text-muted-foreground">
           {row.name ?? shortId(row.id)}
         </b>
-        <span className="mt-px block truncate text-ui-meta text-muted-foreground max-[760px]:hidden">
+        <span className="mt-px block truncate text-ui-meta text-muted-foreground @max-[760px]:hidden">
           {mode === "board" ? row.boardTitle : shortTokenId(row.apiTokenId)}
         </span>
       </span>
-      <span className="hidden min-w-0 min-[1181px]:block max-[760px]:col-start-1 max-[760px]:row-start-2 max-[760px]:block">
+      <span className="hidden min-w-0 @min-[1181px]:block @max-[760px]:col-start-1 @max-[760px]:row-start-2 @max-[760px]:block">
         <b className="block truncate text-ui-label font-[550] leading-[1.35]">
           {row.currentCardId === null
             ? "—"
@@ -448,10 +448,10 @@ export function SessionRow({
             : t("agents.runHash", { id: runNumber(row.currentRunId) })}
         </span>
       </span>
-      <span className="min-w-0 overflow-hidden max-[760px]:col-start-1 max-[760px]:row-start-3">
+      <span className="min-w-0 overflow-hidden @max-[760px]:col-start-1 @max-[760px]:row-start-3">
         <HeartbeatText session={row} now={now} />
       </span>
-      <span className="flex flex-nowrap items-center gap-1 max-[760px]:col-start-2 max-[760px]:row-start-2 max-[760px]:justify-end">
+      <span className="flex flex-nowrap items-center gap-1 @max-[760px]:col-start-2 @max-[760px]:row-start-2 @max-[760px]:justify-end">
         <SessionStatePill session={row} short />
       </span>
     </button>
@@ -476,7 +476,7 @@ export function SessionGroupList({
   onSelect: (row: AgentSessionRow) => void;
 }) {
   return (
-    <div data-testid="agents-session-list" className="min-w-0">
+    <div data-testid="agents-session-list" className="@container min-w-0">
       {groups.map((group) => (
         <div key={group.key} className="mt-2.5 first:mt-0">
           <SessionGroupHeader
@@ -708,6 +708,10 @@ export function SessionDetail({
       ? routes.board(row.boardId)
       : `${routes.board(row.boardId)}?card=${encodeURIComponent(row.currentCardId)}`;
   const agentControlHref = routes.agentControl(row.boardId, "live");
+  const agentHref = `${routes.agent(row.apiTokenId)}?${new URLSearchParams({
+    board: row.boardId,
+    section: "sessions",
+  }).toString()}`;
   const bannerTone =
     row.stale || row.paused
       ? "border-[color-mix(in_oklab,var(--warning)_34%,var(--border))] bg-[color-mix(in_oklab,var(--warning)_6%,transparent)]"
@@ -804,7 +808,14 @@ export function SessionDetail({
           />
           <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
             <MetaField label={t("agents.detail.agent")}>
-              {agentLabel(row)}
+              <Link
+                to={agentHref}
+                data-testid="agents-session-open-agent"
+                className="block truncate text-[color:var(--agent-tone-primary)] hover:underline"
+                title={agentLabel(row)}
+              >
+                {agentLabel(row)}
+              </Link>
             </MetaField>
             <MetaField label={t("agents.detail.clientModel")}>
               {[row.clientName, row.model]
