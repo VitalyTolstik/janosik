@@ -360,10 +360,9 @@ export function BoardAgentsPanel({
                         ?.focus();
                     }}
                     className={cn(
-                      "ac-panel-tab inline-flex min-h-11 items-center gap-1.5 border-b-2 px-2 text-ui-label font-semibold transition-colors min-[1025px]:min-h-9",
-                      tab === id
-                        ? "border-primary text-foreground"
-                        : "border-transparent text-muted-foreground hover:text-foreground",
+                      "ac-panel-tab flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground md:min-h-[36px] max-md:min-h-11 max-md:gap-2 max-md:rounded-[5px]",
+                      tab === id &&
+                        "border-border bg-surface text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-surface",
                     )}
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />

@@ -1028,7 +1028,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
         className={cn(
           "flex shrink-0 flex-col border-b border-border bg-[color-mix(in_oklab,var(--surface)_58%,var(--background))]",
           embedded
-            ? "px-2.5 py-1.5"
+            ? "sticky top-0 z-20 px-2.5 py-1.5"
             : "px-[10px] pt-4 pb-3 md:w-[198px] md:border-r md:border-b-0 xl:w-[222px] max-md:px-[9px] max-md:pt-1.5 max-md:pb-1.5",
         )}
       >

@@ -1389,8 +1389,8 @@ html[lang="ru"] .agent-control-surface .ac-title {
   gap: 4px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  padding: 0 8px 0 10px;
+  background: color-mix(in oklab, var(--surface) 58%, var(--background));
+  padding: 6px 8px 6px 10px;
 }
 
 .ac-panel-tabs {

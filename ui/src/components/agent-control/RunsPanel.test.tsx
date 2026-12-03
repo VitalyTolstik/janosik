@@ -699,7 +699,7 @@ describe("RunsPanel (TASK-179.5)", () => {
     expect(total).toHaveTextContent("5 of 10 runs");
     expect(total).toHaveAttribute("data-has-more", "true");
     const more = screen.getByTestId("agent-runs-more");
-    expect(more.className).toContain("max-md:h-11");
+    expect(more.className).toContain("max-lg:min-h-11");
     await userEvent.click(more);
     await waitFor(() => expect(total).toHaveTextContent("10 of 10 runs"));
     await userEvent.click(screen.getByTestId("agent-runs-more"));

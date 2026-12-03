@@ -1220,12 +1220,14 @@ export function PausePanel({
               </div>
             ) : null}
 
-            <p
-              data-testid="pause-semantics"
-              className="mt-[9px] mb-0 text-ui-label leading-[1.5] text-muted-foreground"
-            >
-              {t("agentControl.live.claims")}
-            </p>
+            {narrow ? null : (
+              <p
+                data-testid="pause-semantics"
+                className="mt-[9px] mb-0 text-ui-label leading-[1.5] text-muted-foreground"
+              >
+                {t("agentControl.live.claims")}
+              </p>
+            )}
           </>
         ) : null}
       </div>
@@ -1237,20 +1239,22 @@ export function PausePanel({
         data-live-status={liveStatusVisible ? "true" : "false"}
         data-admin={admin ? "true" : "false"}
       >
-        <span className="ac-foot-note">
-          <ShieldCheck className="icon" aria-hidden="true" />
-          {t(
-            admin
-              ? "agentControl.live.pauseFooter"
-              : "agentControl.live.memberFooter",
-          )}
-          {sessions !== null &&
-          sessions.length === 0 &&
-          paused &&
-          pauseReason !== null
-            ? ` · ${pauseReason}`
-            : ""}
-        </span>
+        {narrow ? null : (
+          <span className="ac-foot-note">
+            <ShieldCheck className="icon" aria-hidden="true" />
+            {t(
+              admin
+                ? "agentControl.live.pauseFooter"
+                : "agentControl.live.memberFooter",
+            )}
+            {sessions !== null &&
+            sessions.length === 0 &&
+            paused &&
+            pauseReason !== null
+              ? ` · ${pauseReason}`
+              : ""}
+          </span>
+        )}
         <div className="ac-foot-actions">
           {admin && !liveStatusVisible ? (
             paused ? (
