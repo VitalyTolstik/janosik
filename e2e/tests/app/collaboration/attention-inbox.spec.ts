@@ -253,7 +253,7 @@ test.describe("390 px inbox panel", () => {
       currentCardId: card,
     });
     try {
-      for (let index = 0; index < 8; index += 1) {
+      for (let index = 0; index < 14; index += 1) {
         const response = await agent.api.post(
           `/api/v1/cards/${card}/comments`,
           {
@@ -270,12 +270,24 @@ test.describe("390 px inbox panel", () => {
       await expect(panel).toBeVisible();
       await expect(page.getByTestId("inbox-row").first()).toBeVisible();
 
+      // The first page holds ten rows; load the rest so the list is taller
+      // than the panel in every viewport before measuring wheel/touch scroll.
+      const loadMore = page.getByTestId("inbox-load-more");
+      if (await loadMore.isVisible().catch(() => false)) {
+        await loadMore.click();
+      }
+      await expect
+        .poll(() => page.getByTestId("inbox-row").count())
+        .toBeGreaterThanOrEqual(14);
+
       // JC-125: the list owns its scroll within the panel; the sticky
       // category strip sits above it and never scrolls away.
       const scroller = page.getByTestId("inbox-scroll");
       await expect
-        .poll(() => scroller.evaluate((node) => node.scrollHeight))
-        .toBeGreaterThan(700);
+        .poll(() =>
+          scroller.evaluate((node) => node.scrollHeight - node.clientHeight),
+        )
+        .toBeGreaterThan(100);
       const tabsBefore = await page
         .getByTestId("inbox-tabs")
         .evaluate((node) => node.getBoundingClientRect().top);
@@ -298,20 +310,37 @@ test.describe("390 px inbox panel", () => {
         .poll(() => scroller.evaluate((node) => node.scrollTop))
         .toBeGreaterThan(0);
 
-      // Touch: a finger swipe over the list scrolls the same element.
+      // Touch: a real finger swipe over the list scrolls the same element.
+      // `Input.synthesizeScrollGesture` is flaky on CI; dispatch the touch
+      // sequence explicitly so the native scroll sees the same events a
+      // finger produces.
       await scroller.evaluate((node) => {
         node.scrollTop = 0;
       });
       const box = await scroller.boundingBox();
       expect(box).not.toBeNull();
       const cdp = await page.context().newCDPSession(page);
-      await cdp.send("Input.synthesizeScrollGesture", {
-        x: box!.x + box!.width / 2,
-        y: box!.y + box!.height / 2,
-        xDistance: 0,
-        yDistance: -280,
-        speed: 800,
-        gestureSourceType: "touch",
+      await cdp.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 1,
+      });
+      const x = box!.x + box!.width / 2;
+      const startY = box!.y + box!.height * 0.8;
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y: startY, id: 1 }],
+      });
+      for (let step = 1; step <= 8; step += 1) {
+        const y = startY - (box!.height * 0.6 * step) / 8;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y, id: 1 }],
+        });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
       });
       await cdp.detach();
       await expect
