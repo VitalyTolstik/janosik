@@ -2777,6 +2777,7 @@
   "agents.agentDetail.resumeTitle": "Resume this agent?",
   "agents.agentDetail.resumeBody": "The key may write again. A board-level pause or session pause still applies.",
   "agents.agentDetail.ownerOnly": "Only the key owner can pause this agent.",
+  "agents.agentDetail.stopAllPaused": "Paused by “Stop all agents”. Resume it in Account → API keys.",
   "agents.agentDetail.pauseDone": "Agent paused.",
   "agents.agentDetail.resumeDone": "Agent resumed.",
   "agents.openBoard": "Open board",

@@ -2924,6 +2924,7 @@
   "agents.agentDetail.resumeTitle": "Возобновить агента?",
   "agents.agentDetail.resumeBody": "Ключ снова сможет писать. Пауза доски или сессии всё ещё действует.",
   "agents.agentDetail.ownerOnly": "Приостановить агента может только владелец ключа.",
+  "agents.agentDetail.stopAllPaused": "Приостановлен через «Остановить всех». Возобновите в Аккаунт → API-ключи.",
   "agents.agentDetail.pauseDone": "Агент приостановлен.",
   "agents.agentDetail.resumeDone": "Агент возобновлён.",
   "agents.openBoard": "Открыть доску",

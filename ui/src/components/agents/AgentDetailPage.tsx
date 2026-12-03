@@ -570,6 +570,10 @@ function EmbeddedAgentDetail({
   const own =
     ownToken !== undefined || group.rows.some((row) => row.isOwnToken);
   const paused = ownToken?.paused === true;
+  const stopAllOnly =
+    ownToken !== undefined &&
+    ownToken.stopAllPausedAt !== null &&
+    ownToken.individualPausedAt === null;
   const [confirm, setConfirm] = useState<"pause" | "resume" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -723,11 +727,28 @@ function EmbeddedAgentDetail({
               {t("agents.shell.viewAll")}
             </Link>
           </div>
+          {runs.error ? (
+            <div
+              role="alert"
+              data-testid="agent-detail-runs-error"
+              className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
+            >
+              <span className="min-w-0 flex-1">{t("agents.error.stale")}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="max-md:min-h-11"
+                onClick={runs.reload}
+              >
+                {t("agents.retry")}
+              </Button>
+            </div>
+          ) : null}
           {runs.loading ? (
             <p className="rounded-lg border border-border bg-card/50 px-3 py-3 text-ui-body text-muted-foreground">
               {t("agents.loading")}
             </p>
-          ) : runs.rows.length === 0 ? (
+          ) : runs.rows.length === 0 && !runs.error ? (
             <p
               className="rounded-lg border border-dashed border-border px-3 py-3 text-ui-body text-muted-foreground"
               data-testid="agent-detail-runs-empty"
@@ -834,6 +855,13 @@ function EmbeddedAgentDetail({
           <p className="m-0 flex items-start gap-1.5 text-ui-label leading-[1.45] text-muted-foreground">
             <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
             {t("agents.agentOnly")}
+          </p>
+        ) : own && ownToken && stopAllOnly ? (
+          <p
+            className="m-0 text-ui-label leading-[1.45] text-muted-foreground"
+            data-testid="agent-detail-stop-all"
+          >
+            {t("agents.agentDetail.stopAllPaused")}
           </p>
         ) : own && ownToken ? (
           <div className="flex items-center justify-between gap-2">

@@ -306,7 +306,7 @@ html.light {
 /* Russian lifecycle/pause labels are wider than the mockup's English column
    (Приостановлена needs the full pill, not an ellipsis). Keep the mockup
    column for EN and give RU enough room; the pill itself never truncates. */
-@media (min-width: 761px) {
+@container (min-width: 761px) {
   html[lang="ru"] .agents-session-grid {
     grid-template-columns:
       minmax(128px, 1.35fr) minmax(120px, 1.2fr) 112px
@@ -314,7 +314,7 @@ html.light {
   }
 }
 
-@media (min-width: 1181px) {
+@container (min-width: 1181px) {
   html[lang="ru"] .agents-session-grid {
     grid-template-columns:
       minmax(140px, 1.4fr) minmax(140px, 1.35fr) minmax(108px, 1.1fr)

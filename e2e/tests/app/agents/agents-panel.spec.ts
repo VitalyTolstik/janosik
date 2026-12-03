@@ -139,3 +139,37 @@ test("stacks session -> agent -> run and keeps the panel usable at 390", async (
     await agent.dispose();
   }
 });
+
+test("keeps the Russian session row inside the 464–568 panel", async ({
+  board,
+  page,
+  playwright,
+  testIp,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("janosik-lang", "ru");
+  });
+  const agent = await createAgentSession(playwright, board, testIp, {
+    tokenName: "RU panel agent",
+    sessionName: "RU panel session",
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await board.open(page);
+    await page.goto(
+      new URL(`agents?section=sessions&board=${board.id}`, appUrl).href,
+    );
+    const row = page.getByTestId(`agent-session-row-${agent.session.id}`);
+    await expect(row).toBeVisible();
+    const geometry = await row.evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+    await expect(
+      row.locator('[data-testid^="agent-status-"]').first(),
+    ).toBeVisible();
+  } finally {
+    await agent.dispose();
+  }
+});

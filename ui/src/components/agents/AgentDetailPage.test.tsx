@@ -357,4 +357,33 @@ describe("AgentDetailPage", () => {
     ).toBeVisible();
     expect(screen.getByTestId("agent-detail-info")).toBeVisible();
   });
+
+  it("does not turn a failed recent-runs fetch into an empty state", async () => {
+    hoisted.agentRuns.mockReturnValue({
+      ...hoisted.agentRuns(),
+      error: true,
+    });
+    renderEmbedded();
+
+    await screen.findByTestId("agent-detail-info");
+    expect(screen.getByTestId("agent-detail-runs-error")).toBeVisible();
+    expect(screen.queryByTestId("agent-detail-runs-empty")).toBeNull();
+  });
+
+  it("does not offer a no-op resume for a stop-all-only pause", async () => {
+    hoisted.listTokens.mockResolvedValue([
+      {
+        id: "token-1",
+        name: "QA agent",
+        paused: true,
+        individualPausedAt: null,
+        stopAllPausedAt: Date.now(),
+      },
+    ]);
+    renderEmbedded();
+
+    await screen.findByTestId("agent-detail-info");
+    expect(screen.getByTestId("agent-detail-stop-all")).toBeVisible();
+    expect(screen.queryByTestId("agent-detail-pause")).toBeNull();
+  });
 });
