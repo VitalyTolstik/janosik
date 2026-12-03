@@ -1386,7 +1386,7 @@ html[lang="ru"] .agent-control-surface .ac-title {
   min-width: 0;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
   background: color-mix(in oklab, var(--surface) 58%, var(--background));
@@ -1398,7 +1398,7 @@ html[lang="ru"] .agent-control-surface .ac-title {
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   overflow-x: auto;
   scrollbar-width: none;
 }
