@@ -604,6 +604,24 @@ function EmbeddedAgentDetail({
       data-testid="agent-detail-page"
     >
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        {state.error ? (
+          <div
+            role="alert"
+            data-testid="agent-detail-partial-error"
+            className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
+          >
+            <span className="min-w-0 flex-1">{t("agents.error.stale")}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-md:min-h-11"
+              onClick={state.reload}
+            >
+              {t("agents.retry")}
+            </Button>
+          </div>
+        ) : null}
+
         <section
           className="rounded-xl border border-border bg-card/75 p-3.5"
           data-testid="agent-detail-info"

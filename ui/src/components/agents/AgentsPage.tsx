@@ -2309,7 +2309,7 @@ function AttentionLiveSessions({
         </button>
       </div>
       <div
-        className="min-w-0 overflow-x-auto"
+        className="@container min-w-0 overflow-x-auto"
         data-testid="agents-live-session-table"
       >
         <SessionTableHeader />

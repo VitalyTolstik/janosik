@@ -343,4 +343,18 @@ describe("AgentDetailPage", () => {
     expect(screen.getByTestId("agent-detail-readonly")).toBeVisible();
     expect(screen.queryByTestId("agent-detail-pause")).toBeNull();
   });
+
+  it("keeps a partial board failure visible in the panel card", async () => {
+    hoisted.listAgentSessions.mockImplementation((boardId: string) =>
+      boardId === "board-1"
+        ? Promise.resolve([session()])
+        : Promise.reject(new Error("board unavailable")),
+    );
+    renderEmbedded();
+
+    expect(
+      await screen.findByTestId("agent-detail-partial-error"),
+    ).toBeVisible();
+    expect(screen.getByTestId("agent-detail-info")).toBeVisible();
+  });
 });

@@ -63,6 +63,16 @@ test("stacks session -> agent -> run and keeps the panel usable at 390", async (
     await page.getByTestId("agents-section-sessions").click();
     const row = page.getByTestId(`agent-session-row-${agent.session.id}`);
     await expect(row).toBeVisible();
+    // The 464–568px panel must use the stacked session row, not a table that
+    // silently clips the lifecycle status.
+    const rowGeometry = await row.evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(rowGeometry.scrollWidth).toBeLessThanOrEqual(
+      rowGeometry.clientWidth + 1,
+    );
+    await expect(row.getByTestId("agent-status-active")).toBeVisible();
     await row.click();
 
     const agentLink = page.getByTestId("agents-session-open-agent");
