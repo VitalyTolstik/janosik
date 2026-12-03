@@ -1523,12 +1523,22 @@ html[lang="ru"] .agent-control-surface .ac-title {
 }
 
 @media (max-width: 480px) {
-  .ac-panel-status {
-    display: none;
-  }
-
   .ac-panel-tabs-row {
     padding-right: 4px;
+  }
+}
+
+/* At phone widths the three RU tabs are wider than the panel. Trim the
+   shared tab metrics slightly so the active tab stays fully visible; the
+   selected-tab scroll effect remains the fallback for longer locales. */
+@media (max-width: 400px) {
+  .ac-panel-tabs-row {
+    padding-left: 6px;
+  }
+
+  .ac-panel-tab {
+    gap: 6px;
+    padding-inline: 6px;
   }
 }
 

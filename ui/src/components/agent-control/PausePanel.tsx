@@ -1240,7 +1240,7 @@ export function PausePanel({
         data-admin={admin ? "true" : "false"}
       >
         {narrow ? null : (
-          <span className="ac-foot-note">
+          <span className="ac-foot-note" data-testid="pause-footer-note">
             <ShieldCheck className="icon" aria-hidden="true" />
             {t(
               admin

@@ -155,6 +155,8 @@ export function BoardAgentsPanel({
     role === "ADMIN" && tab === "inbox",
   );
 
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const activeTabRef = useRef<HTMLButtonElement>(null);
   const [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null);
   const [footerActive, setFooterActive] = useState(false);
   useEffect(() => {
@@ -222,13 +224,57 @@ export function BoardAgentsPanel({
     live.agentControl.getBoardPause(boardId)?.paused ??
     (board?.agentsPausedAt !== undefined && board.agentsPausedAt !== null);
 
+  // The compact tab strip can be narrower than three RU labels. Keep the
+  // selected tab in view instead of clipping its right border.
+  useEffect(() => {
+    const list = tabsRef.current;
+    const active = activeTabRef.current;
+    if (list === null || active === null) return;
+    const listRect = list.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (activeRect.left < listRect.left) {
+      list.scrollLeft -= listRect.left - activeRect.left;
+    } else if (activeRect.right > listRect.right) {
+      list.scrollLeft += activeRect.right - listRect.right;
+    }
+  }, [tab, detail]);
+
   const title =
     detail === "approval"
       ? t("agentControl.panel.approvalTitle")
       : detail === "run"
         ? t("agentControl.panel.runTitle")
         : t("agentControl.panel.title");
-  const subtitle = board?.title ?? t("agentControl.title");
+  const subtitle = (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <span className="min-w-0 truncate">
+        {board?.title ?? t("agentControl.title")}
+      </span>
+      <span
+        data-testid="board-agents-status"
+        data-paused={boardPaused ? "true" : "false"}
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 font-semibold",
+          boardPaused
+            ? "text-[color:var(--warning)]"
+            : "text-[color:var(--success)]",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            boardPaused ? "bg-warning" : "bg-success",
+          )}
+        />
+        {t(
+          boardPaused
+            ? "agentControl.header.paused"
+            : "agentControl.header.running",
+        )}
+      </span>
+    </span>
+  );
 
   const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!mobilePanel || event.key !== "Tab" || event.defaultPrevented) return;
@@ -322,6 +368,7 @@ export function BoardAgentsPanel({
           {detail === null ? (
             <div className="ac-panel-tabs-row">
               <div
+                ref={tabsRef}
                 role="tablist"
                 aria-label={t("agentControl.sections")}
                 aria-orientation="horizontal"
@@ -331,6 +378,7 @@ export function BoardAgentsPanel({
                 {tabs.map(({ id, label, icon: Icon, testId }) => (
                   <button
                     key={id}
+                    ref={tab === id ? activeTabRef : undefined}
                     type="button"
                     role="tab"
                     id={`board-agents-tab-${id}`}
@@ -360,7 +408,7 @@ export function BoardAgentsPanel({
                         ?.focus();
                     }}
                     className={cn(
-                      "ac-panel-tab flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground md:min-h-[36px] max-md:min-h-11 max-md:gap-2 max-md:rounded-[5px]",
+                      "ac-panel-tab flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground lg:min-h-[36px] max-md:min-h-11 max-md:gap-2 max-md:rounded-[5px]",
                       tab === id &&
                         "border-border bg-surface text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-surface",
                     )}
@@ -370,29 +418,6 @@ export function BoardAgentsPanel({
                   </button>
                 ))}
               </div>
-              <span
-                data-testid="board-agents-status"
-                data-paused={boardPaused ? "true" : "false"}
-                className={cn(
-                  "ac-panel-status mr-2 inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-ui-meta font-semibold",
-                  boardPaused
-                    ? "border-warning/35 bg-warning/6 text-[color:var(--warning)]"
-                    : "border-success/30 bg-success/6 text-[color:var(--success)]",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    boardPaused ? "bg-warning" : "bg-success",
-                  )}
-                />
-                {t(
-                  boardPaused
-                    ? "agentControl.header.paused"
-                    : "agentControl.header.running",
-                )}
-              </span>
             </div>
           ) : null}
 
