@@ -345,12 +345,12 @@ export function ApprovalsPanel({
         aria-current={selectedId === row.id}
         onClick={() => selectApproval(row.id)}
         className={cn(
-          "block w-full border-b border-border-soft py-[9px] pr-2.5 pl-3.5 text-left transition-colors min-[761px]:py-2",
+          "block w-full border-b border-border-soft px-2.5 py-[9px] text-left transition-colors min-[761px]:py-2",
           pending && "bg-warning/3",
           selectedId === row.id
             ? pending
-              ? "bg-warning/6 shadow-[inset_2px_0_0_var(--warning)]"
-              : "bg-primary/6 shadow-[inset_2px_0_0_var(--primary)]"
+              ? "bg-warning/14"
+              : "bg-primary/14"
             : "hover:bg-hover/48",
         )}
       >
@@ -522,7 +522,7 @@ export function ApprovalsPanel({
             </div>
           ) : null}
           {filtered.length > 0 ? (
-            <div data-testid="approval-queue" className="pb-1">
+            <div data-testid="approval-queue" className="px-2.5 pb-1">
               {pendingRows.length > 0 ? (
                 <div>
                   {filter === "all" ? (
