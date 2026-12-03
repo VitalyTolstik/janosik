@@ -301,6 +301,7 @@ export function InboxPanel({
         aria-labelledby={tabId(activeTab)}
         tabIndex={0}
         data-testid="inbox-scroll"
+        data-workspace-scroll="inbox"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {unavailable ? (

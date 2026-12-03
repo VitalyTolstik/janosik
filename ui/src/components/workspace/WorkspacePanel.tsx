@@ -274,7 +274,7 @@ export function WorkspacePanel({
           "workspace-panel-scroll",
           fill && "workspace-panel-scroll--fill",
         )}
-        data-workspace-scroll="self"
+        data-workspace-scroll={fill ? undefined : "self"}
         tabIndex={focusableScroll ? 0 : undefined}
         aria-label={
           focusableScroll ? t("workspacePanel.scrollLabel") : undefined
