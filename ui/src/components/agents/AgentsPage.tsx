@@ -1202,7 +1202,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
         <div className="mx-auto flex min-h-0 w-full max-w-[980px] flex-1 flex-col px-[14px] pb-6 pt-4 min-[1181px]:px-[18px] min-[1600px]:max-w-[1200px] max-md:px-[10px] max-md:pt-[11px] max-md:pb-[18px]">
           <header
             className={cn(
-              "mb-3 flex items-start justify-between gap-3 max-lg:mb-[9px] max-lg:flex-wrap",
+              "mb-3 flex min-w-0 flex-wrap items-start justify-between gap-3 pe-2 max-lg:mb-[9px]",
               embedded && "flex-wrap",
             )}
           >
@@ -1218,7 +1218,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                     : t("agents.shell.runsDescription")}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-[7px] max-lg:ml-auto max-lg:flex-wrap max-lg:justify-end">
+            <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-[7px] max-lg:ml-auto">
               <span
                 className="hidden items-center gap-1.5 text-ui-meta text-muted-foreground sm:inline-flex"
                 data-testid="agents-updated"

@@ -16,6 +16,21 @@ export interface AgentRunRow extends RunSummaryDto {
   boardRole: BoardRole;
 }
 
+/** A hung `/runs` request must not leave the console in its skeleton. */
+export const RUN_REQUEST_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(pending: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("Run list request timed out"));
+    }, RUN_REQUEST_TIMEOUT_MS);
+  });
+  return Promise.race([pending, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 interface BoardPage {
   rows: AgentRunRow[];
   cursor: string | null;
@@ -132,7 +147,7 @@ export function useAgentRuns(
         const current = index++;
         const board = scopedBoards[current];
         try {
-          const rows = await api.listRuns(board.id, queryFor());
+          const rows = await withTimeout(api.listRuns(board.id, queryFor()));
           results[current] = {
             board,
             page: {
@@ -228,9 +243,8 @@ export function useAgentRuns(
             continue;
           }
           try {
-            const rows = await api.listRuns(
-              boardId,
-              queryFor(page.cursor ?? undefined),
+            const rows = await withTimeout(
+              api.listRuns(boardId, queryFor(page.cursor ?? undefined)),
             );
             results[current] = {
               boardId,
