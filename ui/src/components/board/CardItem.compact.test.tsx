@@ -8,6 +8,16 @@ import { BoardLiveProvider, createBoardLive } from "@/store/board-live";
 import type { CardLinkFacts } from "@/utils/links";
 import type { Card, Label } from "@janosik/shared";
 
+const setCardAssign = vi.hoisted(() => vi.fn());
+
+vi.mock("@/store/BoardContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/store/BoardContext")>();
+  return {
+    ...actual,
+    useBoardActions: () => ({ setCardAssign }),
+  };
+});
+
 /**
  * TASK-142: the compact card face. It keeps the swarm-readable signal
  * (title, labels as dots, blocked marker, checklist progress, priority,
@@ -115,6 +125,45 @@ describe("CardItem compact face (TASK-142)", () => {
       "high",
     );
     expect(screen.getByTestId("card-assignee")).toBeInTheDocument();
+  });
+
+  it("right-aligns all meta signals in one group after the title", () => {
+    renderCard(richCard, { compact: true, linkFacts: blockedFacts });
+
+    const title = screen.getByTestId("card-title");
+    const meta = screen.getByTestId("card-compact-meta");
+
+    // The title keeps the remaining width and truncates; the meta group
+    // takes only its content width and hugs the right edge.
+    expect(title.className).toContain("flex-1");
+    expect(title.className).toContain("truncate");
+    expect(meta.className).toContain("ml-auto");
+    expect(meta.className).toContain("shrink-0");
+    expect(meta.previousElementSibling).toBe(title);
+    expect(meta.parentElement).toBe(title.parentElement);
+
+    for (const testId of [
+      "card-labels",
+      "card-blocked",
+      "card-checklist-badge",
+      "card-priority-badge",
+      "card-assignee",
+    ]) {
+      expect(meta).toContainElement(screen.getByTestId(testId));
+    }
+  });
+
+  it("keeps the empty assignee inside the compact meta group", () => {
+    renderCard(
+      { ...richCard, assigneeId: undefined },
+      { compact: true, canAssign: true },
+    );
+
+    const meta = screen.getByTestId("card-compact-meta");
+    const empty = screen.getByTestId("card-empty-assignee");
+
+    expect(meta).toContainElement(empty);
+    expect(empty.className).toContain("mr-10");
   });
 
   it("drops the full-face chrome: hover actions, due and description badges", () => {
