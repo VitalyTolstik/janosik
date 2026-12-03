@@ -106,8 +106,9 @@ describe("CardItem compact face (TASK-142)", () => {
     const key = screen.getByTestId("card-issue-key");
     const title = screen.getByTestId("card-title");
     expect(key).toHaveTextContent("JC-001");
-    // Separate rows: the title lives in the row after the key line.
-    expect(key.nextElementSibling).toContainElement(title);
+    // Separate rows: key and meta share the first row, the title owns the
+    // second one end-to-end.
+    expect(key.parentElement?.nextElementSibling).toBe(title);
   });
 
   it("keeps the swarm-readable signal", () => {
@@ -127,20 +128,19 @@ describe("CardItem compact face (TASK-142)", () => {
     expect(screen.getByTestId("card-assignee")).toBeInTheDocument();
   });
 
-  it("right-aligns all meta signals in one group after the title", () => {
+  it("right-aligns all meta signals in one group above the title", () => {
     renderCard(richCard, { compact: true, linkFacts: blockedFacts });
 
     const title = screen.getByTestId("card-title");
     const meta = screen.getByTestId("card-compact-meta");
 
-    // The title keeps the remaining width and truncates; the meta group
-    // takes only its content width and hugs the right edge.
-    expect(title.className).toContain("flex-1");
+    // Meta lives on the key row and only takes its content width; the title
+    // owns the whole second row and truncates.
+    expect(title.className).toContain("w-full");
     expect(title.className).toContain("truncate");
     expect(meta.className).toContain("ml-auto");
     expect(meta.className).toContain("shrink-0");
-    expect(meta.previousElementSibling).toBe(title);
-    expect(meta.parentElement).toBe(title.parentElement);
+    expect(meta.parentElement?.nextElementSibling).toBe(title);
 
     for (const testId of [
       "card-labels",
@@ -153,6 +153,30 @@ describe("CardItem compact face (TASK-142)", () => {
     }
   });
 
+  it("puts the epic chip on the key row, between the key and meta", () => {
+    renderCard(richCard, {
+      compact: true,
+      epicChip: {
+        code: "EP-5",
+        title: "Janosik — единая правая панель для работы на доске",
+        completed: false,
+      },
+    });
+
+    const key = screen.getByTestId("card-issue-key");
+    const chip = screen.getByTestId("card-epic-chip");
+    const meta = screen.getByTestId("card-compact-meta");
+
+    expect(key.parentElement).toContainElement(chip);
+    expect(key.nextElementSibling).toBe(chip);
+    expect(chip.nextElementSibling).toBe(meta);
+    // The row only needs the short epic code; the full name stays in the
+    // tooltip so the title keeps its own full-width row.
+    expect(chip).toHaveTextContent("EP-5");
+    expect(chip.querySelector(".truncate")).toBeNull();
+    expect(chip.querySelector(".sr-only")).toHaveTextContent("Janosik");
+  });
+
   it("keeps the empty assignee inside the compact meta group", () => {
     renderCard(
       { ...richCard, assigneeId: undefined },
@@ -163,7 +187,9 @@ describe("CardItem compact face (TASK-142)", () => {
     const empty = screen.getByTestId("card-empty-assignee");
 
     expect(meta).toContainElement(empty);
-    expect(empty.className).toContain("mr-10");
+    // The title row owns the free space now; the old action-lane margin would
+    // only make the meta group wider than the card.
+    expect(empty.className).not.toContain("mr-10");
   });
 
   it("drops the full-face chrome: hover actions, due and description badges", () => {
