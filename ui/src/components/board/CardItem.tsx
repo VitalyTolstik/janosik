@@ -549,72 +549,80 @@ function CardItemView({
               >
                 <HighlightedText text={card.title} query={highlight ?? ""} />
               </p>
-              {labels.length > 0 ? (
-                <span
-                  data-testid="card-labels"
-                  role="img"
-                  aria-label={labels.map((label) => label.name).join(", ")}
-                  className="flex shrink-0 items-center gap-1"
-                >
-                  {labels.slice(0, 3).map((label) => (
-                    <span
-                      key={label.id}
-                      aria-hidden
-                      title={label.name}
-                      className={cn(
-                        "h-2 w-2 rounded-full",
-                        LABEL_COLOR_DOT[label.color],
-                      )}
-                    />
-                  ))}
-                </span>
-              ) : null}
-              {linkFacts?.blocked ? (
-                <span
-                  data-testid="card-blocked"
-                  role="img"
-                  aria-label={t("card.links.blockedBadge")}
-                  title={t("card.links.blockedTooltip")}
-                  className="h-2 w-2 shrink-0 rounded-full bg-danger"
-                />
-              ) : null}
-              {total > 0 ? (
-                <span
-                  data-testid="card-checklist-badge"
-                  title={t("checklist.badgeTooltip", { done, total })}
-                  className={cn(
-                    "shrink-0 text-ui-micro font-medium tabular-nums",
-                    done === total
-                      ? "text-(--chip-green)"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {done}/{total}
-                </span>
-              ) : null}
-              {epicChip ? (
-                <EpicChip {...epicChip} showTitle={showEpicTitle} />
-              ) : null}
-              <PriorityBadge priority={priority} />
-              {card.assigneeId ? (
-                <AssigneeBadge assigneeId={card.assigneeId} boardId={boardId} />
-              ) : showEmptyAssignee ? (
-                <CardAssignee
-                  boardId={boardId}
-                  cardId={card.id}
-                  variant="avatar"
-                  compact
-                />
-              ) : null}
-              {/* Foreign-change dot only — the animated ring is full-face. */}
-              {foreignAuthor ? (
-                <span
-                  aria-hidden="true"
-                  data-foreign={foreignAuthor.userId}
-                  className="janosik-foreign-dot pointer-events-none h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: foreignColor }}
-                />
-              ) : null}
+              <div
+                data-testid="card-compact-meta"
+                className="ml-auto flex shrink-0 items-center gap-1.5"
+              >
+                {labels.length > 0 ? (
+                  <span
+                    data-testid="card-labels"
+                    role="img"
+                    aria-label={labels.map((label) => label.name).join(", ")}
+                    className="flex shrink-0 items-center gap-1"
+                  >
+                    {labels.slice(0, 3).map((label) => (
+                      <span
+                        key={label.id}
+                        aria-hidden
+                        title={label.name}
+                        className={cn(
+                          "h-2 w-2 rounded-full",
+                          LABEL_COLOR_DOT[label.color],
+                        )}
+                      />
+                    ))}
+                  </span>
+                ) : null}
+                {linkFacts?.blocked ? (
+                  <span
+                    data-testid="card-blocked"
+                    role="img"
+                    aria-label={t("card.links.blockedBadge")}
+                    title={t("card.links.blockedTooltip")}
+                    className="h-2 w-2 shrink-0 rounded-full bg-danger"
+                  />
+                ) : null}
+                {total > 0 ? (
+                  <span
+                    data-testid="card-checklist-badge"
+                    title={t("checklist.badgeTooltip", { done, total })}
+                    className={cn(
+                      "shrink-0 text-ui-micro font-medium tabular-nums",
+                      done === total
+                        ? "text-(--chip-green)"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {done}/{total}
+                  </span>
+                ) : null}
+                {epicChip ? (
+                  <EpicChip {...epicChip} showTitle={showEpicTitle} />
+                ) : null}
+                <PriorityBadge priority={priority} />
+                {card.assigneeId ? (
+                  <AssigneeBadge
+                    assigneeId={card.assigneeId}
+                    boardId={boardId}
+                  />
+                ) : showEmptyAssignee ? (
+                  <CardAssignee
+                    boardId={boardId}
+                    cardId={card.id}
+                    variant="avatar"
+                    compact
+                  />
+                ) : null}
+                {/* Foreign-change dot only — the animated ring is full-face. */}
+                {foreignAuthor ? (
+                  <span
+                    aria-hidden="true"
+                    data-foreign={foreignAuthor.userId}
+                    className="janosik-foreign-dot pointer-events-none h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: foreignColor }}
+                  />
+                ) : null}
+              </div>
             </div>
           </>
         ) : (
