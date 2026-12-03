@@ -579,7 +579,7 @@ export function RunsPanel({
               variant="board"
               tokenLabel={tokenLabel}
               sessionLabel={sessionLabel}
-              onClose={closeDetail}
+              onClose={narrow ? undefined : closeDetail}
               onChanged={() => runs.reload()}
             />
           )}
