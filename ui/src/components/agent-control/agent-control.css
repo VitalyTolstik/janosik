@@ -948,27 +948,6 @@ html[lang="ru"] .agent-control-surface .ac-title {
   flex: none;
 }
 
-.agent-control-surface .ac-foot-mobile-hint {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted-foreground);
-  min-width: 0;
-}
-
-.agent-control-surface .ac-foot-mobile-hint .icon {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  color: var(--primary);
-}
-
-.agent-control-surface .ac-foot-static .ac-foot-mobile-hint {
-  display: flex;
-}
-
 /* Live status card (non-empty state) ------------------------------------- */
 .agent-control-surface .live-status-card {
   border: 1px solid color-mix(in oklab, var(--success) 30%, var(--border));
@@ -1303,16 +1282,8 @@ html[lang="ru"] .agent-control-surface .ac-title {
     max-width: 100%;
   }
 
-  .agent-control-surface .ac-foot-mobile-hint {
-    display: none;
-  }
-
   .agent-control-surface .ac-foot .ac-foot-note {
     display: none;
-  }
-
-  .agent-control-surface .ac-foot-mobile-hint {
-    display: flex;
   }
 
   .agent-control-surface .ac-foot .ac-foot-actions {
@@ -1468,8 +1439,7 @@ html[lang="ru"] .agent-control-surface .ac-title {
   padding: 0;
 }
 
-.ac-panel .ac-foot .ac-foot-note,
-.ac-panel .ac-foot .ac-foot-mobile-hint {
+.ac-panel .ac-foot .ac-foot-note {
   font-size: 12px;
 }
 

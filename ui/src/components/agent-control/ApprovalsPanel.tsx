@@ -20,7 +20,6 @@ import { useBoardState } from "@/store/BoardContext";
 import { ApprovalStatusBadge } from "@/components/approvals/approval-ui";
 import { AttentionApprovalDetail } from "@/components/agents/AttentionApprovals";
 import { shortTokenId } from "@/components/agents/agent-model";
-import { AgentControlFooterPortal } from "@/components/agents/AgentControlFooterPortal";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { AgentControlError } from "./AgentControlError";
 import type { BoardApprovalQueue } from "./use-board-approval-queue";
@@ -346,7 +345,7 @@ export function ApprovalsPanel({
         aria-current={selectedId === row.id}
         onClick={() => selectApproval(row.id)}
         className={cn(
-          "block w-full border-b border-border-soft px-2.5 py-[9px] text-left transition-colors min-[761px]:py-2",
+          "block w-full border-b border-border-soft py-[9px] pr-2.5 pl-3.5 text-left transition-colors min-[761px]:py-2",
           pending && "bg-warning/3",
           selectedId === row.id
             ? pending
@@ -526,23 +525,27 @@ export function ApprovalsPanel({
             <div data-testid="approval-queue" className="pb-1">
               {pendingRows.length > 0 ? (
                 <div>
-                  <div className="flex items-center gap-1 px-2.5 pt-[7px] pb-1 text-ui-micro tracking-[0.06em] uppercase text-muted-foreground">
-                    <span>{t("agentControl.approvals.listHeadNeeds")}</span>
-                    <span className="ml-auto tabular-nums">
-                      {counts.needs ?? "—"}
-                    </span>
-                  </div>
+                  {filter === "all" ? (
+                    <div className="flex items-center gap-1 px-2.5 pt-[7px] pb-1 text-ui-micro tracking-[0.06em] uppercase text-muted-foreground">
+                      <span>{t("agentControl.approvals.listHeadNeeds")}</span>
+                      <span className="ml-auto tabular-nums">
+                        {counts.needs ?? "—"}
+                      </span>
+                    </div>
+                  ) : null}
                   {pendingRows.map((row) => renderRow(row, true))}
                 </div>
               ) : null}
               {decidedRows.length > 0 && filter !== "needs" ? (
                 <div>
-                  <div className="flex items-center gap-1 px-2.5 pt-[7px] pb-1 text-ui-micro tracking-[0.06em] uppercase text-muted-foreground">
-                    <span>{t("agentControl.approvals.listHeadDecided")}</span>
-                    <span className="ml-auto tabular-nums">
-                      {counts.decided ?? "—"}
-                    </span>
-                  </div>
+                  {filter === "all" ? (
+                    <div className="flex items-center gap-1 px-2.5 pt-[7px] pb-1 text-ui-micro tracking-[0.06em] uppercase text-muted-foreground">
+                      <span>{t("agentControl.approvals.listHeadDecided")}</span>
+                      <span className="ml-auto tabular-nums">
+                        {counts.decided ?? "—"}
+                      </span>
+                    </div>
+                  ) : null}
                   {decidedRows.map((row) => renderRow(row, false))}
                 </div>
               ) : null}
@@ -613,24 +616,6 @@ export function ApprovalsPanel({
           </div>
         ) : null}
       </div>
-      {!loadingList && !listError && filtered.length === 0 && !searchActive ? (
-        <AgentControlFooterPortal>
-          <footer className="ac-foot ac-foot-static">
-            <span className="ac-foot-note">
-              {t("agentControl.approvals.emptyFooter")}
-            </span>
-          </footer>
-        </AgentControlFooterPortal>
-      ) : null}
-      {mobile && !mobileDetailOpen && filtered.length > 0 ? (
-        <AgentControlFooterPortal>
-          <footer className="ac-foot ac-foot-static">
-            <span className="ac-foot-mobile-hint">
-              {t("agentControl.approvals.mobileHint")}
-            </span>
-          </footer>
-        </AgentControlFooterPortal>
-      ) : null}
     </div>
   );
 }

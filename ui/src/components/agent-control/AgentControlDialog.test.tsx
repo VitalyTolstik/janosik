@@ -291,7 +291,8 @@ describe("agent control (TASK-166.14)", () => {
     renderDialog();
 
     const queue = await screen.findByTestId("approval-queue");
-    expect(within(queue).getByText("Needs decision")).toBeInTheDocument();
+    expect(screen.getByText("Needs decision")).toBeInTheDocument();
+    expect(within(queue).queryByText("Needs decision")).toBeNull();
     expect(
       within(queue).getByText("QA agent · Remove stale card"),
     ).toBeInTheDocument();
@@ -384,6 +385,8 @@ describe("agent control (TASK-166.14)", () => {
       ),
     );
     expect(screen.queryByText("Pending delete claim")).toBeNull();
+    // The list head already names this filter; the group head must not repeat it.
+    expect(screen.getAllByText("Recently decided")).toHaveLength(1);
     // Decided rows show an absolute decision moment, never “X minutes ago”.
     expect(screen.getByTestId(`approval-row-${decided.id}`)).toHaveTextContent(
       /Today, /,
@@ -1301,9 +1304,7 @@ describe("agent control (TASK-166.14)", () => {
         "Choose a request to see its impact, hash and decision.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("agent-control-footer")).toHaveTextContent(
-      "Only a board admin can decide. This queue is empty.",
-    );
+    expect(screen.getByTestId("agent-control-footer")).toBeEmptyDOMElement();
     expect(screen.getByTestId("approval-search")).toHaveAttribute(
       "placeholder",
       "Search approvals…",
