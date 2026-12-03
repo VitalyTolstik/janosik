@@ -83,6 +83,55 @@ describe("INBOX-03 inbox panel", () => {
       );
     }
   });
+
+  it("uses five full tab labels and one shared empty CTA", () => {
+    expect(CATALOGS.en["notifications.inbox.tab.all"]).toBe("All");
+    expect(CATALOGS.en["notifications.inbox.tab.mentions"]).toBe("Tags / @");
+    expect(CATALOGS.en["notifications.inbox.tab.invitations"]).toBe("Access");
+    expect(CATALOGS.en["notifications.inbox.tab.approvals"]).toBe("Changes");
+    expect(CATALOGS.en["notifications.inbox.tab.system"]).toBe("System");
+    expect(CATALOGS.ru["notifications.inbox.tab.all"]).toBe("Все");
+    expect(CATALOGS.ru["notifications.inbox.tab.mentions"]).toBe("Теги / @");
+    expect(CATALOGS.ru["notifications.inbox.tab.invitations"]).toBe("Доступ");
+    expect(CATALOGS.ru["notifications.inbox.tab.approvals"]).toBe("Правки");
+    expect(CATALOGS.ru["notifications.inbox.tab.system"]).toBe("Система");
+    expect(CATALOGS.en["notifications.inbox.empty.action"]).toBe("Open board");
+    expect(CATALOGS.ru["notifications.inbox.empty.action"]).toBe(
+      "Открыть доску",
+    );
+    expect(
+      Object.keys(CATALOGS.en).filter((key) =>
+        key.startsWith("notifications.inbox.tab."),
+      ),
+    ).not.toContain("notifications.inbox.tab.allShort");
+    expect(CATALOGS.en["notifications.inbox.invitationsNote"]).toBeUndefined();
+    expect(CATALOGS.ru["notifications.inbox.invitationsNote"]).toBeUndefined();
+  });
+});
+
+describe("JC-125 localized system notification copy", () => {
+  const keys = Object.keys(en).filter((key) =>
+    key.startsWith("notifications.system."),
+  );
+
+  it("has every system title/body in both locales", () => {
+    expect(keys.length).toBeGreaterThan(30);
+    for (const key of keys) {
+      for (const [locale, catalog] of Object.entries(CATALOGS)) {
+        expect(catalog[key], `${locale}:${key}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("keeps system placeholders in sync", () => {
+    for (const key of keys) {
+      const placeholders = (value: string) =>
+        [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
+      expect(placeholders(CATALOGS.en[key]), `en:${key}`).toEqual(
+        placeholders(CATALOGS.ru[key]),
+      );
+    }
+  });
 });
 
 describe("INBOX-05 board switcher invitation shortcut", () => {

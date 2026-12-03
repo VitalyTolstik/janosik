@@ -57,6 +57,7 @@ import {
   mentionNotificationView,
   viewerMentionLabels,
 } from "@/utils/mention-notification";
+import { localizedNotificationCopy } from "@/utils/notification-copy";
 
 /**
  * The shared personal inbox list rendered by `/inbox` in the workspace panel.
@@ -67,32 +68,26 @@ import {
 const TABS: ReadonlyArray<{
   id: InboxTab;
   labelKey: MessageKey;
-  shortKey?: MessageKey;
 }> = [
   {
     id: "all",
     labelKey: "notifications.inbox.tab.all",
-    shortKey: "notifications.inbox.tab.allShort",
   },
   {
     id: "mentions",
     labelKey: "notifications.inbox.tab.mentions",
-    shortKey: "notifications.inbox.tab.mentionsShort",
   },
   {
     id: "invitations",
     labelKey: "notifications.inbox.tab.invitations",
-    shortKey: "notifications.inbox.tab.invitationsShort",
   },
   {
     id: "approvals",
     labelKey: "notifications.inbox.tab.approvals",
-    shortKey: "notifications.inbox.tab.approvalsShort",
   },
   {
     id: "system",
     labelKey: "notifications.inbox.tab.system",
-    shortKey: "notifications.inbox.tab.systemShort",
   },
 ];
 
@@ -151,6 +146,10 @@ export interface InboxPanelProps {
   onCopyLink?: (path: string) => void;
   /** Empty-state settings link (`?account=preferences`). */
   settingsHref?: string;
+  /** More rows exist after the loaded page for the active notification tab. */
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 function categoryCount(
@@ -179,6 +178,9 @@ export function InboxPanel({
   onMarkUnread,
   onCopyLink,
   settingsHref,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: InboxPanelProps) {
   const { t, lang } = useI18n();
   const hour12 = useHour12();
@@ -227,14 +229,14 @@ export function InboxPanel({
 
   return (
     <div
-      className="flex min-h-0 flex-col bg-popover text-foreground"
+      className="flex min-h-0 flex-1 flex-col bg-popover text-foreground"
       data-testid="inbox-panel"
     >
       <div
         role="tablist"
         aria-label={t("notifications.inbox.tabListLabel")}
         aria-orientation="horizontal"
-        className="sticky top-0 z-10 flex shrink-0 items-end gap-0.5 border-b border-border/70 bg-popover px-1 min-[441px]:px-2"
+        className="sticky top-0 z-10 flex shrink-0 items-end gap-0 border-b border-border/70 bg-popover px-0"
         data-testid="inbox-tabs"
       >
         {TABS.map((tab, index) => {
@@ -261,26 +263,18 @@ export function InboxPanel({
               }
               title={t(tab.labelKey)}
               className={cn(
-                "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-b-2 px-0.5 pb-1.5 pt-2 text-ui-label font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11 min-[640px]:flex-row min-[640px]:gap-1.5",
+                "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-b-2 px-0 pb-1.5 pt-2 text-ui-label font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-lg:min-h-11 min-[640px]:flex-row min-[640px]:gap-1.5",
                 selected
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
               <span
-                className={cn("max-w-full truncate", tab.shortKey && "hidden")}
+                className="max-w-full truncate"
                 data-testid={`inbox-tab-label-${tab.id}`}
               >
                 {t(tab.labelKey)}
               </span>
-              {tab.shortKey ? (
-                <span
-                  className="max-w-full truncate"
-                  data-testid={`inbox-tab-short-${tab.id}`}
-                >
-                  {t(tab.shortKey)}
-                </span>
-              ) : null}
               {count > 0 ? (
                 <span
                   className={cn(
@@ -373,6 +367,29 @@ export function InboxPanel({
             loading={loading}
           />
         )}
+
+        {activeTab !== "invitations" &&
+        page !== null &&
+        !unavailable &&
+        hasMore &&
+        onLoadMore !== undefined ? (
+          <div className="px-4 pb-3 pt-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loadingMore}
+              aria-busy={loadingMore}
+              onClick={onLoadMore}
+              data-testid="inbox-load-more"
+              className="h-9 w-full text-ui-label max-lg:min-h-11"
+            >
+              {loadingMore
+                ? t("notifications.inbox.loadingMore")
+                : t("notifications.inbox.loadMore")}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -667,9 +684,6 @@ function InvitationsTab({
           onRetry={actions.onRetry}
         />
       ) : null}
-      <p className="mb-3 text-ui-label text-muted-foreground">
-        {t("notifications.inbox.invitationsNote")}
-      </p>
       {invitations.length === 0 ? (
         <InboxEmpty tab="invitations" settingsHref={settingsHref} />
       ) : (
@@ -803,6 +817,7 @@ function NotificationRow({
       ? []
       : mentionExcerptSegments(mention.excerpt, viewerMentionLabels(user));
   const [quoteOpen, quoteClose] = uiLang === "ru" ? ["«", "»"] : ["“", "”"];
+  const copy = localizedNotificationCopy(item, t);
   const hintKey =
     target?.kind === "board"
       ? "notifications.inbox.hint.board"
@@ -862,7 +877,7 @@ function NotificationRow({
             )}
           >
             {mention === null ? (
-              item.title
+              copy.title
             ) : (
               <>
                 <span
@@ -932,9 +947,9 @@ function NotificationRow({
               </span>
             ) : null}
           </>
-        ) : item.body ? (
+        ) : copy.body ? (
           <span className="mt-0.5 line-clamp-2 block break-words text-ui-body text-muted-foreground">
-            {item.body}
+            {copy.body}
           </span>
         ) : null}
         <span className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-ui-meta">
@@ -1014,7 +1029,7 @@ function NotificationRow({
             <button
               type="button"
               aria-label={t("notifications.inbox.rowActions", {
-                title: item.title,
+                title: copy.title,
               })}
               data-testid="inbox-row-actions"
               className="absolute right-1.5 top-1.5 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:h-11 max-lg:w-11"
@@ -1221,21 +1236,7 @@ function InboxSkeleton({ label }: { label: string }) {
   );
 }
 
-const EMPTY_ACTION_KEYS = {
-  all: "notifications.inbox.empty.all.action",
-  mentions: "notifications.inbox.empty.mentions.action",
-  invitations: "notifications.inbox.empty.invitations.action",
-  approvals: "notifications.inbox.empty.approvals.action",
-  system: "notifications.inbox.empty.system.action",
-} satisfies Record<InboxTab, MessageKey>;
-
-const EMPTY_ACTION_TARGETS = {
-  all: routes.home,
-  mentions: routes.home,
-  invitations: routes.home,
-  approvals: routes.agents,
-  system: routes.home,
-} satisfies Record<InboxTab, string>;
+const EMPTY_ACTION_KEY = "notifications.inbox.empty.action";
 
 function InboxEmpty({
   tab,
@@ -1263,11 +1264,8 @@ function InboxEmpty({
       {showActions ? (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
           <Button asChild className="max-lg:min-h-11">
-            <Link
-              to={EMPTY_ACTION_TARGETS[tab]}
-              data-testid="inbox-empty-action"
-            >
-              {t(EMPTY_ACTION_KEYS[tab])}
+            <Link to={routes.home} data-testid="inbox-empty-action">
+              {t(EMPTY_ACTION_KEY)}
             </Link>
           </Button>
           <Link

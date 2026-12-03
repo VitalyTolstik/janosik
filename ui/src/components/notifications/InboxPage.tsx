@@ -87,6 +87,9 @@ const EMPTY_PAGE: AttentionNotificationPage = {
   counts: ZERO_COUNTS,
 };
 
+/** One older-page request; the server still owns cursor boundaries. */
+const INBOX_PAGE_SIZE = 10;
+
 const RAIL_COUNT_KEYS: Record<InboxTab, MessageKey> = {
   all: "notifications.inbox.rail.unreadUpdates",
   mentions: "notifications.inbox.tab.mentions",
@@ -142,6 +145,32 @@ function currentTabUnread(
   return counts.system;
 }
 
+/**
+ * A soft poll returns the newest page only. Once the reader has explicitly
+ * loaded older rows, keep them below the fresh first page and keep the older
+ * cursor, so a 30s refresh cannot collapse the list back to page one.
+ */
+function mergeSoftPage(
+  previous: AttentionNotificationPage | null,
+  next: AttentionNotificationPage,
+): AttentionNotificationPage {
+  if (
+    previous === null ||
+    previous.items.length <= next.items.length ||
+    previous.items.length <= INBOX_PAGE_SIZE
+  ) {
+    return next;
+  }
+  const firstIds = new Set(next.items.map((item) => item.id));
+  const older = previous.items.filter((item) => !firstIds.has(item.id));
+  if (older.length === 0) return next;
+  return {
+    ...next,
+    items: [...next.items, ...older],
+    nextCursor: previous.nextCursor,
+  };
+}
+
 export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const Surface = embedded ? "section" : "main";
   const { t } = useI18n();
@@ -163,6 +192,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     serverMode ? null : ZERO_COUNTS,
   );
   const [loading, setLoading] = useState(serverMode);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [pageError, setPageError] = useState(false);
   const unreadOnly = searchParams.get("unread") === "1";
   const toggleUnreadOnly = () => {
@@ -186,6 +216,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pageRequest = useRef(0);
   const pageVersion = useRef(0);
+  const moreRequest = useRef(0);
+  const loadingMoreRef = useRef(false);
   const invitationRequest = useRef(0);
   const invitationVersion = useRef(0);
   const loadPageRef = useRef<(tab: InboxTab, soft?: boolean) => Promise<void>>(
@@ -304,6 +336,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       const request = ++pageRequest.current;
       const version = pageVersion.current;
       if (!soft) {
+        moreRequest.current += 1;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
         setLoading(true);
         setPage(null);
       }
@@ -312,9 +347,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         const next = await api.listAttentionNotifications({
           category: tab === "all" || tab === "invitations" ? undefined : tab,
           unreadOnly: unreadOnlyRef.current,
-          // INBOX-04 lists the newest page only; cursor pagination remains a
-          // deferred follow-up because the first release has no "Older" control.
-          limit: 50,
+          // The first page is deliberately small; "Show more" follows the
+          // server cursor instead of fetching the whole history up front.
+          limit: INBOX_PAGE_SIZE,
         });
         if (request !== pageRequest.current) return;
         if (version !== pageVersion.current) {
@@ -329,7 +364,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           }
           return;
         }
-        setPage(next);
+        setPage((current) => (soft ? mergeSoftPage(current, next) : next));
         setCounts(next.counts);
       } catch {
         if (request === pageRequest.current) setPageError(true);
@@ -346,6 +381,65 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => {
     loadInvitationsRef.current = loadInvitations;
   }, [loadInvitations]);
+
+  /**
+   * Append one cursor page. Any newer snapshot (tab switch, live frame or a
+   * matching read) bumps a version and discards this page instead of merging
+   * stale rows into a list that has already moved on.
+   */
+  const loadMore = useCallback(async () => {
+    if (!serverMode || loadingMoreRef.current) return;
+    const current = pageStateRef.current;
+    const tab = activeTabRef.current;
+    const cursor = current?.nextCursor ?? null;
+    if (current === null || cursor === null || tab === "invitations") return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const request = ++moreRequest.current;
+    const version = pageVersion.current;
+    const unreadOnlyAtStart = unreadOnlyRef.current;
+    try {
+      const next = await api.listAttentionNotifications({
+        category: tab === "all" ? undefined : tab,
+        unreadOnly: unreadOnlyAtStart,
+        cursor,
+        limit: INBOX_PAGE_SIZE,
+      });
+      if (
+        request !== moreRequest.current ||
+        version !== pageVersion.current ||
+        activeTabRef.current !== tab ||
+        unreadOnlyRef.current !== unreadOnlyAtStart
+      ) {
+        return;
+      }
+      const latest = pageStateRef.current;
+      if (latest === null) return;
+      const loaded = new Set(latest.items.map((item) => item.id));
+      const merged: AttentionNotificationPage = {
+        ...latest,
+        items: [
+          ...latest.items,
+          ...next.items.filter((item) => !loaded.has(item.id)),
+        ],
+        nextCursor: next.nextCursor,
+        counts: next.counts,
+      };
+      pageStateRef.current = merged;
+      countsRef.current = next.counts;
+      setPage(merged);
+      setCounts(next.counts);
+    } catch {
+      if (request === moreRequest.current) {
+        toast.error(t("notifications.inbox.loadMoreError"));
+      }
+    } finally {
+      if (request === moreRequest.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [serverMode, t, toast]);
 
   const reloadCurrentPage = useCallback(() => {
     void loadPage(activeTabRef.current, true);
@@ -408,7 +502,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               item,
               tabAsFilter(activeTabRef.current),
               unreadOnlyRef.current,
-              50,
+              // Keep every explicitly loaded older row; a new frame must not
+              // collapse a paged list back to the first page.
+              Math.max(INBOX_PAGE_SIZE, current.items.length + 1),
             );
             pageStateRef.current = result.page;
             countsRef.current = result.counts;
@@ -733,18 +829,18 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       data-testid="inbox-page"
       className={cn(
         "min-h-0 w-full flex-1 text-foreground",
-        !embedded && "overflow-y-auto bg-background",
+        embedded ? "flex min-h-0 flex-col" : "overflow-y-auto bg-background",
       )}
     >
       <div
         className={cn(
           "mx-auto w-full",
           embedded
-            ? "p-4"
+            ? "flex min-h-0 flex-1 flex-col p-4"
             : "max-w-[1200px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 min-[1080px]:px-8 min-[1080px]:pt-9",
         )}
       >
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-4">
           {embedded ? null : (
             <div className="min-w-0 flex-1 basis-[500px]">
               <p className="text-ui-meta font-semibold uppercase tracking-[0.08em] text-primary">
@@ -821,12 +917,19 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         <div
           className={cn(
             "grid min-w-0 gap-6",
-            embedded ? "mt-3" : "mt-5 min-[1080px]:mt-7",
+            embedded
+              ? "mt-3 min-h-0 flex-1 grid-rows-[minmax(0,1fr)]"
+              : "mt-5 min-[1080px]:mt-7",
             desktopRail &&
               "min-[1080px]:grid-cols-[minmax(0,1fr)_272px] min-[1080px]:items-start",
           )}
         >
-          <div className="min-w-0 overflow-clip rounded-xl border border-border bg-card shadow-sm">
+          <div
+            className={cn(
+              "min-w-0 overflow-clip rounded-xl border border-border bg-card shadow-sm",
+              embedded && "flex min-h-0 flex-1 flex-col",
+            )}
+          >
             <InboxPanel
               activeTab={activeTab}
               onTabChange={handleTabChange}
@@ -846,6 +949,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               invitations={invitations}
               invitationActions={invitationActions}
               settingsHref={settingsHref}
+              hasMore={activeTab !== "invitations" && page?.nextCursor != null}
+              loadingMore={loadingMore}
+              onLoadMore={() => void loadMore()}
             />
           </div>
 

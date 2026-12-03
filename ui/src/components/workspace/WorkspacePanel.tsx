@@ -12,6 +12,7 @@ import { ArrowLeft, X, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { isEditableTarget } from "@/utils/keyboard";
 import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
 
@@ -36,6 +37,8 @@ interface WorkspacePanelProps {
   footer?: ReactNode;
   /** Render the existing surface edge to edge within the common scrollport. */
   flush?: boolean;
+  /** Let the child own the scrollport instead of the panel chrome. */
+  fill?: boolean;
   onScrollRef?: RefObject<HTMLDivElement>;
   children: ReactNode;
   /** A nested screen can replace the content and receive initial focus. */
@@ -62,6 +65,7 @@ export function WorkspacePanel({
   tabs,
   footer,
   flush,
+  fill,
   onScrollRef,
   children,
   viewKey,
@@ -266,7 +270,10 @@ export function WorkspacePanel({
       <div
         key={viewKey}
         ref={onScrollRef}
-        className="workspace-panel-scroll"
+        className={cn(
+          "workspace-panel-scroll",
+          fill && "workspace-panel-scroll--fill",
+        )}
         data-workspace-scroll="self"
         tabIndex={focusableScroll ? 0 : undefined}
         aria-label={
@@ -274,9 +281,10 @@ export function WorkspacePanel({
         }
       >
         <div
-          className={
-            flush ? "workspace-panel-flush" : "workspace-panel-content"
-          }
+          className={cn(
+            flush ? "workspace-panel-flush" : "workspace-panel-content",
+            fill && flush && "workspace-panel-flush--fill",
+          )}
         >
           {children}
         </div>

@@ -33,7 +33,7 @@ async function tabLabels(page: Page) {
     [...document.querySelectorAll('[role="tab"]')].map((tab) => {
       const labels = [
         ...tab.querySelectorAll<HTMLElement>(
-          '[data-testid^="inbox-tab-label-"], [data-testid^="inbox-tab-short-"]',
+          '[data-testid^="inbox-tab-label-"]',
         ),
       ].filter((span) => span.offsetParent !== null);
       if (labels.length !== 1) {
@@ -53,9 +53,19 @@ async function tabLabels(page: Page) {
   );
 }
 
-async function expectTabLabelsFit(page: Page, width: number) {
+const TAB_LABELS = {
+  en: ["All", "Tags / @", "Access", "Changes", "System"],
+  ru: ["Все", "Теги / @", "Доступ", "Правки", "Система"],
+} as const;
+
+async function expectTabLabelsFit(
+  page: Page,
+  width: number,
+  locale: "en" | "ru",
+) {
   const labels = await tabLabels(page);
   expect(labels).toHaveLength(5);
+  expect(labels.map((label) => label.text)).toEqual([...TAB_LABELS[locale]]);
   for (const label of labels) {
     expect(label.text.length, `${width}: empty tab label`).toBeGreaterThan(0);
     expect(
@@ -109,49 +119,81 @@ for (const locale of ["en", "ru"] as const) {
       await page.evaluate(() => localStorage.setItem("janosik-lang", "ru"));
       url.searchParams.set("lng", "ru");
     }
-    await page.goto(url.href);
-    await expect(page.getByTestId("inbox-page")).toBeVisible();
-    await expect(
-      page.getByRole("heading", {
-        name: locale === "ru" ? "Входящие" : "Inbox",
-      }),
-    ).toBeVisible();
-    await expect(page.locator("html")).toHaveClass(/dark/);
 
-    for (const tab of TABS) {
-      const button = page.getByTestId(`inbox-tab-${tab}`);
-      await button.click();
-      await expect(button).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByTestId("inbox-empty")).toBeVisible();
-      await expect(page.getByText(EMPTY_TITLES[locale][tab])).toBeVisible();
-      expect(await colorViolations(page), `${locale}:${tab}`).toEqual([]);
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(url.href);
+      await expect(page.getByTestId("inbox-page")).toBeVisible();
+      await expect(
+        page.getByRole("heading", {
+          name: locale === "ru" ? "Входящие" : "Inbox",
+        }),
+      ).toBeVisible();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+
+      for (const tab of TABS) {
+        const button = page.getByTestId(`inbox-tab-${tab}`);
+        await button.click();
+        await expect(button).toHaveAttribute("aria-selected", "true");
+        await expect(page.getByTestId("inbox-empty")).toBeVisible();
+        await expect(page.getByText(EMPTY_TITLES[locale][tab])).toBeVisible();
+        await expect(page.getByTestId("inbox-empty-action")).toHaveText(
+          locale === "ru" ? "Открыть доску" : "Open board",
+        );
+        await expect(
+          page.getByText(
+            locale === "ru"
+              ? "Отдельно от уведомлений"
+              : "Separate from notifications",
+          ),
+        ).toHaveCount(0);
+        expect(
+          await colorViolations(page),
+          `${locale}:${width}:${tab}`,
+        ).toEqual([]);
+      }
+
+      await page.getByTestId("inbox-tab-approvals").click();
+      await expect(
+        page.getByText(
+          locale === "ru"
+            ? "Решения по согласованиям принимаются в «Агентах»"
+            : "Approval decisions happen in Agents",
+        ),
+      ).toBeVisible();
+      expect(
+        await colorViolations(page),
+        `${locale}:${width}:approvals-banner`,
+      ).toEqual([]);
     }
-
-    await page.getByTestId("inbox-tab-approvals").click();
-    await expect(
-      page.getByText(
-        locale === "ru"
-          ? "Решения по согласованиям принимаются в «Агентах»"
-          : "Approval decisions happen in Agents",
-      ),
-    ).toBeVisible();
-    expect(await colorViolations(page), `${locale}:approvals-banner`).toEqual(
-      [],
-    );
   });
 }
 
-for (const width of [375, 390]) {
-  test(`compact tabs expose every label at ${width}px`, async ({
-    page,
-    board,
-  }) => {
-    await board.open(page);
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto(new URL("inbox", appUrl).href);
-    await expect(page.getByTestId("inbox-page")).toBeVisible();
-    await expectTabLabelsFit(page, width);
-  });
+for (const locale of ["en", "ru"] as const) {
+  for (const width of [390, 768, 1024, 1440]) {
+    test(`full tab labels fit at ${width}px (${locale})`, async ({
+      page,
+      board,
+    }) => {
+      await board.open(page);
+      await page.setViewportSize({ width, height: 900 });
+      if (locale === "ru") {
+        await page.evaluate(() => localStorage.setItem("janosik-lang", "ru"));
+      }
+      await page.goto(new URL(`inbox?lng=${locale}`, appUrl).href);
+      await expect(page.getByTestId("inbox-page")).toBeVisible();
+      await expect(
+        page.getByRole("heading", {
+          name: locale === "ru" ? "Входящие" : "Inbox",
+        }),
+      ).toBeVisible();
+      await expect(page.getByTestId("inbox-empty")).toBeVisible();
+      await expect(page.getByTestId("inbox-empty-action")).toHaveText(
+        locale === "ru" ? "Открыть доску" : "Open board",
+      );
+      await expectTabLabelsFit(page, width, locale);
+    });
+  }
 }
 
 test("compact tabs keep every label visible with a 3-digit count", async ({
@@ -175,5 +217,5 @@ test("compact tabs keep every label visible with a 3-digit count", async ({
   await page.goto(new URL("inbox", appUrl).href);
   await expect(page.getByTestId("inbox-page")).toBeVisible();
   await expect(page.getByTestId("inbox-tab-count-all")).toHaveText("120");
-  await expectTabLabelsFit(page, 390);
+  await expectTabLabelsFit(page, 390, "en");
 });
