@@ -126,8 +126,8 @@ export function BoardAgentsPanel({
   const requestedTab = tabFromParam(params.get("agents"));
   const tab: BoardAgentsTab =
     role !== "ADMIN" && requestedTab === "inbox" ? "live" : requestedTab;
-  const selectedApproval = params.get("approval");
-  const selectedRun = params.get("run");
+  const selectedApproval = tab === "inbox" ? params.get("approval") : null;
+  const selectedRun = tab === "runs" ? params.get("run") : null;
   const detail =
     selectedApproval !== null
       ? "approval"
@@ -173,6 +173,20 @@ export function BoardAgentsPanel({
     observer.observe(footerHost, { childList: true });
     return () => observer.disconnect();
   }, [footerHost]);
+
+  // Opening a detail replaces the focused list row. Move focus to the stable
+  // panel heading so keyboard focus never falls to BODY.
+  useEffect(() => {
+    if (detail === null) return;
+    const frame = window.requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(
+          '[data-testid="agent-control-dialog"] .workspace-panel-header h2',
+        )
+        ?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [detail]);
 
   const selectTab = (nextTab: BoardAgentsTab) => {
     const next = new URLSearchParams(params);
@@ -346,7 +360,7 @@ export function BoardAgentsPanel({
                         ?.focus();
                     }}
                     className={cn(
-                      "ac-panel-tab inline-flex min-h-11 items-center gap-1.5 border-b-2 px-2 text-ui-label font-semibold transition-colors min-[761px]:min-h-9",
+                      "ac-panel-tab inline-flex min-h-11 items-center gap-1.5 border-b-2 px-2 text-ui-label font-semibold transition-colors min-[1025px]:min-h-9",
                       tab === id
                         ? "border-primary text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground",

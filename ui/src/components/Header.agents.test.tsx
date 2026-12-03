@@ -195,6 +195,20 @@ describe("agent entry points in the header", () => {
     expect(trigger).toBeInTheDocument();
   });
 
+  it("clears a detail when the header switches the agent tab", async () => {
+    renderHeader(
+      "/board/board-1?agents=runs&run=run-from-runs",
+      new FakeServer([board]),
+    );
+    await userEvent.click(await screen.findByTestId("agent-control-trigger"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/board/board-1?agents=inbox",
+      ),
+    );
+    expect(screen.getByTestId("location")).not.toHaveTextContent("run=");
+  });
+
   it("keeps ?agents= durable and leaves tab switching to the panel", async () => {
     renderHeader(
       "/board/board-1?agents=live&lng=ru&card=c-1&f.q=release&keep=1",

@@ -276,6 +276,12 @@ function BoardPauseInline({
       )}
       data-testid={pause ? "board-pause-dialog" : "board-resume-dialog"}
       data-inline="true"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) onClose();
+      }}
     >
       <div className="flex items-start gap-2.5">
         <span
@@ -545,6 +551,12 @@ function AgentActionInline({
       aria-label={title}
       data-testid="agent-action-inline"
       data-action={action}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) onClose();
+      }}
     >
       <div className="flex items-start gap-2.5">
         <span
@@ -581,7 +593,7 @@ function AgentActionInline({
       ) : (
         <div className="mt-2 text-ui-label leading-[1.55]">
           <label
-            htmlFor="agent-action-reason-inline"
+            htmlFor="agent-action-reason"
             className="block text-ui-label leading-[15.5px] font-semibold text-muted-foreground"
           >
             {t("agents.action.reason")}
@@ -775,6 +787,25 @@ export function PausePanel({
     session: AgentSessionDto;
   } | null>(null);
   const actionTrigger = useRef<HTMLElement | null>(null);
+  const boardTrigger = useRef<HTMLElement | null>(null);
+  const openBoardDialog = (kind: "pause" | "resume") => {
+    boardTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setBoardError(null);
+    setBoardDialog(kind);
+  };
+  const closeBoardDialog = () => {
+    if (boardBusy) return;
+    setBoardDialog(null);
+    setBoardError(null);
+    const target = boardTrigger.current;
+    boardTrigger.current = null;
+    if (target !== null && target.isConnected) {
+      window.requestAnimationFrame(() => target.focus());
+    }
+  };
   const closeAction = () => {
     setAction(null);
     const target = actionTrigger.current;
@@ -1063,12 +1094,7 @@ export function PausePanel({
             if (boardDialog === "pause") void confirmBoardPause(reason);
             else void confirmBoardResume(reason);
           }}
-          onClose={() => {
-            if (!boardBusy) {
-              setBoardDialog(null);
-              setBoardError(null);
-            }
-          }}
+          onClose={closeBoardDialog}
         />
       ) : null}
 
@@ -1124,14 +1150,8 @@ export function PausePanel({
               pausedAt={pausedAt}
               pauseReason={pauseReason}
               admin={admin}
-              onPause={() => {
-                setBoardError(null);
-                setBoardDialog("pause");
-              }}
-              onResume={() => {
-                setBoardError(null);
-                setBoardDialog("resume");
-              }}
+              onPause={() => openBoardDialog("pause")}
+              onResume={() => openBoardDialog("resume")}
               onManageTokens={openTokens}
               narrow={narrow}
             />
@@ -1238,10 +1258,7 @@ export function PausePanel({
                 type="button"
                 className="btn btn-primary btn-sm"
                 data-testid="board-resume"
-                onClick={() => {
-                  setBoardError(null);
-                  setBoardDialog("resume");
-                }}
+                onClick={() => openBoardDialog("resume")}
               >
                 <Play className="icon" aria-hidden="true" />
                 {t("agentControl.pause.resumeAgents")}
@@ -1251,10 +1268,7 @@ export function PausePanel({
                 type="button"
                 className="btn btn-outline btn-sm"
                 data-testid="board-pause"
-                onClick={() => {
-                  setBoardError(null);
-                  setBoardDialog("pause");
-                }}
+                onClick={() => openBoardDialog("pause")}
               >
                 <Pause className="icon" aria-hidden="true" />
                 {t("agentControl.pause.pauseAgents")}

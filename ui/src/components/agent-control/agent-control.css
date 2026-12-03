@@ -1586,3 +1586,15 @@ html[lang="ru"] .agent-control-surface .ac-title {
 .ac-panel .ac-content [data-testid="agent-run-list"] {
   width: 100%;
 }
+
+/* The generic .agent-control-surface .ac-toolbar rule sets display:flex; it
+   otherwise beats Tailwind's one-class .hidden when a detail is open. */
+.ac-panel .ac-toolbar.hidden {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .ac-panel-footer-link {
+    min-height: 44px;
+  }
+}

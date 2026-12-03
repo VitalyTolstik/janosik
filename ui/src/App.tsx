@@ -459,7 +459,28 @@ function WorkspaceRoutes() {
         </Routes>
       )}
       {boardAgents ? (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <GlobalWorkspacePanel
+              scroll={panelScroll}
+              scrollKey={location.pathname + location.search}
+              id="board-agents"
+              title={t("agentControl.panel.title")}
+              subtitle={board?.title}
+              icon={Bot}
+              testId="agent-control-dialog"
+              flush
+              fill
+            >
+              <div className="grid min-h-24 place-items-center">
+                <Loader2
+                  className="h-5 w-5 animate-spin text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
+            </GlobalWorkspacePanel>
+          }
+        >
           <BoardAgentsPanel
             scroll={panelScroll}
             scrollKey={location.pathname + location.search}

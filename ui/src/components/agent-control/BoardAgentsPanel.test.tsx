@@ -205,6 +205,19 @@ describe("BoardAgentsPanel (RP-05)", () => {
     expect(screen.getByTestId("board-agents-all")).toBeVisible();
   });
 
+  it("ignores a detail id that belongs to another tab", async () => {
+    renderPanel("/board/board-1?agents=inbox&run=run-from-another-tab");
+    await screen.findByTestId("agent-control-dialog");
+    expect(
+      screen.getByRole("heading", { name: "Board agents" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-run-detail")).toBeNull();
+    expect(screen.getByTestId("agent-approvals-tab")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("switches tabs through the URL and opens the global console", async () => {
     renderPanel();
     await screen.findByTestId("agent-control-dialog");
@@ -271,6 +284,36 @@ describe("BoardAgentsPanel (RP-05)", () => {
     } finally {
       window.removeEventListener("janosik:open-board-settings", opened);
     }
+  });
+
+  it("keeps the approval confirmation inline in the panel", async () => {
+    const row = approval();
+    vi.spyOn(api, "agentsOverview").mockResolvedValue(
+      overviewResponse(
+        [
+          overviewItem({
+            ...row,
+            status: effectiveApprovalStatus(
+              row.status,
+              row.expiresAt,
+              Date.now(),
+            ),
+          }),
+        ],
+        { boardId: "board-1" },
+      ),
+    );
+    vi.spyOn(api, "getApproval").mockResolvedValue(row);
+    renderPanel();
+    await userEvent.click(await screen.findByTestId(`approval-row-${row.id}`));
+    await screen.findByTestId("agents-approval-detail");
+    await userEvent.click(await screen.findByTestId("approval-approve"));
+    expect(screen.getByTestId("approval-approve-dialog")).toHaveAttribute(
+      "data-inline",
+      "true",
+    );
+    expect(screen.getByTestId("approval-confirm")).toBeVisible();
+    expect(screen.queryByTestId("approval-approve")).toBeNull();
   });
 
   it("normalises a member inbox link to the read-only Live tab", async () => {

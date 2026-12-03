@@ -206,7 +206,11 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
     const switching = agentsParam === null;
     if (switching) clearBoardScreen(next);
     next.set("agents", agentsValueForTab(value));
-    if (value !== "inbox") next.delete("approval");
+    // A header-driven tab switch always starts on the new tab's list. Keeping
+    // a run/approval id would make the panel show a detail that belongs to the
+    // previous tab under the wrong header.
+    next.delete("run");
+    next.delete("approval");
     navigate(
       {
         pathname: board ? routes.board(board.id) : location.pathname,

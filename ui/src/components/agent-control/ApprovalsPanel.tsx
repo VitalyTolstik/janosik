@@ -597,8 +597,15 @@ export function ApprovalsPanel({
                       }
                 }
                 onChanged={() => {
-                  if (selectedId !== null)
+                  if (narrow) {
+                    // The panel is one pane: return to the list after a
+                    // decision so the filter/search toolbar is reachable.
+                    setMobileDetailOpen(false);
+                    setSelectedId(null);
+                    dropApprovalParam();
+                  } else if (selectedId !== null) {
                     selectApproval(selectedId, mobileDetailOpen);
+                  }
                   void reload();
                 }}
               />
