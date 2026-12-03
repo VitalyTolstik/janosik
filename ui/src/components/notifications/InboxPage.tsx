@@ -87,6 +87,9 @@ const EMPTY_PAGE: AttentionNotificationPage = {
   counts: ZERO_COUNTS,
 };
 
+/** One older-page request; the server still owns cursor boundaries. */
+const INBOX_PAGE_SIZE = 10;
+
 const RAIL_COUNT_KEYS: Record<InboxTab, MessageKey> = {
   all: "notifications.inbox.rail.unreadUpdates",
   mentions: "notifications.inbox.tab.mentions",
@@ -142,6 +145,23 @@ function currentTabUnread(
   return counts.system;
 }
 
+/** The API caps one inbox page at 100 rows. */
+const MAX_INBOX_PAGE_SIZE = 100;
+
+/**
+ * A soft poll keeps the rows the reader already revealed. Once older pages
+ * were loaded, re-read exactly that many newest rows: the server's fresh
+ * cursor then continues from the window's tail, so a burst of new
+ * notifications cannot leave an unfetched gap and the window cannot grow on
+ * every poll.
+ */
+function softPageLimit(previous: AttentionNotificationPage | null): number {
+  if (previous === null || previous.items.length <= INBOX_PAGE_SIZE) {
+    return INBOX_PAGE_SIZE;
+  }
+  return Math.min(MAX_INBOX_PAGE_SIZE, previous.items.length);
+}
+
 export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const Surface = embedded ? "section" : "main";
   const { t } = useI18n();
@@ -163,6 +183,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     serverMode ? null : ZERO_COUNTS,
   );
   const [loading, setLoading] = useState(serverMode);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [pageError, setPageError] = useState(false);
   const unreadOnly = searchParams.get("unread") === "1";
   const toggleUnreadOnly = () => {
@@ -186,6 +207,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pageRequest = useRef(0);
   const pageVersion = useRef(0);
+  const moreRequest = useRef(0);
+  const loadingMoreRef = useRef(false);
   const invitationRequest = useRef(0);
   const invitationVersion = useRef(0);
   const loadPageRef = useRef<(tab: InboxTab, soft?: boolean) => Promise<void>>(
@@ -304,17 +327,28 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       const request = ++pageRequest.current;
       const version = pageVersion.current;
       if (!soft) {
+        moreRequest.current += 1;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
         setLoading(true);
         setPage(null);
+      } else {
+        // A soft snapshot replaces the window; an in-flight Show more is
+        // relative to the old cursor and must not merge into the new one.
+        moreRequest.current += 1;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
       }
       setPageError(false);
       try {
         const next = await api.listAttentionNotifications({
           category: tab === "all" || tab === "invitations" ? undefined : tab,
           unreadOnly: unreadOnlyRef.current,
-          // INBOX-04 lists the newest page only; cursor pagination remains a
-          // deferred follow-up because the first release has no "Older" control.
-          limit: 50,
+          // The first page is deliberately small; "Show more" follows the
+          // server cursor instead of fetching the whole history up front. A
+          // soft refresh widens only to the rows already revealed, so a
+          // new-notification burst cannot leave an unfetched gap.
+          limit: soft ? softPageLimit(pageStateRef.current) : INBOX_PAGE_SIZE,
         });
         if (request !== pageRequest.current) return;
         if (version !== pageVersion.current) {
@@ -331,6 +365,11 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         }
         setPage(next);
         setCounts(next.counts);
+        if (soft) {
+          moreRequest.current += 1;
+          loadingMoreRef.current = false;
+          setLoadingMore(false);
+        }
       } catch {
         if (request === pageRequest.current) setPageError(true);
       } finally {
@@ -346,6 +385,65 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => {
     loadInvitationsRef.current = loadInvitations;
   }, [loadInvitations]);
+
+  /**
+   * Append one cursor page. Any newer snapshot (tab switch, live frame or a
+   * matching read) bumps a version and discards this page instead of merging
+   * stale rows into a list that has already moved on.
+   */
+  const loadMore = useCallback(async () => {
+    if (!serverMode || loadingMoreRef.current) return;
+    const current = pageStateRef.current;
+    const tab = activeTabRef.current;
+    const cursor = current?.nextCursor ?? null;
+    if (current === null || cursor === null || tab === "invitations") return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const request = ++moreRequest.current;
+    const version = pageVersion.current;
+    const unreadOnlyAtStart = unreadOnlyRef.current;
+    try {
+      const next = await api.listAttentionNotifications({
+        category: tab === "all" ? undefined : tab,
+        unreadOnly: unreadOnlyAtStart,
+        cursor,
+        limit: INBOX_PAGE_SIZE,
+      });
+      if (
+        request !== moreRequest.current ||
+        version !== pageVersion.current ||
+        activeTabRef.current !== tab ||
+        unreadOnlyRef.current !== unreadOnlyAtStart
+      ) {
+        return;
+      }
+      const latest = pageStateRef.current;
+      if (latest === null) return;
+      const loaded = new Set(latest.items.map((item) => item.id));
+      const merged: AttentionNotificationPage = {
+        ...latest,
+        items: [
+          ...latest.items,
+          ...next.items.filter((item) => !loaded.has(item.id)),
+        ],
+        nextCursor: next.nextCursor,
+        counts: next.counts,
+      };
+      pageStateRef.current = merged;
+      countsRef.current = next.counts;
+      setPage(merged);
+      setCounts(next.counts);
+    } catch {
+      if (request === moreRequest.current) {
+        toast.error(t("notifications.inbox.loadMoreError"));
+      }
+    } finally {
+      if (request === moreRequest.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [serverMode, t, toast]);
 
   const reloadCurrentPage = useCallback(() => {
     void loadPage(activeTabRef.current, true);
@@ -402,18 +500,33 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
             const item = readIds.current.has(event.item.id)
               ? { ...event.item, readAt: event.item.readAt ?? Date.now() }
               : event.item;
+            const inserted = !current.items.some((row) => row.id === item.id);
+            const limit =
+              current.items.length > INBOX_PAGE_SIZE
+                ? current.items.length + 1
+                : INBOX_PAGE_SIZE;
             const result = applyNotificationCreated(
               current,
               countsRef.current,
               item,
               tabAsFilter(activeTabRef.current),
               unreadOnlyRef.current,
-              50,
+              limit,
             );
             pageStateRef.current = result.page;
             countsRef.current = result.counts;
             setPage(result.page);
             if (result.counts !== null) setCounts(result.counts);
+            // A full first page was trimmed: its old cursor starts after the
+            // row that just fell off. Re-read the visible window so the
+            // server hands back a cursor after the new tenth row.
+            if (
+              inserted &&
+              current.items.length >= limit &&
+              result.page.items.some((row) => row.id === item.id)
+            ) {
+              void loadPage(activeTabRef.current, true);
+            }
           } else {
             void loadPage(activeTabRef.current, true);
           }
@@ -733,18 +846,18 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       data-testid="inbox-page"
       className={cn(
         "min-h-0 w-full flex-1 text-foreground",
-        !embedded && "overflow-y-auto bg-background",
+        embedded ? "flex min-h-0 flex-col" : "overflow-y-auto bg-background",
       )}
     >
       <div
         className={cn(
           "mx-auto w-full",
           embedded
-            ? "p-4"
+            ? "flex min-h-0 flex-1 flex-col p-4"
             : "max-w-[1200px] px-4 pb-10 pt-5 sm:px-6 sm:pt-7 min-[1080px]:px-8 min-[1080px]:pt-9",
         )}
       >
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-4">
           {embedded ? null : (
             <div className="min-w-0 flex-1 basis-[500px]">
               <p className="text-ui-meta font-semibold uppercase tracking-[0.08em] text-primary">
@@ -765,32 +878,39 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           )}
 
           <div className="flex flex-wrap items-center gap-2 max-[560px]:w-full">
-            {showReadActions ? (
-              <>
-                <Button
-                  type="button"
-                  variant={unreadOnly ? "secondary" : "outline"}
-                  aria-pressed={unreadOnly}
-                  onClick={toggleUnreadOnly}
-                  data-testid="inbox-page-unread-only"
-                  className="h-9 gap-1.5 max-lg:min-h-11"
-                >
-                  <Mail className="h-4 w-4" aria-hidden="true" />
-                  {t("notifications.inbox.page.unreadOnly")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || tabUnread === 0}
-                  onClick={() => void handleMarkAllRead()}
-                  data-testid="inbox-page-mark-all"
-                  className="h-9 gap-1.5 max-lg:min-h-11"
-                >
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  {t("notifications.inbox.markAll")}
-                </Button>
-              </>
-            ) : null}
+            <Button
+              type="button"
+              variant={unreadOnly ? "secondary" : "outline"}
+              aria-pressed={unreadOnly}
+              aria-hidden={!showReadActions || undefined}
+              disabled={!showReadActions}
+              onClick={toggleUnreadOnly}
+              data-testid={
+                showReadActions ? "inbox-page-unread-only" : undefined
+              }
+              className={cn(
+                "h-9 gap-1.5 max-lg:min-h-11",
+                !showReadActions && "invisible",
+              )}
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              {t("notifications.inbox.page.unreadOnly")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              aria-hidden={!showReadActions || undefined}
+              disabled={!showReadActions || busy || tabUnread === 0}
+              onClick={() => void handleMarkAllRead()}
+              data-testid={showReadActions ? "inbox-page-mark-all" : undefined}
+              className={cn(
+                "h-9 gap-1.5 max-lg:min-h-11",
+                !showReadActions && "invisible",
+              )}
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />
+              {t("notifications.inbox.markAll")}
+            </Button>
             <Button
               asChild
               variant="outline"
@@ -821,12 +941,19 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         <div
           className={cn(
             "grid min-w-0 gap-6",
-            embedded ? "mt-3" : "mt-5 min-[1080px]:mt-7",
+            embedded
+              ? "mt-3 min-h-0 flex-1 grid-rows-[minmax(0,1fr)]"
+              : "mt-5 min-[1080px]:mt-7",
             desktopRail &&
               "min-[1080px]:grid-cols-[minmax(0,1fr)_272px] min-[1080px]:items-start",
           )}
         >
-          <div className="min-w-0 overflow-clip rounded-xl border border-border bg-card shadow-sm">
+          <div
+            className={cn(
+              "min-w-0 overflow-clip rounded-xl border border-border bg-card shadow-sm",
+              embedded && "flex min-h-0 flex-1 flex-col",
+            )}
+          >
             <InboxPanel
               activeTab={activeTab}
               onTabChange={handleTabChange}
@@ -846,6 +973,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               invitations={invitations}
               invitationActions={invitationActions}
               settingsHref={settingsHref}
+              hasMore={activeTab !== "invitations" && page?.nextCursor != null}
+              loadingMore={loadingMore}
+              onLoadMore={() => void loadMore()}
             />
           </div>
 

@@ -461,6 +461,7 @@ function WorkspaceRoutes() {
           testId={inbox ? "inbox-workspace-panel" : undefined}
           viewKey={screen.kind === "agent" ? screen.id : screen.kind}
           flush
+          fill={inbox}
         >
           <Suspense
             fallback={

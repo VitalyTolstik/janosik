@@ -308,10 +308,10 @@ describe("InboxPage (INBOX-04)", () => {
     );
     expect(screen.getByText("Waiting for you")).toBeVisible();
     expect(screen.getByText("Anna mentioned you")).toBeVisible();
-    expect(screen.getByText("Older assignment")).toBeVisible();
+    expect(screen.getByText("New card assignment")).toBeVisible();
     expect(screen.getByText("Earlier")).toBeVisible();
     expect(screen.queryByTestId("inbox-rail")).not.toBeInTheDocument();
-    expect(requests[0]?.searchParams.get("limit")).toBe("50");
+    expect(requests[0]?.searchParams.get("limit")).toBe("10");
     expect(requests[0]?.searchParams.get("category")).toBeNull();
     expect(requests[0]?.searchParams.get("unreadOnly")).toBeNull();
     await waitFor(() =>
@@ -319,6 +319,281 @@ describe("InboxPage (INBOX-04)", () => {
         screen.getByRole("heading", { name: "Inbox" }),
       ),
     );
+  });
+
+  it("loads ten rows at a time and keeps the older page through a soft refresh", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const first = Array.from({ length: 10 }, (_, index) =>
+      item({ id: `first-${index}`, type: "agent.blocked" }),
+    );
+    const second = Array.from({ length: 10 }, (_, index) =>
+      item({ id: `second-${index}`, type: "agent.blocked" }),
+    );
+    const requests: URL[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/notifications") {
+        requests.push(url);
+        const cursor = url.searchParams.get("cursor");
+        const limit = Number(url.searchParams.get("limit") ?? "10");
+        if (cursor !== null) {
+          return Response.json({ ...page(second), nextCursor: null });
+        }
+        const rows = [...first, ...second].slice(0, limit);
+        return Response.json({
+          ...page(rows),
+          nextCursor: rows.length < 20 ? "cursor-1" : null,
+        });
+      }
+      return server.handle(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=approvals");
+
+    await waitForPage();
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
+    expect(screen.getByTestId("inbox-load-more")).toHaveTextContent(
+      "Show more",
+    );
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(20),
+    );
+
+    expect(requests[0]?.searchParams.get("limit")).toBe("10");
+    expect(requests[1]?.searchParams.get("cursor")).toBe("cursor-1");
+    expect(requests[1]?.searchParams.get("limit")).toBe("10");
+
+    // The 30s/focus soft refresh re-reads the revealed window plus one row.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
+    expect(requests[2]?.searchParams.get("cursor")).toBeNull();
+    expect(requests[2]?.searchParams.get("limit")).toBe("20");
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(20);
+  });
+
+  it("does not skip a burst of new notifications past the loaded cursor", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const oldRows = Array.from({ length: 20 }, (_, index) =>
+      item({
+        id: `old-${index}`,
+        type: "card.assigned",
+        data: { actorName: `Old ${index + 1}`, cardIds: ["c-1"] },
+      }),
+    );
+    const newRows = Array.from({ length: 11 }, (_, index) =>
+      item({
+        id: `new-${index}`,
+        type: "card.assigned",
+        data: { actorName: `New ${index + 1}`, cardIds: ["c-1"] },
+      }),
+    );
+    let arrived = false;
+    const requests: URL[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname !== "/api/v1/users/me/notifications") {
+        return server.handle(input, init);
+      }
+      requests.push(url);
+      const cursor = url.searchParams.get("cursor");
+      const limit = Number(url.searchParams.get("limit") ?? "10");
+      const all = arrived ? [...newRows, ...oldRows] : oldRows;
+      if (cursor === "old-cursor") {
+        return Response.json({ ...page(oldRows.slice(10)), nextCursor: null });
+      }
+      if (cursor === "burst-cursor") {
+        return Response.json({
+          ...page(all.slice(20)),
+          nextCursor: null,
+        });
+      }
+      const rows = all.slice(0, limit);
+      return Response.json({
+        ...page(rows),
+        nextCursor:
+          rows.length < all.length
+            ? arrived
+              ? "burst-cursor"
+              : "old-cursor"
+            : null,
+      });
+    };
+    renderPage(server, handler, "/inbox?tab=system");
+
+    await waitForPage();
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(20),
+    );
+
+    arrived = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
+    expect(requests[2]?.searchParams.get("limit")).toBe("20");
+    expect(requests[2]?.searchParams.get("cursor")).toBeNull();
+
+    // The fresh 20-row window includes all eleven new rows, so the eleventh
+    // is visible rather than living in the gap after the stale cursor.
+    expect(
+      await screen.findByText("New 11 assigned you cards (1)."),
+    ).toBeVisible();
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(20);
+    expect(screen.getByTestId("inbox-load-more")).toBeVisible();
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(4));
+    expect(requests[3]?.searchParams.get("cursor")).toBe("burst-cursor");
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(31),
+    );
+    expect(screen.getAllByText("Old 10 assigned you cards (1).")).toHaveLength(
+      1,
+    );
+  });
+
+  it("drops paginated rows that become read under the unread-only filter", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const rows = Array.from({ length: 20 }, (_, index) =>
+      item({
+        id: `unread-${index}`,
+        type: "card.assigned",
+        data: { actorName: `Unread ${index}`, cardIds: ["c-1"] },
+      }),
+    );
+    let readId: string | null = null;
+    let allRead = false;
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname !== "/api/v1/users/me/notifications") {
+        return server.handle(input, init);
+      }
+      const cursor = url.searchParams.get("cursor");
+      const limit = Number(url.searchParams.get("limit") ?? "10");
+      const visible = allRead ? [] : rows.filter((row) => row.id !== readId);
+      if (cursor === "unread-cursor") {
+        return Response.json({
+          ...page(visible.slice(10)),
+          nextCursor: null,
+        });
+      }
+      if (cursor === "unread-cursor-2") {
+        return Response.json({ ...page(visible.slice(20)), nextCursor: null });
+      }
+      return Response.json({
+        ...page(visible.slice(0, limit)),
+        nextCursor:
+          visible.length > limit
+            ? readId === null
+              ? "unread-cursor"
+              : "unread-cursor-2"
+            : null,
+      });
+    };
+    renderPage(server, handler, "/inbox?tab=system&unread=1");
+
+    await waitForPage();
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
+    await userEvent.click(screen.getByTestId("inbox-load-more"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(20),
+    );
+
+    readId = "unread-15";
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(19),
+    );
+    expect(
+      screen.queryByText("Unread 15 assigned you cards (1)."),
+    ).not.toBeInTheDocument();
+
+    allRead = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(screen.queryAllByTestId("inbox-row")).toHaveLength(0),
+    );
+    expect(await screen.findByText("Nothing here")).toBeVisible();
+  });
+
+  it("keeps a dropped first-page row reachable after a live insert", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    let rows = Array.from({ length: 10 }, (_, index) =>
+      item({
+        id: `old-${index}`,
+        type: "card.assigned",
+        data: { actorName: `Old ${index + 1}`, cardIds: ["c-1"] },
+      }),
+    );
+    const requests: URL[] = [];
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname !== "/api/v1/users/me/notifications") {
+        return server.handle(input, init);
+      }
+      requests.push(url);
+      const cursor = url.searchParams.get("cursor");
+      const offset =
+        cursor === null ? 0 : Number(cursor.replace("cursor-", ""));
+      const limit = Number(url.searchParams.get("limit") ?? "10");
+      const pageRows = rows.slice(offset, offset + limit);
+      const nextOffset = offset + pageRows.length;
+      return Response.json({
+        ...page(pageRows),
+        nextCursor: nextOffset < rows.length ? `cursor-${nextOffset}` : null,
+      });
+    };
+    renderPage(server, handler, "/inbox?tab=system");
+
+    await waitForPage();
+    expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
+    expect(screen.queryByTestId("inbox-load-more")).toBeNull();
+
+    const created = item({
+      id: "live-new",
+      type: "card.assigned",
+      data: { actorName: "Live announcer", cardIds: ["c-1"] },
+    });
+    rows = [created, ...rows];
+    act(() =>
+      server.publishPersonalEvent({
+        type: "notification.created",
+        item: created,
+      }),
+    );
+
+    expect(
+      await screen.findByText("Live announcer assigned you cards (1)."),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(10),
+    );
+    const more = await screen.findByTestId("inbox-load-more");
+    expect(more).toHaveTextContent("Show more");
+    expect(
+      requests.some((url) => url.searchParams.get("cursor") === null),
+    ).toBe(true);
+
+    await userEvent.click(more);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("inbox-row")).toHaveLength(11),
+    );
+    expect(screen.getByText("Old 10 assigned you cards (1).")).toBeVisible();
+    expect(screen.getAllByText("Old 10 assigned you cards (1).")).toHaveLength(
+      1,
+    );
+    expect(requests.at(-1)?.searchParams.get("cursor")).toBe("cursor-10");
   });
 
   it("renders the rich mention snapshot with a two-line excerpt", async () => {
@@ -359,10 +634,10 @@ describe("InboxPage (INBOX-04)", () => {
   });
 
   it.each([
-    ["mentions", "Mentions", "Anna mentioned you"],
-    ["invitations", "Invitations", "Design System"],
-    ["approvals", "Approvals", "Approval requested"],
-    ["system", "System", "Assignment update"],
+    ["mentions", "Tags / @", "Anna mentioned you"],
+    ["invitations", "Access", "Design System"],
+    ["approvals", "Changes", "Approval needed"],
+    ["system", "System", "New card assignment"],
   ] as const)(
     "opens the %s deep link and renders only that tab",
     async (tabId, tabName, text) => {
@@ -438,11 +713,11 @@ describe("InboxPage (INBOX-04)", () => {
   });
 
   it.each([
-    ["/inbox", "You’re all caught up", "Back to boards"],
-    ["/inbox?tab=mentions", "No mentions yet", "Open a board"],
-    ["/inbox?tab=invitations", "No pending invitations", "Back to boards"],
-    ["/inbox?tab=approvals", "No approval updates", "Open Agents"],
-    ["/inbox?tab=system", "Nothing here", "Back to boards"],
+    ["/inbox", "You’re all caught up", "Open board"],
+    ["/inbox?tab=mentions", "No mentions yet", "Open board"],
+    ["/inbox?tab=invitations", "No pending invitations", "Open board"],
+    ["/inbox?tab=approvals", "No approval updates", "Open board"],
+    ["/inbox?tab=system", "Nothing here", "Open board"],
   ])(
     "shows the %s empty state with one primary action and the settings link",
     async (entry, title, action) => {
@@ -464,7 +739,7 @@ describe("InboxPage (INBOX-04)", () => {
     },
   );
 
-  it("hides read actions on Invitations and keeps the separation note", async () => {
+  it("hides read actions on Invitations and drops the separation note", async () => {
     mockMatchMedia(false);
     const server = new FakeServer();
     server.invitations.push({ ...INVITATION });
@@ -476,8 +751,8 @@ describe("InboxPage (INBOX-04)", () => {
 
     await waitForPage();
     expect(
-      await screen.findByText("Separate from notifications"),
-    ).toBeVisible();
+      screen.queryByText("Separate from notifications"),
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId("invitation-row")).toHaveTextContent(
       "Design System",
     );
@@ -695,7 +970,7 @@ describe("InboxPage (INBOX-04)", () => {
     );
 
     await waitForPage();
-    await screen.findByText("Read assignment");
+    await screen.findByText("New card assignment");
     const toggle = screen.getByTestId("inbox-page-unread-only");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(toggle);
@@ -708,7 +983,7 @@ describe("InboxPage (INBOX-04)", () => {
     );
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     await waitFor(() =>
-      expect(screen.queryByText("Read assignment")).not.toBeInTheDocument(),
+      expect(screen.queryByText("New card assignment")).not.toBeInTheDocument(),
     );
   });
 
@@ -734,7 +1009,7 @@ describe("InboxPage (INBOX-04)", () => {
     expect(screen.getByText("At a glance")).toBeVisible();
     expect(screen.getByText("How this works")).toBeVisible();
     expect(screen.getByTestId("inbox-rail-counts")).toHaveTextContent(
-      /Invitations\s*1/,
+      /Access\s*1/,
     );
     expect(
       screen.getByTestId("inbox-rail-settings").getAttribute("href"),
@@ -791,7 +1066,7 @@ describe("InboxPage (INBOX-04)", () => {
     await userEvent.click(screen.getByTestId("inbox-row-actions"));
     await userEvent.click(screen.getByTestId("inbox-row-mark-unread"));
     await userEvent.click(screen.getByTestId("inbox-tab-approvals"));
-    expect(await screen.findByText("Approval requested")).toBeVisible();
+    expect(await screen.findByText("Approval needed")).toBeVisible();
 
     gate.resolve();
     await waitFor(() =>
@@ -802,7 +1077,7 @@ describe("InboxPage (INBOX-04)", () => {
       ).toBeGreaterThanOrEqual(2),
     );
     expect(screen.queryByText("Read mention")).not.toBeInTheDocument();
-    expect(screen.getByText("Approval requested")).toBeVisible();
+    expect(screen.getByText("Approval needed")).toBeVisible();
   });
 
   it("does not let a stale mutation refetch repaint a read row after Unread only", async () => {
@@ -892,8 +1167,8 @@ describe("InboxPage (INBOX-04)", () => {
 
     await waitForPage();
     expect(
-      await screen.findByText("Separate from notifications"),
-    ).toBeVisible();
+      screen.queryByText("Separate from notifications"),
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId("invitation-row")).toHaveTextContent(
       "Design System",
     );

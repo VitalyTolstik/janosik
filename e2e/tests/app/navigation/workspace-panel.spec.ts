@@ -12,18 +12,19 @@ test("returns from a cross-board notification and its edit history to the filter
   const col = await board.column("Todo");
   const card = await board.card(col, "Review this card");
   const mention = `[@Owner](https://janosik.invalid/mention/${board.userId})`;
-  const created = await member.api.post(`/api/v1/cards/${card}/comments`, {
-    data: { text: `${mention} First draft` },
-  });
-  expect(created.status()).toBe(201);
-  const { id: comment } = (await created.json()) as { id: string };
   // Enough mention rows to give the inbox a real scroll position to restore.
+  // The edited mention is created last so it stays on the first paged view.
   for (let index = 0; index < 12; index++) {
     const extra = await member.api.post(`/api/v1/cards/${card}/comments`, {
       data: { text: `${mention} Follow-up ${index}` },
     });
     expect(extra.status()).toBe(201);
   }
+  const created = await member.api.post(`/api/v1/cards/${card}/comments`, {
+    data: { text: `${mention} First draft` },
+  });
+  expect(created.status()).toBe(201);
+  const { id: comment } = (await created.json()) as { id: string };
   expect(
     (
       await member.api.patch(`/api/v1/comments/${comment}`, {
@@ -31,6 +32,25 @@ test("returns from a cross-board notification and its edit history to the filter
       })
     ).ok(),
   ).toBeTruthy();
+
+  // Mark the target read before opening the list: clicking a read row keeps
+  // the current section layout, so the scroll position saved for Back is the
+  // one the reader chose rather than a reflow from moving the row to Earlier.
+  const listed = await board.api.get(
+    "/api/v1/users/me/notifications?limit=50&category=mentions",
+  );
+  expect(listed.ok()).toBeTruthy();
+  const { items } = (await listed.json()) as {
+    items: Array<{ id: string; data?: { commentId?: string } | null }>;
+  };
+  const targetNotification = items.find(
+    (row) => row.data?.commentId === comment,
+  );
+  expect(targetNotification).toBeDefined();
+  const read = await board.api.post(
+    `/api/v1/users/me/notifications/${targetNotification!.id}/read`,
+  );
+  expect(read.ok()).toBeTruthy();
 
   const origin = await createExtraBoard(board.api, "Origin board");
   const originColumn = await origin.column("Planning");
@@ -57,23 +77,33 @@ test("returns from a cross-board notification and its edit history to the filter
   const saved = await outer.evaluate((node) => node.scrollLeft);
   expect(saved).toBeGreaterThan(0);
 
-  const inboxScroll = inbox.locator(".workspace-panel-scroll");
+  // The inbox owns its inner scrollport; the panel shell no longer scrolls.
+  const inboxScroll = inbox.getByTestId("inbox-scroll");
   await expect
     .poll(() => inboxScroll.evaluate((node) => node.scrollHeight))
     .toBeGreaterThan(600);
-  await inboxScroll.evaluate((node) => {
-    node.scrollTop = 240;
-  });
-  const savedInboxScroll = await inboxScroll.evaluate((node) => node.scrollTop);
-  expect(savedInboxScroll).toBeGreaterThan(0);
-  // The category strip stays in the panel shell rather than scrolling away.
-  const scrollTop = await inboxScroll.evaluate(
-    (node) => node.getBoundingClientRect().top,
-  );
-  const tabsTop = await inbox
+  // The category strip stays pinned above the inner scrollport.
+  const tabsBeforeScroll = await inbox
     .getByTestId("inbox-tabs")
     .evaluate((node) => node.getBoundingClientRect().top);
-  expect(Math.abs(tabsTop - scrollTop)).toBeLessThanOrEqual(2);
+  const inboxScrollTop = await inboxScroll.evaluate(async (node) => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return Math.min(240, node.scrollHeight - node.clientHeight);
+  });
+  expect(inboxScrollTop).toBeGreaterThan(0);
+  await inboxScroll.evaluate((node, top) => {
+    node.scrollTop = top;
+  }, inboxScrollTop);
+  await inboxScroll.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
+  );
+  const savedInboxScroll = await inboxScroll.evaluate((node) => node.scrollTop);
+  expect(savedInboxScroll).toBeGreaterThan(0);
+  const tabsAfterScroll = await inbox
+    .getByTestId("inbox-tabs")
+    .evaluate((node) => node.getBoundingClientRect().top);
+  expect(Math.abs(tabsAfterScroll - tabsBeforeScroll)).toBeLessThanOrEqual(2);
 
   const mentionLink = inbox
     .getByTestId("inbox-row-link")

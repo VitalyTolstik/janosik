@@ -121,6 +121,14 @@
   scrollbar-width: thin;
 }
 
+/* The inbox owns its own list scrollport: the panel chrome must not scroll
+   underneath the sticky category strip. */
+.workspace-panel-scroll--fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .workspace-panel-scroll:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -207,6 +215,13 @@
   min-height: 100%;
   flex-direction: column;
   container-type: inline-size;
+}
+
+/* A fill panel owns the height instead of growing with its content. */
+.workspace-panel-flush.workspace-panel-flush--fill {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
 }
 
 .agents-in-workspace [role="tabpanel"] {

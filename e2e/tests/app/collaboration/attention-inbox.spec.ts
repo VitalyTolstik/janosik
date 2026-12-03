@@ -270,20 +270,53 @@ test.describe("390 px inbox panel", () => {
       await expect(panel).toBeVisible();
       await expect(page.getByTestId("inbox-row").first()).toBeVisible();
 
-      const scroller = panel.locator(".workspace-panel-scroll");
+      // JC-125: the list owns its scroll within the panel; the sticky
+      // category strip sits above it and never scrolls away.
+      const scroller = page.getByTestId("inbox-scroll");
       await expect
         .poll(() => scroller.evaluate((node) => node.scrollHeight))
         .toBeGreaterThan(700);
-      await scroller.evaluate((node) => {
-        node.scrollTop = 320;
-      });
-      const scrollerTop = await scroller.evaluate(
-        (node) => node.getBoundingClientRect().top,
-      );
-      const tabsTop = await page
+      const tabsBefore = await page
         .getByTestId("inbox-tabs")
         .evaluate((node) => node.getBoundingClientRect().top);
-      expect(Math.abs(tabsTop - scrollerTop)).toBeLessThanOrEqual(2);
+      await scroller.hover();
+      await page.mouse.wheel(0, 320);
+      await expect
+        .poll(() => scroller.evaluate((node) => node.scrollTop))
+        .toBeGreaterThan(0);
+      const tabsAfter = await page
+        .getByTestId("inbox-tabs")
+        .evaluate((node) => node.getBoundingClientRect().top);
+      expect(Math.abs(tabsAfter - tabsBefore)).toBeLessThanOrEqual(2);
+
+      await scroller.evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      await scroller.focus();
+      await page.keyboard.press("PageDown");
+      await expect
+        .poll(() => scroller.evaluate((node) => node.scrollTop))
+        .toBeGreaterThan(0);
+
+      // Touch: a finger swipe over the list scrolls the same element.
+      await scroller.evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      const box = await scroller.boundingBox();
+      expect(box).not.toBeNull();
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.synthesizeScrollGesture", {
+        x: box!.x + box!.width / 2,
+        y: box!.y + box!.height / 2,
+        xDistance: 0,
+        yDistance: -280,
+        speed: 800,
+        gestureSourceType: "touch",
+      });
+      await cdp.detach();
+      await expect
+        .poll(() => scroller.evaluate((node) => node.scrollTop))
+        .toBeGreaterThan(0);
       await expect(page.getByTestId("inbox-tab-all")).toBeVisible();
     } finally {
       await agent.dispose();

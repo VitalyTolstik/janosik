@@ -237,6 +237,10 @@ export interface SessionGroup {
   key: string;
   title: string;
   rows: AgentSessionRow[];
+  /** Full session count when only a visible page is rendered. */
+  totalCount?: number;
+  /** Full stale count when only a visible page is rendered. */
+  staleCount?: number;
   boardId?: string;
   tokenId?: string;
   isOwnToken?: boolean;
@@ -273,8 +277,10 @@ export function groupSessionRows(
 }
 
 function groupMeta(group: SessionGroup) {
-  const stale = group.rows.filter((row) => row.stale).length;
-  return { count: group.rows.length, stale };
+  const count = group.totalCount ?? group.rows.length;
+  const stale =
+    group.staleCount ?? group.rows.filter((row) => row.stale).length;
+  return { count, stale };
 }
 
 function SessionGroupHeader({

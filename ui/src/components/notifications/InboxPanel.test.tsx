@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notificationCategory } from "@janosik/shared";
 import type {
@@ -19,6 +19,7 @@ import {
   type InboxPanelProps,
 } from "@/components/notifications/InboxPanel";
 import { I18nProvider } from "@/i18n";
+import { defaultI18n, ensureLocale } from "@/i18n/i18n";
 import type { InboxTab } from "@/utils/inbox-tab";
 
 const NOW = 1_700_000_000_000;
@@ -167,7 +168,13 @@ function tab(id: InboxTab) {
 }
 
 describe("InboxPanel (INBOX-03)", () => {
-  afterEach(() => {
+  beforeEach(async () => {
+    await ensureLocale("en");
+    await defaultI18n.changeLanguage("en");
+  });
+
+  afterEach(async () => {
+    await defaultI18n.changeLanguage("en");
     vi.restoreAllMocks();
   });
 
@@ -216,8 +223,8 @@ describe("InboxPanel (INBOX-03)", () => {
       "Design System",
     );
     expect(screen.getByText("Mention row")).toBeVisible();
-    expect(screen.getByText("Approval row")).toBeVisible();
-    expect(screen.getByText("System row")).toBeVisible();
+    expect(screen.getByText("Approval needed")).toBeVisible();
+    expect(screen.getByText("New card assignment")).toBeVisible();
   });
 
   it("switches tabs and supports roving keyboard focus", async () => {
@@ -266,18 +273,31 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(sectionCount).not.toHaveClass("text-muted-foreground/80");
   });
 
-  it("uses a short EN approvals label for narrow tabs", () => {
+  it("uses full labels for every category without a short-label path", () => {
     renderPanel();
 
-    expect(screen.getByTestId("inbox-tab-short-approvals")).toHaveTextContent(
-      "Appr.",
+    expect(screen.getByTestId("inbox-tab-label-all")).toHaveTextContent("All");
+    expect(screen.getByTestId("inbox-tab-label-mentions")).toHaveTextContent(
+      "Tags / @",
     );
-    expect(screen.getByTestId("inbox-tab-short-approvals")).toHaveClass(
-      "max-w-full",
+    expect(screen.getByTestId("inbox-tab-label-invitations")).toHaveTextContent(
+      "Access",
     );
     expect(screen.getByTestId("inbox-tab-label-approvals")).toHaveTextContent(
-      "Approvals",
+      "Changes",
     );
+    expect(screen.getByTestId("inbox-tab-label-system")).toHaveTextContent(
+      "System",
+    );
+    for (const id of [
+      "all",
+      "mentions",
+      "invitations",
+      "approvals",
+      "system",
+    ]) {
+      expect(screen.queryByTestId(`inbox-tab-short-${id}`)).toBeNull();
+    }
   });
 
   it("shows category-specific lists and empty states", () => {
@@ -340,7 +360,7 @@ describe("InboxPanel (INBOX-03)", () => {
 
     const link = screen.getByTestId("inbox-row-link");
     expect(link).toHaveAccessibleName(
-      /Unread\..*Agent blocked.*Review the card.*Approval.*Open card/s,
+      /Unread\..*Agent blocked.*An agent reported a blocker.*Approval.*Open card/s,
     );
     expect(link).toHaveAttribute("href", "/board/b-1?card=c-1");
     await userEvent.click(link);
@@ -499,7 +519,7 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByTestId("inbox-mention-you")).toHaveTextContent("@You");
   });
 
-  it("falls back to the stored title and body for a legacy mention row", () => {
+  it("localizes a legacy mention title and keeps its stored body", () => {
     renderPanel({
       page: page([
         item({
@@ -518,7 +538,8 @@ describe("InboxPanel (INBOX-03)", () => {
       counts: { all: 1, mentions: 1, approvals: 0, system: 0 },
     });
 
-    expect(screen.getByText("You were mentioned")).toBeVisible();
+    expect(screen.getByText("Alice mentioned you")).toBeVisible();
+    expect(screen.queryByText("You were mentioned")).toBeNull();
     expect(
       screen.getByText(
         "Alice mentioned you in a comment on card “Ship it” on board “Launch”.",
@@ -606,7 +627,7 @@ describe("InboxPanel (INBOX-03)", () => {
       counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
     });
     expect(screen.queryByTestId("inbox-mark-all")).toBeNull();
-    expect(screen.getByText("Separate from notifications")).toBeVisible();
+    expect(screen.queryByText("Separate from notifications")).toBeNull();
   });
 
   it("renders approval updates without approve/reject controls", () => {
@@ -618,7 +639,7 @@ describe("InboxPanel (INBOX-03)", () => {
       counts: { all: 1, mentions: 0, approvals: 1, system: 0 },
     });
 
-    expect(screen.getByText("Approval row")).toBeVisible();
+    expect(screen.getByText("Approval needed")).toBeVisible();
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /reject/i })).toBeNull();
   });
@@ -772,5 +793,111 @@ describe("InboxPanel (INBOX-03)", () => {
     expect(screen.getByText("New mention")).toBeVisible();
     expect(screen.getByText("Old mention")).toBeVisible();
     expect(screen.getByText("Earlier")).toBeVisible();
+  });
+
+  it("uses one primary Open board CTA in every empty tab", () => {
+    for (const activeTab of [
+      "all",
+      "mentions",
+      "invitations",
+      "approvals",
+      "system",
+    ] as const) {
+      const view = renderPanel({
+        activeTab,
+        page: page([]),
+        counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+        invitations: [],
+        settingsHref: "/inbox?account=preferences",
+      });
+      expect(screen.getByTestId("inbox-empty-action")).toHaveTextContent(
+        "Open board",
+      );
+      expect(screen.getByTestId("inbox-empty-action")).toHaveAttribute(
+        "href",
+        "/",
+      );
+      expect(screen.getByTestId("inbox-empty-settings")).toBeVisible();
+      view.unmount();
+    }
+  });
+
+  it("shows Show more only while an older cursor exists", async () => {
+    const onLoadMore = vi.fn();
+    const view = renderPanel({
+      page: { ...page([]), nextCursor: "cursor-1" },
+      hasMore: true,
+      onLoadMore,
+    });
+
+    const more = screen.getByTestId("inbox-load-more");
+    expect(more).toHaveTextContent("Show more");
+    await userEvent.click(more);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    renderPanel({ page: page([]), hasMore: false, onLoadMore });
+    expect(screen.queryByTestId("inbox-load-more")).toBeNull();
+  });
+
+  it("localizes stored English system copy in a Russian UI", async () => {
+    await ensureLocale("ru");
+    await defaultI18n.changeLanguage("ru");
+    renderPanel({
+      activeTab: "system",
+      page: page([
+        item({
+          id: "claim",
+          type: "claim.expired",
+          title: "Card claim expired",
+          body: "The claim on card “Ship it” held by agent Atlas expired.",
+          data: { agentName: "Atlas" },
+        }),
+        item({
+          id: "assigned",
+          type: "card.assigned",
+          title: "New card assignment",
+          body: "Anna assigned you a card.",
+          data: { actorName: "Anna", cardIds: ["c-1"] },
+        }),
+      ]),
+      counts: { all: 2, mentions: 0, approvals: 0, system: 2 },
+    });
+
+    expect(screen.getByText("Захват карточки истёк")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Захват карточки агентом Atlas истёк; карточка снова свободна.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Новое назначение")).toBeVisible();
+    expect(
+      screen.getByText("Anna назначил(а) вам карточки (1)."),
+    ).toBeVisible();
+    expect(screen.queryByText("Card claim expired")).toBeNull();
+  });
+
+  it("localizes stored Russian system copy in an English UI", () => {
+    renderPanel({
+      activeTab: "approvals",
+      page: page([
+        item({
+          id: "approval",
+          type: "approval.requested",
+          title: "Требуется подтверждение",
+          body: "Агент запросил подтверждение действия.",
+          data: { approvalId: "ap-1", risk: "high" },
+        }),
+      ]),
+      counts: { all: 1, mentions: 0, approvals: 1, system: 0 },
+    });
+
+    expect(screen.getByText("Approval needed")).toBeVisible();
+    expect(
+      screen.getByText(
+        "An agent requested approval for an action. Open the approval queue in Agents to approve or reject it.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Требуется подтверждение")).toBeNull();
   });
 });
