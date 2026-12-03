@@ -228,15 +228,22 @@ export function BoardAgentsPanel({
   // selected tab in view instead of clipping its right border.
   useEffect(() => {
     const list = tabsRef.current;
-    const active = activeTabRef.current;
-    if (list === null || active === null) return;
-    const listRect = list.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    if (activeRect.left < listRect.left) {
-      list.scrollLeft -= listRect.left - activeRect.left;
-    } else if (activeRect.right > listRect.right) {
-      list.scrollLeft += activeRect.right - listRect.right;
-    }
+    if (list === null) return;
+    const keepActiveVisible = () => {
+      const active = activeTabRef.current;
+      if (active === null) return;
+      const listRect = list.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      if (activeRect.left < listRect.left) {
+        list.scrollLeft -= listRect.left - activeRect.left;
+      } else if (activeRect.right > listRect.right) {
+        list.scrollLeft += activeRect.right - listRect.right;
+      }
+    };
+    keepActiveVisible();
+    const observer = new ResizeObserver(keepActiveVisible);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [tab, detail]);
 
   const title =
@@ -256,15 +263,17 @@ export function BoardAgentsPanel({
         className={cn(
           "inline-flex shrink-0 items-center gap-1 font-semibold",
           boardPaused
-            ? "text-[color:var(--warning)]"
-            : "text-[color:var(--success)]",
+            ? "text-[color:var(--agent-tone-warning)]"
+            : "text-[color:var(--agent-tone-success)]",
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
             "h-1.5 w-1.5 rounded-full",
-            boardPaused ? "bg-warning" : "bg-success",
+            boardPaused
+              ? "bg-[var(--agent-tone-warning)]"
+              : "bg-[var(--agent-tone-success)]",
           )}
         />
         {t(
@@ -408,7 +417,7 @@ export function BoardAgentsPanel({
                         ?.focus();
                     }}
                     className={cn(
-                      "ac-panel-tab flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground lg:min-h-[36px] max-md:min-h-11 max-md:gap-2 max-md:rounded-[5px]",
+                      "ac-panel-tab flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground min-[1025px]:min-h-[36px] max-md:min-h-11 max-md:gap-2 max-md:rounded-[5px]",
                       tab === id &&
                         "border-border bg-surface text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-surface",
                     )}

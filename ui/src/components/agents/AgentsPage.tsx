@@ -1114,7 +1114,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 onClick={() => setSection(item)}
                 data-testid={`agents-section-${item}`}
                 className={cn(
-                  "flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground hover:bg-hover hover:text-foreground lg:min-h-[36px] md:flex-none max-md:min-h-11 max-md:flex-none max-md:gap-2 max-md:rounded-[5px]",
+                  "flex min-h-11 items-center gap-2 rounded-[6px] border border-transparent px-2 text-left font-agent-surface text-ui-body font-[550] leading-[1.45] text-muted-foreground hover:bg-hover hover:text-foreground min-[1025px]:min-h-[36px] md:flex-none max-md:min-h-11 max-md:flex-none max-md:gap-2 max-md:rounded-[5px]",
                   section === item &&
                     "border-border bg-surface text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-surface",
                 )}
