@@ -516,9 +516,19 @@ export function BoardSection() {
       return;
     let second = 0;
     const first = window.requestAnimationFrame(() => {
-      second = window.requestAnimationFrame(() =>
-        restoreEpicTileFocus(previous),
-      );
+      second = window.requestAnimationFrame(() => {
+        // useWorkspaceNavigation already restored a surviving opener (the
+        // list chip, a tile menu, ...). Only replace its generic board-main
+        // fallback when the epic's own tile survived elsewhere.
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          active !== document.body &&
+          active.getAttribute("data-testid") !== "board-main"
+        )
+          return;
+        restoreEpicTileFocus(previous);
+      });
     });
     return () => {
       window.cancelAnimationFrame(first);
