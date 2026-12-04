@@ -421,6 +421,23 @@ describe("RP-07 epic workspace panel", () => {
     expect(snapshot().epics?.map((epic) => epic.id)).toEqual(["complete"]);
   });
 
+  it("returns focus to the list chip when a detail opened from the list is closed", async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    const trigger = screen.getByTestId("epic-list-trigger");
+    await user.click(trigger);
+    const list = await screen.findByRole("dialog", { name: "Epics" });
+    await user.click(within(list).getAllByTestId("epic-list-row")[0]);
+    await screen.findByRole("dialog", { name: "Checkout reliability" });
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Checkout reliability" }),
+      ).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it("restores the surviving tile menu after a completed epic is reopened and the panel closes", async () => {
     const user = userEvent.setup();
     renderBoard();
