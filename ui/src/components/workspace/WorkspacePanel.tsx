@@ -115,8 +115,10 @@ export function WorkspacePanel({
   const requestClose = useCallback(() => closePanel(id), [closePanel, id]);
   const routeBack = routed?.id === id ? routed.back : undefined;
   const back = useCallback(() => {
-    if (routeBack) routeBack();
-    else if (onBack) requestLeave(onBack);
+    // A nested local layer (for example an epic edit form or confirmation)
+    // owns Back first; only an unhandled Back leaves the routed screen.
+    if (onBack) requestLeave(onBack);
+    else if (routeBack) routeBack();
   }, [onBack, requestLeave, routeBack]);
   const canGoBack = Boolean(routeBack || onBack);
 

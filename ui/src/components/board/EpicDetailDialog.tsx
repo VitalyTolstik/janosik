@@ -55,6 +55,10 @@ import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { EPIC_THEME } from "@/components/board/epic-theme";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import {
+  useWorkspaceScroll,
+  type WorkspaceScrollPositions,
+} from "@/components/workspace/use-workspace-scroll";
 import { useCardLabels } from "@/hooks/use-card-labels";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
@@ -71,6 +75,31 @@ export interface EpicDetailPrompt {
   epicId: string;
   kind: EpicConfirmKind;
   nonce: number;
+}
+
+/**
+ * A child card is a routed screen, so the epic panel unmounts while the card
+ * is open. Keep the reader's place (expanded columns and scroll offset) per
+ * board + epic, like the reference panel stack, instead of returning to the
+ * top with only the default column open.
+ */
+const EPIC_PANEL_STATE_LIMIT = 50;
+const epicPanelExpanded = new Map<string, Record<string, boolean>>();
+const epicPanelScroll: WorkspaceScrollPositions = new Map();
+
+function epicPanelStateKey(boardId: string, epicId: string) {
+  return `${boardId}:${epicId}`;
+}
+
+function rememberEpicPanelExpanded(
+  key: string,
+  expandedGroups: Record<string, boolean>,
+) {
+  epicPanelExpanded.set(key, expandedGroups);
+  if (epicPanelExpanded.size > EPIC_PANEL_STATE_LIMIT) {
+    const oldest = epicPanelExpanded.keys().next();
+    if (!oldest.done) epicPanelExpanded.delete(oldest.value);
+  }
 }
 
 interface EpicDetailDialogProps {
@@ -206,6 +235,9 @@ export function EpicDetailDialog({
   const owner = useBoardMember(board.id, epic.ownerId);
   const bodyId = useId();
   const confirmTitleId = useId();
+  const panelStateKey = epicPanelStateKey(board.id, epic.id);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useWorkspaceScroll(scrollRef, panelStateKey, epicPanelScroll);
   const contentRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
@@ -217,7 +249,7 @@ export function EpicDetailDialog({
   const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState<EpicConfirmKind | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
-    {},
+    () => (inPanel ? { ...(epicPanelExpanded.get(panelStateKey) ?? {}) } : {}),
   );
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
@@ -226,6 +258,11 @@ export function EpicDetailDialog({
     text?: string;
     status: "loading" | "ready" | "error";
   }>({ epicId: epic.id, status: "loading" });
+
+  useEffect(() => {
+    if (!inPanel) return;
+    rememberEpicPanelExpanded(panelStateKey, expandedGroups);
+  }, [expandedGroups, inPanel, panelStateKey]);
 
   useEffect(() => {
     if (epic.description !== undefined || !open || !isApiEnabled()) return;
@@ -794,6 +831,18 @@ export function EpicDetailDialog({
     </>
   );
 
+  const backFromLayer =
+    confirm !== null
+      ? () => {
+          setConfirm(null);
+          restoreActionsFocus();
+        }
+      : editing
+        ? () => setEditing(false)
+        : adding
+          ? () => setAdding(false)
+          : undefined;
+
   if (inPanel) {
     return (
       <WorkspacePanel
@@ -806,6 +855,8 @@ export function EpicDetailDialog({
         closeLabel={t("common.close")}
         actions={actionsMenu}
         viewKey={epic.id}
+        onScrollRef={scrollRef}
+        onBack={backFromLayer}
         onEscape={() => {
           if (confirm !== null) {
             setConfirm(null);

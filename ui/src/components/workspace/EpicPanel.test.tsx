@@ -386,6 +386,27 @@ describe("RP-07 epic workspace panel", () => {
     );
   });
 
+  it("uses Back to leave the edit form without closing the detail panel", async () => {
+    const user = userEvent.setup();
+    renderBoard("/board/board-panel?epic=active");
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    await user.click(
+      within(detail).getByRole("button", { name: "Epic actions" }),
+    );
+    await user.click(await screen.findByTestId("epic-edit"));
+    expect(within(detail).getByLabelText("Epic title")).toBeVisible();
+
+    await user.click(within(detail).getByRole("button", { name: "Back" }));
+
+    expect(
+      within(detail).getByRole("heading", { name: "Checkout reliability" }),
+    ).toBeVisible();
+    expect(within(detail).queryByLabelText("Epic title")).toBeNull();
+    expect(screen.getByTestId("route-probe")).toHaveTextContent("?epic=active");
+  });
+
   it("confirms complete and delete inline inside the panel", async () => {
     const user = userEvent.setup();
     renderBoard("/board/board-panel?epic=active");
@@ -512,6 +533,12 @@ describe("RP-07 epic workspace panel", () => {
     });
     expect(back).toBeVisible();
     expect(screen.getByTestId("route-probe")).toHaveTextContent("?epic=active");
+    // The card screen is routed, so the epic panel unmounts. Back must restore
+    // the column the child was opened from, not the default collapsed view.
+    expect(
+      within(back).getByRole("button", { name: /Backlog/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(within(back).getByText("Child task")).toBeVisible();
   });
 
   it("loads old epic links in the panel, survives a missing id and keeps a viewer read-only", async () => {
