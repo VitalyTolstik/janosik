@@ -146,6 +146,23 @@ function formatDates(
   return t("epic.noDates");
 }
 
+/**
+ * The detail is a read-only summary, so show the description as readable text
+ * instead of leaking its markdown source (## headings, ** emphasis, link
+ * targets). Editing still keeps the raw markdown in EpicForm.
+ */
+function plainDescription(markdown: string) {
+  return stripMentionMarkup(markdown)
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .trim();
+}
+
 function ChildRow({
   card,
   board,
@@ -396,7 +413,8 @@ export function EpicDetailDialog({
             variant="ghost"
             size="icon"
             className={cn(
-              "max-lg:size-11",
+              "max-[1025px]:size-11",
+              inPanel && "mt-[3px] self-start",
               !inPanel &&
                 "absolute top-3 right-12 max-sm:top-[max(1.75rem,env(safe-area-inset-top))]",
             )}
@@ -706,7 +724,7 @@ export function EpicDetailDialog({
             </p>
           ) : description ? (
             <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
-              {stripMentionMarkup(description)}
+              {plainDescription(description)}
             </p>
           ) : null}
         </section>

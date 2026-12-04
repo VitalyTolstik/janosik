@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -375,6 +376,10 @@ export function BoardSection() {
     epicId: string;
     target: HTMLElement;
   } | null>(null);
+  // Scopes the epic-list filter snapshot to this board mount, so a fresh page
+  // load never inherits a filter from a previous mount; Back within the panel
+  // keeps the same instance and history key.
+  const epicPanelInstance = useId();
   // A card link takes precedence if an address explicitly contains both IDs.
   const epicParam = screen?.kind === "epic" ? screen.id : null;
   const detailEntry = epicParam === null ? undefined : epics?.get(epicParam);
@@ -1237,6 +1242,7 @@ export function BoardSection() {
             board={board}
             entries={epics ?? NO_EPICS}
             readOnly={readOnly}
+            stateKey={`${epicPanelInstance}:${location.key}`}
             onOpenEpic={(epicId) => handleEpicAction("open", epicId, null)}
             onOpenEpicNewTab={(epicId) =>
               handleEpicAction("open-new-tab", epicId, null)
