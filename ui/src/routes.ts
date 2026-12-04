@@ -6,6 +6,10 @@
  * else — components reference route abstractions, never raw path strings.
  */
 export const EPIC_DETAIL_PARAM = "epic";
+/** The epic list is a separate panel screen; detail keeps `?epic=`. */
+export const EPIC_LIST_PARAM = "epics";
+/** Nested create view inside the epic list: `?epics=1&create=1`. */
+export const EPIC_CREATE_PARAM = "create";
 
 export const routes = {
   /** Home — always redirects to the first board. */
@@ -16,6 +20,12 @@ export const routes = {
   /** Board-member link to the epic detail. */
   epic: (boardId: string, epicId: string) =>
     `/board/${encodeURIComponent(boardId)}?${EPIC_DETAIL_PARAM}=${encodeURIComponent(epicId)}`,
+  /** The epic list panel screen (`?epics=1`), a sibling of the detail link. */
+  epicList: (boardId: string) =>
+    `/board/${encodeURIComponent(boardId)}?${EPIC_LIST_PARAM}=1`,
+  /** The create view nested inside the epic list panel. */
+  epicCreate: (boardId: string) =>
+    `/board/${encodeURIComponent(boardId)}?${EPIC_LIST_PARAM}=1&${EPIC_CREATE_PARAM}=1`,
   /**
    * Support "view as" entry point (TASK-59, U-8): the only route that
    * accepts an `#impersonate=` token; it then lands on the home redirect.

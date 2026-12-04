@@ -90,14 +90,23 @@ async function createEpic(
   await dialog.getByLabel("First subtask (optional)").fill(CHILDREN[0]);
   await dialog.getByRole("button", { name: "Create epic" }).click();
   await expect(dialog).toBeHidden();
+  // RP-07: a successful create replaces the create view with the new detail
+  // in the same right panel; closing it returns to the board trigger.
+  const detail = page.getByRole("dialog", { name: title });
+  await expect(detail).toBeVisible();
+  const epicId = await page.evaluate(
+    () => new URL(window.location.href).searchParams.get("epic") ?? "",
+  );
+  expect(epicId).not.toBe("");
+  await detail.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(detail).toBeHidden();
   await expect(trigger).toBeFocused();
   const created = page
     .getByTestId("backlog-epic")
     .filter({ has: page.getByText(title, { exact: true }) });
   await expect(created).toBeVisible();
-  const epicId = await created.getAttribute("data-epic-id");
-  expect(epicId).toBeTruthy();
-  return epicId!;
+  expect(await created.getAttribute("data-epic-id")).toBe(epicId);
+  return epicId;
 }
 
 async function addChildren(
@@ -288,14 +297,20 @@ for (const width of [1440, 1024, 768, 390]) {
       // may disappear when the tile moves into the Completed fold.
       await epicTile.getByRole("button", { name: /Epic menu/ }).click();
       await page.getByTestId("epic-menu-complete").click();
-      const complete = page.getByRole("dialog", {
-        name: `Complete ${mainTitle}?`,
-      });
+      const completePanel = page.getByRole("dialog", { name: mainTitle });
+      const complete = completePanel.getByTestId("epic-confirm");
       await expect(complete).toContainText(
         "3 of 8 subtasks are not done. Complete anyway?",
       );
-      await complete.getByRole("button", { name: "Complete" }).click();
+      await complete.getByTestId("epic-confirm-action").click();
+      await expect(completePanel.getByTestId("epic-completed-open")).toHaveText(
+        "Completed with 3 open subtasks",
+      );
       await expect(epicTile).toHaveCount(0);
+      await completePanel
+        .getByRole("button", { name: "Close", exact: true })
+        .click();
+      await expect(completePanel).toBeHidden();
       for (const title of CHILDREN) {
         await expect(
           page.getByText(title, { exact: true }),
@@ -476,14 +491,22 @@ for (const width of [1440, 1024, 768, 390]) {
       const activeTile = tile(page, firstChild);
       await activeTile.getByRole("button", { name: /Epic menu/ }).click();
       await page.getByTestId("epic-menu-delete").click();
-      const remove = page.getByRole("dialog", {
-        name: `Delete ${mainTitle}?`,
-      });
+      const removePanel = page.getByRole("dialog", { name: mainTitle });
+      const remove = removePanel.getByTestId("epic-confirm");
       await expect(remove).toContainText(
         "8 cards stay in their columns and render as unassigned.",
       );
       await expect(remove).toContainText("3 of them are still open.");
-      await remove.getByRole("button", { name: "Delete epic" }).click();
+      await remove.getByTestId("epic-confirm-action").click();
+      // Deleting settles on the epic list in the same panel (no dangling
+      // `?epic=` for a deleted entity).
+      const listAfterDelete = page.getByRole("dialog", { name: "Epics" });
+      await expect(listAfterDelete).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`[?&]epics=1`));
+      await listAfterDelete
+        .getByRole("button", { name: "Close", exact: true })
+        .click();
+      await expect(listAfterDelete).toBeHidden();
       await expect(tile(page, firstChild)).toHaveCount(0);
       for (const title of CHILDREN) {
         await expect(page.getByText(title, { exact: true })).toBeVisible();

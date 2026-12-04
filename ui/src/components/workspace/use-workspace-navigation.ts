@@ -6,7 +6,7 @@ import {
   type Location,
 } from "react-router-dom";
 
-import { routes } from "@/routes";
+import { EPIC_CREATE_PARAM, EPIC_DETAIL_PARAM, routes } from "@/routes";
 
 import {
   ATTACHMENT_PREVIEW,
@@ -162,17 +162,33 @@ export function useWorkspaceNavigation(board?: {
     return () => window.cancelAnimationFrame(focus);
   }, [previousKind, location.key, screen]);
 
+  // A card opened from an epic keeps `?epic=` behind it (URL precedence still
+  // puts the card first). Closing that card must reveal the epic again, not
+  // drop the whole workspace context.
+  const epicBehindCard =
+    screen?.kind === "card" ? params.get(EPIC_DETAIL_PARAM) : null;
   const background = boardWorkspaceParams(params);
+  if (epicBehindCard) background.set(EPIC_DETAIL_PARAM, epicBehindCard);
   const cleanPath = board ? routes.board(board.id) : routes.home;
   if (board?.archivedAt !== undefined) background.set("archived", "1");
   const clean = { pathname: cleanPath, search: background.toString() };
   const predecessor = trail.current.predecessor;
   const close = (shouldRestore: boolean) => {
     restoreFocus.current = shouldRestore;
+    const before = predecessor ? readWorkspaceRoute(predecessor) : null;
+    if (
+      epicBehindCard &&
+      before?.screen?.kind === "epic" &&
+      before.screen.id === epicBehindCard &&
+      predecessor
+    ) {
+      navigate(-1);
+      return;
+    }
     if (
       predecessor &&
       predecessor.pathname === cleanPath &&
-      !readWorkspaceRoute(predecessor).screen &&
+      !before?.screen &&
       boardWorkspaceParams(predecessor.search).toString() ===
         background.toString()
     ) {
@@ -204,6 +220,12 @@ export function useWorkspaceNavigation(board?: {
     fallback = { pathname: routes.agents, search: next.toString() };
   } else if (screen?.kind === "agent") {
     fallback = { pathname: routes.agents, search: params.toString() };
+  } else if (screen?.kind === "epic-create" && board) {
+    // The create view is nested inside the epic list: Back and Escape land
+    // on the list even when create was opened straight from the board.
+    const next = new URLSearchParams(params);
+    next.delete(EPIC_CREATE_PARAM);
+    fallback = { pathname: location.pathname, search: next.toString() };
   }
   const back =
     predecessor && canRouteBack(predecessor, location)
@@ -227,9 +249,19 @@ export function useWorkspaceNavigation(board?: {
       "attachment",
       "card",
       "board-agents",
+      "epic",
+      "epic-list",
+      "epic-create",
     ].includes(screen.kind)
       ? {
-          id: screen.kind,
+          // List, create and detail are one panel family: the panel stays open
+          // while the nested screen changes.
+          id:
+            screen.kind === "epic" ||
+            screen.kind === "epic-list" ||
+            screen.kind === "epic-create"
+              ? "epics"
+              : screen.kind,
           close:
             nestedCardScreen && back
               ? (focus) => (focus ? back() : close(false))

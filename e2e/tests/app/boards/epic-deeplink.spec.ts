@@ -83,6 +83,37 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   const tile = page.getByTestId("backlog-epic").filter({ hasText: title });
   const name = tile.getByRole("button", { name: title, exact: true });
 
+  // RP-07: the backlog chip opens the list in the workspace panel, and a
+  // modifier click is the only way to get the list in a separate tab.
+  const chip = page.getByTestId("epic-list-trigger");
+  await chip.click();
+  const list = page.getByRole("dialog", { name: "Epics" });
+  await expect(list).toBeVisible();
+  await expect(page).toHaveURL(new RegExp("[?&]epics=1"));
+  const row = list.getByTestId("epic-list-row").filter({ hasText: title });
+  await expect(row).toBeVisible();
+
+  const rowTab = context.waitForEvent("page");
+  await row.click({ modifiers: ["Control"] });
+  const epicRowTab = await rowTab;
+  await expect(epicRowTab).toHaveURL(epicUrl);
+  await expect(epicRowTab.getByRole("dialog", { name: title })).toBeVisible();
+  await epicRowTab.close();
+  await expect(list).toBeVisible();
+  await expect(page).toHaveURL(new RegExp("[?&]epics=1"));
+
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(chip).toBeFocused();
+  await expect(page).toHaveURL(filteredBoard);
+
+  const listTab = context.waitForEvent("page");
+  await chip.click({ modifiers: ["Control"] });
+  const listPage = await listTab;
+  await expect(listPage).toHaveURL(new RegExp("[?&]epics=1"));
+  await expect(listPage.getByRole("dialog", { name: "Epics" })).toBeVisible();
+  await listPage.close();
+
   await name.click({ button: "right" });
   await page.getByRole("button", { name: copyLabel.en, exact: true }).click();
   await expect(page.getByTestId("toast")).toContainText(success.en);
@@ -117,7 +148,13 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await detail.getByText("EP-1", { exact: true }).hover();
   await expect(copy).toHaveCSS("opacity", "1");
   await page.mouse.move(0, 0);
-  await page.keyboard.press("Tab");
+  // The panel header owns the first tab stops (actions, close); the key-row
+  // copy button is still reachable without a pointer.
+  for (let step = 0; step < 10; step++) {
+    if (await copy.evaluate((element) => element === document.activeElement))
+      break;
+    await page.keyboard.press("Tab");
+  }
   await expect(copy).toBeFocused();
   await expect(copy).toHaveCSS("opacity", "1");
   await expect(page.getByRole("tooltip")).toHaveText(copyLabel.en);
@@ -127,9 +164,57 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(epicUrl);
-  await detail.getByTestId("dialog-close").click();
+  await detail.getByRole("button", { name: "Close", exact: true }).click();
   await expect(detail).toBeHidden();
   await expect(page).toHaveURL(filteredBoard);
+});
+
+test("opens a child card over the epic and Back returns to the same detail", async ({
+  board,
+  page,
+}) => {
+  const { epicUrl } = await seedEpic(board);
+  await board.open(page);
+  await page.goto(epicUrl);
+  const detail = page.getByRole("dialog", {
+    name: "Payment retries during a temporary outage",
+  });
+  await expect(detail).toBeVisible();
+  // The default expanded group depends on the board's real columns; only
+  // toggle when the seeded Backlog group is actually collapsed.
+  const expandBacklog = async () => {
+    const group = detail.getByRole("button", { name: /Backlog/ });
+    if ((await group.getAttribute("aria-expanded")) === "false") {
+      await group.click();
+    }
+  };
+  await expandBacklog();
+  await detail
+    .getByTestId("epic-detail-child")
+    .filter({ hasText: "Document retry rules" })
+    .click();
+
+  const card = page.getByRole("dialog", { name: "Card details" });
+  await expect(card).toBeVisible();
+  expect(page.url()).toContain("epic=");
+  expect(page.url()).toContain("card=");
+  // Card-over-epic URL precedence: the card is the active panel screen.
+  await expect(detail).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(detail).toBeVisible();
+  await expect(page).toHaveURL(epicUrl);
+
+  // Browser Back reaches the same epic screen and keeps the panel open.
+  await expandBacklog();
+  await detail
+    .getByTestId("epic-detail-child")
+    .filter({ hasText: "Document retry rules" })
+    .click();
+  await expect(card).toBeVisible();
+  await page.goBack();
+  await expect(detail).toBeVisible();
+  await expect(page).toHaveURL(epicUrl);
 });
 
 test("uses board membership for direct links and lets a viewer copy", async ({
@@ -266,16 +351,26 @@ if (visualDir) {
             await page.evaluate(() => document.documentElement.scrollWidth),
           ).toBeLessThanOrEqual(width);
           const iconBox = (await copy.boundingBox())!;
-          const titleBox = (await detail
-            .getByRole("heading", { name: title })
-            .boundingBox())!;
-          expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(titleBox.y);
+          const headerBox = (await header.boundingBox())!;
+          // The panel title lives in the shared header; the code row (and its
+          // copy control) is the first line of the panel body below it.
+          expect(iconBox.y).toBeGreaterThanOrEqual(
+            headerBox.y + headerBox.height - 1,
+          );
           expect(iconBox.x).toBeGreaterThanOrEqual(0);
           expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(width);
           await shoot("hover");
 
           await page.mouse.move(0, 0);
-          await page.keyboard.press("Tab");
+          for (let step = 0; step < 10; step++) {
+            if (
+              await copy.evaluate(
+                (element) => element === document.activeElement,
+              )
+            )
+              break;
+            await page.keyboard.press("Tab");
+          }
           await expect(copy).toBeFocused();
           const tooltip = page.getByRole("tooltip");
           await expect(tooltip).toHaveText(copyLabel[lang]);
@@ -283,9 +378,10 @@ if (visualDir) {
             .locator("[data-radix-popper-content-wrapper]")
             .filter({ has: tooltip })
             .boundingBox())!;
+          const viewport = page.viewportSize()!;
           expect(tooltipBox.y).toBeGreaterThanOrEqual(0);
           expect(tooltipBox.y + tooltipBox.height).toBeLessThanOrEqual(
-            titleBox.y,
+            viewport.height,
           );
           await shoot("focus");
           await page.keyboard.press("Enter");

@@ -7,7 +7,11 @@ export type EpicSurfaceAction =
   | "complete"
   | "reopen"
   | "delete"
-  | "create";
+  | "create"
+  /** Open the Epics list panel in this tab. */
+  | "open-list"
+  /** Open the Epics list panel in a separate tab. */
+  | "open-list-new-tab";
 
 /** `focus` is the element to restore after a dialog closes. */
 export type EpicSurfaceHandler = (

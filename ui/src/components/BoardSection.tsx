@@ -30,8 +30,12 @@ import { CardDialog } from "@/components/board/CardDialog";
 import { AttachmentPanel } from "@/components/board/AttachmentPanel";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { EpicCreateDialog } from "@/components/board/EpicCreateDialog";
-import { EpicDetailDialog } from "@/components/board/EpicDetailDialog";
+import {
+  EpicDetailDialog,
+  type EpicDetailPrompt,
+} from "@/components/board/EpicDetailDialog";
 import type { EpicFormValues } from "@/components/board/EpicForm";
+import { EpicListWorkspacePanel } from "@/components/board/EpicListPopover";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useBoardView } from "@/components/board/BoardViewProvider";
 import { CommentHistoryDialog } from "@/components/board/CommentHistoryDialog";
@@ -39,6 +43,7 @@ import { useBoardSearch } from "@/components/workspace/use-board-search";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   clearBoardScreen,
+  clearCardScreen,
   COMMENT_HISTORY,
   readWorkspaceRoute,
 } from "@/components/workspace/workspace-route";
@@ -51,7 +56,12 @@ import { useToast } from "@/components/Toast";
 import { useBoardBackground } from "@/hooks/use-board-background";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { EPIC_DETAIL_PARAM, routes } from "@/routes";
+import {
+  EPIC_CREATE_PARAM,
+  EPIC_DETAIL_PARAM,
+  EPIC_LIST_PARAM,
+  routes,
+} from "@/routes";
 import { useAuth } from "@/auth/AuthContext";
 import { useBoard } from "@/store/BoardContext";
 import { useBoardMembersList } from "@/store/board-live";
@@ -80,6 +90,9 @@ import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
  * instant; this only adds the extra hits.
  */
 const SERVER_FILTER_DEBOUNCE_MS = 250;
+
+/** Stable empty map so the epic list can open on a board without epics. */
+const NO_EPICS = new Map<string, never>();
 
 /**
  * The saved-views menu and its storage/sanitizer live in their own chunk: the
@@ -145,6 +158,9 @@ export function BoardSection() {
   // A routed workspace panel is what makes the card a panel screen. A
   // standalone BoardSection (public view, tests) keeps the centered dialog.
   const routedWorkspace = workspace?.routed !== undefined;
+  // The shell can route a new screen even when no panel is open yet: `+ Epic`
+  // and the tile menu must enter the panel, not fall back to a centered dialog.
+  const workspaceShell = workspace !== null;
   const historyId =
     routedWorkspace && screen?.kind === "comment-history" ? screen.id : null;
   const attachmentId =
@@ -350,6 +366,9 @@ export function BoardSection() {
     epicId: string;
   } | null>(null);
   const [epicBusy, setEpicBusy] = useState(false);
+  const [epicPrompt, setEpicPrompt] = useState<EpicDetailPrompt | null>(null);
+  const epicPromptNonce = useRef(0);
+  const previousEpicParam = useRef<string | null>(null);
   const epicFocus = useRef<HTMLElement | null>(null);
   const epicConfirmFocus = useRef<HTMLElement | null>(null);
   const epicDetailOpener = useRef<{
@@ -359,11 +378,54 @@ export function BoardSection() {
   // A card link takes precedence if an address explicitly contains both IDs.
   const epicParam = screen?.kind === "epic" ? screen.id : null;
   const detailEntry = epicParam === null ? undefined : epics?.get(epicParam);
+  const epicCreateScreen = screen?.kind === "epic-create";
   const closeEpicDetail = useCallback(() => {
     setSearchParams(
       (current) => {
         const next = copySearchParamsWithoutLanguageHandoff(current);
         next.delete(EPIC_DETAIL_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+  const openEpicList = useCallback(
+    (newTab = false) => {
+      if (!board) return;
+      if (newTab) {
+        window.open(
+          appShareUrl(routes.epicList(board.id)),
+          "_blank",
+          "noopener,noreferrer",
+        );
+        return;
+      }
+      setSearchParams((current) => {
+        const next = clearBoardScreen(
+          copySearchParamsWithoutLanguageHandoff(current),
+        );
+        next.set(EPIC_LIST_PARAM, "1");
+        return next;
+      });
+    },
+    [board, setSearchParams],
+  );
+  const openEpicCreate = useCallback(() => {
+    if (!board || readOnly) return;
+    setSearchParams((current) => {
+      const next = clearBoardScreen(
+        copySearchParamsWithoutLanguageHandoff(current),
+      );
+      next.set(EPIC_LIST_PARAM, "1");
+      next.set(EPIC_CREATE_PARAM, "1");
+      return next;
+    });
+  }, [board, readOnly, setSearchParams]);
+  const closeEpicCreate = useCallback(() => {
+    setSearchParams(
+      (current) => {
+        const next = copySearchParamsWithoutLanguageHandoff(current);
+        next.delete(EPIC_CREATE_PARAM);
         return next;
       },
       { replace: true },
@@ -438,6 +500,42 @@ export function BoardSection() {
     [restoreEpicFocus],
   );
 
+  // Closing a panel detail restores the focus origin captured by
+  // useWorkspaceNavigation. A completed epic can move into the collapsed fold
+  // (or be replaced by its reopened tile), so that DOM origin may be gone.
+  // This second pass lands on the surviving tile/menu for the closed epic.
+  useEffect(() => {
+    const previous = previousEpicParam.current;
+    previousEpicParam.current = epicParam;
+    if (
+      previous === null ||
+      epicParam !== null ||
+      screen !== null ||
+      !workspaceShell
+    )
+      return;
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        // useWorkspaceNavigation already restored a surviving opener (the
+        // list chip, a tile menu, ...). Only replace its generic board-main
+        // fallback when the epic's own tile survived elsewhere.
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          active !== document.body &&
+          active.getAttribute("data-testid") !== "board-main"
+        )
+          return;
+        restoreEpicTileFocus(previous);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+    };
+  }, [epicParam, restoreEpicTileFocus, screen, workspaceShell]);
+
   const requestEpicConfirm = useCallback(
     (
       kind: "complete" | "delete",
@@ -455,8 +553,8 @@ export function BoardSection() {
   );
 
   const createEpic = useCallback(
-    async (values: EpicFormValues): Promise<boolean> => {
-      if (!board || readOnly) return false;
+    async (values: EpicFormValues): Promise<string | null> => {
+      if (!board || readOnly) return null;
       const at = Date.now();
       const epic: Epic = {
         id: createId(),
@@ -484,7 +582,7 @@ export function BoardSection() {
           at,
         });
         const created = result === undefined ? true : await result;
-        if (!created) return false;
+        if (!created) return null;
         const firstColumn = board.columns[0];
         if (values.firstSubtask && firstColumn) {
           addCard(
@@ -495,14 +593,36 @@ export function BoardSection() {
             epic.id,
           );
         }
-        return true;
+        return epic.id;
       } catch {
-        return false;
+        return null;
       } finally {
         setEpicBusy(false);
       }
     },
     [addCard, board, dispatch, readOnly],
+  );
+
+  const createEpicInPanel = useCallback(
+    async (values: EpicFormValues) => {
+      const epicId = await createEpic(values);
+      if (epicId === null) return false;
+      // Replace the create entry so Back from the new detail returns to the
+      // list (or the board when create was opened from `+ Epic`).
+      setEpicPrompt(null);
+      setSearchParams(
+        (current) => {
+          const next = clearBoardScreen(
+            copySearchParamsWithoutLanguageHandoff(current),
+          );
+          next.set(EPIC_DETAIL_PARAM, epicId);
+          return next;
+        },
+        { replace: true },
+      );
+      return true;
+    },
+    [createEpic, setSearchParams],
   );
 
   const saveEpic = useCallback(
@@ -545,18 +665,42 @@ export function BoardSection() {
   const deleteEpic = useCallback(
     (epicId: string) => {
       if (!board || readOnly) return;
-      if (epicParam === epicId) {
-        missingEpicRef.current = epicId;
-        closeEpicDetail();
-      }
+      const wasOpen = epicParam === epicId;
+      if (wasOpen) missingEpicRef.current = epicId;
       void dispatch({
         type: "DELETE_EPIC",
         boardId: board.id,
         epicId,
         at: Date.now(),
       });
+      if (!wasOpen) return;
+      setEpicPrompt(null);
+      if (routedWorkspace) {
+        // Do not leave a dangling `?epic=` on a deleted entity: settle on the
+        // list so the result and undo remain in the same panel.
+        setSearchParams(
+          (current) => {
+            const next = clearBoardScreen(
+              copySearchParamsWithoutLanguageHandoff(current),
+            );
+            next.set(EPIC_LIST_PARAM, "1");
+            return next;
+          },
+          { replace: true },
+        );
+      } else {
+        closeEpicDetail();
+      }
     },
-    [board, closeEpicDetail, dispatch, epicParam, readOnly],
+    [
+      board,
+      closeEpicDetail,
+      dispatch,
+      epicParam,
+      readOnly,
+      routedWorkspace,
+      setSearchParams,
+    ],
   );
 
   const copyEpicLink = useCallback(
@@ -572,8 +716,15 @@ export function BoardSection() {
 
   const handleEpicAction = useCallback<EpicSurfaceHandler>(
     (action, epicId, focus) => {
+      if (action === "open-list" || action === "open-list-new-tab") {
+        openEpicList(action === "open-list-new-tab");
+        return;
+      }
       if (action === "create") {
-        if (!readOnly) {
+        if (readOnly) return;
+        if (workspaceShell) {
+          openEpicCreate();
+        } else {
           epicFocus.current = focus;
           setCreatingEpic(true);
         }
@@ -608,6 +759,26 @@ export function BoardSection() {
       }
       if (readOnly) return;
       if (action === "complete" || action === "delete") {
+        if (workspaceShell) {
+          // The tile menu asks the panel to show its inline confirmation. Open
+          // the detail first when it is not already the active screen.
+          epicPromptNonce.current += 1;
+          setEpicPrompt({
+            epicId,
+            kind: action,
+            nonce: epicPromptNonce.current,
+          });
+          if (epicParam !== epicId) {
+            setSearchParams((current) => {
+              const next = clearBoardScreen(
+                copySearchParamsWithoutLanguageHandoff(current),
+              );
+              next.set(EPIC_DETAIL_PARAM, epicId);
+              return next;
+            });
+          }
+          return;
+        }
         requestEpicConfirm(action, epicId, focus);
         return;
       }
@@ -616,10 +787,14 @@ export function BoardSection() {
     [
       boardId,
       copyEpicLink,
+      epicParam,
+      openEpicCreate,
+      openEpicList,
       readOnly,
       requestEpicConfirm,
       setEpicStatus,
       setSearchParams,
+      workspaceShell,
     ],
   );
 
@@ -751,9 +926,17 @@ export function BoardSection() {
       closedCard.current = null;
       setNestedReturn(undefined);
       setSearchParams((current) => {
-        const next = clearBoardScreen(
-          copySearchParamsWithoutLanguageHandoff(current),
-        );
+        const next = copySearchParamsWithoutLanguageHandoff(current);
+        const overEpic =
+          screen?.kind === "epic" ||
+          (screen?.kind === "card" && next.has(EPIC_DETAIL_PARAM));
+        if (overEpic) {
+          // The child card is a nested screen of the epic: keep `?epic=` and
+          // push so Back (and browser Back) returns to the same epic.
+          clearCardScreen(next);
+        } else {
+          clearBoardScreen(next);
+        }
         next.set("card", cardId);
         return next;
       });
@@ -765,8 +948,12 @@ export function BoardSection() {
     closedCard.current = cardParam;
     setNestedReturn(undefined);
     setSearchParams(
-      (current) =>
-        clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
+      (current) => {
+        const next = copySearchParamsWithoutLanguageHandoff(current);
+        return next.has(EPIC_DETAIL_PARAM)
+          ? clearCardScreen(next)
+          : clearBoardScreen(next);
+      },
       { replace: true },
     );
   };
@@ -1044,6 +1231,34 @@ export function BoardSection() {
           </ErrorBoundary>
         ) : null}
 
+        {routedWorkspace &&
+        (screen?.kind === "epic-list" || (epicCreateScreen && readOnly)) ? (
+          <EpicListWorkspacePanel
+            board={board}
+            entries={epics ?? NO_EPICS}
+            readOnly={readOnly}
+            onOpenEpic={(epicId) => handleEpicAction("open", epicId, null)}
+            onOpenEpicNewTab={(epicId) =>
+              handleEpicAction("open-new-tab", epicId, null)
+            }
+            onCreate={openEpicCreate}
+          />
+        ) : null}
+
+        {routedWorkspace && epicCreateScreen && !readOnly ? (
+          <EpicCreateDialog
+            surface="panel"
+            open
+            boardTitle={board.title}
+            members={members}
+            busy={epicBusy}
+            returnFocus={epicFocus}
+            onOpenChange={() => undefined}
+            onCancel={closeEpicCreate}
+            onCreate={createEpicInPanel}
+          />
+        ) : null}
+
         {detailEntry ? (
           <EpicDetailDialog
             key={detailEntry.epic.id}
@@ -1052,7 +1267,14 @@ export function BoardSection() {
             members={members}
             open
             readOnly={readOnly}
+            surface={routedWorkspace ? "panel" : "dialog"}
             initialEditing={locationState?.editEpic === detailEntry.epic.id}
+            prompt={
+              routedWorkspace && epicPrompt?.epicId === detailEntry.epic.id
+                ? epicPrompt
+                : null
+            }
+            onPromptHandled={() => setEpicPrompt(null)}
             onReturnFocus={() => {
               const opener = epicDetailOpener.current;
               if (
@@ -1079,20 +1301,29 @@ export function BoardSection() {
             }
             onRequestReopen={(epicId) => setEpicStatus(epicId, "active")}
             onRequestDelete={(epicId) => requestEpicConfirm("delete", epicId)}
+            onConfirmComplete={(epicId) => {
+              setEpicPrompt(null);
+              setEpicStatus(epicId, "completed");
+            }}
+            onConfirmDelete={deleteEpic}
             onSave={saveEpic}
           />
         ) : null}
 
-        <EpicCreateDialog
-          open={creatingEpic}
-          members={members}
-          busy={epicBusy}
-          returnFocus={epicFocus}
-          onOpenChange={setCreatingEpic}
-          onCreate={createEpic}
-        />
+        {!routedWorkspace ? (
+          <EpicCreateDialog
+            open={creatingEpic}
+            members={members}
+            busy={epicBusy}
+            returnFocus={epicFocus}
+            onOpenChange={setCreatingEpic}
+            onCreate={async (values) => (await createEpic(values)) !== null}
+          />
+        ) : null}
 
-        {confirmEntry !== undefined && epicConfirm !== null ? (
+        {!routedWorkspace &&
+        confirmEntry !== undefined &&
+        epicConfirm !== null ? (
           <ConfirmDialog
             open
             title={

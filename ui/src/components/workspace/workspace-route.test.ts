@@ -4,6 +4,7 @@ import {
   boardWorkspaceParams,
   canRouteBack,
   clearBoardScreen,
+  clearCardScreen,
   readWorkspaceRoute,
 } from "./workspace-route";
 
@@ -52,6 +53,9 @@ describe("workspace URLs", () => {
     ],
     ["/board/core?epic=e&card=c", { kind: "card", id: "c" }],
     ["/board/core?epic=e", { kind: "epic", id: "e" }],
+    ["/board/core?epics=1", { kind: "epic-list" }],
+    ["/board/core?epics=1&create=1", { kind: "epic-create" }],
+    ["/board/core?epics=1&epic=e", { kind: "epic", id: "e" }],
     ["/board/core?comment=m", null],
     ["/board/core?archived=1&f.q=red&card=c", { kind: "card", id: "c" }],
     ["/inbox?account=preferences", { kind: "account", section: "preferences" }],
@@ -88,6 +92,12 @@ describe("workspace URLs", () => {
     expect(canRouteBack(at("/board/a?card=x"), at("/board/a?epic=e"))).toBe(
       true,
     );
+    expect(canRouteBack(at("/board/a?epics=1"), at("/board/a?epic=e"))).toBe(
+      true,
+    );
+    expect(
+      canRouteBack(at("/board/a?epic=e&card=x"), at("/board/a?epic=e")),
+    ).toBe(true);
     // Opening a card on the same board must not show a redundant Back button.
     expect(canRouteBack(at("/board/a"), at("/board/a?card=c"))).toBe(false);
     expect(canRouteBack(at("/board/a?card=c"), at("/board/a?card=c"))).toBe(
@@ -106,5 +116,13 @@ describe("workspace URLs", () => {
     expect(clearBoardScreen(board.params).toString()).toBe(
       "f.q=red&archived=1",
     );
+    expect(
+      clearCardScreen(
+        read("/board/core?epic=e&card=c&comment=x&commentHistory=x&f.q=red")
+          .params,
+      ).toString(),
+    ).toBe("epic=e&f.q=red");
+    const create = read("/board/core?epics=1&create=1&f.q=red");
+    expect(clearBoardScreen(create.params).toString()).toBe("f.q=red");
   });
 });
