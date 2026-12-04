@@ -421,6 +421,56 @@ describe("RP-07 epic workspace panel", () => {
     expect(snapshot().epics?.map((epic) => epic.id)).toEqual(["complete"]);
   });
 
+  it("restores the surviving tile menu after a completed epic is reopened and the panel closes", async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    await user.click(screen.getAllByTestId("epic-tile-menu")[0]);
+    await user.click(await screen.findByTestId("epic-menu-complete"));
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    await user.click(within(detail).getByTestId("epic-confirm-action"));
+    expect(
+      await within(detail).findByTestId("epic-completed-open"),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Checkout reliability" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    const fold = screen.getByRole("button", { name: /Completed epics/ });
+    if (fold.getAttribute("aria-expanded") === "false") await user.click(fold);
+    const completedTile = screen
+      .getAllByTestId("backlog-epic")
+      .find((tile) => tile.textContent?.includes("Checkout reliability"))!;
+    await user.click(
+      within(completedTile).getByRole("button", { name: /Epic menu/ }),
+    );
+    await user.click(await screen.findByTestId("epic-menu-open"));
+    const reopened = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    await user.click(
+      within(reopened).getByRole("button", { name: "Epic actions" }),
+    );
+    await user.click(await screen.findByTestId("epic-reopen"));
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Checkout reliability" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    const activeTile = screen
+      .getAllByTestId("backlog-epic")
+      .find((tile) => tile.textContent?.includes("Checkout reliability"))!;
+    await waitFor(() =>
+      expect(within(activeTile).getByTestId("epic-tile-menu")).toHaveFocus(),
+    );
+  });
+
   it("opens a child card over the epic and returns to the same detail with Back", async () => {
     const user = userEvent.setup();
     renderBoard("/board/board-panel?epic=active");

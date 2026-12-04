@@ -368,6 +368,7 @@ export function BoardSection() {
   const [epicBusy, setEpicBusy] = useState(false);
   const [epicPrompt, setEpicPrompt] = useState<EpicDetailPrompt | null>(null);
   const epicPromptNonce = useRef(0);
+  const previousEpicParam = useRef<string | null>(null);
   const epicFocus = useRef<HTMLElement | null>(null);
   const epicConfirmFocus = useRef<HTMLElement | null>(null);
   const epicDetailOpener = useRef<{
@@ -498,6 +499,32 @@ export function BoardSection() {
     },
     [restoreEpicFocus],
   );
+
+  // Closing a panel detail restores the focus origin captured by
+  // useWorkspaceNavigation. A completed epic can move into the collapsed fold
+  // (or be replaced by its reopened tile), so that DOM origin may be gone.
+  // This second pass lands on the surviving tile/menu for the closed epic.
+  useEffect(() => {
+    const previous = previousEpicParam.current;
+    previousEpicParam.current = epicParam;
+    if (
+      previous === null ||
+      epicParam !== null ||
+      screen !== null ||
+      !workspaceShell
+    )
+      return;
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() =>
+        restoreEpicTileFocus(previous),
+      );
+    });
+    return () => {
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+    };
+  }, [epicParam, restoreEpicTileFocus, screen, workspaceShell]);
 
   const requestEpicConfirm = useCallback(
     (

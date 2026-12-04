@@ -180,7 +180,15 @@ test("opens a child card over the epic and Back returns to the same detail", asy
     name: "Payment retries during a temporary outage",
   });
   await expect(detail).toBeVisible();
-  await detail.getByRole("button", { name: /Backlog/ }).click();
+  // The default expanded group depends on the board's real columns; only
+  // toggle when the seeded Backlog group is actually collapsed.
+  const expandBacklog = async () => {
+    const group = detail.getByRole("button", { name: /Backlog/ });
+    if ((await group.getAttribute("aria-expanded")) === "false") {
+      await group.click();
+    }
+  };
+  await expandBacklog();
   await detail
     .getByTestId("epic-detail-child")
     .filter({ hasText: "Document retry rules" })
@@ -198,7 +206,7 @@ test("opens a child card over the epic and Back returns to the same detail", asy
   await expect(page).toHaveURL(epicUrl);
 
   // Browser Back reaches the same epic screen and keeps the panel open.
-  await detail.getByRole("button", { name: /Backlog/ }).click();
+  await expandBacklog();
   await detail
     .getByTestId("epic-detail-child")
     .filter({ hasText: "Document retry rules" })
