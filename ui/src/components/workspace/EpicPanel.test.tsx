@@ -223,7 +223,36 @@ describe("RP-07 epic workspace panel", () => {
     const backToList = await screen.findByRole("dialog", { name: "Epics" });
     expect(backToList).toBeVisible();
     expect(screen.getByTestId("route-probe")).toHaveTextContent("?epics=1");
-    expect(within(backToList).getAllByTestId("epic-list-row")).toHaveLength(2);
+    // Back returns to the list entry, so its search filter is still active.
+    expect(within(backToList).getByTestId("epic-list-search")).toHaveValue(
+      "checkout",
+    );
+    expect(within(backToList).getAllByTestId("epic-list-row")).toHaveLength(1);
+  });
+
+  it("renders a markdown epic description as readable text", async () => {
+    const user = userEvent.setup();
+    const board = JSON.parse(JSON.stringify(BOARD)) as Board;
+    board.epics![0].description =
+      "## Result\n\n**Retry-safe** [payments](https://example.test) with `backoff`.";
+    localStorage.setItem("janosik-boards", JSON.stringify([board]));
+
+    renderBoard();
+    await user.click(screen.getByTestId("epic-list-trigger"));
+    const list = await screen.findByRole("dialog", { name: "Epics" });
+    await user.click(within(list).getAllByTestId("epic-list-row")[0]);
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+
+    const description = within(detail).getByText(
+      /Retry-safe payments with backoff\./,
+    );
+    expect(description).toBeVisible();
+    expect(description).toHaveTextContent("Result");
+    expect(description).not.toHaveTextContent("##");
+    expect(description).not.toHaveTextContent("**");
+    expect(description).not.toHaveTextContent("example.test");
   });
 
   it("loads the list screen directly from ?epics=1", async () => {

@@ -1,5 +1,6 @@
 import { Layers, Search } from "lucide-react";
 import {
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -36,6 +37,11 @@ import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 type EpicTab = "all" | "active" | "completed";
 
 const TABS: EpicTab[] = ["all", "active", "completed"];
+
+type EpicListSnapshot = { tab: EpicTab; query: string };
+const EPIC_LIST_SNAPSHOT_LIMIT = 20;
+/** Keep the list filter while a routed epic or card screen is on top. */
+const epicListSnapshots = new Map<string, EpicListSnapshot>();
 
 function isModifierClick(event: MouseEvent<HTMLElement>) {
   return event.metaKey || event.ctrlKey || event.shiftKey;
@@ -134,17 +140,22 @@ function EpicListContent({
   onOpenEpic,
   onOpenEpicNewTab,
   className,
+  stateKey,
 }: {
   entries: ReadonlyMap<string, BacklogEpic>;
   boardId: string;
   onOpenEpic: (id: string) => void;
   onOpenEpicNewTab?: (id: string) => void;
   className?: string;
+  /** Stable history-entry key; lets Back restore the tab and search. */
+  stateKey?: string;
 }) {
   const { t } = useI18n();
   const searchId = useId();
-  const [tab, setTab] = useState<EpicTab>("all");
-  const [query, setQuery] = useState("");
+  const tabsId = useId();
+  const snapshot = stateKey ? epicListSnapshots.get(stateKey) : undefined;
+  const [tab, setTab] = useState<EpicTab>(snapshot?.tab ?? "all");
+  const [query, setQuery] = useState(snapshot?.query ?? "");
   const all = useMemo(() => [...entries.values()], [entries]);
   const needle = query.trim().toLocaleLowerCase();
   const rows = all.filter(
@@ -160,6 +171,15 @@ function EpicListContent({
         : tab === "completed"
           ? t("epic.noCompleted")
           : t("epic.noEpics");
+
+  useEffect(() => {
+    if (!stateKey) return;
+    epicListSnapshots.set(stateKey, { tab, query });
+    if (epicListSnapshots.size > EPIC_LIST_SNAPSHOT_LIMIT) {
+      const oldest = epicListSnapshots.keys().next();
+      if (!oldest.done) epicListSnapshots.delete(oldest.value);
+    }
+  }, [query, stateKey, tab]);
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -205,8 +225,10 @@ function EpicListContent({
             <button
               key={value}
               type="button"
+              id={`${tabsId}-tab-${value}`}
               role="tab"
               aria-selected={tab === value}
+              aria-controls={`${tabsId}-panel`}
               data-epic-tab={value}
               data-testid={`epic-tab-${value}`}
               tabIndex={tab === value ? 0 : -1}
@@ -231,8 +253,10 @@ function EpicListContent({
         </div>
       </div>
       <div
+        id={`${tabsId}-panel`}
         role="tabpanel"
         aria-label={t("epic.listTitle")}
+        aria-labelledby={`${tabsId}-tab-${tab}`}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
         data-testid="epic-list-scroll"
       >
@@ -307,6 +331,7 @@ export function EpicListWorkspacePanel({
   board,
   entries,
   readOnly,
+  stateKey,
   onOpenEpic,
   onOpenEpicNewTab,
   onCreate,
@@ -314,6 +339,7 @@ export function EpicListWorkspacePanel({
   board: Board;
   entries: ReadonlyMap<string, BacklogEpic>;
   readOnly: boolean;
+  stateKey: string;
   onOpenEpic: (id: string) => void;
   onOpenEpicNewTab: (id: string) => void;
   onCreate: () => void;
@@ -334,7 +360,7 @@ export function EpicListWorkspacePanel({
         readOnly ? undefined : (
           <Button
             type="button"
-            className="w-full justify-start max-lg:h-11"
+            className="w-full justify-center max-[1025px]:h-11 sm:w-auto"
             onClick={onCreate}
             data-testid="epic-list-new"
           >
@@ -349,6 +375,7 @@ export function EpicListWorkspacePanel({
         onOpenEpic={onOpenEpic}
         onOpenEpicNewTab={onOpenEpicNewTab}
         className="h-full"
+        stateKey={stateKey}
       />
     </WorkspacePanel>
   );

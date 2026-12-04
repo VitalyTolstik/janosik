@@ -835,9 +835,18 @@ describe("E4 epic management", () => {
     await user.click(within(dialog).getByTestId("epic-form-start"));
     expect(await screen.findByRole("grid")).toBeVisible();
     await user.keyboard("{Escape}");
-    expect(submit).toBeDisabled();
+    // The submit stays enabled so an empty title gets an explicit error
+    // instead of relying on a disabled button with no explanation.
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Give the epic a title.",
+    );
     await user.type(title, "   ");
-    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Give the epic a title.",
+    );
     await user.type(title, "Real title");
     expect(submit).toBeEnabled();
   });

@@ -84,7 +84,7 @@ function EpicDateField({
               type="button"
               data-testid={testId}
               aria-label={`${label}: ${text}`}
-              className="flex h-9 min-w-0 flex-1 items-center rounded-md border border-input bg-card px-2 text-left text-ui-body hover:border-ring/50 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none max-lg:h-11"
+              className="flex h-9 min-w-0 flex-1 items-center rounded-md border border-input bg-card px-2 text-left text-ui-body hover:border-ring/50 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none max-[1025px]:h-11"
             >
               <span
                 className={cn("truncate", !selected && "text-muted-foreground")}
@@ -111,7 +111,7 @@ function EpicDateField({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-9 w-9 shrink-0 text-muted-foreground max-lg:h-11 max-lg:w-11"
+            className="h-9 w-9 shrink-0 text-muted-foreground max-[1025px]:h-11 max-[1025px]:w-11"
             aria-label={clearLabel}
             title={clearLabel}
             onClick={() => onChange(undefined)}
@@ -203,7 +203,7 @@ export function EpicForm({
           ref={titleRef}
           autoFocus
           data-testid="epic-form-title"
-          className="max-lg:h-11"
+          className="max-[1025px]:h-11"
           value={title}
           maxLength={LIMITS.epicTitle}
           onChange={(event) => {
@@ -245,6 +245,7 @@ export function EpicForm({
             options={ownerOptions}
             ariaLabel={t("epic.owner")}
             testId="epic-form-owner"
+            className="max-[1025px]:h-11"
             onChange={setOwnerId}
           />
         </div>
@@ -277,7 +278,7 @@ export function EpicForm({
           <Input
             id={firstSubtaskId}
             data-testid="epic-form-subtask"
-            className="max-lg:h-11"
+            className="max-[1025px]:h-11"
             value={firstSubtask}
             maxLength={LIMITS.cardTitle}
             placeholder={t("epic.firstSubtaskPlaceholder")}
@@ -296,7 +297,7 @@ export function EpicForm({
         <Button
           type="button"
           variant="outline"
-          className="max-lg:h-11"
+          className="max-[1025px]:h-11"
           onClick={onCancel}
           disabled={busy}
         >
@@ -304,8 +305,8 @@ export function EpicForm({
         </Button>
         <Button
           type="submit"
-          className="max-lg:h-11"
-          disabled={busy || !title.trim()}
+          className="max-[1025px]:h-11"
+          disabled={busy}
           data-testid="epic-form-submit"
         >
           {submitLabel}
@@ -350,7 +351,7 @@ export function EpicSubtaskForm({
         maxLength={LIMITS.cardTitle}
         placeholder={title}
         data-testid="epic-subtask-input"
-        className="max-lg:h-11"
+        className="max-[1025px]:h-11"
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -362,7 +363,7 @@ export function EpicSubtaskForm({
       <Button
         type="submit"
         size="sm"
-        className="max-lg:h-11"
+        className="max-[1025px]:h-11"
         disabled={!value.trim()}
       >
         {t("epic.addSubtask")}
