@@ -44,6 +44,7 @@ import {
   editorTranslation,
   janosikIconFor,
 } from "@/components/editor/plugins";
+import { useToolbarScrollHint } from "@/components/editor/useToolbarScrollHint";
 
 /** Imperative editor surface exposed to the comment composer. */
 export interface CommentComposerEditorHandle {
@@ -162,6 +163,9 @@ export const CommentComposerEditor = forwardRef<
   const mentionListId = useId();
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionActiveId, setMentionActiveId] = useState<string | null>(null);
+  // JC-128 review nit: the compact toolbar gets the same clipped-edge scroll
+  // hint as the description editor's toolbar.
+  useToolbarScrollHint(editorRef);
 
   const insertMention = (member: BoardMemberDto) => {
     methodsRef.current?.insertMarkdown(

@@ -3,7 +3,6 @@ import "@mdxeditor/editor/style.css";
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -37,6 +36,7 @@ import {
   publicViewerPlugins,
 } from "@/components/editor/plugins";
 import { MediaDirectiveProvider } from "@/components/editor/MediaDirective";
+import { useToolbarScrollHint } from "@/components/editor/useToolbarScrollHint";
 
 /** Imperative editor surface exposed to the card dialog (paste embedding). */
 export interface DescriptionEditorHandle {
@@ -163,58 +163,10 @@ export const DescriptionEditor = forwardRef<
     if (authenticatedAttachments && !readOnly) handleAttachmentImageOpen(event);
   };
 
-  // The toolbar is a nowrap strip: on narrow surfaces it scrolls sideways
-  // with no visible affordance (JC-128 review nit). Mirror its scroll state
-  // onto data attributes so CSS can fade the clipped edge; a ResizeObserver
-  // covers layout changes (theme, font load) that alter the overflow. MDXEditor
-  // may mount (or replace, on a language re-key) the toolbar after this
-  // effect runs, so a MutationObserver waits for the node instead of giving
-  // up on the first miss.
+  // JC-128 review nit: the nowrap toolbar scrolls sideways on narrow
+  // surfaces; the shared hook fades the clipped edge as a scroll hint.
   const wrapperRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const wrapper = wrapperRef.current;
-    if (wrapper === null) return;
-    let toolbar: HTMLElement | null = null;
-    let resizeObserver: ResizeObserver | null = null;
-
-    const update = () => {
-      if (toolbar === null) return;
-      const max = toolbar.scrollWidth - toolbar.clientWidth;
-      toolbar.dataset.scrollStart = String(toolbar.scrollLeft <= 0);
-      toolbar.dataset.scrollEnd = String(toolbar.scrollLeft >= max - 1);
-    };
-    const detach = () => {
-      toolbar?.removeEventListener("scroll", update);
-      resizeObserver?.disconnect();
-      resizeObserver = null;
-    };
-    const attach = (element: HTMLElement) => {
-      detach();
-      toolbar = element;
-      element.addEventListener("scroll", update, { passive: true });
-      if (typeof ResizeObserver !== "undefined") {
-        resizeObserver = new ResizeObserver(update);
-        resizeObserver.observe(element);
-      }
-      update();
-    };
-
-    const findToolbar = () => {
-      if (toolbar !== null && toolbar.isConnected) return;
-      const element = wrapper.querySelector<HTMLElement>(
-        ".janosik-mdx-toolbar",
-      );
-      if (element !== null && element !== toolbar) attach(element);
-    };
-    findToolbar();
-    const mutation = new MutationObserver(findToolbar);
-    mutation.observe(wrapper, { childList: true, subtree: true });
-
-    return () => {
-      mutation.disconnect();
-      detach();
-    };
-  }, [lang, plugins]);
+  useToolbarScrollHint(wrapperRef);
 
   return (
     <div
