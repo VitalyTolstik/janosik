@@ -47,6 +47,22 @@ import {
   type FakeAdminState,
 } from "./test/fake-admin-server";
 
+// Description uses the shared MDX surface. Lexical cannot be typed into in
+// jsdom, so edit mode falls back to a textarea while read-only keeps the real
+// renderer (the same split as the board's card/epic tests).
+vi.mock("@/components/editor/DescriptionEditor", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/editor/DescriptionEditor")
+    >();
+  const { createDescriptionEditorMock } =
+    await import("@/test/description-editor-mock");
+  return {
+    ...actual,
+    DescriptionEditor: createDescriptionEditorMock(actual.DescriptionEditor),
+  };
+});
+
 /**
  * TASK-176.3 — card detail blocks are windows: `50 of N`, `Load more`,
  * live-only defaults with an explicit "All", and an anchor for the comment or
@@ -550,14 +566,13 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
     expect(
       within(dialog).getByTestId("admin-card-description-owner-notice"),
     ).toHaveTextContent(adminMessage("admin.common.actingAsOwner", "en"));
-    expect(
-      within(dialog).getByTestId("admin-card-description-input"),
-    ).toHaveValue("Old support note");
-
-    fireEvent.change(
-      within(dialog).getByTestId("admin-card-description-input"),
-      { target: { value: "Updated by support" } },
+    // The editor chunk is lazy: the dialog paints before MDXEditor resolves.
+    const input = await within(dialog).findByTestId(
+      "admin-card-description-input",
     );
+    expect(input).toHaveValue("Old support note");
+
+    fireEvent.change(input, { target: { value: "Updated by support" } });
     fireEvent.click(
       within(dialog).getByTestId("admin-card-description-submit"),
     );
@@ -639,7 +654,7 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
     fireEvent.click(await screen.findByTestId("admin-card-edit-description"));
     const dialog = await screen.findByTestId("admin-card-description-dialog");
     fireEvent.change(
-      within(dialog).getByTestId("admin-card-description-input"),
+      await within(dialog).findByTestId("admin-card-description-input"),
       { target: { value: "Will not save" } },
     );
     fireEvent.click(
@@ -699,7 +714,9 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
     });
     fireEvent.click(await screen.findByTestId("admin-card-edit-description"));
     const dialog = await screen.findByTestId("admin-card-description-dialog");
-    const input = within(dialog).getByTestId("admin-card-description-input");
+    const input = await within(dialog).findByTestId(
+      "admin-card-description-input",
+    );
     expect(input).toHaveValue("Old support note");
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.click(

@@ -33,7 +33,9 @@ import {
   descriptionViewerPlugins,
   editorTranslation,
   janosikIconFor,
+  publicViewerPlugins,
 } from "@/components/editor/plugins";
+import { MediaDirectiveProvider } from "@/components/editor/MediaDirective";
 
 /** Imperative editor surface exposed to the card dialog (paste embedding). */
 export interface DescriptionEditorHandle {
@@ -57,6 +59,19 @@ interface DescriptionEditorProps {
   ariaLabel?: string;
   /** Reject typed/pasted text past this length (plain-text characters). */
   maxLength?: number;
+  /**
+   * How embedded attachment links/images resolve.
+   *
+   * - `authenticated` (default): the app's session client fetches blobs and
+   *   opens the fullscreen viewer. Used by every signed-in surface.
+   * - `none`: the viewer leaves URLs to the browser and never calls the API.
+   *   The public share rewrites attachment URLs to its token URLs first, so
+   *   an anonymous visitor can load them (or they were stripped when the
+   *   share hides attachments).
+   */
+  attachmentHandling?: "authenticated" | "none";
+  /** Wrapper test id, for surfaces that drive the editor from E2E. */
+  testId?: string;
 }
 
 /**
@@ -92,18 +107,25 @@ export const DescriptionEditor = forwardRef<
     contentClassName,
     ariaLabel,
     maxLength,
+    attachmentHandling = "authenticated",
+    testId,
   },
   ref,
 ) {
   const { lang } = useI18n();
   const openProfile = useOpenProfile();
   const methodsRef = useRef<MDXEditorMethods | null>(null);
+  const authenticatedAttachments = attachmentHandling === "authenticated";
   const plugins = useMemo(() => {
-    if (readOnly) return descriptionViewerPlugins;
+    if (readOnly) {
+      return authenticatedAttachments
+        ? descriptionViewerPlugins
+        : publicViewerPlugins;
+    }
     return maxLength === undefined
       ? descriptionEditorPlugins
       : [...descriptionEditorPlugins, maxLengthPlugin(maxLength)];
-  }, [maxLength, readOnly]);
+  }, [authenticatedAttachments, maxLength, readOnly]);
   // MDXEditor hardcodes its contenteditable aria-label in a translation key.
   // Callers that label the field themselves (epic form) override just that
   // string; every other editor string keeps the app catalog.
@@ -132,46 +154,50 @@ export const DescriptionEditor = forwardRef<
   // double click in edit mode so a plain click keeps the image selection.
   const onLinkClickCapture = (event: ReactMouseEvent) => {
     if (handleMentionLinkClick(event, openProfile)) return;
+    if (!authenticatedAttachments) return;
     handleAttachmentLinkClick(event);
     if (readOnly) handleAttachmentImageOpen(event);
   };
   const onImageDoubleClickCapture = (event: ReactMouseEvent) => {
-    if (!readOnly) handleAttachmentImageOpen(event);
+    if (authenticatedAttachments && !readOnly) handleAttachmentImageOpen(event);
   };
 
   return (
     <div
+      data-testid={testId}
       onClickCapture={onLinkClickCapture}
       onAuxClickCapture={handleMentionLinkAuxClick}
       onDoubleClickCapture={onImageDoubleClickCapture}
     >
-      <MDXEditor
-        ref={methodsRef}
-        // Re-key on language change so toolbar tooltips/labels re-resolve.
-        key={lang}
-        className={cn(
-          "janosik-mdx",
-          readOnly ? "janosik-mdx-readonly" : "janosik-mdx-edit",
-          className,
-        )}
-        contentEditableClassName={cn("janosik-md-content", contentClassName)}
-        readOnly={readOnly}
-        markdown={
-          readOnly
-            ? emojify(sanitizeMarkdownForImport(value))
-            : sanitizeMarkdownForImport(value)
-        }
-        onChange={(markdown, initialNormalize) => {
-          if (!readOnly && !initialNormalize) {
-            onChange?.(markdown);
+      <MediaDirectiveProvider authenticated={authenticatedAttachments}>
+        <MDXEditor
+          ref={methodsRef}
+          // Re-key on language change so toolbar tooltips/labels re-resolve.
+          key={lang}
+          className={cn(
+            "janosik-mdx",
+            readOnly ? "janosik-mdx-readonly" : "janosik-mdx-edit",
+            className,
+          )}
+          contentEditableClassName={cn("janosik-md-content", contentClassName)}
+          readOnly={readOnly}
+          markdown={
+            readOnly
+              ? emojify(sanitizeMarkdownForImport(value))
+              : sanitizeMarkdownForImport(value)
           }
-        }}
-        placeholder={placeholder}
-        suppressHtmlProcessing
-        translation={translation}
-        iconComponentFor={janosikIconFor}
-        plugins={plugins}
-      />
+          onChange={(markdown, initialNormalize) => {
+            if (!readOnly && !initialNormalize) {
+              onChange?.(markdown);
+            }
+          }}
+          placeholder={placeholder}
+          suppressHtmlProcessing
+          translation={translation}
+          iconComponentFor={janosikIconFor}
+          plugins={plugins}
+        />
+      </MediaDirectiveProvider>
     </div>
   );
 });
