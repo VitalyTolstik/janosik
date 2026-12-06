@@ -146,6 +146,7 @@ function fixture(): Board {
 type Plan = BoardAction[] | "no-inverse";
 
 const PLANS: Record<BoardAction["type"], Plan> = {
+  HYDRATE_EPIC: "no-inverse",
   ADD_EPIC: [{ type: "ADD_EPIC", epic: restoredEpic, at: AT }],
   UPDATE_EPIC: [
     {

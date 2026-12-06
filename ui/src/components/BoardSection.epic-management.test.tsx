@@ -23,6 +23,22 @@ import { routes } from "@/routes";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
 
+// The epic form hosts the same MDX editor as card details. Lexical cannot be
+// typed into in jsdom, so edit surfaces fall back to a textarea; read-only
+// surfaces keep the real renderer for the markdown assertions below.
+vi.mock("@/components/editor/DescriptionEditor", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/editor/DescriptionEditor")
+    >();
+  const { createDescriptionEditorMock } =
+    await import("@/test/description-editor-mock");
+  return {
+    ...actual,
+    DescriptionEditor: createDescriptionEditorMock(actual.DescriptionEditor),
+  };
+});
+
 function BoardProbe() {
   const { board, undo } = useBoard();
   const { pathname, search } = useLocation();
@@ -453,7 +469,9 @@ describe("E4 epic management", () => {
     expect(within(detail).getByText("EP-1")).toBeVisible();
     expect(within(detail).getByText("2 of 5 done")).toBeVisible();
     expect(
-      within(detail).getByText("Retry-safe payments across the checkout."),
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
     ).toBeVisible();
     const groups = within(detail).getAllByTestId("epic-column-group");
     expect(groups.map((group) => group.textContent)).toEqual([
@@ -642,6 +660,44 @@ describe("E4 epic management", () => {
       title: "Checkout reliability",
       description: "Retry-safe payments across the checkout.",
     });
+  });
+
+  it("restores a server summary epic's description after undo", async () => {
+    const user = userEvent.setup();
+    // The server summary omits descriptions; the dialog loads this one.
+    mountedServerBoard(epicBoard(), "ADMIN", "/board/e4-board?epic=active");
+    const detail = await screen.findByRole("dialog", {
+      name: "Checkout reliability",
+    });
+    expect(
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
+    ).toBeVisible();
+    await selectDetailAction(user, detail, "Edit epic");
+    const description = within(detail).getByLabelText("Description");
+    await user.clear(description);
+    await user.type(description, "Retries everywhere.");
+    await user.click(within(detail).getByTestId("epic-form-submit"));
+    expect(
+      await within(detail).findByText("Retries everywhere."),
+    ).toBeVisible();
+    fireEvent.click(screen.getByText("Undo command"));
+    await waitFor(() =>
+      expect(
+        snapshot().epics?.find((epic) => epic.id === "active"),
+      ).toMatchObject({
+        title: "Checkout reliability",
+        description: "Retry-safe payments across the checkout.",
+      }),
+    );
+    // The read-only MDX view must follow the restored body, not just the
+    // store: MDXEditor seeds itself once per mount.
+    expect(
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
+    ).toBeVisible();
   });
 
   it("opens the same edit form from the tile menu", async () => {

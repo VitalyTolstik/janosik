@@ -12,11 +12,18 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   LABEL_COLOR_CHIP,
   LIMITS,
-  stripMentionMarkup,
   workflowDoneColumnIds,
   type Board,
   type BoardMemberDto,
@@ -63,10 +70,19 @@ import { useCardLabels } from "@/hooks/use-card-labels";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
+import { useBoardActions } from "@/store/BoardContext";
 import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
 import { userLabel } from "@/utils/avatar";
 import type { BacklogEpic } from "@/utils/backlog-rows";
+
+// The card detail uses the same lazy MDX viewer; keep the editor out of the
+// board's main chunk until an epic description is actually rendered.
+const DescriptionEditor = lazy(() =>
+  import("@/components/editor/DescriptionEditor").then((m) => ({
+    default: m.DescriptionEditor,
+  })),
+);
 
 export type EpicConfirmKind = "complete" | "delete";
 
@@ -144,23 +160,6 @@ function formatDates(
   if (start) return t("epic.startsOn", { date: start });
   if (due) return t("epic.due", { date: due });
   return t("epic.noDates");
-}
-
-/**
- * The detail is a read-only summary, so show the description as readable text
- * instead of leaking its markdown source (## headings, ** emphasis, link
- * targets). Editing still keeps the raw markdown in EpicForm.
- */
-function plainDescription(markdown: string) {
-  return stripMentionMarkup(markdown)
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^\s*[-*+]\s+/gm, "• ")
-    .trim();
 }
 
 function ChildRow({
@@ -250,6 +249,7 @@ export function EpicDetailDialog({
   const { epic, code, done, total } = entry;
   const openCount = Math.max(0, total - done);
   const owner = useBoardMember(board.id, epic.ownerId);
+  const { hydrateEpic } = useBoardActions();
   const bodyId = useId();
   const confirmTitleId = useId();
   const panelStateKey = epicPanelStateKey(board.id, epic.id);
@@ -287,6 +287,9 @@ export function EpicDetailDialog({
     api.getBoardEpicDetail(board.id, epic.id).then(
       (detail) => {
         if (!alive) return;
+        // Keep the full body in the board store: a later UPDATE_EPIC's
+        // inverse needs the previous description, and the summary omits it.
+        hydrateEpic(board.id, detail.epic);
         setRemote({
           epicId: epic.id,
           text: detail.epic.description,
@@ -300,7 +303,7 @@ export function EpicDetailDialog({
     return () => {
       alive = false;
     };
-  }, [board.id, epic.id, epic.description, open, reload]);
+  }, [board.id, epic.id, epic.description, hydrateEpic, open, reload]);
 
   useEffect(() => {
     if (
@@ -723,9 +726,24 @@ export function EpicDetailDialog({
               </button>
             </p>
           ) : description ? (
-            <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
-              {plainDescription(description)}
-            </p>
+            <Suspense
+              fallback={
+                <div className="space-y-1.5">
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-3 w-4/5" />
+                </div>
+              }
+            >
+              <DescriptionEditor
+                // MDXEditor treats `markdown` as an initial value; remount
+                // when the body changes (own edit undone, remote edit) so the
+                // read-only view never shows stale markdown.
+                key={`${epic.id}:${description}`}
+                readOnly
+                value={description}
+                contentClassName="janosik-md-flush"
+              />
+            </Suspense>
           ) : null}
         </section>
       ) : null}

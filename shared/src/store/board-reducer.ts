@@ -822,6 +822,22 @@ export interface HydrateCardsAction {
   atSeq?: number;
 }
 
+/**
+ * Merge one epic's full detail (notably its description) into the board
+ * without touching history. The summary omits descriptions on purpose, so
+ * the detail modal loads them lazily; hydrating the store keeps a later
+ * `UPDATE_EPIC` undo from writing an unknown `description` back as `null`.
+ *
+ * Local-only, exactly like {@link HydrateCardsAction}: never sent to the
+ * server and never recorded as an undo step. A newer local epic (an
+ * optimistic edit) is kept over an older detail response.
+ */
+export interface HydrateEpicAction {
+  type: "HYDRATE_EPIC";
+  boardId?: string;
+  epic: Epic;
+}
+
 /** Archive a board (data kept, hidden from the normal switcher list). */
 export interface ArchiveBoardAction {
   type: "ARCHIVE_BOARD";
@@ -922,6 +938,7 @@ export type BoardAction =
   | RestoreBoardAction
   | ImportBoardsAction
   | HydrateCardsAction
+  | HydrateEpicAction
   | AddBoardAction
   | RemoveBoardAction
   | ArchiveBoardAction
@@ -3799,6 +3816,25 @@ export function boardReducer(
     return cards === board.cards
       ? state
       : state.map((b, i) => (i === index ? { ...b, cards } : b));
+  }
+
+  if (action.type === "HYDRATE_EPIC") {
+    const epics = board.epics;
+    if (!epics) return state;
+    const existing = epics.find((epic) => epic.id === action.epic.id);
+    // A detail read that predates an optimistic edit must not roll it back.
+    if (!existing || existing.updatedAt > action.epic.updatedAt) return state;
+    const hydrated = { ...existing, ...action.epic };
+    return state.map((b, i) =>
+      i === index
+        ? {
+            ...b,
+            epics: epics.map((epic) =>
+              epic.id === hydrated.id ? hydrated : epic,
+            ),
+          }
+        : b,
+    );
   }
 
   if (action.type === "RESTORE_BOARD") {

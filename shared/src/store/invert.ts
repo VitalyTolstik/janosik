@@ -88,9 +88,10 @@ function build(before: Board, action: BoardAction): BoardAction | null {
   const head = { at, boardId };
 
   switch (action.type) {
-    // A read-model hydrate is not a command: it has no inverse and is never
-    // recorded in history (TASK-200.9).
+    // Read-model hydrates are not commands: they have no inverse and are
+    // never recorded in history (TASK-200.9).
     case "HYDRATE_CARDS":
+    case "HYDRATE_EPIC":
       return null;
 
     /* ---------------------------------------------------------------- columns */

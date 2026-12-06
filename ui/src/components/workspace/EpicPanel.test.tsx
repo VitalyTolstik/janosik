@@ -23,6 +23,21 @@ import { I18nProvider } from "@/i18n";
 import { defaultI18n, ensureLocale } from "@/i18n/i18n";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
+
+// Same split as the card tests: editable MDX surfaces are a textarea in
+// jsdom, while the read-only viewer keeps the real markdown renderer.
+vi.mock("@/components/editor/DescriptionEditor", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/editor/DescriptionEditor")
+    >();
+  const { createDescriptionEditorMock } =
+    await import("@/test/description-editor-mock");
+  return {
+    ...actual,
+    DescriptionEditor: createDescriptionEditorMock(actual.DescriptionEditor),
+  };
+});
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation";
 import { workspaceScreenKey } from "@/components/workspace/workspace-route";
@@ -245,14 +260,15 @@ describe("RP-07 epic workspace panel", () => {
       name: "Checkout reliability",
     });
 
-    const description = within(detail).getByText(
-      /Retry-safe payments with backoff\./,
+    expect(
+      await within(detail).findByRole("heading", { name: "Result" }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(detail).toHaveTextContent("Retry-safe payments with backoff."),
     );
-    expect(description).toBeVisible();
-    expect(description).toHaveTextContent("Result");
-    expect(description).not.toHaveTextContent("##");
-    expect(description).not.toHaveTextContent("**");
-    expect(description).not.toHaveTextContent("example.test");
+    expect(detail).not.toHaveTextContent("##");
+    expect(detail).not.toHaveTextContent("**");
+    expect(detail).not.toHaveTextContent("example.test");
   });
 
   it("loads the list screen directly from ?epics=1", async () => {
@@ -576,7 +592,9 @@ describe("RP-07 epic workspace panel", () => {
       name: "Checkout reliability",
     });
     expect(
-      within(detail).getByText("Retry-safe payments across the checkout."),
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
     ).toBeVisible();
 
     cleanup();

@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { LIMITS, type BoardMemberDto, type Epic } from "@janosik/shared";
 
+import { CardDescriptionSkeleton } from "@/components/board/CardSectionSkeleton";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar-lazy";
 import { Input } from "@/components/ui/input";
@@ -11,9 +12,17 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SelectField, type SelectOption } from "@/components/ui/select-field";
-import { Textarea } from "@/components/ui/textarea";
 import { formatDateOnly, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+
+// Same editor as card details, loaded on demand: opening/creating an epic is
+// the only path that needs MDXEditor in this dialog, and the board itself
+// must not pull the editor chunk into its initial bundle.
+const DescriptionEditor = lazy(() =>
+  import("@/components/editor/DescriptionEditor").then((module) => ({
+    default: module.DescriptionEditor,
+  })),
+);
 
 export interface EpicFormValues {
   title: string;
@@ -141,7 +150,6 @@ export function EpicForm({
 }: EpicFormProps) {
   const { t } = useI18n();
   const titleId = useId();
-  const descriptionId = useId();
   const firstSubtaskId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(epic?.title ?? "");
@@ -179,7 +187,10 @@ export function EpicForm({
     setError(null);
     void onSubmit({
       title: nextTitle,
-      description: description.trim() || undefined,
+      // The editor caps plain text; markdown serialization can still add
+      // markers, so the stored value gets the same hard limit as before.
+      description:
+        description.trim().slice(0, LIMITS.epicDescription) || undefined,
       ownerId: activeOwner || undefined,
       startDate,
       dueDate,
@@ -213,26 +224,25 @@ export function EpicForm({
         />
       </div>
 
-      <div className="space-y-1">
+      <div className="space-y-1" data-testid="epic-form-description">
         <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor={descriptionId}
-            className="block text-ui-label font-medium text-muted-foreground"
-          >
+          <span className="block text-ui-label font-medium text-muted-foreground">
             {t("epic.description")}
-          </label>
+          </span>
           <span className="text-ui-micro tabular-nums">
             {description.length}/{LIMITS.epicDescription}
           </span>
         </div>
-        <Textarea
-          id={descriptionId}
-          data-testid="epic-form-description"
-          value={description}
-          maxLength={LIMITS.epicDescription}
-          rows={4}
-          onChange={(event) => setDescription(event.target.value)}
-        />
+        <Suspense fallback={<CardDescriptionSkeleton />}>
+          <DescriptionEditor
+            key={epic?.id ?? "new-epic"}
+            value={description}
+            onChange={setDescription}
+            placeholder={t("card.descriptionPlaceholder")}
+            ariaLabel={t("epic.description")}
+            maxLength={LIMITS.epicDescription}
+          />
+        </Suspense>
       </div>
 
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">

@@ -20,6 +20,7 @@ type CommandActionType = Exclude<
   | "ADD_BOARD"
   | "REMOVE_BOARD"
   | "HYDRATE_CARDS"
+  | "HYDRATE_EPIC"
 >;
 
 export const ACTION_REGISTRY: Record<CommandActionType, true> = {
