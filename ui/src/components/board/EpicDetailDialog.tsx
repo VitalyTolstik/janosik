@@ -12,11 +12,18 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   LABEL_COLOR_CHIP,
   LIMITS,
-  stripMentionMarkup,
   workflowDoneColumnIds,
   type Board,
   type BoardMemberDto,
@@ -67,6 +74,14 @@ import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
 import { userLabel } from "@/utils/avatar";
 import type { BacklogEpic } from "@/utils/backlog-rows";
+
+// The card detail uses the same lazy MDX viewer; keep the editor out of the
+// board's main chunk until an epic description is actually rendered.
+const DescriptionEditor = lazy(() =>
+  import("@/components/editor/DescriptionEditor").then((m) => ({
+    default: m.DescriptionEditor,
+  })),
+);
 
 export type EpicConfirmKind = "complete" | "delete";
 
@@ -144,23 +159,6 @@ function formatDates(
   if (start) return t("epic.startsOn", { date: start });
   if (due) return t("epic.due", { date: due });
   return t("epic.noDates");
-}
-
-/**
- * The detail is a read-only summary, so show the description as readable text
- * instead of leaking its markdown source (## headings, ** emphasis, link
- * targets). Editing still keeps the raw markdown in EpicForm.
- */
-function plainDescription(markdown: string) {
-  return stripMentionMarkup(markdown)
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^\s*[-*+]\s+/gm, "• ")
-    .trim();
 }
 
 function ChildRow({
@@ -723,9 +721,21 @@ export function EpicDetailDialog({
               </button>
             </p>
           ) : description ? (
-            <p className="whitespace-pre-wrap break-words text-ui-body text-foreground">
-              {plainDescription(description)}
-            </p>
+            <Suspense
+              fallback={
+                <div className="space-y-1.5">
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-3 w-4/5" />
+                </div>
+              }
+            >
+              <DescriptionEditor
+                key={epic.id}
+                readOnly
+                value={description}
+                contentClassName="janosik-md-flush"
+              />
+            </Suspense>
           ) : null}
         </section>
       ) : null}

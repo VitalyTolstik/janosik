@@ -38,12 +38,14 @@ interface DescriptionEditorProps {
   /** Current markdown — treated as the initial value (like a defaultValue). */
   value: string;
   /** Fired on every edit; `updateCard` handles persistence/debounce. */
-  onChange: (markdown: string) => void;
+  onChange?: (markdown: string) => void;
   /** Shown when the description is empty. */
   placeholder?: string;
   /** VIEWER mode (TASK-35): rendered content, no toolbar, no edits. */
   readOnly?: boolean;
   className?: string;
+  /** Extra classes for the content surface (e.g. `janosik-md-flush`). */
+  contentClassName?: string;
 }
 
 /**
@@ -70,7 +72,14 @@ export const DescriptionEditor = forwardRef<
   DescriptionEditorHandle,
   DescriptionEditorProps
 >(function DescriptionEditor(
-  { value, onChange, placeholder, readOnly = false, className },
+  {
+    value,
+    onChange,
+    placeholder,
+    readOnly = false,
+    className,
+    contentClassName,
+  },
   ref,
 ) {
   const { lang } = useI18n();
@@ -116,7 +125,7 @@ export const DescriptionEditor = forwardRef<
           readOnly ? "janosik-mdx-readonly" : "janosik-mdx-edit",
           className,
         )}
-        contentEditableClassName="janosik-md-content"
+        contentEditableClassName={cn("janosik-md-content", contentClassName)}
         readOnly={readOnly}
         markdown={
           readOnly
@@ -125,7 +134,7 @@ export const DescriptionEditor = forwardRef<
         }
         onChange={(markdown, initialNormalize) => {
           if (!readOnly && !initialNormalize) {
-            onChange(markdown);
+            onChange?.(markdown);
           }
         }}
         placeholder={placeholder}

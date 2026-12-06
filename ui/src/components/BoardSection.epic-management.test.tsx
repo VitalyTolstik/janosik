@@ -453,7 +453,9 @@ describe("E4 epic management", () => {
     expect(within(detail).getByText("EP-1")).toBeVisible();
     expect(within(detail).getByText("2 of 5 done")).toBeVisible();
     expect(
-      within(detail).getByText("Retry-safe payments across the checkout."),
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
     ).toBeVisible();
     const groups = within(detail).getAllByTestId("epic-column-group");
     expect(groups.map((group) => group.textContent)).toEqual([

@@ -245,14 +245,15 @@ describe("RP-07 epic workspace panel", () => {
       name: "Checkout reliability",
     });
 
-    const description = within(detail).getByText(
-      /Retry-safe payments with backoff\./,
+    expect(
+      await within(detail).findByRole("heading", { name: "Result" }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(detail).toHaveTextContent("Retry-safe payments with backoff."),
     );
-    expect(description).toBeVisible();
-    expect(description).toHaveTextContent("Result");
-    expect(description).not.toHaveTextContent("##");
-    expect(description).not.toHaveTextContent("**");
-    expect(description).not.toHaveTextContent("example.test");
+    expect(detail).not.toHaveTextContent("##");
+    expect(detail).not.toHaveTextContent("**");
+    expect(detail).not.toHaveTextContent("example.test");
   });
 
   it("loads the list screen directly from ?epics=1", async () => {
@@ -576,7 +577,9 @@ describe("RP-07 epic workspace panel", () => {
       name: "Checkout reliability",
     });
     expect(
-      within(detail).getByText("Retry-safe payments across the checkout."),
+      await within(detail).findByText(
+        "Retry-safe payments across the checkout.",
+      ),
     ).toBeVisible();
 
     cleanup();
