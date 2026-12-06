@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 
 import { BoardAppearanceMenuItems } from "@/components/board/BoardDisplayMenu";
 import { Button } from "@/components/ui/button";
@@ -16,9 +16,10 @@ import {
 import { useI18n } from "@/i18n";
 
 /**
- * The toolbar's `...` overflow (recommended header): Board appearance only.
- * The low-frequency board actions live in the header's Board menu, so the two
- * menus never repeat an item.
+ * The toolbar's appearance trigger (recommended header): Board appearance
+ * only. The slider icon keeps it distinct from the header's Board menu, whose
+ * `...` overflow carries the low-frequency board actions — the two menus never
+ * repeat an item.
  */
 export function BoardAppearanceMenu() {
   const { t } = useI18n();
@@ -37,7 +38,7 @@ export function BoardAppearanceMenu() {
               data-testid="board-toolbar-menu"
               className="max-lg:h-11 max-lg:w-11 max-lg:min-w-11 lg:h-8 lg:w-8 lg:min-w-8"
             >
-              <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden />
+              <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
