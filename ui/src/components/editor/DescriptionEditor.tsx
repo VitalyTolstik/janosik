@@ -2,11 +2,18 @@ import "@mdxeditor/editor/style.css";
 
 import {
   forwardRef,
+  useCallback,
   useImperativeHandle,
+  useMemo,
   useRef,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { MDXEditor, type MDXEditorMethods } from "@mdxeditor/editor";
+import {
+  MDXEditor,
+  maxLengthPlugin,
+  type MDXEditorMethods,
+  type Translation,
+} from "@mdxeditor/editor";
 
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
@@ -46,6 +53,10 @@ interface DescriptionEditorProps {
   className?: string;
   /** Extra classes for the content surface (e.g. `janosik-md-flush`). */
   contentClassName?: string;
+  /** Accessible name of the editable surface; defaults to MDXEditor's own. */
+  ariaLabel?: string;
+  /** Reject typed/pasted text past this length (plain-text characters). */
+  maxLength?: number;
 }
 
 /**
@@ -79,12 +90,30 @@ export const DescriptionEditor = forwardRef<
     readOnly = false,
     className,
     contentClassName,
+    ariaLabel,
+    maxLength,
   },
   ref,
 ) {
   const { lang } = useI18n();
   const openProfile = useOpenProfile();
   const methodsRef = useRef<MDXEditorMethods | null>(null);
+  const plugins = useMemo(() => {
+    if (readOnly) return descriptionViewerPlugins;
+    return maxLength === undefined
+      ? descriptionEditorPlugins
+      : [...descriptionEditorPlugins, maxLengthPlugin(maxLength)];
+  }, [maxLength, readOnly]);
+  // MDXEditor hardcodes its contenteditable aria-label in a translation key.
+  // Callers that label the field themselves (epic form) override just that
+  // string; every other editor string keeps the app catalog.
+  const translation = useCallback<Translation>(
+    (key, defaultValue, interpolations) =>
+      key === "contentArea.editableMarkdown" && ariaLabel
+        ? ariaLabel
+        : editorTranslation(key, defaultValue, interpolations),
+    [ariaLabel],
+  );
 
   useImperativeHandle(
     ref,
@@ -139,9 +168,9 @@ export const DescriptionEditor = forwardRef<
         }}
         placeholder={placeholder}
         suppressHtmlProcessing
-        translation={editorTranslation}
+        translation={translation}
         iconComponentFor={janosikIconFor}
-        plugins={readOnly ? descriptionViewerPlugins : descriptionEditorPlugins}
+        plugins={plugins}
       />
     </div>
   );

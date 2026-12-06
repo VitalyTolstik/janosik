@@ -59,6 +59,7 @@ import type {
   CardLinkType,
   CardPriority,
   ColumnAccentStyle,
+  Epic,
   Label,
   MembershipChange,
 } from "@janosik/shared";
@@ -285,6 +286,12 @@ interface BoardActionsValue {
     boardId: string,
     ids: readonly string[],
   ) => Promise<boolean>;
+  /**
+   * Merge a lazily read epic detail into the store. The board summary omits
+   * descriptions, so this is what gives a later edit's undo the previous
+   * body instead of `undefined`.
+   */
+  hydrateEpic: (boardId: string, epic: Epic) => void;
   /** TASK-200.9: retry the read-model page stream after a partial load. */
   retryReadModel: () => void;
   startArchiveBatch: (boardId: string, actions: BoardAction[]) => boolean;
@@ -1193,6 +1200,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [apply, isCardInScope],
+  );
+
+  const hydrateEpic = useCallback(
+    (boardId: string, epic: Epic) => {
+      apply({ type: "HYDRATE_EPIC", boardId, epic });
+    },
+    [apply],
   );
 
   /** Toast for a command the server refused or the network dropped. */
@@ -3188,6 +3202,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       dispatchEpicCreation,
       loadCardDetail,
       loadCardDetails,
+      hydrateEpic,
       retryReadModel,
       startArchiveBatch,
       roleOf,
@@ -3215,6 +3230,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       dispatchEpicCreation,
       loadCardDetail,
       loadCardDetails,
+      hydrateEpic,
       retryReadModel,
       startArchiveBatch,
       roleOf,
@@ -3834,6 +3850,7 @@ function createReadOnlyBoardActions(): BoardActionsValue {
     }),
     loadCardDetail: () => Promise.resolve(null),
     loadCardDetails: () => Promise.resolve(true),
+    hydrateEpic: noop,
     retryReadModel: noop,
     startArchiveBatch: () => false,
     roleOf: () => "VIEWER",

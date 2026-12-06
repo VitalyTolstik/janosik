@@ -1742,7 +1742,8 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
             | "IMPORT_BOARDS"
             | "ADD_BOARD"
             | "REMOVE_BOARD"
-            | "HYDRATE_CARDS";
+            | "HYDRATE_CARDS"
+            | "HYDRATE_EPIC";
         }
       > = action;
       void aggregateOnly;

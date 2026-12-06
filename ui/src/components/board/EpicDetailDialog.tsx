@@ -70,6 +70,7 @@ import { useCardLabels } from "@/hooks/use-card-labels";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
+import { useBoardActions } from "@/store/BoardContext";
 import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
 import { userLabel } from "@/utils/avatar";
@@ -248,6 +249,7 @@ export function EpicDetailDialog({
   const { epic, code, done, total } = entry;
   const openCount = Math.max(0, total - done);
   const owner = useBoardMember(board.id, epic.ownerId);
+  const { hydrateEpic } = useBoardActions();
   const bodyId = useId();
   const confirmTitleId = useId();
   const panelStateKey = epicPanelStateKey(board.id, epic.id);
@@ -285,6 +287,9 @@ export function EpicDetailDialog({
     api.getBoardEpicDetail(board.id, epic.id).then(
       (detail) => {
         if (!alive) return;
+        // Keep the full body in the board store: a later UPDATE_EPIC's
+        // inverse needs the previous description, and the summary omits it.
+        hydrateEpic(board.id, detail.epic);
         setRemote({
           epicId: epic.id,
           text: detail.epic.description,
@@ -298,7 +303,7 @@ export function EpicDetailDialog({
     return () => {
       alive = false;
     };
-  }, [board.id, epic.id, epic.description, open, reload]);
+  }, [board.id, epic.id, epic.description, hydrateEpic, open, reload]);
 
   useEffect(() => {
     if (
@@ -730,7 +735,10 @@ export function EpicDetailDialog({
               }
             >
               <DescriptionEditor
-                key={epic.id}
+                // MDXEditor treats `markdown` as an initial value; remount
+                // when the body changes (own edit undone, remote edit) so the
+                // read-only view never shows stale markdown.
+                key={`${epic.id}:${description}`}
                 readOnly
                 value={description}
                 contentClassName="janosik-md-flush"

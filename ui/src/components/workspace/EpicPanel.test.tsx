@@ -23,6 +23,21 @@ import { I18nProvider } from "@/i18n";
 import { defaultI18n, ensureLocale } from "@/i18n/i18n";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
+
+// Same split as the card tests: editable MDX surfaces are a textarea in
+// jsdom, while the read-only viewer keeps the real markdown renderer.
+vi.mock("@/components/editor/DescriptionEditor", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/editor/DescriptionEditor")
+    >();
+  const { createDescriptionEditorMock } =
+    await import("@/test/description-editor-mock");
+  return {
+    ...actual,
+    DescriptionEditor: createDescriptionEditorMock(actual.DescriptionEditor),
+  };
+});
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation";
 import { workspaceScreenKey } from "@/components/workspace/workspace-route";

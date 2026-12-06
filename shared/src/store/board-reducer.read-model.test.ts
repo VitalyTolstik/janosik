@@ -6,7 +6,7 @@ import {
   type BoardAction,
 } from "./board-reducer";
 import { invert } from "./invert";
-import type { Board, Card, CardReadModelMeta } from "../types/kanban";
+import type { Board, Card, CardReadModelMeta, Epic } from "../types/kanban";
 import {
   BOARD_CARD_DETAIL_BATCH_MAX,
   BOARD_CARD_PAGE_LIMIT_DEFAULT,
@@ -1162,5 +1162,83 @@ describe("blocked facts across the Done boundary", () => {
       toIndex: 1,
     });
     expect(back.cards["card-target"]?.readModel?.blocked).toBe(true);
+  });
+});
+
+describe("HYDRATE_EPIC", () => {
+  function epic(id: string, overrides: Partial<Epic> = {}): Epic {
+    return {
+      id,
+      title: id,
+      color: "rose",
+      status: "active",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 10,
+      ...overrides,
+    };
+  }
+
+  function withEpics(...epics: Epic[]): Board {
+    return { ...board([]), epics };
+  }
+
+  function hydrateEpic(initial: Board, value: Epic): Board {
+    return boardReducer([initial], {
+      type: "HYDRATE_EPIC",
+      boardId: initial.id,
+      epic: value,
+    })[0];
+  }
+
+  it("fills the description the summary omits and keeps the row in place", () => {
+    const summary = epic("epic-a");
+    const detail = epic("epic-a", { description: "Stored body" });
+    const initial = withEpics(summary, epic("epic-b"));
+    const next = hydrateEpic(initial, detail);
+    expect(next.epics?.map((row) => row.id)).toEqual(["epic-a", "epic-b"]);
+    expect(next.epics?.[0]?.description).toBe("Stored body");
+  });
+
+  it("ignores a detail response older than a local edit", () => {
+    const edited = epic("epic-a", {
+      title: "Local title",
+      description: "Local body",
+      updatedAt: 20,
+    });
+    const initial = withEpics(edited);
+    expect(
+      hydrateEpic(
+        initial,
+        epic("epic-a", { title: "Stale", description: "Stale body" }),
+      ),
+    ).toBe(initial);
+  });
+
+  it("gives a later UPDATE_EPIC an inverse that restores the loaded body", () => {
+    const initial = hydrateEpic(
+      withEpics(epic("epic-a")),
+      epic("epic-a", { description: "Stored body" }),
+    );
+    const action = {
+      type: "UPDATE_EPIC" as const,
+      boardId: initial.id,
+      epicId: "epic-a",
+      title: "New title",
+      description: "New body",
+      at: 300,
+    };
+    const after = reduce(initial, action);
+    expect(after.epics?.[0]?.description).toBe("New body");
+    const inverse = invert(initial, action as unknown as BoardAction);
+    expect(inverse).toMatchObject({
+      type: "UPDATE_EPIC",
+      description: "Stored body",
+    });
+    const undone = boardReducer([after], inverse!)[0];
+    expect(undone.epics?.[0]).toMatchObject({
+      title: "epic-a",
+      description: "Stored body",
+    });
   });
 });
