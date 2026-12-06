@@ -9,9 +9,10 @@ import type {
   CommentDto,
   PublicBoardMemberDto,
 } from "@janosik/shared";
-import { LABEL_COLOR_CHIP, LIMITS, stripMentionMarkup } from "@janosik/shared";
+import { LABEL_COLOR_CHIP, LIMITS, commentPlainExcerpt } from "@janosik/shared";
 import { DueBadge } from "@/components/board/DueBadge";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
+import { ChunkBoundary } from "@/components/ChunkBoundary";
 import {
   Dialog,
   DialogContent,
@@ -222,9 +223,12 @@ function CardBody({
  * `attachmentHandling="none"` so an anonymous visitor never touches the
  * session attachment client.
  *
- * The fallback is the old whitespace-preserving text: it keeps the card
- * readable while the MDX chunk streams in and gives a safe plain-text render
- * if the chunk cannot load.
+ * The fallback reuses `commentPlainExcerpt` — the same plain-text renderer
+ * the notification and mail surfaces use: mentions collapse to `@Name`,
+ * links/images to their visible labels, markup disappears. It keeps the card
+ * readable while the MDX chunk streams in, and the shared `ChunkBoundary`
+ * keeps it on screen if the chunk cannot load at all (JC-128 review: a
+ * failed import must not crash the anonymous route).
  */
 function PublicMarkdown({
   markdown,
@@ -237,30 +241,33 @@ function PublicMarkdown({
   testId: string;
   className?: string;
 }) {
-  const fallback = useMemo(() => stripMentionMarkup(markdown), [markdown]);
+  // No truncation: the fallback renders the whole body.
+  const fallback = useMemo(
+    () => commentPlainExcerpt(markdown, Number.MAX_SAFE_INTEGER),
+    [markdown],
+  );
+  const fallbackNode = (
+    <p className="whitespace-pre-wrap break-words text-ui-body">{fallback}</p>
+  );
   return (
     <div
       data-testid={testId}
       className={cn("min-w-0 max-w-full wrap-anywhere", className)}
     >
-      <Suspense
-        fallback={
-          <p className="whitespace-pre-wrap break-words text-ui-body">
-            {fallback}
-          </p>
-        }
-      >
-        <DescriptionEditor
-          // MDXEditor reads its markdown once per mount; a live board update
-          // must remount the viewer instead of showing the stale body.
-          key={markdown}
-          readOnly
-          value={markdown}
-          attachmentHandling="none"
-          contentClassName="janosik-md-flush"
-          ariaLabel={ariaLabel}
-        />
-      </Suspense>
+      <ChunkBoundary fallback={fallbackNode}>
+        <Suspense fallback={fallbackNode}>
+          <DescriptionEditor
+            // MDXEditor reads its markdown once per mount; a live board update
+            // must remount the viewer instead of showing the stale body.
+            key={markdown}
+            readOnly
+            value={markdown}
+            attachmentHandling="none"
+            contentClassName="janosik-md-flush"
+            ariaLabel={ariaLabel}
+          />
+        </Suspense>
+      </ChunkBoundary>
     </div>
   );
 }

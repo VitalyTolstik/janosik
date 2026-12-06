@@ -1,13 +1,4 @@
-import {
-  Component,
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ErrorInfo,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -42,6 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { ChunkBoundary as CardFieldsChunkBoundary } from "@/components/ChunkBoundary";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -100,28 +92,10 @@ const DescriptionEditor = lazy(() =>
 );
 
 /**
- * A failed lazy import must not replace the whole admin route with the global
- * crash screen. This local boundary keeps the card page usable and offers the
- * only reliable recovery for a cached rejected dynamic import: a page reload.
+ * The admin's established name for the shared chunk boundary — the public
+ * share reuses the same class for its markdown viewer (JC-128).
  */
-export class CardFieldsChunkBoundary extends Component<
-  { children: ReactNode; fallback: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("Card fields chunk failed:", error, info.componentStack);
-  }
-
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
+export { CardFieldsChunkBoundary };
 
 export function CardFieldsFallback() {
   const t = useAdminT();

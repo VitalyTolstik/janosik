@@ -1279,6 +1279,32 @@ body > .mdxeditor-popup-container [role="option"][data-state="checked"] {
   border-radius: 0;
   color: var(--foreground);
 }
+/* JC-128 nit: the nowrap toolbar scrolls sideways on narrow surfaces; fade
+ * the clipped edge(s) as a scroll affordance. The data attributes are set by
+ * DescriptionEditor from the toolbar's live scroll state, so a toolbar that
+ * fits never fades. */
+.mdxeditor.janosik-mdx
+  .janosik-mdx-toolbar[data-scroll-start="false"][data-scroll-end="false"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 20px,
+    black calc(100% - 20px),
+    transparent
+  );
+}
+.mdxeditor.janosik-mdx
+  .janosik-mdx-toolbar[data-scroll-start="false"]:not(
+    [data-scroll-end="false"]
+  ) {
+  mask-image: linear-gradient(to right, transparent, black 20px);
+}
+.mdxeditor.janosik-mdx
+  .janosik-mdx-toolbar[data-scroll-end="false"]:not(
+    [data-scroll-start="false"]
+  ) {
+  mask-image: linear-gradient(to left, transparent, black 20px);
+}
 .mdxeditor.janosik-mdx .janosik-mdx-toolbar div[role="separator"] {
   height: 16px;
   margin: 0 4px;
