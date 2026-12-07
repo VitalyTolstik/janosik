@@ -54,10 +54,18 @@ for (const width of [390, 1024, 1440]) {
       "true",
     );
     await keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Table" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    if (width < 480) {
+      // JC-130: below 480 px the switcher is a dropdown whose trigger names
+      // the active view instead of pressed segments.
+      await expect(
+        page.getByTestId("view-switcher").getByRole("button"),
+      ).toHaveAttribute("aria-label", "View: Table");
+    } else {
+      await expect(page.getByRole("button", { name: "Table" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
 
     await openPalette();
     await keyboard.type("> filters");
