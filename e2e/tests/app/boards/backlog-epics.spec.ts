@@ -462,26 +462,41 @@ test("keyboard drag sorts epic siblings", async ({ page, board }) => {
   await board.open(page);
   await disclosure(tile(page, active.id)).click();
   const siblings = page.locator(`[data-epic-child="${active.id}"]`);
-  const source = siblings.first().getByRole("group", {
-    name: "Retry declined payments",
-  });
-  await source.focus();
-  await page.keyboard.press("Space");
   const overlay = page.getByTestId("card-drag-overlay");
-  await expect(overlay).toBeVisible();
-  const firstTop = (await siblings.first().boundingBox())!.y;
-  await page.keyboard.press("ArrowDown");
-  // Wait until the sortable preview has committed the keyboard move: the
-  // drop key reads the last rendered `over`, so ending too early would send
-  // a move to the card's current slot.
-  await expect
-    .poll(async () => (await siblings.first().boundingBox())?.y)
-    .toBeLessThan(firstTop - 20);
-  const move = nextCommand(page, "MOVE_CARD");
-  await page.keyboard.press("Space");
-  const result = await move;
-  expect(result.ok()).toBe(true);
-  expect(result.request().postDataJSON().action).not.toHaveProperty("epicId");
+  // dnd-kit commits the keyboard move to its collision state a frame or two
+  // after the visual preview settles; a drop pressed inside that window reads
+  // `over` as the dragged card's own slot and the server receives a no-op
+  // MOVE_CARD (fromIndex === toIndex). The payload is the only trustworthy
+  // signal, so verify it and retry the whole lift/move/drop while it no-ops.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const source = siblings
+      .first()
+      .getByRole("group", { name: "Retry declined payments" });
+    await source.focus();
+    await page.keyboard.press("Space");
+    await expect(overlay).toBeVisible();
+    const firstTop = (await siblings.first().boundingBox())!.y;
+    await page.keyboard.press("ArrowDown");
+    // Wait until the sortable preview has committed the keyboard move: the
+    // drop key reads the last rendered `over`, so ending too early would send
+    // a move to the card's current slot.
+    await expect
+      .poll(async () => (await siblings.first().boundingBox())?.y)
+      .toBeLessThan(firstTop - 20);
+    const move = nextCommand(page, "MOVE_CARD");
+    await page.keyboard.press("Space");
+    const result = await move;
+    expect(result.ok()).toBe(true);
+    const action = result.request().postDataJSON().action as {
+      fromIndex: number;
+      toIndex: number;
+    };
+    expect(action).not.toHaveProperty("epicId");
+    if (action.fromIndex !== action.toIndex) break;
+    // No-op drop: the collision state had not caught up. Release the drag and
+    // retry the sequence from a clean slate.
+    await expect(overlay).toHaveCount(0);
+  }
   await expect(siblings.first()).toContainText("Add a checkout timeout");
   await expect(siblings.last()).toContainText("Retry declined payments");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -768,7 +783,21 @@ test.describe("390px touch", () => {
     }
 
     async function drop(target: Locator) {
-      await source.scrollIntoViewIfNeeded();
+      // Backlog rows re-render while their counts settle; scrollIntoViewIfNeeded
+      // waits for the row to stop moving and can hang until the whole test
+      // times out. Scroll imperatively instead — it does not wait for
+      // stability — and re-resolve the node when a re-render detaches it
+      // mid-call.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          await card(page, "Review confirmation copy").evaluate((el) =>
+            el.scrollIntoView({ block: "nearest" }),
+          );
+          break;
+        } catch {
+          // Node detached mid-render — retry with a fresh locator.
+        }
+      }
       const { x, y, width, height } = (await target.boundingBox())!;
       const start = await lift();
       await move(start, { x: x + width / 2, y: y + height / 2 });
