@@ -3,6 +3,7 @@ import {
   closeFilters,
   expectCardTitles,
   filterBar,
+  filterExtras,
   openFilters,
   pickFacet,
 } from "@/helpers/filters.js";
@@ -43,7 +44,7 @@ test("filters overdue cards", async ({ page, board }) => {
   await pickFacet(page, "radio", "Overdue");
 
   await expectCardTitles(page, ["Overdue task"]);
-  await expect(filterBar(page).getByText("1 card found")).toBeVisible();
+  await expect(filterExtras(page).getByText("1 card found")).toBeVisible();
 });
 
 test("filters cards due within the next 24 hours", async ({ page, board }) => {
@@ -71,7 +72,7 @@ test("removes the due filter from its chip", async ({ page, board }) => {
   await pickFacet(page, "radio", "Overdue");
   await expectCardTitles(page, ["Overdue task"]);
 
-  await filterBar(page)
+  await filterExtras(page)
     .getByText("Overdue", { exact: true })
     .getByRole("button", { name: "Remove label" })
     .click();
@@ -83,7 +84,7 @@ test("removes the due filter from its chip", async ({ page, board }) => {
     "No deadline",
   ]);
   await expect(
-    filterBar(page).getByText("Overdue", { exact: true }),
+    filterExtras(page).getByText("Overdue", { exact: true }),
   ).toHaveCount(0);
 });
 
@@ -103,5 +104,5 @@ test("resets the due filter to any date", async ({ page, board }) => {
     "Later task",
     "No deadline",
   ]);
-  await expect(filterBar(page).getByText(/cards? found/)).toHaveCount(0);
+  await expect(filterExtras(page).getByText(/cards? found/)).toHaveCount(0);
 });

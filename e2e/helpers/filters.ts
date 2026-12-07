@@ -4,6 +4,11 @@ export function filterBar(page: Page): Locator {
   return page.getByTestId("filter-bar");
 }
 
+/** JC-130: result chrome (count, chips, reset) lives below the toolbar. */
+export function filterExtras(page: Page): Locator {
+  return page.getByTestId("filter-extras");
+}
+
 export function filtersPopover(page: Page): Locator {
   return page.getByTestId("filters-popover");
 }
@@ -14,7 +19,7 @@ export function searchInput(page: Page): Locator {
 
 /** Result count span ("1 card found") — absent while no filter is active. */
 export function matchCount(page: Page): Locator {
-  return filterBar(page).getByTestId("filter-match-count");
+  return filterExtras(page).getByTestId("filter-match-count");
 }
 
 /** Number badge on the Filters button, exactly the active-facet count. */
@@ -24,7 +29,7 @@ export function facetCount(page: Page): Locator {
 
 /** Removable chip for one facet (priority/assignee may have several). */
 export function facetChip(page: Page, facet: string): Locator {
-  return filterBar(page).locator(
+  return filterExtras(page).locator(
     `[data-testid="filter-chip"][data-facet="${facet}"]`,
   );
 }
@@ -36,7 +41,7 @@ export async function removeChip(page: Page, facet: string): Promise<void> {
 }
 
 export async function resetFilters(page: Page): Promise<void> {
-  await filterBar(page).getByTestId("filter-reset").click();
+  await filterExtras(page).getByTestId("filter-reset").click();
 }
 
 /** The card face (article) whose title is exactly `title`. */

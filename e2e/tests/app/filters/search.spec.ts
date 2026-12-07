@@ -5,6 +5,7 @@ import {
   clearSearchWithButton,
   expectCardTitles,
   filterBar,
+  filterExtras,
   search,
   searchInput,
 } from "@/helpers/filters.js";
@@ -24,7 +25,7 @@ test("filters cards by a case-insensitive title substring", async ({
   await search(page, "BUY");
 
   await expectCardTitles(page, ["Buy milk", "Buy bread"]);
-  await expect(filterBar(page).getByText("2 cards found")).toBeVisible();
+  await expect(filterExtras(page).getByText("2 cards found")).toBeVisible();
 });
 
 test("filters cards by description and marks the description badge", async ({
@@ -129,7 +130,7 @@ test("clears the search query with the input button", async ({
 
   await expect(searchInput(page)).toHaveValue("");
   await expectCardTitles(page, ["Buy milk", "Sell chair"]);
-  await expect(filterBar(page).getByText(/cards? found/)).toHaveCount(0);
+  await expect(filterExtras(page).getByText(/cards? found/)).toHaveCount(0);
 });
 
 test("focuses the search with slash and clears it with Escape", async ({
@@ -185,13 +186,13 @@ test("counts the matching cards", async ({ page, board }) => {
   await board.open(page);
 
   await search(page, "Buy");
-  await expect(filterBar(page).getByText("2 cards found")).toBeVisible();
+  await expect(filterExtras(page).getByText("2 cards found")).toBeVisible();
 
   await search(page, "Buy milk");
-  await expect(filterBar(page).getByText("1 card found")).toBeVisible();
+  await expect(filterExtras(page).getByText("1 card found")).toBeVisible();
 
   await clearSearchWithButton(page);
-  await expect(filterBar(page).getByText(/cards? found/)).toHaveCount(0);
+  await expect(filterExtras(page).getByText(/cards? found/)).toHaveCount(0);
 });
 
 test("highlights the matching part of a card title", async ({
@@ -215,6 +216,6 @@ test("shows the filter empty state in a column", async ({ page, board }) => {
 
   await search(page, "nothing-matches");
 
-  await expect(filterBar(page).getByText("0 cards found")).toBeVisible();
+  await expect(filterExtras(page).getByText("0 cards found")).toBeVisible();
   await expect(page.getByText("No cards match the filter")).toBeVisible();
 });

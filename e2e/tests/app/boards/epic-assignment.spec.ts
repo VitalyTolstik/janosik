@@ -377,6 +377,9 @@ for (const width of [390, 1024, 1440, 1920, 2560]) {
         ).toHaveAttribute("aria-sort", "ascending");
 
         await page.getByTestId("filter-reset").click();
+        // JC-130: below sm the compact search must be expanded before typing.
+        const searchExpand = page.getByTestId("filter-search-expand");
+        if (await searchExpand.isVisible()) await searchExpand.click();
         await page.getByTestId("filter-search-input").fill("checkout");
         await expect(page.getByTestId("table-row")).toHaveCount(2);
         await expect(tableRow(page, childTitle)).toBeVisible();

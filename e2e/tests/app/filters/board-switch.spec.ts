@@ -4,9 +4,10 @@ import { test, expect } from "@/fixtures/board.js";
 import { createExtraBoard } from "@/helpers/boards.js";
 import {
   expectCardTitles,
-  facetCount,
   facetChip,
+  facetCount,
   filterBar,
+  filterExtras,
   search,
   searchInput,
 } from "@/helpers/filters.js";
@@ -43,7 +44,7 @@ test("does not leak a filter to another board", async ({ page, board }) => {
   await expectCardTitles(page, ["Gamma task", "Delta task"]);
   await expect(facetCount(page)).toHaveCount(0);
   await expect(facetChip(page, "due")).toHaveCount(0);
-  await expect(filterBar(page).getByTestId("filter-chip")).toHaveCount(0);
+  await expect(filterExtras(page).getByTestId("filter-chip")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Switch board" }).click();
   await page

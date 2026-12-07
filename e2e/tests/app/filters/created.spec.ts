@@ -4,6 +4,7 @@ import {
   closeFilters,
   expectCardTitles,
   filterBar,
+  filterExtras,
   openFilters,
   pickFacet,
 } from "@/helpers/filters.js";
@@ -92,10 +93,10 @@ test("filters by an exact creation day and retires the relative window", async (
     year: "numeric",
   });
   await expect(
-    filterBar(page).getByText(formatted, { exact: true }),
+    filterExtras(page).getByText(formatted, { exact: true }),
   ).toBeVisible();
   await expect(
-    filterBar(page).getByText("Last 30 days", { exact: true }),
+    filterExtras(page).getByText("Last 30 days", { exact: true }),
   ).toHaveCount(0);
 });
 
@@ -109,7 +110,7 @@ test("removes the relative creation window from its chip", async ({
   await pickFacet(page, "radio", "Last 7 days");
   await expectCardTitles(page, ["Today task", "Three days old"]);
 
-  await filterBar(page)
+  await filterExtras(page)
     .getByText("Last 7 days", { exact: true })
     .getByRole("button", { name: "Remove label" })
     .click();
@@ -120,5 +121,5 @@ test("removes the relative creation window from its chip", async ({
     "Ten days old",
     "Forty days old",
   ]);
-  await expect(filterBar(page).getByText(/cards? found/)).toHaveCount(0);
+  await expect(filterExtras(page).getByText(/cards? found/)).toHaveCount(0);
 });

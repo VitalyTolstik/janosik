@@ -9,9 +9,16 @@ export function viewSwitcher(page: Page): Locator {
 }
 
 export async function openView(page: Page, view: BoardViewName): Promise<void> {
-  await viewSwitcher(page)
-    .getByRole("button", { name: view, exact: true })
-    .click();
+  const id = `view-${view.toLowerCase()}`;
+  const segment = viewSwitcher(page).getByTestId(id);
+  if (await segment.isVisible()) {
+    await segment.click();
+    return;
+  }
+  // JC-130: below 480 px the switcher is a single dropdown button naming
+  // the current view; the segments live inside the menu instead.
+  await viewSwitcher(page).getByRole("button").first().click();
+  await page.getByTestId(id).click();
 }
 
 export async function openCalendar(page: Page): Promise<void> {

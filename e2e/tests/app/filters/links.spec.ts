@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@/fixtures/board.js";
-import { expectCardTitles, filterBar, pickFacet } from "@/helpers/filters.js";
+import {
+  expectCardTitles,
+  filterBar,
+  filterExtras,
+  pickFacet,
+} from "@/helpers/filters.js";
 
 async function boardWithLinks(board: {
   column: (title: string) => Promise<string>;
@@ -44,7 +49,7 @@ test("does not treat an archived blocker as blocking", async ({
   await pickFacet(page, "checkbox", "Blocked");
 
   await expectCardTitles(page, []);
-  await expect(filterBar(page).getByText("0 cards found")).toBeVisible();
+  await expect(filterExtras(page).getByText("0 cards found")).toBeVisible();
 });
 
 test("filters cards with links in either direction", async ({

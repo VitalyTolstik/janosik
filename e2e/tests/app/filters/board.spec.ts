@@ -1,5 +1,5 @@
 import { test, expect } from "@/fixtures/board.js";
-import { filterBar, search } from "@/helpers/filters.js";
+import { filterBar, filterExtras, search } from "@/helpers/filters.js";
 
 test("disables drag and drop while a filter is active", async ({
   page,
@@ -19,7 +19,9 @@ test("disables drag and drop while a filter is active", async ({
 
   await search(page, "Alpha");
   await expect(
-    filterBar(page).getByText("Dragging is disabled while a filter is active"),
+    filterExtras(page).getByText(
+      "Dragging is disabled while a filter is active",
+    ),
   ).toBeVisible();
 
   const source = await firstColumn.getByTestId("card-title").boundingBox();
