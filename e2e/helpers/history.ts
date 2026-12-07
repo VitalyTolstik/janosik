@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { openBoardMenu } from "./header.js";
+
 /** The header undo/redo controls and their keyboard equivalents. */
 export function undoButton(page: Page): Locator {
   return page.getByRole("button", { name: "Undo", exact: true });
@@ -9,12 +11,28 @@ export function redoButton(page: Page): Locator {
   return page.getByRole("button", { name: "Redo", exact: true });
 }
 
+/**
+ * Undo via the header control, or the Board burger menu on the one-row phone
+ * header where the control folds into it. Returns once the click landed.
+ */
 export async function undo(page: Page): Promise<void> {
-  await undoButton(page).click();
+  const header = undoButton(page);
+  if (await header.isVisible().catch(() => false)) {
+    await header.click();
+    return;
+  }
+  await openBoardMenu(page);
+  await page.getByTestId("board-menu-undo").click();
 }
 
 export async function redo(page: Page): Promise<void> {
-  await redoButton(page).click();
+  const header = redoButton(page);
+  if (await header.isVisible().catch(() => false)) {
+    await header.click();
+    return;
+  }
+  await openBoardMenu(page);
+  await page.getByTestId("board-menu-redo").click();
 }
 
 export async function pressUndo(page: Page): Promise<void> {

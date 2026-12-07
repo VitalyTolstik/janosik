@@ -7,7 +7,8 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "@/fixtures/collaboration.js";
 import { login } from "@/fixtures/auth.js";
 import type { BoardFixture } from "@/fixtures/board.js";
-import { undoButton } from "@/helpers/history.js";
+import { undo } from "@/helpers/history.js";
+import { expectAppShell } from "@/helpers/header.js";
 import { appUrl } from "@/helpers/urls.js";
 
 const axeSource = readFileSync(
@@ -442,7 +443,7 @@ for (const width of [1440, 1024, 768, 390]) {
           exact: true,
         }),
       ).toBeVisible();
-      await undoButton(page).click();
+      await undo(page);
       await expect(
         tile(page, firstChild).getByText(mainTitle, { exact: true }),
       ).toBeVisible();
@@ -512,7 +513,7 @@ for (const width of [1440, 1024, 768, 390]) {
         await expect(page.getByText(title, { exact: true })).toBeVisible();
       }
       await capture(page, testInfo, `e4-${width}-${theme}-deleted.png`);
-      await undoButton(page).click();
+      await undo(page);
       const restored = tile(page, firstChild);
       await expect(restored).toBeVisible();
       await disclosure(restored).click();
@@ -642,11 +643,11 @@ test("390px ru: epic surfaces are localized", async ({
   await page.addInitScript(() => localStorage.setItem("janosik-lang", "ru"));
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, board.user);
-  await expect(page.getByTestId("account-trigger")).toBeVisible({
-    timeout: 15_000,
-  });
+  await expectAppShell(page);
   await page.goto(new URL(`board/${board.id}`, appUrl).href);
-  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  // The one-row phone header folds the account entry into the Board burger
+  // menu; the burger trigger marks the loaded board header at 390 px.
+  await expect(page.getByTestId("board-menu-trigger")).toBeVisible();
   await expect(tile(page, epicId)).toBeVisible();
   await expect(page.getByTestId("epic-new-trigger")).toContainText("Эпик");
   await expect(page.getByTestId("epic-list-trigger")).toContainText("ЭПИК");

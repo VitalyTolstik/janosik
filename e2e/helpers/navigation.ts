@@ -1,6 +1,7 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
 
 import { appUrl } from "./urls.js";
+import { expectAppShell } from "./header.js";
 
 /**
  * Browser navigation helpers: direct board/card links (always including the
@@ -31,7 +32,7 @@ export async function signInAt(
   await page.getByTestId("login-email").fill(user.email);
   await page.getByTestId("login-password").fill(user.password);
   await page.getByTestId("login-submit").click();
-  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  await expectAppShell(page);
 }
 
 /** The card highlighted by the j/k keyboard cursor. */

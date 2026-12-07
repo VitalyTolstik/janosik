@@ -10,6 +10,29 @@ export function peopleTrigger(page: Page): Locator {
   return page.getByTestId("people-trigger");
 }
 
+/**
+ * The app shell is up after sign-in. Home always redirects to the first
+ * board, and the one-row phone header hides the account entry on board
+ * routes below `sm`, so either the account trigger or the Board burger
+ * proves the shell rendered.
+ */
+export async function expectAppShell(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (await page
+          .getByTestId("account-trigger")
+          .isVisible()
+          .catch(() => false)) ||
+        (await page
+          .getByTestId("board-menu-trigger")
+          .isVisible()
+          .catch(() => false)),
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+}
+
 export function boardMenuTrigger(page: Page): Locator {
   return page.getByTestId("board-menu-trigger");
 }
@@ -27,9 +50,24 @@ export async function openPeople(page: Page): Promise<Locator> {
   return menu;
 }
 
+/**
+ * The one-row phone header folds the People doorway into the Board burger
+ * menu; from `sm` up the standalone People trigger stays in the header.
+ */
+async function peopleVisible(page: Page): Promise<boolean> {
+  return peopleTrigger(page)
+    .isVisible()
+    .catch(() => false);
+}
+
 export async function openMembers(page: Page): Promise<Locator> {
-  await openPeople(page);
-  await page.getByRole("menuitem", { name: "Members", exact: true }).click();
+  if (await peopleVisible(page)) {
+    await openPeople(page);
+    await page.getByRole("menuitem", { name: "Members", exact: true }).click();
+  } else {
+    await openBoardMenu(page);
+    await page.getByTestId("board-menu-members").click();
+  }
   const dialog = page
     .getByRole("dialog")
     .filter({ has: page.getByTestId("board-members-box") });
@@ -38,8 +76,13 @@ export async function openMembers(page: Page): Promise<Locator> {
 }
 
 export async function openShare(page: Page): Promise<Locator> {
-  await openPeople(page);
-  await page.getByRole("menuitem", { name: "Share", exact: true }).click();
+  if (await peopleVisible(page)) {
+    await openPeople(page);
+    await page.getByRole("menuitem", { name: "Share", exact: true }).click();
+  } else {
+    await openBoardMenu(page);
+    await page.getByTestId("board-menu-share").click();
+  }
   const dialog = page.getByRole("dialog", { name: "Share this board" });
   await expect(dialog).toBeVisible();
   return dialog;

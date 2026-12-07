@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { appUrl, siteUrl } from "../helpers/urls.js";
+import { expectAppShell } from "../helpers/header.js";
 import { test as boardTest, expect } from "./board.js";
 import { login } from "./auth.js";
 
@@ -75,7 +76,7 @@ export const test = boardTest.extend<{ member: Member }>({
         command,
         open: async (page) => {
           await login(page, user);
-          await expect(page.getByTestId("account-trigger")).toBeVisible();
+          await expectAppShell(page);
           await page.goto(new URL(`board/${board.id}`, appUrl).href);
           await expect(
             page.getByRole("button", { name: "Switch board" }),

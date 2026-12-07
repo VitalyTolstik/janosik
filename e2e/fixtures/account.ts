@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test as authTest, expect, login } from "./auth.js";
+import { expectAppShell } from "../helpers/header.js";
 import { siteUrl } from "../helpers/urls.js";
 
 export type AccountUser = { email: string; password: string };
@@ -48,7 +49,7 @@ export const test = authTest.extend<{ account: Account }>({
         api,
         open: async (page) => {
           await login(page, user);
-          await expect(page.getByTestId("account-trigger")).toBeVisible();
+          await expectAppShell(page);
         },
         createBoard: async (title = `Account board ${randomUUID()}`) => {
           const response = await api.post("/api/v1/boards", {

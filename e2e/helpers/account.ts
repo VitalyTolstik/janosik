@@ -9,6 +9,7 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { login } from "../fixtures/auth.js";
+import { expectAppShell, openBoardMenu } from "./header.js";
 import { siteUrl } from "./urls.js";
 
 export type AccountUser = { email: string; password: string };
@@ -26,8 +27,18 @@ export async function openAccount(
   if (!(await dialog.isVisible().catch(() => false))) {
     if (new URL(page.url()).searchParams.has("account")) {
       await expect(dialog).toBeVisible();
-    } else {
+    } else if (
+      await page
+        .getByTestId("account-trigger")
+        .isVisible()
+        .catch(() => false)
+    ) {
       await page.getByTestId("account-trigger").click();
+    } else {
+      // The one-row phone header folds the account entry into the Board
+      // burger menu, which reopens the same panel.
+      await openBoardMenu(page);
+      await page.getByTestId("board-menu-account").click();
     }
   }
   await expect(dialog).toBeVisible();
@@ -91,7 +102,7 @@ export async function newSession(
   });
   const page = await context.newPage();
   await login(page, user);
-  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  await expectAppShell(page);
   return { context, page };
 }
 

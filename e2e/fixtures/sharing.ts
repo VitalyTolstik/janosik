@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { test as authTest, expect, login } from "./auth.js";
-import { openShare } from "../helpers/header.js";
+import { expectAppShell, openShare } from "../helpers/header.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
 type Share = {
@@ -89,7 +89,7 @@ export const test = authTest.extend<{ sharing: Sharing }>({
       api,
       openOwner: async (page) => {
         await login(page, user);
-        await expect(page.getByTestId("account-trigger")).toBeVisible();
+        await expectAppShell(page);
         await page.goto(new URL(`board/${boardId}`, appUrl).href);
         const loaded = page.waitForResponse(
           (response) =>
