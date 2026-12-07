@@ -174,7 +174,12 @@ export function BoardMenu({
         </Tooltip>
         <DropdownMenuContent
           align="end"
-          className="w-60"
+          // The one-row phone header folds undo/redo, People and the account
+          // entry into this menu; on a short viewport (a 600 px-tall window,
+          // an older SE) the inline rows can outgrow the screen. Cap the menu
+          // at the space Radix measured below the trigger and scroll the rest
+          // so the last rows stay reachable.
+          className="w-60 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
           onCloseAutoFocus={(event) => {
             if (!shortcutsFromMenu.current) return;
             shortcutsFromMenu.current = false;
