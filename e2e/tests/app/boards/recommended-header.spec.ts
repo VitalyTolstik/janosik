@@ -76,6 +76,17 @@ async function setView(
     await segment.click();
     return;
   }
+  // JC-130: below 480 px an expanded compact search covers the toolbar row
+  // as a full-row overlay and intercepts pointer events; fold it (Esc from
+  // the focused field) so the dropdown trigger stays clickable.
+  const compact = await page.evaluate(
+    () => window.matchMedia("(max-width: 479px)").matches,
+  );
+  const search = page.getByTestId("filter-search-input");
+  if (compact && (await search.isVisible())) {
+    await search.click();
+    await page.keyboard.press("Escape");
+  }
   await page.getByTestId("view-switcher").getByRole("button").first().click();
   await page.getByTestId(`view-${id}`).click();
 }
@@ -377,8 +388,24 @@ for (const width of [390, 768, 1024, 1920]) {
         if (width < 640) {
           // JC-130: the compact search expands in place before the row check.
           await page.getByTestId("filter-search-expand").click();
+          // Expanded, the field is a full-row overlay above the icon
+          // controls, so the in-flow order check runs without it.
+          await expectVisualOrder(
+            page,
+            TOOLBAR_ROW.filter((id) => id !== "filter-search-input"),
+          );
+          const searchBox = await page
+            .getByTestId("filter-search-input")
+            .boundingBox();
+          const facetsBox = await page
+            .getByTestId("filter-facets-trigger")
+            .boundingBox();
+          expect(searchBox, "expanded search is visible").not.toBeNull();
+          expect(searchBox!.width).toBeGreaterThan(140);
+          expect(searchBox!.x).toBeLessThanOrEqual(facetsBox!.x + 1);
+        } else {
+          await expectVisualOrder(page, [...TOOLBAR_ROW]);
         }
-        await expectVisualOrder(page, [...TOOLBAR_ROW]);
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth - window.innerWidth,
