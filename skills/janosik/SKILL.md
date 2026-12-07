@@ -74,7 +74,8 @@ user authorizes the change.
   approval; `trustedCi` is the explicit CI exception, and a board
   `destructive: "deny"` policy blocks every agent. On `approval_required`,
   create/reuse the request and wait for a human decision; never self-approve.
-  After approval, repeat the identical call with its `approvalId`. A human may
+  After approval, repeat the identical call with its `approvalId` — follow
+  **Approval-gated operations** below. A human may
   also pause the session, board or every key: new writes answer `403
   agent_paused` with a `pauseScope`, while reads, heartbeat and end-session stay
   open. Stop, report the pause and wait; do not retry and do not try to create a
@@ -83,6 +84,35 @@ user authorizes the change.
 
 For API-key setup, files, board structure, administration and public shares,
 read [references/operations.md](references/operations.md) when needed.
+
+### Approval-gated operations
+
+Some writes (entering a done column, destructive plans) answer `409
+approval_required` for API-token callers. The request pins the exact plan:
+its `commandId` and the entity versions read when it was created. The gate is
+designed for one human click in **Agent control → Inbox** and zero chat
+traffic — work it like this:
+
+1. **Wait in-turn, never ask the user to type "approved".** Poll
+   `janosik_wait_for_decision` (blocks up to 60 s per call; repeat while
+   `pending`) and heartbeat the session with `waiting_approval`. Proceed the
+   moment the decision returns. Only end the turn if the human said to stop
+   or the request was rejected/expired.
+2. **No card writes between request and apply.** Any edit to the card bumps
+   its version and invalidates the pinned plan — the approval becomes
+   unusable and a fresh one is needed. Finish checklists, comments and
+   evidence first; trigger the gated move last.
+3. **Repeat via the same tool with its `approvalId`** (plus the plan's
+   `commandId` when the tool takes one — `janosik_move_card` does). Prefer
+   MCP tools: they send the approval header correctly. A raw REST retry must
+   send `X-Approval-Id` as a header — an `approvalId` field in the JSON body
+   is ignored and mints a duplicate request.
+4. **Never blind-retry.** Each unapproved repeat creates a new request and
+   floods the human's Inbox. Read `janosik_list_approvals` first and reuse
+   the pending/approved one.
+5. **Approval never raises scope.** A `worker` key is still refused on a
+   done-column move even with an approval (`scope_denied` precedes the
+   gate); use a reviewer key or have a human move the card.
 
 ## Establish the task workflow
 
