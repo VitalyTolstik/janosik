@@ -10,6 +10,29 @@ export function peopleTrigger(page: Page): Locator {
   return page.getByTestId("people-trigger");
 }
 
+/**
+ * The app shell is up after sign-in. Home always redirects to the first
+ * board, and the one-row phone header hides the account entry on board
+ * routes below `sm`, so either the account trigger or the Board burger
+ * proves the shell rendered.
+ */
+export async function expectAppShell(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (await page
+          .getByTestId("account-trigger")
+          .isVisible()
+          .catch(() => false)) ||
+        (await page
+          .getByTestId("board-menu-trigger")
+          .isVisible()
+          .catch(() => false)),
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+}
+
 export function boardMenuTrigger(page: Page): Locator {
   return page.getByTestId("board-menu-trigger");
 }
@@ -27,9 +50,26 @@ export async function openPeople(page: Page): Promise<Locator> {
   return menu;
 }
 
+/**
+ * The one-row phone header folds People, undo/redo and the account entry into
+ * the Board burger menu below the `sm` breakpoint (640 px), mirroring the
+ * UI's own `isPhone` / `max-sm:hidden` split. Routing on the viewport width
+ * is deterministic: a one-shot visibility probe races the header's first paint
+ * after a navigation and sends wide viewports down the burger path, where the
+ * inline rows never render.
+ */
+export function isPhoneViewport(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 1280) < 640;
+}
+
 export async function openMembers(page: Page): Promise<Locator> {
-  await openPeople(page);
-  await page.getByRole("menuitem", { name: "Members", exact: true }).click();
+  if (isPhoneViewport(page)) {
+    await openBoardMenu(page);
+    await page.getByTestId("board-menu-members").click();
+  } else {
+    await openPeople(page);
+    await page.getByRole("menuitem", { name: "Members", exact: true }).click();
+  }
   const dialog = page
     .getByRole("dialog")
     .filter({ has: page.getByTestId("board-members-box") });
@@ -38,8 +78,13 @@ export async function openMembers(page: Page): Promise<Locator> {
 }
 
 export async function openShare(page: Page): Promise<Locator> {
-  await openPeople(page);
-  await page.getByRole("menuitem", { name: "Share", exact: true }).click();
+  if (isPhoneViewport(page)) {
+    await openBoardMenu(page);
+    await page.getByTestId("board-menu-share").click();
+  } else {
+    await openPeople(page);
+    await page.getByRole("menuitem", { name: "Share", exact: true }).click();
+  }
   const dialog = page.getByRole("dialog", { name: "Share this board" });
   await expect(dialog).toBeVisible();
   return dialog;

@@ -11,6 +11,7 @@ import { openFilters, closeFilters, facetCount } from "@/helpers/filters.js";
 import {
   closeCardDialog,
   columnSection,
+  undo,
   undoButton,
 } from "@/helpers/history.js";
 import { openTable, tableRow } from "@/helpers/views.js";
@@ -289,7 +290,7 @@ for (const width of [390, 1024, 1440, 1920, 2560]) {
           .getByRole("menuitem", { name: "Remove from epic" })
           .click();
         await expect.poll(membership).toEqual([null, null]);
-        await undoButton(page).click();
+        await undo(page);
         await expect.poll(membership).toEqual([null, epicId]);
       });
 

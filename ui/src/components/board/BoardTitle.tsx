@@ -60,7 +60,7 @@ export function BoardTitle() {
         data-testid="board-title"
         tabIndex={-1}
         title={title}
-        className="max-w-full min-w-[7rem] flex-1 truncate px-1.5 py-0.5 text-base font-semibold tracking-tight text-foreground max-lg:flex max-lg:min-h-11 max-lg:items-center sm:max-w-[320px] sm:min-w-0 sm:text-lg lg:text-xl min-[1000px]:min-w-[10rem]"
+        className="max-w-full min-w-[7rem] flex-1 truncate px-1.5 py-0.5 text-base font-semibold tracking-tight text-foreground max-lg:flex max-lg:min-h-11 max-lg:items-center max-sm:min-w-0 sm:max-w-[320px] sm:min-w-0 sm:text-lg lg:text-xl min-[1000px]:min-w-[10rem]"
       >
         {title}
       </h1>
@@ -108,7 +108,7 @@ export function BoardTitle() {
           }
         }}
         title={`${title} — ${t("board.editTitleHint")}`}
-        className="flex max-w-full min-w-[7rem] flex-1 cursor-text items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-base font-semibold tracking-tight text-foreground outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-primary/40 max-lg:min-h-11 sm:max-w-[320px] sm:text-lg lg:min-h-0 lg:text-xl min-[1000px]:min-w-[10rem]"
+        className="flex max-w-full min-w-[7rem] flex-1 cursor-text items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-base font-semibold tracking-tight text-foreground outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-primary/40 max-lg:min-h-11 max-sm:min-w-0 sm:max-w-[320px] sm:text-lg lg:min-h-0 lg:text-xl min-[1000px]:min-w-[10rem]"
       >
         <span className="truncate">{title}</span>
         <span

@@ -10,6 +10,7 @@ import {
   Keyboard,
   Languages,
   LogOut,
+  Menu,
   Moon,
   Palette,
   Search,
@@ -36,6 +37,7 @@ export type AnimatedIconName =
   | "keyboard"
   | "languages"
   | "logout"
+  | "menu"
   | "moon"
   | "palette"
   | "search"
@@ -51,6 +53,12 @@ export interface AnimatedIconProps {
   "aria-label"?: string;
   /** Test hook: marks the rendered branch (`static` or `animated`). */
   "data-lazy-state"?: "static" | "animated";
+  /**
+   * Open state consumed by icons whose animation encodes open/closed (the
+   * menu burger). Only forwarded to the animated branch; the static lucide
+   * twin has no animation, so it ignores it.
+   */
+  open?: boolean;
 }
 
 type AnimatedIcon = ComponentType<AnimatedIconProps>;
@@ -140,6 +148,14 @@ const ICONS: Record<AnimatedIconName, IconEntry> = {
     Lazy: lazy(() =>
       import("@/components/ui/logout-icon").then((m) => ({
         default: m.LogoutIcon,
+      })),
+    ),
+  },
+  menu: {
+    Fallback: Menu,
+    Lazy: lazy(() =>
+      import("@/components/ui/menu-icon").then((m) => ({
+        default: m.MenuIcon,
       })),
     ),
   },
@@ -261,6 +277,7 @@ export function LazyAnimatedIcon({
   name,
   size = 20,
   className,
+  open,
   ...rest
 }: LazyAnimatedIconProps) {
   const idle = useIdleOnce();
@@ -284,6 +301,7 @@ export function LazyAnimatedIcon({
           size={size}
           className={className}
           data-lazy-state="animated"
+          open={open}
           {...rest}
         />
       </AnimatedIconBoundary>

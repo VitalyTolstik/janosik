@@ -9,7 +9,7 @@ import {
   openMembers,
   openShare,
 } from "@/helpers/header.js";
-import { columnSection } from "@/helpers/history.js";
+import { columnSection, undo } from "@/helpers/history.js";
 import {
   expectInsideViewport,
   expectNoOwnOverflow,
@@ -97,9 +97,12 @@ test("the notifications bell is reachable on the phone board", async ({
 
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
-  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  // The one-row phone header keeps the account entry inside the Board burger
+  // menu; the burger trigger is the right-side header control that must stay
+  // reachable (and unobstructed by any leftover panel overlay) after Escape.
+  await expect(page.getByTestId("board-menu-trigger")).toBeVisible();
   const reachable = await page
-    .getByTestId("account-trigger")
+    .getByTestId("board-menu-trigger")
     .evaluate((trigger) => {
       const rect = trigger.getBoundingClientRect();
       const hit = document.elementFromPoint(
@@ -126,7 +129,9 @@ test("header, filters and view controls fit a phone without sideways scroll", as
   await expect(
     page.getByRole("button", { name: "Switch board" }),
   ).toBeVisible();
-  await expect(page.getByTestId("account-trigger")).toBeVisible();
+  // The one-row phone header folds the account entry into the Board burger
+  // menu; the burger trigger is the header control that keeps its slot.
+  await expect(page.getByTestId("board-menu-trigger")).toBeVisible();
   await expect(page.getByTestId("filter-bar")).toBeVisible();
 
   // JC-130: below 480 px the switcher collapses into one dropdown trigger
@@ -169,24 +174,41 @@ test("undo and the data menu are touch-reachable on the phone", async ({
 
   // The delete confirmation promises undo; the control must be there for a
   // touch-only user with no Ctrl+Z (QA-01). Both the phone and the tablet get
-  // the house 44 px target (QA-10 UX review).
+  // the house 44 px target (QA-10 UX review). The one-row phone header folds
+  // undo/redo into the Board burger menu; from `sm` up they stay header
+  // buttons.
   for (const width of [390, 768]) {
     await page.setViewportSize({
       width,
       height: width === 390 ? 844 : 1024,
     });
-    for (const name of ["Undo", "Redo", "Board menu"]) {
-      const box = await page.getByRole("button", { name }).boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
+    const boardBox = await page
+      .getByRole("button", { name: "Board menu" })
+      .boundingBox();
+    expect(boardBox).not.toBeNull();
+    expect(boardBox!.width).toBeGreaterThanOrEqual(44);
+    expect(boardBox!.height).toBeGreaterThanOrEqual(44);
+    if (width === 768) {
+      for (const name of ["Undo", "Redo"]) {
+        const box = await page.getByRole("button", { name }).boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+    } else {
+      await openBoardMenu(page);
+      for (const testId of ["board-menu-undo", "board-menu-redo"]) {
+        const item = page.getByTestId(testId);
+        await expect(item).toBeVisible();
+        const box = await item.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.keyboard.press("Escape");
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
-  const undo = page.getByRole("button", { name: "Undo" });
-  await expect(undo).toBeVisible();
-  await expect(page.getByRole("button", { name: "Redo" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Board menu" })).toBeVisible();
 
   await page
@@ -201,7 +223,7 @@ test("undo and the data menu are touch-reachable on the phone", async ({
     page.getByTestId("card-title").filter({ hasText: "Delete from phone" }),
   ).toHaveCount(0);
 
-  await undo.tap();
+  await undo(page);
   await expect(
     page.getByTestId("card-title").filter({ hasText: "Delete from phone" }),
   ).toBeVisible();
@@ -440,10 +462,11 @@ test.describe("390 mouse pointer", () => {
     await members.getByRole("button", { name: "Close", exact: true }).click();
     await expect(members).toBeHidden();
 
-    // Closing Members returns focus to People; Radix opens its tooltip after
-    // the focus delay. The popper wrapper must not swallow the next click.
-    const tooltip = page.getByRole("tooltip");
-    await expect(tooltip).toBeVisible({ timeout: 3_000 });
+    // The one-row phone header folds the People doorway into the Board
+    // burger menu, so closing Members no longer leaves a People tooltip
+    // hovering over the header. Whatever focus the dialog hands back, the
+    // popper it opens must not swallow the very next click on the Board
+    // menu — the click below fails if it does.
     const boardMenu = page.getByTestId("board-menu-trigger");
     await boardMenu.click({ timeout: 5_000 });
     await expect(page.getByRole("menu").first()).toBeVisible();

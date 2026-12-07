@@ -5,6 +5,7 @@ import {
 } from "@playwright/test";
 import { test as boardTest, expect } from "./board.js";
 import { login, randomIp } from "./auth.js";
+import { expectAppShell } from "../helpers/header.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
 export type CollaborationRole = "ADMIN" | "MEMBER" | "VIEWER";
@@ -131,7 +132,7 @@ export const test = boardTest.extend<{
         },
         open: async (page) => {
           await login(page, user);
-          await expect(page.getByTestId("account-trigger")).toBeVisible();
+          await expectAppShell(page);
         },
         openBoard: async (page) => {
           await page.goto(new URL(`board/${board.id}`, appUrl).href);
