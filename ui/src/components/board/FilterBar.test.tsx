@@ -6,9 +6,9 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FilterBar } from "@/components/board/FilterBar";
+import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
 import { I18nProvider } from "@/i18n";
 import type { Label } from "@janosik/shared";
 import {
@@ -32,7 +32,10 @@ function renderBar(filter: CardFilter = EMPTY_FILTER) {
   const onChange = vi.fn();
   render(
     <I18nProvider>
-      <FilterBar
+      <FilterBar filter={filter} labels={LABELS} onChange={onChange} />
+      {/* JC-130: the result chrome (count, chips, hint) lives in FilterExtras,
+          a sibling block below the toolbar row. */}
+      <FilterExtras
         filter={filter}
         labels={LABELS}
         matchCount={3}
@@ -41,6 +44,20 @@ function renderBar(filter: CardFilter = EMPTY_FILTER) {
     </I18nProvider>,
   );
   return onChange;
+}
+
+/** Pins matchMedia so the JC-130 breakpoint ladder renders one mode. */
+function mockMedia(active: (query: string) => boolean) {
+  return vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    matches: active(query),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
 }
 
 /**
@@ -323,5 +340,70 @@ describe("FilterBar", () => {
       created: "any",
       createdOn: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-15`,
     });
+  });
+});
+
+describe("FilterBar compact search (JC-130)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("collapses to a 44px icon below sm and expands in place", async () => {
+    mockMedia((query) => query === "(max-width: 639px)");
+    render(
+      <I18nProvider>
+        <FilterBar filter={EMPTY_FILTER} labels={LABELS} onChange={vi.fn()} />
+      </I18nProvider>,
+    );
+    expect(screen.queryByTestId("filter-search-input")).toBeNull();
+    await userEvent.click(screen.getByTestId("filter-search-expand"));
+    expect(screen.getByTestId("filter-search-input")).toHaveFocus();
+  });
+
+  it("keeps the query when the expanded field folds back", async () => {
+    mockMedia((query) => query === "(max-width: 639px)");
+    const onChange = vi.fn();
+    // The query arrives from the URL (BoardSection), not from this render.
+    render(
+      <I18nProvider>
+        <FilterBar
+          filter={{ ...EMPTY_FILTER, query: "checkout" }}
+          labels={LABELS}
+          onChange={onChange}
+        />
+      </I18nProvider>,
+    );
+    // The folded icon marks the running query with its dot, and the
+    // accessible name tells screen readers a filter is active.
+    expect(screen.getByTestId("filter-search-active-dot")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Search (filter active)" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("filter-search-expand"));
+    expect(screen.getByTestId("filter-search-input")).toHaveValue("checkout");
+    // X folds the field back without clearing the query, and focus lands on
+    // the expand button instead of dropping to <body>.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Collapse search" }),
+    );
+    expect(screen.queryByTestId("filter-search-input")).toBeNull();
+    expect(screen.getByTestId("filter-search-expand")).toHaveFocus();
+    expect(screen.getByTestId("filter-search-active-dot")).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("folds the expanded search with Esc and expands it with /", async () => {
+    mockMedia((query) => query === "(max-width: 639px)");
+    render(
+      <I18nProvider>
+        <FilterBar filter={EMPTY_FILTER} labels={LABELS} onChange={vi.fn()} />
+      </I18nProvider>,
+    );
+    await userEvent.click(screen.getByTestId("filter-search-expand"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("filter-search-input")).toBeNull();
+    // `/` expands the collapsed search first, then focuses the field.
+    fireEvent.keyDown(window, { key: "/", code: "Slash" });
+    expect(screen.getByTestId("filter-search-input")).toHaveFocus();
   });
 });

@@ -32,6 +32,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { useI18n, type MessageKey } from "@/i18n";
 import { useBoardMembersList } from "@/store/board-live";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   LABEL_COLOR_DOT,
   LIMITS,
@@ -110,13 +111,6 @@ interface FilterBarProps {
   epics?: readonly Epic[];
   /** The board id — the assignee facet enumerates the member roster (TASK-49). */
   boardId?: string;
-  /** Total number of matching cards across all columns (for the count). */
-  matchCount: number;
-  /**
-   * A server comment/attachment lookup is still pending for the current
-   * query — the count would be a misleading `0 cards found` (TASK-177.13).
-   */
-  matchPending?: boolean;
   /**
    * Apply a filter change. The reducer form is resolved against the latest
    * filter in `BoardSection`, not the `filter` prop this render captured.
@@ -273,20 +267,52 @@ export function FilterBar({
   labels,
   epics,
   boardId,
-  matchCount,
-  matchPending = false,
   onChange,
   openFacetsRef,
 }: FilterBarProps) {
-  const { t, tp, lang } = useI18n();
+  const { t, lang } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
   const [epicQuery, setEpicQuery] = useState("");
   const [facetsOpen, setFacetsOpen] = useState(false);
   useImperativeHandle(openFacetsRef, () => () => setFacetsOpen(true), []);
   const [dayCalendarOpen, setDayCalendarOpen] = useState(false);
   const members = useBoardMembersList(boardId);
+  const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
 
-  const active = isFilterActive(filter);
+  // JC-130 breakpoint ladder: below sm the search collapses to a 44 px icon
+  // that expands in place; below lg the facets label/chevron hide.
+  const compactSearch = useMediaQuery("(max-width: 639px)");
+  const iconFacets = useMediaQuery("(max-width: 1023px)");
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // Derived state, no effect: leaving the compact mode forgets an expanded
+  // field, so widening the viewport and narrowing it back does not re-open
+  // the search unexpectedly (and the X never flips meaning mid-flight).
+  const [wasCompact, setWasCompact] = useState(compactSearch);
+  if (wasCompact !== compactSearch) {
+    setWasCompact(compactSearch);
+    if (!compactSearch) setSearchOpen(false);
+  }
+
+  // After X/Esc fold the expanded field back, move focus to the expand
+  // button — unmounting the focused input would drop it onto <body>.
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const wasSearchOpen = useRef(false);
+  useEffect(() => {
+    if (compactSearch && !searchOpen && wasSearchOpen.current) {
+      expandRef.current?.focus();
+    }
+    wasSearchOpen.current = searchOpen;
+  }, [compactSearch, searchOpen]);
+
+  // Reset lives in FilterExtras; when it clears the exact-date facet, close
+  // the inline calendar instead of leaving it open over a cleared date.
+  const [wasCreatedOn, setWasCreatedOn] = useState(filter.createdOn);
+  if (wasCreatedOn !== filter.createdOn) {
+    setWasCreatedOn(filter.createdOn);
+    if (filter.createdOn === null) setDayCalendarOpen(false);
+  }
+
   const facetCount = activeFacetCount(filter);
   const query = filter.query;
   const selectableEpics = (epics ?? []).filter(
@@ -295,14 +321,6 @@ export function FilterBar({
   const epicMatches = selectableEpics.filter(({ title }) =>
     title.toLowerCase().includes(epicQuery.trim().toLowerCase()),
   );
-  const clearEpicFacet = () =>
-    onChange((current) => ({
-      ...current,
-      epicIds: [],
-      hasEpic: false,
-      noEpic: false,
-    }));
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
@@ -313,12 +331,17 @@ export function FilterBar({
 
       if (slash && !isBoardShortcutBlocked(e.target)) {
         e.preventDefault();
-        inputRef.current?.focus();
+        if (compactSearch && !searchOpen) setSearchOpen(true);
+        else inputRef.current?.focus();
         return;
       }
       if (e.key === "Escape" && document.activeElement === inputRef.current) {
         e.preventDefault();
-        if (query === "") {
+        if (compactSearch && searchOpen) {
+          // Expanded mobile search: Esc folds it back and keeps the query —
+          // the icon dot and the chip row still show a filter is running.
+          setSearchOpen(false);
+        } else if (query === "") {
           inputRef.current?.blur();
         } else {
           onChange((current) => ({ ...current, query: "" }));
@@ -327,7 +350,12 @@ export function FilterBar({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onChange, query]);
+  }, [onChange, query, compactSearch, searchOpen]);
+
+  // Expanding the compact search focuses the field in the same row.
+  useEffect(() => {
+    if (compactSearch && searchOpen) inputRef.current?.focus();
+  }, [compactSearch, searchOpen]);
 
   const toggleLabel = (labelId: string, checked: boolean) => {
     onChange((current) => {
@@ -341,62 +369,103 @@ export function FilterBar({
     });
   };
 
-  const selectedLabels = filter.labelIds
-    .map((id) => labels.find((label) => label.id === id))
-    .filter((label): label is Label => label !== undefined);
-
-  const selectedAssignees = filter.assignees.map((userId) => ({
-    userId,
-    member: members.find((member) => member.userId === userId),
-  }));
-
-  const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
-
   return (
     <div data-testid="filter-bar" className="contents">
-      {/* Search by card name */}
-      <div className="relative min-w-0 flex-1 basis-56">
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          ref={inputRef}
-          name="filter-search"
-          data-testid="filter-search-input"
-          value={query}
-          maxLength={LIMITS.query}
-          aria-describedby={
-            showRemaining(query.length, LIMITS.query)
-              ? "filter-query-limit"
-              : undefined
+      {/* Search by card name. Below sm it collapses to a 44 px icon that
+          expands in place (JC-130); the icon dot marks a running query. */}
+      {compactSearch && !searchOpen ? (
+        <button
+          ref={expandRef}
+          type="button"
+          data-testid="filter-search-expand"
+          aria-label={
+            query !== ""
+              ? t("filter.searchExpandActiveAria")
+              : t("filter.searchExpandAria")
           }
-          onChange={(e) =>
-            onChange((current) => ({ ...current, query: e.target.value }))
+          title={
+            query !== ""
+              ? t("filter.searchExpandActiveAria")
+              : t("filter.searchExpandAria")
           }
-          placeholder={t("filter.searchPlaceholder")}
-          aria-label={t("filter.searchAria")}
-          className="h-9 rounded-lg pl-9 pr-8"
-        />
-        <LimitCounter
-          id="filter-query-limit"
-          length={query.length}
-          limit={LIMITS.query}
-          position="below"
-          className="left-7"
-          testId="filter-query-limit"
-        />
-        {query !== "" && (
-          <button
-            type="button"
-            aria-label={t("filter.reset")}
-            onClick={() => onChange((current) => ({ ...current, query: "" }))}
-            className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
+          onClick={() => setSearchOpen(true)}
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-input bg-transparent text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+        >
+          <Search className="h-4 w-4" aria-hidden />
+          {query !== "" && (
+            <span
+              aria-hidden
+              data-testid="filter-search-active-dot"
+              className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary"
+            />
+          )}
+        </button>
+      ) : (
+        // The JC-130 ladder pins a readable minimum for the field wherever
+        // it is a field at all: 140 px from sm, 180 px from lg. In compact
+        // mode the row only has icon-sized slack left, so the expanded
+        // field spans the whole toolbar as an overlay instead of being
+        // squeezed to an unusable sliver (folding restores the icons).
+        <div
+          className={cn(
+            "relative min-w-0 flex-1 basis-56 min-[640px]:min-w-[140px] min-[1024px]:min-w-[180px]",
+            compactSearch &&
+              "absolute inset-y-0 left-0 right-0 z-20 rounded-lg bg-card shadow-sm",
+          )}
+        >
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={inputRef}
+            name="filter-search"
+            data-testid="filter-search-input"
+            value={query}
+            maxLength={LIMITS.query}
+            aria-describedby={
+              showRemaining(query.length, LIMITS.query)
+                ? "filter-query-limit"
+                : undefined
+            }
+            onChange={(e) =>
+              onChange((current) => ({ ...current, query: e.target.value }))
+            }
+            placeholder={t("filter.searchPlaceholder")}
+            aria-label={t("filter.searchAria")}
+            className="h-9 rounded-lg pl-9 pr-8"
+          />
+          <LimitCounter
+            id="filter-query-limit"
+            length={query.length}
+            limit={LIMITS.query}
+            position="below"
+            className="left-7"
+            testId="filter-query-limit"
+          />
+          {(query !== "" || (compactSearch && searchOpen)) && (
+            <button
+              type="button"
+              aria-label={
+                compactSearch
+                  ? t("filter.searchCollapseAria")
+                  : t("filter.reset")
+              }
+              onClick={() => {
+                if (compactSearch) {
+                  // Fold the field back; the query stays applied.
+                  setSearchOpen(false);
+                  return;
+                }
+                onChange((current) => ({ ...current, query: "" }));
+              }}
+              className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Faceted filters (labels, due date, creation date) */}
       <Popover
@@ -412,9 +481,16 @@ export function FilterBar({
             size="sm"
             data-testid="filter-facets-trigger"
             // 390px touch target: shadcn `sm` is 32px; touch screens get the
-            // 44px minimum while desktop keeps the compact toolbar.
+            // 44px minimum while desktop keeps the compact toolbar. Below lg
+            // the label and chevron hide and the badge sits as an overlay
+            // (JC-130 one-row toolbar).
             // Switch the foreground and background together when a facet is toggled.
-            className="max-lg:h-11 text-ui-body transition-none"
+            className={cn(
+              "relative max-lg:h-11 text-ui-body transition-none",
+              // shrink-0: an expanded search absorbs the row slack instead
+              // of squeezing this fixed 44px touch target.
+              iconFacets && "w-11 max-lg:shrink-0 max-lg:px-0",
+            )}
             aria-label={
               facetCount > 0
                 ? `${t("filter.filtersAria")} ${facetCount}`
@@ -422,23 +498,42 @@ export function FilterBar({
             }
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            {t("filter.filters")}{" "}
-            {facetCount > 0 && (
-              <span
-                data-testid="filter-facet-count"
-                className="flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
-              >
-                {facetCount}
-              </span>
+            {iconFacets ? (
+              <>
+                <span className="sr-only">
+                  {t("filter.filters")}
+                  {facetCount > 0 ? ` ${facetCount}` : ""}
+                </span>
+                {facetCount > 0 && (
+                  <span
+                    data-testid="filter-facet-count"
+                    className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
+                  >
+                    {facetCount}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                {t("filter.filters")}{" "}
+                {facetCount > 0 && (
+                  <span
+                    data-testid="filter-facet-count"
+                    className="flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
+                  >
+                    {facetCount}
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    facetCount > 0
+                      ? "text-secondary-foreground"
+                      : "text-muted-foreground",
+                  )}
+                />
+              </>
             )}
-            <ChevronDown
-              className={cn(
-                "h-3.5 w-3.5",
-                facetCount > 0
-                  ? "text-secondary-foreground"
-                  : "text-muted-foreground",
-              )}
-            />
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -762,34 +857,85 @@ export function FilterBar({
           </FilterSection>
         </PopoverContent>
       </Popover>
+    </div>
+  );
+}
 
-      {/* Result count + reset. Full-width and wrapping below sm: the saved
-          views trigger keeps 44 px + the 8 px toolbar gap, so the fixed-width
-          EN/RU row would otherwise clip on a 390 px phone. */}
-      {active && (
-        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto">
-          <span
-            data-testid="filter-match-count"
-            className="max-w-full whitespace-nowrap text-ui-meta text-muted-foreground"
-          >
-            {matchPending
-              ? t("filter.searchingServer")
-              : tp("filter.found", matchCount)}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="filter-reset"
-            onClick={() => {
-              onChange(EMPTY_FILTER);
-              setDayCalendarOpen(false);
-            }}
-          >
-            <X className="h-3.5 w-3.5" />
-            {t("filter.reset")}
-          </Button>
-        </div>
-      )}
+/**
+ * The filter result chrome: match count + reset, the removable facet chips
+ * and the drag-disabled hint. It renders as a sibling block below the toolbar
+ * row (JC-130), not as a toolbar flex item, so `board-toolbar` itself can
+ * stay a single `flex-nowrap` line at every width.
+ */
+interface FilterExtrasProps {
+  filter: CardFilter;
+  /** Board labels to name the label chips. */
+  labels: Label[];
+  /** The board id — assignee chips name members from the roster. */
+  boardId?: string;
+  /** Total number of matching cards across all columns (for the count). */
+  matchCount: number;
+  matchPending?: boolean;
+  onChange: (change: FilterChange) => void;
+}
+
+export function FilterExtras({
+  filter,
+  labels,
+  boardId,
+  matchCount,
+  matchPending = false,
+  onChange,
+}: FilterExtrasProps) {
+  const { t, tp, lang } = useI18n();
+  const members = useBoardMembersList(boardId);
+  if (!isFilterActive(filter)) return null;
+
+  const selectedLabels = filter.labelIds
+    .map((id) => labels.find((label) => label.id === id))
+    .filter((label): label is Label => label !== undefined);
+  const selectedAssignees = filter.assignees.map((userId) => ({
+    userId,
+    member: members.find((member) => member.userId === userId),
+  }));
+  const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
+  const clearEpicFacet = () =>
+    onChange((current) => ({
+      ...current,
+      epicIds: [],
+      hasEpic: false,
+      noEpic: false,
+    }));
+  const removeLabel = (labelId: string) =>
+    onChange((current) => {
+      const next = new Set(current.labelIds);
+      next.delete(labelId);
+      return { ...current, labelIds: [...next] };
+    });
+
+  return (
+    <div data-testid="filter-extras" className="mb-3 flex flex-col gap-2">
+      {/* Result count + reset. Right-aligned on every width; the saved views
+          trigger keeps 44 px + the toolbar gap beside it on the row above. */}
+      <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+        <span
+          data-testid="filter-match-count"
+          className="max-w-full whitespace-nowrap text-ui-meta text-muted-foreground"
+        >
+          {matchPending
+            ? t("filter.searchingServer")
+            : tp("filter.found", matchCount)}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          data-testid="filter-reset"
+          onClick={() => onChange(EMPTY_FILTER)}
+        >
+          <X className="h-3.5 w-3.5" />
+          {t("filter.reset")}
+        </Button>
+      </div>
 
       {/* Selected facets as removable chips. Every active facet is visible
           here — due, labels, creation date, priority, assignee and links —
@@ -843,7 +989,7 @@ export function FilterBar({
               <button
                 type="button"
                 aria-label={t("label.pickerRemove")}
-                onClick={() => toggleLabel(label.id, false)}
+                onClick={() => removeLabel(label.id)}
                 className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-border hover:text-foreground"
               >
                 <X className="h-3 w-3" />
@@ -1016,7 +1162,7 @@ export function FilterBar({
                 onClick={() =>
                   onChange((current) => ({ ...current, unassigned: false }))
                 }
-                className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-border hover:text-foreground"
+                className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -1069,11 +1215,9 @@ export function FilterBar({
       )}
 
       {/* Drag & drop hint */}
-      {active && (
-        <div className="flex w-full items-center gap-1.5 text-ui-meta text-muted-foreground">
-          {t("filter.dragDisabled")}
-        </div>
-      )}
+      <div className="flex w-full items-center gap-1.5 text-ui-meta text-muted-foreground">
+        {t("filter.dragDisabled")}
+      </div>
     </div>
   );
 }

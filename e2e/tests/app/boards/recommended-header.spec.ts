@@ -63,6 +63,23 @@ async function expectVisualOrder(
   }
 }
 
+/**
+ * Switches the board view whether the switcher renders segments (>=480 px)
+ * or the JC-130 single-button dropdown (<480 px).
+ */
+async function setView(
+  page: import("@playwright/test").Page,
+  id: string,
+): Promise<void> {
+  const segment = page.getByTestId(`view-${id}`);
+  if (await segment.isVisible()) {
+    await segment.click();
+    return;
+  }
+  await page.getByTestId("view-switcher").getByRole("button").first().click();
+  await page.getByTestId(`view-${id}`).click();
+}
+
 /** True when two layout boxes overlap on both axes. */
 function overlaps(
   a: { x: number; y: number; width: number; height: number },
@@ -103,7 +120,7 @@ async function documentAxe(page: import("@playwright/test").Page) {
 
 /** Full-page axe in Watch; the view switcher must stay mounted as the exit. */
 async function documentAxeInWatch(page: import("@playwright/test").Page) {
-  await page.getByTestId("view-watch").click();
+  await setView(page, "watch");
   await expect(page.getByTestId("watch-view")).toBeVisible();
   await expect(page.getByTestId("view-switcher")).toBeVisible();
   await documentAxe(page);
@@ -357,6 +374,10 @@ for (const width of [390, 768, 1024, 1920]) {
         );
         await expect(page.locator("html")).toHaveAttribute("lang", lang);
         await expect(page.getByTestId("view-switcher")).toBeVisible();
+        if (width < 640) {
+          // JC-130: the compact search expands in place before the row check.
+          await page.getByTestId("filter-search-expand").click();
+        }
         await expectVisualOrder(page, [...TOOLBAR_ROW]);
         expect(
           await page.evaluate(
@@ -391,18 +412,14 @@ test("Watch keeps the view switcher and returns to Board", async ({
   await seedBoard(board);
   await page.setViewportSize({ width: 1440, height: 900 });
   await board.open(page);
-  const views = page.getByRole("group", { name: "View", exact: true });
-  await views.getByRole("button", { name: "Watch" }).click();
+  await setView(page, "watch");
   await expect(page.getByTestId("watch-view")).toBeVisible();
   // The filter bar is gone, but its slim toolbar keeps the only way back.
   await expect(page.getByTestId("filter-search-region")).toHaveCount(0);
   await expect(page.getByTestId("view-switcher")).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("watch-view")).toBeVisible();
-  await page
-    .getByTestId("view-switcher")
-    .getByRole("button", { name: "Board", exact: true })
-    .click();
+  await setView(page, "board");
   await expect(page.getByTestId("filter-search-region")).toBeVisible();
   await expect(page.getByTestId("card-title")).toBeVisible();
 });
@@ -485,8 +502,7 @@ test("Watch status rail is a named focusable region at 390 and 768", async ({
   for (const width of [390, 768]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 390) await board.open(page);
-    const views = page.getByRole("group", { name: "View", exact: true });
-    await views.getByRole("button", { name: "Watch" }).click();
+    await setView(page, "watch");
     const status = page.getByRole("region", { name: "Board status" });
     await expect(status).toHaveAttribute("tabindex", "0");
     await status.focus();
@@ -496,10 +512,7 @@ test("Watch status rail is a named focusable region at 390 and 768", async ({
         (element) => element.scrollWidth - element.clientWidth,
       ),
     ).toBe(0);
-    await page
-      .getByTestId("view-switcher")
-      .getByRole("button", { name: "Board", exact: true })
-      .click();
+    await setView(page, "board");
   }
 });
 

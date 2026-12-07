@@ -13,7 +13,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { Epic } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
-import { FilterBar } from "@/components/board/FilterBar";
+import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
 import { DndBoard } from "@/components/board/DndBoard";
 import { useEpicCollapse } from "@/hooks/use-epic-collapse";
 import { buildBacklogRows, collectBacklogEpics } from "@/utils/backlog-rows";
@@ -1041,7 +1041,8 @@ export function BoardSection() {
         data-testid="board-main"
         tabIndex={-1}
         className={cn(
-          "flex min-h-0 w-full min-w-0 flex-1 flex-col px-4 pt-4 pb-4 outline-none sm:px-6",
+          // JC-130: phones tighten to px-3 so the one-row toolbar fits 320 px.
+          "flex min-h-0 w-full min-w-0 flex-1 flex-col px-3 pt-4 pb-4 outline-none sm:px-6",
           boardBackgroundById(background).className,
         )}
       >
@@ -1053,9 +1054,13 @@ export function BoardSection() {
         {/* The watch view reads the whole board feed; the card filter would
           contradict it, so search/Filters/saved views are hidden there. The
           view switcher always stays mounted — it is the only way back. */}
+        {/* JC-130: one nowrap row from filters to board appearance; the gap
+            ladder (4/6/8 px) and the compact controls keep it inside 320 px.
+            Result chrome (count, chips, hint) renders below via FilterExtras. */}
         <div
           data-testid="board-toolbar"
-          className="mb-3 flex min-w-0 flex-wrap items-center gap-2"
+          // relative: the compact search overlay (JC-130) spans this row.
+          className="relative mb-3 flex min-w-0 flex-nowrap items-center gap-1 min-[360px]:gap-1.5 sm:gap-2"
         >
           {view !== "watch" ? (
             <>
@@ -1065,8 +1070,6 @@ export function BoardSection() {
                   labels={board.labels}
                   epics={board.epics}
                   boardId={board.id}
-                  matchCount={matchCount}
-                  matchPending={serverPending}
                   onChange={setFilter}
                   openFacetsRef={openFiltersRef}
                 />
@@ -1094,6 +1097,16 @@ export function BoardSection() {
           {view !== "watch" ? <BoardSelectionToggle /> : null}
           {view !== "watch" ? <BoardAppearanceMenu /> : null}
         </div>
+        {view !== "watch" ? (
+          <FilterExtras
+            filter={filter}
+            labels={board.labels}
+            boardId={board.id}
+            matchCount={matchCount}
+            matchPending={serverPending}
+            onChange={setFilter}
+          />
+        ) : null}
         {serverPending ? (
           <p
             role="status"

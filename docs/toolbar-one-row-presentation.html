@@ -1,0 +1,1498 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Janosik — тулбар доски в одну строку (320→2560)</title>
+    <style>
+      :root {
+        --bg: #0b1220;
+        --stage: #0e1626;
+        --surface: #141f33;
+        --surface2: #1a2740;
+        --border: #243350;
+        --border-soft: #1c2a44;
+        --text: #e6edf7;
+        --muted: #8fa2bf;
+        --primary: #4f7cff;
+        --primary-soft: rgba(79, 124, 255, 0.16);
+        --ok: #2dd4a0;
+        --bad: #ff6b81;
+        --warn: #ffb454;
+        --radius: 10px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.45 -apple-system,
+          "Segoe UI",
+          Roboto,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+      }
+      code,
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 28px 20px 80px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 34px 0 10px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0 0 22px;
+        max-width: 900px;
+      }
+      .sub b {
+        color: var(--text);
+      }
+
+      /* ---------- controls ---------- */
+      .panel {
+        background: var(--stage);
+        border: 1px solid var(--border-soft);
+        border-radius: 14px;
+        padding: 16px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      .tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .tab {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 7px 14px;
+        font-size: 13px;
+        cursor: pointer;
+        transition: 0.15s;
+      }
+      .tab:hover {
+        color: var(--text);
+      }
+      .tab.on {
+        background: var(--primary-soft);
+        border-color: var(--primary);
+        color: #bcd0ff;
+        font-weight: 600;
+      }
+      .chips {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .chip {
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--muted);
+        border-radius: 8px;
+        padding: 5px 9px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .chip.on {
+        color: #bcd0ff;
+        border-color: var(--primary);
+        background: var(--primary-soft);
+      }
+      input[type="range"] {
+        width: 260px;
+        accent-color: var(--primary);
+      }
+      .wlabel {
+        font-size: 13px;
+        color: var(--text);
+        min-width: 74px;
+      }
+      .toggle {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        cursor: pointer;
+      }
+
+      /* ---------- stage ---------- */
+      .stagebar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 14px 0 8px;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .badge {
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid;
+      }
+      .badge.ok {
+        color: var(--ok);
+        border-color: rgba(45, 212, 160, 0.4);
+        background: rgba(45, 212, 160, 0.08);
+      }
+      .badge.bad {
+        color: var(--bad);
+        border-color: rgba(255, 107, 129, 0.4);
+        background: rgba(255, 107, 129, 0.08);
+      }
+      .badge.warn {
+        color: var(--warn);
+        border-color: rgba(255, 180, 84, 0.4);
+        background: rgba(255, 180, 84, 0.08);
+      }
+      .stage {
+        background:
+          linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+          linear-gradient(
+            90deg,
+            rgba(148, 163, 184, 0.05) 1px,
+            transparent 1px
+          ),
+          var(--stage);
+        background-size:
+          28px 28px,
+          28px 28px,
+          auto;
+        border: 1px solid var(--border-soft);
+        border-radius: 14px;
+        padding: 26px 18px 30px;
+        display: flex;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .frame {
+        transform-origin: top center;
+      }
+      .ruler {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 11px;
+        margin: 0 0 8px;
+      }
+      .ruler .line {
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+
+      /* ---------- mock app ---------- */
+      .mock {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+      }
+      .mockheader {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 52px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--border-soft);
+        background: rgba(20, 31, 51, 0.6);
+      }
+      .logo {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #39c1ff, #4f7cff);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-weight: 800;
+        font-size: 13px;
+      }
+      .mockheader .title {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .mockheader .sp {
+        flex: 1;
+      }
+      .hbtn {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+      .hbtn:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+      .mockbody {
+        padding: 14px 16px 18px;
+      }
+      @media (max-width: 639px) {
+        .mockbody {
+          padding: 14px 12px 18px;
+        }
+      }
+
+      /* ---------- toolbar mock ---------- */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+        position: relative;
+      }
+      .toolbar.fw-wrap {
+        flex-wrap: wrap;
+      }
+      .toolbar.fw-nowrap {
+        flex-wrap: nowrap;
+      }
+      .toolbar.fw-scroll {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--border) transparent;
+        padding-bottom: 6px;
+        -webkit-mask-image: linear-gradient(90deg, #000 0, #000 100%);
+        mask-image: linear-gradient(90deg, #000 0, #000 100%);
+      }
+      .toolbar.fw-scroll.faded {
+        -webkit-mask-image: linear-gradient(
+          90deg,
+          transparent 0,
+          #000 24px,
+          #000 calc(100% - 24px),
+          transparent 100%
+        );
+        mask-image: linear-gradient(
+          90deg,
+          transparent 0,
+          #000 24px,
+          #000 calc(100% - 24px),
+          transparent 100%
+        );
+      }
+      .toolbar::-webkit-scrollbar {
+        height: 6px;
+      }
+      .toolbar::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 3px;
+      }
+
+      .tb {
+        height: 44px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0 12px;
+        font-size: 12.5px;
+        cursor: pointer;
+        flex: none;
+        position: relative;
+        transition: background 0.15s;
+      }
+      .tb:hover {
+        background: var(--surface2);
+      }
+      .tb.icon {
+        width: 44px;
+        padding: 0;
+        justify-content: center;
+      }
+      .tb.icon.sm {
+        width: 36px;
+      }
+      .tb.icon.xs {
+        width: 32px;
+        height: 36px;
+      }
+      .tb svg {
+        flex: none;
+      }
+      .tb .badgecount {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        min-width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: var(--primary);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 4px;
+      }
+      .tb.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+      .tb.ghost:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+
+      .search {
+        position: relative;
+        flex: 1 1 224px;
+        min-width: 0;
+        height: 44px;
+      }
+      .search .field {
+        position: absolute;
+        inset: 0;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .search .field svg {
+        flex: none;
+      }
+      .search .field .ph {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .search.compact {
+        flex: none;
+        width: 44px;
+      }
+      .search.compact .field {
+        padding: 0;
+        justify-content: center;
+        color: var(--muted);
+      }
+      .search.compact .field .ph {
+        display: none;
+      }
+      .search.compact.expanded {
+        width: auto;
+        flex: 1 1 224px;
+      }
+      .search.compact.expanded .field {
+        padding: 0 10px;
+        justify-content: flex-start;
+      }
+      .search.compact.expanded .field .ph {
+        display: block;
+      }
+      .search.compact.expanded .field .close {
+        display: flex;
+      }
+      .search .field .close {
+        display: none;
+        margin-left: auto;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+      }
+      .search .field .close:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+
+      .switcher {
+        display: flex;
+        gap: 2px;
+        padding: 4px;
+        border: 1px solid var(--border);
+        border-radius: 11px;
+        background: var(--surface);
+        flex: none;
+      }
+      .seg {
+        height: 36px;
+        min-width: 36px;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 8px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .seg:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+      .seg.on {
+        background: var(--primary-soft);
+        color: #8fb0ff;
+      }
+      .seg .lbl {
+        display: none;
+      }
+      .switcher.labels .seg .lbl {
+        display: inline;
+      }
+      .switcher.labels .seg {
+        padding: 0 10px;
+      }
+
+      .morepanel {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 6px);
+        width: 230px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 11px;
+        padding: 6px;
+        z-index: 30;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+        display: none;
+      }
+      .morepanel.open {
+        display: block;
+      }
+      .morepanel button {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        gap: 9px;
+        border: none;
+        background: transparent;
+        color: var(--text);
+        border-radius: 7px;
+        padding: 9px 10px;
+        font-size: 12.5px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .morepanel button:hover {
+        background: var(--surface2);
+      }
+      .morepanel .note {
+        padding: 6px 10px 8px;
+        font-size: 11px;
+        color: var(--muted);
+        border-top: 1px solid var(--border-soft);
+        margin-top: 4px;
+      }
+
+      /* measure tags */
+      .mtag {
+        position: absolute;
+        left: 50%;
+        top: calc(100% + 3px);
+        transform: translateX(-50%);
+        font-size: 9.5px;
+        color: var(--warn);
+        white-space: nowrap;
+        z-index: 5;
+        pointer-events: none;
+      }
+      .measure .mwrap {
+        position: relative;
+      }
+
+      /* ---------- columns mock ---------- */
+      .cols {
+        display: flex;
+        gap: 12px;
+        min-width: 0;
+      }
+      .col {
+        flex: 1;
+        min-width: 0;
+        background: rgba(20, 31, 51, 0.55);
+        border: 1px solid var(--border-soft);
+        border-radius: 11px;
+        padding: 9px;
+      }
+      .colhead {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        margin: 1px 2px 9px;
+      }
+      .colhead .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+      .colhead .n {
+        margin-left: auto;
+        font-weight: 500;
+        font-size: 11px;
+        background: var(--surface2);
+        border-radius: 999px;
+        padding: 1px 7px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border-soft);
+        border-radius: 8px;
+        padding: 8px 9px;
+        margin-bottom: 7px;
+        font-size: 12px;
+      }
+      .card .tags {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 6px;
+      }
+      .card .tag {
+        height: 6px;
+        width: 26px;
+        border-radius: 3px;
+      }
+      .card .meta {
+        display: flex;
+        gap: 6px;
+        margin-top: 7px;
+        align-items: center;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .card .av {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #f472b6, #a78bfa);
+      }
+
+      /* ---------- tables ---------- */
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 12.5px;
+      }
+      th,
+      td {
+        border: 1px solid var(--border-soft);
+        padding: 7px 10px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: var(--surface);
+        color: var(--muted);
+        font-weight: 600;
+      }
+      td.num {
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .pill {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 2px 9px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .pill.g {
+        background: rgba(45, 212, 160, 0.12);
+        color: var(--ok);
+      }
+      .pill.r {
+        background: rgba(255, 107, 129, 0.12);
+        color: var(--bad);
+      }
+      .pill.y {
+        background: rgba(255, 180, 84, 0.12);
+        color: var(--warn);
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 900px) {
+        .grid2 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .cardbox {
+        background: var(--stage);
+        border: 1px solid var(--border-soft);
+        border-radius: 14px;
+        padding: 16px;
+      }
+      .cardbox h3 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+      .cardbox ul {
+        margin: 6px 0 0;
+        padding-left: 18px;
+        color: var(--muted);
+      }
+      .cardbox li {
+        margin: 4px 0;
+      }
+      .cardbox li b {
+        color: var(--text);
+      }
+      .kbd {
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 5px;
+        font-size: 11px;
+        background: var(--surface);
+      }
+      .hidden-sweep {
+        position: absolute;
+        left: -99999px;
+        top: 0;
+        visibility: hidden;
+      }
+      .foot {
+        margin-top: 26px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Тулбар доски в одну строку — от 320 до 2560&nbsp;px</h1>
+      <p class="sub">
+        Сейчас на мобилке тулбар (поиск → фильтры → сохранённые виды →
+        переключатель вида → «Выбрать» → «внешний вид доски») распадается на
+        <b>3–4 строки</b> (320–430 px), на 540–1024 px — на <b>2</b>, и одна
+        строка появляется только с 1280 px. Ниже живой макет: переключи вариант
+        и ширину — строки считаются настоящим flexbox'ом, а не на глаз. Замеры
+        «Сейчас» сняты с работающего приложения (board
+        <span class="mono">/board/…</span>, 07.12.2026).
+      </p>
+
+      <div class="panel">
+        <div class="row" style="justify-content: space-between">
+          <div class="tabs" id="tabs">
+            <button class="tab" data-v="current">Сейчас (как в проде)</button>
+            <button class="tab on" data-v="A">
+              Вариант A · иконки + поиск по тапу
+            </button>
+            <button class="tab" data-v="B">Вариант B · scroll-rail</button>
+            <button class="tab" data-v="C">Вариант C · overflow «⋯»</button>
+          </div>
+          <label class="toggle"
+            ><input type="checkbox" id="measures" /> показать ширины
+            контролов</label
+          >
+        </div>
+        <div class="row" style="margin-top: 12px">
+          <input
+            type="range"
+            id="slider"
+            min="320"
+            max="2560"
+            step="10"
+            value="390"
+          />
+          <span class="wlabel mono" id="wlabel">390 px</span>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+
+      <div class="stagebar">
+        <div class="row">
+          <span class="badge ok" id="badge-rows">— строк</span>
+          <span class="badge warn" id="badge-fit" style="display: none">—</span>
+        </div>
+        <span
+          class="sub"
+          style="margin: 0; font-size: 12px"
+          id="stage-note"
+        ></span>
+      </div>
+
+      <div class="stage" id="stage"></div>
+
+      <h2>Сводная таблица: строки на всех разрешениях</h2>
+      <div class="panel" style="overflow-x: auto">
+        <table id="sweep">
+          <thead>
+            <tr>
+              <th>Ширина</th>
+              <th>Сейчас</th>
+              <th>A · иконки</th>
+              <th>B · scroll</th>
+              <th>C · overflow</th>
+              <th>Примечание</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h2>Что что делает</h2>
+      <div class="grid2">
+        <div class="cardbox">
+          <h3>
+            Вариант A — иконки + раскрывающийся поиск
+            <span class="pill g">рекомендую</span>
+          </h3>
+          <ul>
+            <li>
+              <b>&lt;480 px:</b> всё в 44-px иконки; переключатель вида → одна
+              кнопка «текущий вид ▾» (меню из 4 видов). Поиск — иконка, по тапу
+              разворачивается в поле прямо в строке (X / Esc сворачивает). Сумма
+              при 320: 6×44 + 5×4 = <b>284 ≤ 294</b> px (pad 12+12, gap 4); с
+              360 gap 6: 294 ≤ 334.
+            </li>
+            <li>
+              <b>480–639:</b> переключатель обратно в 4 иконки (188 px): 44×5 +
+              188 + гaps = 448 ≤ 456 при 480.
+            </li>
+            <li>
+              <b>640–1023:</b> поиск снова поле (flex-1, min 140), остальное
+              иконками; подписей видов нет — они и так дублируются в
+              меню/заголовке.
+            </li>
+            <li>
+              <b>≥1024:</b> подписи возвращаются, но
+              <span class="kbd">flex-nowrap</span> +
+              <span class="kbd">min-w-0</span> у поиска — чинится заодно баг
+              «внешний вид» на второй строке на 1024 px.
+            </li>
+            <li>
+              Плюсы: ничего не прячется в скролл, все touch-таргеты 44 px, одна
+              строка гарантирована арифметикой, а не «повезёт».
+            </li>
+            <li>
+              Минусы: больше брейкпоинтной логики; иконка фильтра/выбора требует
+              aria-label и тултипа.
+            </li>
+          </ul>
+        </div>
+        <div class="cardbox">
+          <h3>Вариант B — одна строка с горизонтальным скроллом</h3>
+          <ul>
+            <li>
+              Одна правка класса:
+              <span class="kbd">flex-wrap → flex-nowrap + overflow-x:auto</span>
+              + fade по краям. Все контролы текущего размера, ничего не
+              теряется.
+            </li>
+            <li>
+              Плюсы: минимальный диф, ноль новой логики, работает на любой
+              ширине по построению.
+            </li>
+            <li>
+              Минусы: на 390 px «Выбрать» и «внешний вид» досматриваются свайпом
+              (при 390 нужно прокрутить ≈417 px); скролл-полоса под тулбаром;
+              легкомысленные тапы по краям прокручивают, а не нажимают.
+            </li>
+            <li>
+              Годится как <b>страховка</b>: даже в варианте A строка не должна
+              переполняться — но если переполнится (длинный RU-текст фильтра),
+              B-поведение спасает.
+            </li>
+          </ul>
+        </div>
+        <div class="cardbox">
+          <h3>Вариант C — ряд + overflow «⋯»</h3>
+          <ul>
+            <li>
+              В строке: поиск (flex-1) + фильтры + переключатель вида + «⋯».
+              Сохранённые виды, «Выбрать» и «внешний вид» переезжают в меню «⋯»
+              на мобиле.
+            </li>
+            <li>
+              320 px: 90 + 44 + 44 + 44 + 18 = <b>240 ≤ 288</b> — с запасом; 390
+              px — 240 ≤ 358.
+            </li>
+            <li>
+              Плюсы: самая чистая строка, минимум глазомера; паттерн Trello.
+            </li>
+            <li>
+              Минусы: три kontrola на тап глубже; «Выбрать» — не так часто, но
+              всё же действие, а не настройка; нужен бейдж активного фильтра,
+              чтобы меню не было «чёрным ящиком».
+            </li>
+          </ul>
+        </div>
+        <div class="cardbox">
+          <h3>Общее для всех вариантов</h3>
+          <ul>
+            <li>
+              <b>Активные фильтры-чипы</b> и счётчик «N карточек» — отдельная
+              вторая строка <i>намеренно</i>: это результат фильтрации, а не
+              контролы. В таблице не учитываются (как и сейчас).
+            </li>
+            <li>
+              Touch-таргеты <b>44×44</b> сохраняются во всех иконках (&lt;1024
+              px).
+            </li>
+            <li>
+              Поиск по тапу (A): фокус в поле сразу, Esc/X сворачивают, query
+              сохраняется при сворачивании (иконка получает бейдж «есть
+              запрос»).
+            </li>
+            <li>
+              Десктоп ≥1280 не меняется ни в одном варианте, кроме
+              <span class="kbd">nowrap</span>-фикса на 1024.
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <h2>Аудит «Сейчас» (замер живого приложения)</h2>
+      <div class="panel" style="overflow-x: auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Ширина</th>
+              <th>Строк</th>
+              <th>Что на строках</th>
+            </tr>
+          </thead>
+          <tbody id="audit"></tbody>
+        </table>
+      </div>
+
+      <p class="foot">
+        Макет — честный flexbox с теми же размерами, что замерены в проде (поиск
+        basis 224, фильтры 131×44, saved-views 44, switcher 188/412, «Выбрать»
+        104, внешний вид 44/32, gap 8, pad 16/24 = px-4/px-6). Переключение
+        вариантов пересчитывает таблицу свайпа реальным рендером, а не
+        константами.
+      </p>
+    </div>
+
+    <div class="hidden-sweep" id="sweepbox"></div>
+
+    <script>
+      "use strict";
+      /* ---------------- icons ---------------- */
+      const I = {
+        search:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+        sliders:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>',
+        bookmark:
+          '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+        kanban:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg>',
+        calendar:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+        table:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/></svg>',
+        eye: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
+        checks:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 1.5 1.5L7.5 4M3 13l1.5 1.5L7.5 11M3 20l1.5 1.5L7.5 18M11 7h10M11 14h10M11 21h7"/></svg>',
+        monitor:
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+        chevron:
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>',
+        x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+        dots: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+        bell: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+      };
+      const VIEWS = [
+        { id: "board", icon: "kanban", lbl: "Доска" },
+        { id: "calendar", icon: "calendar", lbl: "Календарь" },
+        { id: "table", icon: "table", lbl: "Таблица" },
+        { id: "watch", icon: "eye", lbl: "Наблюдение" },
+      ];
+
+      /* ---------------- layout spec (widths measured in prod) ---------------- */
+      function spec(w, v) {
+        const phone = w < 640,
+          tablet = w >= 640 && w < 1024,
+          desk = w >= 1024;
+        // prod: main has px-4 below sm and px-6 from sm up; A/C tighten phones to px-3
+        const gap = (v === "A" || v === "C") && phone ? (w < 360 ? 4 : 6) : 8;
+        const pad =
+          v === "current" || v === "B" ? (phone ? 32 : 48) : phone ? 24 : 48;
+        const items = [];
+        if (v === "current" || v === "B") {
+          items.push({
+            k: "search",
+            flex: "1 1 224px",
+            min: v === "B" ? 140 : 0,
+          });
+          items.push({ k: "btn", w: 131, icon: "sliders", label: "Фильтры" });
+          items.push({
+            k: "icon",
+            w: desk ? 36 : 44,
+            icon: "bookmark",
+            title: "Сохранённые виды",
+          });
+          items.push({
+            k: "switcher",
+            mode: phone ? "icons" : "labels",
+            w: phone ? 188 : 412,
+          });
+          items.push({ k: "btn", w: 104, icon: "checks", label: "Выбрать" });
+          items.push({
+            k: "icon",
+            w: desk ? 32 : 44,
+            icon: "monitor",
+            title: "Внешний вид доски",
+          });
+          return { items, wrap: true, scroll: v === "B", gap, pad };
+        }
+        if (v === "A") {
+          if (phone) {
+            items.push({
+              k: "searchicon",
+              w: 44,
+              expand: true,
+              title: "Поиск",
+            });
+            items.push({ k: "icon", w: 44, icon: "sliders", title: "Фильтры" });
+            items.push({
+              k: "icon",
+              w: 44,
+              icon: "bookmark",
+              title: "Сохранённые виды",
+            });
+            items.push(
+              w < 480
+                ? { k: "switcher", mode: "dropdown", w: 44 }
+                : { k: "switcher", mode: "icons", w: 188 },
+            );
+            items.push({ k: "icon", w: 44, icon: "checks", title: "Выбрать" });
+            items.push({
+              k: "icon",
+              w: 44,
+              icon: "monitor",
+              title: "Внешний вид доски",
+            });
+          } else if (tablet) {
+            items.push({ k: "search", flex: "1 1 224px", min: 140 });
+            items.push({ k: "icon", w: 44, icon: "sliders", title: "Фильтры" });
+            items.push({
+              k: "icon",
+              w: 44,
+              icon: "bookmark",
+              title: "Сохранённые виды",
+            });
+            items.push({ k: "switcher", mode: "icons", w: 188 });
+            items.push({ k: "icon", w: 44, icon: "checks", title: "Выбрать" });
+            items.push({
+              k: "icon",
+              w: 44,
+              icon: "monitor",
+              title: "Внешний вид доски",
+            });
+          } else {
+            items.push({ k: "search", flex: "1 1 224px", min: 180 });
+            items.push({ k: "btn", w: 131, icon: "sliders", label: "Фильтры" });
+            items.push({
+              k: "icon",
+              w: 36,
+              icon: "bookmark",
+              title: "Сохранённые виды",
+            });
+            items.push({ k: "switcher", mode: "labels", w: 412 });
+            items.push({ k: "btn", w: 104, icon: "checks", label: "Выбрать" });
+            items.push({
+              k: "icon",
+              w: 32,
+              icon: "monitor",
+              title: "Внешний вид доски",
+            });
+          }
+          return { items, wrap: false, scroll: false, gap, pad };
+        }
+        /* C */
+        items.push({
+          k: "search",
+          flex: "1 1 224px",
+          min: phone ? 90 : tablet ? 140 : 180,
+        });
+        items.push(
+          phone
+            ? { k: "icon", w: 44, icon: "sliders", title: "Фильтры" }
+            : { k: "btn", w: 131, icon: "sliders", label: "Фильтры" },
+        );
+        items.push(
+          w < 480
+            ? { k: "switcher", mode: "dropdown", w: 44 }
+            : {
+                k: "switcher",
+                mode: desk ? "labels" : "icons",
+                w: desk ? 412 : 188,
+              },
+        );
+        items.push({
+          k: "icon",
+          w: desk ? 32 : 44,
+          icon: "dots",
+          title: "Ещё",
+          more: true,
+        });
+        return { items, wrap: false, scroll: false, gap, pad };
+      }
+
+      /* ---------------- renderer ---------------- */
+      let ui = { searchOpen: false, moreOpen: false };
+      function el(tag, cls, html) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (html != null) e.innerHTML = html;
+        return e;
+      }
+
+      function toolbarNode(w, v, forStage) {
+        const s = spec(w, v);
+        const tb = el(
+          "div",
+          "toolbar " +
+            (s.scroll ? "fw-scroll" : s.wrap ? "fw-wrap" : "fw-nowrap"),
+        );
+        tb.style.gap = s.gap + "px";
+        // mock border (1px×2) + main padding — the real flex line box of the board page
+        tb.style.width = w - 2 - s.pad + "px";
+        tb.dataset.variant = v;
+        for (const it of s.items) {
+          const n = itemNode(it, w, v, forStage);
+          if (n) tb.appendChild(n);
+        }
+        if (v === "C" && ui.moreOpen && forStage) {
+          const p = el("div", "morepanel open");
+          p.innerHTML =
+            "<button>" +
+            I.bookmark +
+            'Сохранённые виды<span style="margin-left:auto;color:var(--muted);font-size:11px">3</span></button>' +
+            "<button>" +
+            I.checks +
+            "Выбрать карточки</button>" +
+            "<button>" +
+            I.monitor +
+            "Внешний вид доски</button>" +
+            '<div class="note">На узких экранах эти три контрола живут здесь — строка остаётся одной.</div>';
+          tb.appendChild(p);
+        }
+        return tb;
+      }
+
+      function itemNode(it, w, v, forStage) {
+        const desk = w >= 1024;
+        let n;
+        if (it.k === "search") {
+          n = el("div", "search mwrap");
+          if (it.min) n.style.minWidth = it.min + "px";
+          n.style.flex = it.flex;
+          n.innerHTML =
+            '<div class="field">' +
+            I.search +
+            '<span class="ph">Поиск по названию, описанию, меткам, чек-листам…</span></div>';
+        } else if (it.k === "searchicon") {
+          n = el(
+            "div",
+            "search compact mwrap" +
+              (ui.searchOpen && forStage ? " expanded" : ""),
+          );
+          n.innerHTML =
+            '<div class="field js-searchexpand" title="Поиск">' +
+            I.search +
+            '<span class="ph">Поиск…</span><span class="close js-searchclose" title="Свернуть">' +
+            I.x +
+            "</span></div>";
+          if (forStage)
+            n.addEventListener("click", (ev) => {
+              if (ev.target.closest(".js-searchclose")) {
+                ui.searchOpen = false;
+                redraw();
+                return;
+              }
+              if (!ev.target.closest(".js-searchexpand")) return;
+              ui.searchOpen = !ui.searchOpen;
+              redraw();
+            });
+        } else if (it.k === "btn") {
+          n = el("button", "tb mwrap");
+          n.style.width = it.w + "px";
+          n.innerHTML =
+            I[it.icon] +
+            "<span>" +
+            it.label +
+            "</span>" +
+            (it.icon === "sliders" ? I.chevron : "");
+        } else if (it.k === "icon") {
+          n = el(
+            "button",
+            "tb icon mwrap" +
+              (desk && it.w === 36 ? " sm" : "") +
+              (it.w === 32 ? " xs" : ""),
+          );
+          n.title = it.title || "";
+          n.innerHTML = I[it.icon];
+          if (it.more && forStage)
+            n.addEventListener("click", () => {
+              ui.moreOpen = !ui.moreOpen;
+              redraw();
+            });
+        } else if (it.k === "switcher") {
+          n = el(
+            "div",
+            "switcher mwrap" + (it.mode === "labels" ? " labels" : ""),
+          );
+          if (it.mode === "dropdown") {
+            n.innerHTML =
+              '<button class="seg on" title="Вид: Доска">' +
+              I.kanban +
+              I.chevron +
+              "</button>";
+          } else {
+            n.innerHTML = VIEWS.map(
+              (vi, idx) =>
+                '<button class="seg' +
+                (idx === 0 ? " on" : "") +
+                '" title="' +
+                vi.lbl +
+                '">' +
+                I[vi.icon] +
+                (it.mode === "labels"
+                  ? '<span class="lbl">' + vi.lbl + "</span>"
+                  : "") +
+                "</button>",
+            ).join("");
+          }
+          n.style.width = it.w + "px";
+        }
+        if (n && document.getElementById("measures").checked) {
+          const tag = el("span", "mtag");
+          tag.textContent = it.w
+            ? it.w + "px"
+            : it.k === "search"
+              ? "flex 1 1 224"
+              : "44px";
+          n.appendChild(tag);
+          n.classList.add("measure");
+        }
+        return n;
+      }
+
+      function mockNode(w, v, forStage) {
+        const m = el("div", "mock");
+        const head = el("div", "mockheader");
+        head.innerHTML =
+          '<div class="logo">J</div><span class="title">Janosik core</span><span class="sp"></span>' +
+          '<button class="hbtn" title="Агент">' +
+          I.kanban +
+          '</button><button class="hbtn" title="Уведомления">' +
+          I.bell +
+          "</button>" +
+          '<button class="hbtn" title="Меню">' +
+          I.dots +
+          "</button>";
+        const body = el("div", "mockbody");
+        body.style.paddingLeft = spec(w, v).pad / 2 + "px";
+        body.style.paddingRight = spec(w, v).pad / 2 + "px";
+        body.appendChild(toolbarNode(w, v, forStage));
+        const cols = el("div", "cols");
+        cols.innerHTML =
+          '<div class="col"><div class="colhead"><span class="dot" style="background:#4f7cff"></span>Backlog<span class="n">37</span></div>' +
+          '<div class="card"><div class="tags"><span class="tag" style="background:#f472b6"></span><span class="tag" style="background:#34d399"></span></div>Эпик: публичный share</div>' +
+          '<div class="card">Тулбар: одна строка<div class="meta"><span class="av"></span>JC-130</div></div></div>' +
+          '<div class="col"><div class="colhead"><span class="dot" style="background:#a78bfa"></span>Doing<span class="n">6</span></div>' +
+          '<div class="card">Мобильный хедер<div class="meta"><span class="av"></span>JC-128</div></div>' +
+          '<div class="card">Ревью #438<div class="meta"><span class="av"></span>merged</div></div></div>';
+        body.appendChild(cols);
+        m.appendChild(head);
+        m.appendChild(body);
+        return m;
+      }
+
+      /* ---------------- stage ---------------- */
+      const PRESETS = [
+        320, 360, 390, 430, 540, 640, 768, 834, 1024, 1280, 1440, 1920, 2560,
+      ];
+      const state = { w: 390, v: "A" };
+
+      function countRows(tb) {
+        const kids = [...tb.children].filter(
+          (c) => !c.classList.contains("morepanel") && c.offsetWidth > 0,
+        );
+        // align-items:center gives same-row items different offsetTop — cluster by vertical overlap
+        const rects = kids
+          .map((c) => ({ t: c.offsetTop, b: c.offsetTop + c.offsetHeight }))
+          .sort((a, b) => a.t - b.t);
+        let rows = 0,
+          curB = -1;
+        for (const r of rects) {
+          if (r.t >= curB) rows++;
+          curB = Math.max(curB, r.b);
+        }
+        return rows || 1;
+      }
+
+      function redraw() {
+        const stage = document.getElementById("stage");
+        stage.innerHTML = "";
+        const frame = el("div", "frame");
+        const mock = mockNode(state.w, state.v, true);
+        frame.appendChild(mock);
+        const ruler = el(
+          "div",
+          "ruler",
+          '<span class="mono">' +
+            state.w +
+            ' px</span><span class="line"></span><span>' +
+            (state.w < 640 ? "phone" : state.w < 1024 ? "tablet" : "desktop") +
+            " · gap " +
+            spec(state.w, state.v).gap +
+            "px · pad " +
+            spec(state.w, state.v).pad +
+            "px</span>",
+        );
+        frame.insertBefore(ruler, frame.firstChild);
+        stage.appendChild(frame);
+        // scale down wide widths so the whole frame fits the stage
+        const stageW = stage.clientWidth - 36;
+        const scale = Math.min(1, stageW / (state.w + 2));
+        frame.style.transform = "scale(" + scale + ")";
+        frame.style.width = state.w + 2 + "px";
+        frame.style.marginBottom = (scale - 1) * frame.offsetHeight + "px";
+
+        const tb = mock.querySelector(".toolbar");
+        const rows = countRows(tb);
+        const badge = document.getElementById("badge-rows");
+        badge.textContent =
+          rows + (rows === 1 ? " строка ✓" : rows + " строки ✗");
+        badge.className = "badge " + (rows === 1 ? "ok" : "bad");
+        const fit = document.getElementById("badge-fit");
+        const over = tb.scrollWidth - tb.clientWidth;
+        if (state.v === "B" && over > 0) {
+          fit.style.display = "";
+          fit.className = "badge warn";
+          fit.textContent =
+            "↔ прокрутка " + Math.round(over) + " px (по построению)";
+        } else if (state.v !== "B" && over > 0) {
+          fit.style.display = "";
+          fit.className = "badge bad";
+          fit.textContent =
+            "переполнение " + Math.round(over) + " px — не должно быть";
+        } else {
+          fit.style.display = "none";
+        }
+        tb.classList.toggle(
+          "faded",
+          state.v === "B" && tb.scrollWidth > tb.clientWidth,
+        );
+        document.getElementById("stage-note").textContent = noteFor(
+          state.w,
+          state.v,
+          rows,
+        );
+        document.getElementById("wlabel").textContent = state.w + " px";
+        document
+          .querySelectorAll("#chips .chip")
+          .forEach((c) => c.classList.toggle("on", +c.dataset.w === state.w));
+        buildSweep();
+      }
+
+      function noteFor(w, v, rows) {
+        if (v === "current")
+          return "Как в проде: flex-wrap, поиск basis-224 забирает строку, остальное сыпется вниз.";
+        if (v === "A")
+          return w < 480
+            ? "Иконки + dropdown вида + поиск по тапу. При 320 сумма 284 px ≤ 294 — влезает."
+            : w < 640
+              ? "Иконки + 4 вида. Поиск по тапу разворачивается в поле в той же строке."
+              : w < 1024
+                ? "Поиск поле (min 140), контролы иконками, подписи видов скрыты."
+                : "Подписи вернулись + nowrap: чинится 2-я строка «внешнего вида» на 1024 px.";
+        if (v === "B")
+          return "Одна строка всегда, хвост — свайп/скролл с fade по краям.";
+        return "Поиск + фильтры + вид в строке; saved-views / «Выбрать» / внешний вид — в «⋯».";
+      }
+
+      /* ---------------- sweep table ---------------- */
+      function buildSweep() {
+        const box = document.getElementById("sweepbox");
+        box.innerHTML = "";
+        const tbody = document.querySelector("#sweep tbody");
+        tbody.innerHTML = "";
+        for (const w of PRESETS) {
+          const cells = [];
+          for (const v of ["current", "A", "B", "C"]) {
+            const tb = toolbarNode(w, v, false);
+            box.appendChild(tb);
+            const rows = countRows(tb);
+            const over = tb.scrollWidth - tb.clientWidth;
+            box.removeChild(tb);
+            let pill, title;
+            if (v === "B") {
+              pill =
+                '<span class="pill g">1</span>' +
+                (over > 0
+                  ? ' <span class="pill y">↔' + Math.round(over) + "</span>"
+                  : "");
+              title =
+                "1 строка, скролл " +
+                (over > 0 ? Math.round(over) + " px" : "не нужен");
+            } else {
+              pill =
+                '<span class="pill ' +
+                (rows === 1 ? "g" : "r") +
+                '">' +
+                rows +
+                "</span>";
+              title = rows === 1 ? "1 строка" : rows + " строки";
+              if (over > 0)
+                title += " (переполнение " + Math.round(over) + " px!)";
+            }
+            cells.push(
+              '<td class="num" title="' + title + '">' + pill + "</td>",
+            );
+          }
+          const note = PRESET_NOTE[w] || "";
+          tbody.insertAdjacentHTML(
+            "beforeend",
+            '<tr><td class="mono">' +
+              w +
+              "</td>" +
+              cells.join("") +
+              '<td style="color:var(--muted)">' +
+              note +
+              "</td></tr>",
+          );
+        }
+      }
+      const PRESET_NOTE = {
+        320: "4 строки: поиск / фильтры+закладка / виды / выбрать+внешний вид",
+        360: "4 строки — кейс со скриншота: виды+«Выбрать» вместе, внешний вид один",
+        390: "3 строки: поиск / фильтры+закладка / виды+выбрать+внешний вид",
+        430: "3 строки: поиск делит строку с фильтрами",
+        540: "2 строки",
+        640: "2 строки; подписи видов включаются (412 px)",
+        768: "2 строки",
+        834: "2 строки",
+        1024: "2 строки: «внешний вид» уходит на вторую",
+        1280: "1 строка — впервые",
+        1440: "1 строка",
+        1920: "1 строка",
+        2560: "1 строка",
+      };
+
+      /* ---------------- audit table ---------------- */
+      const AUDIT = [
+        [320, 4, "поиск · фильтры+закладка · виды · выбрать+внешний вид"],
+        [
+          360,
+          4,
+          "поиск · фильтры+закладка · виды+выбрать · внешний вид — кейс со скриншота",
+        ],
+        [390, 3, "поиск · фильтры+закладка · виды+выбрать+внешний вид"],
+        [430, 3, "поиск+фильтры · виды+закладка+выбрать · внешний вид"],
+        [540, 2, "поиск+фильтры+закладка · виды+выбрать+внешний вид"],
+        [640, 2, "то же, виды с подписями 412 px"],
+        [768, 2, "то же"],
+        [834, 2, "то же"],
+        [1024, 2, "ряд · внешний вид на второй строке"],
+        [1280, 1, "—"],
+        [1440, 1, "—"],
+        [1920, 1, "—"],
+        [2560, 1, "—"],
+      ];
+      document.getElementById("audit").innerHTML = AUDIT.map(
+        ([w, r, n]) =>
+          '<tr><td class="mono">' +
+          w +
+          '</td><td class="num"><span class="pill ' +
+          (r === 1 ? "g" : "r") +
+          '">' +
+          r +
+          '</span></td><td style="color:var(--muted)">' +
+          n +
+          "</td></tr>",
+      ).join("");
+
+      /* ---------------- controls ---------------- */
+      const chips = document.getElementById("chips");
+      chips.innerHTML = PRESETS.map(
+        (w) =>
+          '<button class="chip mono" data-w="' + w + '">' + w + "</button>",
+      ).join("");
+      chips.addEventListener("click", (e) => {
+        const c = e.target.closest(".chip");
+        if (!c) return;
+        state.w = +c.dataset.w;
+        ui.searchOpen = false;
+        ui.moreOpen = false;
+        document.getElementById("slider").value = state.w;
+        redraw();
+      });
+      document.getElementById("slider").addEventListener("input", (e) => {
+        state.w = +e.target.value;
+        ui.searchOpen = false;
+        redraw();
+      });
+      document.getElementById("tabs").addEventListener("click", (e) => {
+        const t = e.target.closest(".tab");
+        if (!t) return;
+        state.v = t.dataset.v;
+        ui.searchOpen = false;
+        ui.moreOpen = false;
+        document
+          .querySelectorAll("#tabs .tab")
+          .forEach((x) => x.classList.toggle("on", x === t));
+        redraw();
+      });
+      document.getElementById("measures").addEventListener("change", redraw);
+      window.addEventListener("resize", redraw);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && ui.searchOpen) {
+          ui.searchOpen = false;
+          redraw();
+        }
+      });
+
+      redraw();
+    </script>
+  </body>
+</html>

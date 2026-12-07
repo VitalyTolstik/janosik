@@ -50,6 +50,7 @@ import {
   type Label,
 } from "@janosik/shared";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 interface StepResult {
   ok: boolean;
@@ -89,10 +90,12 @@ const ACTION_BUTTON = "h-9 max-lg:h-11 text-ui-body";
 const DELETE_BUTTON_COLORS =
   "bg-action-danger text-white hover:bg-[color-mix(in_srgb,var(--action-danger)_85%,black)]";
 
-/** The toolbar switch that enters checkbox selection mode. */
+/** The toolbar switch that enters checkbox selection mode. Below 1024 px it
+ * collapses to a 44 px icon with the count as an overlay badge (JC-130). */
 export function BoardSelectionToggle() {
   const selection = useCardSelection();
   const { t } = useI18n();
+  const iconOnly = useMediaQuery("(max-width: 1023px)");
   if (!selection.enabled) return null;
   return (
     <Button
@@ -101,14 +104,31 @@ export function BoardSelectionToggle() {
       size="sm"
       aria-pressed={selection.mode}
       data-testid="bulk-select-toggle"
-      className={cn(ACTION_BUTTON, "gap-1.5")}
+      className={cn(
+        ACTION_BUTTON,
+        "gap-1.5",
+        // shrink-0: keep the 44px touch target when the expanded search
+        // competes for space in the one-row toolbar (JC-130).
+        iconOnly && "relative w-11 max-lg:shrink-0 max-lg:px-0",
+      )}
       onClick={selection.toggleMode}
     >
       <ListChecks className="h-3.5 w-3.5" aria-hidden />
-      {t("bulk.select")}
+      {iconOnly ? (
+        <span className="sr-only">{t("bulk.select")}</span>
+      ) : (
+        t("bulk.select")
+      )}
       {selection.count > 0 ? (
         <span
-          className="ml-0.5 rounded-full bg-primary/15 px-1.5 text-ui-micro font-semibold tabular-nums"
+          className={cn(
+            "rounded-full px-1.5 text-ui-micro font-semibold tabular-nums",
+            // The overlay badge floats over the icon button, so it needs the
+            // solid pill instead of the tinted inline background.
+            iconOnly
+              ? "absolute -right-1.5 -top-1.5 bg-primary text-primary-foreground"
+              : "ml-0.5 bg-primary/15",
+          )}
           data-testid="bulk-select-count"
         >
           {selection.count}
