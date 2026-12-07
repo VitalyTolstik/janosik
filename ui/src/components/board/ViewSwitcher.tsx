@@ -1,5 +1,19 @@
-import { CalendarDays, Eye, KanbanSquare, Table2 } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Eye,
+  KanbanSquare,
+  Table2,
+} from "lucide-react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 
@@ -23,19 +37,78 @@ interface ViewSwitcherProps {
 }
 
 /**
- * Segmented control switching how the board is rendered. Every view shows
- * the same (optionally filtered) cards — only the projection changes, so the
- * switcher is safe to keep visible alongside the filter toolbar.
+ * Segmented control switching how the board is rendered, with three
+ * responsive modes (JC-130) so the toolbar row stays a single line:
+ * below 480 px a single "current view" dropdown button, 480–1023 px the four
+ * 44 px icon segments, from 1024 px segments with visible labels. Every view
+ * shows the same (optionally filtered) cards — only the projection changes,
+ * so the switcher is safe to keep visible alongside the filter toolbar.
  */
 export function ViewSwitcher({ value, onChange }: ViewSwitcherProps) {
   const { t } = useI18n();
+  const dropdown = useMediaQuery("(max-width: 479px)");
+  const showLabels = useMediaQuery("(min-width: 1024px)");
+  const current = VIEWS.find((view) => view.id === value) ?? VIEWS[0];
+  const CurrentIcon = current.icon;
+
+  if (dropdown) {
+    const name = `${t("view.label")}: ${t(current.labelKey)}`;
+    return (
+      <div
+        role="group"
+        aria-label={t("view.label")}
+        data-testid="view-switcher"
+        className="inline-flex"
+      >
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={name}
+              title={name}
+              className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-border/60 bg-card/80 px-2.5 shadow-sm"
+            >
+              <CurrentIcon className="h-4 w-4" aria-hidden />
+              <ChevronDown
+                className="h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            collisionPadding={8}
+            className="w-[min(16rem,calc(100vw-1rem))]"
+          >
+            {VIEWS.map(({ id, icon: Icon, labelKey }) => (
+              <DropdownMenuItem
+                key={id}
+                data-testid={`view-${id}`}
+                className="min-h-11"
+                // The check icon is aria-hidden, so expose the current
+                // projection to assistive tech through aria-current.
+                aria-current={value === id ? "true" : undefined}
+                onSelect={() => onChange(id)}
+              >
+                <Icon className="h-4 w-4" aria-hidden />
+                <span className="min-w-0 flex-1">{t(labelKey)}</span>
+                {value === id ? (
+                  <Check className="h-4 w-4 text-primary" aria-hidden />
+                ) : null}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  }
 
   return (
     <div
       role="group"
       aria-label={t("view.label")}
       data-testid="view-switcher"
-      className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-card/80 p-1 shadow-sm max-sm:gap-0.5 max-sm:p-0.5"
+      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-card/80 p-1 shadow-sm max-sm:gap-0.5 max-sm:p-0.5"
     >
       {VIEWS.map(({ id, icon: Icon, labelKey }) => (
         <button
@@ -52,7 +125,9 @@ export function ViewSwitcher({ value, onChange }: ViewSwitcherProps) {
           )}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only sm:not-sr-only">{t(labelKey)}</span>
+          <span className={showLabels ? "not-sr-only" : "sr-only"}>
+            {t(labelKey)}
+          </span>
         </button>
       ))}
     </div>

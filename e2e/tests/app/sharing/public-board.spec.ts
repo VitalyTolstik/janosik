@@ -75,7 +75,13 @@ test("live and snapshot links remain read-only and diverge as the board changes"
     await expect(
       livePage.getByRole("link", { name: "visible.txt" }),
     ).toBeVisible();
-    await expect(livePage.getByRole("textbox")).toHaveCount(0);
+    // The read-only contract is about *editable* fields: JC-128 renders
+    // read-only MDX (lexical) views with role="textbox" + aria-readonly,
+    // and that viewer loads lazily, so a bare textbox count races the
+    // chunk. Exclude read-only editors from the count.
+    await expect(
+      livePage.locator('[role="textbox"]:not([aria-readonly="true"])'),
+    ).toHaveCount(0);
     await livePage.getByRole("button", { name: "Close" }).click();
     await snapshotPage.goto(publicUrl(snapshot.token));
     await expect(snapshotPage.getByText("Shared · read-only")).toBeVisible();

@@ -3,6 +3,7 @@ import {
   closeFilters,
   expectCardTitles,
   filterBar,
+  filterExtras,
   openFilters,
   pickFacet,
 } from "@/helpers/filters.js";
@@ -104,7 +105,7 @@ test("removes a label filter from its chip", async ({ page, board }) => {
   await pickFacet(page, "checkbox", "Bug");
   await expectCardTitles(page, ["Only bug", "Both labels"]);
 
-  await filterBar(page)
+  await filterExtras(page)
     .getByText("Bug", { exact: true })
     .getByRole("button", { name: "Remove label" })
     .click();
@@ -115,5 +116,5 @@ test("removes a label filter from its chip", async ({ page, board }) => {
     "Both labels",
     "No labels",
   ]);
-  await expect(filterBar(page).getByText(/cards? found/)).toHaveCount(0);
+  await expect(filterExtras(page).getByText(/cards? found/)).toHaveCount(0);
 });

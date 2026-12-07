@@ -17,6 +17,7 @@ import {
   touchDoubleTap,
   touchSwipe,
 } from "@/helpers/touch.js";
+import { openView } from "@/helpers/views.js";
 
 /**
  * 390 px layout and touch-gesture regression suite (TASK-31).
@@ -128,13 +129,18 @@ test("header, filters and view controls fit a phone without sideways scroll", as
   await expect(page.getByTestId("account-trigger")).toBeVisible();
   await expect(page.getByTestId("filter-bar")).toBeVisible();
 
-  // The view switcher keeps its accessible names while showing icons only.
+  // JC-130: below 480 px the switcher collapses into one dropdown trigger
+  // naming the current view; the four projections keep their accessible
+  // names inside its menu.
   const views = page.getByRole("group", { name: "View", exact: true });
+  await expect(views).toBeVisible();
+  await views.getByRole("button").first().tap();
   for (const name of ["Board", "Calendar", "Table", "Watch"]) {
     await expect(
-      views.getByRole("button", { name, exact: true }),
+      page.getByRole("menuitem", { name, exact: true }),
     ).toBeVisible();
   }
+  await page.keyboard.press("Escape");
 
   const filters = page.getByRole("button", { name: /^Filters(?: \d+)?$/ });
   await filters.tap();
@@ -454,10 +460,7 @@ test("calendar and table keep their content on screen at 390 px", async ({
   }
   await board.open(page);
 
-  await page
-    .getByRole("group", { name: "View", exact: true })
-    .getByRole("button", { name: "Calendar", exact: true })
-    .tap();
+  await openView(page, "Calendar");
   await expect(page.getByTestId("calendar-day").first()).toBeVisible();
   await expectNoPageOverflow(page, "calendar");
   const grid = page.getByTestId("calendar-grid");
@@ -474,10 +477,7 @@ test("calendar and table keep their content on screen at 390 px", async ({
     .toBeGreaterThan(0);
   await page.keyboard.press("Escape");
 
-  await page
-    .getByRole("group", { name: "View", exact: true })
-    .getByRole("button", { name: "Table", exact: true })
-    .tap();
+  await openView(page, "Table");
   await expect(page.getByTestId("table-row").first()).toBeVisible();
   await expectNoPageOverflow(page, "table");
   const tableScroll = page.getByTestId("table-scroll");

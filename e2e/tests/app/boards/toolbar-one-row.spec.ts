@@ -1,0 +1,157 @@
+import { test, expect } from "@/fixtures/board.js";
+
+/**
+ * JC-130 — the board toolbar (filters → board appearance) is exactly one row
+ * from 320 to 2560 px: compact search below sm, icon ladder up to lg, labels
+ * from lg, and the result chrome (count/chips/hint) below the row.
+ */
+
+/** Clusters visible toolbar controls by vertical overlap and counts rows. */
+async function toolbarMetrics(
+  page: import("@playwright/test").Page,
+): Promise<{ rows: number; overflow: number }> {
+  return page.getByTestId("board-toolbar").evaluate((el) => {
+    const bar = el as HTMLElement;
+    const boxes: { t: number; b: number }[] = [];
+    const walk = (node: Element): void => {
+      for (const child of Array.from(node.children)) {
+        const cs = getComputedStyle(child as HTMLElement);
+        if (cs.display === "contents") {
+          walk(child);
+          continue;
+        }
+        const rect = (child as HTMLElement).getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          boxes.push({ t: rect.y, b: rect.y + rect.height });
+        }
+      }
+    };
+    walk(bar);
+    boxes.sort((a, b) => a.t - b.t);
+    let rows = 0;
+    let curB = -1;
+    for (const box of boxes) {
+      if (box.t >= curB) rows += 1;
+      curB = Math.max(curB, box.b);
+    }
+    return { rows: rows || 1, overflow: bar.scrollWidth - bar.clientWidth };
+  });
+}
+
+for (const width of [320, 390, 640, 1024, 1440]) {
+  test(`the toolbar stays one row at ${width}px`, async ({ page, board }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await board.open(page);
+    const metrics = await toolbarMetrics(page);
+    expect(metrics.rows, `${width}px toolbar rows`).toBe(1);
+    expect(metrics.overflow).toBeLessThanOrEqual(0);
+  });
+}
+
+test("toolbar controls keep 44px touch targets below lg", async ({
+  page,
+  board,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await board.open(page);
+  // The compact search mounts its field only once expanded; expand first so
+  // the field itself is part of the measurement below.
+  await page.getByTestId("filter-search-expand").click();
+  for (const width of [320, 390, 640, 1023]) {
+    await page.setViewportSize({ width, height: 900 });
+    const ids = [
+      "filter-search-input",
+      "filter-facets-trigger",
+      "saved-views-menu",
+      "view-switcher",
+      "bulk-select-toggle",
+      "board-toolbar-menu",
+    ];
+    const small = await page.evaluate((testIds) => {
+      return testIds
+        .map((id) => {
+          const el = document.querySelector(`[data-testid="${id}"]`);
+          if (!el) return `${id}:missing`;
+          const r = el.getBoundingClientRect();
+          return r.width >= 44 && r.height >= 44
+            ? null
+            : `${id}:${Math.round(r.width)}x${Math.round(r.height)}`;
+        })
+        .filter((entry): entry is string => entry !== null);
+    }, ids);
+    expect(small, `${width}px touch targets`).toEqual([]);
+  }
+});
+
+test("compact search expands in place, keeps the query and folds back", async ({
+  page,
+  board,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await board.open(page);
+
+  // Below sm the search is a 44 px icon until tapped.
+  await expect(page.getByTestId("filter-search-input")).toHaveCount(0);
+  await page.getByTestId("filter-search-expand").click();
+  const input = page.getByTestId("filter-search-input");
+  await expect(input).toBeFocused();
+  await input.fill("checkout");
+  await expect(page).toHaveURL(/f\.q=checkout/);
+
+  // X folds the field back and keeps the query (dot on the icon).
+  await page.getByRole("button", { name: "Collapse search" }).click();
+  await expect(input).toHaveCount(0);
+  await expect(page.getByTestId("filter-search-active-dot")).toBeVisible();
+
+  // `/` expands and focuses again; Esc folds without clearing.
+  await page.keyboard.press("/");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(page.getByTestId("filter-search-active-dot")).toBeVisible();
+
+  expect((await toolbarMetrics(page)).rows).toBe(1);
+});
+
+test("the view dropdown switches the projection below 480px", async ({
+  page,
+  board,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await board.open(page);
+
+  const switcher = page.getByTestId("view-switcher");
+  // Segments are not mounted; one button names the current view.
+  await expect(switcher.getByTestId("view-table")).toHaveCount(0);
+  await expect(
+    switcher.getByRole("button", { name: "View: Board" }),
+  ).toBeVisible();
+
+  await switcher.getByRole("button").first().click();
+  await page.getByTestId("view-table").click();
+  await expect(
+    switcher.getByRole("button", { name: "View: Table" }),
+  ).toBeVisible();
+});
+
+test("filter chips render below the one-row toolbar at 390px", async ({
+  page,
+  board,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await board.open(page);
+
+  await page.getByTestId("filter-facets-trigger").click();
+  await page.getByRole("radio", { name: "Overdue" }).click();
+  await page.keyboard.press("Escape");
+
+  await expect(page.getByTestId("filter-chip")).toHaveCount(1);
+  // Chips live in the FilterExtras block, not inside the toolbar flex row.
+  const chipsInToolbar = await page
+    .getByTestId("board-toolbar")
+    .evaluate(
+      (el) => el.querySelectorAll('[data-testid="filter-chip"]').length,
+    );
+  expect(chipsInToolbar).toBe(0);
+  expect((await toolbarMetrics(page)).rows).toBe(1);
+});

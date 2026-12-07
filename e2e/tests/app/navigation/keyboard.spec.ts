@@ -177,6 +177,8 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 600 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await board.open(page);
+    // JC-130: the compact search must be expanded for the focus probe below.
+    await page.getByTestId("filter-search-expand").click();
     await openHelpMenu(page);
     await page.getByTestId("help-shortcuts").click();
 

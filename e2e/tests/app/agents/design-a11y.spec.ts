@@ -178,9 +178,13 @@ test("board header keeps the title and Agents action usable at tablet widths", a
       ).toBeVisible();
       expect(layout.agentHeight).toBeGreaterThanOrEqual(44);
     }
-    const search = page.getByRole("button", {
-      name: "Search",
-    });
+    // Scoped to the header: the board toolbar's compact-search trigger
+    // (JC-130) is named "Expand search" and deliberately stays visible on
+    // phones, so an unscoped name match would pick it up.
+    const search = page
+      .locator("header")
+      .first()
+      .getByRole("button", { name: "Search" });
     if (width === 721) {
       await expect(
         page.getByRole("button", { name: "Switch board" }),

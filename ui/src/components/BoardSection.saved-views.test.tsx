@@ -292,12 +292,16 @@ describe("BoardSection saved views integration", () => {
     renderBoard();
 
     const toolbar = screen.getByTestId("board-toolbar");
+    // JC-130: the toolbar is a single nowrap row; the gap ladder and the
+    // px-3 phone padding keep it inside 320 px.
     expect(toolbar).toHaveClass(
       "flex",
       "min-w-0",
-      "flex-wrap",
+      "flex-nowrap",
       "items-center",
-      "gap-2",
+      "gap-1",
+      "min-[360px]:gap-1.5",
+      "sm:gap-2",
     );
     expect(screen.getByTestId("filter-search-region")).toHaveClass("contents");
     expect(screen.getByTestId("filter-bar")).toHaveClass("contents");

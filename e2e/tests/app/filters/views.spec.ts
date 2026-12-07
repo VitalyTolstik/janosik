@@ -4,6 +4,7 @@ import {
   closeFilters,
   expectCardTitles,
   filterBar,
+  filterExtras,
   openFilters,
   search,
   searchInput,
@@ -159,11 +160,11 @@ test("resets the query and every facet at once", async ({ page, board }) => {
   await closeFilters(page);
   await expectCardTitles(page, ["Alpha task"]);
 
-  await filterBar(page).getByText("Reset filters", { exact: true }).click();
+  await filterExtras(page).getByText("Reset filters", { exact: true }).click();
 
   await expect(searchInput(page)).toHaveValue("");
   await expectCardTitles(page, ["Alpha task", "Beta task"]);
-  await expect(filterBar(page).getByText(/cards? found/)).toHaveCount(0);
+  await expect(filterExtras(page).getByText(/cards? found/)).toHaveCount(0);
   await expect(
     filterBar(page).getByRole("button", { name: /^Filters(?: \d+)?$/ }),
   ).not.toContainText("4");
