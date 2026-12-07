@@ -169,6 +169,7 @@ test("C5: a master edits the description and opens the correlated audit row", as
   );
   await dialog
     .getByTestId("admin-card-description-input")
+    .locator('[contenteditable="true"]')
     .fill(nextDescription);
   await dialog.getByTestId("admin-card-description-submit").click();
   await expect(page.getByTestId("admin-card-detail-description")).toContainText(

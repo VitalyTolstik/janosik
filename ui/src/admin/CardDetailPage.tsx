@@ -1,13 +1,4 @@
-import {
-  Component,
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ErrorInfo,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -42,6 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { ChunkBoundary as CardFieldsChunkBoundary } from "@/components/ChunkBoundary";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -89,28 +81,21 @@ const CardRelationsPanel = lazy(() =>
 );
 
 /**
- * A failed lazy import must not replace the whole admin route with the global
- * crash screen. This local boundary keeps the card page usable and offers the
- * only reliable recovery for a cached rejected dynamic import: a page reload.
+ * The same WYSIWYG markdown surface as the board card dialog. The admin route
+ * keeps it in its own chunk: support staff edit a description occasionally,
+ * while the rest of the admin shell should not carry MDXEditor.
  */
-export class CardFieldsChunkBoundary extends Component<
-  { children: ReactNode; fallback: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
+const DescriptionEditor = lazy(() =>
+  import("@/components/editor/DescriptionEditor").then((module) => ({
+    default: module.DescriptionEditor,
+  })),
+);
 
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("Card fields chunk failed:", error, info.componentStack);
-  }
-
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
+/**
+ * The admin's established name for the shared chunk boundary — the public
+ * share reuses the same class for its markdown viewer (JC-128).
+ */
+export { CardFieldsChunkBoundary };
 
 export function CardFieldsFallback() {
   const t = useAdminT();
@@ -763,9 +748,30 @@ export function CardDetailPage() {
           <p className="pb-1 text-ui-micro uppercase tracking-wide text-muted-foreground">
             {t("admin.cardDetail.description")}
           </p>
-          <p className="whitespace-pre-wrap break-words text-ui-label text-foreground">
-            {stripMentionMarkup(card.description)}
-          </p>
+          <CardFieldsChunkBoundary
+            fallback={
+              <p className="whitespace-pre-wrap break-words text-ui-label text-foreground">
+                {stripMentionMarkup(card.description)}
+              </p>
+            }
+          >
+            <Suspense
+              fallback={
+                <p className="whitespace-pre-wrap break-words text-ui-label text-foreground">
+                  {stripMentionMarkup(card.description)}
+                </p>
+              }
+            >
+              <DescriptionEditor
+                // MDXEditor treats `markdown` as an initial value; remount when
+                // the saved body changes so the panel never shows stale text.
+                key={`${card.id}:${card.description}`}
+                readOnly
+                value={card.description}
+                contentClassName="janosik-md-flush"
+              />
+            </Suspense>
+          </CardFieldsChunkBoundary>
         </Panel>
       ) : null}
 
@@ -1175,7 +1181,7 @@ export function CardDetailPage() {
         }}
       >
         <DialogContent
-          className="max-w-lg"
+          className="max-h-[85vh] max-w-2xl overflow-y-auto"
           data-testid="admin-card-description-dialog"
         >
           <DialogHeader>
@@ -1187,20 +1193,44 @@ export function CardDetailPage() {
           <form noValidate onSubmit={saveDescription} className="space-y-3">
             <OwnerAttributionNotice testId="admin-card-description-owner-notice" />
             <Field
-              htmlFor="admin-card-description"
               label={t("admin.cards.description.label")}
               counter={
                 <CharCount value={descriptionDraft} max={LIMITS.description} />
               }
             >
-              <Textarea
-                id="admin-card-description"
-                data-testid="admin-card-description-input"
-                value={descriptionDraft}
-                maxLength={LIMITS.description}
-                rows={6}
-                onChange={(event) => setDescriptionDraft(event.target.value)}
-              />
+              <CardFieldsChunkBoundary
+                fallback={
+                  <Textarea
+                    aria-label={t("admin.cards.description.label")}
+                    value={descriptionDraft}
+                    maxLength={LIMITS.description}
+                    rows={6}
+                    onChange={(event) =>
+                      setDescriptionDraft(event.target.value)
+                    }
+                  />
+                }
+              >
+                <Suspense
+                  fallback={
+                    <div
+                      aria-hidden
+                      className="h-[230px] animate-pulse rounded-md bg-muted"
+                    />
+                  }
+                >
+                  <DescriptionEditor
+                    // The dialog body unmounts on close; keying by card makes
+                    // the initial markdown read explicit across card changes.
+                    key={card.id}
+                    value={descriptionDraft}
+                    onChange={setDescriptionDraft}
+                    maxLength={LIMITS.description}
+                    ariaLabel={t("admin.cards.description.label")}
+                    testId="admin-card-description-input"
+                  />
+                </Suspense>
+              </CardFieldsChunkBoundary>
             </Field>
             {descriptionError !== null ? (
               <p

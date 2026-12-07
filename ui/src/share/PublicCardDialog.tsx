@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Paperclip } from "lucide-react";
 
 import type {
@@ -9,20 +9,10 @@ import type {
   CommentDto,
   PublicBoardMemberDto,
 } from "@janosik/shared";
-import {
-  LABEL_COLOR_CHIP,
-  LIMITS,
-  mentionHref,
-  parseCommentMentions,
-  stripMentionMarkup,
-} from "@janosik/shared";
+import { LABEL_COLOR_CHIP, LIMITS, commentPlainExcerpt } from "@janosik/shared";
 import { DueBadge } from "@/components/board/DueBadge";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
-import { useOpenProfile } from "@/components/board/UserProfileDialog";
-import {
-  handleMentionLinkAuxClick,
-  handleMentionLinkClick,
-} from "@/utils/mentionLinks";
+import { ChunkBoundary } from "@/components/ChunkBoundary";
 import {
   Dialog,
   DialogContent,
@@ -30,16 +20,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { userAvatarColor, userInitials, userLabel } from "@/utils/avatar";
 import {
   PublicAttachmentsSkeleton,
   PublicCommentsSkeleton,
 } from "@/share/PublicBoardSkeleton";
+import { preparePublicMarkdown } from "@/share/public-markdown";
 import {
   fetchPublicAttachments,
   fetchPublicComments,
   publicAttachmentUrl,
 } from "@/share/share-api";
+
+// The share route is anonymous and separate from the board shell; keep the
+// MDX engine out of its main chunk until a card is actually opened.
+const DescriptionEditor = lazy(() =>
+  import("@/components/editor/DescriptionEditor").then((module) => ({
+    default: module.DescriptionEditor,
+  })),
+);
 
 /**
  * Read-only card panel for the public share page (TASK-58). Deliberately a
@@ -111,6 +111,21 @@ function CardBody({
     .map((id) => board.labels.find((label) => label.id === id))
     .filter((label): label is NonNullable<typeof label> => label !== undefined);
   const assignee = members.find((member) => member.userId === card.assigneeId);
+  const memberIds = useMemo(
+    () => new Set(members.map((member) => member.userId)),
+    [members],
+  );
+  const descriptionMarkdown = useMemo(
+    () =>
+      card.description === undefined
+        ? ""
+        : preparePublicMarkdown(card.description, {
+            token,
+            includeAttachments,
+            memberIds,
+          }),
+    [card.description, token, includeAttachments, memberIds],
+  );
 
   return (
     <div className="space-y-4">
@@ -145,8 +160,12 @@ function CardBody({
         </div>
       ) : null}
 
-      {card.description !== undefined && card.description.trim() !== "" ? (
-        <PublicDescription text={card.description} members={members} />
+      {descriptionMarkdown.trim() !== "" ? (
+        <PublicMarkdown
+          markdown={descriptionMarkdown}
+          ariaLabel={t("card.descriptionLabel")}
+          testId="public-description"
+        />
       ) : null}
 
       {(card.checklists ?? []).map((checklist) => {
@@ -190,6 +209,7 @@ function CardBody({
           token={token}
           cardId={card.id}
           members={members}
+          includeAttachments={includeAttachments}
         />
       ) : null}
     </div>
@@ -197,55 +217,57 @@ function CardBody({
 }
 
 /**
- * Public description preview. Mentions are the only markdown construct the
- * read-only share turns into a link: a known board member's token becomes an
- * `@Name` anchor that opens the same read-only profile as the board, while an
- * unknown id stays visible text. Every other line keeps the plain-text,
- * whitespace-preserving rendering of a share.
+ * The read-only markdown surface of the public card. The body arrives already
+ * prepared for this contour (public attachment URLs, member-only mentions);
+ * the editor is the same viewer the signed-in board uses, with
+ * `attachmentHandling="none"` so an anonymous visitor never touches the
+ * session attachment client.
+ *
+ * The fallback reuses `commentPlainExcerpt` — the same plain-text renderer
+ * the notification and mail surfaces use: mentions collapse to `@Name`,
+ * links/images to their visible labels, markup disappears. It keeps the card
+ * readable while the MDX chunk streams in, and the shared `ChunkBoundary`
+ * keeps it on screen if the chunk cannot load at all (JC-128 review: a
+ * failed import must not crash the anonymous route).
  */
-function PublicDescription({
-  text,
-  members,
+function PublicMarkdown({
+  markdown,
+  ariaLabel,
+  testId,
+  className,
 }: {
-  text: string;
-  members: BoardMemberDto[];
+  markdown: string;
+  ariaLabel: string;
+  testId: string;
+  className?: string;
 }) {
-  const openProfile = useOpenProfile();
-  const memberIds = new Set(members.map((member) => member.userId));
-  const nodes: ReactNode[] = [];
-  const pushText = (value: string) => {
-    if (value !== "") nodes.push(stripMentionMarkup(value));
-  };
-  let cursor = 0;
-  for (const token of parseCommentMentions(text)) {
-    if (token.index > cursor) pushText(text.slice(cursor, token.index));
-    if (memberIds.has(token.userId)) {
-      nodes.push(
-        <a
-          key={`${token.index}:${token.userId}`}
-          href={mentionHref(token.userId)}
-          className="text-(--tab-text) underline underline-offset-2"
-        >
-          @{token.label}
-        </a>,
-      );
-    } else {
-      nodes.push(`@${token.label}`);
-    }
-    cursor = token.index + token.length;
-  }
-  if (cursor < text.length) pushText(text.slice(cursor));
+  // No truncation: the fallback renders the whole body.
+  const fallback = useMemo(
+    () => commentPlainExcerpt(markdown, Number.MAX_SAFE_INTEGER),
+    [markdown],
+  );
+  const fallbackNode = (
+    <p className="whitespace-pre-wrap break-words text-ui-body">{fallback}</p>
+  );
   return (
     <div
-      onClickCapture={(event) => handleMentionLinkClick(event, openProfile)}
-      onAuxClickCapture={handleMentionLinkAuxClick}
+      data-testid={testId}
+      className={cn("min-w-0 max-w-full wrap-anywhere", className)}
     >
-      <p
-        className="min-w-0 max-w-full whitespace-pre-wrap text-ui-body wrap-anywhere"
-        data-testid="public-description"
-      >
-        {nodes}
-      </p>
+      <ChunkBoundary fallback={fallbackNode}>
+        <Suspense fallback={fallbackNode}>
+          <DescriptionEditor
+            // MDXEditor reads its markdown once per mount; a live board update
+            // must remount the viewer instead of showing the stale body.
+            key={markdown}
+            readOnly
+            value={markdown}
+            attachmentHandling="none"
+            contentClassName="janosik-md-flush"
+            ariaLabel={ariaLabel}
+          />
+        </Suspense>
+      </ChunkBoundary>
     </div>
   );
 }
@@ -316,14 +338,48 @@ function PublicAttachments({
   );
 }
 
+function PublicCommentBody({
+  text,
+  token,
+  includeAttachments,
+  memberIds,
+}: {
+  text: string;
+  token: string;
+  includeAttachments: boolean;
+  memberIds: ReadonlySet<string>;
+}) {
+  const { t } = useI18n();
+  const markdown = useMemo(
+    () =>
+      preparePublicMarkdown(text.slice(0, LIMITS.comment), {
+        token,
+        includeAttachments,
+        memberIds,
+        autolink: true,
+      }),
+    [text, token, includeAttachments, memberIds],
+  );
+  if (markdown.trim() === "") return null;
+  return (
+    <PublicMarkdown
+      markdown={markdown}
+      ariaLabel={t("activity.comments")}
+      testId="public-comment-text"
+    />
+  );
+}
+
 function PublicComments({
   token,
   cardId,
   members,
+  includeAttachments,
 }: {
   token: string;
   cardId: string;
   members: BoardMemberDto[];
+  includeAttachments: boolean;
 }) {
   const { t } = useI18n();
   const [items, setItems] = useState<CommentDto[] | null>(null);
@@ -332,6 +388,10 @@ function PublicComments({
   const [loadError, setLoadError] = useState(false);
   const [initialError, setInitialError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const memberIds = useMemo(
+    () => new Set(members.map((member) => member.userId)),
+    [members],
+  );
   useEffect(() => {
     let active = true;
     fetchPublicComments(token, cardId, undefined, 50)
@@ -419,9 +479,12 @@ function PublicComments({
                     ? userLabel(author.displayName, "")
                     : (comment.authorName ?? t("share.public.anonymous"))}
                 </p>
-                <p className="whitespace-pre-wrap break-words text-ui-body">
-                  {stripMentionMarkup(comment.text).slice(0, LIMITS.comment)}
-                </p>
+                <PublicCommentBody
+                  text={comment.text}
+                  token={token}
+                  includeAttachments={includeAttachments}
+                  memberIds={memberIds}
+                />
               </div>
             </li>
           );

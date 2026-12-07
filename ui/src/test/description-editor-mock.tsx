@@ -9,6 +9,8 @@ export interface DescriptionEditorMockProps {
   className?: string;
   contentClassName?: string;
   placeholder?: string;
+  attachmentHandling?: "authenticated" | "none";
+  testId?: string;
 }
 
 /**
@@ -25,6 +27,7 @@ export function createDescriptionEditorMock(
     return (
       <textarea
         aria-label={props.ariaLabel ?? "editable markdown"}
+        data-testid={props.testId}
         value={props.value}
         maxLength={props.maxLength}
         placeholder={props.placeholder}

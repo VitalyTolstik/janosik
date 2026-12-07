@@ -31,6 +31,7 @@ import { PublicCardDialog } from "./PublicCardDialog";
  */
 
 const LONG_LINK = `https://example.test/${"a".repeat(120)}`;
+const INTERNAL_ATTACHMENT = "/api/v1/attachments/abc/content";
 
 function board(cardOverrides: Partial<Card> = {}): Board {
   return {
@@ -73,6 +74,14 @@ function commentPage(items: CommentDto[], nextCursor: string | null): Response {
       status: 200,
       headers: { "Content-Type": "application/json" },
     },
+  );
+}
+
+/** Wait for the lazy MDX viewer to replace its plain-text fallback. */
+async function waitForMarkdown(container: HTMLElement): Promise<void> {
+  await waitFor(
+    () => expect(container.querySelector(".janosik-md-content")).not.toBeNull(),
+    { timeout: 5_000 },
   );
 }
 
@@ -136,13 +145,10 @@ describe("PublicCardDialog", () => {
 
       const description = screen.getByTestId("public-description");
       expect(description).toHaveTextContent(LONG_LINK);
-      expect(description).toHaveClass(
-        "min-w-0",
-        "max-w-full",
-        "whitespace-pre-wrap",
-        "wrap-anywhere",
-        "text-ui-body",
-      );
+      // The wrapper owns the overflow contract in both the plain-text
+      // fallback and the real MDX surface; the content itself also wraps via
+      // MDXEditor's own `overflow-wrap: anywhere`.
+      expect(description).toHaveClass("min-w-0", "max-w-full", "wrap-anywhere");
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, "innerWidth", {
@@ -171,11 +177,12 @@ describe("PublicCardDialog", () => {
     renderDialog(board(), { includeComments: true });
 
     const list = await screen.findByTestId("public-comments");
+    await waitForMarkdown(list);
     expect(within(list).getByText("Hi @Ann!")).toBeVisible();
     expect(within(list).queryByText(/janosik\.invalid/)).toBeNull();
   });
 
-  it("opens the read-only profile from a description mention", () => {
+  it("opens the read-only profile from a description mention", async () => {
     const ann: BoardMemberDto = {
       userId: "u1",
       displayName: "Ann",
@@ -194,6 +201,7 @@ describe("PublicCardDialog", () => {
     );
 
     const description = screen.getByTestId("public-description");
+    await waitForMarkdown(description);
     expect(description).toHaveTextContent("Ping @Ann about the launch.");
     expect(description).not.toHaveTextContent("janosik.invalid");
     const anchor = within(description).getByRole("link", { name: "@Ann" });
@@ -211,7 +219,7 @@ describe("PublicCardDialog", () => {
     expect(screen.queryByTestId("user-profile-status")).toBeNull();
   });
 
-  it("keeps an unknown pasted mention inert in the public description", () => {
+  it("keeps an unknown pasted mention inert in the public description", async () => {
     renderDialog(
       board({
         description:
@@ -220,12 +228,13 @@ describe("PublicCardDialog", () => {
     );
 
     const description = screen.getByTestId("public-description");
+    await waitForMarkdown(description);
     expect(description).toHaveTextContent("Ping @Ghost about the launch.");
     expect(within(description).queryByRole("link")).toBeNull();
     expect(description).not.toHaveTextContent("janosik.invalid");
   });
 
-  it("keeps a mention hidden in a code span inert and unlinked", () => {
+  it("keeps a mention hidden in a code span inert and unlinked", async () => {
     renderDialog(
       board({
         description:
@@ -234,9 +243,93 @@ describe("PublicCardDialog", () => {
     );
 
     const description = screen.getByTestId("public-description");
+    await waitForMarkdown(description);
     expect(description).toHaveTextContent("@Ann");
     expect(within(description).queryByRole("link")).toBeNull();
     expect(description).not.toHaveTextContent("janosik.invalid");
+  });
+
+  it("loads a description image through the share attachment URL", async () => {
+    // jsdom never fetches images, so MDXEditor's lazy image would suspend on
+    // its placeholder forever. A src assignment completing immediately is
+    // enough for the viewer to paint the real <img>.
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      } as unknown as typeof Image,
+    );
+    renderDialog(board({ description: `![shot](${INTERNAL_ATTACHMENT})` }), {
+      includeAttachments: true,
+    });
+
+    const description = screen.getByTestId("public-description");
+    await waitForMarkdown(description);
+    await waitFor(() =>
+      expect(description.querySelector("img")).toHaveAttribute(
+        "src",
+        "http://api.test/api/v1/share/tok/attachments/abc/content",
+      ),
+    );
+  });
+
+  it("plays an included media directive without the session client", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://api.test");
+      const body = url.pathname.endsWith("/attachments") ? [] : null;
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderDialog(
+      board({ description: `::video{src="${INTERNAL_ATTACHMENT}"}` }),
+      { includeAttachments: true },
+    );
+
+    const description = screen.getByTestId("public-description");
+    await waitForMarkdown(description);
+    await waitFor(() =>
+      expect(description.querySelector("video")).toHaveAttribute(
+        "src",
+        "http://api.test/api/v1/share/tok/attachments/abc/content",
+      ),
+    );
+    // The public player must never resolve the blob through the signed-in
+    // attachment client (that call is `/api/v1/attachments/:id/content`).
+    const requested = fetchMock.mock.calls.map(([input]) =>
+      String(input instanceof URL ? input.href : input),
+    );
+    expect(requested.some((url) => url.includes("/api/v1/attachments/"))).toBe(
+      false,
+    );
+  });
+
+  it("strips attachment embeds when the share hides attachments", async () => {
+    renderDialog(
+      board({
+        description: [
+          `![shot](${INTERNAL_ATTACHMENT})`,
+          `[notes.pdf](${INTERNAL_ATTACHMENT})`,
+          `::video{src="${INTERNAL_ATTACHMENT}"}`,
+          "Visible **body**",
+        ].join("\n\n"),
+      }),
+      { includeAttachments: false },
+    );
+
+    const description = screen.getByTestId("public-description");
+    await waitForMarkdown(description);
+    expect(description.querySelector("img")).toBeNull();
+    expect(description.querySelector("video")).toBeNull();
+    expect(description).toHaveTextContent("notes.pdf");
+    expect(description).toHaveTextContent("Visible body");
+    expect(description).not.toHaveTextContent("/attachments/");
   });
 
   it("loads older public comments instead of stopping at the first 50", async () => {

@@ -1,4 +1,10 @@
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import type {
   DirectiveDescriptor,
   DirectiveEditorProps,
@@ -23,6 +29,28 @@ import {
  * the video/audio descriptors cover everything the paste flow produces.
  */
 
+/**
+ * Whether media URLs belong to the signed-in app. The anonymous share rewrites
+ * attachment URLs to its token URLs and must render them directly: the
+ * authenticated preview resolver would otherwise call the session attachment
+ * client from a page that has no session.
+ */
+const AuthenticatedMediaContext = createContext(true);
+
+export function MediaDirectiveProvider({
+  authenticated,
+  children,
+}: {
+  authenticated: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <AuthenticatedMediaContext.Provider value={authenticated}>
+      {children}
+    </AuthenticatedMediaContext.Provider>
+  );
+}
+
 function MediaDirectivePlayer({
   mdastNode,
   kind,
@@ -30,28 +58,29 @@ function MediaDirectivePlayer({
   mdastNode: { attributes?: Record<string, unknown> | null };
   kind: "video" | "audio";
 }) {
+  const authenticated = useContext(AuthenticatedMediaContext);
   const src =
     typeof mdastNode.attributes?.src === "string"
       ? mdastNode.attributes.src
       : "";
-  const [url, setUrl] = useState<string | null>(null);
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
   const [poster, setPoster] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!src) return;
+    if (!authenticated || !src) return;
     let alive = true;
     void attachmentImagePreviewHandler(src)
       .then((resolved) => {
-        if (alive) setUrl(resolved);
+        if (alive) setResolvedUrl(resolved);
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [src]);
+  }, [src, authenticated]);
 
   useEffect(() => {
-    if (!src || kind !== "video") return;
+    if (!authenticated || !src || kind !== "video") return;
     let alive = true;
     let created: string | null = null;
     // TASK-70: the poster frame, if the server generated one.
@@ -66,7 +95,11 @@ function MediaDirectivePlayer({
       alive = false;
       if (created !== null) URL.revokeObjectURL(created);
     };
-  }, [src, kind]);
+  }, [src, kind, authenticated]);
+
+  // Read-only public viewers render the rewritten URL directly; signed-in
+  // viewers wait for the authenticated blob object URL above.
+  const url = authenticated ? resolvedUrl : src || null;
 
   if (url === null) {
     return (

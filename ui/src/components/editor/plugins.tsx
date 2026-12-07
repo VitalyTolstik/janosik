@@ -49,41 +49,57 @@ import { attachmentImagePreviewHandler } from "@/utils/embedAttachments";
  * share between instances (each editor applies them into its own realm).
  */
 
-/** Plugins that parse/serialize content — used by both edit and read-only. */
-const contentPlugins: RealmPlugin[] = [
-  headingsPlugin(),
-  listsPlugin(),
-  quotePlugin(),
-  linkPlugin(),
-  markdownShortcutPlugin(),
-  // Embedded pasted media (TASK-48): `::video{src="…"}` / `::audio{src="…"}`
-  // leaf directives render as real players in every editor surface.
-  directivesPlugin({
-    directiveDescriptors: [videoDirectiveDescriptor, audioDirectiveDescriptor],
-  }),
-  codeBlockPlugin({
-    defaultCodeBlockLanguage: "txt",
-    // TASK-21: without any descriptor `MdastCodeVisitor.testNode` never
-    // matches `code` mdast nodes — the import throws mid-document (truncated
-    // content) and the library permanently mutes onChange (silent data loss:
-    // edits stopped saving). The catch-all plain-text descriptor (see
-    // PlainTextCodeBlock) makes code blocks importable and editable at
-    // ~zero bundle cost; the stock CodeMirror editor would add ~430 KB.
-    codeBlockEditorDescriptors: [
-      { match: () => true, priority: 1, Editor: PlainTextCodeBlockEditor },
-    ],
-  }),
-  imagePlugin({
-    disableImageResize: true,
-    disableImageSettingsButton: true,
-    allowSetImageDimensions: false,
-    // Body-embedded attachments (pasted images) resolve to authenticated
-    // blob object URLs — plain <img> fetches cannot send the Bearer header.
-    imagePreviewHandler: attachmentImagePreviewHandler,
-  }),
-  tablePlugin(),
-  thematicBreakPlugin(),
-];
+/**
+ * Plugins that parse/serialize content — used by both edit and read-only.
+ *
+ * `imagePreviewHandler` is optional: the authenticated app resolves embedded
+ * attachment URLs to blob object URLs (a plain <img> fetch cannot send the
+ * Bearer header), while the anonymous share must leave already-public URLs
+ * untouched and never reach for the session client.
+ */
+function createContentPlugins(
+  imagePreviewHandler?: (src: string) => Promise<string>,
+): RealmPlugin[] {
+  return [
+    headingsPlugin(),
+    listsPlugin(),
+    quotePlugin(),
+    linkPlugin(),
+    markdownShortcutPlugin(),
+    // Embedded pasted media (TASK-48): `::video{src="…"}` / `::audio{src="…"}`
+    // leaf directives render as real players in every editor surface.
+    directivesPlugin({
+      directiveDescriptors: [
+        videoDirectiveDescriptor,
+        audioDirectiveDescriptor,
+      ],
+    }),
+    codeBlockPlugin({
+      defaultCodeBlockLanguage: "txt",
+      // TASK-21: without any descriptor `MdastCodeVisitor.testNode` never
+      // matches `code` mdast nodes — the import throws mid-document (truncated
+      // content) and the library permanently mutes onChange (silent data loss:
+      // edits stopped saving). The catch-all plain-text descriptor (see
+      // PlainTextCodeBlock) makes code blocks importable and editable at
+      // ~zero bundle cost; the stock CodeMirror editor would add ~430 KB.
+      codeBlockEditorDescriptors: [
+        { match: () => true, priority: 1, Editor: PlainTextCodeBlockEditor },
+      ],
+    }),
+    imagePlugin({
+      disableImageResize: true,
+      disableImageSettingsButton: true,
+      allowSetImageDimensions: false,
+      // Body-embedded attachments (pasted images) resolve to authenticated
+      // blob object URLs — plain <img> fetches cannot send the Bearer header.
+      ...(imagePreviewHandler ? { imagePreviewHandler } : {}),
+    }),
+    tablePlugin(),
+    thematicBreakPlugin(),
+  ];
+}
+
+const contentPlugins = createContentPlugins(attachmentImagePreviewHandler);
 
 /** Toolbar + link dialog — edit mode only (read-only previews skip the UI). */
 const uiPlugins: RealmPlugin[] = [
@@ -117,6 +133,15 @@ export const descriptionEditorPlugins: RealmPlugin[] = [
 
 /** Read-only description (VIEWER, TASK-35): content only, no toolbar. */
 export const descriptionViewerPlugins: RealmPlugin[] = [...contentPlugins];
+
+/**
+ * Read-only viewer for the anonymous `/share/:token` contour. Same content
+ * engine, but no authenticated image resolver: shares rewrite embedded
+ * attachment URLs to their public token URLs (or strip them when the share
+ * does not expose attachments), so the default `<img src>` path is correct
+ * and no session API is touched.
+ */
+export const publicViewerPlugins: RealmPlugin[] = createContentPlugins();
 
 /**
  * The comment composer's plugin set (TASK-37): the same content engine as
