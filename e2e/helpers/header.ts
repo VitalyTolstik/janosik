@@ -51,22 +51,24 @@ export async function openPeople(page: Page): Promise<Locator> {
 }
 
 /**
- * The one-row phone header folds the People doorway into the Board burger
- * menu; from `sm` up the standalone People trigger stays in the header.
+ * The one-row phone header folds People, undo/redo and the account entry into
+ * the Board burger menu below the `sm` breakpoint (640 px), mirroring the
+ * UI's own `isPhone` / `max-sm:hidden` split. Routing on the viewport width
+ * is deterministic: a one-shot visibility probe races the header's first paint
+ * after a navigation and sends wide viewports down the burger path, where the
+ * inline rows never render.
  */
-async function peopleVisible(page: Page): Promise<boolean> {
-  return peopleTrigger(page)
-    .isVisible()
-    .catch(() => false);
+export function isPhoneViewport(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 1280) < 640;
 }
 
 export async function openMembers(page: Page): Promise<Locator> {
-  if (await peopleVisible(page)) {
-    await openPeople(page);
-    await page.getByRole("menuitem", { name: "Members", exact: true }).click();
-  } else {
+  if (isPhoneViewport(page)) {
     await openBoardMenu(page);
     await page.getByTestId("board-menu-members").click();
+  } else {
+    await openPeople(page);
+    await page.getByRole("menuitem", { name: "Members", exact: true }).click();
   }
   const dialog = page
     .getByRole("dialog")
@@ -76,12 +78,12 @@ export async function openMembers(page: Page): Promise<Locator> {
 }
 
 export async function openShare(page: Page): Promise<Locator> {
-  if (await peopleVisible(page)) {
-    await openPeople(page);
-    await page.getByRole("menuitem", { name: "Share", exact: true }).click();
-  } else {
+  if (isPhoneViewport(page)) {
     await openBoardMenu(page);
     await page.getByTestId("board-menu-share").click();
+  } else {
+    await openPeople(page);
+    await page.getByRole("menuitem", { name: "Share", exact: true }).click();
   }
   const dialog = page.getByRole("dialog", { name: "Share this board" });
   await expect(dialog).toBeVisible();

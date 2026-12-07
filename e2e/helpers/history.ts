@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-import { openBoardMenu } from "./header.js";
+import { isPhoneViewport, openBoardMenu } from "./header.js";
 
 /** The header undo/redo controls and their keyboard equivalents. */
 export function undoButton(page: Page): Locator {
@@ -16,23 +16,21 @@ export function redoButton(page: Page): Locator {
  * header where the control folds into it. Returns once the click landed.
  */
 export async function undo(page: Page): Promise<void> {
-  const header = undoButton(page);
-  if (await header.isVisible().catch(() => false)) {
-    await header.click();
+  if (isPhoneViewport(page)) {
+    await openBoardMenu(page);
+    await page.getByTestId("board-menu-undo").click();
     return;
   }
-  await openBoardMenu(page);
-  await page.getByTestId("board-menu-undo").click();
+  await undoButton(page).click();
 }
 
 export async function redo(page: Page): Promise<void> {
-  const header = redoButton(page);
-  if (await header.isVisible().catch(() => false)) {
-    await header.click();
+  if (isPhoneViewport(page)) {
+    await openBoardMenu(page);
+    await page.getByTestId("board-menu-redo").click();
     return;
   }
-  await openBoardMenu(page);
-  await page.getByTestId("board-menu-redo").click();
+  await redoButton(page).click();
 }
 
 export async function pressUndo(page: Page): Promise<void> {
