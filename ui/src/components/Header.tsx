@@ -231,7 +231,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         // The app shell keeps its 1.5rem sm gutters everywhere; only the
         // board route tightens them to 0.75rem through the tablet squeeze so
         // search + title + every control fit. Desktop boards restore 1.5rem.
-        "sticky top-0 z-40 flex min-h-[61px] shrink-0 flex-col gap-1 border-b bg-background/80 bg-gradient-to-br from-primary/15 via-secondary/10 to-transparent py-1.5 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-md max-sm:pt-[max(0.375rem,env(safe-area-inset-top))] sm:h-[calc(52px_+_env(safe-area-inset-top))] sm:min-h-[calc(52px_+_env(safe-area-inset-top))] sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between sm:gap-0 sm:pb-0 sm:pt-[env(safe-area-inset-top)] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(1.5rem,env(safe-area-inset-right))] lg:pl-[max(1.5rem,env(safe-area-inset-left))]",
+        "sticky top-0 z-40 flex min-h-[61px] shrink-0 flex-row flex-nowrap items-center border-b bg-background/80 bg-gradient-to-br from-primary/15 via-secondary/10 to-transparent py-1.5 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-md max-sm:pt-[max(0.375rem,env(safe-area-inset-top))] sm:h-[calc(52px_+_env(safe-area-inset-top))] sm:min-h-[calc(52px_+_env(safe-area-inset-top))] sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between sm:gap-0 sm:pb-0 sm:pt-[env(safe-area-inset-top)] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] lg:pr-[max(1.5rem,env(safe-area-inset-right))] lg:pl-[max(1.5rem,env(safe-area-inset-left))]",
         isBoardRoute &&
           "sm:pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(0.75rem,env(safe-area-inset-left))]",
         isAgentsRoute &&
@@ -244,7 +244,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
           // Tighter board-only gaps through the tablet range buy the title
           // and icon-only search enough room; other routes keep the original
           // 0.5rem tablet rhythm.
-          "group flex w-full min-w-0 items-center gap-1 sm:w-auto sm:flex-1 sm:gap-2 lg:gap-3",
+          "group flex min-w-0 flex-1 items-center gap-1 sm:w-auto sm:gap-2 lg:gap-3",
           isBoardRoute && "sm:gap-1",
           isAgentsRoute && "w-auto flex-1 gap-[10px]",
         )}
@@ -343,9 +343,11 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         ) : null}
         {isBoardRoute ? (
           <>
-            {/* One People doorway replaces Members + Share + Presence at every
-                width; presence is no longer hidden below 1200 px. */}
-            <PeopleMenu />
+            {/* One People doorway replaces Members + Share + Presence. The
+                one-row phone header folds it into the burger menu. */}
+            <div className="max-sm:hidden">
+              <PeopleMenu />
+            </div>
             {!archived ? (
               <AgentControlButton
                 // Members start on read-only Live; admins start in Inbox.
@@ -361,7 +363,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
       <div
         data-testid="header-actions"
         className={cn(
-          "ml-auto flex w-full shrink-0 items-center justify-end gap-0.5 sm:w-auto sm:justify-start",
+          "ml-auto flex shrink-0 items-center justify-end gap-0.5 sm:w-auto sm:justify-start",
           isAgentsRoute && "w-auto",
         )}
       >
@@ -439,10 +441,10 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         ) : null}
 
         {isBoardRoute && !readOnly ? (
-          // Undo/redo stay in the header at every width: the destructive
-          // confirmations promise "you can undo this right away", and a
-          // touch-only user has no keyboard shortcut to fall back on.
-          <div className="flex items-center gap-0.5">
+          // Undo/redo stay in the header from `sm` up. On phones the single
+          // row folds them into the burger menu (BoardMenu) so the title keeps
+          // its room; the command path still offers keyboard shortcuts.
+          <div className="hidden items-center gap-0.5 sm:flex">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -498,11 +500,16 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
           />
         ) : null}
 
-        <AccountDialog
-          onOpenAgents={openAllAgents}
-          compact={isAgentsRoute}
-          routing={workspace}
-        />
+        {/* The account trigger keeps its permanent slot everywhere except the
+            one-row phone header, where the burger item reopens the same panel
+            through the `?account=` deep link. */}
+        <div className={cn(isBoardRoute && "max-sm:hidden")}>
+          <AccountDialog
+            onOpenAgents={openAllAgents}
+            compact={isAgentsRoute}
+            routing={workspace}
+          />
+        </div>
       </div>
 
       {settings !== null && settings.boardId === settingsBoardId ? (

@@ -1,4 +1,5 @@
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Archive,
   Database,
@@ -6,11 +7,18 @@ import {
   Keyboard,
   MoreHorizontal,
   Settings2,
+  Share2,
+  UserPlus,
+  UserRound,
 } from "lucide-react";
 
+import { isApiEnabled } from "@/api/client";
+import { useAuth } from "@/auth/AuthContext";
 import { DataMenuDialogs, DataMenuItems } from "@/components/DataMenu";
 import { useDataMenu } from "@/hooks/use-data-menu";
+import { useBoardPeople } from "@/hooks/use-board-people";
 import { HelpMenuItems } from "@/components/HelpMenu";
+import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { ShortcutsTable } from "@/components/ShortcutsDialog";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useWorkspacePanel } from "@/components/workspace/workspace-panel";
@@ -34,6 +42,9 @@ import {
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useShortcutsHotkey } from "@/hooks/use-shortcuts-hotkey";
 import { useI18n } from "@/i18n";
+import { useBoardActions, useBoardHistory } from "@/store/BoardContext";
+import { ACCOUNT_QUERY_PARAM } from "@/utils/account-nav";
+import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 
 /**
  * The board's overflow menu (H1): low-frequency admin and recovery actions
@@ -64,12 +75,18 @@ export function BoardMenu({
   selectable,
 }: BoardMenuProps) {
   const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { undo, redo } = useBoardActions();
+  const { canUndo, canRedo } = useBoardHistory();
+  const people = useBoardPeople();
   const data = useDataMenu();
   // A submenu is 256 px wide and Radix anchors it beside the 240 px root
   // menu. On a phone neither side fits, so it flips left and lands almost
   // entirely outside the viewport (Data/Help were unreadable at 390 px).
   // Below `sm`, render those groups inline in the same menu instead.
-  const inlineGroups = useMediaQuery("(max-width: 639px)");
+  const isPhone = useMediaQuery("(max-width: 639px)");
   const [menuOpen, setMenuOpen] = useState(false);
   const [dataOnly, setDataOnly] = useState(false);
   const dataLabelId = useId();
@@ -81,6 +98,20 @@ export function BoardMenu({
     shortcutsFromMenu.current = true;
     openPanel("shortcuts", triggerRef.current);
   };
+
+  // The account trigger is hidden on phones (one-row header); the burger item
+  // reuses the dialog's existing `?account=` deep link instead of duplicating
+  // its state.
+  const openAccount = () => {
+    const params = copySearchParamsWithoutLanguageHandoff(location.search);
+    params.set(ACCOUNT_QUERY_PARAM, "profile");
+    navigate(
+      { pathname: location.pathname, search: params.toString() },
+      { replace: true },
+    );
+  };
+  const openPeopleDialog = (dialog: "members" | "share") =>
+    people?.openDialog(dialog, triggerRef.current ?? undefined);
 
   useShortcutsHotkey(() => {
     const target = document.activeElement;
@@ -125,7 +156,17 @@ export function BoardMenu({
                 data-testid="board-menu-trigger"
                 className="max-lg:h-11 max-lg:w-11 max-lg:min-w-11 lg:h-8 lg:w-8 lg:min-w-8"
               >
-                <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden />
+                {isPhone ? (
+                  <LazyAnimatedIcon
+                    name="menu"
+                    size={18}
+                    className="-ml-0.5"
+                    open={menuOpen}
+                    aria-hidden
+                  />
+                ) : (
+                  <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden />
+                )}
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
@@ -141,6 +182,64 @@ export function BoardMenu({
           }}
           {...(dataOnly ? { "aria-labelledby": dataLabelId } : {})}
         >
+          {isPhone && !dataOnly ? (
+            <>
+              {canEdit ? (
+                <>
+                  <DropdownMenuItem
+                    className="max-lg:h-11"
+                    data-testid="board-menu-undo"
+                    disabled={!canUndo}
+                    onClick={undo}
+                  >
+                    <LazyAnimatedIcon name="arrow-left" size={16} aria-hidden />
+                    {t("undo.aria")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="max-lg:h-11"
+                    data-testid="board-menu-redo"
+                    disabled={!canRedo}
+                    onClick={redo}
+                  >
+                    <LazyAnimatedIcon
+                      name="arrow-right"
+                      size={16}
+                      aria-hidden
+                    />
+                    {t("redo.aria")}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {people?.showMembers || people?.showShare ? (
+                <>
+                  {people.showMembers ? (
+                    <DropdownMenuItem
+                      className="max-lg:h-11"
+                      data-testid="board-menu-members"
+                      onClick={() => openPeopleDialog("members")}
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      {t("board.members.button")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {people.showShare ? (
+                    <DropdownMenuItem
+                      className="max-lg:h-11"
+                      data-testid="board-menu-share"
+                      onClick={() => openPeopleDialog("share")}
+                    >
+                      <Share2 className="h-4 w-4" />
+                      {t("share.button")}
+                    </DropdownMenuItem>
+                  ) : null}
+                </>
+              ) : null}
+              {canEdit || people?.showMembers || people?.showShare ? (
+                <DropdownMenuSeparator />
+              ) : null}
+            </>
+          ) : null}
+
           {!dataOnly && onOpenSettings ? (
             <>
               <DropdownMenuItem
@@ -155,7 +254,7 @@ export function BoardMenu({
             </>
           ) : null}
 
-          {dataOnly || inlineGroups ? (
+          {dataOnly || isPhone ? (
             <>
               <DropdownMenuLabel
                 id={dataLabelId}
@@ -199,7 +298,7 @@ export function BoardMenu({
 
               <DropdownMenuSeparator />
 
-              {inlineGroups ? (
+              {isPhone ? (
                 <>
                   <DropdownMenuLabel className="text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground">
                     {t("help.aria")}
@@ -220,6 +319,20 @@ export function BoardMenu({
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
+            </>
+          ) : null}
+
+          {isPhone && !dataOnly && isApiEnabled() && user !== null ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="max-lg:h-11"
+                data-testid="board-menu-account"
+                onClick={openAccount}
+              >
+                <UserRound className="h-4 w-4" />
+                {t("account.aria")}
+              </DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
