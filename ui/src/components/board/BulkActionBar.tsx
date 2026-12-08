@@ -1431,19 +1431,6 @@ export function BulkActionBar() {
               {t("bulk.delete")}
             </Button>
           )}
-          {hasResults && busy === null ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="bulk-dismiss"
-              className={cn(ACTION_BUTTON, "gap-1.5")}
-              onClick={dismissResults}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-              {t("bulk.dismissResults")}
-            </Button>
-          ) : null}
           {busy !== null || (selection.enabled && !deleteArmed) ? (
             <Button
               type="button"
@@ -1506,15 +1493,31 @@ export function BulkActionBar() {
         </div>
       ) : null}
 
-      <p
-        data-testid="bulk-status"
-        className="text-ui-body text-muted-foreground"
-      >
-        {busyLabel ?? idleLabel}
-        {lastRun !== null && lastRun.changed > 1 ? (
-          <span className="ml-1">{t("bulk.undoHint")}</span>
+      <div className="flex items-center gap-1">
+        <p
+          data-testid="bulk-status"
+          className="min-w-0 text-ui-body text-muted-foreground"
+        >
+          {busyLabel ?? idleLabel}
+          {lastRun !== null && lastRun.changed > 1 ? (
+            <span className="ml-1">{t("bulk.undoHint")}</span>
+          ) : null}
+        </p>
+        {hasResults && busy === null ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-testid="bulk-dismiss"
+            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+            aria-label={t("bulk.dismissResults")}
+            title={t("bulk.dismissResults")}
+            onClick={dismissResults}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </Button>
         ) : null}
-      </p>
+      </div>
 
       {failures.length > 0 ? (
         <div
