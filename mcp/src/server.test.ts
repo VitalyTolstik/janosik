@@ -16,6 +16,7 @@ interface Call {
   method: string;
   body: unknown;
   headers?: Record<string, string>;
+  query?: Record<string, string>;
 }
 
 let calls: Call[];
@@ -58,6 +59,8 @@ let readyNetworkFailures: number;
 let readyCapacityFailures: number;
 /** 429 rate_limited answers before the next list snapshot succeeds. */
 let readyRateLimitFailures: number;
+/** Older-server simulation: the read-model endpoints answer 404. */
+let readModelMissing: boolean;
 
 function board(cards: Record<string, unknown> = {}) {
   return {
@@ -305,6 +308,323 @@ function timeoutResponse(waitMs: number): Promise<Response> {
   });
 }
 
+interface FakeReadCard {
+  id: string;
+  title: string;
+  labelIds?: string[];
+  priority?: string;
+  assigneeId?: string;
+  claimedBy?: string;
+  leaseUntil?: number;
+  dueDate?: number;
+  description?: string;
+  checklists?: Array<{ items: Array<{ done: boolean }> }>;
+  links?: Array<{ type: string }>;
+  archivedAt?: number;
+  archivedFromColumnId?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+interface FakeReadBoard {
+  id: string;
+  title: string;
+  columns: Array<{
+    id: string;
+    title: string;
+    cardIds: string[];
+    wipLimit?: number | null;
+    createdAt: number;
+  }>;
+  cards: Record<string, FakeReadCard>;
+  labels: unknown[];
+  epics?: unknown[];
+  createdAt: number;
+  updatedAt: number;
+  workflow?: unknown;
+}
+
+/** The synthetic board behind the read-model endpoints, or null. */
+function readModelBoard(boardId: string): FakeReadBoard | null {
+  if (boardId === "b1") {
+    return board(cardOverrides) as unknown as FakeReadBoard;
+  }
+  if (boardId === "b2") {
+    const cards: Record<string, FakeReadCard> = {};
+    for (let i = 0; i < 200; i += 1) {
+      cards[`c${i}`] = {
+        id: `c${i}`,
+        title: "x".repeat(150),
+        labelIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+      };
+    }
+    return {
+      id: "b2",
+      title: "Big",
+      columns: [
+        {
+          id: "col1",
+          title: "Todo",
+          cardIds: Object.keys(cards),
+          createdAt: 1,
+        },
+      ],
+      cards,
+      labels: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+  }
+  if (boardId === "b3") {
+    return {
+      id: "b3",
+      title: "Empty",
+      columns: [{ id: "col1", title: "Backlog", cardIds: [], createdAt: 1 }],
+      cards: {},
+      labels: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+  }
+  if (boardId === "b4") {
+    // Heavy cards: a full page of them exceeds the 25k budget, so the reader
+    // must halve the page and still traverse every card exactly once.
+    const cards: Record<string, FakeReadCard> = {};
+    for (let i = 0; i < 60; i += 1) {
+      cards[`h${i}`] = {
+        id: `h${i}`,
+        title: `Heavy card ${i}`,
+        labelIds: [],
+        description: "d".repeat(1100),
+        createdAt: 1,
+        updatedAt: 1,
+      };
+    }
+    return {
+      id: "b4",
+      title: "Heavy",
+      columns: [
+        {
+          id: "col1",
+          title: "Todo",
+          cardIds: Object.keys(cards),
+          createdAt: 1,
+        },
+      ],
+      cards,
+      labels: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+  }
+  return null;
+}
+
+/** One list-facing card in the read model's shape. */
+function readModelCard(card: FakeReadCard, columnId: string) {
+  let done = 0;
+  let total = 0;
+  for (const list of card.checklists ?? []) {
+    for (const item of list.items) {
+      total += 1;
+      if (item.done) done += 1;
+    }
+  }
+  return {
+    id: card.id,
+    title: card.title,
+    columnId,
+    position: 0,
+    version: 1,
+    descriptionChars: card.description?.length ?? 0,
+    checklistItemCount: total,
+    checklistDoneCount: done,
+    linkCount: card.links?.length ?? 0,
+    blocked: false,
+    labelIds: card.labelIds ?? [],
+    ...(card.priority !== undefined ? { priority: card.priority } : {}),
+    ...(card.assigneeId !== undefined ? { assigneeId: card.assigneeId } : {}),
+    ...(card.claimedBy !== undefined ? { claimedBy: card.claimedBy } : {}),
+    ...(card.leaseUntil !== undefined ? { leaseUntil: card.leaseUntil } : {}),
+    ...(card.dueDate !== undefined ? { dueDate: card.dueDate } : {}),
+    ...(card.archivedAt !== undefined
+      ? {
+          archivedAt: card.archivedAt,
+          archivedFromColumnId: card.archivedFromColumnId ?? columnId,
+        }
+      : {}),
+    createdAt: card.createdAt ?? 1,
+    updatedAt: card.updatedAt ?? 1,
+  };
+}
+
+/** A bounded page over a complete id list; the cursor is a plain offset. */
+function readModelSlice(ids: string[], searchParams: URLSearchParams) {
+  const raw = searchParams.get("cursor");
+  const offset =
+    raw === null ? 0 : Number(/^off:(\d+)$/.exec(raw)?.[1] ?? Number.NaN);
+  const limit = Math.min(
+    Math.max(Number(searchParams.get("limit") ?? 50), 1),
+    100,
+  );
+  if (!Number.isSafeInteger(offset) || offset < 0) return null;
+  const page = ids.slice(offset, offset + limit);
+  const next =
+    offset + page.length < ids.length ? `off:${offset + page.length}` : null;
+  return { page, next, total: ids.length, limit };
+}
+
+/** `GET /boards/:id/summary?limit=` in the server read model's shape. */
+function readModelSummary(snapshot: FakeReadBoard, limit: number) {
+  const cards = Object.values(snapshot.cards);
+  const archivedIds = cards
+    .filter((card) => card.archivedAt !== undefined)
+    .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
+    .map((card) => card.id);
+  const archivedByColumn = new Map<string, number>();
+  for (const card of cards) {
+    if (card.archivedAt === undefined) continue;
+    const columnId = card.archivedFromColumnId ?? snapshot.columns[0]?.id ?? "";
+    archivedByColumn.set(columnId, (archivedByColumn.get(columnId) ?? 0) + 1);
+  }
+  const columns = snapshot.columns.map((column) => {
+    const active = column.cardIds.filter(
+      (id) => snapshot.cards[id]?.archivedAt === undefined,
+    );
+    const page = active.slice(0, limit);
+    const next = active.length > page.length ? `off:${page.length}` : null;
+    return {
+      id: column.id,
+      title: column.title,
+      count: active.length,
+      archivedCount: archivedByColumn.get(column.id) ?? 0,
+      wipLimit: column.wipLimit ?? null,
+      createdAt: column.createdAt,
+      cardIds: active,
+      cards: page.map((id) => readModelCard(snapshot.cards[id]!, column.id)),
+      nextCursor: next,
+      hasMore: next !== null,
+    };
+  });
+  const archivedPage = archivedIds.slice(0, limit);
+  return {
+    board: {
+      id: snapshot.id,
+      title: snapshot.title,
+      createdAt: snapshot.createdAt,
+      updatedAt: snapshot.updatedAt,
+      role: "ADMIN",
+      ...(snapshot.workflow !== undefined
+        ? { workflow: snapshot.workflow }
+        : {}),
+    },
+    columns,
+    labels: snapshot.labels,
+    epics: snapshot.epics ?? [],
+    limits: { cardsPerColumn: 2000, columns: 20 },
+    archivedCardIds: archivedIds,
+    archivedCards: archivedPage.map((id) =>
+      readModelCard(snapshot.cards[id]!, ""),
+    ),
+    archivedNextCursor:
+      archivedPage.length < archivedIds.length
+        ? `off:${archivedPage.length}`
+        : null,
+    firstPageLimit: limit,
+    seq: boardSeq,
+    atSeq: boardSeq,
+    aggregateRevision: 1,
+    readModel: 1,
+  };
+}
+
+/** `GET /boards/:id/cards?…` — a column/archive page or a detail batch. */
+function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
+  const ids = searchParams.get("ids");
+  if (ids !== null) {
+    const byId = new Map(Object.values(snapshot.cards).map((c) => [c.id, c]));
+    const columnOf = new Map<string, string>();
+    for (const column of snapshot.columns) {
+      for (const id of column.cardIds) columnOf.set(id, column.id);
+    }
+    const cards = ids.split(",").flatMap((id) => {
+      const card = byId.get(id);
+      if (card === undefined) return [];
+      const columnId = card.archivedFromColumnId ?? columnOf.get(id) ?? "";
+      return [
+        {
+          boardId: snapshot.id,
+          columnId,
+          card: {
+            ...card,
+            labelIds: card.labelIds ?? [],
+            createdAt: card.createdAt ?? 1,
+            updatedAt: card.updatedAt ?? 1,
+          },
+          version: 1,
+          linkCount: card.links?.length ?? 0,
+          blocked: false,
+          incomingLinks: [],
+          seq: boardSeq,
+          atSeq: boardSeq,
+          aggregateRevision: 1,
+        },
+      ];
+    });
+    return {
+      boardId: snapshot.id,
+      cards,
+      seq: boardSeq,
+      atSeq: boardSeq,
+      aggregateRevision: 1,
+    };
+  }
+
+  const archived = searchParams.get("archived") === "1";
+  if (!archived && searchParams.get("columnId") === null) return null;
+  const columnId = searchParams.get("columnId");
+  let scope: FakeReadCard[];
+  const scopeColumn = columnId;
+  if (archived) {
+    scope = Object.values(snapshot.cards)
+      .filter((card) => card.archivedAt !== undefined)
+      .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+  } else {
+    const column = snapshot.columns.find((entry) => entry.id === columnId);
+    if (column === undefined) return null;
+    scope = column.cardIds.flatMap((id) => {
+      const card = snapshot.cards[id];
+      return card === undefined || card.archivedAt !== undefined ? [] : [card];
+    });
+  }
+  const slice = readModelSlice(
+    scope.map((card) => card.id),
+    searchParams,
+  );
+  if (slice === null) return null;
+  return {
+    boardId: snapshot.id,
+    columnId: scopeColumn ?? null,
+    archived,
+    cards: slice.page.map((id) =>
+      readModelCard(
+        snapshot.cards[id]!,
+        archived
+          ? (snapshot.cards[id]!.archivedFromColumnId ?? "")
+          : (scopeColumn ?? ""),
+      ),
+    ),
+    nextCursor: slice.next,
+    hasMore: slice.next !== null,
+    total: slice.total,
+    seq: boardSeq,
+    atSeq: boardSeq,
+    aggregateRevision: 1,
+  };
+}
+
 async function fakeApi(
   path: string,
   method: string,
@@ -476,6 +796,29 @@ async function fakeApi(
   }
   if (path === "/boards/b1/export" && method === "GET") {
     return respond({ formatVersion: 1, boards: [board()] });
+  }
+  const summaryMatch = /^\/boards\/([^/]+)\/summary$/.exec(path);
+  if (summaryMatch && method === "GET") {
+    if (readModelMissing) return respond({ message: "not found" }, 404);
+    const snapshot = readModelBoard(summaryMatch[1]!);
+    if (snapshot === null) return respond({ message: "not found" }, 404);
+    return respond(
+      readModelSummary(
+        snapshot,
+        Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 100),
+      ),
+    );
+  }
+  const cardsPageMatch = /^\/boards\/([^/]+)\/cards$/.exec(path);
+  if (cardsPageMatch && method === "GET") {
+    if (readModelMissing) return respond({ message: "not found" }, 404);
+    const snapshot = readModelBoard(cardsPageMatch[1]!);
+    if (snapshot === null) return respond({ message: "not found" }, 404);
+    const page = readModelPage(snapshot, searchParams);
+    if (page === null) {
+      return respond({ message: "bad page request", code: "not_found" }, 404);
+    }
+    return respond(page);
   }
   const contextMatch = /^\/boards\/b1\/cards\/([^/]+)\/context$/.exec(path);
   if (contextMatch && method === "GET") {
@@ -1048,6 +1391,7 @@ beforeEach(() => {
   readyNetworkFailures = 0;
   readyCapacityFailures = 0;
   readyRateLimitFailures = 0;
+  readModelMissing = false;
   vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
@@ -1068,6 +1412,7 @@ beforeEach(() => {
       method,
       body,
       headers,
+      query: Object.fromEntries(url.searchParams),
     });
     return Promise.resolve(
       fakeApi(
@@ -3209,6 +3554,447 @@ describe("janosik MCP server", () => {
     );
     expect(call?.headers?.["X-Approval-Id"]).toBe("apr-1");
     expect(call?.body).toMatchObject({ planHash: "c".repeat(64), commands });
+    await client.close();
+  });
+});
+
+/** The paginated board-read contract (JC-127). */
+describe("janosik_get_board pagination", () => {
+  interface PageDoc {
+    board: {
+      id: string;
+      title: string;
+      columns: Array<{
+        id: string;
+        title: string;
+        count: number;
+        archivedCount: number;
+      }>;
+    };
+    cards: Array<{
+      id: string;
+      columnId: string;
+      title: string;
+      description?: string;
+      checklists?: unknown;
+      archived?: boolean;
+    }>;
+    page: {
+      limit: number;
+      count: number;
+      total: number;
+      has_more: boolean;
+      next_cursor: string | null;
+      detail: "summary" | "full";
+      scope: {
+        columnId: string | null;
+        epicId: string | null;
+        includeArchived: boolean;
+      };
+      reduced_card_ids: string[];
+    };
+    seq: number;
+    read_model: "v1" | "local";
+  }
+
+  type ConnectedClient = Awaited<ReturnType<typeof connect>>;
+
+  function docOf(result: unknown): PageDoc {
+    return (result as { structuredContent?: unknown }).structuredContent as
+      PageDoc | undefined as unknown as PageDoc;
+  }
+
+  async function readAllPages(
+    client: ConnectedClient,
+    args: Record<string, unknown>,
+    maxPages = 40,
+  ): Promise<PageDoc[]> {
+    const pages: PageDoc[] = [];
+    let cursor: string | undefined;
+    for (let index = 0; index < maxPages; index += 1) {
+      const result = await client.callTool({
+        name: "janosik_get_board",
+        arguments: {
+          ...args,
+          ...(cursor !== undefined ? { cursor } : {}),
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(firstText(result).length).toBeLessThanOrEqual(25_000);
+      const doc = docOf(result);
+      pages.push(doc);
+      if (doc.page.next_cursor === null) return pages;
+      cursor = doc.page.next_cursor;
+    }
+    throw new Error(`The paginated read did not finish in ${maxPages} pages`);
+  }
+
+  it("walks a 200-card board page by page without duplicates or the aggregate", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b2",
+      limit: 40,
+      detail: "summary",
+      response_format: "json",
+    });
+    const ids = pages.flatMap((page) => page.cards.map((card) => card.id));
+    expect(ids).toHaveLength(200);
+    expect(new Set(ids).size).toBe(200);
+    expect(ids).toEqual(Array.from({ length: 200 }, (_, index) => `c${index}`));
+    expect(pages).toHaveLength(5);
+    expect(pages.every((page) => page.page.total === 200)).toBe(true);
+    expect(pages.every((page) => page.cards.length === 40)).toBe(true);
+    expect(pages.at(-1)!.page.next_cursor).toBeNull();
+    expect(pages.at(-1)!.page.has_more).toBe(false);
+    // The aggregate is never downloaded for a paged read.
+    expect(calls.some((call) => call.path === "/boards/b2")).toBe(false);
+    expect(
+      calls.filter((call) => call.path === "/boards/b2/summary"),
+    ).toHaveLength(5);
+    await client.close();
+  });
+
+  it("ends the traversal with a null cursor and handles an empty board", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b1",
+      limit: 2,
+      detail: "summary",
+      response_format: "json",
+    });
+    expect(pages.flatMap((page) => page.cards.map((card) => card.id))).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+    ]);
+    expect(pages).toHaveLength(2);
+    expect(pages[1]!.page.count).toBe(2);
+    expect(pages[1]!.page.next_cursor).toBeNull();
+
+    const empty = await client.callTool({
+      name: "janosik_get_board",
+      arguments: {
+        boardId: "b3",
+        limit: 20,
+        detail: "summary",
+        response_format: "json",
+      },
+    });
+    expect(empty.isError).toBeFalsy();
+    expect(docOf(empty).cards).toEqual([]);
+    expect(docOf(empty).page).toMatchObject({
+      count: 0,
+      total: 0,
+      has_more: false,
+      next_cursor: null,
+    });
+    await client.close();
+  });
+
+  it("appends the archive after active columns and ends cleanly", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b1",
+      limit: 4,
+      include_archived: true,
+      detail: "summary",
+      response_format: "json",
+    });
+    expect(pages).toHaveLength(2);
+    expect(pages.flatMap((page) => page.cards.map((card) => card.id))).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+      "k9",
+    ]);
+    expect(pages[1]!.cards[0]!.archived).toBe(true);
+    expect(pages[1]!.page.scope.includeArchived).toBe(true);
+    expect(pages[1]!.page.next_cursor).toBeNull();
+    await client.close();
+  });
+
+  it("pages one column while keeping board-wide counts", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b1",
+      columnId: "col1",
+      limit: 1,
+      detail: "summary",
+      response_format: "json",
+    });
+    expect(pages).toHaveLength(4);
+    expect(pages.flatMap((page) => page.cards.map((card) => card.id))).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+    ]);
+    expect(pages[0]!.page.scope.columnId).toBe("col1");
+    expect(pages[0]!.page.total).toBe(4);
+    expect(pages[0]!.board.columns.map((column) => column.id)).toEqual([
+      "col1",
+      "col2",
+    ]);
+    expect(
+      pages.every((page) =>
+        page.cards.every((card) => card.columnId === "col1"),
+      ),
+    ).toBe(true);
+    await client.close();
+  });
+
+  it("returns full documents and reduces an oversized card to a summary", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b1",
+      limit: 2,
+      detail: "full",
+      response_format: "json",
+    });
+    expect(pages.flatMap((page) => page.cards.map((card) => card.id))).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+    ]);
+    expect(pages[0]!.cards.find((card) => card.id === "k1")?.description).toBe(
+      "original",
+    );
+    expect(
+      pages[1]!.cards.find((card) => card.id === "k3")?.checklists,
+    ).toBeDefined();
+
+    cardOverrides = {
+      k1: { ...board().cards.k1, description: "d".repeat(30_000) },
+    };
+    const huge = await client.callTool({
+      name: "janosik_get_board",
+      arguments: {
+        boardId: "b1",
+        limit: 1,
+        detail: "full",
+        response_format: "json",
+      },
+    });
+    expect(huge.isError).toBeFalsy();
+    const doc = docOf(huge);
+    expect(doc.cards).toHaveLength(1);
+    expect(doc.cards[0]!.description).toBeUndefined();
+    expect(doc.page.reduced_card_ids).toEqual(["k1"]);
+    expect(firstText(huge).length).toBeLessThanOrEqual(25_000);
+    await client.close();
+  });
+
+  it("binds a cursor to its scope but allows another detail and limit", async () => {
+    const client = await connect();
+    const first = await client.callTool({
+      name: "janosik_get_board",
+      arguments: {
+        boardId: "b1",
+        limit: 2,
+        detail: "summary",
+        response_format: "json",
+      },
+    });
+    const cursor = docOf(first).page.next_cursor;
+    expect(cursor).not.toBeNull();
+
+    const otherColumn = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", columnId: "col2", cursor },
+    });
+    expect(otherColumn.isError).toBe(true);
+    expect(firstText(otherColumn)).toContain(
+      "different board/column/epic/include_archived scope",
+    );
+
+    const otherArchive = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", include_archived: true, cursor },
+    });
+    expect(otherArchive.isError).toBe(true);
+    expect(firstText(otherArchive)).toContain("include_archived");
+
+    const malformed = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", cursor: "not-a-cursor" },
+    });
+    expect(malformed.isError).toBe(true);
+    expect(firstText(malformed)).toContain("cursor is malformed");
+
+    const next = await client.callTool({
+      name: "janosik_get_board",
+      arguments: {
+        boardId: "b1",
+        cursor: cursor!,
+        limit: 3,
+        detail: "full",
+        response_format: "json",
+      },
+    });
+    expect(next.isError).toBeFalsy();
+    expect(docOf(next).cards.map((card) => card.id)).toEqual(["k3", "k4"]);
+    expect(docOf(next).cards[0]!.checklists).toBeDefined();
+    expect(docOf(next).page.next_cursor).toBeNull();
+    await client.close();
+  });
+
+  it("keeps full-detail batches within the server limit", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b2",
+      limit: 100,
+      detail: "full",
+      response_format: "json",
+    });
+    expect(
+      pages.flatMap((page) => page.cards.map((card) => card.id)),
+    ).toHaveLength(200);
+    const detailCalls = calls.filter(
+      (call) =>
+        call.path === "/boards/b2/cards" && call.query?.detail === "full",
+    );
+    expect(detailCalls.length).toBeGreaterThan(0);
+    for (const call of detailCalls) {
+      expect((call.query?.ids ?? "").split(",").length).toBeLessThanOrEqual(50);
+    }
+    await client.close();
+  });
+
+  it("halves heavy pages to the budget and still traverses every card once", async () => {
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b4",
+      limit: 50,
+      detail: "full",
+      response_format: "json",
+    });
+    const ids = pages.flatMap((page) => page.cards.map((card) => card.id));
+    expect(ids).toHaveLength(60);
+    expect(new Set(ids).size).toBe(60);
+    expect(ids).toEqual(Array.from({ length: 60 }, (_, i) => `h${i}`));
+    // The first page had 50 cards available but the budget forced a smaller
+    // page, so halving actually kicked in and every page still fits.
+    expect(pages[0]!.page.count).toBeLessThan(50);
+    for (const page of pages) {
+      expect(page.page.count).toBeLessThanOrEqual(50);
+      expect(page.cards.every((card) => card.description !== undefined)).toBe(
+        true,
+      );
+    }
+    // No full card was dropped to summary: every heavy card kept its text.
+    const detailCalls = calls.filter(
+      (call) =>
+        call.path === "/boards/b4/cards" && call.query?.detail === "full",
+    );
+    for (const call of detailCalls) {
+      expect((call.query?.ids ?? "").split(",").length).toBeLessThanOrEqual(50);
+    }
+    await client.close();
+  });
+
+  it("falls back to the aggregate when the server has no read model", async () => {
+    readModelMissing = true;
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b1",
+      limit: 2,
+      detail: "summary",
+      response_format: "json",
+    });
+    expect(pages.flatMap((page) => page.cards.map((card) => card.id))).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+    ]);
+    expect(pages).toHaveLength(2);
+    expect(pages.every((page) => page.read_model === "local")).toBe(true);
+    expect(
+      calls.some((call) => call.path === "/boards/b1" && call.method === "GET"),
+    ).toBe(true);
+    expect(pages[1]!.page.next_cursor).toBeNull();
+    await client.close();
+  });
+
+  it("pages an epic over the aggregate", async () => {
+    boardEpics = [
+      {
+        id: "epic-1",
+        title: "Launch",
+        description: "",
+        color: "rose",
+        status: "active",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    const before = board();
+    cardOverrides = {
+      k1: { ...before.cards.k1, epicId: "epic-1" },
+      k3: { ...before.cards.k3, epicId: "epic-1" },
+    };
+    const client = await connect();
+    const pages = await readAllPages(client, {
+      boardId: "b1",
+      epicId: "epic-1",
+      limit: 1,
+      detail: "summary",
+      response_format: "json",
+    });
+    expect(pages.flatMap((page) => page.cards.map((card) => card.id))).toEqual([
+      "k1",
+      "k3",
+    ]);
+    expect(pages.every((page) => page.read_model === "local")).toBe(true);
+    expect(pages[0]!.page.total).toBe(2);
+    expect(calls.some((call) => call.path === "/boards/b1/summary")).toBe(
+      false,
+    );
+    await client.close();
+  });
+
+  it("keeps the original full-board contract without limit or cursor", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_get_board",
+      arguments: {
+        boardId: "b1",
+        detail: "summary",
+        response_format: "json",
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    const doc = result.structuredContent as {
+      board: { cards: Record<string, unknown> };
+      page?: unknown;
+    };
+    expect(doc.board.cards).toHaveProperty("k1");
+    expect(doc.page).toBeUndefined();
+    expect(calls.some((call) => call.path === "/boards/b1/summary")).toBe(
+      false,
+    );
+    await client.close();
+  });
+
+  it("renders a markdown page with counts, cards and the next cursor", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", limit: 2, detail: "summary" },
+    });
+    expect(result.isError).toBeFalsy();
+    const text = firstText(result);
+    expect(text).toContain("# Alpha");
+    expect(text).toContain("Todo 4");
+    expect(text).toContain("next_cursor = ");
+    expect(text).toContain("First");
+    expect(text).toContain("Widget task");
+    expect(text).not.toContain("Contract card");
+    expect(text.length).toBeLessThanOrEqual(25_000);
     await client.close();
   });
 });

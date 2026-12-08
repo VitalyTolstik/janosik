@@ -28,39 +28,70 @@ function labelsById(labels: Label[]): Map<string, Label> {
   return new Map(labels.map((label) => [label.id, label]));
 }
 
+/** The card fields that drive its face badges, shared by boards and pages. */
+export interface BadgeFace {
+  priority?: Card["priority"];
+  dueDate?: number;
+  assigneeId?: string;
+  claimedBy?: string;
+  labelIds: string[];
+  checklists?: Card["checklists"];
+  /** Pre-computed counts for a read-model summary card. */
+  checklist?: { done: number; total: number };
+  archivedAt?: number;
+  /** Archive flag for a read-model summary card (it has no archivedAt). */
+  archived?: boolean;
+  links?: Card["links"];
+  /** Pre-computed count for a read-model summary card. */
+  linkCount?: number;
+  blocked?: boolean;
+}
+
 /** The badges a card carries on its face, as a short bracketed suffix. */
-function cardBadges(card: Card, labels: Map<string, Label>): string {
+function faceBadges(face: BadgeFace, labels: Map<string, Label>): string {
   const parts: string[] = [];
-  const priority = card.priority ?? DEFAULT_CARD_PRIORITY;
+  const priority = face.priority ?? DEFAULT_CARD_PRIORITY;
   if (priority !== DEFAULT_CARD_PRIORITY) parts.push(priority);
-  if (card.dueDate !== undefined) {
-    parts.push(`due ${formatTimestamp(card.dueDate)}`);
+  if (face.dueDate !== undefined) {
+    parts.push(`due ${formatTimestamp(face.dueDate)}`);
   }
-  if (card.assigneeId) parts.push(`@${card.assigneeId}`);
-  if (card.claimedBy) parts.push(`claimed @${card.claimedBy}`);
-  if (card.labelIds.length > 0) {
-    const names = card.labelIds.map((id) => labels.get(id)?.name ?? id);
+  if (face.assigneeId) parts.push(`@${face.assigneeId}`);
+  if (face.claimedBy) parts.push(`claimed @${face.claimedBy}`);
+  if (face.blocked === true) parts.push("blocked");
+  if (face.labelIds.length > 0) {
+    const names = face.labelIds.map((id) => labels.get(id)?.name ?? id);
     parts.push(names.join(", "));
   }
-  const checklist = checklistProgress(card);
+  const checklist = checklistText(face);
   if (checklist) parts.push(checklist);
-  if (card.archivedAt !== undefined) parts.push("archived");
-  if (card.links && card.links.length > 0)
-    parts.push(`${card.links.length} link(s)`);
+  if (face.archived === true || face.archivedAt !== undefined) {
+    parts.push("archived");
+  }
+  const linkCount = face.linkCount ?? face.links?.length ?? 0;
+  if (linkCount > 0) parts.push(`${linkCount} link(s)`);
   return parts.length > 0 ? ` [${parts.join("; ")}]` : "";
 }
 
-function checklistProgress(card: Card): string | null {
-  if (!card.checklists || card.checklists.length === 0) return null;
-  let done = 0;
-  let total = 0;
-  for (const list of card.checklists) {
-    for (const item of list.items) {
-      total += 1;
-      if (item.done) done += 1;
+function cardBadges(card: Card, labels: Map<string, Label>): string {
+  return faceBadges(card, labels);
+}
+
+function checklistText(face: BadgeFace): string | null {
+  if (face.checklists && face.checklists.length > 0) {
+    let done = 0;
+    let total = 0;
+    for (const list of face.checklists) {
+      for (const item of list.items) {
+        total += 1;
+        if (item.done) done += 1;
+      }
     }
+    return total > 0 ? `${done}/${total}` : null;
   }
-  return total > 0 ? `${done}/${total}` : null;
+  if (face.checklist && face.checklist.total > 0) {
+    return `${face.checklist.done}/${face.checklist.total}`;
+  }
+  return null;
 }
 
 /** One board-list row. */
@@ -132,6 +163,153 @@ export function renderBoard(
     : "";
 
   return `${header}\n\n${columns.join("\n\n")}${epicList}${labelList}${archive}`;
+}
+
+/** One card on a paged board read. */
+export interface BoardPageCardFace extends BadgeFace {
+  id: string;
+  title: string;
+  columnId: string;
+  issueKey?: string;
+  epicId?: string;
+}
+
+/** A bounded page of a board read (see `board-page.ts`). */
+export interface BoardPageView {
+  board: { id: string; title: string };
+  columns: Array<{
+    id: string;
+    title: string;
+    count: number;
+    wipLimit?: number | null;
+  }>;
+  cards: BoardPageCardFace[];
+  labels: Label[];
+  epics?: Array<{ id: string; title: string }>;
+  detail: "summary" | "full";
+  count: number;
+  total: number;
+  nextCursor: string | null;
+  reducedCardIds: string[];
+  scope: {
+    columnId: string | null;
+    epicId: string | null;
+    includeArchived: boolean;
+  };
+}
+
+/**
+ * One card line on a page: key, title, badges, epic membership and id.
+ */
+function pageCardLine(
+  card: BoardPageCardFace,
+  labels: Map<string, Label>,
+  epics: Map<string, { id: string; title: string }>,
+): string {
+  const key =
+    card.issueKey !== undefined && !card.title.startsWith(card.issueKey)
+      ? `${card.issueKey} `
+      : "";
+  const epic = card.epicId === undefined ? undefined : epics.get(card.epicId);
+  const membership = epic ? ` [epic: ${epic.title}]` : "";
+  return `${key}${card.title}${faceBadges(card, labels)}${membership} — ${code(card.id)}`;
+}
+
+/**
+ * A page of a board: metadata, the cards returned in board order and an
+ * explicit next cursor. Unlike `renderBoard`, columns are not expanded per
+ * page card and a column with no cards on this page is not shown as empty.
+ */
+export function renderBoardPage(view: BoardPageView): string {
+  const labels = labelsById(view.labels);
+  const epics = new Map(view.epics?.map((epic) => [epic.id, epic]));
+  const byColumn = new Map<string, BoardPageCardFace[]>();
+  const isArchived = (card: BoardPageCardFace) =>
+    card.archived === true || card.archivedAt !== undefined;
+  for (const card of view.cards) {
+    if (isArchived(card)) continue;
+    const list = byColumn.get(card.columnId) ?? [];
+    list.push(card);
+    byColumn.set(card.columnId, list);
+  }
+  const archived = view.cards.filter(isArchived);
+  const columnIds = new Set(view.columns.map((column) => column.id));
+  const loose = view.cards.filter(
+    (card) => !isArchived(card) && !columnIds.has(card.columnId),
+  );
+  const columnLine = view.columns
+    .map((column) => `${column.title} ${column.count}`)
+    .join(" · ");
+  const scope: string[] = [];
+  if (view.scope.columnId !== null) {
+    scope.push(
+      `column: ${view.columns.find((column) => column.id === view.scope.columnId)?.title ?? view.scope.columnId}`,
+    );
+  }
+  if (view.scope.epicId !== null) {
+    scope.push(
+      `epic: ${epics.get(view.scope.epicId)?.title ?? view.scope.epicId}`,
+    );
+  }
+  if (view.scope.includeArchived) scope.push("including archived");
+  const header =
+    `# ${view.board.title}\n\n` +
+    `${code(view.board.id)} · ${view.columns.length} column(s) · ` +
+    `${view.total} card(s) · detail: ${view.detail} · page: ${view.count}` +
+    (scope.length > 0 ? ` · ${scope.join(" · ")}` : "") +
+    (columnLine !== "" ? `\n\n${columnLine}` : "");
+
+  const sections = view.columns.flatMap((column) => {
+    const cards = byColumn.get(column.id) ?? [];
+    if (cards.length === 0) return [];
+    const wip =
+      column.wipLimit !== undefined && column.wipLimit !== null
+        ? ` — WIP ${column.count}/${column.wipLimit}`
+        : "";
+    return [
+      `## ${column.title} (${column.count})${wip}\n${code(column.id)}\n\n${bullets(
+        cards.map((card) => pageCardLine(card, labels, epics)),
+      )}`,
+    ];
+  });
+  if (loose.length > 0) {
+    sections.push(
+      `## Other (${loose.length})\n\n${bullets(
+        loose.map((card) => pageCardLine(card, labels, epics)),
+      )}`,
+    );
+  }
+  if (archived.length > 0) {
+    const titleOf = new Map(
+      view.columns.map((column) => [column.id, column.title]),
+    );
+    sections.push(
+      `## Archived (${archived.length})\n\n${bullets(
+        archived.map((card) => {
+          const from = titleOf.get(card.columnId);
+          return (
+            pageCardLine(card, labels, epics) +
+            (from !== undefined ? ` [from: ${from}]` : "")
+          );
+        }),
+      )}`,
+    );
+  }
+
+  const body =
+    sections.length > 0 ? sections.join("\n\n") : "_(no cards on this page)_";
+  const more =
+    view.nextCursor !== null
+      ? ` · next_cursor = ${code(view.nextCursor)}`
+      : " · end";
+  const footer = `\n\n_showing ${view.count} of ${view.total}${more}_`;
+  const reduced =
+    view.reducedCardIds.length > 0
+      ? `\n\n_${view.reducedCardIds.length} card(s) shown as summary because ` +
+        "the full document exceeds the page budget — read them with " +
+        "janosik_get_card._"
+      : "";
+  return `${header}\n\n${body}${footer}${reduced}`;
 }
 
 /** A single card in full: fields, description, checklists and links. */

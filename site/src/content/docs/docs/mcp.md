@@ -241,13 +241,28 @@ A typical run:
 
 1. `janosik_list_boards` to find a board.
 2. `janosik_get_board` to read its columns, cards, labels and the board version
-   (`seq`); pass `columnId` on a large board, or `detail: "summary"` to skip
-   each card's description and checklists.
+   (`seq`); pass `limit`/`cursor` to page through a large board, `columnId` to
+   read one column, or `detail: "summary"` to skip each card's description and
+   checklists.
 3. `janosik_list_ready_cards` to find work (unassigned, unclaimed and unblocked,
    most urgent first) — or `janosik_wait_for_work` to block until one appears
    instead of polling.
 4. Focused tools to act, for example `janosik_create_card` then
    `janosik_move_card` and `janosik_add_comment`.
+
+**Large boards.** A paged read (`limit` 1–100, or a `cursor`) returns
+`{ board, cards, page }` instead of the full board. Follow `page.next_cursor`
+until it is `null`: pages follow column order, then the archive when
+`include_archived` is set, every card appears exactly once, and every page fits
+the 25,000-character tool budget. The cursor belongs to the board and the
+`columnId`/`epicId`/`include_archived` scope; changing `detail` or `limit`
+between pages is allowed. If one full card cannot fit a page it is returned as
+a summary and listed in `page.reduced_card_ids` — read it with
+`janosik_get_card`. A `detail: "full"` page is capped at 50 cards by the
+server's detail-batch limit, and `page.limit` reports the effective page size,
+so it can be smaller than the `limit` you requested when the budget shrinks a
+page. Without `limit` and `cursor` the tool keeps the original full-board
+response.
 
 ### Common flows
 

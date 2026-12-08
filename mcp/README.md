@@ -345,6 +345,10 @@ tool-call retry returns the first result instead of creating a second one.
 `janosik_unarchive_board`, `janosik_delete_board`, `janosik_export_board`,
 `janosik_import_board`, `janosik_get_workflow`
 
+On a large board, pass `limit` or `cursor` to `janosik_get_board` to read one
+page at a time instead of the whole aggregate — see **Paginating a large board**
+below for the full contract and the traversal loop.
+
 **Columns** — `janosik_create_column`, `janosik_rename_column`,
 `janosik_move_column`, `janosik_duplicate_column`, `janosik_sort_column`,
 `janosik_set_column_wip_limit`, `janosik_set_column_accent`, `janosik_clear_column`,
@@ -424,6 +428,91 @@ so there is no MCP apply tool.
 writes are managed in the app only: the server refuses those routes to an API
 key, so an agent can never mint itself a new one or change the owner's profile.
 The invitation and profile tools were removed in TASK-166.
+
+### Paginating a large board
+
+A full-board response is one unbounded document: on a large board it can exceed
+the 25 000-character tool budget, and downloading the whole aggregate for every
+read also loads the server. `janosik_get_board` therefore takes an optional page
+request. Passing `limit` (1–100, default 20) or `cursor` switches to the page
+contract; **omitting both keeps the original full-board response unchanged.**
+
+Ask for the first page:
+
+```json
+{ "tool": "get_board",
+  "arguments": { "boardId": "b1", "limit": 20, "detail": "summary",
+                 "response_format": "json" } }
+```
+
+The page answer is `{ board, cards, page, seq }` (plus `columnWip` when any
+column has a WIP limit):
+
+```json
+{
+  "board": {
+    "id": "…", "title": "…",
+    "columns": [
+      { "id": "…", "title": "Backlog", "count": 37, "archivedCount": 0,
+        "wipLimit": null }
+    ],
+    "labels": [], "epics": [],
+    "createdAt": 0, "updatedAt": 0
+  },
+  "cards": [
+    { "id": "…", "title": "…", "columnId": "…", "priority": "medium",
+      "labelIds": [], "checklist": { "done": 0, "total": 4 },
+      "descriptionChars": 1200, "archived": false }
+  ],
+  "page": {
+    "limit": 20, "count": 20, "total": 95, "has_more": true,
+    "next_cursor": "…", "detail": "summary",
+    "scope": { "columnId": null, "epicId": null, "includeArchived": false },
+    "reduced_card_ids": []
+  },
+  "seq": 123,
+  "read_model": "v1"
+}
+```
+
+- **`board` is the whole-board overview on every page** — every column with its
+  live `count`, `archivedCount` and `wipLimit`, plus labels and epics — so you
+  keep the map while reading one page of cards. `cards` is only this page.
+- **Traverse** by passing `page.next_cursor` back as `cursor` until it is
+  `null`. `page.count` is how many cards the page holds, `page.total` how many
+  the whole scoped board has, and `has_more` mirrors `next_cursor !== null`.
+  Page order is stable: columns in board order, then cards in column order,
+  then the archive (newest archived first) when `include_archived` is set. A
+  full walk visits every card exactly once — no gaps, no duplicates — on a
+  stable board.
+- **Keep the scope constant.** The cursor is bound to the board plus
+  `columnId` / `epicId` / `include_archived`. Reuse it with the same filters for
+  the whole walk; changing `detail` or `limit` between pages is allowed, but
+  changing `columnId`, `epicId` or `include_archived` under an old cursor is
+  refused with an actionable error — start a new walk without the cursor rather
+  than retrying. A cursor whose column was deleted mid-walk is refused too,
+  never silently skipped.
+
+**Budget.** Every page — JSON *and* markdown — fits the 25 000-character tool
+budget. When a page would overflow, the reader halves it and rebuilds it, so
+`next_cursor` always points exactly after the last card actually returned and
+`page.limit` reports the *effective* page size (it can be smaller than the
+`limit` you asked for, and `page.count` can be lower — that is normal, just
+follow `next_cursor`). A `detail: "full"` page is capped at 50 cards by the
+server's detail-batch limit. If a single full card cannot fit even on its own
+page, it is returned as a summary and named in `page.reduced_card_ids` — it is
+never dropped or truncated; read its full text with `janosik_get_card`.
+
+**Fallbacks.** `epicId` reads and servers without the board read model fall back
+to a local page over the board aggregate: `read_model` is then `"local"` and the
+cursor is an offset. That path is stable on a quiet board but, like any offset
+cursor, can shift under concurrent edits; the server path (`read_model: "v1"`)
+is keyset-based and does not shift.
+
+**Markdown pages** carry the same traversal in less space: the column overview,
+the page's cards grouped by column (an `Archived` section for archived cards)
+and a footer `showing X of Y · next_cursor = …`. Use `response_format: "json"`
+when you need the structured `board`/`page` fields.
 
 ## Common flows
 
