@@ -191,6 +191,10 @@ export function useWorkspaceNavigation(board?: {
       predecessor &&
       predecessor.pathname === cleanPath &&
       !before?.screen &&
+      // A stale `?lng=` handoff on the predecessor is not the clean board:
+      // popping to it would re-pin the language on the next reload, and the
+      // handoff is consumed by later URL writes anyway.
+      !new URLSearchParams(predecessor.search).has("lng") &&
       boardWorkspaceParams(predecessor.search).toString() ===
         background.toString()
     ) {
