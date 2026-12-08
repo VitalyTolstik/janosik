@@ -4,7 +4,6 @@ import { DISPLAY_NAME_MAX, type UserAvatarColor } from "@janosik/shared";
 
 import { api, ApiError } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
-import { EmailChangeDialog } from "@/components/account/EmailChangeDialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -23,10 +22,16 @@ import {
 /**
  * Profile section (TASK-36.1): the avatar preview and palette picker, the
  * editable display name and the sign-in email. Since TASK-51 the email can
- * be changed through the double opt-in dialog (password proof + code to the
- * new address); the field itself stays read-only — the dialog owns the flow.
+ * be changed through the double opt-in flow (password proof + code to the
+ * new address); the field itself stays read-only. RP-08: the flow lives in
+ * the account panel's nested `email-change` view, which `onOpenEmailChange`
+ * opens in place of this section.
  */
-export function ProfileSection() {
+export function ProfileSection({
+  onOpenEmailChange,
+}: {
+  onOpenEmailChange: () => void;
+}) {
   const { user, updateUser } = useAuth();
   const { t } = useI18n();
   const toast = useToast();
@@ -41,7 +46,6 @@ export function ProfileSection() {
   const [mentions, setMentions] = useState(user?.notifyMentions ?? true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [changingEmail, setChangingEmail] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   if (user === null) return null;
@@ -160,7 +164,10 @@ export function ProfileSection() {
         </p>
       </header>
 
-      <div className="flex flex-col gap-5 rounded-lg border bg-muted/30 p-4 sm:flex-row sm:items-center">
+      <div className="rounded-lg border bg-muted/30 p-4">
+        {/* The palette sits directly under the avatar (RP-08 review): the
+            column reads as one unit and the swatches never squeeze into the
+            narrow panel the way a side-by-side row did. */}
         <div className="flex flex-col items-center gap-2">
           {user.avatarPath ? (
             <AvatarImage
@@ -208,47 +215,47 @@ export function ProfileSection() {
           <p className="max-w-[12rem] text-center text-ui-meta text-muted-foreground">
             {t("account.profile.avatarHint")}
           </p>
-        </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-ui-label font-medium text-muted-foreground">
-            {t("account.profile.colorLabel")}
-          </p>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              type="button"
-              data-testid="avatar-color-auto"
-              aria-label={t("account.profile.colorAuto")}
-              aria-pressed={color === null}
-              title={t("account.profile.colorAuto")}
-              onClick={() => setColor(null)}
-              className={cn(
-                "flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-foreground/40 text-foreground/70 transition-transform hover:scale-110 max-lg:relative max-lg:before:absolute max-lg:before:-inset-[9px] max-lg:before:content-['']",
-                color === null &&
-                  "ring-2 ring-ring ring-offset-2 ring-offset-background",
-              )}
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-            </button>
-            {AVATAR_COLOR_KEYS.map((key) => (
+          <div className="pt-1">
+            <p className="text-center text-ui-label font-medium text-muted-foreground">
+              {t("account.profile.colorLabel")}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
               <button
-                key={key}
                 type="button"
-                data-testid={`avatar-color-${key}`}
-                aria-label={t("account.profile.color", { color: key })}
-                aria-pressed={color === key}
-                onClick={() => setColor(key)}
+                data-testid="avatar-color-auto"
+                aria-label={t("account.profile.colorAuto")}
+                aria-pressed={color === null}
+                title={t("account.profile.colorAuto")}
+                onClick={() => setColor(null)}
                 className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full text-white transition-transform hover:scale-110 max-lg:relative max-lg:before:absolute max-lg:before:-inset-2 max-lg:before:content-['']",
-                  avatarColorClass(key),
-                  color === key &&
+                  "flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-foreground/40 text-foreground/70 transition-transform hover:scale-110 max-lg:relative max-lg:before:absolute max-lg:before:-inset-[9px] max-lg:before:content-['']",
+                  color === null &&
                     "ring-2 ring-ring ring-offset-2 ring-offset-background",
                 )}
               >
-                {color === key ? (
-                  <Check className="h-3.5 w-3.5" aria-hidden />
-                ) : null}
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden />
               </button>
-            ))}
+              {AVATAR_COLOR_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`avatar-color-${key}`}
+                  aria-label={t("account.profile.color", { color: key })}
+                  aria-pressed={color === key}
+                  onClick={() => setColor(key)}
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-full text-white transition-transform hover:scale-110 max-lg:relative max-lg:before:absolute max-lg:before:-inset-2 max-lg:before:content-['']",
+                    avatarColorClass(key),
+                    color === key &&
+                      "ring-2 ring-ring ring-offset-2 ring-offset-background",
+                  )}
+                >
+                  {color === key ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden />
+                  ) : null}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -380,7 +387,7 @@ export function ProfileSection() {
               variant="outline"
               data-testid="account-email-change"
               className="max-lg:min-h-11"
-              onClick={() => setChangingEmail(true)}
+              onClick={onOpenEmailChange}
             >
               {t("account.email.change")}
             </Button>
@@ -390,8 +397,6 @@ export function ProfileSection() {
           </p>
         </div>
       </form>
-
-      <EmailChangeDialog open={changingEmail} onOpenChange={setChangingEmail} />
     </section>
   );
 }

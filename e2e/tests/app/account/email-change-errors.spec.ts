@@ -4,7 +4,7 @@ import { newEmail, openAccount } from "@/helpers/account.js";
 async function openChange(page: import("@playwright/test").Page) {
   const dialog = await openAccount(page);
   await dialog.getByTestId("account-email-change").click();
-  const change = page.getByTestId("email-change-dialog");
+  const change = page.getByTestId("email-change-view");
   await expect(change).toBeVisible();
   return { dialog, change };
 }

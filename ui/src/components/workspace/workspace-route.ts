@@ -6,7 +6,13 @@ import {
   EPIC_LIST_PARAM,
   routes,
 } from "@/routes";
-import { ACCOUNT_QUERY_PARAM, isAccountSection } from "@/utils/account-nav";
+import {
+  ACCOUNT_QUERY_PARAM,
+  ACCOUNT_TOKEN_PARAM,
+  ACCOUNT_VIEW_PARAM,
+  isAccountSection,
+  isAccountView,
+} from "@/utils/account-nav";
 
 export const WORKSPACE_BOARD = "workspaceBoard";
 export const COMMENT_HISTORY = "commentHistory";
@@ -39,29 +45,42 @@ export function readWorkspaceRoute({
         : null;
 
   const account = params.get(ACCOUNT_QUERY_PARAM);
+  const accountView = params.get(ACCOUNT_VIEW_PARAM);
   const card = boardId && params.get("card");
   const epic = boardId && params.get(EPIC_DETAIL_PARAM);
   const epicList = boardId && params.get(EPIC_LIST_PARAM);
   const agents = boardId && params.get("agents");
   const history = params.get(COMMENT_HISTORY);
   const attachment = card && params.get(ATTACHMENT_PREVIEW);
-  const screen = agents
-    ? { kind: "board-agents" as const, tab: agents }
-    : card
-      ? history
-        ? { kind: "comment-history" as const, id: history, card }
-        : attachment
-          ? { kind: "attachment" as const, id: attachment, card }
-          : { kind: "card" as const, id: card }
-      : epic
-        ? { kind: "epic" as const, id: epic }
-        : epicList
-          ? params.get(EPIC_CREATE_PARAM)
-            ? { kind: "epic-create" as const }
-            : { kind: "epic-list" as const }
-          : isAccountSection(account) && (global || boardId || pathname === "/")
-            ? { kind: "account" as const, section: account }
-            : global;
+  // `?account=` is a full takeover of the workspace panel: it wins over any
+  // board screen behind it (card, epic, epic list, board agents), so opening
+  // the account from the header never loses to a stale deep link — the screen
+  // behind it comes back through Back.
+  const screen =
+    isAccountSection(account) && (global || boardId || pathname === "/")
+      ? {
+          kind: "account" as const,
+          section: account,
+          // RP-08: a nested form replaces the section inside the panel;
+          // the view travels in the URL so Back lands on the section.
+          view: isAccountView(accountView) ? accountView : null,
+          tokenId: params.get(ACCOUNT_TOKEN_PARAM),
+        }
+      : agents
+        ? { kind: "board-agents" as const, tab: agents }
+        : card
+          ? history
+            ? { kind: "comment-history" as const, id: history, card }
+            : attachment
+              ? { kind: "attachment" as const, id: attachment, card }
+              : { kind: "card" as const, id: card }
+          : epic
+            ? { kind: "epic" as const, id: epic }
+            : epicList
+              ? params.get(EPIC_CREATE_PARAM)
+                ? { kind: "epic-create" as const }
+                : { kind: "epic-list" as const }
+              : global;
 
   return { boardId, global, screen, params };
 }
@@ -108,6 +127,8 @@ export function clearBoardScreen(params: URLSearchParams) {
     "agents",
     "approval",
     ACCOUNT_QUERY_PARAM,
+    ACCOUNT_VIEW_PARAM,
+    ACCOUNT_TOKEN_PARAM,
   ])
     params.delete(key);
   return params;

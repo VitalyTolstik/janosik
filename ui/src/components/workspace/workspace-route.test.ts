@@ -58,10 +58,13 @@ describe("workspace URLs", () => {
     ["/board/core?epics=1&epic=e", { kind: "epic", id: "e" }],
     ["/board/core?comment=m", null],
     ["/board/core?archived=1&f.q=red&card=c", { kind: "card", id: "c" }],
-    ["/inbox?account=preferences", { kind: "account", section: "preferences" }],
+    [
+      "/inbox?account=preferences",
+      { kind: "account", section: "preferences", view: null, tokenId: null },
+    ],
     [
       "/inbox?tab=invitations&account=preferences",
-      { kind: "account", section: "preferences" },
+      { kind: "account", section: "preferences", view: null, tokenId: null },
     ],
     ["/inbox?tab=mentions&unread=1", { kind: "inbox" }],
     ["/inbox?card=c", { kind: "inbox" }],
@@ -73,7 +76,47 @@ describe("workspace URLs", () => {
       },
     ],
     ["/agents?token=t&section=sessions", { kind: "agents", detail: null }],
-    ["/board/core?account=tokens", { kind: "account", section: "tokens" }],
+    [
+      "/board/core?account=tokens",
+      { kind: "account", section: "tokens", view: null, tokenId: null },
+    ],
+    [
+      "/board/core?account=tokens&accountView=token-create",
+      {
+        kind: "account",
+        section: "tokens",
+        view: "token-create",
+        tokenId: null,
+      },
+    ],
+    [
+      "/board/core?account=tokens&accountView=token-edit&token=t1",
+      {
+        kind: "account",
+        section: "tokens",
+        view: "token-edit",
+        tokenId: "t1",
+      },
+    ],
+    [
+      "/board/core?account=profile&accountView=nonsense",
+      { kind: "account", section: "profile", view: null, tokenId: null },
+    ],
+    // The account param is a full panel takeover: it wins over a card, an epic
+    // or the board agents tab behind it (opening the account from the header
+    // must never lose to a stale deep link).
+    [
+      "/board/core?card=c&account=profile",
+      { kind: "account", section: "profile", view: null, tokenId: null },
+    ],
+    [
+      "/board/core?account=profile&epic=e",
+      { kind: "account", section: "profile", view: null, tokenId: null },
+    ],
+    [
+      "/board/core?account=tokens&agents=live",
+      { kind: "account", section: "tokens", view: null, tokenId: null },
+    ],
     ["/board/core", null],
     ["/", null],
     ["/s/shared?card=c", null],
@@ -124,5 +167,10 @@ describe("workspace URLs", () => {
     ).toBe("epic=e&f.q=red");
     const create = read("/board/core?epics=1&create=1&f.q=red");
     expect(clearBoardScreen(create.params).toString()).toBe("f.q=red");
+    // RP-08: closing the account panel also drops its nested-view params.
+    const account = read(
+      "/board/core?account=tokens&accountView=token-edit&token=t1&f.q=red",
+    );
+    expect(clearBoardScreen(account.params).toString()).toBe("f.q=red");
   });
 });

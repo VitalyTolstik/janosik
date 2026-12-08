@@ -36,6 +36,7 @@
   "account.email.verifying": "Verifying…",
   "account.memberSince": "With Janosik since {{date}}",
   "account.nav": "Account sections",
+  "account.panel.title": "Account",
   "account.prefs.background": "Board background",
   "account.prefs.backgroundHint": "Texture behind the columns",
   "account.prefs.description": "Personal display options — they apply to this browser.",

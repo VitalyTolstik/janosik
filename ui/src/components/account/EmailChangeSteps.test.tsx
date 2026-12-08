@@ -5,33 +5,38 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/api/client";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
-import { EmailChangeDialog } from "@/components/account/EmailChangeDialog";
+import { EmailChangeSteps } from "@/components/account/EmailChangeSteps";
 import { ToastProvider } from "@/components/Toast";
 import { I18nProvider } from "@/i18n";
 import { FakeServer } from "@/test/fake-server";
 
 /**
- * Email change dialog (TASK-51) — the double opt-in the account panel uses:
- * current password + new address, then the 6-digit code from the new inbox.
+ * Email change steps (TASK-51, RP-08) — the double opt-in as a nested view of
+ * the account panel and an inline step of the verification gate: current
+ * password + new address, then the 6-digit code from the new inbox.
  */
 
-function renderDialog(server: FakeServer) {
-  const onOpenChange = vi.fn();
+function renderSteps(
+  server: FakeServer,
+  handlers: { onExit?: () => void; onDone?: () => void } = {},
+) {
+  const onExit = handlers.onExit ?? vi.fn();
+  const onDone = handlers.onDone ?? vi.fn();
   vi.stubGlobal("fetch", server.handle);
   render(
     <I18nProvider>
       <ToastProvider>
         <AuthProvider>
-          <EmailChangeDialog open onOpenChange={onOpenChange} />
+          <EmailChangeSteps onExit={onExit} onDone={onDone} />
         </AuthProvider>
       </ToastProvider>
     </I18nProvider>,
   );
-  return onOpenChange;
+  return { onExit, onDone };
 }
 
 async function requestCode(server: FakeServer, newEmail = "new@example.com") {
-  const onOpenChange = renderDialog(server);
+  const handlers = renderSteps(server);
   await userEvent.type(screen.getByTestId("email-change-new"), newEmail);
   await userEvent.type(
     screen.getByTestId("email-change-password"),
@@ -41,7 +46,7 @@ async function requestCode(server: FakeServer, newEmail = "new@example.com") {
   await waitFor(() => {
     expect(screen.getByTestId("email-change-code")).toBeInTheDocument();
   });
-  return onOpenChange;
+  return handlers;
 }
 
 async function typeCode(code: string) {
@@ -52,7 +57,7 @@ async function typeCode(code: string) {
   await userEvent.type(boxes[0]!, code);
 }
 
-describe("EmailChangeDialog (TASK-51)", () => {
+describe("EmailChangeSteps (TASK-51, RP-08)", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
@@ -93,7 +98,7 @@ describe("EmailChangeDialog (TASK-51)", () => {
 
   it("shows an inline error for an invalid new email", async () => {
     const server = new FakeServer();
-    renderDialog(server);
+    renderSteps(server);
     await userEvent.type(
       screen.getByTestId("email-change-new"),
       "invalid-email",
@@ -111,14 +116,14 @@ describe("EmailChangeDialog (TASK-51)", () => {
     ).toBe(false);
   });
 
-  it("confirms the change with the code and closes the dialog", async () => {
+  it("confirms the change with the code and reports done", async () => {
     const server = new FakeServer();
-    const onOpenChange = await requestCode(server);
+    const { onDone } = await requestCode(server);
     await typeCode(server.emailChangeCode);
     await userEvent.click(screen.getByTestId("email-change-verify"));
 
     await waitFor(() => {
-      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onDone).toHaveBeenCalled();
     });
     expect(server.requests).toContainEqual({
       method: "POST",
@@ -129,20 +134,25 @@ describe("EmailChangeDialog (TASK-51)", () => {
     expect(server.account.email).toBe("new@example.com");
   });
 
-  it("starts from a clean form after a successful change", async () => {
+  it("starts from a clean form when the view is reopened", async () => {
     const server = new FakeServer();
     function Harness() {
-      const [open, setOpen] = useState(true);
+      const [mounted, setMounted] = useState(true);
       return (
         <>
           <button
             type="button"
             data-testid="reopen-email-change"
-            onClick={() => setOpen(true)}
+            onClick={() => setMounted(true)}
           >
             reopen
           </button>
-          <EmailChangeDialog open={open} onOpenChange={setOpen} />
+          {mounted ? (
+            <EmailChangeSteps
+              onExit={() => setMounted(false)}
+              onDone={() => setMounted(false)}
+            />
+          ) : null}
         </>
       );
     }
@@ -177,20 +187,25 @@ describe("EmailChangeDialog (TASK-51)", () => {
     expect(await screen.findByTestId("email-change-new")).toHaveValue("");
   });
 
-  it("ignores a code request that resolves after the dialog was closed", async () => {
+  it("ignores a code request that resolves after the view was left", async () => {
     const server = new FakeServer();
     function Harness() {
-      const [open, setOpen] = useState(true);
+      const [mounted, setMounted] = useState(true);
       return (
         <>
           <button
             type="button"
             data-testid="reopen-email-change"
-            onClick={() => setOpen(true)}
+            onClick={() => setMounted(true)}
           >
             reopen
           </button>
-          <EmailChangeDialog open={open} onOpenChange={setOpen} />
+          {mounted ? (
+            <EmailChangeSteps
+              onExit={() => setMounted(false)}
+              onDone={() => setMounted(false)}
+            />
+          ) : null}
         </>
       );
     }
@@ -222,7 +237,7 @@ describe("EmailChangeDialog (TASK-51)", () => {
     await userEvent.click(screen.getByTestId("email-change-send"));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
-      expect(screen.queryByTestId("email-change-dialog")).toBeNull(),
+      expect(screen.queryByTestId("email-change-view")).toBeNull(),
     );
 
     finish({ expiresAt: Date.now() + 60_000, queued: true });
@@ -232,25 +247,37 @@ describe("EmailChangeDialog (TASK-51)", () => {
     expect(screen.queryByTestId("email-change-code")).toBeNull();
   });
 
-  it("adopts a confirmed email that resolves after the dialog was closed", async () => {
+  it("adopts a confirmed email that resolves after the view was left", async () => {
     const server = new FakeServer();
     function CurrentEmail() {
       const { user } = useAuth();
       return <span data-testid="auth-email">{user?.email ?? ""}</span>;
     }
     function Harness() {
-      const [open, setOpen] = useState(true);
+      const [mounted, setMounted] = useState(true);
       return (
         <>
           <CurrentEmail />
           <button
             type="button"
+            data-testid="leave-view"
+            onClick={() => setMounted(false)}
+          >
+            leave
+          </button>
+          <button
+            type="button"
             data-testid="reopen-email-change"
-            onClick={() => setOpen(true)}
+            onClick={() => setMounted(true)}
           >
             reopen
           </button>
-          <EmailChangeDialog open={open} onOpenChange={setOpen} />
+          {mounted ? (
+            <EmailChangeSteps
+              onExit={() => setMounted(false)}
+              onDone={() => setMounted(false)}
+            />
+          ) : null}
         </>
       );
     }
@@ -294,7 +321,8 @@ describe("EmailChangeDialog (TASK-51)", () => {
       }),
     );
     await userEvent.click(screen.getByTestId("email-change-verify"));
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    // The panel's Back unmounts the view while the confirm is in flight.
+    await userEvent.click(screen.getByTestId("leave-view"));
 
     finish({
       accessToken: "fresh-access",
@@ -318,9 +346,9 @@ describe("EmailChangeDialog (TASK-51)", () => {
     expect(await screen.findByTestId("email-change-new")).toHaveValue("");
   });
 
-  it("shows an inline error for a wrong current password and stays open", async () => {
+  it("shows an inline error for a wrong current password and stays put", async () => {
     const server = new FakeServer();
-    const onOpenChange = renderDialog(server);
+    const { onExit } = renderSteps(server);
     await userEvent.type(
       screen.getByTestId("email-change-new"),
       "new@example.com",
@@ -334,25 +362,25 @@ describe("EmailChangeDialog (TASK-51)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Current password is incorrect",
     );
-    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onExit).not.toHaveBeenCalled();
   });
 
   it("shows an inline error for a wrong code and stays on the code step", async () => {
     const server = new FakeServer();
-    const onOpenChange = await requestCode(server);
+    const { onExit } = await requestCode(server);
     await typeCode("000000");
     await userEvent.click(screen.getByTestId("email-change-verify"));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Invalid or expired code",
     );
-    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onExit).not.toHaveBeenCalled();
     expect(server.account.email).toBe("admin@example.com");
   });
 
   it("reports an address that is already registered", async () => {
     const server = new FakeServer();
-    renderDialog(server);
+    renderSteps(server);
     await userEvent.type(
       screen.getByTestId("email-change-new"),
       "taken@example.com",
@@ -370,7 +398,7 @@ describe("EmailChangeDialog (TASK-51)", () => {
 
   it("never sends the request for a malformed address", async () => {
     const server = new FakeServer();
-    renderDialog(server);
+    renderSteps(server);
     await userEvent.type(
       screen.getByTestId("email-change-new"),
       "not-an-email",

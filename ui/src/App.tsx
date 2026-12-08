@@ -16,6 +16,7 @@ import {
   Loader2,
   Plus,
   Sparkles,
+  UserRound,
 } from "lucide-react";
 import {
   LIMITS,
@@ -107,6 +108,13 @@ const AgentDetailPage = lazy(() =>
 const BoardAgentsPanel = lazy(() =>
   import("@/components/agent-control/BoardAgentsPanel").then((module) => ({
     default: module.BoardAgentsPanel,
+  })),
+);
+
+/** The personal account (RP-08) is a routed workspace panel of its own. */
+const AccountPanel = lazy(() =>
+  import("@/components/account/AccountPanel").then((module) => ({
+    default: module.AccountPanel,
   })),
 );
 
@@ -432,6 +440,7 @@ function WorkspaceRoutes() {
   const inbox = screen?.kind === "inbox";
   const agents = screen?.kind === "agents" || screen?.kind === "agent";
   const boardAgents = screen?.kind === "board-agents";
+  const accountScreen = screen?.kind === "account" ? screen : null;
   const routeKey = workspaceScreenKey(location);
   return (
     <BoardWorkspace
@@ -530,6 +539,35 @@ function WorkspaceRoutes() {
             ) : (
               <AgentsPage embedded />
             )}
+          </Suspense>
+        </GlobalWorkspacePanel>
+      ) : accountScreen !== null ? (
+        <GlobalWorkspacePanel
+          scroll={panelScroll}
+          scrollKey={location.pathname + location.search}
+          id="account"
+          title={t("account.panel.title")}
+          icon={UserRound}
+          testId="account-workspace-panel"
+          viewKey={accountScreen.section}
+          flush
+          fill
+        >
+          <Suspense
+            fallback={
+              <div className="grid min-h-24 place-items-center">
+                <Loader2
+                  className="h-5 w-5 animate-spin text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
+            }
+          >
+            <AccountPanel
+              section={accountScreen.section}
+              view={accountScreen.view}
+              tokenId={accountScreen.tokenId}
+            />
           </Suspense>
         </GlobalWorkspacePanel>
       ) : null}

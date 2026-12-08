@@ -20,7 +20,7 @@ test("a long new address wraps in the email-change hint", async ({
   const dialog = await openAccount(page);
   await dialog.getByTestId("account-email-change").click();
 
-  const change = page.getByTestId("email-change-dialog");
+  const change = page.getByTestId("email-change-view");
   await change.getByTestId("email-change-new").fill(email);
   await change.getByTestId("email-change-password").fill(account.user.password);
   await change.getByTestId("email-change-send").click();

@@ -1,38 +1,18 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Ban,
-  Check,
-  ChevronDown,
   CirclePause,
   CirclePlay,
-  Copy,
   KeyRound,
   Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
-import {
-  API_TOKEN_NAME_MAX,
-  API_TOKEN_RATE_MAX,
-  API_TOKEN_RATE_MIN,
-  SCOPE_PRESETS,
-  type BoardSummary,
-  type CreateUserTokenResponse,
-  type ScopePreset,
-  type UserTokenDto,
-} from "@janosik/shared";
+import { type ScopePreset, type UserTokenDto } from "@janosik/shared";
 
 import { api } from "@/api/client";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
-import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -41,31 +21,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { NumberStepper } from "@/components/ui/number-stepper";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/Toast";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
-import { TokenEditDialog } from "./TokenEditDialog";
-
-type ExpiryPreset = "never" | "30" | "90" | "365";
-
-const EXPIRY_PRESETS: { id: ExpiryPreset; labelKey: MessageKey }[] = [
-  { id: "never", labelKey: "account.tokens.expiryNever" },
-  { id: "30", labelKey: "account.tokens.expiry30" },
-  { id: "90", labelKey: "account.tokens.expiry90" },
-  { id: "365", labelKey: "account.tokens.expiry365" },
-];
 
 /** TASK-166 preset labels; the preset never raises the board role. */
 const SCOPE_PRESET_LABELS: Record<ScopePreset, MessageKey> = {
@@ -76,45 +37,29 @@ const SCOPE_PRESET_LABELS: Record<ScopePreset, MessageKey> = {
 };
 
 /**
- * The `expiresAt` to send. "Never" is an explicit `null`: the server gives a
- * token created *without* the field a 90-day default.
- */
-function expiryIso(preset: ExpiryPreset): string | null {
-  if (preset === "never") return null;
-  const days = Number(preset);
-  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-}
-
-/**
  * Personal API tokens (TASK-36.1). A token is a real credential: `jnk_…`
  * authenticates the REST API exactly like a session, so the section follows
  * the security-by-design rules — the plaintext is shown once and never
  * listed, only a sha256 lives in the database, and revocation is immediate.
+ *
+ * RP-08: create and edit are nested views of the account panel (`onOpenCreate`
+ * / `onOpenEdit` navigate there); the section itself keeps the list and the
+ * revoke/delete/pause confirmations.
  */
-export function ApiTokensSection() {
+export function ApiTokensSection({
+  onOpenCreate,
+  onOpenEdit,
+}: {
+  onOpenCreate: () => void;
+  onOpenEdit: (tokenId: string) => void;
+}) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const [tokens, setTokens] = useState<UserTokenDto[] | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [preset, setPreset] = useState<ExpiryPreset>("never");
-  // Scopes (TASK-157): board, read-only and a per-token rate limit.
-  const [boards, setBoards] = useState<BoardSummary[]>([]);
-  const [boardId, setBoardId] = useState("");
-  const [scopePreset, setScopePreset] = useState<ScopePreset>("worker");
-  const [trustedCi, setTrustedCi] = useState(false);
-  const [readOnly, setReadOnly] = useState(false);
-  const [rateLimit, setRateLimit] = useState("");
-  const [rateError, setRateError] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [reveal, setReveal] = useState<CreateUserTokenResponse | null>(null);
-  const [copied, setCopied] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<UserTokenDto | null>(null);
   // JC-088: a revoked key's record can be removed once it is inert.
   const [deleteTarget, setDeleteTarget] = useState<UserTokenDto | null>(null);
-  // TASK-166.15 owner edit: scope/limits of an existing key.
-  const [editTarget, setEditTarget] = useState<UserTokenDto | null>(null);
   // TASK-166.3 pause controls: one token or the account-wide "stop all".
   const [pauseTarget, setPauseTarget] = useState<UserTokenDto | null>(null);
   const [stopAllOpen, setStopAllOpen] = useState(false);
@@ -124,19 +69,6 @@ export function ApiTokensSection() {
   const tokensHeadingRef = useRef<HTMLHeadingElement>(null);
   const deleteConfirmedRef = useRef(false);
   const deleteTargetIdRef = useRef<string | null>(null);
-  // `trustedCi` is meaningless for an observer/read-only key: scope is checked
-  // before the destructive gate, so it cannot raise the preset.
-  const trustedCiDisabled = readOnly || scopePreset === "observer";
-
-  const changeScopePreset = (value: ScopePreset) => {
-    setScopePreset(value);
-    if (value === "observer") setTrustedCi(false);
-  };
-
-  const changeReadOnly = (value: boolean) => {
-    setReadOnly(value);
-    if (value) setTrustedCi(false);
-  };
 
   const load = useCallback(async () => {
     try {
@@ -150,85 +82,6 @@ export function ApiTokensSection() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  // The board-scope picker needs the caller's boards; load them lazily when
-  // the create or edit dialog opens (a failure just leaves "All boards").
-  useEffect(() => {
-    if (!createOpen && editTarget === null) return;
-    let alive = true;
-    void api
-      .listBoards()
-      .then((rows) => {
-        if (alive) setBoards(rows);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [createOpen, editTarget]);
-
-  const handleCreate = async (event: FormEvent) => {
-    event.preventDefault();
-    if (name.trim() === "" || creating) return;
-    const rate = rateLimit.trim() === "" ? null : Number(rateLimit);
-    if (
-      rate !== null &&
-      (!Number.isInteger(rate) ||
-        rate < API_TOKEN_RATE_MIN ||
-        rate > API_TOKEN_RATE_MAX)
-    ) {
-      setRateError(true);
-      return;
-    }
-    setRateError(false);
-    setCreating(true);
-    try {
-      const created = await api.createToken({
-        name: name.trim(),
-        expiresAt: expiryIso(preset),
-        boardId: boardId === "" ? null : boardId,
-        scopePreset,
-        trustedCi,
-        readOnly,
-        rateLimitPerMinute:
-          rate !== null && Number.isInteger(rate) ? rate : null,
-      });
-      setReveal(created);
-      void load();
-    } catch {
-      toast.error(t("account.tokens.createError"));
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const closeCreate = (open: boolean) => {
-    setCreateOpen(open);
-    if (!open) {
-      setReveal(null);
-      setCopied(false);
-      setName("");
-      setPreset("never");
-      setBoardId("");
-      setScopePreset("worker");
-      setTrustedCi(false);
-      setReadOnly(false);
-      setRateLimit("");
-    }
-  };
-
-  const copyToken = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(token);
-    } catch {
-      if (!copyFallback(token)) {
-        toast.error(t("account.tokens.copyFailed"));
-        return;
-      }
-    }
-    setCopied(true);
-    toast.success(t("account.tokens.copied"));
-  };
 
   const revoke = async () => {
     if (revokeTarget === null) return;
@@ -361,7 +214,7 @@ export function ApiTokensSection() {
           size="sm"
           data-testid="token-create"
           className="bg-action-primary hover:bg-[#1d4ed8] max-lg:min-h-11"
-          onClick={() => setCreateOpen(true)}
+          onClick={onOpenCreate}
         >
           <Plus className="h-4 w-4" aria-hidden />
           {t("account.tokens.create")}
@@ -484,319 +337,11 @@ export function ApiTokensSection() {
                 deleteConfirmedRef.current = false;
                 setDeleteTarget(token);
               }}
-              onEdit={() => setEditTarget(token)}
+              onEdit={() => onOpenEdit(token.id)}
             />
           ))}
         </ul>
       ) : null}
-
-      <Dialog open={createOpen} onOpenChange={closeCreate}>
-        <DialogContent
-          className="sm:max-w-md"
-          data-testid="token-dialog"
-          onEscapeKeyDown={(event) => {
-            // The plaintext is shown once. Escape must not discard it before
-            // the user has copied it; Done/Cancel remain explicit exits.
-            if (reveal !== null) event.preventDefault();
-          }}
-        >
-          {reveal === null ? (
-            <form noValidate onSubmit={handleCreate} className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>{t("account.tokens.createTitle")}</DialogTitle>
-                <DialogDescription>
-                  {t("account.tokens.createDescription")}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="token-name"
-                  className="text-ui-label font-medium text-muted-foreground"
-                >
-                  {t("account.tokens.nameLabel")}
-                </label>
-                <Input
-                  id="token-name"
-                  data-testid="token-name"
-                  value={name}
-                  maxLength={API_TOKEN_NAME_MAX}
-                  placeholder={t("account.tokens.namePlaceholder")}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <span className="text-ui-label font-medium text-muted-foreground">
-                  {t("account.tokens.expiryLabel")}
-                </span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      data-testid="token-expiry"
-                      className="w-full justify-between font-normal max-lg:min-h-11"
-                    >
-                      {t(
-                        EXPIRY_PRESETS.find((item) => item.id === preset)!
-                          .labelKey,
-                      )}
-                      <ChevronDown
-                        className="h-3.5 w-3.5 text-muted-foreground"
-                        aria-hidden
-                      />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-56">
-                    <DropdownMenuRadioGroup
-                      value={preset}
-                      onValueChange={(value) =>
-                        setPreset(value as ExpiryPreset)
-                      }
-                    >
-                      {EXPIRY_PRESETS.map((item) => (
-                        <DropdownMenuRadioItem key={item.id} value={item.id}>
-                          {t(item.labelKey)}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="token-board"
-                  className="text-ui-label font-medium text-muted-foreground"
-                >
-                  {t("account.tokens.boardLabel")}
-                </label>
-                {/* The native <select> popup ignores the app theme and shows
-                    a white sheet with light option text on dark dialogs. The
-                    shared SelectField keeps the same trigger footprint but
-                    renders a themed, keyboard-reachable listbox. */}
-                <SelectField
-                  id="token-board"
-                  value={boardId}
-                  ariaLabel={t("account.tokens.boardLabel")}
-                  testId="token-board"
-                  options={[
-                    { value: "", label: t("account.tokens.boardAll") },
-                    ...boards.map((board) => ({
-                      value: board.id,
-                      label: board.title,
-                    })),
-                  ]}
-                  onChange={setBoardId}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <span
-                  id="token-create-scope-label"
-                  className="text-ui-label font-medium text-muted-foreground"
-                >
-                  {t("account.tokens.presetLabel")}
-                </span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      data-testid="token-scope-preset"
-                      aria-labelledby="token-create-scope-label token-create-scope-value"
-                      className="w-full justify-between font-normal max-lg:min-h-11"
-                    >
-                      <span id="token-create-scope-value">
-                        {t(SCOPE_PRESET_LABELS[scopePreset])}
-                      </span>
-                      <ChevronDown
-                        className="h-3.5 w-3.5 text-muted-foreground"
-                        aria-hidden
-                      />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-56">
-                    <DropdownMenuRadioGroup
-                      value={scopePreset}
-                      onValueChange={(value) =>
-                        changeScopePreset(value as ScopePreset)
-                      }
-                    >
-                      {SCOPE_PRESETS.map((item) => (
-                        <DropdownMenuRadioItem key={item} value={item}>
-                          {t(SCOPE_PRESET_LABELS[item])}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <p className="text-ui-meta text-muted-foreground">
-                  {t("account.tokens.presetHint")}
-                </p>
-              </div>
-              <div className="flex items-start gap-2">
-                <Checkbox
-                  id="token-trusted-ci"
-                  data-testid="token-trusted-ci"
-                  aria-label={t("account.tokens.trustedCiLabel")}
-                  checked={trustedCi}
-                  disabled={trustedCiDisabled}
-                  onCheckedChange={setTrustedCi}
-                  className="mt-0.5"
-                />
-                <div className="space-y-0.5">
-                  <label
-                    htmlFor="token-trusted-ci"
-                    className={
-                      trustedCiDisabled
-                        ? "cursor-not-allowed text-ui-body text-muted-foreground"
-                        : "cursor-pointer text-ui-body"
-                    }
-                  >
-                    {t("account.tokens.trustedCiLabel")}
-                  </label>
-                  <p className="text-ui-meta text-muted-foreground">
-                    {trustedCiDisabled
-                      ? t("account.tokens.trustedCiUnavailable")
-                      : t("account.tokens.trustedCiHint")}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="token-read-only"
-                  data-testid="token-read-only"
-                  aria-label={t("account.tokens.readOnlyLabel")}
-                  checked={readOnly}
-                  onCheckedChange={changeReadOnly}
-                />
-                <label
-                  htmlFor="token-read-only"
-                  className="cursor-pointer text-ui-body"
-                >
-                  {t("account.tokens.readOnlyLabel")}
-                </label>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="token-rate"
-                  className="text-ui-label font-medium text-muted-foreground"
-                >
-                  {t("account.tokens.rateLabel")}
-                </label>
-                <NumberStepper
-                  id="token-rate"
-                  testId="token-rate"
-                  value={rateLimit}
-                  onChange={(value) => {
-                    setRateLimit(value);
-                    setRateError(false);
-                  }}
-                  min={API_TOKEN_RATE_MIN}
-                  max={API_TOKEN_RATE_MAX}
-                  invalid={rateError && rateLimit !== ""}
-                  ariaDescribedBy={
-                    rateError && rateLimit !== ""
-                      ? "token-rate-error"
-                      : undefined
-                  }
-                  placeholder={t("account.tokens.ratePlaceholder")}
-                  ariaLabel={t("account.tokens.rateLabel")}
-                  increaseLabel={t("account.tokens.rateIncrease")}
-                  decreaseLabel={t("account.tokens.rateDecrease")}
-                />
-                {rateError && rateLimit !== "" && (
-                  <p
-                    id="token-rate-error"
-                    role="alert"
-                    className="text-ui-body text-danger"
-                  >
-                    {t("account.tokens.rateInvalid", {
-                      min: API_TOKEN_RATE_MIN,
-                      max: API_TOKEN_RATE_MAX,
-                    })}
-                  </p>
-                )}
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => closeCreate(false)}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  type="submit"
-                  data-testid="token-create-submit"
-                  disabled={name.trim() === "" || creating}
-                >
-                  {creating ? t("common.creating") : t("account.tokens.create")}
-                </Button>
-              </DialogFooter>
-            </form>
-          ) : (
-            <div className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>{t("account.tokens.revealTitle")}</DialogTitle>
-                <DialogDescription>
-                  {t("account.tokens.revealWarning")}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="flex items-start gap-2 rounded-md border bg-muted/40 p-3">
-                <code
-                  data-testid="token-reveal"
-                  className="min-w-0 flex-1 break-all font-mono text-ui-meta text-foreground"
-                >
-                  {reveal.token}
-                </code>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  data-testid="token-copy"
-                  aria-label={t("account.tokens.copy")}
-                  onClick={() => void copyToken(reveal.token)}
-                >
-                  {copied ? (
-                    <Check className="h-4 w-4 text-success" aria-hidden />
-                  ) : (
-                    <Copy className="h-4 w-4" aria-hidden />
-                  )}
-                </Button>
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  data-testid="token-done"
-                  onClick={() => closeCreate(false)}
-                >
-                  {t("account.tokens.done")}
-                </Button>
-              </DialogFooter>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={editTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setEditTarget(null);
-        }}
-      >
-        {editTarget !== null ? (
-          <TokenEditDialog
-            token={editTarget}
-            boards={boards}
-            onClose={() => setEditTarget(null)}
-            onSaved={() => {
-              setEditTarget(null);
-              void load();
-            }}
-          />
-        ) : null}
-      </Dialog>
 
       <ConfirmDialog
         open={revokeTarget !== null}
@@ -1049,7 +594,7 @@ function TokenRow({
               className="max-lg:min-h-11 max-lg:min-w-11"
             >
               <Pencil className="h-4 w-4" aria-hidden />
-              <span className="hidden sm:inline">
+              <span className="sr-only lg:hidden">
                 {t("account.tokens.edit")}
               </span>
             </Button>
@@ -1065,7 +610,7 @@ function TokenRow({
                 className="max-lg:min-h-11 max-lg:min-w-11"
               >
                 <CirclePlay className="h-4 w-4" aria-hidden />
-                <span className="hidden sm:inline">
+                <span className="sr-only lg:hidden">
                   {t("account.tokens.resume")}
                 </span>
               </Button>
@@ -1081,7 +626,7 @@ function TokenRow({
                 className="max-lg:min-h-11 max-lg:min-w-11"
               >
                 <CirclePause className="h-4 w-4" aria-hidden />
-                <span className="hidden sm:inline">
+                <span className="sr-only lg:hidden">
                   {t("account.tokens.pause")}
                 </span>
               </Button>
@@ -1096,7 +641,7 @@ function TokenRow({
               onClick={onRevoke}
             >
               <Ban className="h-4 w-4" aria-hidden />
-              <span className="hidden sm:inline">
+              <span className="sr-only lg:hidden">
                 {t("account.tokens.revoke")}
               </span>
             </Button>
@@ -1112,7 +657,7 @@ function TokenRow({
             onClick={onDelete}
           >
             <Trash2 className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">
+            <span className="sr-only lg:hidden">
               {t("account.tokens.delete")}
             </span>
           </Button>
@@ -1191,22 +736,4 @@ function PauseReasonDialogBody({
       </DialogFooter>
     </div>
   );
-}
-
-/** Clipboard fallback for browsers/contexts without the async API. */
-function copyFallback(text: string): boolean {
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const copied = document.execCommand("copy");
-    document.body.removeChild(area);
-    return copied;
-  } catch {
-    return false;
-  }
 }
