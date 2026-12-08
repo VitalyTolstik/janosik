@@ -36,6 +36,26 @@ test.use({
   isMobile: true,
 });
 
+test("the mobile context really emulates a touch device", async ({ page }) => {
+  // Canary for browser-emulation regressions: Chrome stable >= 157 re-applies
+  // its headless --blink-settings pointer flags over DevTools touch emulation
+  // (chromium#581922008), silently flipping every `no-hover:` style off so the
+  // touch tests below die on invisible targets with bare tap timeouts. Fail
+  // loudly here with the actual reason instead.
+  await page.setContent("<p>touch check</p>");
+  const probe = await page.evaluate(() => ({
+    hoverNone: matchMedia("(hover: none)").matches,
+    touchPoints: navigator.maxTouchPoints,
+  }));
+  expect(probe.hoverNone, "hover: none must match under touch emulation").toBe(
+    true,
+  );
+  expect(
+    probe.touchPoints,
+    "touch emulation must report touch points",
+  ).toBeGreaterThan(0);
+});
+
 async function expectDialogFits(page: Page, locator: Locator, label: string) {
   await expect(locator).toBeVisible();
   await expectInsideViewport(locator, label);
