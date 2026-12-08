@@ -57,8 +57,9 @@ user authorizes the change.
 - Use `janosik_list_boards` to find the board and your role. It includes archived
   boards; do not treat them as active work queues.
 - Read `janosik_get_board` for real ids and the version `seq`. On large boards
-  use `detail: "summary"` or `columnId`, then `janosik_get_card` for the full
-  target. Use `response_format: "json"` for structured fields. Never invent ids.
+  read page by page instead of fetching the whole board at once — see
+  **Read a large board page by page** below. Use `response_format: "json"` for
+  structured fields. Never invent ids.
 - For task execution or review, read relevant comments and card activity first.
   Follow pagination when relevant history is beyond the first page. Understand
   the existing description and contract before editing them.
@@ -84,6 +85,36 @@ user authorizes the change.
 
 For API-key setup, files, board structure, administration and public shares,
 read [references/operations.md](references/operations.md) when needed.
+
+### Read a large board page by page
+
+A full `janosik_get_board` response is one document, and on a big board it can
+exceed the tool-result budget — so on a large board do not fetch the whole
+board. Pass `limit` (1–100) or a `cursor` to page instead; omitting both returns
+the original full-board response.
+
+1. **First page.** Call `janosik_get_board` with `boardId`, `limit: 20` and
+   `detail: "summary"` (add `columnId`, `epicId` or `include_archived` to
+   narrow). The answer is `{ board, cards, page }`: `board.columns` is the
+   whole-board overview (each column's `count`), `cards` is this page, and
+   `page` carries `count`, `total`, `has_more` and `next_cursor`.
+2. **Traverse.** Call again with `cursor: page.next_cursor` and the same scope
+   until `next_cursor` is `null`. Pages run column by column, then card by
+   card, then the archive, so a full walk visits every card exactly once.
+3. **Keep the scope fixed for the whole walk.** The cursor is bound to the
+   board plus `columnId` / `epicId` / `include_archived`. Changing `detail` or
+   `limit` mid-walk is fine; changing those scope filters under an old cursor is
+   refused — start a new walk without the cursor instead of retrying it.
+4. **A smaller page is normal.** The server shrinks a page to fit the budget,
+   so `page.limit` can be below your `limit` and `page.count` can be lower —
+   just follow `next_cursor`. A `detail: "full"` page holds at most 50 cards.
+5. **Oversized cards are never lost.** If one full card cannot fit a page it
+   comes back as a summary and is listed in `page.reduced_card_ids`; read that
+   card with `janosik_get_card` when you need its text.
+
+Prefer `detail: "summary"` to scan and `janosik_get_card` for the card you will
+act on, rather than paging `detail: "full"` across the whole board. Use
+`response_format: "json"` when you need the structured `board` / `page` fields.
 
 ### Approval-gated operations
 

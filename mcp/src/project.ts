@@ -61,6 +61,49 @@ export interface BoardSummary {
 }
 
 /**
+ * A board narrowed for reading: optionally one column, and archived cards
+ * only on request. A swarm board quickly outgrows one response, so the
+ * reader asks for the slice it needs. Shared by the aggregate and paged
+ * board reads so `columnId`/`epicId`/`include_archived` mean the same thing.
+ */
+export function sliceBoard(
+  board: Board,
+  columnId: string | undefined,
+  includeArchived: boolean,
+  epicId?: string,
+): Board | null {
+  const inEpic = (cardId: string) =>
+    epicId === undefined || board.cards[cardId]?.epicId === epicId;
+  let columns =
+    columnId === undefined
+      ? board.columns
+      : board.columns.filter((column) => column.id === columnId);
+  if (columnId !== undefined && columns.length === 0) return null;
+  if (epicId !== undefined) {
+    columns = columns.map((column) => ({
+      ...column,
+      cardIds: column.cardIds.filter(inEpic),
+    }));
+  }
+  const keep = new Set(columns.flatMap((column) => column.cardIds));
+  const cards = Object.fromEntries(
+    Object.entries(board.cards).filter(([id, card]) =>
+      card.archivedAt !== undefined
+        ? includeArchived && inEpic(id)
+        : keep.has(id),
+    ),
+  );
+  return {
+    ...board,
+    columns,
+    cards,
+    ...(epicId === undefined
+      ? {}
+      : { epics: board.epics?.filter((epic) => epic.id === epicId) }),
+  };
+}
+
+/**
  * Ids of every card that an active `blocks` link points at (TASK-46). The
  * shared rule ignores archived sources and sources in Done columns, so the
  * MCP summary and its ready/work fallback agree with the server read model.

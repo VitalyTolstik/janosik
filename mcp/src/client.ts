@@ -24,8 +24,11 @@ import type {
   AuthMeResponseDto,
   BoardAction,
   BoardAggregate,
+  BoardCardDetailsDto,
+  BoardCardPageDto,
   BoardCardSearchResult,
   BoardEnvelope,
+  BoardReadSummaryDto,
   BoardMemberDto,
   BoardReadyDto,
   BoardRole,
@@ -687,6 +690,53 @@ export class JanosikClient {
       );
     }
     return { board, seq };
+  }
+
+  /**
+   * TASK-200.9 board read model: metadata, complete per-column id order and
+   * a bounded first page per column. A `404`/`405` means the server predates
+   * the read model; callers fall back to the full aggregate.
+   */
+  getBoardSummary(
+    boardId: string,
+    limit?: number,
+  ): Promise<BoardReadSummaryDto> {
+    return this.request(apiPath`/boards/${boardId}/summary`, {
+      ...(limit !== undefined ? { query: { limit } } : {}),
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  /** TASK-200.9: one bounded, keyset-paginated column or archive page. */
+  listBoardCards(
+    boardId: string,
+    options: {
+      columnId?: string;
+      archived?: boolean;
+      cursor?: string;
+      limit?: number;
+    },
+  ): Promise<BoardCardPageDto> {
+    return this.request(apiPath`/boards/${boardId}/cards`, {
+      query: {
+        columnId: options.columnId,
+        ...(options.archived === true ? { archived: 1 } : {}),
+        cursor: options.cursor,
+        limit: options.limit,
+      },
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  /** TASK-200.9: bounded full-card batch (at most 50 ids per call). */
+  getBoardCardDetails(
+    boardId: string,
+    ids: readonly string[],
+  ): Promise<BoardCardDetailsDto> {
+    return this.request(apiPath`/boards/${boardId}/cards`, {
+      query: { ids: ids.join(","), detail: "full" },
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
   }
 
   /**

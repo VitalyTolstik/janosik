@@ -4,15 +4,20 @@
  * creating a board and import are REST endpoints.
  */
 
-import { boardEpicProgress, LIMITS, type Board } from "@janosik/shared";
+import { boardEpicProgress, LIMITS } from "@janosik/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { readBoardPage } from "../board-page.js";
 import type { JanosikClient } from "../client.js";
-import { CHARACTER_LIMIT } from "../constants.js";
+import {
+  CHARACTER_LIMIT,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+} from "../constants.js";
 import { commandFields, errorResult, respond, textOnly } from "../format.js";
 import { writeSandboxedFile, type FsOptions } from "../fs-policy.js";
-import { blockedIds, summarizeBoard } from "../project.js";
+import { blockedIds, sliceBoard, summarizeBoard } from "../project.js";
 import { renderBoard, renderBoardSummaries } from "../render.js";
 import {
   approvalIdSchema,
@@ -25,48 +30,6 @@ import {
   responseFormatSchema,
 } from "../schemas.js";
 import { DESTRUCTIVE, READ, WRITE, defineTool } from "./helpers.js";
-
-/**
- * A board narrowed for reading: optionally one column, and archived cards
- * only on request. A swarm board quickly outgrows one response, so the
- * reader asks for the slice it needs.
- */
-function sliceBoard(
-  board: Board,
-  columnId: string | undefined,
-  includeArchived: boolean,
-  epicId?: string,
-): Board | null {
-  const inEpic = (cardId: string) =>
-    epicId === undefined || board.cards[cardId]?.epicId === epicId;
-  let columns =
-    columnId === undefined
-      ? board.columns
-      : board.columns.filter((column) => column.id === columnId);
-  if (columnId !== undefined && columns.length === 0) return null;
-  if (epicId !== undefined) {
-    columns = columns.map((column) => ({
-      ...column,
-      cardIds: column.cardIds.filter(inEpic),
-    }));
-  }
-  const keep = new Set(columns.flatMap((column) => column.cardIds));
-  const cards = Object.fromEntries(
-    Object.entries(board.cards).filter(([id, card]) =>
-      card.archivedAt !== undefined
-        ? includeArchived && inEpic(id)
-        : keep.has(id),
-    ),
-  );
-  return {
-    ...board,
-    columns,
-    cards,
-    ...(epicId === undefined
-      ? {}
-      : { epics: board.epics?.filter((epic) => epic.id === epicId) }),
-  };
-}
 
 export function registerBoardTools(
   server: McpServer,
@@ -108,7 +71,19 @@ export function registerBoardTools(
         "column and are included only with include_archived. The columnWip field " +
         "reports current occupancy and limit for each returned column with a WIP " +
         "limit, including cards outside the epic filter. Pass detail='summary' to " +
-        "skip each card's description and checklists.",
+        "skip each card's description and checklists. For a large board, pass " +
+        "`limit` (1-100) or `cursor` to read one page instead of the whole " +
+        "board: the response becomes { board: the whole-board column overview, " +
+        "cards: this page, page: { next_cursor, count, total, has_more, " +
+        "detail, scope, reduced_card_ids } }. Pages follow column order, then " +
+        "card order, then the archive when include_archived is set; every page " +
+        "fits the tool-result budget. Walk the board by passing " +
+        "page.next_cursor back as `cursor` until it is null, keeping the same " +
+        "boardId/columnId/epicId/include_archived for the whole walk " +
+        "(changing detail or limit is fine). A full card too big for one page " +
+        "is returned as a summary and listed in page.reduced_card_ids — read " +
+        "it with janosik_get_card. Omit limit and cursor for the original " +
+        "full-board response.",
       inputSchema: {
         boardId: boardIdSchema,
         columnId: columnIdSchema
@@ -134,6 +109,28 @@ export function registerBoardTools(
               "documents. Read a single card with janosik_get_card for the " +
               "full text.",
           ),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_PAGE_SIZE)
+          .optional()
+          .describe(
+            `Page size for a paginated read (1-${MAX_PAGE_SIZE}, default ` +
+              `${DEFAULT_PAGE_SIZE}). Passing limit or cursor switches to the ` +
+              "page contract: a `cards` array plus `page.next_cursor`. Omit " +
+              "both for the full-board response.",
+          ),
+        cursor: z
+          .string()
+          .min(1)
+          .max(1024)
+          .optional()
+          .describe(
+            "Opaque cursor from a previous page's `page.next_cursor`. Reuse it " +
+              "with the same boardId, columnId, epicId and include_archived; " +
+              "changing detail or limit is allowed.",
+          ),
         response_format: responseFormatSchema,
       },
       annotations: READ,
@@ -144,8 +141,25 @@ export function registerBoardTools(
       epicId,
       include_archived,
       detail,
+      limit,
+      cursor,
       response_format,
     }) => {
+      if (limit !== undefined || cursor !== undefined) {
+        return readBoardPage(
+          client,
+          {
+            boardId,
+            columnId,
+            epicId,
+            includeArchived: include_archived,
+            detail,
+            limit: limit ?? DEFAULT_PAGE_SIZE,
+            cursor,
+          },
+          response_format,
+        );
+      }
       const { board: full, seq } = await client.getBoardWithSeq(boardId);
       if (
         epicId !== undefined &&
@@ -173,7 +187,7 @@ export function registerBoardTools(
       );
       const wipFields = Object.keys(columnWip).length > 0 ? { columnWip } : {};
       const markdown = renderBoard(board, progress, columnWip);
-      const hint = "Pass columnId or epicId to narrow the board read.";
+      const hint = "Pass columnId, epicId or limit to narrow the board read.";
       if (detail === "summary") {
         return respond(
           response_format,
