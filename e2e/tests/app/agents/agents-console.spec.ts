@@ -123,9 +123,13 @@ test("keeps the shell usable on mobile and restores focus after API keys", async
   const createKey = page.getByRole("button", { name: "Create API key" });
   await createKey.click();
   await expect(page.getByRole("heading", { name: "API keys" })).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-  // Account is still a separate route until RP-08, so closing it remounts the
-  // agents panel; focus lands on the panel heading rather than the old button.
+  // RP-08: the account is a routed workspace panel — an aside of its own, not
+  // a dialog — so it leaves through its own chrome. Back returns to the
+  // agents panel, which remounts and focuses its heading again.
+  await page
+    .getByTestId("account-workspace-panel")
+    .getByRole("button", { name: "Back" })
+    .click();
   await expect(
     page
       .getByRole("complementary", { name: "All agents" })

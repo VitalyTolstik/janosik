@@ -39,7 +39,7 @@ test("changing the password lets the account sign in with the new one", async ({
   ).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("account-dialog")).toBeHidden();
+  await expect(page.getByTestId("account-panel")).toBeHidden();
   await signOutThroughUi(page);
   await login(page, { ...account.user, password: NEW_PASSWORD });
   await expect(page.getByTestId("account-trigger")).toBeVisible();
@@ -165,7 +165,7 @@ test("changing the email requires the code sent to the new address", async ({
   const dialog = await openAccount(page);
 
   await dialog.getByTestId("account-email-change").click();
-  const change = page.getByTestId("email-change-dialog");
+  const change = page.getByTestId("email-change-view");
   await expect(change).toBeVisible();
   await change.getByTestId("email-change-new").fill(next);
   await change.getByTestId("email-change-password").fill(account.user.password);
@@ -192,14 +192,14 @@ test("the email-change dialog starts clean after cancelling", async ({
   const dialog = await openAccount(page);
 
   await dialog.getByTestId("account-email-change").click();
-  let change = page.getByTestId("email-change-dialog");
+  let change = page.getByTestId("email-change-view");
   await change.getByTestId("email-change-new").fill(newEmail("cancel"));
   await change.getByTestId("email-change-password").fill(account.user.password);
   await change.getByRole("button", { name: "Cancel" }).click();
   await expect(change).toBeHidden();
 
   await dialog.getByTestId("account-email-change").click();
-  change = page.getByTestId("email-change-dialog");
+  change = page.getByTestId("email-change-view");
   await expect(change.getByTestId("email-change-new")).toHaveValue("");
   await expect(change.getByTestId("email-change-password")).toHaveValue("");
 });
@@ -214,7 +214,7 @@ test("the email-change dialog starts clean after a successful change", async ({
   const dialog = await openAccount(page);
 
   await dialog.getByTestId("account-email-change").click();
-  const change = page.getByTestId("email-change-dialog");
+  const change = page.getByTestId("email-change-view");
   await change.getByTestId("email-change-new").fill(next);
   await change.getByTestId("email-change-password").fill(account.user.password);
   await change.getByTestId("email-change-send").click();
@@ -240,7 +240,7 @@ test("an invalid email-change code is rejected", async ({
   const dialog = await openAccount(page);
 
   await dialog.getByTestId("account-email-change").click();
-  const change = page.getByTestId("email-change-dialog");
+  const change = page.getByTestId("email-change-view");
   await change.getByTestId("email-change-new").fill(next);
   await change.getByTestId("email-change-password").fill(account.user.password);
   await change.getByTestId("email-change-send").click();
@@ -268,7 +268,7 @@ test("an email change signs out other browser sessions", async ({
     await account.open(page);
     const dialog = await openAccount(page);
     await dialog.getByTestId("account-email-change").click();
-    const change = page.getByTestId("email-change-dialog");
+    const change = page.getByTestId("email-change-view");
     await change.getByTestId("email-change-new").fill(next);
     await change
       .getByTestId("email-change-password")

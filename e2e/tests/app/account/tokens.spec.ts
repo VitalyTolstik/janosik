@@ -41,7 +41,7 @@ test("the create dialog uses themed controls in light and dark", async ({
   const openCreate = async () => {
     await openAccount(page, "tokens");
     await page.getByTestId("token-create").click();
-    const dialog = page.getByTestId("token-dialog");
+    const dialog = page.getByTestId("token-create-view");
     await expect(dialog).toBeVisible();
     return dialog;
   };

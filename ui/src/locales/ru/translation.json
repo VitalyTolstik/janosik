@@ -36,6 +36,7 @@
   "account.email.verifying": "Проверяем…",
   "account.memberSince": "В Janosik с {{date}}",
   "account.nav": "Разделы аккаунта",
+  "account.panel.title": "Аккаунт",
   "account.prefs.background": "Фон доски",
   "account.prefs.backgroundHint": "Текстура за колонками",
   "account.prefs.description": "Личные параметры отображения — действуют в этом браузере.",

@@ -4,9 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardSummary, UserTokenDto } from "@janosik/shared";
 
 import { api, ApiError } from "@/api/client";
-import { TokenEditDialog } from "@/components/account/TokenEditDialog";
+import { TokenEditForm } from "@/components/account/TokenEditForm";
 import { ToastProvider } from "@/components/Toast";
-import { Dialog } from "@/components/ui/dialog";
 import { I18nProvider } from "@/i18n";
 
 function token(overrides: Partial<UserTokenDto> = {}): UserTokenDto {
@@ -42,24 +41,22 @@ const BOARDS: BoardSummary[] = [
   },
 ];
 
-function renderDialog(value = token(), onSaved = vi.fn(), onClose = vi.fn()) {
+function renderForm(value = token(), onSaved = vi.fn(), onClose = vi.fn()) {
   return render(
     <I18nProvider>
       <ToastProvider>
-        <Dialog open>
-          <TokenEditDialog
-            token={value}
-            boards={BOARDS}
-            onSaved={onSaved}
-            onClose={onClose}
-          />
-        </Dialog>
+        <TokenEditForm
+          token={value}
+          boards={BOARDS}
+          onSaved={onSaved}
+          onClose={onClose}
+        />
       </ToastProvider>
     </I18nProvider>,
   );
 }
 
-describe("TokenEditDialog (TASK-166.15)", () => {
+describe("TokenEditForm (TASK-166.15, RP-08)", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     vi.restoreAllMocks();
@@ -82,7 +79,7 @@ describe("TokenEditDialog (TASK-166.15)", () => {
     const save = vi.spyOn(api, "updateToken").mockResolvedValue(updated);
     const onSaved = vi.fn();
 
-    renderDialog(token(), onSaved);
+    renderForm(token(), onSaved);
     expect(screen.getByTestId("token-edit-name")).toHaveValue("Release bot");
     expect(screen.getByTestId("token-edit-rate")).toHaveValue("120");
 
@@ -119,7 +116,7 @@ describe("TokenEditDialog (TASK-166.15)", () => {
   });
 
   it("disables trusted CI for an Observer key", () => {
-    renderDialog(
+    renderForm(
       token({ scopePreset: "observer", effectiveTokenScope: "observer" }),
     );
 
@@ -133,7 +130,7 @@ describe("TokenEditDialog (TASK-166.15)", () => {
 
   it("validates the rate limit before sending", async () => {
     const save = vi.spyOn(api, "updateToken");
-    renderDialog();
+    renderForm();
 
     const rate = screen.getByTestId("token-edit-rate");
     await userEvent.clear(rate);
@@ -146,11 +143,11 @@ describe("TokenEditDialog (TASK-166.15)", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("keeps the dialog open and explains a session-only refusal", async () => {
+  it("keeps the form open and explains a session-only refusal", async () => {
     vi.spyOn(api, "updateToken").mockRejectedValue(
       new ApiError(403, { code: "pat_forbidden", message: "PAT" }),
     );
-    renderDialog();
+    renderForm();
 
     await userEvent.click(screen.getByTestId("token-edit-save"));
 
@@ -164,7 +161,7 @@ describe("TokenEditDialog (TASK-166.15)", () => {
     vi.spyOn(api, "updateToken").mockRejectedValue(
       new ApiError(409, { code: "token_revoked", message: "Revoked" }),
     );
-    renderDialog(token(), onSaved);
+    renderForm(token(), onSaved);
 
     await userEvent.click(screen.getByTestId("token-edit-save"));
 
@@ -178,7 +175,7 @@ describe("TokenEditDialog (TASK-166.15)", () => {
     vi.spyOn(api, "updateToken").mockRejectedValue(
       new ApiError(403, { code: "impersonation_read_only" }),
     );
-    renderDialog();
+    renderForm();
 
     await userEvent.click(screen.getByTestId("token-edit-save"));
 

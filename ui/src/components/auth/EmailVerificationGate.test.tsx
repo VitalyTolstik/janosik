@@ -150,9 +150,10 @@ describe("EmailVerificationGate (TASK-53)", () => {
     renderGate(server);
 
     await userEvent.click(screen.getByTestId("email-verify-change-email"));
-    expect(
-      await screen.findByTestId("email-change-dialog"),
-    ).toBeInTheDocument();
+    // RP-08: the change is an inline step of the gate, not a centered modal.
+    expect(await screen.findByTestId("email-change-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("email-verify-code")).toBeNull();
+    expect(screen.queryByTestId("email-verify-change-email")).toBeNull();
   });
 
   it("signs out on demand", async () => {

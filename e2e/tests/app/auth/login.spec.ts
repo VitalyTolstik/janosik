@@ -31,8 +31,9 @@ test("sign out and remain signed out after reload", async ({
   await login(page, user);
   await page.getByTestId("account-trigger").click();
   await page.getByTestId("account-logout").click();
+  // RP-08: the sign-out confirmation is an inline block in the panel rail.
   await page
-    .getByRole("dialog")
+    .getByTestId("account-logout-confirm")
     .getByRole("button", { name: "Sign out" })
     .click();
   await expect(page.getByTestId("login-email")).toBeVisible();

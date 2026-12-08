@@ -8,6 +8,8 @@ import {
 
 import { EPIC_CREATE_PARAM, EPIC_DETAIL_PARAM, routes } from "@/routes";
 
+import { ACCOUNT_TOKEN_PARAM, ACCOUNT_VIEW_PARAM } from "@/utils/account-nav";
+
 import {
   ATTACHMENT_PREVIEW,
   boardWorkspaceParams,
@@ -189,6 +191,10 @@ export function useWorkspaceNavigation(board?: {
       predecessor &&
       predecessor.pathname === cleanPath &&
       !before?.screen &&
+      // A stale `?lng=` handoff on the predecessor is not the clean board:
+      // popping to it would re-pin the language on the next reload, and the
+      // handoff is consumed by later URL writes anyway.
+      !new URLSearchParams(predecessor.search).has("lng") &&
       boardWorkspaceParams(predecessor.search).toString() ===
         background.toString()
     ) {
@@ -226,6 +232,13 @@ export function useWorkspaceNavigation(board?: {
     const next = new URLSearchParams(params);
     next.delete(EPIC_CREATE_PARAM);
     fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "account" && screen.view !== null) {
+    // RP-08: a nested account form sits inside its section — Back lands on
+    // the section, not out of the panel.
+    const next = new URLSearchParams(params);
+    next.delete(ACCOUNT_VIEW_PARAM);
+    next.delete(ACCOUNT_TOKEN_PARAM);
+    fallback = { pathname: location.pathname, search: next.toString() };
   }
   const back =
     predecessor && canRouteBack(predecessor, location)
@@ -252,6 +265,7 @@ export function useWorkspaceNavigation(board?: {
       "epic",
       "epic-list",
       "epic-create",
+      "account",
     ].includes(screen.kind)
       ? {
           // List, create and detail are one panel family: the panel stays open

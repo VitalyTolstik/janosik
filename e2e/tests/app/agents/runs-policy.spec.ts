@@ -513,7 +513,7 @@ test("the API-key owner edits scope and limits; a PAT cannot", async ({
   );
   await row.getByTestId("token-edit").click();
 
-  const dialog = page.getByTestId("token-edit-dialog");
+  const dialog = page.getByTestId("token-edit-view");
   await expect(dialog).toBeVisible();
   await dialog.getByTestId("token-edit-name").fill(`${name} edited`);
   await dialog.getByTestId("token-edit-scope-preset").click();
@@ -573,8 +573,10 @@ test("the token section shows empty and error states", async ({
     await freshPage.route("**/api/v1/users/me/tokens", (route) =>
       route.abort("failed"),
     );
+    // The account panel is a routed workspace screen now: Escape (or Back)
+    // leaves it; the reload re-enters the failing section.
     await freshPage.keyboard.press("Escape");
-    await expect(freshPage.getByTestId("account-dialog")).toBeHidden();
+    await expect(freshPage.getByTestId("account-panel")).toBeHidden();
     await openAccount(freshPage, "tokens");
     await expect(
       freshPage.getByText("Could not load your API keys"),

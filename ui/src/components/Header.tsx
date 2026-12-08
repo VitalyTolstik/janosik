@@ -1,7 +1,7 @@
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight, Info } from "lucide-react";
 
-import { AccountDialog } from "@/components/account/AccountDialog";
+import { AccountTrigger } from "@/components/account/AccountTrigger";
 import { BrandMark } from "@/components/BrandMark";
 import { AgentControlButton } from "@/components/agent-control/AgentControlButton";
 import { usePendingApprovals } from "@/components/agents/use-pending-approvals";
@@ -164,16 +164,6 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
       restoreBoardSettingsFocus();
     }
   }, [canOpenSettings, isBoardRoute, settings, settingsBoardId]);
-  const agentsLink = useRef<HTMLAnchorElement | null>(null);
-  const openAllAgents = () => {
-    navigate(routes.agents, { state: { focusAgentsEntry: true } });
-  };
-
-  useEffect(() => {
-    if (isAgentsRoute && location.state?.focusAgentsEntry === true) {
-      agentsLink.current?.focus();
-    }
-  }, [isAgentsRoute, location.key, location.state]);
 
   // The board-scoped agent panel keeps the URL as its source of truth. The
   // header button only writes `?agents=inbox|live|runs`; the shared workspace
@@ -411,7 +401,6 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         {isAgentsRoute ? (
           <Link
             to={routes.agents}
-            ref={agentsLink}
             data-testid="agents-trigger"
             aria-label={t("agents.open")}
             aria-current="page"
@@ -501,14 +490,10 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         ) : null}
 
         {/* The account trigger keeps its permanent slot everywhere except the
-            one-row phone header, where the burger item reopens the same panel
-            through the `?account=` deep link. */}
+            one-row phone header, where the burger item reopens the same
+            routed panel through the `?account=` deep link. */}
         <div className={cn(isBoardRoute && "max-sm:hidden")}>
-          <AccountDialog
-            onOpenAgents={openAllAgents}
-            compact={isAgentsRoute}
-            routing={workspace}
-          />
+          <AccountTrigger compact={isAgentsRoute} />
         </div>
       </div>
 

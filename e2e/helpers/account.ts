@@ -14,20 +14,20 @@ import { siteUrl } from "./urls.js";
 
 export type AccountUser = { email: string; password: string };
 
-export type AccountSection = "profile" | "security" | "tokens" | "preferences";
+export type AccountSection =
+  "profile" | "security" | "tokens" | "preferences" | "data";
 
 /** Open the account panel and land on `section`. */
 export async function openAccount(
   page: Page,
   section: AccountSection = "profile",
 ): Promise<Locator> {
-  const dialog = page.getByTestId("account-dialog");
-  // The account section is part of the URL now, so a reload can restore the
-  // dialog already open. Clicking the trigger then would hit the modal shield.
-  if (!(await dialog.isVisible().catch(() => false))) {
-    if (new URL(page.url()).searchParams.has("account")) {
-      await expect(dialog).toBeVisible();
-    } else {
+  const panel = page.getByTestId("account-panel");
+  // The account panel is a routed workspace screen now, so a reload can
+  // restore it already open. Clicking the trigger then would re-write the
+  // same URL; wait for the panel instead.
+  if (!(await panel.isVisible().catch(() => false))) {
+    if (!new URL(page.url()).searchParams.has("account")) {
       // The header may still be painting after a navigation; wait for an
       // entry point before probing, or a one-shot visibility check races it
       // and sends the caller down the wrong path.
@@ -37,21 +37,21 @@ export async function openAccount(
         await trigger.click();
       } else {
         // The one-row phone header folds the account entry into the Board
-        // burger menu, which reopens the same panel.
+        // burger menu, which opens the same routed panel.
         await openBoardMenu(page);
         await page.getByTestId("board-menu-account").click();
       }
     }
   }
-  await expect(dialog).toBeVisible();
+  await expect(panel).toBeVisible();
   if (section !== "profile") {
-    const panel = dialog.getByTestId(`account-${section}`);
-    if (!(await panel.isVisible().catch(() => false))) {
-      await dialog.getByTestId(`account-nav-${section}`).click();
+    const sectionPanel = page.getByTestId(`account-${section}`);
+    if (!(await sectionPanel.isVisible().catch(() => false))) {
+      await page.getByTestId(`account-nav-${section}`).click();
     }
-    await expect(panel).toBeVisible();
+    await expect(sectionPanel).toBeVisible();
   }
-  return dialog;
+  return panel;
 }
 
 export async function showSection(page: Page, section: AccountSection) {
@@ -66,14 +66,16 @@ export async function createTokenThroughUi(
   name: string,
 ): Promise<string> {
   await page.getByTestId("token-create").click();
-  await page.getByTestId("token-name").fill(name);
-  await page.getByTestId("token-create-submit").click();
-  const reveal = page.getByTestId("token-reveal");
+  const view = page.getByTestId("token-create-view");
+  await expect(view).toBeVisible();
+  await view.getByTestId("token-name").fill(name);
+  await view.getByTestId("token-create-submit").click();
+  const reveal = view.getByTestId("token-reveal");
   await expect(reveal).toBeVisible();
   const token = (await reveal.textContent()) ?? "";
   expect(token).toMatch(/^jnk_/);
-  await page.getByTestId("token-done").click();
-  await expect(page.getByTestId("token-dialog")).toBeHidden();
+  await view.getByTestId("token-done").click();
+  await expect(view).toBeHidden();
   return token;
 }
 
@@ -112,7 +114,8 @@ export async function newSession(
 export async function signOutThroughUi(page: Page): Promise<void> {
   await openAccount(page);
   await page.getByTestId("account-logout").click();
-  const confirm = page.getByRole("dialog", { name: "Sign out?" });
+  // RP-08: the sign-out confirmation is an inline block in the rail.
+  const confirm = page.getByTestId("account-logout-confirm");
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByTestId("login-submit")).toBeVisible();

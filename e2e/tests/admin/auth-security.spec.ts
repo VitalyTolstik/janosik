@@ -372,7 +372,7 @@ test("A14: admin and user sessions are isolated", async ({
     await userContext.page.getByTestId("account-trigger").click();
     await userContext.page.getByTestId("account-logout").click();
     await userContext.page
-      .getByRole("dialog")
+      .getByTestId("account-logout-confirm")
       .getByRole("button", { name: "Sign out", exact: true })
       .click();
     await expect(userContext.page.getByTestId("login-email")).toBeVisible();

@@ -318,10 +318,27 @@ describe("agent entry points in the header", () => {
   });
 
   it("offers agents from the account panel", async () => {
+    // RP-08: the agents console is its own header destination now, so the
+    // account panel no longer carries a duplicate agents tab. The panel only
+    // deep-links to the personal sections; agents open from the header entry.
     renderHeader("/board/board-1", new FakeServer([board]));
     await userEvent.click(await screen.findByTestId("account-trigger"));
-    await userEvent.click(await screen.findByTestId("account-open-agents"));
-    expect(screen.getByTestId("location")).toHaveTextContent("/agents");
+    // The harness renders the header without the routed panel outlet, so the
+    // deep link itself is the contract: the avatar navigates to the section.
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/board/board-1?account=profile",
+      ),
+    );
+    // The header keeps the agents entry (the board-scoped panel trigger);
+    // opening it replaces the account deep link instead of stacking panels.
+    await userEvent.click(screen.getByTestId("agent-control-trigger"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/board/board-1?agents=inbox",
+      ),
+    );
+    expect(screen.getByTestId("location")).not.toHaveTextContent("account=");
   });
 
   it("uses the selected board scope for the header count, not All boards", async () => {

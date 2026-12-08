@@ -10,7 +10,9 @@ const source = (path: string) =>
   readFileSync(resolve(process.cwd(), path), "utf8");
 
 const indexHtml = source("index.html");
-const accountDialog = source("src/components/account/AccountDialog.tsx");
+const boardWorkspaceCss = source(
+  "src/components/workspace/board-workspace.css",
+);
 const sessionUi = source("src/components/agents/session-ui.tsx");
 const cardItem = source("src/components/board/CardItem.tsx");
 const cardDialog = source("src/components/board/CardDialog.tsx");
@@ -114,7 +116,14 @@ describe("mobile safe areas (TASK-177.18)", () => {
     for (const side of ["top", "right", "bottom", "left"]) {
       expect(dialog).toContain(`env(safe-area-inset-${side})`);
     }
-    expect(accountDialog).toContain("pt-[env(safe-area-inset-top)]");
+    // The account panel moved into the shared workspace panel (RP-08), so
+    // the workspace shell's own safe-area rules cover it now.
+    expect(boardWorkspaceCss).toContain(
+      "padding-inline: max(16px, env(safe-area-inset-left))",
+    );
+    expect(boardWorkspaceCss).toContain(
+      "padding-bottom: env(safe-area-inset-bottom);",
+    );
     // Below `md` the full-screen sheet owns the top inset; from `md` the
     // header-aware `top`/height calculation handles it (no double padding).
     expect(boardSettingsShell).toContain(
