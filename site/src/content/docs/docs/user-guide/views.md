@@ -73,9 +73,10 @@ views; those views otherwise keep their existing behaviour.
   failed card with its reason in a scrollable summary.
 - Commands are applied one card at a time, so undo also works one card at a
   time. `Cancel` stops a run after the current card and keeps the failed and
-  never-processed cards selected; `Clear selection` exits the mode. A running
-  batch keeps its progress bar in Calendar and Watch too, and its summary and
-  failed cards remain there until `Dismiss results` is clicked.
+  never-processed cards selected. `✕` and `Escape` clear the selection and
+  close the bar; a run that empties the selection (archive, delete) closes it
+  automatically. A running batch keeps its progress bar and `Cancel` in
+  Calendar and Watch too.
 
 ## Watch
 

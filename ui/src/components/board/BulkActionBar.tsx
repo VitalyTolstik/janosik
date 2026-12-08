@@ -84,7 +84,7 @@ const BULK_SUCCESS = {
   assign: "bulk.assigned",
   epic: "bulk.epicAssigned",
 } as const satisfies Record<BulkKind, string>;
-type BarFocusTarget = "dismiss" | "clear" | "first";
+type BarFocusTarget = "clear" | "first";
 
 const ACTION_BUTTON = "h-9 max-lg:h-11 text-ui-body";
 const DELETE_BUTTON_COLORS =
@@ -159,13 +159,6 @@ export function BulkActionBar() {
   );
   const [cancelling, setCancelling] = useState(false);
   const [failures, setFailures] = useState<Failure[]>([]);
-  const [lastRun, setLastRun] = useState<{
-    kind: BulkKind;
-    changed: number;
-    done: number;
-    total: number;
-    cancelled: boolean;
-  } | null>(null);
   const [newEpicOpen, setNewEpicOpen] = useState(false);
   const epicTrigger = useRef<HTMLButtonElement>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -191,7 +184,6 @@ export function BulkActionBar() {
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const wasVisibleRef = useRef(false);
   const boardIdRef = useRef(board?.id);
-  const shouldRestoreFocusRef = useRef(false);
   const pendingBarFocusRef = useRef<BarFocusTarget | null>(null);
   const hadBarFocusRef = useRef(false);
   const lastBarFocusRef = useRef<HTMLElement | null>(null);
@@ -203,13 +195,12 @@ export function BulkActionBar() {
     };
   }, []);
 
-  // A batch and its result are board tasks, not view tasks: Calendar/Watch
-  // disable selection but must still show progress, Cancel, and the final
-  // summary/failures until the user dismisses them.
-  const hasResults = lastRun !== null || failures.length > 0;
+  // A batch and Cancel are board tasks, not view tasks: Calendar/Watch
+  // disable selection but must still show progress and Cancel while the run
+  // is alive. Afterwards the bar lives only while the selection does; a
+  // successful run that empties the selection (archive, delete) closes it.
   const visible =
     busy !== null ||
-    hasResults ||
     (selection.enabled && (selection.mode || selection.count > 0));
   const role = board ? roleOf(board.id) : undefined;
   const readOnly = role === "VIEWER" || board?.archivedAt !== undefined;
@@ -218,10 +209,8 @@ export function BulkActionBar() {
     if (busy === null) return false;
     batchAbortRef.current?.abort();
     setCancelling(true);
-    // Calendar/Watch remove Cancel when the run ends; land on Dismiss.
-    if (!selection.enabled) pendingBarFocusRef.current = "dismiss";
     return true;
-  }, [busy, selection.enabled]);
+  }, [busy]);
 
   // Focus moves with the mode: opening it lands on the bar instead of making
   // a keyboard user tab through every card; closing it returns to the
@@ -239,40 +228,20 @@ export function BulkActionBar() {
 
   /**
    * Keep keyboard focus inside a bar that stays open while its focused
-   * control disappears or becomes disabled (Cancel → Dismiss, Dismiss with a
-   * selection → Clear, Clear with results → Dismiss).
+   * control disappears or becomes disabled (a run finishing across a slow
+   * commit).
    */
   const focusSurvivingBarControl = useCallback(
     (target: BarFocusTarget): boolean => {
       const root = barRef.current;
       if (root === null) return false;
-      const selector =
-        target === "dismiss"
-          ? '[data-testid="bulk-dismiss"]'
-          : target === "clear"
-            ? '[data-testid="bulk-clear"]'
-            : "button";
       const preferred = root.querySelector<HTMLElement>(
-        `${selector}:not(:disabled)`,
+        target === "clear"
+          ? '[data-testid="bulk-clear"]:not(:disabled)'
+          : "button:not(:disabled)",
       );
       if (preferred !== null) {
         preferred.focus();
-        return true;
-      }
-      if (target === "dismiss") {
-        // The result bar has not rendered yet; retry after the next commit.
-        return false;
-      }
-      const fallback =
-        root.querySelector<HTMLElement>(
-          '[data-testid="bulk-dismiss"]:not(:disabled)',
-        ) ??
-        root.querySelector<HTMLElement>(
-          '[data-testid="bulk-clear"]:not(:disabled)',
-        ) ??
-        root.querySelector<HTMLElement>("button:not(:disabled)");
-      if (fallback !== null) {
-        fallback.focus();
         return true;
       }
       root.focus();
@@ -316,20 +285,10 @@ export function BulkActionBar() {
 
   const resetResults = useCallback(() => {
     setFailures((previous) => (previous.length === 0 ? previous : []));
-    setLastRun((previous) => (previous === null ? previous : null));
     setLiveMessage((previous) => (previous === "" ? previous : ""));
-    // Keep the count announcement: dismissing results while a selection
-    // remains must not re-announce the unchanged count.
+    // Keep the count announcement: a rerun of the same selection size must
+    // not be silent, but an unchanged count must not re-announce either.
   }, []);
-
-  const dismissResults = useCallback(() => {
-    if (busy !== null) return;
-    const willClose =
-      !selection.enabled || (!selection.mode && selection.count === 0);
-    if (willClose) shouldRestoreFocusRef.current = true;
-    else pendingBarFocusRef.current = "clear";
-    resetResults();
-  }, [busy, resetResults, selection.count, selection.enabled, selection.mode]);
 
   useEffect(() => {
     if (
@@ -345,12 +304,12 @@ export function BulkActionBar() {
       // The bar is gone; a later selection of the same size must announce.
       setCountAnnouncement(null);
       // A view switch disables selection and may unmount the bar; the view
-      // switcher keeps focus. An explicit Dismiss/Clear returns focus from
-      // every view (the board main is the fallback when Select is hidden).
-      if (shouldRestoreFocusRef.current || selection.enabled) {
+      // switcher keeps focus. A close that started inside the bar (Clear,
+      // Escape, a run emptying the selection) returns focus from every view
+      // (the board main is the fallback when Select is hidden).
+      if (selection.enabled || hadBarFocusRef.current) {
         focusToggleOrMain();
       }
-      shouldRestoreFocusRef.current = false;
     }
     wasVisibleRef.current = visible;
   }, [focusToggleOrMain, resetResults, selection.enabled, visible]);
@@ -371,17 +330,15 @@ export function BulkActionBar() {
     const last = lastBarFocusRef.current;
     if (last === null || last.isConnected) return;
     if (document.activeElement !== document.body) return;
-    const target: BarFocusTarget = hasResults
-      ? "dismiss"
-      : selection.enabled && (selection.mode || selection.count > 0)
+    const target: BarFocusTarget =
+      selection.enabled && (selection.mode || selection.count > 0)
         ? "clear"
         : "first";
     if (focusSurvivingBarControl(target)) lastBarFocusRef.current = null;
   });
 
-  // Results survive a view switch (selection is disabled there) and a
-  // selection change; only a board switch or the explicit Dismiss/Clear/new
-  // run paths reset them.
+  // Failures survive a selection change and a view switch; only a board
+  // switch or the bar closing resets them.
   useEffect(() => {
     if (board?.id === boardIdRef.current) return;
     boardIdRef.current = board?.id;
@@ -412,7 +369,8 @@ export function BulkActionBar() {
 
   useEffect(() => {
     // Listen while the board/table can select (so Ctrl+A can enter the mode)
-    // and while any result bar is visible in Calendar/Watch (Escape dismiss).
+    // and while a running batch keeps the bar visible in Calendar/Watch
+    // (Escape cancels).
     if (readOnly || (!visible && !selection.enabled)) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -421,11 +379,6 @@ export function BulkActionBar() {
         if (busy !== null) {
           event.preventDefault();
           requestCancel();
-          return;
-        }
-        if (hasResults) {
-          event.preventDefault();
-          dismissResults();
           return;
         }
         if (selection.count > 0 || selection.mode) {
@@ -447,15 +400,7 @@ export function BulkActionBar() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    busy,
-    dismissResults,
-    hasResults,
-    readOnly,
-    requestCancel,
-    selection,
-    visible,
-  ]);
+  }, [busy, readOnly, requestCancel, selection, visible]);
 
   const runAction = useCallback(
     async (action: BoardAction): Promise<boolean> => {
@@ -475,7 +420,6 @@ export function BulkActionBar() {
       batchAbortRef.current = abort;
       setCancelling(false);
       setFailures([]);
-      setLastRun(null);
       setBusy({ done: 0, total: ids.length });
       setLiveMessage(tp("bulk.started", ids.length));
       const cardFailures: Failure[] = [];
@@ -533,19 +477,6 @@ export function BulkActionBar() {
       successKey?: "bulk.unassigned" | "bulk.epicRemoved",
     ) => {
       if (!aliveRef.current) return;
-      // Calendar/Watch remove Cancel when the run ends. If the run took the
-      // focus (Cancel, or confirmation's onClosed), land on Dismiss even when
-      // a transient busy→result commit briefly closed the bar first.
-      if (hadBarFocusRef.current && !selection.enabled) {
-        pendingBarFocusRef.current = "dismiss";
-      }
-      setLastRun({
-        kind,
-        changed: result.changed,
-        done: result.done,
-        total: result.total,
-        cancelled: result.cancelled,
-      });
       setLiveMessage(
         result.cancelled
           ? t("bulk.cancelled", { done: result.done, total: result.total })
@@ -829,20 +760,7 @@ export function BulkActionBar() {
       : cancelling
         ? t("bulk.cancelling")
         : t("bulk.progress", { done: busy.done, total: busy.total });
-  const idleLabel =
-    lastRun === null
-      ? selection.mode
-        ? t("bulk.selectionHint")
-        : ""
-      : lastRun.cancelled && lastRun.done < lastRun.total
-        ? t("bulk.cancelled", {
-            done: lastRun.done,
-            total: lastRun.total,
-          })
-        : t("bulk.changedOf", {
-            changed: lastRun.changed,
-            total: lastRun.total,
-          });
+  const idleLabel = selection.mode ? t("bulk.selectionHint") : "";
 
   return (
     <section
@@ -1449,7 +1367,6 @@ export function BulkActionBar() {
               }
               onClick={() => {
                 if (requestCancel()) return;
-                if (hasResults) pendingBarFocusRef.current = "dismiss";
                 selection.clear();
               }}
             >
@@ -1493,31 +1410,12 @@ export function BulkActionBar() {
         </div>
       ) : null}
 
-      <div className="flex items-center gap-1">
-        <p
-          data-testid="bulk-status"
-          className="min-w-0 text-ui-body text-muted-foreground"
-        >
-          {busyLabel ?? idleLabel}
-          {lastRun !== null && lastRun.changed > 1 ? (
-            <span className="ml-1">{t("bulk.undoHint")}</span>
-          ) : null}
-        </p>
-        {hasResults && busy === null ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            data-testid="bulk-dismiss"
-            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label={t("bulk.dismissResults")}
-            title={t("bulk.dismissResults")}
-            onClick={dismissResults}
-          >
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </Button>
-        ) : null}
-      </div>
+      <p
+        data-testid="bulk-status"
+        className="min-w-0 text-ui-body text-muted-foreground"
+      >
+        {busyLabel ?? idleLabel}
+      </p>
 
       {failures.length > 0 ? (
         <div

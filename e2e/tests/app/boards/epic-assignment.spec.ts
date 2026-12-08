@@ -281,7 +281,7 @@ for (const width of [390, 1024, 1440, 1920, 2560]) {
         await bulkMenu
           .getByRole("menuitem", { name: /Checkout reliability/ })
           .click();
-        await expect(page.getByTestId("bulk-status")).toContainText(
+        await expect(page.getByTestId("bulk-phase-announcement")).toContainText(
           "Changed: 2 of 2.",
         );
         await expect.poll(membership).toEqual([epicId, epicId]);
@@ -613,7 +613,7 @@ for (const scenario of [
     await closeCardDialog(page);
     if (bulk) {
       if (!rejectCreate) {
-        await expect(page.getByTestId("bulk-status")).toContainText(
+        await expect(page.getByTestId("bulk-phase-announcement")).toContainText(
           "Changed: 2 of 2.",
         );
       }
@@ -818,7 +818,7 @@ test("cancelling bulk creation assignments keeps the in-flight card and skips th
   } finally {
     releaseAssignment();
   }
-  await expect(page.getByTestId("bulk-status")).toContainText(
+  await expect(page.getByTestId("bulk-phase-announcement")).toContainText(
     "Stopped: 1 of 2 processed.",
   );
   await expect(betaCard.getByTestId("card-epic-chip")).toHaveCount(0);
