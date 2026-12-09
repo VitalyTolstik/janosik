@@ -293,8 +293,8 @@ jobs:
           DATABASE_URL: postgresql://janosik:janosik@localhost:5434/janosik_test_16612
           JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
 
-      - name: Install Chrome
-        run: npx playwright install --with-deps chrome
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Security browser lane
         env:
@@ -381,8 +381,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck -w e2e
-      - name: Install Chrome
-        run: npx playwright install --with-deps chrome
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
       - name: Run browser tests
         id: browser_tests
         env:
@@ -425,8 +425,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Install Chrome
-        run: npx playwright install --with-deps chrome
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
       - name: Run browser tests with email disabled
         id: browser_tests_no_mail
         env:
@@ -495,8 +495,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck -w e2e
-      - name: Install Chrome
-        run: npx playwright install --with-deps chrome
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
       - name: Admin core (owner + operator paths)
         env:
           E2E_IMAGE: ${{ env.E2E_IMAGE_TAG }}
@@ -537,8 +537,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Install Chrome
-        run: npx playwright install --with-deps chrome
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
       - name: Admin global (own disposable stack, one worker)
         env:
           E2E_IMAGE: ${{ env.E2E_IMAGE_TAG }}

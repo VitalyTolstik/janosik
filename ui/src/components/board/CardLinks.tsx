@@ -122,15 +122,22 @@ export function CardLinks({
   const handlePickerOpenChange = (open: boolean) => {
     if (open) {
       pickerOpenRef.current = true;
-      return;
     }
-    // Radix closes the menu before the same click bubbles to the document
-    // handler; keep the guard until the next frame so that click cannot close
-    // the whole editor. A later outside click closes it normally.
-    requestAnimationFrame(() => {
-      pickerOpenRef.current = false;
-    });
+    // On close the guard stays armed: the click (or keydown) that dismissed
+    // the picker must not fall through to handleOutside and collapse the
+    // editor too. handleOutside consumes it; a keyboard dismissal has no
+    // following click, so Escape clears it. A timer is not safe here: under
+    // load the dismissing click can arrive many frames after the pointerdown
+    // that closed the menu, and an expired guard reproduces the very bug.
   };
+  useEffect(() => {
+    if (!showEmpty) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") pickerOpenRef.current = false;
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showEmpty]);
   useEffect(() => {
     if (!showEmpty || !onCancel) return;
     const handleOutside = (event: MouseEvent) => {
@@ -138,7 +145,20 @@ export function CardLinks({
       if (!(target instanceof Element)) return;
       // A click that closes the relation menu (or lands on its item) must not
       // also close the whole link editor — the picker is a nested popover.
+      // Consume the guard here, on the dismissing click itself: a frame timer
+      // would expire before the click arrives whenever a frame renders
+      // between the pointerdown and the click under load.
       if (pickerOpenRef.current) {
+        // The click that opened the picker finds it still open in the DOM
+        // (Radix opens in the target phase of the same click) and must keep
+        // the guard for the dismissing click. The dismissing click finds the
+        // picker gone and consumes the guard. A timer is not safe here:
+        // under load that click can arrive many frames after the pointerdown
+        // that closed the menu.
+        const pickerStillOpen = document.querySelector(
+          '[data-card-links-picker][data-state="open"]',
+        );
+        if (pickerStillOpen === null) pickerOpenRef.current = false;
         return;
       }
       // Use the dispatch-time path, not the live DOM: the control that opened
@@ -408,7 +428,13 @@ export function CardLinks({
           <DropdownPicker
             value={option}
             onChange={(next) => setOption(next)}
-            onSelected={() => inputRef.current?.focus()}
+            onSelected={() => {
+              // A pick closes the menu without a dismissing click, so no
+              // click will come to consume the guard — drop it now or the
+              // next legitimate outside click gets swallowed once.
+              pickerOpenRef.current = false;
+              inputRef.current?.focus();
+            }}
             onOpenChange={handlePickerOpenChange}
           />
           <div className="relative min-w-0 flex-1">

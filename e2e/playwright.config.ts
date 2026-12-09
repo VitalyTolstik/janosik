@@ -60,11 +60,16 @@ export default defineConfig({
   ],
   use: {
     ...devices["Desktop Chrome"],
-    channel: "chrome",
+    // Bundled Chromium, pinned by the lockfile — NOT `channel: "chrome"`.
+    // Chrome stable >= 157 re-applies its headless --blink-settings pointer
+    // flags over DevTools touch emulation on every WebPreferences push
+    // (chromium#581922008), so `(hover: none)` stops matching in mobile
+    // contexts and the touch suites die on fresh runner images. The bundled
+    // build is version-locked here and immune to Chrome stable updates.
     locale: "en-US",
     baseURL: process.env.E2E_SITE_URL ?? "http://127.0.0.1:4300/",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chrome" }],
+  projects: [{ name: "chromium" }],
 });

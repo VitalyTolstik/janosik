@@ -1,11 +1,15 @@
 # Browser E2E
 
-The suite uses Playwright with **Google Chrome** (`channel: "chrome"`), not the
-bundled Chromium. Install dependencies and Chrome once:
+The suite runs on the **bundled Chromium** pinned by the lockfile — not
+`channel: "chrome"`. Chrome stable ≥ 157 re-applies its headless
+`--blink-settings` pointer flags over DevTools touch emulation on every
+WebPreferences push (chromium#581922008), which silently breaks
+`(hover: none)` in mobile contexts; the version-locked Chromium keeps the
+touch suites reproducible. Install dependencies once:
 
 ```bash
 npm ci
-npx playwright install chrome
+npx playwright install --with-deps chromium
 ```
 
 Run against a fresh isolated self-host stack (Docker Compose, PostgreSQL,

@@ -284,7 +284,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move-col-done"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 2 of 2.",
       ),
     );
@@ -304,11 +304,13 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move"));
     await user.click(screen.getByTestId("bulk-move-col-done"));
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 1.",
       ),
     );
-    expect(screen.getByTestId("bulk-status")).not.toHaveTextContent("1 cards");
+    expect(screen.getByTestId("bulk-phase-announcement")).not.toHaveTextContent(
+      "1 cards",
+    );
   });
 
   it("supports shift ranges and select-all with the keyboard", async () => {
@@ -365,12 +367,8 @@ describe("bulk card actions", () => {
       name: "Archive 3 selected cards?",
     });
     await user.click(within(confirm).getByRole("button", { name: "Archive" }));
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-        "Changed: 3 of 3.",
-      ),
-    );
-    expect(screen.getByTestId("bulk-count-announcement").textContent).toBe("");
+    // The successful run empties the selection and the bar closes itself.
+    await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
 
     await user.click(screen.getByTestId("bulk-select-toggle"));
     await user.click(screen.getByTestId("bulk-select-all"));
@@ -400,9 +398,10 @@ describe("bulk card actions", () => {
       name: "Archive 3 selected cards?",
     });
     await user.click(within(confirm).getByRole("button", { name: "Archive" }));
-    const announcement = screen.getByTestId("bulk-count-announcement");
-    await waitFor(() => expect(announcement.textContent).toBe(""));
+    await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
 
+    await user.click(screen.getByTestId("bulk-select-toggle"));
+    const announcement = screen.getByTestId("bulk-count-announcement");
     const changes: string[] = [];
     const observer = new MutationObserver(() => {
       changes.push(announcement.textContent ?? "");
@@ -413,7 +412,6 @@ describe("bulk card actions", () => {
       subtree: true,
     });
 
-    await user.click(screen.getByTestId("bulk-select-toggle"));
     await selectByClick(user, "Card 4");
     expect(announcement.textContent).not.toBe("3 selected");
     await waitFor(() => expect(announcement).toHaveTextContent("1 selected"));
@@ -457,14 +455,12 @@ describe("bulk card actions", () => {
     await selectByClick(user, "Bravo");
     expect(announcement.textContent).toBe("");
     act(() => release());
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-        "Changed: 1 of 1.",
-      ),
-    );
+    // The run archived Alpha and emptied the selection: the bar closed itself.
+    await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
   });
 
-  it("does not re-announce the count when results are dismissed with a selection", async () => {
+  it("does not re-announce the count after a run keeps the selection", async () => {
     const user = userEvent.setup();
     tree(<SelectionHarness />);
     await enterSelectionMode(user);
@@ -472,7 +468,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move"));
     await user.click(screen.getByTestId("bulk-move-col-done"));
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 1.",
       ),
     );
@@ -488,7 +484,6 @@ describe("bulk card actions", () => {
       characterData: true,
       subtree: true,
     });
-    await user.click(screen.getByTestId("bulk-dismiss"));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 450));
     });
@@ -498,7 +493,7 @@ describe("bulk card actions", () => {
     expect(announcement.textContent).toBe("1 selected");
   });
 
-  it("announces a new selection while the previous results are shown", async () => {
+  it("announces a new selection after a non-destructive run", async () => {
     const user = userEvent.setup();
     tree(<SelectionHarness />);
     await enterSelectionMode(user);
@@ -506,7 +501,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move"));
     await user.click(screen.getByTestId("bulk-move-col-done"));
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 1.",
       ),
     );
@@ -520,7 +515,7 @@ describe("bulk card actions", () => {
     );
   });
 
-  it("reserves toast space above the visible result bar", async () => {
+  it("reserves toast space above the visible bulk bar", async () => {
     const user = userEvent.setup();
     tree(<SelectionHarness />);
     expect(
@@ -627,21 +622,14 @@ describe("bulk card actions", () => {
     });
     await user.click(within(confirm).getByRole("button", { name: "Archive" }));
 
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-        "Changed: 2 of 2.",
-      ),
-    );
-    expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    expect(screen.queryByTestId("bulk-count")).toBeNull();
-    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
-    expect(screen.queryByText("Bravo")).not.toBeInTheDocument();
-    expect(screen.getByText("Charlie")).toBeVisible();
-
-    await user.click(screen.getByTestId("bulk-dismiss"));
+    // The successful run empties the selection and the bar closes itself,
+    // returning focus to the Select toggle.
     await waitFor(() =>
       expect(screen.queryByTestId("bulk-bar")).not.toBeInTheDocument(),
     );
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bravo")).not.toBeInTheDocument();
+    expect(screen.getByText("Charlie")).toBeVisible();
     await waitFor(() =>
       expect(screen.getByTestId("bulk-select-toggle")).toHaveFocus(),
     );
@@ -665,10 +653,7 @@ describe("bulk card actions", () => {
     await waitFor(() =>
       expect(screen.queryByText("Charlie")).not.toBeInTheDocument(),
     );
-    expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-      "Changed: 1 of 1.",
-    );
-    await user.click(screen.getByTestId("bulk-dismiss"));
+    // Destructive runs empty the selection; the bar closes itself.
     await waitFor(() =>
       expect(screen.queryByTestId("bulk-bar")).not.toBeInTheDocument(),
     );
@@ -737,7 +722,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move-col-doing"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 2.",
       ),
     );
@@ -747,29 +732,21 @@ describe("bulk card actions", () => {
     expect(errors).toHaveTextContent(/WIP limit \(1\)/);
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("2 selected");
 
-    // Results stay until Dismiss, even when the selection changes.
+    // The bar lives on while the selection does, failures included.
     await selectByClick(user, "Bravo");
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("1 selected");
     expect(screen.getByTestId("bulk-errors")).toHaveTextContent("Bravo");
-    expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-      "Changed: 1 of 2.",
-    );
 
-    // Clear drops the selection but the result bar stays; focus moves to
-    // Dismiss instead of a now-disabled Clear.
+    // Clear closes the bar and drops the failure list with it; focus returns
+    // to the Select toggle.
     await user.click(screen.getByTestId("bulk-clear"));
-    expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    expect(screen.getByTestId("bulk-errors")).toHaveTextContent("Bravo");
-    expect(screen.getByTestId("bulk-dismiss")).toHaveFocus();
-
-    await user.click(screen.getByTestId("bulk-dismiss"));
     await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByTestId("bulk-select-toggle")).toHaveFocus(),
+    );
     await enterSelectionMode(user);
     await selectByClick(user, "Bravo");
     expect(screen.queryByTestId("bulk-errors")).toBeNull();
-    expect(screen.getByTestId("bulk-status")).not.toHaveTextContent(
-      "Changed: 1 of 2.",
-    );
     expect(screen.getByTestId("bulk-count-announcement")).not.toHaveTextContent(
       "failed",
     );
@@ -816,7 +793,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move-col-doing"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 5.",
       ),
     );
@@ -886,7 +863,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByRole("menuitemcheckbox", { name: /Extra/ }));
 
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 2.",
       ),
     );
@@ -912,7 +889,7 @@ describe("bulk card actions", () => {
     await user.click(screen.getByTestId("bulk-move"));
     await user.click(screen.getByTestId("bulk-move-col-done"));
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 2 of 2.",
       ),
     );
@@ -1073,7 +1050,7 @@ describe("bulk card actions", () => {
     await user.click(within(confirm).getByRole("button", { name: "Archive" }));
 
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Changed: 1 of 2.",
       ),
     );
@@ -1083,12 +1060,13 @@ describe("bulk card actions", () => {
     );
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("1 selected");
 
-    // Dismiss while the failed card remains selected: the bar stays and
-    // focus lands on Clear, not <body>.
-    await user.click(screen.getByTestId("bulk-dismiss"));
-    expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    expect(screen.queryByTestId("bulk-errors")).toBeNull();
-    expect(screen.getByTestId("bulk-clear")).toHaveFocus();
+    // Clear closes the bar and drops the failure list with it; focus returns
+    // to the Select toggle.
+    await user.click(screen.getByTestId("bulk-clear"));
+    await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByTestId("bulk-select-toggle")).toHaveFocus(),
+    );
   });
 
   it("does not steal focus when a view switch closes the bar", async () => {
@@ -1103,7 +1081,7 @@ describe("bulk card actions", () => {
     expect(calendar).toHaveFocus();
   });
 
-  it("moves focus from Cancel to Dismiss when a Calendar run ends", async () => {
+  it("returns focus to the board when a Calendar run ends", async () => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
@@ -1133,18 +1111,13 @@ describe("bulk card actions", () => {
     expect(cancel).toHaveFocus();
     act(() => release());
 
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-        "Stopped: 1 of 3 processed.",
-      ),
-    );
-    expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-dismiss")).toHaveFocus(),
-    );
+    // Calendar has no selection, so the finished run closes the bar; the
+    // close that started inside the bar returns focus to the board main.
+    await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("board-main")).toHaveFocus());
   });
 
-  it("keeps progress and partial results after switching to Calendar", async () => {
+  it("keeps progress and Cancel after switching to Calendar mid-run", async () => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
@@ -1172,32 +1145,20 @@ describe("bulk card actions", () => {
 
     const calendar = screen.getByRole("button", { name: "Calendar" });
     await user.click(calendar);
+    // A running batch is a board task: progress and Cancel survive the view
+    // switch even though Calendar disables selection.
     expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    expect(screen.getByTestId("bulk-count")).toHaveTextContent("3 selected");
+    expect(screen.getByTestId("bulk-progress")).toBeInTheDocument();
     expect(calendar).toHaveFocus();
 
     act(() => release());
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-        "Changed: 2 of 3.",
-      ),
-    );
-    expect(screen.getByTestId("bulk-errors")).toHaveTextContent("Alpha");
-    expect(screen.getByTestId("bulk-errors")).toHaveTextContent(
-      "The server refused this card.",
-    );
-
-    await user.click(screen.getByRole("button", { name: "Board" }));
-    expect(screen.getByTestId("bulk-errors")).toHaveTextContent("Alpha");
-    await user.click(screen.getByRole("button", { name: "Calendar" }));
-    await user.click(screen.getByTestId("bulk-dismiss"));
-    await waitFor(() =>
-      expect(screen.queryByTestId("bulk-bar")).not.toBeInTheDocument(),
-    );
-    expect(screen.getByTestId("board-main")).toHaveFocus();
+    // The run is over and Calendar has no selection: the bar closes itself
+    // and the view switcher keeps focus.
+    await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
+    expect(calendar).toHaveFocus();
   });
 
-  it("keeps a non-destructive Move result after Calendar and back", async () => {
+  it("completes a background move while Calendar is open", async () => {
     vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
     api.clearAccessToken();
     api.onAuthLost = null;
@@ -1220,18 +1181,11 @@ describe("bulk card actions", () => {
     await user.click(screen.getByRole("button", { name: "Calendar" }));
     act(() => release());
 
-    await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-        "Changed: 1 of 1.",
-      ),
-    );
-    await user.click(screen.getByRole("button", { name: "Board" }));
-    expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    expect(screen.getByTestId("bulk-status")).toHaveTextContent(
-      "Changed: 1 of 1.",
-    );
-    await user.click(screen.getByTestId("bulk-dismiss"));
+    // The run finished in the background: no result bar lingers anywhere.
     await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    expect(screen.queryByTestId("bulk-bar")).toBeNull();
+    expect(within(columnSection("Done")).getByText("Alpha")).toBeVisible();
   });
 
   it("keeps failed and unprocessed cards selected after Cancel", async () => {
@@ -1274,14 +1228,11 @@ describe("bulk card actions", () => {
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("3 selected");
     act(() => release());
     await waitFor(() =>
-      expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+      expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
         "Stopped: 1 of 3 processed.",
       ),
     );
     expect(screen.getByTestId("bulk-bar")).toBeVisible();
-    expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
-      "Stopped: 1 of 3 processed.",
-    );
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("2 selected");
     expect(
       screen.getByRole("checkbox", { name: "Deselect Bravo" }),
@@ -1475,7 +1426,7 @@ describe("bulk epic assignment", () => {
     await selectByClick(user, "Alpha");
     await selectByClick(user, "Bravo");
     await assignEpic(user);
-    expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+    expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
       "Changed: 2 of 2.",
     );
     await user.click(screen.getByTestId("bulk-epic"));
@@ -1509,7 +1460,7 @@ describe("bulk epic assignment", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Create and assign" }),
     );
-    expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+    expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
       "Changed: 2 of 2.",
     );
 
@@ -1553,7 +1504,7 @@ describe("bulk epic assignment", () => {
         await user.click(screen.getByRole("button", { name: "Cancel" }));
       act(() => release());
       await waitFor(() =>
-        expect(screen.getByTestId("bulk-status")).toHaveTextContent(
+        expect(screen.getByTestId("bulk-phase-announcement")).toHaveTextContent(
           mode === "cancel" ? "Stopped: 1 of 3 processed." : "Changed: 2 of 3.",
         ),
       );

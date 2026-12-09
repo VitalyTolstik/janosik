@@ -38,7 +38,7 @@ test("selects cards across columns, moves them and undoes one step", async ({
 
   await page.getByTestId("bulk-move").click();
   await page.getByTestId(`bulk-move-${done}`).click();
-  await expect(page.getByTestId("bulk-status")).toContainText(
+  await expect(page.getByTestId("bulk-phase-announcement")).toContainText(
     "Changed: 2 of 2.",
   );
   await expect
@@ -84,7 +84,7 @@ test("reports a per-card WIP failure and keeps successful moves", async ({
   await page.getByTestId("bulk-move").click();
   await page.getByTestId(`bulk-move-${doing}`).click();
 
-  await expect(page.getByTestId("bulk-status")).toContainText(
+  await expect(page.getByTestId("bulk-phase-announcement")).toContainText(
     "Changed: 1 of 2.",
   );
   await expect(page.getByTestId("bulk-errors")).toContainText("Bravo");
@@ -103,7 +103,7 @@ test("reports a per-card WIP failure and keeps successful moves", async ({
 });
 
 for (const width of [390, 1920] as const) {
-  test(`toasts never cover the result bar at ${width} px`, async ({
+  test(`toasts never cover the bulk bar at ${width} px`, async ({
     page,
     board,
   }) => {
@@ -131,11 +131,11 @@ for (const width of [390, 1920] as const) {
 
     await expect
       .poll(async () => {
-        const dismiss = await page.getByTestId("bulk-dismiss").boundingBox();
+        const bar = await page.getByTestId("bulk-bar").boundingBox();
         const failureList = await page
           .getByTestId("bulk-failure-list")
           .boundingBox();
-        if (!dismiss || !failureList) return -1;
+        if (!bar || !failureList) return -1;
         const toasts = await page
           .locator(".janosik-toast")
           .evaluateAll((nodes) =>
@@ -150,7 +150,7 @@ for (const width of [390, 1920] as const) {
             }),
           );
         return toasts.filter(
-          (toast) => overlaps(toast, dismiss) || overlaps(toast, failureList),
+          (toast) => overlaps(toast, bar) || overlaps(toast, failureList),
         ).length;
       })
       .toBe(0);
