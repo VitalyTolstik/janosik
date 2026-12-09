@@ -6,8 +6,8 @@ import {
   ChevronDown,
   CircleUserRound,
   Link2,
+  ListFilter,
   Search,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
 import {
@@ -497,7 +497,7 @@ export function FilterBar({
                 : t("filter.filtersAria")
             }
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <ListFilter className="h-3.5 w-3.5" />
             {iconFacets ? (
               <>
                 <span className="sr-only">
