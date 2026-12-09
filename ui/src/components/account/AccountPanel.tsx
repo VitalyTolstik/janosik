@@ -202,7 +202,7 @@ export function AccountPanel({
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <aside
           data-testid="account-rail"
-          className="flex shrink-0 flex-col border-b sm:w-52 sm:border-b-0 sm:border-r"
+          className="flex shrink-0 flex-col border-b sm:w-40 sm:border-b-0 sm:border-r"
         >
           <div className="relative min-w-0">
             <nav
@@ -222,14 +222,14 @@ export function AccountPanel({
                   aria-current={section === id ? "page" : undefined}
                   onClick={() => openSection(id)}
                   className={cn(
-                    "flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-ui-body transition-colors max-lg:min-h-11 sm:w-full",
+                    "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-ui-body transition-colors max-lg:min-h-11 sm:w-full sm:px-2",
                     section === id
                       ? "bg-primary/10 font-medium text-(--agent-tone-primary)"
                       : "text-muted-foreground hover:bg-hover hover:text-foreground",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 truncate">{t(labelKey)}</span>
+                  <span className="min-w-0 wrap-anywhere">{t(labelKey)}</span>
                 </button>
               ))}
               {/* Let the last real tab scroll clear of the right edge cue. */}
@@ -272,7 +272,7 @@ export function AccountPanel({
                 <p className="text-ui-meta break-words text-muted-foreground">
                   {t("auth.logoutConfirmDescription", { email: user.email })}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"
@@ -309,7 +309,7 @@ export function AccountPanel({
           </div>
         </aside>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
           {view === "email-change" ? (
             <EmailChangeSteps
               onExit={() => openSection("profile")}

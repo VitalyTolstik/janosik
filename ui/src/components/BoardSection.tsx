@@ -51,6 +51,7 @@ import {
 } from "@/components/workspace/workspace-route";
 import { ViewSwitcher } from "@/components/board/ViewSwitcher";
 import { BoardAppearanceMenu } from "@/components/board/BoardAppearanceMenu";
+import { BoardToolbarOverflow } from "@/components/board/BoardToolbarOverflow";
 import { SavedViewsMenuBoundary } from "@/components/board/SavedViewsMenuBoundary";
 import { loadSavedViewsMenu } from "@/components/board/saved-views-loader";
 import { ArchivedBoardNotice } from "@/components/board/ArchivedBoardNotice";
@@ -100,7 +101,7 @@ const NO_EPICS = new Map<string, never>();
  * The saved-views menu and its storage/sanitizer live in their own chunk: the
  * menu is secondary chrome, and its ~5 KB gzip was the last thing pushing the
  * initial critical path against its 300 KB budget. The fallback reserves the
- * exact 36/44 px trigger slot so the FilterBar never shifts when it arrives.
+ * exact 32/44 px trigger slot so the FilterBar never shifts when it arrives.
  */
 const SavedViewsMenu = lazy(() =>
   loadSavedViewsMenu().then((module) => ({
@@ -111,9 +112,11 @@ const SAVED_VIEWS_FALLBACK = (
   <div
     aria-hidden
     data-testid="saved-views-menu-placeholder"
-    className="h-9 w-9 shrink-0 max-lg:h-11 max-lg:w-11"
+    className="size-11 shrink-0 lg:size-8"
   />
 );
+// Five 44px targets, a 52px view switcher and five 3px gaps.
+const FULL_TOOLBAR_MIN_WIDTH = 287;
 
 /**
  * BoardSection — renders the active board in the chosen view (kanban strip,
@@ -1031,11 +1034,33 @@ export function BoardSection() {
     returnAttachmentId ?? searchParams.get("attachment") ?? undefined;
   // Selection is a write affordance and only exists where cards are rows.
   const selectionEnabled = !readOnly && (view === "board" || view === "table");
+  const showToolbarOverflow =
+    toolbarWidth !== undefined && toolbarWidth < FULL_TOOLBAR_MIN_WIDTH;
   const savedViewsUnavailable = (
     <div role="status" data-testid="saved-views-menu-unavailable">
       {SAVED_VIEWS_FALLBACK}
       <span className="sr-only">{t("savedViews.unavailable")}</span>
     </div>
+  );
+  const savedViewsMenu = (
+    <SavedViewsMenuBoundary fallback={savedViewsUnavailable}>
+      <Suspense fallback={SAVED_VIEWS_FALLBACK}>
+        <SavedViewsMenu
+          userId={savedViewsUserId}
+          boardId={board.id}
+          filter={filter}
+          view={view}
+          labels={board.labels}
+          assigneeIds={savedViewAssigneeIds}
+          epicIds={knownEpicIds}
+          showLabel={showToolbarOverflow}
+          onApply={(nextFilter, nextView) => {
+            setFilter(nextFilter);
+            if (nextView) setView(nextView);
+          }}
+        />
+      </Suspense>
+    </SavedViewsMenuBoundary>
   );
 
   return (
@@ -1048,7 +1073,7 @@ export function BoardSection() {
         data-testid="board-main"
         tabIndex={-1}
         className={cn(
-          // JC-130: phones tighten to px-3 so the one-row toolbar fits 320 px.
+          // Keep the board controls inside the narrowest phone viewport.
           "flex min-h-0 w-full min-w-0 flex-1 flex-col px-3 pt-4 pb-4 outline-none sm:px-6 @container",
           boardBackgroundById(background).className,
         )}
@@ -1061,22 +1086,12 @@ export function BoardSection() {
         {/* The watch view reads the whole board feed; the card filter would
           contradict it, so search/Filters/saved views are hidden there. The
           view switcher always stays mounted — it is the only way back. */}
-        {/* JC-130: one nowrap row from filters to board appearance; the gap
-            ladder (4/6/8 px) and the compact controls keep it inside 320 px.
-            Result chrome (count, chips, hint) renders below via FilterExtras. */}
+        {/* Move secondary controls into a popover when the board is too
+            narrow for all six touch targets on one row. */}
         <div
           ref={toolbarRef}
           data-testid="board-toolbar"
-          // relative: the compact search overlay (JC-130) spans this row.
-          // The JC-130 ladder compacts by the row's own width — `@container`
-          // sits on <main> (its content box is exactly this row's width) —
-          // so an open workspace panel narrows the row without clipping the
-          // view switcher, selection and appearance controls. The row is
-          // never wrapped and never clipped: below ~440 px of row (tablet
-          // widths with the panel open) the 44 px touch-target controls
-          // still need more room than the column has, so the row scrolls
-          // horizontally with the scrollbar hidden instead.
-          className="relative mb-3 flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto @min-[360px]:gap-1.5 @min-[640px]:gap-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="relative mb-3 flex min-w-0 flex-nowrap items-center gap-1 @max-[193px]:overflow-x-auto @max-[300px]:gap-[3px] @min-[360px]:gap-1.5 @min-[640px]:gap-2"
         >
           {view !== "watch" ? (
             <>
@@ -1091,23 +1106,7 @@ export function BoardSection() {
                   containerWidth={toolbarWidth}
                 />
               </div>
-              <SavedViewsMenuBoundary fallback={savedViewsUnavailable}>
-                <Suspense fallback={SAVED_VIEWS_FALLBACK}>
-                  <SavedViewsMenu
-                    userId={savedViewsUserId}
-                    boardId={board.id}
-                    filter={filter}
-                    view={view}
-                    labels={board.labels}
-                    assigneeIds={savedViewAssigneeIds}
-                    epicIds={knownEpicIds}
-                    onApply={(nextFilter, nextView) => {
-                      setFilter(nextFilter);
-                      if (nextView) setView(nextView);
-                    }}
-                  />
-                </Suspense>
-              </SavedViewsMenuBoundary>
+              {showToolbarOverflow ? null : savedViewsMenu}
             </>
           ) : null}
           <ViewSwitcher
@@ -1115,8 +1114,14 @@ export function BoardSection() {
             onChange={setView}
             containerWidth={toolbarWidth}
           />
-          {view !== "watch" ? <BoardSelectionToggle /> : null}
-          {view !== "watch" ? <BoardAppearanceMenu /> : null}
+          {view === "watch" ? null : showToolbarOverflow ? (
+            <BoardToolbarOverflow savedViews={savedViewsMenu} />
+          ) : (
+            <>
+              <BoardSelectionToggle />
+              <BoardAppearanceMenu />
+            </>
+          )}
         </div>
         {view !== "watch" ? (
           <FilterExtras

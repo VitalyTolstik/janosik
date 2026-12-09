@@ -10,6 +10,43 @@ function cardTile(page: Page, title: string) {
   return page.locator("article").filter({ has: cardTitle(page, title) });
 }
 
+test.describe("empty avatar touch target", () => {
+  test.use({ hasTouch: true });
+
+  test("keeps a 24px circle inside the larger tap target on a narrow board", async ({
+    page,
+    board,
+  }) => {
+    const column = await board.column("Todo");
+    await board.card(column, "Unassigned card");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await board.open(page);
+
+    const trigger = cardTile(page, "Unassigned card").getByTestId(
+      "card-empty-assignee",
+    );
+    const circle = trigger.getByTestId("card-empty-assignee-circle");
+    for (const [width, targetSize] of [
+      [1440, 24],
+      [1024, 24],
+      [988, 44],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(async () => {
+          const target = await trigger.boundingBox();
+          const face = await circle.boundingBox();
+          return [target?.width, target?.height, face?.width, face?.height];
+        })
+        .toEqual([targetSize, targetSize, 24, 24]);
+    }
+
+    await trigger.tap({ position: { x: 3, y: 22 } });
+    await expect(page.getByTestId("card-assignee-input")).toBeVisible();
+    await expect(cardDialog(page)).toHaveCount(0);
+  });
+});
+
 test("an unassigned card assigns from the empty avatar, persists and syncs live", async ({
   page,
   context,

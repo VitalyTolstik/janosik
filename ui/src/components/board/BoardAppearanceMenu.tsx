@@ -21,7 +21,11 @@ import { useI18n } from "@/i18n";
  * `...` overflow carries the low-frequency board actions — the two menus never
  * repeat an item.
  */
-export function BoardAppearanceMenu() {
+export function BoardAppearanceMenu({
+  showLabel = false,
+}: {
+  showLabel?: boolean;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const label = t("view.displayMenu");
@@ -36,9 +40,14 @@ export function BoardAppearanceMenu() {
               size="icon"
               aria-label={label}
               data-testid="board-toolbar-menu"
-              className="max-lg:h-11 max-lg:w-11 max-lg:min-w-11 lg:h-8 lg:w-8 lg:min-w-8"
+              className={
+                showLabel
+                  ? "h-11 w-full justify-start px-3"
+                  : "max-lg:h-11 max-lg:w-11 max-lg:min-w-11 lg:h-8 lg:w-8 lg:min-w-8"
+              }
             >
               <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden />
+              {showLabel ? label : null}
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
@@ -50,7 +59,7 @@ export function BoardAppearanceMenu() {
           <BoardAppearanceMenuItems />
         </DropdownMenuContent>
       </DropdownMenu>
-      <TooltipContent>{label}</TooltipContent>
+      {showLabel ? null : <TooltipContent>{label}</TooltipContent>}
     </Tooltip>
   );
 }

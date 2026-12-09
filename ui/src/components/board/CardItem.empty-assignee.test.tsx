@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { DndContext, MouseSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
@@ -164,14 +165,17 @@ describe("empty assignee avatar (JC-025)", () => {
     renderCard();
 
     const button = emptyAvatar();
+    const circle = within(button).getByTestId("card-empty-assignee-circle");
     expect(button).toHaveAccessibleName("Assignee: None");
     // 44px touch target on mobile/tablet plus the 44px pseudo hit area on
     // the 24px desktop trigger.
-    expect(button.className).toContain("max-lg:h-11");
-    expect(button.className).toContain("max-lg:w-11");
+    expect(button).toHaveClass("max-lg:size-11");
     expect(button.className).toContain("after:-inset-2.5");
-    expect(button.className).toContain("focus-visible:ring-2");
-    expect(button.className).toContain("max-lg:focus-visible:ring-inset");
+    expect(circle).toHaveClass(
+      "size-6",
+      "border-dashed",
+      "group-focus-visible/empty-assignee:ring-2",
+    );
   });
 
   it("keeps the empty avatar in the compact meta row", () => {

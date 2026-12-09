@@ -287,34 +287,19 @@ describe("BoardSection saved views integration", () => {
     expect(screen.queryByText(/no longer exist/)).not.toBeInTheDocument();
   });
 
-  it("keeps a 390px static flex layout with a 44px menu target", async () => {
+  it("keeps the saved views trigger in the standard one-row toolbar", async () => {
     seedBoards();
     renderBoard();
 
     const toolbar = screen.getByTestId("board-toolbar");
-    // JC-130: the toolbar is a single row that never wraps and never clips;
-    // the gap ladder follows the row's own container width (the workspace
-    // panel narrows it without a viewport change), and below ~440 px of row
-    // the row scrolls horizontally with the scrollbar hidden.
-    expect(toolbar).toHaveClass(
-      "flex",
-      "min-w-0",
-      "flex-nowrap",
-      "items-center",
-      "gap-1",
-      "overflow-x-auto",
-      "@min-[360px]:gap-1.5",
-      "@min-[640px]:gap-2",
-      "[scrollbar-width:none]",
-    );
+    expect(toolbar).toHaveClass("flex", "min-w-0", "flex-nowrap");
     expect(screen.getByTestId("board-main")).toHaveClass("@container");
     expect(screen.getByTestId("filter-search-region")).toHaveClass("contents");
     expect(screen.getByTestId("filter-bar")).toHaveClass("contents");
     expect(await screen.findByTestId("saved-views-menu")).toHaveClass(
-      "h-9",
-      "w-9",
-      "max-lg:h-11",
-      "max-lg:w-11",
+      "h-11",
+      "w-11",
+      "lg:size-8",
     );
   });
 

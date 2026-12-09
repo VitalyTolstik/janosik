@@ -958,8 +958,9 @@ describe("SavedViewsMenu", () => {
   it("fits a 390px viewport and keeps 44px targets at 768px", async () => {
     renderMenu();
     expect(screen.getByTestId("saved-views-menu")).toHaveClass(
-      "max-lg:h-11",
-      "max-lg:w-11",
+      "h-11",
+      "w-11",
+      "lg:size-8",
     );
 
     const dialog = await openMenu();

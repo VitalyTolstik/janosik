@@ -892,6 +892,7 @@
   "board.partialRead": "Часть карточек не загрузилась.",
   "board.retryRead": "Повторить",
   "board.noBoard": "Доски пока нет.",
+  "board.toolbarMore": "Ещё команды доски",
   "board.switcher.archive": "Архивировать доску",
   "board.switcher.archiveConfirm": "Архивировать?",
   "board.switcher.archiveConfirmYes": "Да, архивировать",

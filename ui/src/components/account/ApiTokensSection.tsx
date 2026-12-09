@@ -195,8 +195,8 @@ export function ApiTokensSection({
       data-testid="account-tokens"
       aria-busy={tokens === null && !loadError}
     >
-      <header className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_12rem] space-y-1">
           <h3
             ref={tokensHeadingRef}
             tabIndex={-1}
@@ -489,14 +489,14 @@ function TokenRow({
       data-testid="token-row"
       data-token-id={token.id}
       data-paused={paused ? "true" : "false"}
-      className="flex items-center gap-3 px-4 py-3"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3"
     >
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="flex items-center gap-2 truncate text-ui-body font-medium">
-          {token.name}
+      <p className="flex basis-full items-baseline gap-3 text-ui-body font-medium">
+        <span className="min-w-0 flex-1 wrap-anywhere">{token.name}</span>
+        <span className="flex max-w-1/2 shrink-0 flex-col items-end gap-1 text-right">
           <span
             className={cn(
-              "shrink-0 text-ui-micro font-medium uppercase tracking-wide",
+              "text-ui-micro font-medium uppercase tracking-wide",
               status.className,
             )}
           >
@@ -505,15 +505,17 @@ function TokenRow({
           {paused ? (
             <span
               data-testid="token-paused-badge"
-              className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-ui-micro font-medium text-warning"
+              className="rounded-full border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-ui-micro font-medium text-warning"
             >
               {stoppedByAll
                 ? t("account.tokens.pausedByStopAll")
                 : t("account.tokens.pausedBadge")}
             </span>
           ) : null}
-        </p>
-        <p className="truncate text-ui-meta text-muted-foreground">
+        </span>
+      </p>
+      <div className="min-w-0 flex-[1_1_14rem] space-y-1">
+        <p className="text-ui-meta text-muted-foreground">
           {t("account.tokens.meta", {
             created: formatDateOnly(token.createdAt, lang),
             used:
@@ -522,7 +524,7 @@ function TokenRow({
                 : formatDateOnly(token.lastUsedAt, lang),
           })}
         </p>
-        <p className="truncate text-ui-meta text-muted-foreground">
+        <p className="text-ui-meta text-muted-foreground">
           {token.expiresAt === null
             ? t("account.tokens.noExpiry")
             : t("account.tokens.expiresOn", {
@@ -531,7 +533,7 @@ function TokenRow({
         </p>
         {paused ? (
           <p
-            className="text-ui-meta text-warning"
+            className="wrap-anywhere text-ui-meta text-warning"
             data-testid="token-paused-hint"
           >
             {token.individualPausedAt !== null
