@@ -1,5 +1,6 @@
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
-import { ChevronRight, Info } from "lucide-react";
+import { ChevronRight, Info, Settings } from "lucide-react";
 
 import { AccountTrigger } from "@/components/account/AccountTrigger";
 import { BrandMark } from "@/components/BrandMark";
@@ -7,6 +8,7 @@ import { AgentControlButton } from "@/components/agent-control/AgentControlButto
 import { usePendingApprovals } from "@/components/agents/use-pending-approvals";
 import { BoardMenu } from "@/components/BoardMenu";
 import { BoardScopeSelect } from "@/components/agents/BoardScopeSelect";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { BoardSettingsDialog } from "@/components/board/BoardSettingsDialog";
 import { restoreBoardSettingsFocus } from "@/components/board/settings/focus";
 import { BoardSwitcher } from "@/components/board/BoardSwitcher";
@@ -19,7 +21,7 @@ import { useBoardView } from "@/components/board/BoardViewProvider";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -36,6 +38,7 @@ import {
 } from "@/store/BoardContext";
 import {
   boardWorkspaceParams,
+  BOARD_SETTINGS,
   clearBoardScreen,
   readWorkspaceRoute,
 } from "@/components/workspace/workspace-route";
@@ -49,6 +52,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const address = readWorkspaceRoute(location);
+  const workspaceController = useOptionalWorkspacePanel();
   const isAgentsPath =
     matchPath(routes.agents, location.pathname) !== null ||
     matchPath(routes.agentPattern, location.pathname) !== null;
@@ -135,9 +139,23 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
   ) {
     setSettings(null);
   }
-  const openSettings = (section: "workflow" | "agents") => {
-    if (canOpenSettings) setSettings({ boardId: settingsBoardId, section });
-  };
+  const openSettings = useCallback(
+    (section: "workflow" | "agents") => {
+      if (!canOpenSettings || settingsBoardId === undefined) return;
+      if (!workspace) {
+        setSettings({ boardId: settingsBoardId, section });
+        return;
+      }
+      const next = copySearchParamsWithoutLanguageHandoff(location.search);
+      next.delete("account");
+      next.set(BOARD_SETTINGS, section);
+      navigate({
+        pathname: routes.board(settingsBoardId),
+        search: next.toString(),
+      });
+    },
+    [canOpenSettings, location.search, navigate, settingsBoardId, workspace],
+  );
   const openWorkflowSettings = canOpenSettings
     ? () => openSettings("workflow")
     : undefined;
@@ -178,15 +196,12 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         event as CustomEvent<{ boardId?: string; section?: string }>
       ).detail;
       if (detail?.boardId !== settingsBoardId) return;
-      setSettings({
-        boardId: settingsBoardId,
-        section: detail.section === "agents" ? "agents" : "workflow",
-      });
+      openSettings(detail.section === "agents" ? "agents" : "workflow");
     };
     window.addEventListener("janosik:open-board-settings", onOpenSettings);
     return () =>
       window.removeEventListener("janosik:open-board-settings", onOpenSettings);
-  }, [canOpenSettings, settingsBoardId, setSettings]);
+  }, [canOpenSettings, settingsBoardId, openSettings]);
 
   const agentsParam =
     address.screen?.kind === "board-agents" ? address.screen.tab : null;
@@ -360,42 +375,51 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
           isAgentsRoute && "w-auto",
         )}
       >
-        {isAgentsRoute ? (
-          <div className="hidden sm:block">
-            <GlobalSearch iconOnly fallbackFocusRef={brandRef} />
-          </div>
-        ) : isBoardRoute ? (
-          // The icon moves into the Board menu below 721;
-          // the label waits for the full header at 1024 so it cannot paint
-          // over the title or Agents.
-          <div className="hidden min-[721px]:block">
-            <GlobalSearch
-              labelClassName="hidden min-[1024px]:inline"
-              fallbackFocusRef={brandRef}
-              openSearchRef={openSearchRef}
-              commands={
-                board && {
-                  setView,
-                  openFilters:
-                    view !== "watch"
-                      ? () => openFiltersRef.current?.()
+        <div
+          className={cn(
+            isAgentsRoute && "hidden sm:block",
+            isBoardRoute && "hidden min-[721px]:block",
+          )}
+        >
+          <GlobalSearch
+            key={
+              workspace
+                ? "workspace"
+                : isBoardRoute
+                  ? "board"
+                  : isAgentsRoute
+                    ? "agents"
+                    : "home"
+            }
+            routed={workspace}
+            iconOnly={isAgentsRoute}
+            labelClassName={
+              isBoardRoute ? "hidden min-[1024px]:inline" : undefined
+            }
+            fallbackFocusRef={brandRef}
+            openSearchRef={openSearchRef}
+            commands={
+              isBoardRoute && board
+                ? {
+                    setView,
+                    openFilters:
+                      view !== "watch"
+                        ? () => openFiltersRef.current?.()
+                        : undefined,
+                    openMembers: people?.showMembers
+                      ? () => people.openDialog("members")
                       : undefined,
-                  openMembers: people?.showMembers
-                    ? () => people.openDialog("members")
-                    : undefined,
-                  openShare: people?.showShare
-                    ? () => people.openDialog("share")
-                    : undefined,
-                  openSettings: openWorkflowSettings,
-                  openData: () => openDataRef.current?.(),
-                  toggleDensity: view === "board" ? toggleDensity : undefined,
-                }
-              }
-            />
-          </div>
-        ) : (
-          <GlobalSearch fallbackFocusRef={brandRef} />
-        )}
+                    openShare: people?.showShare
+                      ? () => people.openDialog("share")
+                      : undefined,
+                    openSettings: openWorkflowSettings,
+                    openData: () => openDataRef.current?.(),
+                    toggleDensity: view === "board" ? toggleDensity : undefined,
+                  }
+                : undefined
+            }
+          />
+        </div>
         {isBoardRoute ? <NotificationsBell /> : null}
         {isAgentsRoute ? (
           <NotificationsBell />
@@ -502,7 +526,35 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
         </div>
       </div>
 
-      {settings !== null && settings.boardId === settingsBoardId ? (
+      {workspace && address.screen?.kind === "board-settings" ? (
+        canOpenSettings ? (
+          <BoardSettingsDialog
+            key={settingsBoardId}
+            open
+            routed
+            initialSection={address.screen.section}
+            onOpenChange={(open) => {
+              if (!open) workspaceController?.routed?.close(true);
+            }}
+            onOpenLiveControls={() => {
+              const next = boardWorkspaceParams(location.search);
+              next.set("agents", "live");
+              navigate({
+                pathname: routes.board(settingsBoardId),
+                search: next.toString(),
+              });
+            }}
+          />
+        ) : (
+          <WorkspacePanel
+            id="board-settings"
+            title={t("board.settings.title")}
+            icon={Settings}
+          >
+            <p role="status">{t("workflow.adminOnly")}</p>
+          </WorkspacePanel>
+        )
+      ) : settings !== null && settings.boardId === settingsBoardId ? (
         <BoardSettingsDialog
           key={settings.boardId}
           open

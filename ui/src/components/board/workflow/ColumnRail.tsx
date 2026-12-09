@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 import type { Card, Column } from "@janosik/shared";
 
 import { useI18n } from "@/i18n";
@@ -33,16 +33,21 @@ export function ColumnRail({
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
-  // The rail becomes a horizontal scroller as soon as the columns stop
-  // fitting. Keep the selected column in view when it is opened from the
-  // keyboard or from a deep link; `nearest` leaves an already visible tab
-  // alone and never scrolls the dialog itself sideways.
+  const reveal = useCallback((columnId: string) => {
+    const rail = scrollerRef.current;
+    const tab = refs.current[columnId];
+    if (!rail || !tab) return;
+    const railLeft = rail.getBoundingClientRect().left + rail.clientLeft;
+    const railRight = railLeft + rail.clientWidth;
+    const { left, right } = tab.getBoundingClientRect();
+    if (left < railLeft) rail.scrollLeft += left - railLeft;
+    else if (right > railRight) rail.scrollLeft += right - railRight;
+  }, []);
+
+  // Keep the selected tab in view without scrolling the surrounding panel.
   useEffect(() => {
-    refs.current[activeId]?.scrollIntoView?.({
-      inline: "nearest",
-      block: "nearest",
-    });
-  }, [activeId, columns.length]);
+    reveal(activeId);
+  }, [activeId, columns.length, reveal]);
 
   // A vertical mouse wheel over an overflowing rail moves it sideways. The
   // listener is native and non-passive because React's wheel listener cannot
@@ -69,6 +74,12 @@ export function ColumnRail({
     return () => scroller.removeEventListener("wheel", onWheel);
   }, []);
 
+  const focusTab = (columnId: string) => {
+    onSelect(columnId);
+    refs.current[columnId]?.focus({ preventScroll: true });
+    reveal(columnId);
+  };
+
   const move = (direction: 1 | -1) => {
     if (columns.length === 0) return;
     const current = columns.findIndex((column) => column.id === activeId);
@@ -76,8 +87,7 @@ export function ColumnRail({
       (current + direction + columns.length) % Math.max(columns.length, 1);
     const column = columns[next];
     if (!column) return;
-    onSelect(column.id);
-    refs.current[column.id]?.focus();
+    focusTab(column.id);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -90,17 +100,11 @@ export function ColumnRail({
     } else if (event.key === "Home") {
       event.preventDefault();
       const first = columns[0];
-      if (first) {
-        onSelect(first.id);
-        refs.current[first.id]?.focus();
-      }
+      if (first) focusTab(first.id);
     } else if (event.key === "End") {
       event.preventDefault();
       const last = columns[columns.length - 1];
-      if (last) {
-        onSelect(last.id);
-        refs.current[last.id]?.focus();
-      }
+      if (last) focusTab(last.id);
     }
   };
 

@@ -1,14 +1,10 @@
+import { Gauge } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useState } from "react";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
 import { NumberStepper } from "@/components/ui/number-stepper";
 import { LIMITS } from "@janosik/shared";
 import { clamp } from "@janosik/shared";
@@ -34,31 +30,32 @@ export function WipLimitDialog({
   onOpenChange,
   onSave,
 }: WipLimitDialogProps) {
+  const { t } = useI18n();
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        {/* Draft inside `DialogContent`: Radix unmounts it on close, so each
-            open gets a fresh draft (AGENT.md: reset by remount). */}
-        <WipLimitForm
-          columnTitle={columnTitle}
-          initialLimit={initialLimit}
-          onOpenChange={onOpenChange}
-          onSave={onSave}
-        />
-      </DialogContent>
-    </Dialog>
+    <WorkspaceDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("column.wipLimitDialogTitle", { title: columnTitle })}
+      icon={Gauge}
+      className="sm:max-w-sm"
+      contentClassName="flex flex-col gap-3"
+    >
+      <WipLimitForm
+        initialLimit={initialLimit}
+        onOpenChange={onOpenChange}
+        onSave={onSave}
+      />
+    </WorkspaceDialog>
   );
 }
 
 interface WipLimitFormProps {
-  columnTitle: string;
   initialLimit?: number;
   onOpenChange: (open: boolean) => void;
   onSave: (wipLimit?: number) => void;
 }
 
 function WipLimitForm({
-  columnTitle,
   initialLimit,
   onOpenChange,
   onSave,
@@ -84,11 +81,6 @@ function WipLimitForm({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>
-          {t("column.wipLimitDialogTitle", { title: columnTitle })}
-        </DialogTitle>
-      </DialogHeader>
       {/* The shared numeric field (a text input plus themed chevrons): the
           native number spinners are unstyleable and render dark-on-dark in
           the dark theme. */}

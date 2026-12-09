@@ -29,6 +29,7 @@ interface PanelState {
   origin: HTMLElement | null;
   open: boolean;
   instance: number;
+  parent?: PanelState;
 }
 
 export function BoardWorkspace({
@@ -38,6 +39,7 @@ export function BoardWorkspace({
   routeKey: screenKey = "",
   boardSearch = "",
   back,
+  wrap,
 }: {
   chrome: ReactNode;
   children?: ReactNode;
@@ -45,6 +47,7 @@ export function BoardWorkspace({
   routeKey?: string;
   boardSearch?: string;
   back?: () => void;
+  wrap?: (content: ReactNode) => ReactNode;
 }) {
   const { pathname } = useLocation();
   const routeKey = pathname + screenKey;
@@ -59,12 +62,19 @@ export function BoardWorkspace({
   // Filters may change without resetting the local panel, but a different
   // destination takes its place.
   const current = panel?.routeKey === routeKey ? panel : null;
-  if (panel && !current) setPanel(null);
   const routed = current?.open === true ? undefined : routePanel;
   const open = routed !== undefined || current?.open === true;
   const panelId = routed?.id ?? current?.id ?? null;
   const instance = routed?.id ?? current?.instance ?? 0;
   const pageInert = open && mobile;
+  const suspendedIds = useMemo(() => {
+    const ids: string[] = [];
+    if (current?.open && routePanel) ids.push(routePanel.id);
+    for (let parent = current?.parent; parent; parent = parent.parent) {
+      ids.push(parent.id);
+    }
+    return ids;
+  }, [current, routePanel]);
 
   const registerLeaveGuard = useCallback((guard: PanelLeaveGuard) => {
     leaveGuard.current = guard;
@@ -105,8 +115,13 @@ export function BoardWorkspace({
   );
 
   const openPanel = useCallback(
-    (id: string, origin?: HTMLElement | null) => {
-      if (routePanel || (open && panelId === id)) return;
+    (
+      id: string,
+      origin?: HTMLElement | null,
+      onCancel?: () => void,
+      nested = false,
+    ) => {
+      if (open && panelId === id) return;
 
       const focused = document.activeElement;
       const opener =
@@ -114,17 +129,19 @@ export function BoardWorkspace({
       const replaceFromPanel = Boolean(
         opener?.closest("[data-workspace-panel]"),
       );
-      requestLeave(() => {
+      return requestLeave(() => {
         setPanel((previous) => ({
           id,
           routeKey,
-          origin: replaceFromPanel ? (previous?.origin ?? null) : opener,
+          origin:
+            replaceFromPanel && !nested ? (previous?.origin ?? null) : opener,
           open: true,
           instance: (previous?.instance ?? 0) + 1,
+          parent: nested && previous?.open ? previous : undefined,
         }));
-      });
+      }, onCancel);
     },
-    [open, panelId, requestLeave, routeKey, routePanel],
+    [open, panelId, requestLeave, routeKey],
   );
 
   const closePanel = useCallback(
@@ -142,11 +159,11 @@ export function BoardWorkspace({
           previous.id === id &&
           previous.instance === instance &&
           previous.routeKey === routeKey
-            ? {
+            ? (previous.parent ?? {
                 ...previous,
                 open: false,
                 origin: restoreFocus ? previous.origin : null,
-              }
+              })
             : previous,
         );
       });
@@ -154,19 +171,33 @@ export function BoardWorkspace({
     [instance, open, panelId, requestLeave, routeKey, routed],
   );
 
+  const releasePanel = useCallback((id: string) => {
+    setPanel((previous) =>
+      previous?.id === id && previous.open
+        ? (previous.parent ?? { ...previous, open: false })
+        : previous,
+    );
+  }, []);
+
   useLayoutEffect(() => {
     // React 18 does not forward the boolean inert attribute.
     pageRef.current?.toggleAttribute("inert", pageInert);
     outlet?.toggleAttribute("inert", !open);
+    const expired = panel && !current;
+    const origin =
+      current?.open === false
+        ? current.origin
+        : expired && !open
+          ? panel.origin
+          : null;
     if (
-      !open &&
-      current?.open === false &&
-      current.origin?.isConnected &&
-      !current.origin.closest('[inert], [aria-hidden="true"]')
+      origin?.isConnected &&
+      !origin.closest('[inert], [aria-hidden="true"]')
     ) {
-      current.origin.focus({ preventScroll: true });
+      origin.focus({ preventScroll: true });
     }
-  }, [current, open, outlet, pageInert]);
+    if (expired) releasePanel(panel.id);
+  }, [current, open, outlet, pageInert, panel, releasePanel]);
 
   useEffect(() => {
     if (!panel || panel.open) return;
@@ -185,11 +216,17 @@ export function BoardWorkspace({
       open,
       outlet,
       instance,
-      routed,
+      suspendedIds,
+      routed: routePanel,
       back,
+      localBack:
+        current?.open && (current.parent || routePanel)
+          ? () => closePanel(current.id)
+          : undefined,
       boardSearch,
       openPanel,
       closePanel,
+      releasePanel,
       requestLeave,
       hasLeaveGuard,
       registerLeaveGuard,
@@ -199,19 +236,22 @@ export function BoardWorkspace({
       open,
       outlet,
       instance,
-      routed,
+      suspendedIds,
       back,
+      current,
+      routePanel,
       boardSearch,
       openPanel,
       closePanel,
+      releasePanel,
       requestLeave,
       hasLeaveGuard,
       registerLeaveGuard,
     ],
   );
 
-  return (
-    <WorkspacePanelContext.Provider value={controller}>
+  const content = (
+    <>
       {chrome}
       <div
         className="board-workspace"
@@ -235,6 +275,11 @@ export function BoardWorkspace({
           aria-hidden={!open || undefined}
         />
       </div>
+    </>
+  );
+  return (
+    <WorkspacePanelContext.Provider value={controller}>
+      {wrap ? wrap(content) : content}
     </WorkspacePanelContext.Provider>
   );
 }

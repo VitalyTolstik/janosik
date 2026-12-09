@@ -1,14 +1,8 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { Lock, Workflow } from "lucide-react";
 import type { RefObject } from "react";
 
 import type { BoardWorkflow } from "@janosik/shared";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
 import { useBoardState } from "@/store/BoardContext";
 import { conditionLabel } from "@/utils/workflow";
@@ -50,106 +44,97 @@ export function WorkflowRulesDialog({
       : (board?.columns.find((column) => column.id === id)?.title ?? id);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
-        data-testid="workflow-rules-dialog"
-        onCloseAutoFocus={(event) => {
-          const target = returnFocusRef?.current;
-          if (!target) return;
-          event.preventDefault();
-          target.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Workflow className="h-4 w-4 text-primary" aria-hidden />
-            {t("workflow.rules")}
-          </DialogTitle>
-          <DialogDescription>{t("workflow.rulesHint")}</DialogDescription>
-        </DialogHeader>
-        {!workflow ? (
-          <p className="text-ui-body text-muted-foreground">
-            {t("workflow.rulesNotConfigured")}
-          </p>
-        ) : (
-          <div className="space-y-4 text-ui-body">
-            {board?.workflowInvalid ? (
-              <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-label text-(--chip-red)">
-                {t("workflow.error.invalidStored")}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-2 text-ui-label">
-              <span
-                className={
-                  workflow.enabled
-                    ? "rounded-full bg-success/15 px-2 py-0.5 font-medium text-(--chip-green)"
-                    : "rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground"
-                }
-              >
-                {workflow.enabled
-                  ? t("workflow.enabled")
-                  : t("workflow.disabled")}
-              </span>
-              <span className="text-muted-foreground">
-                {t("workflow.transitionCount", {
-                  count: transitions.length,
-                })}
-              </span>
-            </div>
-
-            <div className="grid gap-2 rounded-lg border border-border/60 p-3 text-ui-label sm:grid-cols-2">
-              <div>
-                <p className="text-ui-meta text-muted-foreground">
-                  {t("workflow.initialColumn")}
-                </p>
-                <p className="mt-0.5 text-ui-label font-medium">
-                  {workflow.initialColumnId
-                    ? titleOf(workflow.initialColumnId)
-                    : t("workflow.initialFallback")}
-                </p>
-              </div>
-              <div>
-                <p className="text-ui-meta text-muted-foreground">
-                  {t("workflow.doneColumns")}
-                </p>
-                <p className="mt-0.5 text-ui-label font-medium">
-                  {workflow.doneColumnIds.length > 0
-                    ? workflow.doneColumnIds.map(titleOf).join(", ")
-                    : t("workflow.doneFallback")}
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-1.5 text-ui-meta text-muted-foreground">
-                {t("workflow.transitions")}
-              </p>
-              {transitions.length === 0 ? (
-                <p className="text-ui-label text-muted-foreground">
-                  {t("workflow.noTransitions")}
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {transitions.map((transition) => (
-                    <TransitionRow
-                      key={transition.id}
-                      transition={transition}
-                      from={titleOf(transition.fromColumnId)}
-                      to={titleOf(transition.toColumnId)}
-                    />
-                  ))}
-                </ul>
-              )}
-            </div>
-            <p className="flex items-start gap-1.5 rounded-md bg-muted/50 p-2 text-ui-meta leading-snug text-muted-foreground">
-              <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden />
-              {t("workflow.rulesFooter")}
+    <WorkspaceDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocusRef={returnFocusRef}
+      title={t("workflow.rules")}
+      description={t("workflow.rulesHint")}
+      icon={Workflow}
+      className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
+      testId="workflow-rules-dialog"
+    >
+      {!workflow ? (
+        <p className="text-ui-body text-muted-foreground">
+          {t("workflow.rulesNotConfigured")}
+        </p>
+      ) : (
+        <div className="space-y-4 text-ui-body">
+          {board?.workflowInvalid ? (
+            <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-label text-(--chip-red)">
+              {t("workflow.error.invalidStored")}
             </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2 text-ui-label">
+            <span
+              className={
+                workflow.enabled
+                  ? "rounded-full bg-success/15 px-2 py-0.5 font-medium text-(--chip-green)"
+                  : "rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground"
+              }
+            >
+              {workflow.enabled
+                ? t("workflow.enabled")
+                : t("workflow.disabled")}
+            </span>
+            <span className="text-muted-foreground">
+              {t("workflow.transitionCount", {
+                count: transitions.length,
+              })}
+            </span>
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+
+          <div className="grid gap-2 rounded-lg border border-border/60 p-3 text-ui-label sm:grid-cols-2">
+            <div>
+              <p className="text-ui-meta text-muted-foreground">
+                {t("workflow.initialColumn")}
+              </p>
+              <p className="mt-0.5 text-ui-label font-medium">
+                {workflow.initialColumnId
+                  ? titleOf(workflow.initialColumnId)
+                  : t("workflow.initialFallback")}
+              </p>
+            </div>
+            <div>
+              <p className="text-ui-meta text-muted-foreground">
+                {t("workflow.doneColumns")}
+              </p>
+              <p className="mt-0.5 text-ui-label font-medium">
+                {workflow.doneColumnIds.length > 0
+                  ? workflow.doneColumnIds.map(titleOf).join(", ")
+                  : t("workflow.doneFallback")}
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-ui-meta text-muted-foreground">
+              {t("workflow.transitions")}
+            </p>
+            {transitions.length === 0 ? (
+              <p className="text-ui-label text-muted-foreground">
+                {t("workflow.noTransitions")}
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {transitions.map((transition) => (
+                  <TransitionRow
+                    key={transition.id}
+                    transition={transition}
+                    from={titleOf(transition.fromColumnId)}
+                    to={titleOf(transition.toColumnId)}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+          <p className="flex items-start gap-1.5 rounded-md bg-muted/50 p-2 text-ui-meta leading-snug text-muted-foreground">
+            <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden />
+            {t("workflow.rulesFooter")}
+          </p>
+        </div>
+      )}
+    </WorkspaceDialog>
   );
 }
 

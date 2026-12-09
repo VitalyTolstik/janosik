@@ -1,18 +1,26 @@
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import {
+  boardWorkspaceParams,
+  readWorkspaceRoute,
+  WORKSPACE_SEARCH,
+} from "@/components/workspace/workspace-route";
 import { Fragment } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import {
   useCallback,
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type Ref,
   type RefObject,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { shortcutLetterCode } from "@/utils/keyboard";
 
 import { api, isApiEnabled } from "@/api/client";
@@ -40,7 +48,7 @@ import {
   type Label,
   type WorkspaceSearchMatch,
 } from "@janosik/shared";
-import { routes } from "@/routes";
+import { EPIC_DETAIL_PARAM, routes } from "@/routes";
 import { useBoard } from "@/store/BoardContext";
 import { LimitCounter } from "@/components/ui/limit-counter";
 import { showRemaining } from "@/utils/limit-format";
@@ -53,6 +61,7 @@ import {
   type SearchHit,
 } from "@/utils/filter";
 import { isMacPlatform } from "@/utils/platform";
+import { appPath } from "@/utils/app-path";
 import { findOpenOverlay, isOverlayOpen } from "@/utils/overlay";
 import {
   boardCommands,
@@ -74,7 +83,17 @@ const MAX_RESULTS = 20;
 const MAX_EXPANDED_RESULTS = 200;
 
 /** Stable identity for keyboard selection across regrouping/expansion. */
-function searchHitKey(hit: SearchHit): string {
+interface EpicHit {
+  kind: "epic";
+  id: string;
+  title: string;
+  boardId: string;
+  boardTitle: string;
+}
+type PaletteHit = SearchHit | EpicHit;
+
+function searchHitKey(hit: PaletteHit): string {
+  if (hit.kind === "epic") return `epic:${hit.boardId}:${hit.id}`;
   return hit.kind === "card"
     ? `card:${hit.boardId}:${hit.card.id}`
     : `board:${hit.boardId}`;
@@ -94,6 +113,7 @@ interface GlobalSearchProps {
   /** Exposed for tests (open via a normal click instead of the shortcut). */
   onOpenChange?: (open: boolean) => void;
   iconOnly?: boolean;
+  routed?: boolean;
   /** Responsive label visibility for a header with its own breakpoints. */
   labelClassName?: string;
   commands?: CommandActions;
@@ -112,6 +132,7 @@ interface GlobalSearchProps {
 export function GlobalSearch({
   onOpenChange,
   iconOnly = false,
+  routed = false,
   labelClassName,
   commands,
   fallbackFocusRef,
@@ -120,14 +141,53 @@ export function GlobalSearch({
   const { t } = useI18n();
   const serverMode = isApiEnabled();
 
-  const [open, setOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const controller = useOptionalWorkspacePanel();
+  const workspace = routed ? controller : null;
+  const [dialogOpen, setOpen] = useState(false);
+  const open = workspace
+    ? readWorkspaceRoute(location).screen?.kind === "search"
+    : dialogOpen;
+  const [snapshot, setSnapshot] = useState<SearchSnapshot>();
+  const pendingCommand = useRef<(() => void) | null>(null);
   const [commandsBlocked, setCommandsBlocked] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const pendingCommand = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!workspace || open || !pendingCommand.current) return;
+    const run = pendingCommand.current;
+    pendingCommand.current = null;
+    run();
+  }, [open, workspace]);
 
   const setOpenBoth = useCallback(
     (next: boolean, opener?: HTMLElement | null) => {
+      if (workspace) {
+        if (next && !open) {
+          setSnapshot(undefined);
+          const overlay = findOpenOverlay();
+          setCommandsBlocked(
+            Boolean(overlay && !overlay.hasAttribute("data-workspace-panel")),
+          );
+          // A filter write can reach history before React commits it.
+          const currentSearch =
+            window.location.pathname === appPath(location.pathname)
+              ? window.location.search
+              : location.search;
+          const params = new URLSearchParams(currentSearch);
+          params.set(WORKSPACE_SEARCH, "1");
+          navigate({
+            pathname: location.pathname,
+            search: params.toString(),
+            hash: location.hash,
+          });
+        } else if (!next && open) {
+          workspace.closePanel("search");
+        }
+        onOpenChange?.(next);
+        return;
+      }
       if (next) {
         // Snapshot the interaction layer before mounting the palette's own dialog.
         setCommandsBlocked(isOverlayOpen());
@@ -137,7 +197,7 @@ export function GlobalSearch({
       setOpen(next);
       onOpenChange?.(next);
     },
-    [onOpenChange],
+    [location, navigate, onOpenChange, open, workspace],
   );
   useImperativeHandle(
     openSearchRef,
@@ -202,51 +262,18 @@ export function GlobalSearch({
         </TooltipContent>
       </Tooltip>
 
-      <Dialog open={open} onOpenChange={setOpenBoth}>
-        <DialogContent
-          className="gap-0 p-0 max-sm:pb-[env(safe-area-inset-bottom)] max-sm:pl-[env(safe-area-inset-left)] max-sm:pr-[env(safe-area-inset-right)] max-sm:pt-[env(safe-area-inset-top)]"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const run = pendingCommand.current;
-            pendingCommand.current = null;
-            const opener = openerRef.current;
-            openerRef.current = null;
-            const canRestoreOpener =
-              opener?.isConnected &&
-              opener !== document.body &&
-              !opener.closest('[aria-hidden="true"], [inert]');
-            const overlay = findOpenOverlay();
-            if (overlay) {
-              // Keep focus in the surviving surface, even if its opener was removed.
-              if (canRestoreOpener && overlay.contains(opener)) opener.focus();
-              if (!overlay.contains(document.activeElement)) overlay.focus();
-              return;
-            }
-            if (document.activeElement === document.body && canRestoreOpener) {
-              opener.focus();
-            }
-            if (document.activeElement === document.body) {
-              const trigger = triggerRef.current;
-              const target = trigger?.getClientRects().length
-                ? trigger
-                : fallbackFocusRef?.current;
-              if (target && !target.closest('[aria-hidden="true"], [inert]')) {
-                target.focus();
-              }
-            }
-            // Let the palette release its focus trap before another surface opens.
-            if (!commandsBlocked) run?.();
-          }}
+      {workspace ? (
+        <WorkspacePanel
+          id="search"
+          title={t("search.label")}
+          ariaLabel={t("search.aria")}
+          icon={Search}
+          role="dialog"
+          testId="search-workspace-panel"
+          flush
+          fill
         >
-          <DialogTitle className="sr-only">{t("search.aria")}</DialogTitle>
-          <DialogDescription className="sr-only">
-            {t(serverMode ? "search.hint" : "search.hintLocal")}
-          </DialogDescription>
-          {/* Query/results state lives in the palette body, which Radix
-              unmounts on close — every open starts clean with no `open`
-              reset effect (AGENT.md: reset by remount). */}
           <GlobalSearchPalette
-            onClose={() => setOpenBoth(false)}
             commands={commands}
             commandsBlocked={commandsBlocked}
             onRun={(run) => {
@@ -254,14 +281,91 @@ export function GlobalSearch({
               pendingCommand.current = run;
               setOpenBoth(false);
             }}
+            onClose={() => {}}
+            saved={snapshot}
+            onSave={setSnapshot}
+            embedded
           />
-        </DialogContent>
-      </Dialog>
+        </WorkspacePanel>
+      ) : (
+        <Dialog open={open} onOpenChange={setOpenBoth}>
+          <DialogContent
+            className="gap-0 p-0 max-sm:pb-[env(safe-area-inset-bottom)] max-sm:pl-[env(safe-area-inset-left)] max-sm:pr-[env(safe-area-inset-right)] max-sm:pt-[env(safe-area-inset-top)]"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const run = pendingCommand.current;
+              pendingCommand.current = null;
+              const opener = openerRef.current;
+              openerRef.current = null;
+              const canRestoreOpener =
+                opener?.isConnected &&
+                opener !== document.body &&
+                !opener.closest('[aria-hidden="true"], [inert]');
+              const overlay = findOpenOverlay();
+              if (overlay) {
+                // Keep focus in the surviving surface, even if its opener was removed.
+                if (canRestoreOpener && overlay.contains(opener))
+                  opener.focus();
+                if (!overlay.contains(document.activeElement)) overlay.focus();
+                return;
+              }
+              if (
+                document.activeElement === document.body &&
+                canRestoreOpener
+              ) {
+                opener.focus();
+              }
+              if (document.activeElement === document.body) {
+                const trigger = triggerRef.current;
+                const target = trigger?.getClientRects().length
+                  ? trigger
+                  : fallbackFocusRef?.current;
+                if (
+                  target &&
+                  !target.closest('[aria-hidden="true"], [inert]')
+                ) {
+                  target.focus();
+                }
+              }
+              // Let the palette release its focus trap before another surface opens.
+              if (!commandsBlocked) run?.();
+            }}
+          >
+            <DialogTitle className="sr-only">{t("search.aria")}</DialogTitle>
+            <DialogDescription className="sr-only">
+              {t(serverMode ? "search.hint" : "search.hintLocal")}
+            </DialogDescription>
+            {/* Query/results state lives in the palette body, which Radix
+              unmounts on close — every open starts clean with no `open`
+              reset effect (AGENT.md: reset by remount). */}
+            <GlobalSearchPalette
+              onClose={() => setOpenBoth(false)}
+              commands={commands}
+              commandsBlocked={commandsBlocked}
+              onRun={(run) => {
+                if (commandsBlocked || pendingCommand.current) return;
+                pendingCommand.current = run;
+                setOpenBoth(false);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }
 
+interface SearchSnapshot {
+  query: string;
+  scrollTop: number;
+  expanded: boolean;
+  cursorKey: string;
+}
+
 interface GlobalSearchPaletteProps {
+  saved?: SearchSnapshot;
+  onSave?: (snapshot: SearchSnapshot) => void;
+  embedded?: boolean;
   /** Closes the palette after navigating to a hit. */
   onClose: () => void;
   commands?: CommandActions;
@@ -274,24 +378,33 @@ function GlobalSearchPalette({
   commands,
   commandsBlocked,
   onRun,
+  saved,
+  onSave,
+  embedded = false,
 }: GlobalSearchPaletteProps) {
   const { t } = useI18n();
   const toast = useToast();
   const { boards, pendingBoardCount } = useBoard();
   const navigate = useNavigate();
 
-  const [rawQuery, setRawQuery] = useState("");
-  const [debouncedQuery, setQuery] = useState("");
+  const location = useLocation();
+  const [restoredSnapshot] = useState(saved);
+  const [rawQuery, setRawQuery] = useState(restoredSnapshot?.query ?? "");
+  const [debouncedQuery, setQuery] = useState(restoredSnapshot?.query ?? "");
   const [pickerId, setPickerId] = useState<string | null>(null);
   const commandQuery = readCommandQuery(rawQuery);
   const commandMode = commandQuery !== null;
   const query = commandMode ? "" : debouncedQuery;
   // Expansion is bound to the query it was requested for: typing during the
   // debounce must not carry an uncapped list into the next query.
-  const [showAllFor, setShowAllFor] = useState<string | null>(null);
+  const [showAllFor, setShowAllFor] = useState<string | null>(
+    restoredSnapshot?.expanded ? restoredSnapshot.query : null,
+  );
   // Selection is a hit identity, not an index — expanding a group inserts
   // rows above the board section without moving the cursor to another hit.
-  const [cursorKey, setCursorKey] = useState<string | null>(null);
+  const [cursorKey, setCursorKey] = useState<string | null>(
+    restoredSnapshot?.cursorKey ?? null,
+  );
   // Scrolling is requested only by explicit navigation/query changes, never
   // by expansion, so Show all keeps the user's scroll position.
   const [scrollRequest, setScrollRequest] = useState(0);
@@ -315,7 +428,10 @@ function GlobalSearchPalette({
   // Focus on mount: the DialogTrigger covers the click path, this covers
   // the Ctrl/Cmd+K path (previously done by an `open` effect).
   useEffect(() => {
-    requestAnimationFrame(() => inputRef.current?.focus());
+    const frame = requestAnimationFrame(() =>
+      inputRef.current?.focus({ preventScroll: true }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const serverMode = isApiEnabled();
@@ -402,8 +518,43 @@ function GlobalSearchPalette({
   const visibleServerMatches = cardHits.filter(
     (hit) => hit.matchIn === "comment" || hit.matchIn === "attachment",
   ).length;
-  const boardOffset = cardHits.length;
-  const hits = useMemo(() => [...groups.cards, ...groups.boards], [groups]);
+  const epicMatches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!embedded || !needle) return [];
+    return boards.flatMap((board) =>
+      board.archivedAt !== undefined
+        ? []
+        : (board.epics ?? [])
+            .filter((epic) => epic.title.toLowerCase().includes(needle))
+            .map((epic): EpicHit => ({
+              kind: "epic",
+              id: epic.id,
+              title: epic.title,
+              boardId: board.id,
+              boardTitle: board.title,
+            })),
+    );
+  }, [boards, embedded, query]);
+  const epicHits = epicMatches.slice(
+    0,
+    showAll ? MAX_EXPANDED_RESULTS : MAX_RESULTS,
+  );
+  const epicOffset = cardHits.length;
+  const boardOffset = epicOffset + epicHits.length;
+  const hits = [...cardHits, ...epicHits, ...boardHits];
+
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (
+      !restoredSnapshot ||
+      restored.current ||
+      serverPending ||
+      !resultsRef.current
+    )
+      return;
+    restored.current = true;
+    resultsRef.current.scrollTop = restoredSnapshot.scrollTop;
+  }, [restoredSnapshot, serverPending]);
 
   const openBoard = useCallback(
     (id: string) => navigate(routes.board(id)),
@@ -454,11 +605,17 @@ function GlobalSearchPalette({
     row.scrollIntoView({ block: "nearest" });
   }, [scrollRequest]);
 
-  const openHit = (hit: SearchHit) => {
+  const openHit = (hit: PaletteHit) => {
     if (hit.kind === "board" && hit.boardArchived) {
       toast.info(t("search.archivedBoard"));
       return;
     }
+    onSave?.({
+      query: rawQuery,
+      scrollTop: resultsRef.current?.scrollTop ?? 0,
+      expanded: showAll,
+      cursorKey: searchHitKey(hit),
+    });
     onClose();
     if (hit.kind === "board") {
       openBoard(hit.boardId);
@@ -467,7 +624,16 @@ function GlobalSearchPalette({
     // The dialog opens on the card; a comment/attachment hit additionally
     // names the row so the dialog can reveal it. Without that id (older
     // server, row gone) the card alone is still a useful destination.
-    const params = new URLSearchParams({ card: hit.card.id });
+    const params =
+      location.pathname === routes.board(hit.boardId)
+        ? boardWorkspaceParams(location.search)
+        : new URLSearchParams();
+    if (hit.kind === "epic") {
+      params.set(EPIC_DETAIL_PARAM, hit.id);
+      navigate(`${routes.board(hit.boardId)}?${params.toString()}`);
+      return;
+    }
+    params.set("card", hit.card.id);
     if (hit.commentId !== undefined) params.set("comment", hit.commentId);
     else if (hit.attachmentId !== undefined) {
       params.set("attachment", hit.attachmentId);
@@ -551,6 +717,7 @@ function GlobalSearchPalette({
               : "focus-visible:ring-0",
           )}
           data-testid="global-search-input"
+          data-workspace-initial-focus=""
         />
         {commandMode ? (
           <div className="flex flex-wrap items-baseline gap-x-2 px-3 pt-1 text-ui-label">
@@ -575,7 +742,10 @@ function GlobalSearchPalette({
 
       <div
         ref={resultsRef}
-        className="max-h-[60vh] overflow-y-auto p-2"
+        className={cn(
+          "overflow-y-auto p-2",
+          embedded ? "min-h-0 flex-1" : "max-h-[60vh]",
+        )}
         data-testid="global-search-results"
       >
         {commandMode ? (
@@ -715,6 +885,27 @@ function GlobalSearchPalette({
                   ))}
                 </SearchSection>
               ) : null}
+              {epicHits.length > 0 ? (
+                <SearchSection title={t("epic.listTitle")}>
+                  {epicHits.map((hit, index) => (
+                    <ResultRow
+                      key={searchHitKey(hit)}
+                      id={optionId(epicOffset + index)}
+                      active={epicOffset + index === activeIndex}
+                      onClick={() => openHit(hit)}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-ui-body">
+                          <HighlightedText text={hit.title} query={query} />
+                        </div>
+                        <div className="truncate text-ui-meta text-muted-foreground">
+                          {hit.boardTitle}
+                        </div>
+                      </div>
+                    </ResultRow>
+                  ))}
+                </SearchSection>
+              ) : null}
               {boardHits.length > 0 ? (
                 <SearchSection title={t("search.boards")} count={boardCount}>
                   {boardHits.map((hit, index) => (
@@ -779,7 +970,9 @@ function GlobalSearchPalette({
           </>
         )}
       </div>
-      {!commandMode && groups.capped && !showAll ? (
+      {!commandMode &&
+      (groups.capped || epicMatches.length > MAX_RESULTS) &&
+      !showAll ? (
         <div className="flex justify-end border-t border-border p-2">
           <Button
             type="button"

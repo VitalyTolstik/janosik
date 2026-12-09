@@ -1,5 +1,7 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { useCallback, useEffect, useState, type RefObject } from "react";
-import { Check, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, DatabaseBackup, RotateCcw, Trash2, X } from "lucide-react";
 
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,23 @@ export function BackupDialog({
   onOpenChange,
   returnFocusRef,
 }: BackupDialogProps) {
+  const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace) {
+    return (
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocusRef={returnFocusRef}
+        title={t("data.backupTitle")}
+        icon={DatabaseBackup}
+        testId="backup-workspace-panel"
+        contentClassName="flex flex-col gap-3"
+      >
+        <BackupContent embedded />
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -61,7 +80,7 @@ export function BackupDialog({
   );
 }
 
-function BackupContent() {
+function BackupContent({ embedded = false }: { embedded?: boolean }) {
   const { t, tp, lang } = useI18n();
   const hour12 = useHour12();
   const toast = useToast();
@@ -116,19 +135,26 @@ function BackupContent() {
     }
   };
 
+  const summary =
+    backups !== null && backups.length > 0
+      ? tp("data.backupCount", backups.length)
+      : t("data.backupEmpty");
+
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{t("data.backupTitle")}</DialogTitle>
-        <DialogDescription>
-          {backups !== null && backups.length > 0
-            ? tp("data.backupCount", backups.length)
-            : t("data.backupEmpty")}
-        </DialogDescription>
-      </DialogHeader>
+      {embedded ? (
+        <p className="text-ui-body text-muted-foreground">{summary}</p>
+      ) : (
+        <DialogHeader>
+          <DialogTitle>{t("data.backupTitle")}</DialogTitle>
+          <DialogDescription>{summary}</DialogDescription>
+        </DialogHeader>
+      )}
 
       <div
-        className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6"
+        className={
+          embedded ? "min-h-0" : "-mx-6 min-h-0 flex-1 overflow-y-auto px-6"
+        }
         data-testid="backup-list"
         aria-busy={backups === null}
       >

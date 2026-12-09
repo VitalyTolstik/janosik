@@ -1,3 +1,6 @@
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { Keyboard } from "lucide-react";
 import { useRef, type RefObject } from "react";
 
 import {
@@ -112,6 +115,25 @@ export function ShortcutsDialog({
   const { t } = useI18n();
   const titleRef = useRef<HTMLHeadingElement>(null);
 
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace) {
+    return (
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocusRef={returnFocusRef}
+        title={t("shortcuts.title")}
+        icon={Keyboard}
+      >
+        <ShortcutsTable
+          filter={filter}
+          kanban={kanban}
+          canEdit={canEdit}
+          selectable={selectable}
+        />
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

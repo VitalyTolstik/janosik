@@ -17,12 +17,20 @@ interface WorkspacePanelController {
   panelId: string | null;
   open: boolean;
   instance: number | string;
+  suspendedIds: readonly string[];
   routed?: WorkspaceRoutePanel;
   boardSearch: string;
   back?: () => void;
+  localBack?: () => void;
   outlet: HTMLDivElement | null;
-  openPanel: (id: string, origin?: HTMLElement | null) => void;
+  openPanel: (
+    id: string,
+    origin?: HTMLElement | null,
+    onCancel?: () => void,
+    nested?: boolean,
+  ) => void | (() => void);
   closePanel: (id: string, options?: { restoreFocus: boolean }) => void;
+  releasePanel: (id: string) => void;
   requestLeave: (
     action: () => void,
     onCancel?: () => void,

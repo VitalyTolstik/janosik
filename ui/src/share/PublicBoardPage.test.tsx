@@ -166,7 +166,9 @@ describe("PublicBoardPage", () => {
     face.focus();
     await userEvent.click(face);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
 
     await userEvent.keyboard("{Escape}");
 

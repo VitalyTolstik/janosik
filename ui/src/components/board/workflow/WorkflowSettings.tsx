@@ -219,7 +219,7 @@ export function WorkflowSettings({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col bg-popover text-foreground",
+        "@container/workflow flex min-w-0 flex-col bg-popover text-foreground",
         variant === "dialog" && "min-h-0 flex-1 overflow-hidden",
       )}
       data-testid={`${testIdPrefix}-editor`}
@@ -422,7 +422,7 @@ export function WorkflowSettings({
           ) : null}
 
           {view === "columns" ? (
-            <div className="flex flex-col md:grid md:grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_316px]">
+            <div className="flex flex-col @min-[760px]/workflow:grid @min-[760px]/workflow:grid-cols-[minmax(0,1fr)_316px]">
               <div className="flex min-w-0 flex-col gap-3.5">
                 <TransitionList
                   columns={columns}
@@ -463,7 +463,7 @@ export function WorkflowSettings({
               />
             </div>
           ) : (
-            <div className="flex flex-col md:grid md:grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_316px]">
+            <div className="flex flex-col @min-[760px]/workflow:grid @min-[760px]/workflow:grid-cols-[minmax(0,1fr)_316px]">
               <div className="flex min-w-0 flex-col gap-2.5">
                 <TransitionMatrix
                   controller={controller}

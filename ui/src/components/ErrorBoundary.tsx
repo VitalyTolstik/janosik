@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { BrandMark } from "@/components/BrandMark";
+import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import type { BoardState } from "@janosik/shared";
 import { serializeExport } from "@janosik/shared";
 import { downloadTextFile, timestampedFilename } from "@/utils/download";
@@ -13,7 +13,7 @@ import { BOARD_STORAGE_KEY } from "@janosik/shared";
  * Error boundary — catches render errors below it and shows a branded,
  * theme-aware fallback instead of a blank screen.
  *
- * The fallback is deliberately self-contained: **hardcoded English, no
+ * The fallback is deliberately self-contained: **standalone copy, no
  * i18n, no Radix dialog**. It renders after something below has already
  * crashed, and the crash may well have come from the i18n or dialog layer
  * itself — an error thrown inside a fallback has no boundary left to catch
@@ -57,7 +57,7 @@ interface ErrorBoundaryProps {
 }
 
 interface ErrorBoundaryState {
-  error: Error | null;
+  failed: boolean;
   confirmingReset: boolean;
 }
 
@@ -65,30 +65,26 @@ export class ErrorBoundary extends Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { error: null, confirmingReset: false };
+  state: ErrorBoundaryState = { failed: false, confirmingReset: false };
 
-  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
-    return { error };
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
+    return { failed: true };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    // The technical details stay in the console only — the fallback screen
-    // never exposes the raw error to end users.
-    console.error("Janosik crashed:", error, info.componentStack);
+    if (import.meta.env.DEV)
+      console.error("Janosik crashed:", error, info.componentStack);
     this.props.onError?.();
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
-    if (
-      this.state.error !== null &&
-      prevProps.resetKey !== this.props.resetKey
-    ) {
-      this.setState({ error: null, confirmingReset: false });
+    if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ failed: false, confirmingReset: false });
     }
   }
 
   render() {
-    if (this.state.error !== null) {
+    if (this.state.failed) {
       if (this.props.compact === true) {
         return (
           <CompactFallback
@@ -96,7 +92,7 @@ export class ErrorBoundary extends Component<
               this.props.onReset === undefined
                 ? undefined
                 : () => {
-                    this.setState({ error: null, confirmingReset: false });
+                    this.setState({ failed: false, confirmingReset: false });
                     this.props.onReset?.();
                   }
             }
@@ -189,69 +185,50 @@ function ErrorFallback({
     resetAppData();
   };
 
+  const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-      <div className="w-full max-w-sm space-y-5 rounded-2xl border border-border/70 bg-card p-7 text-center shadow-xl">
-        <div aria-hidden className="group mx-auto w-fit">
-          <BrandMark size="large" />
-        </div>
-        {confirmingReset ? (
-          <>
-            <div className="space-y-1.5">
-              <h1 className="font-display text-ui-title font-semibold tracking-tight">
-                Erase local data?
-              </h1>
-              <p className="text-ui-body text-muted-foreground">
-                Your boards are replaced by the starter board. A JSON copy is
-                downloaded first — you can import it back from the data menu.
-              </p>
-            </div>
-            <div className="flex justify-center gap-2">
+    <ErrorScreen
+      recovery={
+        <Button
+          variant="ghost"
+          className="mt-4 text-muted-foreground"
+          data-testid="error-reset"
+          onClick={() => onConfirmingResetChange(true)}
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+          {russian ? "Сбросить локальные данные" : "Reset data"}
+        </Button>
+      }
+      confirmation={
+        confirmingReset ? (
+          <div className="mt-5 space-y-3">
+            <h1 className="text-xl font-semibold">
+              {russian ? "Стереть локальные данные?" : "Erase local data?"}
+            </h1>
+            <p className="text-ui-body text-muted-foreground">
+              {russian
+                ? "Сначала скачается JSON-копия досок. Её можно импортировать через меню «Данные и бэкапы»."
+                : "A JSON copy is downloaded before the reset. You can import it from the data menu."}
+            </p>
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 onClick={() => onConfirmingResetChange(false)}
               >
-                Cancel
+                {russian ? "Отмена" : "Cancel"}
               </Button>
               <Button
                 variant="destructive"
                 data-testid="error-reset-confirm"
                 onClick={handleReset}
               >
-                <Download className="h-4 w-4" />
-                Save a copy &amp; erase
+                <Download className="size-4" aria-hidden="true" />
+                {russian ? "Скачать копию и стереть" : "Save a copy & erase"}
               </Button>
             </div>
-          </>
-        ) : (
-          <>
-            <div className="space-y-1.5">
-              <h1 className="font-display text-ui-title font-semibold tracking-tight">
-                Something went wrong
-              </h1>
-              <p className="text-ui-body text-muted-foreground">
-                Janosik hit an unexpected error. Reload the app, or reset the
-                local data — a copy is downloaded before anything is erased.
-              </p>
-            </div>
-            <div className="flex justify-center gap-2">
-              <Button onClick={() => window.location.reload()}>
-                <RotateCcw className="h-4 w-4" />
-                Reload
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                data-testid="error-reset"
-                onClick={() => onConfirmingResetChange(true)}
-              >
-                <Trash2 className="h-4 w-4" />
-                Reset data
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+        ) : undefined
+      }
+    />
   );
 }

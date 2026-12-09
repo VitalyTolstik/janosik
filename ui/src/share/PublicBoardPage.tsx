@@ -1,3 +1,4 @@
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Lock } from "lucide-react";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -246,27 +247,41 @@ export function PublicBoardPage() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background pb-[env(safe-area-inset-bottom)] text-foreground">
       <ShareBoardProvider board={board} members={members}>
-        {!embed ? <PublicHeader mode={dto.mode} /> : null}
-        <main
-          data-testid="public-board-main"
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col outline-none"
+        <BoardWorkspace
+          chrome={!embed ? <PublicHeader mode={dto.mode} /> : null}
+          routeKey={openCardId ?? ""}
+          routePanel={
+            openCardId === null
+              ? undefined
+              : {
+                  id: "public-card",
+                  close: (restoreFocus) => {
+                    if (!restoreFocus) cardWasOpenRef.current = false;
+                    setOpenCardId(null);
+                  },
+                }
+          }
         >
-          <DndBoard readOnly onCardClick={openCard} />
-          {openCardId !== null ? (
-            <UserProfileProvider boardId={board.id} publicView>
-              <PublicCardDialog
-                token={token}
-                board={board}
-                members={members}
-                cardId={openCardId}
-                includeComments={dto.includeComments}
-                includeAttachments={dto.includeAttachments}
-                onClose={() => setOpenCardId(null)}
-              />
-            </UserProfileProvider>
-          ) : null}
-        </main>
+          <main
+            data-testid="public-board-main"
+            tabIndex={-1}
+            className="flex min-h-0 flex-1 flex-col outline-none"
+          >
+            <DndBoard readOnly onCardClick={openCard} />
+            {openCardId !== null ? (
+              <UserProfileProvider boardId={board.id} publicView>
+                <PublicCardDialog
+                  token={token}
+                  board={board}
+                  members={members}
+                  cardId={openCardId}
+                  includeComments={dto.includeComments}
+                  includeAttachments={dto.includeAttachments}
+                />
+              </UserProfileProvider>
+            ) : null}
+          </main>
+        </BoardWorkspace>
       </ShareBoardProvider>
     </div>
   );

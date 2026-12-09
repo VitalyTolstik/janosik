@@ -957,6 +957,7 @@ function ColumnViewBody({
       />
 
       <ConfirmDialog
+        presentation="panel"
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={t("column.deleteTitle")}
@@ -969,6 +970,7 @@ function ColumnViewBody({
       />
 
       <ConfirmDialog
+        presentation="panel"
         open={confirmArchiveCards}
         onOpenChange={setConfirmArchiveCards}
         title={t("column.archiveCardsTitle")}

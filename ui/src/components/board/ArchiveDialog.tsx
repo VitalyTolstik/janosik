@@ -1,3 +1,6 @@
+import { Archive } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useId,
   useRef,
@@ -52,6 +55,7 @@ interface ArchiveDialogProps {
   boardId?: string;
   /** Board menu trigger, so closing returns focus there, not BODY. */
   returnFocusRef?: RefObject<HTMLElement>;
+  cardSurface?: "dialog" | "panel";
 }
 
 const MIN_PAGE_SIZE = 5;
@@ -100,7 +104,30 @@ export function ArchiveDialog({
   onOpenChange,
   boardId,
   returnFocusRef,
+  cardSurface,
 }: ArchiveDialogProps) {
+  const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace && cardSurface !== "dialog") {
+    return (
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocusRef={returnFocusRef}
+        title={t("archive.title")}
+        icon={Archive}
+        testId="archive-workspace-panel"
+        nested={cardSurface === "panel"}
+        contentClassName="flex flex-col gap-3"
+      >
+        <ArchiveContent
+          onOpenChange={onOpenChange}
+          boardId={boardId}
+          embedded
+        />
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -122,11 +149,16 @@ export function ArchiveDialog({
 }
 
 interface ArchiveContentProps {
+  embedded?: boolean;
   onOpenChange: (open: boolean) => void;
   boardId?: string;
 }
 
-function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
+function ArchiveContent({
+  onOpenChange,
+  boardId,
+  embedded,
+}: ArchiveContentProps) {
   const {
     board: activeBoard,
     boards,
@@ -139,7 +171,7 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
   const hour12 = useHour12();
   const navigate = useNavigate();
   const selectAllId = useId();
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const titleRef = useRef<HTMLHeadingElement & HTMLParagraphElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pageSize = useSyncExternalStore(
     subscribeToResize,
@@ -222,21 +254,34 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle
-          ref={titleRef}
+      {embedded ? (
+        <p
+          className="text-ui-body text-muted-foreground"
           tabIndex={-1}
-          className="focus:outline-none"
+          ref={titleRef}
         >
-          {t("archive.title")}
-        </DialogTitle>
-        <DialogDescription>
           {t("archive.subtitle", {
             board: board.title,
             count: archived.length,
           })}
-        </DialogDescription>
-      </DialogHeader>
+        </p>
+      ) : (
+        <DialogHeader>
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="focus:outline-none"
+          >
+            {t("archive.title")}
+          </DialogTitle>
+          <DialogDescription>
+            {t("archive.subtitle", {
+              board: board.title,
+              count: archived.length,
+            })}
+          </DialogDescription>
+        </DialogHeader>
+      )}
 
       {board.archivedAt !== undefined ? (
         <ArchivedBoardNotice
@@ -609,6 +654,7 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
         </div>
       )}
       <ConfirmDialog
+        presentation="inline"
         open={confirmBulkDelete}
         onOpenChange={setConfirmBulkDelete}
         title={t("archive.bulkDeleteTitle", { count: selected.length })}

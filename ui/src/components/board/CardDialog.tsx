@@ -1979,6 +1979,7 @@ export function CardDialog({
         open={archiveOpen}
         onOpenChange={setArchiveOpen}
         boardId={board.id}
+        cardSurface={surface}
       />
     </>
   );

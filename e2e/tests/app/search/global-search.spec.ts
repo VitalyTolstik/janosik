@@ -301,9 +301,10 @@ test("opens the card dialog from a search hit", async ({ page, board }) => {
     "Ship release",
   );
 
-  // A cross-board hit must restore the board the search started from.
+  // Back restores the source board together with its search query.
   await dialog.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/board/${board.id}\\?search=1$`));
+  await expect(globalSearchInput(page)).toHaveValue("Ship release");
   await expect(page.getByRole("heading", { name: board.title })).toBeVisible();
 });
 

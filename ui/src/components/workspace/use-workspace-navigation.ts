@@ -13,6 +13,7 @@ import { ACCOUNT_TOKEN_PARAM, ACCOUNT_VIEW_PARAM } from "@/utils/account-nav";
 import {
   ATTACHMENT_PREVIEW,
   boardWorkspaceParams,
+  BOARD_SETTINGS,
   canRouteBack,
   COMMENT_HISTORY,
   readWorkspaceRoute,
@@ -164,29 +165,20 @@ export function useWorkspaceNavigation(board?: {
     return () => window.cancelAnimationFrame(focus);
   }, [previousKind, location.key, screen]);
 
-  // A card opened from an epic keeps `?epic=` behind it (URL precedence still
-  // puts the card first). Closing that card must reveal the epic again, not
-  // drop the whole workspace context.
-  const epicBehindCard =
-    screen?.kind === "card" ? params.get(EPIC_DETAIL_PARAM) : null;
   const background = boardWorkspaceParams(params);
-  if (epicBehindCard) background.set(EPIC_DETAIL_PARAM, epicBehindCard);
   const cleanPath = board ? routes.board(board.id) : routes.home;
   if (board?.archivedAt !== undefined) background.set("archived", "1");
   const clean = { pathname: cleanPath, search: background.toString() };
   const predecessor = trail.current.predecessor;
   const close = (shouldRestore: boolean) => {
     restoreFocus.current = shouldRestore;
-    const before = predecessor ? readWorkspaceRoute(predecessor) : null;
-    if (
-      epicBehindCard &&
-      before?.screen?.kind === "epic" &&
-      before.screen.id === epicBehindCard &&
-      predecessor
-    ) {
-      navigate(-1);
+    if (screen?.kind === "search") {
+      // The next key must reach the board, even if a browser POP would
+      // arrive after it. Back from a result still uses the search entry.
+      navigate(clean, { replace: true, flushSync: true });
       return;
     }
+    const before = predecessor ? readWorkspaceRoute(predecessor) : null;
     if (
       predecessor &&
       predecessor.pathname === cleanPath &&
@@ -232,6 +224,15 @@ export function useWorkspaceNavigation(board?: {
     const next = new URLSearchParams(params);
     next.delete(EPIC_CREATE_PARAM);
     fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "card" && params.has(EPIC_DETAIL_PARAM)) {
+    const next = new URLSearchParams(params);
+    next.delete("card");
+    next.delete("comment");
+    fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "board-settings" && params.has("agents")) {
+    const next = new URLSearchParams(params);
+    next.delete(BOARD_SETTINGS);
+    fallback = { pathname: location.pathname, search: next.toString() };
   } else if (screen?.kind === "account" && screen.view !== null) {
     // RP-08: a nested account form sits inside its section — Back lands on
     // the section, not out of the panel.
@@ -262,6 +263,8 @@ export function useWorkspaceNavigation(board?: {
       "attachment",
       "card",
       "board-agents",
+      "board-settings",
+      "search",
       "epic",
       "epic-list",
       "epic-create",

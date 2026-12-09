@@ -1,3 +1,5 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useCallback,
   useEffect,
@@ -14,6 +16,7 @@ import {
   LogOut,
   Search,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -369,6 +372,7 @@ export function BoardMembersDialog({
   returnFocusRef?: RefObject<HTMLElement>;
 } = {}) {
   const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
   const { board, roleOf, leaveBoard } = useBoard();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = openProp ?? internalOpen;
@@ -410,38 +414,61 @@ export function BoardMembersDialog({
         </Tooltip>
       ) : null}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          className="w-[calc(100vw-1.5rem)] sm:max-w-xl"
-          onEscapeKeyDown={(event) => {
-            // A nested calendar must consume the first Escape: close only the
-            // picker, keep the member dialog open for the next action.
-            if (document.querySelector('[data-testid="expiry-calendar"]')) {
-              event.preventDefault();
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            const target = returnFocusRef?.current;
-            if (!target) return;
-            event.preventDefault();
-            target.focus();
-          }}
+      {workspace ? (
+        <WorkspaceDialog
+          open={open}
+          onOpenChange={setOpen}
+          returnFocusRef={returnFocusRef}
+          title={t("board.members.titlePlain")}
+          subtitle={board.title}
+          icon={Users}
+          testId="board-members-workspace-panel"
+          contentClassName="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4"
+          fill
         >
           <BoardMembersPanel
-            // A board switch must never leave the previous roster on screen.
             key={board.id}
             boardId={board.id}
-            boardTitle={board.title}
             canManage={canManage}
             onLeave={leaveAndClose}
+            embedded
           />
-        </DialogContent>
-      </Dialog>
+        </WorkspaceDialog>
+      ) : (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent
+            className="w-[calc(100vw-1.5rem)] sm:max-w-xl"
+            onEscapeKeyDown={(event) => {
+              // A nested calendar must consume the first Escape: close only the
+              // picker, keep the member dialog open for the next action.
+              if (document.querySelector('[data-testid="expiry-calendar"]')) {
+                event.preventDefault();
+              }
+            }}
+            onCloseAutoFocus={(event) => {
+              const target = returnFocusRef?.current;
+              if (!target) return;
+              event.preventDefault();
+              target.focus();
+            }}
+          >
+            <BoardMembersPanel
+              // A board switch must never leave the previous roster on screen.
+              key={board.id}
+              boardId={board.id}
+              boardTitle={board.title}
+              canManage={canManage}
+              onLeave={leaveAndClose}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }
 
 interface BoardMembersPanelProps {
+  embedded?: boolean;
   boardId: string;
   /** Visible in the dialog header so a roster is never context-free. */
   boardTitle?: string;
@@ -463,6 +490,7 @@ export function BoardMembersPanel({
   canManage,
   onLeave,
   currentUserId,
+  embedded = false,
 }: BoardMembersPanelProps) {
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -743,24 +771,26 @@ export function BoardMembersPanel({
 
   return (
     <>
-      <DialogHeader className="shrink-0">
-        <DialogTitle className="text-ui-title font-semibold">
-          {members === null
-            ? t("board.members.titlePlain")
-            : t("board.members.title", { count: members.length })}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          {t("board.members.button")}
-        </DialogDescription>
-        {boardTitle ? (
-          <p
-            data-testid="board-members-board-title"
-            className="truncate text-ui-body text-muted-foreground"
-          >
-            {boardTitle}
-          </p>
-        ) : null}
-      </DialogHeader>
+      {!embedded ? (
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="text-ui-title font-semibold">
+            {members === null
+              ? t("board.members.titlePlain")
+              : t("board.members.title", { count: members.length })}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {t("board.members.button")}
+          </DialogDescription>
+          {boardTitle ? (
+            <p
+              data-testid="board-members-board-title"
+              className="truncate text-ui-body text-muted-foreground"
+            >
+              {boardTitle}
+            </p>
+          ) : null}
+        </DialogHeader>
+      ) : null}
 
       {members === null && !loadFailed ? (
         <SkeletonRegion

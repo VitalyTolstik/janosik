@@ -61,6 +61,10 @@
   display: contents;
 }
 
+.workspace-panel[hidden] {
+  display: none;
+}
+
 .workspace-panel-header,
 .workspace-panel-footer {
   display: flex;

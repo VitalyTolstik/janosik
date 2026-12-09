@@ -1,3 +1,4 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import {
   useCallback,
   useEffect,
@@ -29,14 +30,6 @@ import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
@@ -93,40 +86,38 @@ export function ShareDialog({
     return null;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <>
       {showTrigger ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <DialogTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("share.button")}
-                data-testid="share-trigger"
-              >
-                <LazyAnimatedIcon name="external-link" size={18} aria-hidden />
-              </Button>
-            </DialogTrigger>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("share.button")}
+              data-testid="share-trigger"
+              onClick={() => setOpen(true)}
+            >
+              <LazyAnimatedIcon name="external-link" size={18} aria-hidden />
+            </Button>
           </TooltipTrigger>
           <TooltipContent>{t("share.button")}</TooltipContent>
         </Tooltip>
       ) : null}
-      <DialogContent
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={setOpen}
+        returnFocusRef={returnFocusRef}
+        title={t("share.title")}
+        description={t("share.description")}
+        icon={Link2}
+        testId="share-workspace-panel"
         className="h-[min(800px,calc(100dvh-2rem))] max-w-lg overflow-hidden"
-        onCloseAutoFocus={(event) => {
-          const target = returnFocusRef?.current;
-          if (!target) return;
-          event.preventDefault();
-          target.focus();
-        }}
+        contentClassName="flex h-full min-h-0 flex-col gap-3 px-4 py-3"
+        fill
       >
-        <DialogHeader>
-          <DialogTitle>{t("share.title")}</DialogTitle>
-          <DialogDescription>{t("share.description")}</DialogDescription>
-        </DialogHeader>
-        {open ? <SharePanel boardId={board.id} /> : null}
-      </DialogContent>
-    </Dialog>
+        <SharePanel key={board.id} boardId={board.id} />
+      </WorkspaceDialog>
+    </>
   );
 }
 
@@ -536,6 +527,7 @@ function ShareRow({
       )}
 
       <ConfirmDialog
+        presentation="inline"
         open={confirmRevoke}
         onOpenChange={setConfirmRevoke}
         title={t("share.revokeConfirmTitle", { label: shareLabel })}
@@ -960,6 +952,7 @@ function ShareForm({
       </div>
 
       <ConfirmDialog
+        presentation="inline"
         open={pendingUpdate !== null}
         onOpenChange={(open) => {
           if (!open) setPendingUpdate(null);

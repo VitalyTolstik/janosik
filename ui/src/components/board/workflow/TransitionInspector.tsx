@@ -91,7 +91,7 @@ export function TransitionInspector({
     <aside
       id={`${testIdPrefix}-inspector-section`}
       data-testid={`${testIdPrefix}-inspector`}
-      className="flex min-w-0 flex-col gap-2.5 border-t border-border bg-card/20 px-4 pb-4 pt-4 motion-reduce:transition-none lg:border-l lg:border-t-0"
+      className="flex min-w-0 flex-col gap-2.5 border-t border-border bg-card/20 px-4 pb-4 pt-4 motion-reduce:transition-none @min-[760px]/workflow:border-l @min-[760px]/workflow:border-t-0"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-ui-meta leading-4 text-muted-foreground">
@@ -124,7 +124,7 @@ export function TransitionInspector({
                   : t("workflow.expandInspector")
               }
               data-testid={`${testIdPrefix}-inspector-toggle`}
-              className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+              className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @min-[760px]/workflow:hidden"
             >
               {open ? (
                 <ChevronUp className="h-3.5 w-3.5" aria-hidden />
@@ -139,7 +139,7 @@ export function TransitionInspector({
       <div
         className={cn(
           "flex min-w-0 flex-col gap-2.5",
-          !open && "hidden md:flex",
+          !open && "hidden @min-[760px]/workflow:flex",
         )}
       >
         {!selected ? (

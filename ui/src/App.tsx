@@ -38,6 +38,7 @@ import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import { Header } from "@/components/Header";
 import { AgentsPanelFooter } from "@/components/agents/AgentsPanelFooter";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
@@ -383,7 +384,7 @@ function BoardNotices() {
  * empty board list (TASK-29).
  */
 function BoardShell() {
-  const { board, syncStatus } = useBoard();
+  const { syncStatus } = useBoard();
   const { t } = useI18n();
 
   if (syncStatus === "loading") {
@@ -416,13 +417,7 @@ function BoardShell() {
     );
   }
 
-  return (
-    <UserProfileProvider boardId={board?.id}>
-      <BoardPeopleProvider>
-        <WorkspaceRoutes />
-      </BoardPeopleProvider>
-    </UserProfileProvider>
-  );
+  return <WorkspaceRoutes />;
 }
 
 function WorkspaceRoutes() {
@@ -448,6 +443,11 @@ function WorkspaceRoutes() {
       routeKey={routeKey}
       boardSearch={workspaceSearch}
       back={back}
+      wrap={(content) => (
+        <UserProfileProvider boardId={board?.id}>
+          <BoardPeopleProvider>{content}</BoardPeopleProvider>
+        </UserProfileProvider>
+      )}
       chrome={
         <>
           <Header workspace />
@@ -709,6 +709,7 @@ export function createAppRouter() {
     [
       {
         path: "*",
+        errorElement: <ErrorScreen />,
         element: (
           <UpdateAvailabilityProvider>
             <Suspense fallback={<RouteSplash />}>

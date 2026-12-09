@@ -28,7 +28,7 @@ test("edits a live link's title and privacy flags, keeping its token", async ({
   await page.getByRole("checkbox", { name: "Show attachments" }).click();
   await page.getByTestId("share-save").click();
 
-  const confirm = page.getByRole("dialog", {
+  const confirm = page.getByRole("group", {
     name: "Change what this live link shows?",
   });
   await expect(confirm).toBeVisible();

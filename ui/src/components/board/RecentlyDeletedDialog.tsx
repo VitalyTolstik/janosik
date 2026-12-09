@@ -1,3 +1,5 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useCallback,
   useEffect,
@@ -71,6 +73,29 @@ export function RecentlyDeletedDialog({
   returnFocusRef,
 }: RecentlyDeletedDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace) {
+    return (
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocusRef={returnFocusRef}
+        title={t("deleted.title")}
+        icon={ArchiveRestore}
+        testId="deleted-workspace-panel"
+      >
+        {boardId !== undefined ? (
+          <RecentlyDeletedContent
+            key={boardId}
+            boardId={boardId}
+            titleRef={titleRef}
+            embedded
+          />
+        ) : null}
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -100,9 +125,11 @@ export function RecentlyDeletedDialog({
 function RecentlyDeletedContent({
   boardId,
   titleRef,
+  embedded = false,
 }: {
   boardId: string;
   titleRef: RefObject<HTMLHeadingElement>;
+  embedded?: boolean;
 }) {
   const { t, lang } = useI18n();
   const hour12 = useHour12();
@@ -225,23 +252,25 @@ function RecentlyDeletedContent({
     items: (data?.items ?? []).filter((item) => item.type === type),
   })).filter((section) => section.items.length > 0);
 
+  const Title = embedded ? "h3" : DialogTitle;
+  const Description = embedded ? "p" : DialogDescription;
   return (
     <>
       <DialogHeader>
-        <DialogTitle
+        <Title
           ref={titleRef}
           tabIndex={-1}
-          className="focus:outline-none"
+          className={embedded ? "sr-only" : "focus:outline-none"}
         >
           {t("deleted.title")}
-        </DialogTitle>
-        <DialogDescription>
+        </Title>
+        <Description className="text-ui-body text-muted-foreground">
           {error
             ? t("deleted.unavailable")
             : data === null
               ? t("deleted.loading")
               : t("deleted.description", { days: data.retentionDays })}
-        </DialogDescription>
+        </Description>
       </DialogHeader>
 
       <span role="status" aria-live="polite" className="sr-only">
@@ -250,7 +279,9 @@ function RecentlyDeletedContent({
 
       <div
         ref={listRef}
-        className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6"
+        className={
+          embedded ? "mt-3" : "-mx-6 min-h-0 flex-1 overflow-y-auto px-6"
+        }
         data-testid="deleted-list"
         aria-busy={data === null || busyKey !== null}
       >

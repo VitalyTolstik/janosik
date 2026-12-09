@@ -1,5 +1,7 @@
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Paperclip } from "lucide-react";
+import { KanbanSquare, Paperclip } from "lucide-react";
 
 import type {
   AttachmentDto,
@@ -13,12 +15,7 @@ import { LABEL_COLOR_CHIP, LIMITS, commentPlainExcerpt } from "@janosik/shared";
 import { DueBadge } from "@/components/board/DueBadge";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
 import { ChunkBoundary } from "@/components/ChunkBoundary";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { userAvatarColor, userInitials, userLabel } from "@/utils/avatar";
@@ -63,31 +60,55 @@ export function PublicCardDialog({
   cardId: string;
   includeComments: boolean;
   includeAttachments: boolean;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const card = board.cards[cardId];
+  const workspace = useOptionalWorkspacePanel();
 
   if (card === undefined) return null;
 
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
-        <DialogHeader>
+  const body = (
+    <CardBody
+      token={token}
+      board={board}
+      card={card}
+      members={members}
+      includeComments={includeComments}
+      includeAttachments={includeAttachments}
+    />
+  );
+  if (!workspace) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose?.();
+        }}
+      >
+        <DialogContent
+          className="max-h-[85vh] max-w-2xl overflow-y-auto"
+          aria-describedby={undefined}
+        >
           <DialogTitle className="min-w-0 max-w-full pr-8 text-ui-title wrap-anywhere">
             {card.title}
           </DialogTitle>
-        </DialogHeader>
-
-        <CardBody
-          token={token}
-          board={board}
-          card={card}
-          members={members}
-          includeComments={includeComments}
-          includeAttachments={includeAttachments}
-        />
-      </DialogContent>
-    </Dialog>
+          {body}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return (
+    <WorkspacePanel
+      id="public-card"
+      title={card.title}
+      subtitle={board.title}
+      icon={KanbanSquare}
+      role="dialog"
+      testId="public-card-workspace-panel"
+      viewKey={card.id}
+    >
+      {body}
+    </WorkspacePanel>
   );
 }
 

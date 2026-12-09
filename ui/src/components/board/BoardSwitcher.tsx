@@ -212,6 +212,9 @@ export function BoardSwitcher({
           sideOffset={8}
           collisionPadding={12}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(event) => {
+            if (pickerOpen) event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             // The inline empty-board form owns Escape while it is open:
             // cancel it, do not dismiss the whole switcher.
@@ -242,6 +245,7 @@ export function BoardSwitcher({
         createBoard={createFromTemplate}
         createEmptyBoard={createEmptyFromPicker}
         onOpenBoard={(boardId) => navigate(routes.board(boardId))}
+        returnFocusRef={triggerRef}
         onCloseAutoFocus={(event) => {
           // The opener lives in the popover, which is already unmounted.
           // Return focus to the header switcher trigger instead of <body>.
