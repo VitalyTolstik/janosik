@@ -59,6 +59,7 @@ import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
  */
 interface BoardMenuProps {
   onOpenSettings?: () => void;
+  onOpenSearch?: (opener: HTMLElement | null) => void;
   openDataRef?: Ref<() => void>;
   filter?: boolean;
   kanban?: boolean;
@@ -68,6 +69,7 @@ interface BoardMenuProps {
 
 export function BoardMenu({
   onOpenSettings,
+  onOpenSearch,
   openDataRef,
   filter,
   kanban,
@@ -87,11 +89,13 @@ export function BoardMenu({
   // entirely outside the viewport (Data/Help were unreadable at 390 px).
   // Below `sm`, render those groups inline in the same menu instead.
   const isPhone = useMediaQuery("(max-width: 639px)");
+  const searchInMenu = useMediaQuery("(width < 721px)");
   const [menuOpen, setMenuOpen] = useState(false);
   const [dataOnly, setDataOnly] = useState(false);
   const dataLabelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const shortcutsFromMenu = useRef(false);
+  const searchFromMenu = useRef(false);
   const { openPanel } = useWorkspacePanel();
 
   const openShortcutsFromMenu = () => {
@@ -154,6 +158,7 @@ export function BoardMenu({
                 size="icon"
                 aria-label={t("board.menu.button")}
                 data-testid="board-menu-trigger"
+                data-workspace-keep-open=""
                 className="max-lg:h-11 max-lg:w-11 max-lg:min-w-11 lg:h-8 lg:w-8 lg:min-w-8"
               >
                 {isPhone ? (
@@ -181,12 +186,30 @@ export function BoardMenu({
           // so the last rows stay reachable.
           className="w-60 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
           onCloseAutoFocus={(event) => {
+            if (searchFromMenu.current) {
+              searchFromMenu.current = false;
+              event.preventDefault();
+              onOpenSearch?.(triggerRef.current);
+              return;
+            }
             if (!shortcutsFromMenu.current) return;
             shortcutsFromMenu.current = false;
             event.preventDefault();
           }}
           {...(dataOnly ? { "aria-labelledby": dataLabelId } : {})}
         >
+          {searchInMenu && !dataOnly && onOpenSearch ? (
+            <DropdownMenuItem
+              className="max-lg:h-11"
+              data-testid="board-menu-search"
+              onSelect={() => {
+                searchFromMenu.current = true;
+              }}
+            >
+              <LazyAnimatedIcon name="search" size={16} aria-hidden />
+              {t("search.label")}
+            </DropdownMenuItem>
+          ) : null}
           {isPhone && !dataOnly ? (
             <>
               {canEdit ? (

@@ -64,6 +64,9 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
   const isAgentsRoute = isAgentsPath && !isBoardRoute;
   const { view, setView, toggleDensity, openFiltersRef } = useBoardView();
   const openDataRef = useRef<(() => void) | null>(null);
+  const openSearchRef = useRef<((opener: HTMLElement | null) => void) | null>(
+    null,
+  );
   const brandRef = useRef<HTMLAnchorElement>(null);
   const settingsBoardId = isBoardRoute ? board?.id : undefined;
   const scopeParam = new URLSearchParams(location.search).get("board");
@@ -362,13 +365,14 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
             <GlobalSearch iconOnly fallbackFocusRef={brandRef} />
           </div>
         ) : isBoardRoute ? (
-          // The 44 px icon entry returns at 721 (phones keep it behind ⌘K);
+          // The icon moves into the Board menu below 721;
           // the label waits for the full header at 1024 so it cannot paint
           // over the title or Agents.
           <div className="hidden min-[721px]:block">
             <GlobalSearch
               labelClassName="hidden min-[1024px]:inline"
               fallbackFocusRef={brandRef}
+              openSearchRef={openSearchRef}
               commands={
                 board && {
                   setView,
@@ -477,6 +481,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
           // behind it instead of holding permanent header slots.
           <BoardMenu
             onOpenSettings={openWorkflowSettings}
+            onOpenSearch={(opener) => openSearchRef.current?.(opener)}
             openDataRef={openDataRef}
             filter={board !== undefined && view !== "watch"}
             kanban={board !== undefined && view === "board"}
