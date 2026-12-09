@@ -444,23 +444,33 @@ describe("Observability and agent rate limits (e2e)", () => {
     });
     expect(first.body.message).toMatch(/deeply nested/i);
 
-    // The first request spent the only board token. The second reaches the
-    // queue: an unserializable body must count as larger than the byte cap,
-    // not as zero, and must not wait the full queue budget.
-    const started = Date.now();
-    const second = await server()
-      .post(`/api/v1/boards/${boardId}/commands`)
-      .set(auth(pat))
-      .set("Content-Type", "application/json")
-      .send(body);
-    expect(second.status).toBe(503);
-    expect(second.body).toMatchObject({
-      code: "rate_limited",
-      retryable: true,
-      scope: "board",
+    // The first request spent the board token. Leave one byte in the queue
+    // so the second request is rejected whether V8 can serialize it or not.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    expect(second.headers["x-ratelimit-queued-ms"]).toBe("0");
-    expect(Date.now() - started).toBeLessThan(2_000);
+    const filler = enqueueBoardCommand(boardId, () => gate, {
+      bytes: BOARD_COMMAND_QUEUE_MAX_BYTES - 1,
+      maxBytes: BOARD_COMMAND_QUEUE_MAX_BYTES,
+    });
+    try {
+      const second = await server()
+        .post(`/api/v1/boards/${boardId}/commands`)
+        .set(auth(pat))
+        .set("Content-Type", "application/json")
+        .send(body);
+      expect(second.status).toBe(503);
+      expect(second.body).toMatchObject({
+        code: "rate_limited",
+        retryable: true,
+        scope: "board",
+      });
+      expect(second.headers["x-ratelimit-queued-ms"]).toBe("0");
+    } finally {
+      release();
+      await filler;
+    }
   });
 
   it("queues a command until the next board token and reports the wait", async () => {

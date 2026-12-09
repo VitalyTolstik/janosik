@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { AdminAnnouncementDto } from "@janosik/shared";
 
 import { I18nProvider } from "@/i18n";
@@ -315,7 +321,8 @@ describe("AnnouncementEditorDialog", () => {
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("admin-announcement-starts"));
-    expect(await screen.findByRole("grid")).toBeInTheDocument();
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.getByRole("grid")).toBeInTheDocument();
     expect(screen.getByText("Time")).toBeInTheDocument();
     expect(screen.getByTestId("admin-announcement-starts")).toHaveTextContent(
       "Set date and time",

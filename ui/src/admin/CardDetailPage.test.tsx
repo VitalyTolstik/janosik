@@ -1090,7 +1090,8 @@ describe("CardDetailPage admin field editing (TASK-176.9)", () => {
     expect(screen.getByTestId("admin-card-due-save")).toBeDisabled();
 
     fireEvent.click(screen.getByTestId("admin-card-due-input"));
-    const grid = await screen.findByRole("grid");
+    await act(() => vi.dynamicImportSettled());
+    const grid = screen.getByRole("grid");
     const day = within(grid)
       .getAllByRole("button")
       .find((button) => button.textContent?.trim() === "15");
@@ -1137,7 +1138,8 @@ describe("CardDetailPage admin field editing (TASK-176.9)", () => {
     const popover = within(screen.getByRole("dialog"));
     expect(popover.getByText("Time")).toBeInTheDocument();
     expect(popover.getAllByRole("listbox")).toHaveLength(2);
-    const dueDate = selectCalendarDay(await popover.findByRole("grid"));
+    await act(() => vi.dynamicImportSettled());
+    const dueDate = selectCalendarDay(popover.getByRole("grid"));
 
     await waitFor(() => expect(state.cards[0]?.dueDate).toBe(dueDate));
     expectDueCommand(server, dueDate);

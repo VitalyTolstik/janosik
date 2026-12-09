@@ -74,10 +74,10 @@ test("first run names the board and renames it from the title affordance", async
   try {
     const touchPage = await touchContext.newPage();
     await login(touchPage, user);
-    await expect(touchPage.getByTestId("account-trigger")).toBeVisible();
-    await touchPage.goto(page.url());
+    await expect(
+      touchPage.getByRole("heading", { name: renamed, exact: true }),
+    ).toBeVisible();
     const touchTitle = touchPage.getByTestId("board-title");
-    await expect(touchTitle).toBeVisible();
     await expect(touchPage.getByTestId("board-rename")).toHaveCSS(
       "opacity",
       "0.8",
