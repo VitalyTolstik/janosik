@@ -1081,7 +1081,7 @@ export function BoardMembersPanel({
                   data-testid="board-pending-row"
                   className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-1.5 py-1.5 text-ui-body"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-1.5">
                     <span
                       className="min-w-0 break-words"
                       title={invitation.email}
@@ -1097,7 +1097,7 @@ export function BoardMembersPanel({
                       </span>
                     ) : null}
                   </div>
-                  <span className="flex shrink-0 items-center gap-1">
+                  <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
                     {invitation.role === "VIEWER" ? (
                       <ExpiryPicker
                         value={invitation.expiresAt}

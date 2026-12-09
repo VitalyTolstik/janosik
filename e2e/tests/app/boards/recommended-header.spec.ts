@@ -604,7 +604,7 @@ test("Members and Share dialogs stay axe-clean at 390", async ({
   await documentAxe(page);
 });
 
-test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 light/dark", async ({
+test("Members and Share stay axe-clean for lapsed and expired rows at 360/390/768 light/dark", async ({
   page,
   board,
   browser,
@@ -650,7 +650,7 @@ test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 li
   await board.open(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
 
-  for (const width of [390, 768]) {
+  for (const width of [360, 390, 768]) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(
@@ -672,10 +672,11 @@ test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 li
           .getByTestId("board-member-expiry")
           .filter({ hasText: "expired" }),
       ).toBeVisible();
-      await dialog
+      const adminProfile = dialog
         .locator('[data-role="ADMIN"]')
-        .getByTestId("board-member-open")
-        .hover();
+        .getByTestId("board-member-open");
+      await expect(adminProfile).toBeInViewport();
+      await adminProfile.hover();
       await documentAxe(page);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("board-members-box")).toHaveCount(0);
