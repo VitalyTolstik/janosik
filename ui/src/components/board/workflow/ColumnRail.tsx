@@ -32,6 +32,7 @@ export function ColumnRail({
   const { t } = useI18n();
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const keyboardTarget = useRef<string | null>(null);
 
   const reveal = useCallback((columnId: string) => {
     const rail = scrollerRef.current;
@@ -40,8 +41,10 @@ export function ColumnRail({
     const railLeft = rail.getBoundingClientRect().left + rail.clientLeft;
     const railRight = railLeft + rail.clientWidth;
     const { left, right } = tab.getBoundingClientRect();
-    if (left < railLeft) rail.scrollLeft += left - railLeft;
-    else if (right > railRight) rail.scrollLeft += right - railRight;
+    const distance =
+      left < railLeft ? left - railLeft : Math.max(0, right - railRight);
+    if (distance !== 0)
+      rail.scrollTo({ left: rail.scrollLeft + distance, behavior: "instant" });
   }, []);
 
   // Keep the selected tab in view without scrolling the surrounding panel.
@@ -70,11 +73,23 @@ export function ColumnRail({
       event.preventDefault();
       scroller.scrollLeft = next;
     };
+    const revealAfterGesture = () => {
+      const id = keyboardTarget.current;
+      if (id !== null && document.activeElement === refs.current[id])
+        reveal(id);
+    };
     scroller.addEventListener("wheel", onWheel, { passive: false });
-    return () => scroller.removeEventListener("wheel", onWheel);
-  }, []);
+    // A touch fling can finish after Home or End. Reapply the keyboard
+    // position when native scrolling settles, while that tab still owns focus.
+    scroller.addEventListener("scrollend", revealAfterGesture);
+    return () => {
+      scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("scrollend", revealAfterGesture);
+    };
+  }, [reveal]);
 
   const focusTab = (columnId: string) => {
+    keyboardTarget.current = columnId;
     onSelect(columnId);
     refs.current[columnId]?.focus({ preventScroll: true });
     reveal(columnId);
@@ -114,6 +129,9 @@ export function ColumnRail({
       role={columns.length === 0 ? undefined : "tablist"}
       aria-label={columns.length === 0 ? undefined : t("workflow.rail.label")}
       data-testid={`${testIdPrefix}-rail`}
+      onPointerDown={() => {
+        keyboardTarget.current = null;
+      }}
       className="column-rail-scroll flex w-full min-w-0 max-w-full shrink-0 touch-pan-x snap-x flex-nowrap items-stretch gap-0 overflow-x-auto overscroll-x-contain scroll-px-3 border-b border-border/80 px-3 max-md:scroll-px-1.5 max-md:px-1.5"
     >
       {columns.length === 0 ? (
