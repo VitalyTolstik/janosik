@@ -1444,8 +1444,9 @@ export function registerCardTools(
     {
       title: "List cards ready to work",
       description:
-        "Candidate cards in each active board's first column: unassigned, not " +
-        "under a live claim and not " +
+        "Candidate cards in each active board's configured initial column. " +
+        "If no valid initial column is configured, it uses the first column. " +
+        "Cards are unassigned, not under a live claim and not " +
         "blocked by another card. Sorted by priority (most urgent first). " +
         "Reads one board, or every board the user can access when boardId is " +
         "omitted. Uses the server's summary ready endpoint; an older server " +

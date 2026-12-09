@@ -75,14 +75,16 @@ export function registerBoardTools(
         "`limit` (1-100) or `cursor` to read one page instead of the whole " +
         "board: the response becomes { board: the whole-board column overview, " +
         "cards: this page, page: { next_cursor, count, total, has_more, " +
-        "detail, scope, reduced_card_ids, omitted_metadata? } }. Pages follow column order, then " +
-        "card order, then the archive when include_archived is set; every page " +
-        "fits the tool-result budget. Walk the board by passing " +
+        "detail, scope, reduced_card_ids, omitted_metadata? } }. Pages follow " +
+        "column order, then card order, then the archive when include_archived " +
+        "is set. Walk the board by passing " +
         "page.next_cursor back as `cursor` until it is null, keeping the same " +
         "boardId/columnId/epicId/include_archived for the whole walk " +
         "(changing detail or limit is fine). A full card too big for one page " +
         "is returned as a summary and listed in page.reduced_card_ids — read " +
-        "it with janosik_get_card. On oversized pages, omitted_metadata " +
+        "it with janosik_get_card. If that response also exceeds the budget, " +
+        "use outputPath on a server with file output enabled. " +
+        "On oversized pages, omitted_metadata " +
         "reports unreferenced labels/epics and any workflow left out to fit. " +
         "Omit limit and cursor for the original " +
         "full-board response.",

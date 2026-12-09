@@ -9,13 +9,13 @@ A key is created only in a browser session: **Account → API keys**
 (`?account=tokens`) — MCP cannot mint, list or rotate keys. When the tools are
 missing or the first call returns `401`, do not guess ids or ask for the key in a
 card/comment; give the user the short guide from `SKILL.md` and wait for
-"ready". Recommended split:
+"ready". Choose the preset for the requested operation.
 
-| Agent | Preset | Why |
+| Operation | Preset | Why |
 | --- | --- | --- |
-| main agent / reviewer | `reviewer` | reads, writes and may enter a done column |
-| writer subagent | `worker` | writes content, cannot enter Done |
-| read-only reconnaissance | `observer` | no writes |
+| reading or reporting | `observer` | reads board data |
+| content edits | `worker` | writes content without moving cards into Done |
+| moving cards into Done | `reviewer` | may enter a done column |
 | board/member administration | `admin` | only when the task needs it |
 
 Scope the key to the board when the work is board-specific, keep it short-lived,

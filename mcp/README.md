@@ -506,8 +506,10 @@ it and rebuilds it, so
 `limit` you asked for, and `page.count` can be lower — that is normal, just
 follow `next_cursor`). A `detail: "full"` page is capped at 50 cards by the
 server's detail-batch limit. If a single full card cannot fit even on its own
-page, it is returned as a summary and named in `page.reduced_card_ids` — it is
-never dropped or truncated; read its full text with `janosik_get_card`.
+page, it is returned as a summary and named in `page.reduced_card_ids`. Read it
+with `janosik_get_card`. If that response also exceeds the budget, pass
+`outputPath` to save the complete JSON on a write-enabled MCP server with
+`JANOSIK_MCP_ALLOW_FS=1`.
 
 **Fallbacks.** `epicId` reads and servers without the board read model fall back
 to a local page over the board aggregate: `read_model` is then `"local"` and the
@@ -672,11 +674,10 @@ pause/resume routes. A PAT receives `403 pat_forbidden`.
   Command-log create tools take a client id (`cardId`, `checklistId`, …) that
   determines the key, so an identical retried create returns the first entity,
   not a duplicate. Every request has a timeout.
-- **Work discovery.** `janosik_list_ready_cards` lists candidates in each
-  active board's initial column (`workflow.initialColumnId`, or the first column
-  when no workflow exists) that are unassigned, free of a live claim and not
-  blocked, ordered by priority. The initial column is a convention, not a
-  column named Backlog. Both it and `janosik_wait_for_work` read the compact
+- **Work discovery.** `janosik_list_ready_cards` lists unassigned, unblocked
+  cards without a live claim in each active board's initial column, ordered by
+  priority. If no valid initial column is configured, it looks in the first
+  column. Both it and `janosik_wait_for_work` read the compact
   server ready summary (`GET /boards/:id/ready`, or `GET /boards/ready` without
   `boardId`) instead of a board aggregate. A single-board wait is held by the
   server for 25–60 s per request and wakes only on readiness-relevant changes;
