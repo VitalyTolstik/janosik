@@ -257,8 +257,12 @@ until it is `null`: pages follow column order, then the archive when
 the 25,000-character tool budget. The cursor belongs to the board and the
 `columnId`/`epicId`/`include_archived` scope; changing `detail` or `limit`
 between pages is allowed. If one full card cannot fit a page it is returned as
-a summary and listed in `page.reduced_card_ids` — read it with
-`janosik_get_card`. A `detail: "full"` page is capped at 50 cards by the
+a summary and listed in `page.reduced_card_ids`. Read it with
+`janosik_get_card`. If that response also exceeds the budget, use `outputPath`
+on a server with file output enabled to save the full JSON.
+On oversized pages, `page.omitted_metadata` reports
+labels and epics left out because they are outside the page, and whether the
+workflow was omitted. A `detail: "full"` page is capped at 50 cards by the
 server's detail-batch limit, and `page.limit` reports the effective page size,
 so it can be smaller than the `limit` you requested when the budget shrinks a
 page. Without `limit` and `cursor` the tool keeps the original full-board
@@ -500,10 +504,10 @@ Three tools let a swarm share one board without stepping on itself:
 
 ### Ready to work, and the Definition-of-Done gate
 
-- `janosik_list_ready_cards` returns the cards an agent can pick up now: in the
-  board's **initial column** (the first column when the board has no workflow),
-  unassigned, not under a live claim and not blocked by another card, most
-  urgent first. Both it and `janosik_wait_for_work` use the server's compact
+- `janosik_list_ready_cards` returns unassigned, unblocked cards without a live
+  claim in the board's **initial column**, most urgent first. If no valid initial
+  column is configured, it looks in the first column. Both it and
+  `janosik_wait_for_work` use the server's compact
   ready summary (`GET /boards/:id/ready`, or `GET /boards/ready` when `boardId`
   is omitted), not a full board read. A single-board wait holds for 25–60 s per
   request and wakes only on readiness-relevant changes; `pollMs` is ignored for

@@ -19,8 +19,9 @@
  * `include_archived` does not.
  *
  * Every response is budgeted to `CHARACTER_LIMIT` for both JSON and markdown.
- * When a page is too heavy the reader halves the page size and rebuilds it,
- * so `next_cursor` always points exactly after the last returned card. A
+ * Oversized pages carry only the label and epic metadata they use and may
+ * omit the workflow. When a page still does not fit, the reader halves the
+ * page size, so `next_cursor` points exactly after the last returned card. A
  * single full card larger than the whole budget is returned as a summary and
  * named in `page.reduced_card_ids` — it is never dropped or truncated.
  *
@@ -129,6 +130,13 @@ export interface BoardPageMeta {
   detail: BoardDetail;
   scope: BoardPageScope;
   reduced_card_ids: string[];
+  omitted_metadata?: BoardPageMetadataOmissions;
+}
+
+interface BoardPageMetadataOmissions {
+  labels: number;
+  epics: number;
+  workflow: boolean;
 }
 
 export interface BoardPageDocument {
@@ -140,46 +148,40 @@ export interface BoardPageDocument {
   read_model: "v1" | "local";
 }
 
-const CURSOR_VERSION = 1;
+const CURSOR_VERSION = 2;
 const CURSOR_MAX_LENGTH = 1024;
 const SERVER_CURSOR_MAX_LENGTH = 512;
 const ID_MAX_LENGTH = 128;
 
-type PageCursor =
+type PageCursor = {
+  v: typeof CURSOR_VERSION;
+  b: string;
+  a: boolean;
+} & (
   | {
-      v: 1;
-      b: string;
-      a: boolean;
       k: "board";
       p: "active";
       c?: string;
       s?: string;
     }
   | {
-      v: 1;
-      b: string;
-      a: boolean;
       k: "board";
       p: "archived";
+      c?: string;
       s?: string;
     }
   | {
-      v: 1;
-      b: string;
-      a: boolean;
       k: "column";
       c: string;
       s?: string;
     }
   | {
-      v: 1;
-      b: string;
-      a: boolean;
       k: "local";
       o: number;
       c?: string;
       e?: string;
-    };
+    }
+);
 
 type ServerPosition =
   | { kind: "active"; columnId?: string; cursor?: string }
@@ -204,6 +206,7 @@ interface ServerCollected {
 interface ComposedPage {
   document: BoardPageDocument;
   markdown: string;
+  fits: boolean;
 }
 
 interface BuildPageInput {
@@ -282,7 +285,7 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
   }
   const value = parsed as Record<string, unknown>;
   if (
-    value.v !== CURSOR_VERSION ||
+    (value.v !== 1 && value.v !== CURSOR_VERSION) ||
     typeof value.b !== "string" ||
     typeof value.a !== "boolean"
   ) {
@@ -307,12 +310,21 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
   if (value.k === "board") {
     if (request.epicId !== undefined) throw scopeError();
     if (value.p === "archived") {
+      // Old archive cursors did not record the originating column filter.
+      if (value.v === 1) {
+        throw new Error(
+          "This archive cursor is from an older format. Start a new read without cursor.",
+        );
+      }
+      const c = optionalId(value.c, "c");
+      if (c !== request.columnId) throw scopeError();
       return {
         v: CURSOR_VERSION,
         b: request.boardId,
         a: request.includeArchived,
         k: "board",
         p: "archived",
+        ...(c !== undefined ? { c } : {}),
         ...(s !== undefined ? { s } : {}),
       };
     }
@@ -322,9 +334,7 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
       );
     }
     const c = optionalId(value.c, "c");
-    if (request.columnId !== undefined && c !== request.columnId) {
-      throw scopeError();
-    }
+    if (request.columnId !== undefined) throw scopeError();
     return {
       v: CURSOR_VERSION,
       b: request.boardId,
@@ -389,15 +399,16 @@ function encodeServerPosition(
 ): string | null {
   if (position.kind === "done") return null;
   const base = {
-    v: 1 as const,
+    v: CURSOR_VERSION,
     b: request.boardId,
     a: request.includeArchived,
-  };
+  } as const;
   if (position.kind === "archived") {
     return encodeCursor({
       ...base,
       k: "board",
       p: "archived",
+      ...(request.columnId !== undefined ? { c: request.columnId } : {}),
       ...(position.cursor !== undefined ? { s: position.cursor } : {}),
     });
   }
@@ -434,13 +445,6 @@ function encodeLocalPosition(
   });
 }
 
-function fitPage(composed: ComposedPage): boolean {
-  return (
-    JSON.stringify(composed.document, null, 2).length <= CHARACTER_LIMIT &&
-    composed.markdown.length <= CHARACTER_LIMIT
-  );
-}
-
 function respondPage(
   composed: ComposedPage,
   responseFormat: ResponseFormat,
@@ -455,9 +459,8 @@ function respondPage(
 
 function oversizedEvenForOneCard(): ToolResult {
   return errorResult(
-    `Error: even one card does not fit the ${CHARACTER_LIMIT}-character page ` +
-      "budget; the board's labels/epics metadata is too large. Read one column " +
-      "with columnId, or one card with janosik_get_card.",
+    `Error: the page exceeds the ${CHARACTER_LIMIT}-character budget even with ` +
+      "reduced board metadata and card details. Read one card with janosik_get_card.",
     {
       ok: false,
       code: "payload_too_large",
@@ -861,7 +864,7 @@ async function serverPage(
       target,
       false,
     );
-    if (fitPage(composed)) return respondPage(composed, responseFormat);
+    if (composed.fits) return respondPage(composed, responseFormat);
     if (target <= 1) break;
     target = Math.max(1, Math.floor(target / 2));
   }
@@ -882,7 +885,7 @@ async function serverPage(
       1,
       true,
     );
-    if (fitPage(fallback)) return respondPage(fallback, responseFormat);
+    if (fallback.fits) return respondPage(fallback, responseFormat);
   }
   return oversizedEvenForOneCard();
 }
@@ -896,6 +899,41 @@ function pageScope(request: BoardPageRequest): BoardPageScope {
 }
 
 function buildPage(input: BuildPageInput): ComposedPage {
+  const complete = composePage(input);
+  if (complete.fits) return complete;
+
+  const { board, cards, scope } = input;
+  const labelIds = new Set(cards.flatMap((card) => card.labelIds));
+  const epicIds = new Set(cards.map((card) => card.epicId));
+  if (scope.epicId !== null) epicIds.add(scope.epicId);
+  const labels = board.labels.filter((label) => labelIds.has(label.id));
+  const epics = board.epics.filter((epic) => epicIds.has(epic.id));
+  const omittedMetadata = {
+    labels: board.labels.length - labels.length,
+    epics: board.epics.length - epics.length,
+    workflow: false,
+  };
+  const scoped = {
+    ...input,
+    board: { ...board, labels, epics },
+  };
+  const page =
+    omittedMetadata.labels > 0 || omittedMetadata.epics > 0
+      ? composePage(scoped, omittedMetadata)
+      : complete;
+  if (board.workflow === undefined || page.fits) return page;
+
+  const { workflow: _workflow, ...withoutWorkflow } = scoped.board;
+  return composePage(
+    { ...input, board: withoutWorkflow },
+    { ...omittedMetadata, workflow: true },
+  );
+}
+
+function composePage(
+  input: BuildPageInput,
+  omittedMetadata?: BoardPageMetadataOmissions,
+): ComposedPage {
   const board = input.board;
   const cards = input.cards;
   const page: BoardPageMeta = {
@@ -907,6 +945,9 @@ function buildPage(input: BuildPageInput): ComposedPage {
     detail: input.detail,
     scope: input.scope,
     reduced_card_ids: input.reducedCardIds,
+    ...(omittedMetadata !== undefined
+      ? { omitted_metadata: omittedMetadata }
+      : {}),
   };
   const document: BoardPageDocument = {
     board,
@@ -972,9 +1013,13 @@ function buildPage(input: BuildPageInput): ComposedPage {
     total: input.total,
     nextCursor: input.nextCursor,
     reducedCardIds: input.reducedCardIds,
+    omittedMetadata,
     scope: input.scope,
   });
-  return { document, markdown };
+  const fits =
+    markdown.length <= CHARACTER_LIMIT &&
+    JSON.stringify(document, null, 2).length <= CHARACTER_LIMIT;
+  return { document, markdown, fits };
 }
 
 function localColumns(board: Board): BoardPageColumn[] {
@@ -1180,7 +1225,7 @@ async function localPage(
         : {}),
       readModel: "local",
     });
-    if (fitPage(composed)) return respondPage(composed, responseFormat);
+    if (composed.fits) return respondPage(composed, responseFormat);
 
     if (target <= 1) {
       if (request.detail === "full" && page.length === 1) {
@@ -1199,7 +1244,7 @@ async function localPage(
             : {}),
           readModel: "local",
         });
-        if (fitPage(fallback)) return respondPage(fallback, responseFormat);
+        if (fallback.fits) return respondPage(fallback, responseFormat);
       }
       return oversizedEvenForOneCard();
     }
@@ -1230,8 +1275,19 @@ export async function readBoardPage(
     request.detail === "full"
       ? Math.min(requestedLimit, BOARD_CARD_DETAIL_BATCH_MAX)
       : requestedLimit;
-  const cursor =
-    request.cursor === undefined ? null : decodeCursor(request.cursor, request);
+  let cursor: PageCursor | null = null;
+  if (request.cursor !== undefined) {
+    try {
+      cursor = decodeCursor(request.cursor, request);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return errorResult(`Error: ${error.message}`, {
+        ok: false,
+        code: "invalid_cursor",
+        retryable: false,
+      });
+    }
+  }
 
   if (request.epicId !== undefined || cursor?.k === "local") {
     return localPage(client, request, cursor, pageLimit, responseFormat);

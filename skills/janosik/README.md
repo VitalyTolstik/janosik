@@ -73,11 +73,12 @@ entirely. Separate keys on one account still share a claim identity.
 
 ## First run: the agent asks for a key
 
-The agent cannot create a key. On first contact it should stop and give the user
-a short guide: open **Account → API keys** (`?account=tokens`), create a
-**Reviewer** key for the main agent (read/write + move to Done), or a **Worker**
-key for a writer subagent (content writes, no Done). Put the `jnk_…` value in
-the MCP host config as `JANOSIK_TOKEN`, restart the client, then say "ready".
+The agent cannot create a key. Open **Account → API keys** (`?account=tokens`)
+and choose the preset for the requested work. Use **Observer** for reading or
+reporting, **Worker** for content edits, **Reviewer** for moving cards into Done,
+and **Admin** for authorized board administration. Enable **Read-only** for
+reading or reporting. Put the `jnk_…` value in the MCP host config as
+`JANOSIK_TOKEN`, restart the client, then say "ready".
 
 For a writer subagent, give it its own Worker key and a paste-ready prompt:
 

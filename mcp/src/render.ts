@@ -191,6 +191,7 @@ export interface BoardPageView {
   total: number;
   nextCursor: string | null;
   reducedCardIds: string[];
+  omittedMetadata?: { labels: number; epics: number; workflow: boolean };
   scope: {
     columnId: string | null;
     epicId: string | null;
@@ -309,7 +310,14 @@ export function renderBoardPage(view: BoardPageView): string {
         "the full document exceeds the page budget — read them with " +
         "janosik_get_card._"
       : "";
-  return `${header}\n\n${body}${footer}${reduced}`;
+  const metadata =
+    view.omittedMetadata === undefined
+      ? ""
+      : `\n\n_Omitted ${view.omittedMetadata.labels} label(s), ` +
+        `${view.omittedMetadata.epics} epic(s)` +
+        (view.omittedMetadata.workflow ? ", and the workflow" : "") +
+        " to fit the page._";
+  return `${header}\n\n${body}${footer}${reduced}${metadata}`;
 }
 
 /** A single card in full: fields, description, checklists and links. */

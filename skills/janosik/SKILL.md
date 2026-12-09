@@ -30,8 +30,11 @@ guide (fill the app URL, board and card):
 > I need a Janosik API key before I can work.
 > 1. Open **Account → API keys** in the app (`<app-url>?account=tokens`) and
 >    choose **Create key**.
-> 2. **Preset: Reviewer** — I can read, write and move cards into Done.
->    **Board:** `<board>`; **Read-only:** off; **Expiry:** short (e.g. 7 days).
+> 2. Choose **Observer** for reading or reporting, **Worker** for content edits,
+>    **Reviewer** if the task includes moving a card into Done, or **Admin**
+>    for authorized board administration. Scope the key to `<board>`, choose
+>    a short expiry (e.g. 7 days), and turn on **Read-only** for reading or
+>    reporting.
 > 3. Copy the `jnk_…` value once into the MCP host config as `JANOSIK_TOKEN`,
 >    restart the MCP client, then tell me "ready".
 >
@@ -108,9 +111,14 @@ the original full-board response.
 4. **A smaller page is normal.** The server shrinks a page to fit the budget,
    so `page.limit` can be below your `limit` and `page.count` can be lower —
    just follow `next_cursor`. A `detail: "full"` page holds at most 50 cards.
-5. **Oversized cards are never lost.** If one full card cannot fit a page it
-   comes back as a summary and is listed in `page.reduced_card_ids`; read that
-   card with `janosik_get_card` when you need its text.
+   When `page.omitted_metadata` is present, some labels, epics or workflow
+   details were left out to fit. The cursor still covers the full card scan.
+5. **Read oversized cards individually.** If a card is listed in
+   `page.reduced_card_ids`, use `janosik_get_card` for its details. If that
+   response also exceeds the budget, pass `outputPath` to save the complete
+   card as JSON on the MCP server. This requires `JANOSIK_MCP_ALLOW_FS=1`
+   and a server running outside MCP read-only mode. If file output is
+   unavailable, report that you could only inspect the summary or partial text.
 
 Prefer `detail: "summary"` to scan and `janosik_get_card` for the card you will
 act on, rather than paging `detail: "full"` across the whole board. Use
@@ -221,11 +229,11 @@ outcome. This ends the agent run. Card acceptance follows the review workflow.
 ## Find and claim work
 
 `janosik_list_ready_cards` finds unassigned, unblocked cards with no live claim
-in each active board's **initial column** (the first column when no workflow is
-configured), ordered by priority. This is a queue convention, regardless of
-column name. `janosik_wait_for_work` polls until a candidate appears or its
-timeout expires. Neither tool reserves work. Assigned cards stay outside this
-queue even after their lease expires.
+in each active board's **initial column**, ordered by priority. If no valid
+initial column is configured, it looks in the first column.
+`janosik_wait_for_work` polls until a candidate appears or its timeout expires.
+Neither tool reserves work. Assigned cards stay outside this queue even after
+their lease expires.
 
 Before executing a card's task:
 
