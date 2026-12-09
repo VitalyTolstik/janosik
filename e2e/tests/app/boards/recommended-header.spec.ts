@@ -672,6 +672,10 @@ test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 li
           .getByTestId("board-member-expiry")
           .filter({ hasText: "expired" }),
       ).toBeVisible();
+      await dialog
+        .locator('[data-role="ADMIN"]')
+        .getByTestId("board-member-open")
+        .hover();
       await documentAxe(page);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("board-members-box")).toHaveCount(0);

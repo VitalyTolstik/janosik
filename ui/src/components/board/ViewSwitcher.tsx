@@ -132,16 +132,20 @@ export function ViewSwitcher({
           data-testid={`view-${id}`}
           aria-pressed={value === id}
           onClick={() => onChange(id)}
-          className={cn(
-            "relative isolate flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-ui-label font-medium transition-colors before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:-z-10 before:rounded-md before:transition-colors sm:px-2.5 lg:h-8 lg:min-w-8",
-            value === id
-              ? "text-(--tab-text) before:bg-primary/15"
-              : "text-muted-foreground hover:text-foreground hover:before:bg-hover",
-          )}
+          className="group flex h-11 min-w-11 justify-center rounded-md lg:h-8 lg:min-w-8"
         >
-          <Icon className="size-4 shrink-0" aria-hidden />
-          <span className={showLabels ? "not-sr-only" : "sr-only"}>
-            {t(labelKey)}
+          <span
+            className={cn(
+              "my-1 flex w-full items-center justify-center gap-1.5 rounded-md px-2 text-ui-label font-medium transition-colors sm:px-2.5",
+              value === id
+                ? "bg-primary/15 text-(--tab-text)"
+                : "text-muted-foreground group-hover:bg-hover group-hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className={showLabels ? "not-sr-only" : "sr-only"}>
+              {t(labelKey)}
+            </span>
           </span>
         </button>
       ))}

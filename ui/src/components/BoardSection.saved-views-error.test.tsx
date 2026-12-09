@@ -75,15 +75,9 @@ describe("saved views chunk failure", () => {
     expect(unavailable).toHaveTextContent(
       "Saved views are unavailable in this browser.",
     );
-    // The failed boundary keeps the same 36/44 px slot as the trigger.
+    // The failed boundary keeps the same 44 px compact / 32 px desktop slot as the trigger.
     const placeholder = screen.getByTestId("saved-views-menu-placeholder");
-    expect(placeholder).toHaveClass(
-      "h-9",
-      "w-9",
-      "shrink-0",
-      "max-lg:h-11",
-      "max-lg:w-11",
-    );
+    expect(placeholder).toHaveClass("size-11", "shrink-0", "lg:size-8");
     expect(screen.queryByTestId("saved-views-menu")).not.toBeInTheDocument();
     expect(screen.queryByTestId("error-compact")).not.toBeInTheDocument();
     expect(

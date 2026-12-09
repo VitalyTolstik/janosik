@@ -834,7 +834,7 @@ export function BoardMembersPanel({
                     type="button"
                     data-testid="board-member-open"
                     onClick={() => openProfile(member.userId)}
-                    className="flex w-full min-w-0 basis-full items-center gap-3 rounded-md text-left transition-opacity hover:opacity-80 sm:w-auto sm:flex-1 sm:basis-0"
+                    className="group/member-profile flex w-full min-w-0 basis-full items-center gap-3 rounded-md text-left sm:w-auto sm:flex-1 sm:basis-0"
                   >
                     <UserAvatar
                       userId={member.userId}
@@ -845,7 +845,7 @@ export function BoardMembersPanel({
                     />
                     <div className="min-w-0 flex-1">
                       <p className="flex min-w-0 items-center gap-1.5 text-ui-body font-medium">
-                        <span className="min-w-0 break-words">
+                        <span className="min-w-0 break-words underline-offset-2 group-hover/member-profile:underline">
                           <BreakableText text={label} />
                         </span>
                         {member.userId === user?.id ? (
