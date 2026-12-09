@@ -15,6 +15,7 @@
  *
  * Prerequisites:
  *   DATABASE_URL=postgresql://… npx prisma migrate deploy -w backend
+ *   npm run build:backend
  *   backend running on API_URL with the same database
  *
  * Usage:
@@ -227,6 +228,8 @@ function cardDescription(id) {
 }
 
 export async function seedPixelScene(prisma, apiUrl, beforeRequest = () => {}) {
+  const { catchUpCardIssueKeys } =
+    await import("../backend/dist/cards/card-issue-keys.js");
   commandCounter = 0;
   const run = (spec) => {
     beforeRequest();
@@ -241,20 +244,6 @@ export async function seedPixelScene(prisma, apiUrl, beforeRequest = () => {}) {
       emailVerifiedAt: at(-hours(24 * (30 - 2 * index))),
     })),
   });
-  await prisma.board.createMany({
-    data: manifest.rows.board.map((board, index) => ({
-      ...board,
-      version: index === 0 ? 4 : 7,
-    })),
-  });
-  await prisma.boardMember.createMany({
-    data: manifest.rows.boardMember.map((member, index) => ({
-      ...member,
-      acceptedAt: at(-hours(24 * (20 - index))),
-    })),
-  });
-  await prisma.column.createMany({ data: manifest.rows.column });
-
   // The command batches below transform these starting positions into the
   // final manifest. Keeping the actions preserves the rollback/preimage demo.
   const initial = {
@@ -274,16 +263,34 @@ export async function seedPixelScene(prisma, apiUrl, beforeRequest = () => {}) {
     [ids.cardPricingRefs]: 2,
     [ids.cardApiReference]: 2,
   };
-  await prisma.card.createMany({
-    data: manifest.rows.card
-      .filter(({ id }) => id !== ids.cardRetention)
-      .map((card) => ({
-        ...card,
-        ...initial[card.id],
-        description: null,
-        deletedAt: null,
-        version: versions[card.id] ?? 1,
+  await prisma.$transaction(async (tx) => {
+    await tx.board.createMany({
+      data: manifest.rows.board.map((board, index) => ({
+        ...board,
+        version: index === 0 ? 4 : 7,
       })),
+    });
+    await tx.column.createMany({ data: manifest.rows.column });
+    await tx.card.createMany({
+      data: manifest.rows.card
+        .filter(({ id }) => id !== ids.cardRetention)
+        .map((card) => ({
+          ...card,
+          ...initial[card.id],
+          description: null,
+          deletedAt: null,
+          version: versions[card.id] ?? 1,
+        })),
+    });
+    for (const board of manifest.rows.board) {
+      await catchUpCardIssueKeys(tx, board.id, undefined, board.title);
+    }
+  });
+  await prisma.boardMember.createMany({
+    data: manifest.rows.boardMember.map((member, index) => ({
+      ...member,
+      acceptedAt: at(-hours(24 * (20 - index))),
+    })),
   });
 
   await prisma.apiToken.createMany({
@@ -1035,6 +1042,10 @@ async function pixelMain() {
     if (identity.db !== target.database || identity.schema !== "public") {
       throw new DemoError("The pixel database identity did not match.");
     }
+    // Load the reservation code before clearing the existing scene.
+    await import("../backend/dist/cards/card-issue-keys.js").catch(() => {
+      throw new DemoError("Build the backend before running the pixel seed.");
+    });
     await clearPixelScene(prisma);
     const summary = await seedPixelScene(prisma, apiUrl);
     if (env.SEED_SECRETS_FILE) writeSeedSecrets(env.SEED_SECRETS_FILE);

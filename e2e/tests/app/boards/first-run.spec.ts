@@ -61,7 +61,7 @@ test("first run names the board and renames it from the title affordance", async
   await title.focus();
   await expect(pencil).toHaveCSS("opacity", "0.8");
   await page.keyboard.press("Enter");
-  await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(title).toBeFocused();
 
@@ -126,7 +126,9 @@ test("first run can create a curated example without a name", async ({
     page.getByRole("heading", { name: "Launch prep", exact: true }),
   ).toBeVisible();
   await page.getByText("Write the launch brief").click();
-  await expect(page.getByText("Brief checklist")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Brief checklist", exact: true }),
+  ).toBeVisible();
 });
 
 test("first run keyboard: pick a template and create", async ({

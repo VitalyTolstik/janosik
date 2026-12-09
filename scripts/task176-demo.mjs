@@ -44,6 +44,7 @@ async function reset(target, { fallback, dryRun }) {
     "dist/main.js",
     "dist/config/demo-reset-env.js",
     "dist/auth/security-stamp-hmac.js",
+    "dist/cards/card-issue-keys.js",
   ];
   if (
     buildFiles.some(
