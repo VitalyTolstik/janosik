@@ -292,20 +292,20 @@ describe("BoardSection saved views integration", () => {
     renderBoard();
 
     const toolbar = screen.getByTestId("board-toolbar");
-    // JC-130: the toolbar is a single row whenever it fits; the gap ladder
-    // and the px-3 phone padding keep it inside 320 px. The ladder follows
-    // the row's own container width (the workspace panel narrows it without
-    // a viewport change): nowrap from 440 px of row, wrapping below that so
-    // an open panel on a tablet never clips controls behind it.
+    // JC-130: the toolbar is a single row that never wraps and never clips;
+    // the gap ladder follows the row's own container width (the workspace
+    // panel narrows it without a viewport change), and below ~440 px of row
+    // the row scrolls horizontally with the scrollbar hidden.
     expect(toolbar).toHaveClass(
       "flex",
       "min-w-0",
-      "flex-wrap",
+      "flex-nowrap",
       "items-center",
       "gap-1",
-      "min-[360px]:gap-1.5",
-      "sm:gap-2",
-      "@min-[440px]:flex-nowrap",
+      "overflow-x-auto",
+      "@min-[360px]:gap-1.5",
+      "@min-[640px]:gap-2",
+      "[scrollbar-width:none]",
     );
     expect(screen.getByTestId("board-main")).toHaveClass("@container");
     expect(screen.getByTestId("filter-search-region")).toHaveClass("contents");

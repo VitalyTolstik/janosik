@@ -1071,11 +1071,12 @@ export function BoardSection() {
           // The JC-130 ladder compacts by the row's own width — `@container`
           // sits on <main> (its content box is exactly this row's width) —
           // so an open workspace panel narrows the row without clipping the
-          // view switcher, selection and appearance controls. Below ~440 px
-          // of row (tablet widths with the panel open) even the all-icons
-          // ladder does not fit; wrap like the pre-JC-130 toolbar instead
-          // of clipping behind the panel.
-          className="relative mb-3 flex min-w-0 flex-wrap items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 @min-[440px]:flex-nowrap"
+          // view switcher, selection and appearance controls. The row is
+          // never wrapped and never clipped: below ~440 px of row (tablet
+          // widths with the panel open) the 44 px touch-target controls
+          // still need more room than the column has, so the row scrolls
+          // horizontally with the scrollbar hidden instead.
+          className="relative mb-3 flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto @min-[360px]:gap-1.5 @min-[640px]:gap-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {view !== "watch" ? (
             <>
