@@ -103,7 +103,10 @@ test("the desktop board stays live and keeps its scroll beside the panel", async
   await board.open(page);
 
   const main = page.getByTestId("board-main");
-  const boardScroll = main.locator(":scope > .overflow-x-auto");
+  // The columns scroller, named by its data attribute: the toolbar row also
+  // carries overflow-x-auto (it scrolls horizontally in narrow containers),
+  // so a bare class match would be a strict-mode violation.
+  const boardScroll = main.locator('[data-workspace-scroll="columns"]');
   const columnScroll = columnSection(page, "Todo").getByTestId(
     "column-card-scroll",
   );
