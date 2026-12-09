@@ -16,6 +16,7 @@ import { api, isApiEnabled } from "@/api/client";
 import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
 import { DndBoard } from "@/components/board/DndBoard";
 import { useEpicCollapse } from "@/hooks/use-epic-collapse";
+import { useElementWidth } from "@/hooks/use-element-width";
 import { buildBacklogRows, collectBacklogEpics } from "@/utils/backlog-rows";
 // Calendar/table render only after a view switch — lazy chunks (TASK-34).
 import {
@@ -201,6 +202,12 @@ export function BoardSection() {
     [setSearchParams],
   );
   const { view, setView, density, openFiltersRef } = useBoardView();
+  // JC-130 follow-up: the toolbar's compact ladder keys off the row's own
+  // width, not the viewport — the workspace side panel narrows this container
+  // without changing the viewport, and a viewport-sized row would overflow
+  // behind the panel (clipped by the workspace, controls unreachable).
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const toolbarWidth = useElementWidth(toolbarRef);
   const active = isFilterActive(filter);
   const serverMode = isApiEnabled();
   const query = filter.query.trim();
@@ -1042,7 +1049,7 @@ export function BoardSection() {
         tabIndex={-1}
         className={cn(
           // JC-130: phones tighten to px-3 so the one-row toolbar fits 320 px.
-          "flex min-h-0 w-full min-w-0 flex-1 flex-col px-3 pt-4 pb-4 outline-none sm:px-6",
+          "flex min-h-0 w-full min-w-0 flex-1 flex-col px-3 pt-4 pb-4 outline-none sm:px-6 @container",
           boardBackgroundById(background).className,
         )}
       >
@@ -1058,9 +1065,17 @@ export function BoardSection() {
             ladder (4/6/8 px) and the compact controls keep it inside 320 px.
             Result chrome (count, chips, hint) renders below via FilterExtras. */}
         <div
+          ref={toolbarRef}
           data-testid="board-toolbar"
           // relative: the compact search overlay (JC-130) spans this row.
-          className="relative mb-3 flex min-w-0 flex-nowrap items-center gap-1 min-[360px]:gap-1.5 sm:gap-2"
+          // The JC-130 ladder compacts by the row's own width — `@container`
+          // sits on <main> (its content box is exactly this row's width) —
+          // so an open workspace panel narrows the row without clipping the
+          // view switcher, selection and appearance controls. Below ~440 px
+          // of row (tablet widths with the panel open) even the all-icons
+          // ladder does not fit; wrap like the pre-JC-130 toolbar instead
+          // of clipping behind the panel.
+          className="relative mb-3 flex min-w-0 flex-wrap items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 @min-[440px]:flex-nowrap"
         >
           {view !== "watch" ? (
             <>
@@ -1072,6 +1087,7 @@ export function BoardSection() {
                   boardId={board.id}
                   onChange={setFilter}
                   openFacetsRef={openFiltersRef}
+                  containerWidth={toolbarWidth}
                 />
               </div>
               <SavedViewsMenuBoundary fallback={savedViewsUnavailable}>
@@ -1093,7 +1109,11 @@ export function BoardSection() {
               </SavedViewsMenuBoundary>
             </>
           ) : null}
-          <ViewSwitcher value={view} onChange={setView} />
+          <ViewSwitcher
+            value={view}
+            onChange={setView}
+            containerWidth={toolbarWidth}
+          />
           {view !== "watch" ? <BoardSelectionToggle /> : null}
           {view !== "watch" ? <BoardAppearanceMenu /> : null}
         </div>

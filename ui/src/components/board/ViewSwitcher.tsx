@@ -34,6 +34,13 @@ const VIEWS: {
 interface ViewSwitcherProps {
   value: BoardView;
   onChange: (view: BoardView) => void;
+  /**
+   * Observed width of the toolbar row (JC-130 follow-up). The ladder keys
+   * off the container, not the viewport: an open workspace panel narrows
+   * the row without a viewport change. `undefined` falls back to viewport
+   * media queries (tests, standalone use).
+   */
+  containerWidth?: number;
 }
 
 /**
@@ -44,10 +51,18 @@ interface ViewSwitcherProps {
  * shows the same (optionally filtered) cards — only the projection changes,
  * so the switcher is safe to keep visible alongside the filter toolbar.
  */
-export function ViewSwitcher({ value, onChange }: ViewSwitcherProps) {
+export function ViewSwitcher({
+  value,
+  onChange,
+  containerWidth,
+}: ViewSwitcherProps) {
   const { t } = useI18n();
-  const dropdown = useMediaQuery("(max-width: 479px)");
-  const showLabels = useMediaQuery("(min-width: 1024px)");
+  const dropdownViewport = useMediaQuery("(max-width: 479px)");
+  const labelsViewport = useMediaQuery("(min-width: 1024px)");
+  const dropdown =
+    containerWidth !== undefined ? containerWidth < 480 : dropdownViewport;
+  const showLabels =
+    containerWidth !== undefined ? containerWidth >= 1024 : labelsViewport;
   const current = VIEWS.find((view) => view.id === value) ?? VIEWS[0];
   const CurrentIcon = current.icon;
 

@@ -117,6 +117,13 @@ interface FilterBarProps {
    */
   onChange: (change: FilterChange) => void;
   openFacetsRef?: Ref<() => void>;
+  /**
+   * Observed width of the toolbar row (JC-130 follow-up). The compact ladder
+   * keys off the container, not the viewport: an open workspace panel narrows
+   * the row without a viewport change. `undefined` falls back to viewport
+   * media queries (tests, standalone use).
+   */
+  containerWidth?: number;
 }
 
 /** Section title inside the filters popover. */
@@ -269,6 +276,7 @@ export function FilterBar({
   boardId,
   onChange,
   openFacetsRef,
+  containerWidth,
 }: FilterBarProps) {
   const { t, lang } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -279,10 +287,16 @@ export function FilterBar({
   const members = useBoardMembersList(boardId);
   const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
 
-  // JC-130 breakpoint ladder: below sm the search collapses to a 44 px icon
-  // that expands in place; below lg the facets label/chevron hide.
-  const compactSearch = useMediaQuery("(max-width: 639px)");
-  const iconFacets = useMediaQuery("(max-width: 1023px)");
+  // JC-130 breakpoint ladder: below 640 the search collapses to a 44 px icon
+  // that expands in place; below 1024 the facets label/chevron hide. The
+  // thresholds follow the toolbar row's own width when observed — a workspace
+  // panel narrows the row without changing the viewport (JC-130 follow-up).
+  const compactSearchViewport = useMediaQuery("(max-width: 639px)");
+  const iconFacetsViewport = useMediaQuery("(max-width: 1023px)");
+  const compactSearch =
+    containerWidth !== undefined ? containerWidth < 640 : compactSearchViewport;
+  const iconFacets =
+    containerWidth !== undefined ? containerWidth < 1024 : iconFacetsViewport;
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Derived state, no effect: leaving the compact mode forgets an expanded
@@ -402,13 +416,15 @@ export function FilterBar({
         </button>
       ) : (
         // The JC-130 ladder pins a readable minimum for the field wherever
-        // it is a field at all: 140 px from sm, 180 px from lg. In compact
-        // mode the row only has icon-sized slack left, so the expanded
-        // field spans the whole toolbar as an overlay instead of being
-        // squeezed to an unusable sliver (folding restores the icons).
+        // it is a field at all: 140 px from 640 px of row, 180 px from
+        // 1024 px — container queries, because the workspace panel narrows
+        // the row without a viewport change. In compact mode the row only
+        // has icon-sized slack left, so the expanded field spans the whole
+        // toolbar as an overlay instead of being squeezed to an unusable
+        // sliver (folding restores the icons).
         <div
           className={cn(
-            "relative min-w-0 flex-1 basis-56 min-[640px]:min-w-[140px] min-[1024px]:min-w-[180px]",
+            "relative min-w-0 flex-1 basis-56 @min-[640px]:min-w-[140px] @min-[1024px]:min-w-[180px]",
             compactSearch &&
               "absolute inset-y-0 left-0 right-0 z-20 rounded-lg bg-card shadow-sm",
           )}
