@@ -149,9 +149,17 @@ export function CardAssignee({
                   onMouseDown={(event) => event.stopPropagation()}
                   onTouchStart={(event) => event.stopPropagation()}
                   onClick={(event) => event.stopPropagation()}
-                  className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11 max-lg:-my-2 max-lg:-translate-y-px max-lg:after:hidden max-lg:focus-visible:ring-inset max-lg:focus-visible:ring-offset-0"
+                  className="group/empty-assignee relative flex size-6 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-2.5 after:content-[''] focus-visible:outline-none max-lg:size-11 max-lg:-my-2 max-lg:-translate-y-px max-lg:after:hidden"
                 >
-                  <CircleUserRound className="h-3.5 w-3.5" aria-hidden />
+                  {/* The visible circle matches an assigned avatar even
+                      when the button itself grows for touch. */}
+                  <span
+                    aria-hidden="true"
+                    data-testid="card-empty-assignee-circle"
+                    className="pointer-events-none grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-border bg-card text-muted-foreground transition-colors group-hover/empty-assignee:border-primary/60 group-hover/empty-assignee:text-foreground group-focus-visible/empty-assignee:ring-2 group-focus-visible/empty-assignee:ring-ring group-focus-visible/empty-assignee:ring-offset-2 group-focus-visible/empty-assignee:ring-offset-card"
+                  >
+                    <CircleUserRound className="size-3.5" />
+                  </span>
                 </button>
               </PopoverTrigger>
             </span>

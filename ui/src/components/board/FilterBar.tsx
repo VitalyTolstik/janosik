@@ -287,8 +287,8 @@ export function FilterBar({
   const members = useBoardMembersList(boardId);
   const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
 
-  // JC-130 breakpoint ladder: below 640 the search collapses to a 44 px icon
-  // that expands in place; below 1024 the facets label/chevron hide. The
+  // Below 640 the search collapses to an icon; below 1024 the facets
+  // label and chevron hide. The
   // thresholds follow the toolbar row's own width when observed — a workspace
   // panel narrows the row without changing the viewport (JC-130 follow-up).
   const compactSearchViewport = useMediaQuery("(max-width: 639px)");
@@ -385,9 +385,8 @@ export function FilterBar({
 
   return (
     <div data-testid="filter-bar" className="contents">
-      {/* Search by card name. Below sm it collapses to a 44 px icon that
-          expands in place (JC-130); the icon dot marks a running query. */}
-      {compactSearch && !searchOpen ? (
+      {/* Keep the search slot in the layout while its field is open. */}
+      {compactSearch ? (
         <button
           ref={expandRef}
           type="button"
@@ -403,7 +402,10 @@ export function FilterBar({
               : t("filter.searchExpandAria")
           }
           onClick={() => setSearchOpen(true)}
-          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-input bg-transparent text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+          className={cn(
+            "relative flex size-11 shrink-0 items-center justify-center rounded-lg border border-input bg-transparent text-muted-foreground transition-colors hover:bg-hover hover:text-foreground lg:size-8",
+            searchOpen && "invisible",
+          )}
         >
           <Search className="h-4 w-4" aria-hidden />
           {query !== "" && (
@@ -414,17 +416,11 @@ export function FilterBar({
             />
           )}
         </button>
-      ) : (
-        // The JC-130 ladder pins a readable minimum for the field wherever
-        // it is a field at all: 140 px from 640 px of row, 180 px from
-        // 1024 px — container queries, because the workspace panel narrows
-        // the row without a viewport change. In compact mode the row only
-        // has icon-sized slack left, so the expanded field spans the whole
-        // toolbar as an overlay instead of being squeezed to an unusable
-        // sliver (folding restores the icons).
+      ) : null}
+      {!compactSearch || searchOpen ? (
         <div
           className={cn(
-            "relative min-w-0 flex-1 basis-56 @min-[640px]:min-w-[140px] @min-[1024px]:min-w-[180px]",
+            "relative min-w-0 flex-1 @min-[640px]:min-w-[140px] @min-[1024px]:min-w-[180px]",
             compactSearch &&
               "absolute inset-y-0 left-0 right-0 z-20 rounded-lg bg-card shadow-sm",
           )}
@@ -449,7 +445,7 @@ export function FilterBar({
             }
             placeholder={t("filter.searchPlaceholder")}
             aria-label={t("filter.searchAria")}
-            className="h-9 rounded-lg pl-9 pr-8"
+            className="rounded-lg pl-9 pr-8 lg:h-8"
           />
           <LimitCounter
             id="filter-query-limit"
@@ -481,7 +477,7 @@ export function FilterBar({
             </button>
           )}
         </div>
-      )}
+      ) : null}
 
       {/* Faceted filters (labels, due date, creation date) */}
       <Popover
@@ -503,9 +499,7 @@ export function FilterBar({
             // Switch the foreground and background together when a facet is toggled.
             className={cn(
               "relative max-lg:h-11 text-ui-body transition-none",
-              // shrink-0: an expanded search absorbs the row slack instead
-              // of squeezing this fixed 44px touch target.
-              iconFacets && "w-11 max-lg:shrink-0 max-lg:px-0",
+              iconFacets && "w-11 shrink-0 px-0 lg:w-8",
             )}
             aria-label={
               facetCount > 0

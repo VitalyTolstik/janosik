@@ -182,7 +182,15 @@ export function WorkspacePanel({
     let overlayAtPress = false;
     let pointerUrl = "";
     const isOutside = (event: Event) =>
-      !event.composedPath().includes(outlet) && !isOverlayEvent(event);
+      !isOverlayEvent(event) &&
+      !event
+        .composedPath()
+        .some(
+          (target) =>
+            target === outlet ||
+            (target instanceof HTMLElement &&
+              target.hasAttribute("data-workspace-keep-open")),
+        );
     const onPointerDown = (event: PointerEvent) => {
       pointerUrl = window.location.href;
       // A click that dismisses an open overlay (menu, popover) lands on its

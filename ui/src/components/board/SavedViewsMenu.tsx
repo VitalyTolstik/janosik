@@ -24,6 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useI18n, type MessageKey } from "@/i18n";
+import { cn } from "@/lib/utils";
 import {
   createSavedView,
   isSavedViewProjection,
@@ -138,6 +139,7 @@ export interface SavedViewsMenuProps {
   onApply: (filter: CardFilter, view?: SavedViewProjection) => void;
   /** Disable the trigger (e.g. while the board is unavailable). */
   disabled?: boolean;
+  showLabel?: boolean;
 }
 
 export function SavedViewsMenu({
@@ -150,6 +152,7 @@ export function SavedViewsMenu({
   epicIds,
   onApply,
   disabled = false,
+  showLabel = false,
 }: SavedViewsMenuProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -213,7 +216,10 @@ export function SavedViewsMenu({
               aria-label={label}
               data-testid="saved-views-menu"
               disabled={disabled}
-              className="shrink-0 text-muted-foreground transition-colors hover:bg-warning/25 hover:text-(--agent-tone-warning) max-lg:h-11 max-lg:w-11"
+              className={cn(
+                "h-11 shrink-0 text-muted-foreground transition-colors hover:bg-warning/25 hover:text-(--agent-tone-warning)",
+                showLabel ? "w-full justify-start px-3" : "w-11 lg:size-8",
+              )}
             >
               <span className="relative">
                 <Bookmark className="h-5 w-5" aria-hidden />
@@ -227,6 +233,7 @@ export function SavedViewsMenu({
                   </span>
                 )}
               </span>
+              {showLabel ? t("savedViews.menu") : null}
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
@@ -266,7 +273,7 @@ export function SavedViewsMenu({
           />
         </PopoverContent>
       </Popover>
-      <TooltipContent>{label}</TooltipContent>
+      {showLabel ? null : <TooltipContent>{label}</TooltipContent>}
     </Tooltip>
   );
 }
@@ -282,7 +289,7 @@ function SavedViewsPanel({
   onApply,
   onClose,
   onCountChange,
-}: Omit<SavedViewsMenuProps, "disabled"> & {
+}: Omit<SavedViewsMenuProps, "disabled" | "showLabel"> & {
   onClose: () => void;
   onCountChange: (count: number) => void;
 }) {

@@ -45,7 +45,7 @@ interface ViewSwitcherProps {
 
 /**
  * Segmented control switching how the board is rendered, with three
- * responsive modes (JC-130) so the toolbar row stays a single line:
+ * responsive modes (JC-130) based on the width of the toolbar:
  * below 480 px a single "current view" dropdown button, 480–1023 px the four
  * 44 px icon segments, from 1024 px segments with visible labels. Every view
  * shows the same (optionally filtered) cards — only the projection changes,
@@ -81,7 +81,7 @@ export function ViewSwitcher({
               type="button"
               aria-label={name}
               title={name}
-              className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-border/60 bg-card/80 px-2.5 shadow-sm"
+              className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-border/60 bg-card/80 px-2 shadow-sm lg:h-8 lg:min-w-8"
             >
               <CurrentIcon className="h-4 w-4" aria-hidden />
               <ChevronDown
@@ -123,7 +123,7 @@ export function ViewSwitcher({
       role="group"
       aria-label={t("view.label")}
       data-testid="view-switcher"
-      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-card/80 p-1 shadow-sm max-sm:gap-0.5 max-sm:p-0.5"
+      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-card/80 px-1 shadow-sm ring-1 ring-border/60 ring-inset max-sm:gap-0.5 max-sm:px-0.5"
     >
       {VIEWS.map(({ id, icon: Icon, labelKey }) => (
         <button
@@ -132,16 +132,20 @@ export function ViewSwitcher({
           data-testid={`view-${id}`}
           aria-pressed={value === id}
           onClick={() => onChange(id)}
-          className={cn(
-            "flex min-h-6 min-w-6 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-ui-label font-medium transition-colors max-lg:min-h-11 max-lg:min-w-11 sm:px-2.5",
-            value === id
-              ? "bg-primary/15 text-(--tab-text)"
-              : "text-muted-foreground hover:bg-hover hover:text-foreground",
-          )}
+          className="group flex h-11 min-w-11 justify-center rounded-md lg:h-8 lg:min-w-8"
         >
-          <Icon className="h-3.5 w-3.5" aria-hidden />
-          <span className={showLabels ? "not-sr-only" : "sr-only"}>
-            {t(labelKey)}
+          <span
+            className={cn(
+              "my-1 flex w-full items-center justify-center gap-1.5 rounded-md px-2 text-ui-label font-medium transition-colors sm:px-2.5",
+              value === id
+                ? "bg-primary/15 text-(--tab-text)"
+                : "text-muted-foreground group-hover:bg-hover group-hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className={showLabels ? "not-sr-only" : "sr-only"}>
+              {t(labelKey)}
+            </span>
           </span>
         </button>
       ))}

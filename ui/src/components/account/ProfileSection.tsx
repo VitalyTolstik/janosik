@@ -268,7 +268,7 @@ export function ProfileSection({
           >
             {t("account.profile.nameLabel")}
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Input
               id="account-display-name"
               data-testid="account-display-name"
@@ -276,6 +276,7 @@ export function ProfileSection({
               maxLength={DISPLAY_NAME_MAX}
               placeholder={t("account.profile.namePlaceholder")}
               onChange={(event) => setName(event.target.value)}
+              className="min-w-0 flex-[1_1_12rem]"
             />
             <Button
               type="submit"
@@ -373,14 +374,14 @@ export function ProfileSection({
           >
             {t("account.profile.emailLabel")}
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Input
               id="account-email"
               data-testid="account-email"
               value={user.email}
               disabled
               readOnly
-              className="text-ui-label"
+              className="min-w-0 flex-[1_1_12rem] text-ui-label"
             />
             <Button
               type="button"

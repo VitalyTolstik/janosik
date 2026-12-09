@@ -100,10 +100,12 @@ test("fills the phone viewport under the header in light and dark", async ({
 
   const dialog = cardDialog(page);
   await expect(dialog).toBeVisible();
-  const box = await dialog.boundingBox();
-  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-  expect(box?.width ?? 0).toBeLessThanOrEqual(390);
-  expect(box?.width ?? 0).toBeGreaterThanOrEqual(389);
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      return box === null ? null : [Math.round(box.x), Math.round(box.width)];
+    })
+    .toEqual([0, 390]);
   const actions = await dialog
     .getByRole("button", { name: "Card actions" })
     .boundingBox();

@@ -834,7 +834,7 @@ export function BoardMembersPanel({
                     type="button"
                     data-testid="board-member-open"
                     onClick={() => openProfile(member.userId)}
-                    className="flex w-full min-w-0 basis-full items-center gap-3 rounded-md text-left transition-opacity hover:opacity-80 sm:w-auto sm:flex-1 sm:basis-0"
+                    className="group/member-profile flex w-full min-w-0 basis-full items-center gap-3 rounded-md text-left sm:w-auto sm:flex-1 sm:basis-0"
                   >
                     <UserAvatar
                       userId={member.userId}
@@ -845,7 +845,7 @@ export function BoardMembersPanel({
                     />
                     <div className="min-w-0 flex-1">
                       <p className="flex min-w-0 items-center gap-1.5 text-ui-body font-medium">
-                        <span className="min-w-0 break-words">
+                        <span className="min-w-0 break-words underline-offset-2 group-hover/member-profile:underline">
                           <BreakableText text={label} />
                         </span>
                         {member.userId === user?.id ? (
@@ -1081,7 +1081,7 @@ export function BoardMembersPanel({
                   data-testid="board-pending-row"
                   className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-1.5 py-1.5 text-ui-body"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-1.5">
                     <span
                       className="min-w-0 break-words"
                       title={invitation.email}
@@ -1097,7 +1097,7 @@ export function BoardMembersPanel({
                       </span>
                     ) : null}
                   </div>
-                  <span className="flex shrink-0 items-center gap-1">
+                  <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
                     {invitation.role === "VIEWER" ? (
                       <ExpiryPicker
                         value={invitation.expiresAt}

@@ -872,6 +872,7 @@
   "board.partialRead": "Some cards could not be loaded.",
   "board.retryRead": "Retry",
   "board.noBoard": "No board yet.",
+  "board.toolbarMore": "More board commands",
   "board.switcher.archive": "Archive board",
   "board.switcher.archiveConfirm": "Archive?",
   "board.switcher.archiveConfirmYes": "Yes, archive",

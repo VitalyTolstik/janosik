@@ -3,12 +3,9 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 /**
  * Observed inline size of an element (JC-130 follow-up).
  *
- * The board toolbar keeps one row from 320 to 2560 px, but its width is not
- * the viewport: the workspace side panel narrows the board container instead.
- * Sizing the compact ladder from the viewport left the row overflowing behind
- * the panel whenever it was open on a wide screen. `undefined` until observed
- * (SSR / ResizeObserver-less environments) so callers can fall back to their
- * previous viewport-based behaviour.
+ * The workspace side panel can narrow the board toolbar without changing the
+ * viewport. Returns `undefined` until measured so the caller can fall back
+ * to viewport-based sizing.
  */
 export function useElementWidth<T extends HTMLElement>(
   ref: RefObject<T | null>,

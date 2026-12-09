@@ -434,10 +434,14 @@ for (const width of [1440, 1024, 768, 390]) {
         .fill("Retries everywhere, reviewed.");
       await capture(page, testInfo, `e4-${width}-${theme}-edit.png`);
       await editDetail.getByTestId("epic-form-submit").click();
+      const updatedDetail = page.getByRole("dialog", {
+        name: `${mainTitle} updated`,
+      });
       await expect(
-        page.getByRole("dialog", { name: `${mainTitle} updated` }),
+        updatedDetail.getByTestId("epic-detail-actions"),
       ).toBeVisible();
       await page.keyboard.press("Escape");
+      await expect(updatedDetail).toBeHidden();
       await expect(
         tile(page, firstChild).getByText(`${mainTitle} updated`, {
           exact: true,

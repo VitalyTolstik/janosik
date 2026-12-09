@@ -260,13 +260,14 @@ export function SecuritySection() {
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-ui-meta text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-[1_1_8rem] text-ui-meta text-muted-foreground">
             {t("account.security.note")}
           </p>
           <Button
             type="submit"
             data-testid="security-submit"
+            className="max-lg:min-h-11"
             disabled={!canSubmit}
           >
             {saving ? t("common.saving") : t("account.security.submit")}

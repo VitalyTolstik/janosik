@@ -92,10 +92,17 @@ const DELETE_BUTTON_COLORS =
 
 /** The toolbar switch that enters checkbox selection mode. Below 1024 px it
  * collapses to a 44 px icon with the count as an overlay badge (JC-130). */
-export function BoardSelectionToggle() {
+export function BoardSelectionToggle({
+  showLabel = false,
+  onToggle,
+}: {
+  showLabel?: boolean;
+  onToggle?: () => void;
+}) {
   const selection = useCardSelection();
   const { t } = useI18n();
-  const iconOnly = useMediaQuery("(max-width: 1023px)");
+  const compact = useMediaQuery("(max-width: 1023px)");
+  const iconOnly = compact && !showLabel;
   if (!selection.enabled) return null;
   return (
     <Button
@@ -105,13 +112,16 @@ export function BoardSelectionToggle() {
       aria-pressed={selection.mode}
       data-testid="bulk-select-toggle"
       className={cn(
-        ACTION_BUTTON,
-        "gap-1.5",
+        "h-8 gap-1.5 text-ui-body max-lg:h-11",
+        showLabel && "h-11 w-full justify-start",
         // shrink-0: keep the 44px touch target when the expanded search
         // competes for space in the one-row toolbar (JC-130).
         iconOnly && "relative w-11 max-lg:shrink-0 max-lg:px-0",
       )}
-      onClick={selection.toggleMode}
+      onClick={() => {
+        selection.toggleMode();
+        onToggle?.();
+      }}
     >
       <ListChecks className="h-3.5 w-3.5" aria-hidden />
       {iconOnly ? (
@@ -214,11 +224,15 @@ export function BulkActionBar() {
 
   // Focus moves with the mode: opening it lands on the bar instead of making
   // a keyboard user tab through every card; closing it returns to the
-  // Select toggle (or the board main for a read-only fallback).
+  // Select toggle, the menu containing it, or the board main.
   const focusToggleOrMain = useCallback(() => {
-    const toggle = document.querySelector<HTMLElement>(
-      '[data-testid="bulk-select-toggle"]',
-    );
+    const toggle =
+      document.querySelector<HTMLElement>(
+        '[data-testid="bulk-select-toggle"]',
+      ) ??
+      document.querySelector<HTMLElement>(
+        '[data-testid="board-toolbar-overflow"]',
+      );
     if (toggle !== null) {
       toggle.focus();
       return;

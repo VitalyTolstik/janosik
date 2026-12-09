@@ -2,14 +2,14 @@ import { test, expect } from "@/fixtures/board.js";
 
 /**
  * JC-130 — the board toolbar (filters → board appearance) is exactly one row
- * from 320 to 2560 px: compact search below sm, icon ladder up to lg, labels
- * from lg, and the result chrome (count/chips/hint) below the row.
+ * from narrow phones to desktop: compact search, overflow when the board is
+ * too narrow for every button, and filter results below the row.
  */
 
-/** Clusters visible toolbar controls by vertical overlap and counts rows. */
+/** Clusters visible toolbar controls by vertical overlap and measures their heights. */
 async function toolbarMetrics(
   page: import("@playwright/test").Page,
-): Promise<{ rows: number; overflow: number }> {
+): Promise<{ rows: number; overflow: number; heights: number[] }> {
   return page.getByTestId("board-toolbar").evaluate((el) => {
     const bar = el as HTMLElement;
     const boxes: { t: number; b: number }[] = [];
@@ -21,7 +21,7 @@ async function toolbarMetrics(
           continue;
         }
         const rect = (child as HTMLElement).getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
+        if (cs.visibility !== "hidden" && rect.width > 0 && rect.height > 0) {
           boxes.push({ t: rect.y, b: rect.y + rect.height });
         }
       }
@@ -34,19 +34,85 @@ async function toolbarMetrics(
       if (box.t >= curB) rows += 1;
       curB = Math.max(curB, box.b);
     }
-    return { rows: rows || 1, overflow: bar.scrollWidth - bar.clientWidth };
+    const segments = bar.querySelectorAll(
+      '[data-testid="view-switcher"] button',
+    );
+    const heights = new Set([
+      ...boxes.map(({ t, b }) => b - t),
+      ...Array.from(
+        segments,
+        (segment) => segment.getBoundingClientRect().height,
+      ),
+    ]);
+    return {
+      rows: rows || 1,
+      overflow: bar.scrollWidth - bar.clientWidth,
+      heights: [...heights],
+    };
   });
 }
 
-for (const width of [320, 390, 640, 1024, 1440]) {
+for (const width of [280, 301, 320, 390, 640, 1024, 1440]) {
   test(`the toolbar stays one row at ${width}px`, async ({ page, board }) => {
     await page.setViewportSize({ width, height: 900 });
     await board.open(page);
     const metrics = await toolbarMetrics(page);
     expect(metrics.rows, `${width}px toolbar rows`).toBe(1);
     expect(metrics.overflow).toBeLessThanOrEqual(0);
+    expect(metrics.heights).toEqual([width < 1024 ? 44 : 32]);
   });
 }
+
+test("toolbar keeps every control in reach beside an open card", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Open card");
+  const card = await board.card(column, "Toolbar layout");
+  await board.open(page);
+  const cardUrl = new URL(page.url());
+  cardUrl.searchParams.set("card", card);
+  await page.goto(cardUrl.href);
+  await expect(page.getByTestId("card-dialog")).toBeVisible();
+  await expect(page.getByTestId("saved-views-menu")).toBeVisible();
+
+  const toolbar = page.getByTestId("board-toolbar");
+  const search = toolbar.getByTestId("filter-search-expand");
+  const facets = toolbar.getByTestId("filter-facets-trigger");
+  const overflow = toolbar.getByTestId("board-toolbar-overflow");
+  for (const width of [721, 768, 799, 1000, 1024, 1100, 1175]) {
+    await page.setViewportSize({ width, height: 900 });
+    const searchControl =
+      width < 1152 ? search : toolbar.getByTestId("filter-search-input");
+    await expect(searchControl).toBeVisible();
+    await expect(
+      width < 799 ? overflow : toolbar.getByTestId("board-toolbar-menu"),
+    ).toBeVisible();
+    await expect
+      .poll(() => toolbarMetrics(page))
+      .toEqual({ rows: 1, overflow: 0, heights: [width < 1024 ? 44 : 32] });
+
+    if (width < 1152) {
+      const searchBox = await search.boundingBox();
+      const facetsBox = await facets.boundingBox();
+      expect(searchBox?.width).toBe(facetsBox?.width);
+    }
+  }
+
+  await page.setViewportSize({ width: 721, height: 900 });
+  await overflow.click();
+  await page.getByTestId("saved-views-menu").click();
+  await expect(page.getByTestId("saved-views-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("board-toolbar-menu").click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("bulk-select-toggle").click();
+  await expect(page.getByTestId("bulk-bar")).toBeVisible();
+  await expect(overflow).toHaveAttribute("aria-expanded", "false");
+  await search.click();
+  await expect(toolbar.getByTestId("filter-search-input")).toBeFocused();
+});
 
 test("toolbar controls keep 44px touch targets below lg", async ({
   page,

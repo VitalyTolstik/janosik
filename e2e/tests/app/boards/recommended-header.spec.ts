@@ -159,6 +159,49 @@ async function seedBoard(board: import("@/fixtures/board.js").BoardFixture) {
   });
 }
 
+test("global search moves into the Board menu below 721px", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Todo");
+  await board.card(column, "Searchable header card");
+  await page.setViewportSize({ width: 734, height: 900 });
+  await board.open(page);
+  const accountUrl = new URL(page.url());
+  accountUrl.searchParams.set("account", "profile");
+  await page.goto(accountUrl.href);
+
+  const account = page.getByTestId("account-panel");
+  const trigger = page.getByTestId("global-search-trigger");
+  const menu = page.getByTestId("board-menu-trigger");
+  const menuSearch = page.getByTestId("board-menu-search");
+  const input = page.getByTestId("global-search-input");
+  await expect(account).toBeVisible();
+  await expect(trigger).toBeVisible();
+  await menu.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(menuSearch).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  for (const width of [720, 710, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(trigger).toBeHidden();
+    await menu.click();
+    await menuSearch.click();
+    await expect(input).toBeFocused();
+    await input.fill("Searchable header card");
+    await expect(
+      page.getByTestId("global-search-results").getByRole("option", {
+        name: /Searchable header card/,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(input).toBeHidden();
+    await expect(account).toBeVisible();
+    await expect(menu).toBeFocused();
+  }
+});
+
 test("recommended header and toolbar structure at 1440", async ({
   page,
   board,
@@ -561,7 +604,7 @@ test("Members and Share dialogs stay axe-clean at 390", async ({
   await documentAxe(page);
 });
 
-test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 light/dark", async ({
+test("Members and Share stay axe-clean for lapsed and expired rows at 360/390/768 light/dark", async ({
   page,
   board,
   browser,
@@ -607,7 +650,7 @@ test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 li
   await board.open(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
 
-  for (const width of [390, 768]) {
+  for (const width of [360, 390, 768]) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(
@@ -629,6 +672,11 @@ test("Members and Share stay axe-clean for lapsed and expired rows at 390/768 li
           .getByTestId("board-member-expiry")
           .filter({ hasText: "expired" }),
       ).toBeVisible();
+      const adminProfile = dialog
+        .locator('[data-role="ADMIN"]')
+        .getByTestId("board-member-open");
+      await expect(adminProfile).toBeInViewport();
+      await adminProfile.hover();
       await documentAxe(page);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("board-members-box")).toHaveCount(0);

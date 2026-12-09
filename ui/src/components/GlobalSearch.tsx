@@ -5,9 +5,11 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  type Ref,
   type RefObject,
 } from "react";
 import { useNavigate } from "react-router-dom";
@@ -96,6 +98,7 @@ interface GlobalSearchProps {
   labelClassName?: string;
   commands?: CommandActions;
   fallbackFocusRef?: RefObject<HTMLElement>;
+  openSearchRef?: Ref<(opener: HTMLElement | null) => void>;
 }
 
 /**
@@ -112,6 +115,7 @@ export function GlobalSearch({
   labelClassName,
   commands,
   fallbackFocusRef,
+  openSearchRef,
 }: GlobalSearchProps) {
   const { t } = useI18n();
   const serverMode = isApiEnabled();
@@ -123,17 +127,22 @@ export function GlobalSearch({
   const pendingCommand = useRef<(() => void) | null>(null);
 
   const setOpenBoth = useCallback(
-    (next: boolean) => {
+    (next: boolean, opener?: HTMLElement | null) => {
       if (next) {
         // Snapshot the interaction layer before mounting the palette's own dialog.
         setCommandsBlocked(isOverlayOpen());
-        const active = document.activeElement;
+        const active = opener ?? document.activeElement;
         openerRef.current = active instanceof HTMLElement ? active : null;
       }
       setOpen(next);
       onOpenChange?.(next);
     },
     [onOpenChange],
+  );
+  useImperativeHandle(
+    openSearchRef,
+    () => (opener) => setOpenBoth(true, opener),
+    [setOpenBoth],
   );
 
   // Ctrl/Cmd+K opens the palette — the Linear/Notion/Jira convention.
@@ -168,6 +177,7 @@ export function GlobalSearch({
             size="sm"
             aria-label={t("search.label")}
             data-testid="global-search-trigger"
+            data-workspace-keep-open=""
             onClick={() => setOpenBoth(true)}
             className={cn(
               "gap-1.5 text-muted-foreground transition-colors hover:text-foreground",
