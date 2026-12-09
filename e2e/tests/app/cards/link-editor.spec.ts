@@ -51,6 +51,12 @@ test("clicking outside an open relation menu only closes the menu", async ({
   await expect(page.getByTestId("card-links-type-blocks")).toBeVisible();
 
   const description = page.getByText("Description", { exact: true });
+  // Opening the editor scrolls it into view, which can push the Description
+  // heading out of the panel's scrollport. Clicking its stale off-screen
+  // coordinates then lands on the board and WorkspacePanel dismisses the
+  // whole card dialog. Scroll the heading into view first so the "outside"
+  // click really lands inside the dialog, outside the menu.
+  await description.scrollIntoViewIfNeeded();
   const box = await description.boundingBox();
   if (!box) throw new Error("Description is not visible");
   await page.mouse.click(box.x + 8, box.y + 8);

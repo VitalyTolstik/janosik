@@ -14,7 +14,11 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { isEditableTarget } from "@/utils/keyboard";
-import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
+import {
+  findOpenOverlay,
+  isOverlayEvent,
+  isOverlayOpen,
+} from "@/utils/overlay";
 
 import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
 
@@ -175,11 +179,19 @@ export function WorkspacePanel({
   useEffect(() => {
     if (!active || !outlet) return;
     let pressedOutside = false;
+    let overlayAtPress = false;
     let pointerUrl = "";
     const isOutside = (event: Event) =>
       !event.composedPath().includes(outlet) && !isOverlayEvent(event);
     const onPointerDown = (event: PointerEvent) => {
       pointerUrl = window.location.href;
+      // A click that dismisses an open overlay (menu, popover) lands on its
+      // backdrop: neither the panel nor an overlay surface. Whether the same
+      // click still sees that backdrop as its target depends on how fast the
+      // overlay unmounted, so the panel must not guess from the click alone —
+      // remember that an overlay was open at press time and treat the
+      // dismissing click as "close the overlay", not "close the panel".
+      overlayAtPress = isOverlayOpen();
       pressedOutside =
         event.isPrimary && event.button === 0 && isOutside(event);
     };
@@ -189,8 +201,10 @@ export function WorkspacePanel({
         event.detail > 0 &&
         !event.defaultPrevented &&
         window.location.href === pointerUrl &&
+        !overlayAtPress &&
         isOutside(event);
       pressedOutside = false;
+      overlayAtPress = false;
       if (dismiss) closePanel(id, { restoreFocus: false });
     };
 

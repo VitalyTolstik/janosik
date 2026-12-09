@@ -101,7 +101,6 @@ export function CardLinks({
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
   const pickerOpenRef = useRef(false);
-  const pickerDismissTimerRef = useRef<number | null>(null);
   const wasEditingRef = useRef(showEmpty);
   const cardIdRef = useRef(cardId);
   useEffect(() => {
@@ -123,31 +122,22 @@ export function CardLinks({
   const handlePickerOpenChange = (open: boolean) => {
     if (open) {
       pickerOpenRef.current = true;
-      return;
     }
-    // Radix closes the menu before the same click bubbles to the document
-    // handler, so keep the guard until that click consumes it (see
-    // handleOutside). A frame timer is not enough: under load a frame can
-    // render between the pointerdown that dismisses the menu and the click
-    // itself, and the guard would expire before the click arrives — the
-    // dismissing click would then close the whole editor. The timeout only
-    // covers dismissal without a following click (Escape, keyboard pick).
-    if (pickerDismissTimerRef.current !== null) {
-      window.clearTimeout(pickerDismissTimerRef.current);
-    }
-    pickerDismissTimerRef.current = window.setTimeout(() => {
-      pickerDismissTimerRef.current = null;
-      pickerOpenRef.current = false;
-    }, 250);
+    // On close the guard stays armed: the click (or keydown) that dismissed
+    // the picker must not fall through to handleOutside and collapse the
+    // editor too. handleOutside consumes it; a keyboard dismissal has no
+    // following click, so Escape clears it. A timer is not safe here: under
+    // load the dismissing click can arrive many frames after the pointerdown
+    // that closed the menu, and an expired guard reproduces the very bug.
   };
-  useEffect(
-    () => () => {
-      if (pickerDismissTimerRef.current !== null) {
-        window.clearTimeout(pickerDismissTimerRef.current);
-      }
-    },
-    [],
-  );
+  useEffect(() => {
+    if (!showEmpty) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") pickerOpenRef.current = false;
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showEmpty]);
   useEffect(() => {
     if (!showEmpty || !onCancel) return;
     const handleOutside = (event: MouseEvent) => {
@@ -159,11 +149,16 @@ export function CardLinks({
       // would expire before the click arrives whenever a frame renders
       // between the pointerdown and the click under load.
       if (pickerOpenRef.current) {
-        pickerOpenRef.current = false;
-        if (pickerDismissTimerRef.current !== null) {
-          window.clearTimeout(pickerDismissTimerRef.current);
-          pickerDismissTimerRef.current = null;
-        }
+        // The click that opened the picker finds it still open in the DOM
+        // (Radix opens in the target phase of the same click) and must keep
+        // the guard for the dismissing click. The dismissing click finds the
+        // picker gone and consumes the guard. A timer is not safe here:
+        // under load that click can arrive many frames after the pointerdown
+        // that closed the menu.
+        const pickerStillOpen = document.querySelector(
+          '[data-card-links-picker][data-state="open"]',
+        );
+        if (pickerStillOpen === null) pickerOpenRef.current = false;
         return;
       }
       // Use the dispatch-time path, not the live DOM: the control that opened
@@ -433,7 +428,13 @@ export function CardLinks({
           <DropdownPicker
             value={option}
             onChange={(next) => setOption(next)}
-            onSelected={() => inputRef.current?.focus()}
+            onSelected={() => {
+              // A pick closes the menu without a dismissing click, so no
+              // click will come to consume the guard — drop it now or the
+              // next legitimate outside click gets swallowed once.
+              pickerOpenRef.current = false;
+              inputRef.current?.focus();
+            }}
             onOpenChange={handlePickerOpenChange}
           />
           <div className="relative min-w-0 flex-1">
