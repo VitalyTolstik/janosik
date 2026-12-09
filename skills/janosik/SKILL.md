@@ -108,6 +108,8 @@ the original full-board response.
 4. **A smaller page is normal.** The server shrinks a page to fit the budget,
    so `page.limit` can be below your `limit` and `page.count` can be lower —
    just follow `next_cursor`. A `detail: "full"` page holds at most 50 cards.
+   When `page.omitted_metadata` is present, some labels, epics or workflow
+   details were left out to fit. The cursor still covers the full card scan.
 5. **Oversized cards are never lost.** If one full card cannot fit a page it
    comes back as a summary and is listed in `page.reduced_card_ids`; read that
    card with `janosik_get_card` when you need its text.

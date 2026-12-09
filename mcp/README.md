@@ -476,8 +476,9 @@ column has a WIP limit):
 ```
 
 - **`board` is the whole-board overview on every page** — every column with its
-  live `count`, `archivedCount` and `wipLimit`, plus labels and epics — so you
-  keep the map while reading one page of cards. `cards` is only this page.
+  live `count`, `archivedCount` and `wipLimit`. Pages also carry labels and
+  epics, which can be limited when the page exceeds the budget. `cards` is
+  only this page.
 - **Traverse** by passing `page.next_cursor` back as `cursor` until it is
   `null`. `page.count` is how many cards the page holds, `page.total` how many
   the whole scoped board has, and `has_more` mirrors `next_cursor !== null`.
@@ -489,12 +490,17 @@ column has a WIP limit):
   `columnId` / `epicId` / `include_archived`. Reuse it with the same filters for
   the whole walk; changing `detail` or `limit` between pages is allowed, but
   changing `columnId`, `epicId` or `include_archived` under an old cursor is
-  refused with an actionable error — start a new walk without the cursor rather
-  than retrying. A cursor whose column was deleted mid-walk is refused too,
-  never silently skipped.
+  refused with `invalid_cursor`, including in the archive. Start a new walk
+  without the cursor. Archive cursors issued by older versions lacked the
+  column filter and also require a restart. A cursor whose column was deleted
+  mid-walk is refused too.
 
 **Budget.** Every page — JSON *and* markdown — fits the 25 000-character tool
-budget. When a page would overflow, the reader halves it and rebuilds it, so
+budget. When a page would overflow, it keeps only labels and epics referenced
+by its cards or scope, and leaves out the workflow if needed.
+`page.omitted_metadata` reports omitted label and epic counts and whether the
+workflow was omitted. If that still leaves a page too large, the reader halves
+it and rebuilds it, so
 `next_cursor` always points exactly after the last card actually returned and
 `page.limit` reports the *effective* page size (it can be smaller than the
 `limit` you asked for, and `page.count` can be lower — that is normal, just

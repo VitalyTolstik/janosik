@@ -42,6 +42,8 @@ let searchFailure: number | null;
 let archivedBoard: boolean;
 let boardWorkflow: unknown;
 let boardEpics: unknown[];
+let boardLabels: Array<{ id: string; name: string; color: string }>;
+let extraBoardColumnIds: string[];
 let todoWipLimit: number | undefined;
 let approvalStatus:
   "pending" | "approved" | "rejected" | "expired" | "cancelled" | "consumed";
@@ -75,6 +77,12 @@ function board(cards: Record<string, unknown> = {}) {
         createdAt: 1,
       },
       { id: "col2", title: "Done", cardIds: [] as string[], createdAt: 1 },
+      ...extraBoardColumnIds.map((id) => ({
+        id,
+        title: id,
+        cardIds: [] as string[],
+        createdAt: 1,
+      })),
     ],
     cards: {
       k1: {
@@ -139,7 +147,7 @@ function board(cards: Record<string, unknown> = {}) {
       },
       ...cards,
     },
-    labels: [],
+    labels: boardLabels,
     createdAt: 1,
     updatedAt: 1,
     ...(boardWorkflow ? { workflow: boardWorkflow } : {}),
@@ -311,6 +319,7 @@ function timeoutResponse(waitMs: number): Promise<Response> {
 interface FakeReadCard {
   id: string;
   title: string;
+  epicId?: string;
   labelIds?: string[];
   priority?: string;
   assigneeId?: string;
@@ -444,6 +453,7 @@ function readModelCard(card: FakeReadCard, columnId: string) {
     linkCount: card.links?.length ?? 0,
     blocked: false,
     labelIds: card.labelIds ?? [],
+    ...(card.epicId !== undefined ? { epicId: card.epicId } : {}),
     ...(card.priority !== undefined ? { priority: card.priority } : {}),
     ...(card.assigneeId !== undefined ? { assigneeId: card.assigneeId } : {}),
     ...(card.claimedBy !== undefined ? { claimedBy: card.claimedBy } : {}),
@@ -1382,6 +1392,8 @@ beforeEach(() => {
   archivedBoard = false;
   boardWorkflow = null;
   boardEpics = [];
+  boardLabels = [];
+  extraBoardColumnIds = [];
   todoWipLimit = undefined;
   approvalStatus = "pending";
   approvalRequiredFor = null;
@@ -3570,6 +3582,9 @@ describe("janosik_get_board pagination", () => {
         count: number;
         archivedCount: number;
       }>;
+      labels: Array<{ id: string }>;
+      epics: Array<{ id: string }>;
+      workflow?: unknown;
     };
     cards: Array<{
       id: string;
@@ -3592,6 +3607,7 @@ describe("janosik_get_board pagination", () => {
         includeArchived: boolean;
       };
       reduced_card_ids: string[];
+      omitted_metadata?: { labels: number; epics: number; workflow: boolean };
     };
     seq: number;
     read_model: "v1" | "local";
@@ -3809,6 +3825,15 @@ describe("janosik_get_board pagination", () => {
     expect(firstText(otherColumn)).toContain(
       "different board/column/epic/include_archived scope",
     );
+    const sameColumn = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", columnId: "col1", cursor },
+    });
+    expect(sameColumn.isError).toBe(true);
+    expect(sameColumn.structuredContent).toMatchObject({
+      code: "invalid_cursor",
+      retryable: false,
+    });
 
     const otherArchive = await client.callTool({
       name: "janosik_get_board",
@@ -3840,6 +3865,163 @@ describe("janosik_get_board pagination", () => {
     expect(docOf(next).page.next_cursor).toBeNull();
     await client.close();
   });
+
+  it("binds archive cursors to the column filter through the whole archive", async () => {
+    cardOverrides = {
+      k10: { ...board().cards.k9, id: "k10", archivedAt: 4 },
+    };
+    const client = await connect();
+    const args = { boardId: "b1", include_archived: true, detail: "summary" };
+    const read = (scope: Record<string, unknown>) =>
+      client.callTool({
+        name: "janosik_get_board",
+        arguments: { ...args, ...scope },
+      });
+
+    const first = docOf(await read({ columnId: "col1", limit: 4 }));
+    expect(first.cards.map((card) => card.id)).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+    ]);
+    const archiveStart = first.page.next_cursor;
+    expect(archiveStart).not.toBeNull();
+    const archived = docOf(
+      await read({ columnId: "col1", cursor: archiveStart, limit: 1 }),
+    );
+    expect(archived.cards.map((card) => card.id)).toEqual(["k9"]);
+    const archiveContinuation = archived.page.next_cursor;
+    expect(archiveContinuation).not.toBeNull();
+    for (const cursor of [archiveStart, archiveContinuation]) {
+      for (const scope of [{}, { columnId: "col2" }]) {
+        const invalid = await read({ cursor, ...scope });
+        expect(invalid.isError).toBe(true);
+        expect(invalid.structuredContent).toMatchObject({
+          code: "invalid_cursor",
+        });
+      }
+    }
+
+    const last = docOf(
+      await read({ columnId: "col1", cursor: archiveContinuation, limit: 1 }),
+    );
+    expect(last.cards.map((card) => card.id)).toEqual(["k10"]);
+    expect(last.page.next_cursor).toBeNull();
+    const boardCursor = docOf(await read({ limit: 4 })).page.next_cursor;
+    const invalid = await read({ columnId: "col1", cursor: boardCursor });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.structuredContent).toMatchObject({ code: "invalid_cursor" });
+    await client.close();
+  });
+
+  it("continues legacy active cursors and asks to restart legacy archive cursors", async () => {
+    const client = await connect();
+    const legacy = (p: "active" | "archived") =>
+      Buffer.from(
+        JSON.stringify({
+          v: 1,
+          b: "b1",
+          a: true,
+          k: "board",
+          p,
+          ...(p === "active" ? { c: "col1", s: "off:1" } : {}),
+        }),
+      ).toString("base64url");
+    const read = (cursor: string) =>
+      client.callTool({
+        name: "janosik_get_board",
+        arguments: { boardId: "b1", cursor, limit: 1, include_archived: true },
+      });
+
+    const active = await read(legacy("active"));
+    expect(active.isError).toBeFalsy();
+    expect(docOf(active).cards.map((card) => card.id)).toEqual(["k2"]);
+    const archive = await read(legacy("archived"));
+    expect(archive.isError).toBe(true);
+    expect(archive.structuredContent).toMatchObject({ code: "invalid_cursor" });
+    expect(firstText(archive)).toContain("Start a new read without cursor");
+    await client.close();
+  });
+
+  it.each(["json", "markdown"] as const)(
+    "keeps pages usable with large board metadata in %s",
+    async (responseFormat) => {
+      readModelMissing = responseFormat === "markdown";
+      boardEpics = Array.from({ length: 200 }, (_, position) => ({
+        id: `epic-${position}`,
+        title: "x".repeat(200),
+        color: "rose",
+        status: "active",
+        position,
+        createdAt: 1,
+        updatedAt: 1,
+        progress: { total: 0, done: 0, open: 0 },
+      }));
+      boardLabels = [
+        { id: "used", name: "Used", color: "blue" },
+        { id: "unused", name: "Unused", color: "red" },
+      ];
+      cardOverrides = {
+        k1: { ...board().cards.k1, epicId: "epic-0", labelIds: ["used"] },
+      };
+      const largeWorkflow = responseFormat === "json";
+      if (largeWorkflow) {
+        extraBoardColumnIds = Array.from(
+          { length: 10 },
+          (_, i) => `extra-${i}`,
+        );
+        const columns = board().columns.map((column) => column.id);
+        boardWorkflow = {
+          schemaVersion: 1,
+          enabled: true,
+          doneColumnIds: ["col2"],
+          transitions: columns.flatMap((fromColumnId) =>
+            columns
+              .filter((toColumnId) => toColumnId !== fromColumnId)
+              .map((toColumnId) => ({
+                id: `${fromColumnId}-${toColumnId}`,
+                fromColumnId,
+                toColumnId,
+                label: "x".repeat(100),
+              })),
+          ),
+        };
+      }
+      const client = await connect();
+      const args = {
+        boardId: "b1",
+        columnId: "col1",
+        detail: "full",
+        limit: 2,
+        response_format: responseFormat,
+      };
+      const pages = await readAllPages(client, args);
+      expect(pages).toHaveLength(2);
+      expect(
+        pages.flatMap((page) => page.cards.map((card) => card.id)),
+      ).toEqual(["k1", "k2", "k3", "k4"]);
+      expect(pages[0]!.cards[0]!.description).toBe("original");
+      expect(pages[0]!.board.labels.map((label) => label.id)).toEqual(["used"]);
+      expect(pages[0]!.board.epics.map((epic) => epic.id)).toEqual(["epic-0"]);
+      expect(pages[0]!.board.columns).toHaveLength(largeWorkflow ? 12 : 2);
+      expect(pages[0]!.board.workflow).toBeUndefined();
+      expect(pages[0]!.page.omitted_metadata).toEqual({
+        labels: 1,
+        epics: 199,
+        workflow: largeWorkflow,
+      });
+      expect(pages[1]!.page.omitted_metadata?.epics).toBe(200);
+      if (responseFormat === "markdown") {
+        const result = await client.callTool({
+          name: "janosik_get_board",
+          arguments: args,
+        });
+        expect(firstText(result)).toContain("199 epic(s)");
+      }
+      await client.close();
+    },
+  );
 
   it("keeps full-detail batches within the server limit", async () => {
     const client = await connect();

@@ -258,7 +258,9 @@ the 25,000-character tool budget. The cursor belongs to the board and the
 `columnId`/`epicId`/`include_archived` scope; changing `detail` or `limit`
 between pages is allowed. If one full card cannot fit a page it is returned as
 a summary and listed in `page.reduced_card_ids` — read it with
-`janosik_get_card`. A `detail: "full"` page is capped at 50 cards by the
+`janosik_get_card`. On oversized pages, `page.omitted_metadata` reports
+labels and epics left out because they are outside the page, and whether the
+workflow was omitted. A `detail: "full"` page is capped at 50 cards by the
 server's detail-batch limit, and `page.limit` reports the effective page size,
 so it can be smaller than the `limit` you requested when the budget shrinks a
 page. Without `limit` and `cursor` the tool keeps the original full-board
