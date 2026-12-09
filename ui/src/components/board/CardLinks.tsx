@@ -101,6 +101,7 @@ export function CardLinks({
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
   const pickerOpenRef = useRef(false);
+  const pickerDismissTimerRef = useRef<number | null>(null);
   const wasEditingRef = useRef(showEmpty);
   const cardIdRef = useRef(cardId);
   useEffect(() => {
@@ -125,12 +126,28 @@ export function CardLinks({
       return;
     }
     // Radix closes the menu before the same click bubbles to the document
-    // handler; keep the guard until the next frame so that click cannot close
-    // the whole editor. A later outside click closes it normally.
-    requestAnimationFrame(() => {
+    // handler, so keep the guard until that click consumes it (see
+    // handleOutside). A frame timer is not enough: under load a frame can
+    // render between the pointerdown that dismisses the menu and the click
+    // itself, and the guard would expire before the click arrives — the
+    // dismissing click would then close the whole editor. The timeout only
+    // covers dismissal without a following click (Escape, keyboard pick).
+    if (pickerDismissTimerRef.current !== null) {
+      window.clearTimeout(pickerDismissTimerRef.current);
+    }
+    pickerDismissTimerRef.current = window.setTimeout(() => {
+      pickerDismissTimerRef.current = null;
       pickerOpenRef.current = false;
-    });
+    }, 250);
   };
+  useEffect(
+    () => () => {
+      if (pickerDismissTimerRef.current !== null) {
+        window.clearTimeout(pickerDismissTimerRef.current);
+      }
+    },
+    [],
+  );
   useEffect(() => {
     if (!showEmpty || !onCancel) return;
     const handleOutside = (event: MouseEvent) => {
@@ -138,7 +155,15 @@ export function CardLinks({
       if (!(target instanceof Element)) return;
       // A click that closes the relation menu (or lands on its item) must not
       // also close the whole link editor — the picker is a nested popover.
+      // Consume the guard here, on the dismissing click itself: a frame timer
+      // would expire before the click arrives whenever a frame renders
+      // between the pointerdown and the click under load.
       if (pickerOpenRef.current) {
+        pickerOpenRef.current = false;
+        if (pickerDismissTimerRef.current !== null) {
+          window.clearTimeout(pickerDismissTimerRef.current);
+          pickerDismissTimerRef.current = null;
+        }
         return;
       }
       // Use the dispatch-time path, not the live DOM: the control that opened
