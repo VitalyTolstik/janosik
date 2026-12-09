@@ -268,7 +268,11 @@ export function ProfileSection({
           >
             {t("account.profile.nameLabel")}
           </label>
-          <div className="flex gap-2">
+          {/* The button wraps below the field when the panel is narrow
+              (464 px workspace panel leaves ~205 px of content column);
+              min-w keeps the field readable instead of squeezing it to
+              ~90 px next to the button. */}
+          <div className="flex flex-wrap gap-2">
             <Input
               id="account-display-name"
               data-testid="account-display-name"
@@ -276,6 +280,7 @@ export function ProfileSection({
               maxLength={DISPLAY_NAME_MAX}
               placeholder={t("account.profile.namePlaceholder")}
               onChange={(event) => setName(event.target.value)}
+              className="min-w-[12rem] flex-1"
             />
             <Button
               type="submit"
@@ -373,14 +378,14 @@ export function ProfileSection({
           >
             {t("account.profile.emailLabel")}
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Input
               id="account-email"
               data-testid="account-email"
               value={user.email}
               disabled
               readOnly
-              className="text-ui-label"
+              className="min-w-[12rem] flex-1 text-ui-label"
             />
             <Button
               type="button"

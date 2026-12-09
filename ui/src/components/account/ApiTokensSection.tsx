@@ -195,8 +195,14 @@ export function ApiTokensSection({
       data-testid="account-tokens"
       aria-busy={tokens === null && !loadError}
     >
-      <header className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
+      {/* flex-wrap (the stop-all panel below uses the same pattern) plus
+          a 10rem floor on the text block: at the 464 px workspace panel
+          the content column is ~205 px wide, narrower than the title +
+          «Создать ключ» button need in one row — the button wraps below
+          instead of being clipped by the viewport edge, and the description
+          never collapses into a one-word-per-line column. */}
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-[10rem] flex-1 space-y-1">
           <h3
             ref={tokensHeadingRef}
             tabIndex={-1}
