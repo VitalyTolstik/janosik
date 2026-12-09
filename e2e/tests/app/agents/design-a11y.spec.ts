@@ -230,7 +230,13 @@ test("a long board title keeps every header control hittable at 640–768", asyn
   await page.mouse.move(0, 0);
   await expect(undo).toBeEnabled();
   await expect(redo).toBeEnabled();
-  const search = page.getByRole("button", { name: "Search" });
+  // Scoped to the header: the board toolbar's compact-search trigger
+  // (JC-130) is named "Expand search" and deliberately stays visible at
+  // narrow container widths, so an unscoped name match would pick it up.
+  const search = page
+    .locator("header")
+    .first()
+    .getByRole("button", { name: "Search" });
   const people = page.getByTestId("people-trigger");
   const agents = page.getByTestId("agent-control-trigger");
   const boardMenu = page.getByTestId("board-menu-trigger");
