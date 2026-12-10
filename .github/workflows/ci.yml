@@ -22,20 +22,66 @@ permissions:
   contents: read
 
 jobs:
+  ci-scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: 24
+      - name: Classify changes
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          docs_only=false
+          if [[ "$EVENT" == pull_request && -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
+            # Run the classifier from the trusted base, including on fork PRs.
+            # Missing history, a missing classifier or an error keeps full CI.
+            if git show "$BASE:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs"; then
+              docs_only=$(git diff --no-renames --name-only -z "$BASE" HEAD | node "$RUNNER_TEMP/docs-only.mjs") || docs_only=false
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          if [[ "$docs_only" == true ]]; then
+            echo "Documentation-only PR. Running site checks and docs browser smoke tests." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Running the full CI pipeline." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   verify:
     if: always()
-    needs: [verify-static, verify-ui, verify-backend]
+    needs: [ci-scope, verify-static, verify-ui, verify-backend]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require all verify jobs to succeed
         env:
+          DOCS_ONLY: ${{ needs.ci-scope.outputs.docs_only }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e --arg docs "$DOCS_ONLY" '
+            .["ci-scope"].result == "success" and
+            (if $docs == "true" then
+                .["verify-static"].result == "success" and
+                .["verify-ui"].result == "skipped" and
+                .["verify-backend"].result == "skipped"
+              else
+                all(.[]; .result == "success")
+              end)
+          ' <<< "$NEEDS"
 
   verify-static:
+    needs: ci-scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,6 +92,7 @@ jobs:
           cache: npm
 
       - name: Check release version
+        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: |
@@ -56,12 +103,17 @@ jobs:
         run: npm ci
 
       - name: Shared tests (with coverage gate)
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run test:coverage -w shared
 
       # `npm run build -w ui` runs `tsc -b` first (which also type-checks
       # `shared/`), so a dedicated typecheck step would duplicate the work.
       - name: Build (ui)
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run build -w ui
+
+      - name: CI scope tests
+        run: node --test scripts/ci/docs-only.test.mjs
 
       - name: Site tests
         run: npm run test -w site
@@ -85,6 +137,7 @@ jobs:
       # the interpolation and the token-free service before the Docker job
       # builds the image.
       - name: Validate compose config (MCP gateway profile)
+        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
           POSTGRES_USER: janosik
@@ -95,24 +148,31 @@ jobs:
       # The MCP server: type-check, unit tests and a bundle, so a broken
       # tool schema fails the build before it reaches `npx @janosik/mcp`.
       - name: MCP server typecheck
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run typecheck -w mcp
 
       - name: MCP server tests
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run test -w mcp
 
       - name: Build (MCP server)
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run build -w mcp
 
       - name: Lint (ESLint)
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run lint
 
       - name: Format (Prettier)
         run: npm run format:check
 
       - name: Bundle budget (size-limit)
+        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run size -w ui
 
   verify-ui:
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -129,6 +189,8 @@ jobs:
         run: npm run test:coverage -w ui
 
   verify-backend:
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -201,6 +263,8 @@ jobs:
   # renders the single-node and 1/3-replica Compose shapes and runs nginx -t
   # and caddy validate in throwaway containers; nothing is started.
   deploy-config:
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -258,7 +322,9 @@ jobs:
   # database name and the browser half uses dedicated ports, so it can run
   # beside the other lanes without sharing state.
   security-contract:
-    runs-on: ubuntu-latest
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     services:
       postgres:
@@ -294,7 +360,7 @@ jobs:
           JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-chromium.sh
 
       - name: Security browser lane
         env:
@@ -315,19 +381,61 @@ jobs:
 
   browser-e2e:
     if: always()
-    needs: [browser-e2e-shard, browser-e2e-no-mail]
+    needs: [ci-scope, browser-e2e-shard, browser-e2e-no-mail, browser-e2e-docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require all browser jobs to succeed
         env:
+          DOCS_ONLY: ${{ needs.ci-scope.outputs.docs_only }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e --arg docs "$DOCS_ONLY" '
+            .["ci-scope"].result == "success" and
+            (if $docs == "true" then
+                .["browser-e2e-shard"].result == "skipped" and
+                .["browser-e2e-no-mail"].result == "skipped" and
+                .["browser-e2e-docs"].result == "success"
+              else
+                [to_entries[] | select(.key != "browser-e2e-docs")] | all(.[]; .value.result == "success")
+              end)
+          ' <<< "$NEEDS"
+
+  browser-e2e-docs:
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build site for browser smoke tests
+        env:
+          SITE_URL: http://127.0.0.1:4300
+        run: npm run build -w site
+      - name: Install Chromium
+        run: bash scripts/ci/install-chromium.sh
+      - name: Check docs in Chromium
+        run: bash scripts/ci/test-docs-browser.sh
+      - name: Upload docs browser report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-browser-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: ignore
 
   browser-e2e-shard:
-    runs-on: ubuntu-latest
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -382,7 +490,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck -w e2e
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-chromium.sh
       - name: Run browser tests
         id: browser_tests
         env:
@@ -399,7 +507,9 @@ jobs:
           if-no-files-found: ignore
 
   browser-e2e-no-mail:
-    runs-on: ubuntu-latest
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     # Cold cache now includes the per-lane image build; keep headroom above
     # the old 10m budget.
     timeout-minutes: 15
@@ -426,7 +536,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-chromium.sh
       - name: Run browser tests with email disabled
         id: browser_tests_no_mail
         env:
@@ -447,19 +557,30 @@ jobs:
   # destructive and must never touch the app/site/docs run above.
   browser-e2e-admin:
     if: always()
-    needs: [browser-e2e-admin-core, browser-e2e-admin-global]
+    needs: [ci-scope, browser-e2e-admin-core, browser-e2e-admin-global]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require all admin browser jobs to succeed
         env:
+          DOCS_ONLY: ${{ needs.ci-scope.outputs.docs_only }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e --arg docs "$DOCS_ONLY" '
+            .["ci-scope"].result == "success" and
+            (if $docs == "true" then
+                .["browser-e2e-admin-core"].result == "skipped" and
+                .["browser-e2e-admin-global"].result == "skipped"
+              else
+                all(.[]; .result == "success")
+              end)
+          ' <<< "$NEEDS"
 
   browser-e2e-admin-core:
-    runs-on: ubuntu-latest
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -496,7 +617,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck -w e2e
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-chromium.sh
       - name: Admin core (owner + operator paths)
         env:
           E2E_IMAGE: ${{ env.E2E_IMAGE_TAG }}
@@ -513,7 +634,9 @@ jobs:
           if-no-files-found: ignore
 
   browser-e2e-admin-global:
-    runs-on: ubuntu-latest
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       E2E_IMAGE_TAG: janosik-e2e-local:ci-${{ github.run_id }}-admin-global
@@ -538,7 +661,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-chromium.sh
       - name: Admin global (own disposable stack, one worker)
         env:
           E2E_IMAGE: ${{ env.E2E_IMAGE_TAG }}
@@ -588,7 +711,8 @@ jobs:
   # (TASK-38b). Without published images a self-hoster must build from source.
   # Exercise each image on native hardware on PRs and before a release.
   docker:
-    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
+    needs: ci-scope
+    if: needs.ci-scope.outputs.docs_only != 'true' && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v'))
     strategy:
       fail-fast: false
       matrix:

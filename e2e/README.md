@@ -12,6 +12,21 @@ npm ci
 npx playwright install --with-deps chromium
 ```
 
+## CI and reruns
+
+PRs with only Markdown changes under `docs/` or
+`site/src/content/docs/` run site validation and a browser smoke test against
+Astro preview. Other PRs, pushes to main, and release tags run the full
+pipeline. The `verify`, `browser-e2e`, and `browser-e2e-admin` check names
+are stable in both paths. The scope was classified against the PR base before
+tests start.
+
+For a runner or browser installation failure, use **Re-run failed jobs** in
+the Actions run, or run `gh run rerun <run-id> --failed` against the same
+commit. With CLI, `gh run rerun --job <database-id>` targets a specific job and
+the aggregate checks that depend on it. Get job IDs with
+`gh run view <run-id> --json jobs`. A new commit automatically gets a fresh run.
+
 Run against a fresh isolated self-host stack (Docker Compose, PostgreSQL,
 Redis and Mailpit). The script builds the image from this checkout and removes
 its containers and volumes on exit. Ports 4300 and 4802 must be free.
@@ -67,7 +82,9 @@ WIP limits, online roster, agent attribution, empty feed, board deletion
 boundaries. The watch scenarios cover board, column and card activity, diffs,
 comments, attachments, membership and paging. They also check the Undo/Redo
 controls, administrator attribution, viewer access and public-link secrecy.
-Each test has its own user and board. The retention and legacy-record scenarios
+Each test has its own user and board. Board and collaboration fixtures open
+a fresh browser session through the API. Authentication scenarios drive the
+real sign-in form. The retention and legacy-record scenarios
 additionally adjust their own feed rows in the disposable Docker database; they
 are skipped when using external development servers. E2E imports use `@/` for
 paths relative to `e2e/`.
