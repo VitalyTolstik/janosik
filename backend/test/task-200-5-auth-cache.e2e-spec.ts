@@ -14,6 +14,7 @@ import {
 } from "@/common/hot-path-cache.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { FeatureFlagsService } from "@/ops/feature-flags.service";
+import { PRESENCE_TTL_MS, PresenceService } from "@/realtime/presence.service";
 import { sseTiming } from "@/realtime/sse-timing";
 import { wipeAll } from "./support/wipe";
 
@@ -281,6 +282,43 @@ describe("Auth hot-path caches + SSE presence (e2e, TASK-200.5)", () => {
         humanStream.close(),
         optedIn.close(),
       ]);
+    }
+  });
+
+  it("renews the presence TTL when the connected client posts a heartbeat", async () => {
+    const presence = app.get(PresenceService);
+    const clientId = randomUUID();
+    const stream = await openStream(
+      memberToken,
+      await boardSeq(),
+      `client=${clientId}`,
+    );
+    try {
+      await stream.next("presence");
+      const joinedBy = Date.now();
+      const pingAt = joinedBy + PRESENCE_TTL_MS / 2;
+      const clock = jest.spyOn(Date, "now").mockReturnValue(pingAt);
+      try {
+        await server()
+          .post(`/api/v1/boards/${boardId}/presence`)
+          .set(auth(memberToken))
+          .send({ clientId })
+          .expect(204);
+      } finally {
+        clock.mockRestore();
+      }
+
+      presence.sweep(joinedBy + PRESENCE_TTL_MS + 1);
+      expect(presence.roster(boardId).map((user) => user.id)).toContain(
+        memberId,
+      );
+
+      presence.sweep(pingAt + PRESENCE_TTL_MS + 1);
+      expect(presence.roster(boardId).map((user) => user.id)).not.toContain(
+        memberId,
+      );
+    } finally {
+      await stream.close();
     }
   });
 

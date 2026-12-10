@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { test as authTest, expect, login } from "./auth.js";
-import { expectAppShell } from "../helpers/header.js";
+import { test as authTest, expect, signInThroughApi } from "./auth.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
 export type BoardFixture = {
@@ -68,8 +67,7 @@ export const test = authTest.extend<{ board: BoardFixture }>({
         email: me.email,
         command,
         open: async (page) => {
-          await login(page, user);
-          await expectAppShell(page);
+          await signInThroughApi(page, user);
           await page.goto(new URL(`board/${id}`, appUrl).href);
           await expect(
             page.getByRole("button", { name: "Switch board" }),

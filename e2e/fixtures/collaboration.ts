@@ -4,7 +4,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { test as boardTest, expect } from "./board.js";
-import { login, randomIp } from "./auth.js";
+import { randomIp, signInThroughApi } from "./auth.js";
 import { expectAppShell } from "../helpers/header.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
@@ -131,7 +131,8 @@ export const test = boardTest.extend<{
           return boards.find((item) => item.id === board.id)?.role;
         },
         open: async (page) => {
-          await login(page, user);
+          await signInThroughApi(page, user);
+          await page.goto(appUrl);
           await expectAppShell(page);
         },
         openBoard: async (page) => {
