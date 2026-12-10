@@ -121,6 +121,7 @@ export interface BacklogRows {
   hiddenCount: number;
 }
 
+export const BACKLOG_BODY_DROP_ID = -1;
 export const OTHER_CARDS_DROP_ID = 0;
 
 export function epicChildrenId(id: string) {
