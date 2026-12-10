@@ -77,6 +77,7 @@ import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
 import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import { userLabel } from "@/utils/avatar";
+import type { EpicCopyAction } from "@/utils/epic-actions";
 import type { BacklogEpic } from "@/utils/backlog-rows";
 
 // The card detail uses the same lazy MDX viewer; keep the editor out of the
@@ -131,7 +132,7 @@ interface EpicDetailDialogProps {
   onPromptHandled?: () => void;
   onReturnFocus: () => void;
   onOpenChange: (open: boolean) => void;
-  onCopyLink: (epicId: string) => Promise<boolean>;
+  onCopyLink: (epicId: string, action?: EpicCopyAction) => Promise<boolean>;
   onCardOpen: (cardId: string) => void;
   historyKey: string;
   returnCardId?: string;
@@ -456,6 +457,21 @@ export function EpicDetailDialog({
             confirmCancelRef.current?.focus({ preventScroll: true });
           }}
         >
+          {epic.issueNumber !== undefined && (
+            <DropdownMenuItem
+              onSelect={() => void onCopyLink(epic.id, "copy-key")}
+            >
+              <Copy className="text-muted-foreground" aria-hidden />
+              {t("epic.copyKey")}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onSelect={() => void onCopyLink(epic.id, "copy-named-link")}
+          >
+            <Copy className="text-muted-foreground" aria-hidden />
+            {t("epic.copyNamedLink")}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={descriptionLoading || descriptionError}
             onSelect={openEdit}

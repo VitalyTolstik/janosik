@@ -150,6 +150,24 @@ function EpicCardLinks({
           <Link2 aria-hidden />
           {t("epic.copyLink")}
         </button>
+        {entry.epic.issueNumber !== undefined && (
+          <button
+            type="button"
+            className={EPIC_MENU_ACTION}
+            onClick={() => run("copy-key")}
+          >
+            <Link2 aria-hidden />
+            {t("epic.copyKey")}
+          </button>
+        )}
+        <button
+          type="button"
+          className={EPIC_MENU_ACTION}
+          onClick={() => run("copy-named-link")}
+        >
+          <Link2 aria-hidden />
+          {t("epic.copyNamedLink")}
+        </button>
         {readOnly ? null : (
           <>
             <hr className={EPIC_MENU_SEPARATOR} />

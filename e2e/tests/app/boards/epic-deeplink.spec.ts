@@ -63,12 +63,24 @@ async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
     epicId,
   });
   const boardUrl = new URL(`board/${board.id}`, appUrl).href;
+  const detail = await board.api.get(
+    `/api/v1/boards/${board.id}/epics/${epicId}`,
+  );
+  expect(detail.ok()).toBe(true);
+  const {
+    epic: { issueNumber },
+  } = (await detail.json()) as {
+    epic: { issueNumber: number };
+  };
+  const epicKey = `EP-${issueNumber}`;
   return {
     title,
     description,
     boardUrl,
     epicId,
     childId,
+    epicKey,
+    epicKeyUrl: `${boardUrl}?epicKey=${epicKey}`,
     epicUrl: `${boardUrl}?epic=${epicId}`,
   };
 }
@@ -97,7 +109,8 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   context,
   page,
 }) => {
-  const { title, description, boardUrl, epicUrl } = await seedEpic(board);
+  const { title, description, boardUrl, epicUrl, epicKey, epicKeyUrl } =
+    await seedEpic(board);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await board.open(page);
   const filteredBoard = `${boardUrl}?f.hasEpic=1`;
@@ -141,9 +154,24 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await expect(page.getByTestId("toast")).toContainText(success.en);
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(epicUrl);
+    .toBe(epicKeyUrl);
   await expect(page).toHaveURL(filteredBoard);
   await expect(tile.getByTestId("epic-tile-menu")).toBeFocused();
+
+  await name.click({ button: "right" });
+  await page
+    .getByRole("button", { name: "Copy epic key", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(epicKey);
+  await name.click({ button: "right" });
+  await page
+    .getByRole("button", { name: "Copy link with title", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(`[${epicKey} · ${title}](${epicKeyUrl})`);
 
   const newTab = context.waitForEvent("page");
   await name.click({ button: "middle" });
@@ -185,7 +213,7 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await expect(detail.getByRole("status")).toHaveText(success.en);
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(epicUrl);
+    .toBe(epicKeyUrl);
   await detail.getByRole("button", { name: "Close", exact: true }).click();
   await expect(detail).toBeHidden();
   await expect(page).toHaveURL(filteredBoard);

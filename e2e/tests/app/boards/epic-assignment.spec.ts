@@ -423,7 +423,7 @@ for (const width of [390, 1024, 1440, 1920, 2560]) {
         await expect(page.getByTestId("bulk-select-toggle")).toHaveCount(0);
         await card.getByTestId("card-title").click();
         await expect(page.getByTestId("card-epic-readonly")).toHaveText(
-          epicTitle,
+          `EP-1 · ${epicTitle}`,
         );
         await expect(page.getByTestId("card-epic")).toHaveCount(0);
         await page.evaluate(axeSource as unknown as () => void);

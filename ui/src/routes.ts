@@ -5,7 +5,10 @@
  * pattern and its builder (same `:boardId` param) lives here and nowhere
  * else — components reference route abstractions, never raw path strings.
  */
+import { formatEpicIssueKey } from "@janosik/shared";
+
 export const EPIC_DETAIL_PARAM = "epic";
+export const EPIC_KEY_PARAM = "epicKey";
 /** The epic list is a separate panel screen; detail keeps `?epic=`. */
 export const EPIC_LIST_PARAM = "epics";
 /** Nested create view inside the epic list: `?epics=1&create=1`. */
@@ -18,8 +21,12 @@ export const routes = {
   boardPattern: "/board/:boardId",
   board: (boardId: string) => `/board/${boardId}`,
   /** Board-member link to the epic detail. */
-  epic: (boardId: string, epicId: string) =>
-    `/board/${encodeURIComponent(boardId)}?${EPIC_DETAIL_PARAM}=${encodeURIComponent(epicId)}`,
+  epic: (boardId: string, epicId: string, issueNumber?: number) => {
+    const path = `/board/${encodeURIComponent(boardId)}`;
+    return issueNumber === undefined
+      ? `${path}?${EPIC_DETAIL_PARAM}=${encodeURIComponent(epicId)}`
+      : `${path}?${EPIC_KEY_PARAM}=${formatEpicIssueKey(issueNumber)}`;
+  },
   /** The epic list panel screen (`?epics=1`), a sibling of the detail link. */
   epicList: (boardId: string) =>
     `/board/${encodeURIComponent(boardId)}?${EPIC_LIST_PARAM}=1`,

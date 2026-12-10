@@ -3,6 +3,7 @@ import { matchPath, type Location } from "react-router-dom";
 import {
   EPIC_CREATE_PARAM,
   EPIC_DETAIL_PARAM,
+  EPIC_KEY_PARAM,
   EPIC_LIST_PARAM,
   routes,
 } from "@/routes";
@@ -157,6 +158,7 @@ export function clearBoardScreen(params: URLSearchParams) {
     ATTACHMENT_PREVIEW,
     COMMENT_HISTORY,
     EPIC_DETAIL_PARAM,
+    EPIC_KEY_PARAM,
     EPIC_LIST_PARAM,
     EPIC_CREATE_PARAM,
     "agents",

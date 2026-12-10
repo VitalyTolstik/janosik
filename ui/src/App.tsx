@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   LIMITS,
+  formatEpicIssueKey,
   isSameCardIssueKey,
   type Board,
   type BoardStarterLocale,
@@ -82,7 +83,7 @@ import { hasSessionHint } from "@/auth/session-hint";
 import { I18nProvider } from "@/i18n";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { routes } from "@/routes";
+import { EPIC_DETAIL_PARAM, EPIC_KEY_PARAM, routes } from "@/routes";
 import { useI18n } from "@/i18n";
 import { APP_BASE } from "@/utils/app-path";
 import { CARD_KEY_PARAM } from "@/utils/card-nav";
@@ -360,7 +361,10 @@ function BoardRoute({
   const { board } = useBoard();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const issueKey = params.has("card") ? null : params.get(CARD_KEY_PARAM);
+  const cardKey = params.has("card") ? null : params.get(CARD_KEY_PARAM);
+  const epicKey = params.has(EPIC_DETAIL_PARAM)
+    ? null
+    : params.get(EPIC_KEY_PARAM);
   const { view } = useBoardView();
   const root = useRef<HTMLDivElement>(null);
   useWorkspaceScroll(root, JSON.stringify([board?.id, view]), scroll);
@@ -368,13 +372,14 @@ function BoardRoute({
   // is a genuinely unknown id — show the 404 rather than an empty board.
   if (!board)
     return emptyFallback ? <NoBoardRoute /> : <NotFoundPage variant="board" />;
+  const issueKey = cardKey || epicKey;
   if (issueKey) {
     return (
-      <CardKeyRoute
+      <BoardKeyRoute
         key={location.key}
         board={board}
         issueKey={issueKey}
-        serverMode={isApiEnabled()}
+        target={cardKey ? "card" : "epic"}
       />
     );
   }
@@ -385,14 +390,14 @@ function BoardRoute({
   );
 }
 
-function CardKeyRoute({
+function BoardKeyRoute({
   board,
   issueKey,
-  serverMode,
+  target,
 }: {
   board: Board;
   issueKey: string;
-  serverMode: boolean;
+  target: "card" | "epic";
 }) {
   const toast = useToast();
   const { t } = useI18n();
@@ -400,22 +405,32 @@ function CardKeyRoute({
   const navigate = useNavigate();
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const localCardId = serverMode
-    ? undefined
-    : Object.values(board.cards).find(
-        (card) => card.issueKey && isSameCardIssueKey(card.issueKey, issueKey),
-      )?.id;
+  const usesCardApi = target === "card" && isApiEnabled();
+  const localId =
+    target === "epic"
+      ? board.epics?.find(
+          ({ issueNumber }) =>
+            issueNumber !== undefined &&
+            formatEpicIssueKey(issueNumber) === issueKey.trim().toUpperCase(),
+        )?.id
+      : usesCardApi
+        ? undefined
+        : Object.values(board.cards).find(
+            (card) =>
+              card.issueKey && isSameCardIssueKey(card.issueKey, issueKey),
+          )?.id;
 
   useEffect(() => {
     let cancelled = false;
-    const finish = (cardId: string | undefined) => {
+    const finish = (id: string | undefined) => {
       if (cancelled) return;
       const params = new URLSearchParams(location.search);
-      params.delete(CARD_KEY_PARAM);
-      if (cardId) params.set("card", cardId);
-      else {
-        clearCardScreen(params);
-        toast.error(t("card.notFound"));
+      params.delete(target === "card" ? CARD_KEY_PARAM : EPIC_KEY_PARAM);
+      if (id) {
+        params.set(target === "card" ? "card" : EPIC_DETAIL_PARAM, id);
+      } else {
+        if (target === "card") clearCardScreen(params);
+        toast.error(t(target === "card" ? "card.notFound" : "epic.notFound"));
       }
       navigate(
         {
@@ -427,7 +442,7 @@ function CardKeyRoute({
       );
     };
 
-    if (serverMode) {
+    if (usesCardApi) {
       void api.resolveBoardCardIssueKey(board.id, issueKey).then(
         ({ cardId }) => finish(cardId),
         (error: unknown) => {
@@ -443,7 +458,7 @@ function CardKeyRoute({
         },
       );
     } else {
-      finish(localCardId);
+      finish(localId);
     }
     return () => {
       cancelled = true;
@@ -452,10 +467,11 @@ function CardKeyRoute({
     attempt,
     board.id,
     issueKey,
-    localCardId,
+    localId,
     location,
     navigate,
-    serverMode,
+    target,
+    usesCardApi,
     t,
     toast,
   ]);

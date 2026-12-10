@@ -85,3 +85,8 @@ export function copyTextWithTextarea(text: string): boolean {
   }
   return copied;
 }
+
+/** Markdown label and URL for paste into comments and descriptions. */
+export function markdownLink(label: string, url: string): string {
+  return `[${label.replace(/[\\[\]]/g, "\\$&")}](${url})`;
+}

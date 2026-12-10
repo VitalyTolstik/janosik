@@ -42,7 +42,7 @@ describe("SelectField combobox (TASK-179.9)", () => {
     expect(trigger).toHaveAttribute("aria-controls", listbox.id);
     expect(listbox).toHaveAttribute("role", "listbox");
     expect(listbox.style.pointerEvents).toBe("auto");
-    expect(listbox.style.minWidth).toBe("300px");
+    expect(listbox.style.minWidth).toContain("calc(100vw - 1rem)");
     expect(listbox.style.maxWidth).toContain("320px");
     expect(trigger).toHaveAttribute("title", "Alpha");
     expect(trigger).toHaveAttribute(
@@ -71,6 +71,30 @@ describe("SelectField combobox (TASK-179.9)", () => {
     await user.keyboard("{Enter}");
     expect(onChange).toHaveBeenCalledWith("alpha");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("accepts a stable key as a second way to find an option", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <SelectField
+        value="alpha"
+        options={[
+          ...OPTIONS.slice(0, 2),
+          { ...OPTIONS[2], typeaheadAliases: ["EP-17"] },
+        ]}
+        onChange={onChange}
+        testId="picker"
+      />,
+    );
+
+    await user.click(screen.getByTestId("picker"));
+    await user.keyboard("ep-17{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("gamma");
+
+    await user.click(screen.getByTestId("picker"));
+    await user.keyboard("bet{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("beta");
   });
 
   it("moves, selects and typeaheads with the keyboard", async () => {

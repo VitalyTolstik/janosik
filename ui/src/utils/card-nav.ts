@@ -3,6 +3,7 @@ import type { MouseEvent } from "react";
 import { isSameCardIssueKey, type Board, type Card } from "@janosik/shared";
 
 import { appPath, appShareUrl } from "./app-path";
+import { markdownLink } from "./clipboard";
 
 export const CARD_KEY_PARAM = "cardKey";
 
@@ -75,7 +76,7 @@ export function namedCardLink(
   const url = appShareUrl(cardPath(boardId, card.id, card.issueKey));
   const title = cardReferenceTitle(card.title, card.issueKey);
   const label = [card.issueKey, title].filter(Boolean).join(" · ");
-  return `[${label.replace(/[\\[\]]/g, "\\$&")}](${url})`;
+  return markdownLink(label, url);
 }
 
 /** The deep link that opens a board with the card dialog up. */

@@ -1,6 +1,12 @@
 import { Diamond } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { epicOf, LIMITS, type Board, type Card } from "@janosik/shared";
+import {
+  epicOf,
+  formatEpicIssueKey,
+  LIMITS,
+  type Board,
+  type Card,
+} from "@janosik/shared";
 
 import {
   EpicOption,
@@ -75,6 +81,7 @@ export function CardEpic({
         options.push({
           value: entry.epic.id,
           label: entry.epic.title,
+          typeaheadAliases: [entry.code],
           content: <EpicOption entry={entry} />,
         });
       }
@@ -88,7 +95,10 @@ export function CardEpic({
   }
 
   const value = current?.id ?? noEpic;
-  const currentLabel = current?.title ?? t("epic.none");
+  const currentLabel =
+    current?.issueNumber !== undefined
+      ? `${formatEpicIssueKey(current.issueNumber)} · ${current.title}`
+      : (current?.title ?? t("epic.none"));
   return (
     <div className="min-w-0 space-y-1.5">
       <span
