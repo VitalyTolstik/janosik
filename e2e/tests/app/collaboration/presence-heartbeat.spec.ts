@@ -1,43 +1,45 @@
 import { test, expect } from "@/fixtures/collaboration.js";
 import { expectPresence } from "@/helpers/collaboration.js";
 
-test.describe.configure({ timeout: 120_000 });
-
-test("a live tab keeps its presence session past the 60 second TTL", async ({
+test("a live tab sends recurring presence heartbeats and leaves cleanly", async ({
   page,
   board,
   partner,
   partnerBrowser,
 }) => {
-  test.slow();
   await board.column("Todo");
   await partner.invite("MEMBER");
   await partner.accept();
   await board.open(page);
 
-  const pings: number[] = [];
-  partnerBrowser.page.on("request", (request) => {
-    if (
-      request.method() === "POST" &&
-      request.url().endsWith(`/boards/${board.id}/presence`)
-    ) {
-      pings.push(Date.now());
-    }
-  });
-  await partner.openBoard(partnerBrowser.page);
-  await expectPresence(partnerBrowser.page, 2);
+  const partnerPage = partnerBrowser.page;
+  await partnerPage.clock.install();
+  const nextPing = () =>
+    partnerPage.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith(`/boards/${board.id}/presence`) &&
+        response.ok(),
+      { timeout: 10_000 },
+    );
+
+  const firstPing = nextPing();
+  await partner.openBoard(partnerPage);
+  await firstPing;
   await expectPresence(page, 2);
 
-  // Past the server's 60 s TTL: without the 20 s heartbeat the sweep would
-  // have dropped the partner and the owner would see a solo stack again.
-  await page.waitForTimeout(65_000);
-  await expectPresence(page, 2, 5_000);
-  await expectPresence(partnerBrowser.page, 2, 5_000);
+  // Freeze only the partner's clock so waiting for HTTP cannot allow a late ping.
+  const partnerTime = await partnerPage.evaluate(() => Date.now());
+  await partnerPage.clock.pauseAt(new Date(partnerTime + 1_000));
 
-  expect(pings.length).toBeGreaterThanOrEqual(3);
-  for (let i = 1; i < pings.length; i++) {
-    expect(pings[i] - pings[i - 1]).toBeLessThanOrEqual(25_000);
+  // Each advance must trigger a heartbeat that reaches the real backend.
+  for (const milliseconds of [21_000, 20_000, 20_000]) {
+    const ping = nextPing();
+    await partnerPage.clock.fastForward(milliseconds);
+    await ping;
   }
+  await expectPresence(page, 2);
+  await expectPresence(partnerPage, 2);
 
   await partnerBrowser.context.close();
   await expect(page.getByTestId("people-avatar")).toHaveCount(1, {

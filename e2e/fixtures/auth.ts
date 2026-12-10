@@ -80,6 +80,17 @@ export async function login(page: Page, user: User) {
   await page.getByTestId("login-password").fill(user.password);
   await page.getByTestId("login-submit").click();
 }
+/** Start a new browser session through the real API for tests that need a
+ * signed-in page. The context owns and rotates its own refresh cookie. */
+export async function signInThroughApi(page: Page, user: User) {
+  const response = await page.request.post(
+    new URL("/api/v1/auth/login", appUrl).href,
+    {
+      data: user,
+    },
+  );
+  expect(response.ok(), "could not start a browser session").toBe(true);
+}
 export async function enterCode(page: Page, code: string) {
   const inputs = page.getByTestId("email-verify-code").locator("input");
   for (let i = 0; i < code.length; i++) await inputs.nth(i).fill(code[i]);
