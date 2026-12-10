@@ -431,7 +431,13 @@ test("reschedules in the week scale with the touch layer", async ({
     .getByRole("button", { name: "Week", exact: true })
     .tap();
   await page.getByRole("button", { name: "Today" }).tap();
-  await expect(page.getByTestId("calendar-chip-menu")).toBeVisible();
+  await expect(calendarChip(page, "Week touch task")).toBeVisible();
+  await expect(page.getByTestId("calendar-chip-menu")).toBeHidden();
+  await calendarDay(page, todayKey()).getByTestId("day-add").tap();
+  const dayPanel = page.getByTestId("day-panel");
+  await expect(dayPanel.getByTestId("day-panel-card-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dayPanel).toBeHidden();
   const target = await adjacentVisibleDay(page);
   const saved = page.waitForResponse(
     (response) =>
