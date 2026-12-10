@@ -14,11 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { isEditableTarget } from "@/utils/keyboard";
-import {
-  findOpenOverlay,
-  isOverlayEvent,
-  isOverlayOpen,
-} from "@/utils/overlay";
+import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
 
 import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
 
@@ -36,6 +32,7 @@ interface WorkspacePanelProps {
   closeLabel?: string;
   closeTestId?: string;
   preserveWhenNested?: boolean;
+  dismissOnOutside?: boolean;
   /** Opt-in keyboard access for panels whose own content has no tab stops. */
   focusableScroll?: boolean;
   actions?: ReactNode;
@@ -68,6 +65,7 @@ export function WorkspacePanel({
   closeLabel,
   closeTestId,
   preserveWhenNested,
+  dismissOnOutside = role !== "dialog",
   focusableScroll,
   actions,
   tabs,
@@ -100,6 +98,8 @@ export function WorkspacePanel({
   const suspended = suspendedIds.includes(id);
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const wasSuspended = useRef(false);
   const panelRef = useRef<HTMLElement | null>(null);
   const setPanelRef = useCallback((node: HTMLElement | null) => {
     panelRef.current = node;
@@ -139,12 +139,19 @@ export function WorkspacePanel({
     ? routed.initialFocusSelector
     : undefined;
   useLayoutEffect(() => {
+    if (suspended) {
+      wasSuspended.current = true;
+      return;
+    }
     if (!active) return;
+    const previousFocus = wasSuspended.current ? lastFocus.current : null;
+    wasSuspended.current = false;
     const focus = () => {
       (
         (initialFocusSelector
           ? document.querySelector<HTMLElement>(initialFocusSelector)
           : null) ??
+        (previousFocus?.isConnected ? previousFocus : null) ??
         initialFocusRef?.current ??
         panelRef.current?.querySelector<HTMLElement>(
           "[data-workspace-initial-focus]",
@@ -167,6 +174,7 @@ export function WorkspacePanel({
     initialFocusSelector,
     instance,
     isRouted,
+    suspended,
     viewKey,
   ]);
 
@@ -209,7 +217,7 @@ export function WorkspacePanel({
   }, [active, back, canGoBack, outlet, onEscape, requestClose]);
 
   useEffect(() => {
-    if (!active || !outlet) return;
+    if (!active || !outlet || !dismissOnOutside) return;
     let pressedOutside = false;
     let overlayAtPress = false;
     let pointerUrl = "";
@@ -231,7 +239,8 @@ export function WorkspacePanel({
       // overlay unmounted, so the panel must not guess from the click alone —
       // remember that an overlay was open at press time and treat the
       // dismissing click as "close the overlay", not "close the panel".
-      overlayAtPress = isOverlayOpen();
+      const overlay = findOpenOverlay();
+      overlayAtPress = overlay !== undefined && overlay !== panelRef.current;
       pressedOutside =
         event.isPrimary && event.button === 0 && isOutside(event);
     };
@@ -256,7 +265,7 @@ export function WorkspacePanel({
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("click", onClick);
     };
-  }, [active, closePanel, id, outlet]);
+  }, [active, closePanel, dismissOnOutside, id, outlet]);
 
   if ((panelId !== id && !suspended) || !outlet) return null;
 
@@ -274,6 +283,10 @@ export function WorkspacePanel({
       aria-labelledby={ariaLabel ? undefined : titleId}
       data-workspace-panel=""
       hidden={suspended}
+      onFocusCapture={(event) => {
+        if (event.target instanceof HTMLElement)
+          lastFocus.current = event.target;
+      }}
       data-testid={testId}
     >
       {/* A sectioning element scopes the header/footer landmarks so the card

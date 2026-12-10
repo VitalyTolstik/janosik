@@ -40,6 +40,7 @@ export function WipLimitDialog({
       title={t("column.wipLimitDialogTitle", { title: columnTitle })}
       icon={Gauge}
       returnFocusRef={returnFocusRef}
+      dismissOnOutside
       className="sm:max-w-sm"
       contentClassName="flex flex-col gap-3"
     >

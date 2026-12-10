@@ -92,7 +92,12 @@ export function PeopleMenu() {
               size="icon"
               aria-label={label}
               data-testid="people-trigger"
-              className="group relative shrink-0 gap-1 rounded-full border border-border/60 bg-card/60 px-1.5 hover:border-primary/40 hover:bg-card max-lg:h-11 max-lg:w-auto max-lg:min-w-11 lg:h-8 lg:w-auto lg:min-w-8 lg:rounded-full lg:px-2"
+              className={cn(
+                "group relative shrink-0 rounded-full border border-border/60 bg-card/60 hover:border-primary/40 hover:bg-card",
+                users.length <= 1
+                  ? "size-11 p-0 lg:size-8"
+                  : "h-11 w-auto min-w-11 gap-1 px-1.5 lg:h-8 lg:min-w-8 lg:px-2",
+              )}
             >
               {/* The presence faces are the People entry (recommended header):
                   they are decorative inside the button, whose accessible name

@@ -44,6 +44,7 @@ interface WorkspaceDialogProps {
   fill?: boolean;
   hideClose?: boolean;
   nested?: boolean;
+  dismissOnOutside?: boolean;
 }
 
 /** Present a controlled surface in the shared outlet when hosted on a board. */
@@ -99,6 +100,7 @@ function WorkspaceDialogPanel({
   actions,
   fill,
   nested,
+  dismissOnOutside,
 }: WorkspaceDialogProps) {
   const id = useId();
   const { t } = useI18n();
@@ -147,6 +149,7 @@ function WorkspaceDialogPanel({
       closeLabel={closeLabel ?? t("common.close")}
       closeTestId={closeTestId}
       preserveWhenNested
+      dismissOnOutside={dismissOnOutside}
       initialFocusRef={initialFocusRef}
       onBeforeLeave={onBeforeLeave}
       onEscape={onEscape}

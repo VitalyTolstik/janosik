@@ -66,6 +66,7 @@ async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
     title,
     description,
     boardUrl,
+    epicId,
     epicUrl: `${boardUrl}?epic=${epicId}`,
   };
 }
@@ -234,11 +235,87 @@ test("Back from a child restores its epic and Close dismisses both screens", asy
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(criteria).toHaveValue("Unsaved criterion");
+  const nativeWarning = page.waitForEvent("dialog");
+  await page.evaluate(() => {
+    window.setTimeout(() => window.location.reload(), 0);
+  });
+  const warning = await nativeWarning;
+  expect(warning.type()).toBe("beforeunload");
+  await warning.dismiss();
+  await expect(criteria).toHaveValue("Unsaved criterion");
+  await page.screenshot({
+    path: test.info().outputPath("task-spec-kept-after-reload-cancel.png"),
+    animations: "disabled",
+  });
   await closeCard.click();
   await confirm.getByRole("button", { name: "Discard changes" }).click();
   await expect(card).toBeHidden();
   await expect(detail).toBeHidden();
   await expect(page).toHaveURL(boardUrl);
+});
+
+test("restores scroll and row focus for each historical visit to an epic", async ({
+  board,
+  page,
+}) => {
+  const { epicId, epicUrl, title } = await seedEpic(board);
+  const column = await board.column("History");
+  for (let index = 1; index <= 30; index++) {
+    await board.command({
+      type: "ADD_CARD",
+      columnId: column,
+      newCardId: randomUUID(),
+      title: `History child ${index}`,
+      epicId,
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.open(page);
+  await page.goto(epicUrl);
+  const epic = page.getByTestId("epic-detail-panel");
+  const card = page.getByTestId("card-dialog");
+  const scroll = epic.locator('[data-workspace-scroll="self"]');
+  const group = epic.getByRole("button", { name: /^History 30/ });
+  const child = (index: number) =>
+    epic.getByRole("button", { name: `History child ${index}`, exact: true });
+
+  const openVisit = async (index: number) => {
+    if ((await group.getAttribute("aria-expanded")) === "false")
+      await group.click();
+    const row = child(index);
+    await row.scrollIntoViewIfNeeded();
+    await row.focus();
+    const offset = await scroll.evaluate((element) => element.scrollTop);
+    await page.keyboard.press("Enter");
+    await expect(card).toBeVisible();
+    return offset;
+  };
+  const earlier = await openVisit(28);
+  await page.keyboard.press("Control+k");
+  const search = page.getByTestId("global-search-input");
+  await search.fill(title);
+  await page.getByRole("option", { name: new RegExp(title) }).click();
+  await expect(epic).toBeVisible();
+  const later = await openVisit(1);
+  expect(earlier).toBeGreaterThan(later + 200);
+  await page.goBack();
+  await expect(child(1)).toBeFocused();
+  await expect
+    .poll(() => scroll.evaluate((element) => element.scrollTop))
+    .toBe(later);
+  await page.goBack();
+  await expect(search).toBeVisible();
+  await page.goBack();
+  await expect(card).toBeVisible();
+  await page.goBack();
+  await expect(child(28)).toBeFocused();
+  await expect
+    .poll(() => scroll.evaluate((element) => element.scrollTop))
+    .toBe(earlier);
+  await page.screenshot({
+    path: test.info().outputPath("epic-first-history-390.png"),
+    animations: "disabled",
+  });
 });
 
 test("uses board membership for direct links and lets a viewer copy", async ({

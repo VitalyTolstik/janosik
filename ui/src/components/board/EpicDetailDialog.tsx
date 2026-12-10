@@ -96,17 +96,12 @@ export interface EpicDetailPrompt {
 
 /**
  * A child card is a routed screen, so the epic panel unmounts while the card
- * is open. Keep the reader's place (expanded columns and scroll offset) per
- * board + epic, like the reference panel stack, instead of returning to the
- * top with only the default column open.
+ * is open. Keep the reader's place per history entry so a second visit to
+ * the same epic cannot overwrite the first visit's position.
  */
 const EPIC_PANEL_STATE_LIMIT = 50;
 const epicPanelExpanded = new Map<string, Record<string, boolean>>();
 const epicPanelScroll: WorkspaceScrollPositions = new Map();
-
-function epicPanelStateKey(boardId: string, epicId: string) {
-  return `${boardId}:${epicId}`;
-}
 
 function rememberEpicPanelExpanded(
   key: string,
@@ -136,6 +131,7 @@ interface EpicDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   onCopyLink: (epicId: string) => Promise<boolean>;
   onCardOpen: (cardId: string) => void;
+  historyKey: string;
   returnCardId?: string;
   onAddSubtask: (epicId: string, title: string) => void;
   onRequestComplete: (epicId: string) => void;
@@ -241,6 +237,7 @@ export function EpicDetailDialog({
   onOpenChange,
   onCopyLink,
   onCardOpen,
+  historyKey: panelStateKey,
   returnCardId,
   onAddSubtask,
   onRequestComplete,
@@ -258,7 +255,6 @@ export function EpicDetailDialog({
   const { hydrateEpic } = useBoardActions();
   const bodyId = useId();
   const confirmTitleId = useId();
-  const panelStateKey = epicPanelStateKey(board.id, epic.id);
   const scrollRef = useRef<HTMLDivElement>(null);
   const workspace = useOptionalWorkspacePanel();
   useWorkspaceScroll(

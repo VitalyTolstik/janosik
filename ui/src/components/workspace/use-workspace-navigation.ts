@@ -49,6 +49,15 @@ export function useWorkspaceNavigation(board?: {
   const action = useNavigationType();
   const address = useMemo(() => readWorkspaceRoute(location), [location]);
   const { screen, params } = address;
+  const searchUnderlay = useMemo(() => {
+    if (screen?.kind !== "search") return null;
+    const next = new URLSearchParams(location.search);
+    next.delete(WORKSPACE_SEARCH);
+    return readWorkspaceRoute({
+      pathname: location.pathname,
+      search: next.toString(),
+    });
+  }, [location.pathname, location.search, screen?.kind]);
   const global = address.global !== null;
   const workspaceBoardId = params.get(WORKSPACE_BOARD);
   // `/agents` already names its board in `?board=`; do not append a duplicate
@@ -60,6 +69,10 @@ export function useWorkspaceNavigation(board?: {
     from: undefined,
     entries: new Map(),
   }));
+  const [searchReturnFocus, setSearchReturnFocus] = useState<{
+    key: string;
+    selector: string;
+  } | null>(null);
   if (trail.current.location.key !== location.key) {
     const previous = trail.current;
     const entries = new Map(trail.entries);
@@ -187,6 +200,19 @@ export function useWorkspaceNavigation(board?: {
       next.delete(WORKSPACE_SEARCH);
       const opener = shouldRestore ? location.state?.searchOpener : undefined;
       const selector = searchOpenerSelector(opener);
+      if (
+        searchUnderlay?.screen?.kind === "account" &&
+        predecessor?.pathname === location.pathname &&
+        new URLSearchParams(predecessor.search).toString() ===
+          next.toString() &&
+        predecessor.hash === location.hash
+      ) {
+        setSearchReturnFocus(
+          selector ? { key: predecessor.key, selector } : null,
+        );
+        navigate(-1);
+        return;
+      }
       navigate(
         {
           pathname: location.pathname,
@@ -288,7 +314,9 @@ export function useWorkspaceNavigation(board?: {
   const initialFocusSelector =
     action === "REPLACE"
       ? searchOpenerSelector(location.state?.restoreSearchOpener)
-      : undefined;
+      : previousKind === "search" && searchReturnFocus?.key === location.key
+        ? searchReturnFocus.selector
+        : undefined;
   const routePanel: WorkspaceRoutePanel | undefined =
     screen &&
     [
@@ -326,5 +354,5 @@ export function useWorkspaceNavigation(board?: {
         }
       : undefined;
 
-  return { address, routePanel, back, workspaceSearch };
+  return { address, routePanel, back, workspaceSearch, searchUnderlay };
 }

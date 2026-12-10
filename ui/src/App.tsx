@@ -429,17 +429,22 @@ function WorkspaceRoutes() {
     routePanel,
     back,
     workspaceSearch,
+    searchUnderlay,
   } = useWorkspaceNavigation(board);
   const [boardScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const [panelScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const inbox = screen?.kind === "inbox";
   const agents = screen?.kind === "agents" || screen?.kind === "agent";
   const boardAgents = screen?.kind === "board-agents";
-  const accountScreen = screen?.kind === "account" ? screen : null;
+  const underlay = searchUnderlay?.screen;
+  const suspendedAccount = underlay?.kind === "account";
+  const accountScreen =
+    screen?.kind === "account" ? screen : suspendedAccount ? underlay : null;
   const routeKey = workspaceScreenKey(location);
   return (
     <BoardWorkspace
       routePanel={routePanel}
+      suspendedRouteId={suspendedAccount ? "account" : undefined}
       routeKey={routeKey}
       boardSearch={workspaceSearch}
       back={back}
@@ -544,7 +549,12 @@ function WorkspaceRoutes() {
       ) : accountScreen !== null ? (
         <GlobalWorkspacePanel
           scroll={panelScroll}
-          scrollKey={location.pathname + location.search}
+          scrollKey={
+            location.pathname +
+            (suspendedAccount && searchUnderlay
+              ? `?${searchUnderlay.params.toString()}`
+              : location.search)
+          }
           id="account"
           title={t("account.panel.title")}
           icon={UserRound}

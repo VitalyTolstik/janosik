@@ -1,4 +1,10 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { Check, RotateCcw, Upload } from "lucide-react";
 import { DISPLAY_NAME_MAX, type UserAvatarColor } from "@janosik/shared";
 
@@ -30,9 +36,11 @@ import {
 export function ProfileSection({
   onOpenEmailChange,
   suspended = false,
+  changeEmailButtonRef,
 }: {
   onOpenEmailChange: () => void;
   suspended?: boolean;
+  changeEmailButtonRef?: RefObject<HTMLButtonElement>;
 }) {
   const { user, updateUser } = useAuth();
   const { t } = useI18n();
@@ -389,6 +397,7 @@ export function ProfileSection({
               type="button"
               variant="outline"
               data-testid="account-email-change"
+              ref={changeEmailButtonRef}
               className="max-lg:min-h-11"
               onClick={onOpenEmailChange}
             >

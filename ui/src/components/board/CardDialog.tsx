@@ -276,6 +276,15 @@ export function CardDialog({
   const [taskSpecLeave, setTaskSpecLeave] = useState<PanelLeaveDecision | null>(
     null,
   );
+  useEffect(() => {
+    if (!taskSpecDirty || !open) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [open, taskSpecDirty]);
   const handleTaskSpecEditing = useCallback((editing: boolean) => {
     taskSpecEditingRef.current = editing;
   }, []);

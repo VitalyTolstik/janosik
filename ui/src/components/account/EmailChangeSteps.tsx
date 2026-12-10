@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import OTPInput from "react-otp-input";
 import { MailCheck } from "lucide-react";
 
@@ -27,11 +33,13 @@ type Step = "form" | "code";
 export function EmailChangeSteps({
   onExit,
   onDone,
+  emailFieldRef,
 }: {
   /** Leave the nested form (Back to the section / verification step). */
   onExit?: () => void;
   /** A confirmation landed; the caller usually returns to its entry view. */
   onDone?: () => void;
+  emailFieldRef?: RefObject<HTMLInputElement>;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -196,6 +204,7 @@ export function EmailChangeSteps({
             </label>
             <Input
               id="email-change-new"
+              ref={emailFieldRef}
               data-testid="email-change-new"
               type="email"
               autoComplete="email"

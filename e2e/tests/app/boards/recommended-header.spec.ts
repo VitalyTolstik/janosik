@@ -244,6 +244,37 @@ test("global search restores each query and yields to header settings", async ({
   await expect(input).toHaveValue("First history result");
 });
 
+test("keeps the single-avatar People button circular", async ({
+  page,
+  board,
+}) => {
+  await board.open(page);
+  const people = page.getByTestId("people-trigger");
+  for (const width of [640, 768, 1024, 1546]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(people.getByTestId("people-avatar")).toHaveCount(1);
+    await expect
+      .poll(async () => {
+        const box = await people.boundingBox();
+        return box === null ? null : [box.width, box.height];
+      })
+      .toEqual(width < 1024 ? [44, 44] : [32, 32]);
+    await expect(people.getByTestId("people-live-dot")).toBeVisible();
+    if (width === 640 || width === 1546) {
+      await page.screenshot({
+        path: test.info().outputPath(`people-circle-${width}.png`),
+        animations: "disabled",
+      });
+    }
+  }
+  await people.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByTestId("board-menu-trigger").click();
+  await expect(page.getByRole("menuitem", { name: /Members/ })).toBeVisible();
+});
+
 test("recommended header and toolbar structure at 1440", async ({
   page,
   board,

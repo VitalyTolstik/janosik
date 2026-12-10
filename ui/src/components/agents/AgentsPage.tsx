@@ -388,6 +388,11 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
     });
   };
 
+  const focusSection = (value: Section) => {
+    setSection(value);
+    document.getElementById(`agents-tab-${value}`)?.focus();
+  };
+
   const openApproval = useCallback(
     (row: AttentionApprovalRow, mode: "reject" | null = null) => {
       setApprovalIntent(mode);
@@ -439,8 +444,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
               : -1;
     if (next < 0) return;
     event.preventDefault();
-    setSection(SECTIONS[next]);
-    document.getElementById(`agents-tab-${SECTIONS[next]}`)?.focus();
+    focusSection(SECTIONS[next]);
   };
 
   const clearFilters = useCallback(() => {
@@ -1879,7 +1883,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                       <>
                         {showAllClear ? (
                           <AllClear
-                            onViewSessions={() => setSection("sessions")}
+                            onViewSessions={() => focusSection("sessions")}
                           />
                         ) : null}
                         {!showAllClear ||

@@ -36,6 +36,7 @@ export function BoardWorkspace({
   chrome,
   children,
   routePanel,
+  suspendedRouteId,
   routeKey: screenKey = "",
   boardSearch = "",
   back,
@@ -44,6 +45,7 @@ export function BoardWorkspace({
   chrome: ReactNode;
   children?: ReactNode;
   routePanel?: WorkspaceRoutePanel;
+  suspendedRouteId?: string;
   routeKey?: string;
   boardSearch?: string;
   back?: () => void;
@@ -69,12 +71,13 @@ export function BoardWorkspace({
   const pageInert = open && mobile;
   const suspendedIds = useMemo(() => {
     const ids: string[] = [];
+    if (suspendedRouteId) ids.push(suspendedRouteId);
     if (current?.open && routePanel) ids.push(routePanel.id);
     for (let parent = current?.parent; parent; parent = parent.parent) {
       ids.push(parent.id);
     }
     return ids;
-  }, [current, routePanel]);
+  }, [current, routePanel, suspendedRouteId]);
 
   const registerLeaveGuard = useCallback((guard: PanelLeaveGuard) => {
     leaveGuard.current = guard;

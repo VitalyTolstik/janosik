@@ -36,6 +36,7 @@ export function RenameColumnDialog({
       title={t("column.renameDialogTitle")}
       icon={Pencil}
       returnFocusRef={returnFocusRef}
+      dismissOnOutside
       className="sm:max-w-sm"
       contentClassName="flex flex-col gap-3"
     >
