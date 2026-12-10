@@ -35,7 +35,10 @@ export function CardReference({
         </span>
       ) : null}
       {displayTitle ? (
-        <span className={cn("min-w-0 truncate", titleClassName)}>
+        <span
+          data-testid="card-reference-title"
+          className={cn("min-w-0 truncate", titleClassName)}
+        >
           <CardReferenceText value={displayTitle} query={query} />
         </span>
       ) : null}

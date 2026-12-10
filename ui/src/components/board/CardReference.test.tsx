@@ -13,7 +13,9 @@ describe("CardReference", () => {
     const { getByTitle } = render(
       <CardReference issueKey={issueKey} title={title} />,
     );
-    const reference = getByTitle(title);
+    const reference = getByTitle(
+      [issueKey, displayTitle].filter(Boolean).join(" · "),
+    );
     expect(
       Array.from(reference.children, (element) => element.textContent),
     ).toEqual([issueKey, displayTitle].filter(Boolean));

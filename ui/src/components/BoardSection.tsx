@@ -79,7 +79,7 @@ import { boardBackgroundById } from "@/types/board-background";
 import { cardReferenceTitle, hasCard } from "@/utils/card-nav";
 import type { EpicCopyAction, EpicSurfaceHandler } from "@/utils/epic-actions";
 import { appShareUrl } from "@/utils/app-path";
-import { copyText, markdownLink } from "@/utils/clipboard";
+import { copyText, privateMarkdownLink } from "@/utils/clipboard";
 import { createId } from "@/utils/id";
 import {
   filterCardIds,
@@ -761,7 +761,7 @@ export function BoardSection() {
       const value = keyOnly
         ? key
         : action === "copy-named-link" && epic
-          ? markdownLink(
+          ? privateMarkdownLink(
               [key, cardReferenceTitle(epic.title, key)]
                 .filter(Boolean)
                 .join(" · "),

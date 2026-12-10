@@ -104,6 +104,24 @@ test("announces an epic-only search result and opens the epic", async ({
   await expect(page).toHaveURL(epicUrl);
 });
 
+test("opens both epic links after the board is archived", async ({
+  board,
+  page,
+}) => {
+  const { title, epicKeyUrl, epicUrl } = await seedEpic(board);
+  await board.open(page);
+  await board.command({ type: "ARCHIVE_BOARD" });
+  for (const url of [epicKeyUrl, epicUrl]) {
+    await page.goto(url);
+    const panel = page.getByTestId("epic-detail-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(title);
+    await expect(
+      panel.getByRole("button", { name: "Add subtask" }),
+    ).toHaveCount(0);
+  }
+});
+
 test("copies the epic URL, opens a middle-click tab, and follows board history", async ({
   board,
   context,
@@ -171,7 +189,7 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
     .click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`[${epicKey} · ${title}](${epicKeyUrl})`);
+    .toBe(`[${epicKey} · ${title}](${epicKeyUrl}#janosik-private-reference)`);
 
   const newTab = context.waitForEvent("page");
   await name.click({ button: "middle" });

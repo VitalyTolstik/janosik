@@ -90,7 +90,7 @@ import {
   QUOTA_WARNING_BYTES,
   type DebouncedPersistence,
 } from "@/utils/persistence";
-import { routes } from "@/routes";
+import { EPIC_DETAIL_PARAM, EPIC_KEY_PARAM, routes } from "@/routes";
 import {
   readWorkspaceRoute,
   WORKSPACE_BOARD,
@@ -763,10 +763,20 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
   const cardKeyParam = searchParams.get(CARD_KEY_PARAM);
+  const epicParam = searchParams.get(EPIC_DETAIL_PARAM);
+  const epicKeyParam = searchParams.get(EPIC_KEY_PARAM);
   // INBOX-11: an archived inbox row may open the board without a card (for a
   // multi-card assignment batch). `archived=1` is the explicit safe route;
   // the card link remains the preferred, tighter deep link.
   const archivedView = searchParams.get("archived") === "1";
+  const canViewArchivedBoard = useCallback(
+    (candidate: Board) =>
+      archivedView ||
+      Boolean(cardKeyParam || epicKeyParam) ||
+      hasCard(candidate, cardParam) ||
+      candidate.epics?.some(({ id }) => id === epicParam) === true,
+    [archivedView, cardKeyParam, cardParam, epicKeyParam, epicParam],
+  );
   const address = readWorkspaceRoute(location);
   const [recentBoardId, setRecentBoardId] = useState<string>();
   const workspaceBoardId = address.params.get(WORKSPACE_BOARD);
@@ -791,11 +801,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const board = routeBoardId
     ? state.find(
         (b) =>
-          b.id === routeBoardId &&
-          (!b.archivedAt ||
-            hasCard(b, cardParam) ||
-            cardKeyParam ||
-            archivedView),
+          b.id === routeBoardId && (!b.archivedAt || canViewArchivedBoard(b)),
       )
     : undefined;
   if (board && board.id !== recentBoardId) setRecentBoardId(board.id);
@@ -1482,15 +1488,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       ? state.find((b) => b.id === routeBoardId)
       : undefined;
     if (routed && !routed.archivedAt) return;
-    // Viewing an archived board is allowed only via an explicit ?card=
-    // deep-link onto one of its cards (global search) or the inbox's
-    // `?archived=1` safe route for a row without a single live card.
-    if (
-      routed?.archivedAt &&
-      (hasCard(routed, cardParam) || cardKeyParam || archivedView)
-    ) {
-      return;
-    }
+    // A card or epic reference and the explicit archive view retain access
+    // to the archived board in read-only mode.
+    if (routed?.archivedAt && canViewArchivedBoard(routed)) return;
     // Only the home route and archived boards redirect; anything else — an
     // unknown path, or a board id that is not ours — is a 404.
     const isHome = location.pathname === routes.home;
@@ -1515,8 +1515,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     location.pathname,
     navigate,
     cardParam,
-    cardKeyParam,
-    archivedView,
+    canViewArchivedBoard,
     syncStatus,
     homeRedirectPaused,
     globalWorkspace,

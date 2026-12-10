@@ -952,6 +952,7 @@ export class MaintenanceService {
       select: {
         id: true,
         title: true,
+        issueKey: true,
         claimedBy: true,
         claimedByTokenId: true,
         claimedBySessionId: true,
@@ -983,6 +984,7 @@ export class MaintenanceService {
             boardId: string;
             cardId: string;
             cardTitle: string;
+            cardIssueKey: string | null;
             claimedBy: string | null;
             agentName: string | null;
             leaseUntil: Date;
@@ -1013,6 +1015,7 @@ export class MaintenanceService {
               boardId,
               cardId: card.id,
               cardTitle: card.title,
+              cardIssueKey: card.issueKey,
               claimedBy: card.claimedBy,
               agentName: session?.name ?? session?.clientName ?? null,
               leaseUntil,

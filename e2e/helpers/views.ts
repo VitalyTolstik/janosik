@@ -103,7 +103,8 @@ export function tableRow(page: Page, title: string): Locator {
 export function unscheduledCard(page: Page, title: string): Locator {
   return page
     .getByTestId("unscheduled-list")
-    .getByRole("button", { name: title, exact: true });
+    .getByRole("button")
+    .filter({ has: page.getByText(title, { exact: true }) });
 }
 
 /**

@@ -202,6 +202,7 @@ try {
     { cardId: largeCardId },
     {
       card: board.cards[largeCardId],
+      cardPath: `/board/${boardId}?cardKey=${created.issueKey}`,
       columnId,
       columnTitle: "Clear twice",
     },

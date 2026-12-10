@@ -32,14 +32,14 @@ describe("card-nav under a deploy base", () => {
     const card = {
       id: "c-1",
       issueKey: "JC-151",
-      title: "jc-151 · Fix [retry]",
+      title: "jc-151 · Fix [retry] <team> &amp;",
     };
 
     expect(cardPath("b-1", card.id, card.issueKey)).toBe(
       "/board/b-1?cardKey=JC-151",
     );
     expect(namedCardLink("b-1", card)).toBe(
-      `[JC-151 · Fix \\[retry\\]](${window.location.origin}/app/board/b-1?cardKey=JC-151)`,
+      `[JC-151 · Fix \\[retry\\] &lt;team&gt; &amp;amp;](${window.location.origin}/app/board/b-1?cardKey=JC-151#janosik-private-reference)`,
     );
   });
 

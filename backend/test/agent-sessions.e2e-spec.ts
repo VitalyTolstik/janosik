@@ -560,7 +560,11 @@ describe("Agent sessions and attribution (e2e)", () => {
     const heartbeat = await server()
       .post(`/api/v1/boards/${boardId}/agent-sessions/${started.id}/heartbeat`)
       .set(auth(tokenA))
-      .send({ status: "idle", summary: "reading the board" })
+      .send({
+        status: "idle",
+        summary: "reading the board",
+        currentCardId: cardId,
+      })
       .expect(200);
     expect(heartbeat.body.status).toBe("idle");
     expect(heartbeat.body.summary).toBe("reading the board");
@@ -600,6 +604,28 @@ describe("Agent sessions and attribution (e2e)", () => {
       .set(auth(tokenA))
       .expect(200);
     expect(detail.body.status).toBe("completed");
+    const { issueKey } = await prisma.card.findUniqueOrThrow({
+      where: { id: cardId },
+      select: { issueKey: true },
+    });
+    expect(issueKey).toBeTruthy();
+    expect(detail.body).toMatchObject({
+      cardIssueKey: issueKey,
+      cardTitle: "Agent task",
+    });
+    const list = await server()
+      .get("/api/v1/boards/" + boardId + "/agent-sessions")
+      .set(auth(session))
+      .expect(200);
+    expect(list.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: started.id,
+          cardIssueKey: issueKey,
+          cardTitle: "Agent task",
+        }),
+      ]),
+    );
   });
 
   it("allows a board ADMIN browser session to end a session", async () => {

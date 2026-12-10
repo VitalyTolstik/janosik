@@ -50,6 +50,17 @@ describe("sanitizeMarkdownForImport", () => {
     expect(expectNoHtml("<script>alert(1)</script>")).toBe("alert(1)");
   });
 
+  it("keeps literal angle brackets in a saved link label", () => {
+    const markdown =
+      "[JC-007 · View \\<review> &amp;amp;](https://example.com)";
+    expect(expectNoHtml(markdown)).toBe(
+      "[JC-007 · View &lt;review> &amp;amp;](https://example.com)",
+    );
+    expect(expectNoHtml("double backslash \\\\<review>")).toBe(
+      "double backslash \\\\",
+    );
+  });
+
   it("leaves normal markdown untouched", () => {
     const md = [
       "# Title",

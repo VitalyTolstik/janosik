@@ -8,7 +8,7 @@ import {
 } from "@janosik/shared";
 
 import { appPath, appShareUrl } from "./app-path";
-import { markdownLink } from "./clipboard";
+import { privateMarkdownLink } from "./clipboard";
 
 export { CARD_KEY_PARAM } from "@janosik/shared";
 
@@ -74,12 +74,11 @@ export function cardReferenceTitle(title: string, issueKey?: string): string {
 export function namedCardLink(
   boardId: string,
   card: Pick<Card, "id" | "title" | "issueKey">,
-  fragment = "",
 ): string {
-  const url = appShareUrl(cardPath(boardId, card.id, card.issueKey)) + fragment;
+  const url = appShareUrl(cardPath(boardId, card.id, card.issueKey));
   const title = cardReferenceTitle(card.title, card.issueKey);
   const label = [card.issueKey, title].filter(Boolean).join(" · ");
-  return markdownLink(label, url);
+  return privateMarkdownLink(label, url);
 }
 
 /** The deep link that opens a board with the card dialog up. */

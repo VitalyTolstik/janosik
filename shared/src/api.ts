@@ -1231,6 +1231,9 @@ export interface AgentSessionDto {
   model: string | null;
   status: AgentSessionStatus;
   currentCardId: string | null;
+  /** Member-facing context for the current card, when it still exists. */
+  cardIssueKey?: string;
+  cardTitle?: string | null;
   currentRunId: string | null;
   startedAt: number;
   lastHeartbeatAt: number;
@@ -2392,7 +2395,6 @@ export interface AgentsOverviewSessionItem extends AgentSessionDto {
   boardRole: BoardRole;
   tokenName: string | null;
   cardTitle: string | null;
-  cardIssueKey?: string;
 }
 
 /** One run row in the overview, decorated for the global list. */
@@ -2718,6 +2720,8 @@ export interface AttentionNotificationDto {
   cardId: string | null;
   /** Stable member-only key for a live card on the row's board. */
   cardIssueKey?: string;
+  /** Current title of the same visible card, when available. */
+  cardTitle?: string;
   /**
    * Resolved on list: whether `cardId` still points at a live card on the
    * row's board. Legacy rows without a resolvable card report `deleted`, so

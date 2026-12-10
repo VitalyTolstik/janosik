@@ -4453,6 +4453,9 @@ components:
         cardIssueKey:
           type: string
           description: Stable key of the live card, restricted to board members.
+        cardTitle:
+          type: string
+          description: Current title of the live card, when available.
         cardState:
           type: [string, "null"]
           enum: [live, deleted, null]
@@ -7633,6 +7636,12 @@ components:
           $ref: "#/components/schemas/AgentSessionStatus"
         currentCardId:
           type: [string, "null"]
+        cardIssueKey:
+          type: string
+          description: Key of the current card on this board, when available.
+        cardTitle:
+          type: [string, "null"]
+          description: Member-facing title of the current card, when available.
         currentRunId:
           type: [string, "null"]
         startedAt:
@@ -8106,9 +8115,6 @@ components:
               type: [string, "null"]
             cardTitle:
               type: [string, "null"]
-            cardIssueKey:
-              type: string
-              description: Key of the session's current card when available.
     AgentsOverviewRunItem:
       allOf:
         - $ref: "#/components/schemas/AgentRun"

@@ -609,11 +609,13 @@ export class AgentSessionsService {
       },
       orderBy: { startedAt: "desc" },
     });
-    const tokens = await this.tokenPauseContexts(
-      rows.map((row) => row.apiTokenId),
-    );
-    return rows.map((row) =>
-      toAgentSessionDto(
+    const [tokens, cards] = await Promise.all([
+      this.tokenPauseContexts(rows.map((row) => row.apiTokenId)),
+      this.sessionCardContexts(boardId, rows),
+    ]);
+    const now = Date.now();
+    return rows.map((row) => ({
+      ...toAgentSessionDto(
         row,
         {
           ...(tokens.get(row.apiTokenId) ?? {
@@ -622,17 +624,51 @@ export class AgentSessionsService {
           }),
           boardPausedAt: board.agentsPausedAt,
         },
-        Date.now(),
+        now,
       ),
-    );
+      ...(row.currentCardId === null ? {} : cards.get(row.currentCardId)),
+    }));
   }
 
-  /** `GET /boards/:id/agent-sessions/:sessionId` — any board member. */
+  /** GET /boards/:id/agent-sessions/:sessionId — any board member. */
   async get(boardId: string, sessionId: string): Promise<AgentSessionDto> {
     const session = await this.loadOnBoard(boardId, sessionId);
-    return this.toDto(
-      session,
-      await this.tokenPauseContextById(session.apiTokenId),
+    const [token, cards] = await Promise.all([
+      this.tokenPauseContextById(session.apiTokenId),
+      this.sessionCardContexts(boardId, [session]),
+    ]);
+    return {
+      ...(await this.toDto(session, token)),
+      ...(session.currentCardId === null
+        ? {}
+        : cards.get(session.currentCardId)),
+    };
+  }
+
+  private async sessionCardContexts(
+    boardId: string,
+    sessions: readonly Pick<AgentSession, "currentCardId">[],
+  ): Promise<Map<string, Pick<AgentSessionDto, "cardTitle" | "cardIssueKey">>> {
+    const ids = [
+      ...new Set(
+        sessions.flatMap(({ currentCardId }) =>
+          currentCardId === null ? [] : [currentCardId],
+        ),
+      ),
+    ];
+    if (ids.length === 0) return new Map();
+    const cards = await this.prisma.card.findMany({
+      where: { id: { in: ids }, deletedAt: null, column: { boardId } },
+      select: { id: true, title: true, issueKey: true },
+    });
+    return new Map(
+      cards.map(({ id, title, issueKey }) => [
+        id,
+        {
+          cardTitle: title,
+          ...(issueKey === null ? {} : { cardIssueKey: issueKey }),
+        },
+      ]),
     );
   }
 

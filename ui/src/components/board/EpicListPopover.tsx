@@ -167,7 +167,7 @@ function EpicListContent({
       (tab === "all" || entry.epic.status === tab) &&
       (needle === "" ||
         entry.epic.title.toLocaleLowerCase().includes(needle) ||
-        entry.code.toLocaleLowerCase().includes(needle)),
+        entry.code.toLowerCase() === needle),
   );
   const empty =
     needle !== ""

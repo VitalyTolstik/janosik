@@ -21,7 +21,7 @@ test("inserts a named private link in a description and a comment", async ({
 }) => {
   const todo = await board.column("Todo");
   const source = await board.card(todo, "Plan follow-up");
-  const title = "Release [QA] (next) _first_";
+  const title = "Release [QA] (next) _first_ <review> &amp;";
   const target = await board.card(todo, title);
   const issueKey = (await getBoard(board.api, board.id)).cards[target]
     ?.issueKey;
@@ -35,7 +35,7 @@ test("inserts a named private link in a description and a comment", async ({
   const description = dialog
     .locator(".janosik-md-content[contenteditable=true]")
     .first();
-  await description.fill("Before ");
+  await description.fill("Before!");
   const insertLink = async () => {
     const picker = page.getByRole("dialog", { name: "Insert Janosik link" });
     await picker.getByRole("searchbox").fill(issueKey!.toLowerCase());
@@ -56,6 +56,7 @@ test("inserts a named private link in a description and a comment", async ({
   await expect(description).toContainText("Before");
 
   const composer = dialog.getByTestId("comment-input");
+  await composer.locator("[contenteditable=true]").fill("Check!");
   await composer
     .getByRole("button", { name: "Insert Janosik link", exact: true })
     .click();

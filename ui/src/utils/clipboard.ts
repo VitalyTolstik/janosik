@@ -1,3 +1,5 @@
+import { PRIVATE_REFERENCE_FRAGMENT } from "@janosik/shared";
+
 /**
  * Copy text to the clipboard with a legacy fallback.
  *
@@ -86,13 +88,17 @@ export function copyTextWithTextarea(text: string): boolean {
   return copied;
 }
 
-/** Markdown label and URL for paste into comments and descriptions. */
-export function markdownLink(label: string, url: string): string {
+/** Named member link that public descriptions and comments can redact. */
+export function privateMarkdownLink(label: string, url: string): string {
   const text = label
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
     .replace(/\s*[\r\n]+\s*/g, " ")
     .replace(/[\\[\]*_~`]/g, "\\$&");
-  const destination = url.replace(/[()<>\s]/g, (char) =>
-    encodeURIComponent(char).replace("(", "%28").replace(")", "%29"),
+  const destination = (url + PRIVATE_REFERENCE_FRAGMENT).replace(
+    /[()<>\s]/g,
+    (char) => encodeURIComponent(char).replace("(", "%28").replace(")", "%29"),
   );
   return "[" + text + "](" + destination + ")";
 }

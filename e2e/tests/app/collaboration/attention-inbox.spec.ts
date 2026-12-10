@@ -1,5 +1,6 @@
 import { test, expect } from "@/fixtures/member.js";
 import { login } from "@/fixtures/auth.js";
+import { getBoard } from "@/helpers/boards.js";
 import { createAgentSession } from "@/helpers/agents.js";
 import { appUrl } from "@/helpers/urls.js";
 
@@ -17,6 +18,8 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
 }) => {
   const column = await board.column("Todo");
   const card = await board.card(column, "Blocked card");
+  const issueKey = (await getBoard(board.api, board.id)).cards[card]?.issueKey;
+  expect(issueKey).toBeTruthy();
   const agent = await createAgentSession(playwright, board, testIp, {
     tokenName: "Attention agent",
     sessionName: "Blocker session",
@@ -51,7 +54,7 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     const link = rows.first().getByTestId("inbox-row-link");
     await expect(link).toHaveAttribute(
       "href",
-      new RegExp(`/board/${board.id}\\?card=${card}$`),
+      new RegExp(`/board/${board.id}\\?cardKey=${issueKey}$`),
     );
 
     // Plain click: mark read, then the existing card deep link.
@@ -136,6 +139,8 @@ test("archived-board mention and assignment rows link and copy a live card deep 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const column = await board.column("Todo");
   const card = await board.card(column, "Archived board card");
+  const issueKey = (await getBoard(board.api, board.id)).cards[card]?.issueKey;
+  expect(issueKey).toBeTruthy();
 
   const mentioned = await member.api.post(`/api/v1/cards/${card}/comments`, {
     data: {
@@ -143,6 +148,7 @@ test("archived-board mention and assignment rows link and copy a live card deep 
     },
   });
   expect(mentioned.status(), await mentioned.text()).toBe(201);
+  const { id: commentId } = (await mentioned.json()) as { id: string };
   await member.command({
     type: "SET_CARD_ASSIGN",
     cardId: card,
@@ -163,12 +169,18 @@ test("archived-board mention and assignment rows link and copy a live card deep 
   const assignmentRow = page.locator(
     '[data-testid="inbox-row"][data-attention-type="card.assigned"]',
   );
+  const assignmentContext = assignmentRow.getByTestId("inbox-card-context");
+  await expect(assignmentContext).toContainText(issueKey!);
+  await expect(assignmentContext).toContainText("Archived board card");
   for (const row of [mentionRow, assignmentRow]) {
     const href = await row.getByTestId("inbox-row-link").getAttribute("href");
     expect(href).not.toBeNull();
     const target = new URL(href!, appUrl);
     expect(target.pathname).toContain(`/board/${board.id}`);
-    expect(target.searchParams.get("card")).toBe(card);
+    expect(target.searchParams.get("cardKey")).toBe(issueKey);
+    expect(target.searchParams.get("comment")).toBe(
+      row === mentionRow ? commentId : null,
+    );
   }
 
   // Copy-link returns the same safe card deep link, not a bare archive URL.
@@ -177,7 +189,7 @@ test("archived-board mention and assignment rows link and copy a live card deep 
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const copiedTarget = new URL(copied);
   expect(copiedTarget.pathname).toContain(`/board/${board.id}`);
-  expect(copiedTarget.searchParams.get("card")).toBe(card);
+  expect(copiedTarget.searchParams.get("cardKey")).toBe(issueKey);
 
   // The archived board is read-only but reachable via the explicit card link.
   await page.goto(copied);

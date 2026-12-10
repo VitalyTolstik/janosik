@@ -261,7 +261,13 @@ export function useAgentSessions(): AgentSessionsState {
         return [...current, session];
       }
       const next = [...current];
-      next[index] = session;
+      const previous = current[index];
+      // Pause/resume replies omit card display fields. Keep the last
+      // confirmed context while the session still points to the same card.
+      next[index] =
+        previous.currentCardId === session.currentCardId
+          ? { ...previous, ...session }
+          : session;
       return next;
     });
   }, []);
@@ -326,8 +332,8 @@ export function useAgentSessions(): AgentSessionsState {
         ...session,
         boardTitle: board?.title ?? session.boardId,
         boardRole: board?.role ?? "VIEWER",
-        cardTitle: card?.title ?? null,
-        cardIssueKey: card?.issueKey,
+        cardTitle: session.cardTitle ?? card?.title ?? null,
+        cardIssueKey: session.cardIssueKey ?? card?.issueKey,
         tokenName:
           session.tokenName ?? tokenById.get(session.apiTokenId) ?? null,
         // `listTokens` is session-only and returns the caller's own keys;

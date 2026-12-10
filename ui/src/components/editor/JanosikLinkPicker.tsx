@@ -1,11 +1,7 @@
 import { ButtonWithTooltip, type MDXEditorMethods } from "@mdxeditor/editor";
 import { type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "lucide-react";
-import {
-  cardIssueKeyNumber,
-  formatEpicIssueKey,
-  PRIVATE_REFERENCE_FRAGMENT,
-} from "@janosik/shared";
+import { cardIssueKeyNumber, formatEpicIssueKey } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
 import { CardReference } from "@/components/board/CardReference";
@@ -22,7 +18,8 @@ import { routes } from "@/routes";
 import { useOptionalBoardState } from "@/store/BoardContext";
 import { appShareUrl } from "@/utils/app-path";
 import { namedCardLink } from "@/utils/card-nav";
-import { markdownLink } from "@/utils/clipboard";
+import { privateMarkdownLink } from "@/utils/clipboard";
+import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
 
 import { JanosikLinkEditorContext } from "./janosik-link-context";
 
@@ -151,11 +148,7 @@ function JanosikLinkPicker({
         const card = isApiEnabled()
           ? (await api.getBoardCardDetail(target.boardId, target.id)).card
           : { id: target.id, title: target.title, issueKey: target.issueKey };
-        markdown = namedCardLink(
-          target.boardId,
-          card,
-          PRIVATE_REFERENCE_FRAGMENT,
-        );
+        markdown = namedCardLink(target.boardId, card);
       } else {
         const epic = isApiEnabled()
           ? (await api.getBoardEpicDetail(target.boardId, target.id)).epic
@@ -168,10 +161,9 @@ function JanosikLinkPicker({
           epic.issueNumber === undefined
             ? undefined
             : formatEpicIssueKey(epic.issueNumber);
-        markdown = markdownLink(
+        markdown = privateMarkdownLink(
           [key, epic.title].filter(Boolean).join(" · "),
-          appShareUrl(routes.epic(target.boardId, epic.id, epic.issueNumber)) +
-            PRIVATE_REFERENCE_FRAGMENT,
+          appShareUrl(routes.epic(target.boardId, epic.id, epic.issueNumber)),
         );
       }
       if (request.current !== attempt) return;
@@ -269,7 +261,10 @@ function JanosikLinkPicker({
           const markdown = insert.current;
           insert.current = null;
           editor.current?.focus(
-            () => editor.current?.insertMarkdown(markdown),
+            () =>
+              editor.current?.insertMarkdown(
+                sanitizeMarkdownForImport(markdown),
+              ),
             { defaultSelection: "rootEnd", preventScroll: true },
           );
         }}
