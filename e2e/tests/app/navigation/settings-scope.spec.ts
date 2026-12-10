@@ -2,6 +2,38 @@ import { test, expect } from "@/fixtures/board.js";
 import { createExtraBoard } from "@/helpers/boards.js";
 import { openBoardSettings } from "@/helpers/header.js";
 
+test("settings sections survive Search and reload without adding history", async ({
+  page,
+  board,
+}) => {
+  await board.open(page);
+  const boardUrl = page.url();
+  const dialog = await openBoardSettings(page);
+  const keys = dialog.getByRole("tab", { name: "Card keys" });
+  const agents = dialog.getByRole("tab", { name: "Agents & automation" });
+
+  await keys.click();
+  await expect(page).toHaveURL(/[?&]settings=keys(?:&|$)/);
+  await page.goBack();
+  await expect(page).toHaveURL(boardUrl);
+  await expect(dialog).toBeHidden();
+
+  await openBoardSettings(page);
+  await keys.click();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("combobox", {
+    name: "Search cards, epics, and boards",
+  });
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await expect(keys).toHaveAttribute("aria-selected", "true");
+
+  await agents.click();
+  await expect(page).toHaveURL(/[?&]settings=agents(?:&|$)/);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(agents).toHaveAttribute("aria-selected", "true");
+});
+
 test("forced board switch on a phone focuses the Board menu, not BODY", async ({
   page,
   board,
@@ -42,6 +74,11 @@ test("switching boards closes the settings draft before another board can save",
   await dialog.getByTestId("workflow-enabled").click();
   await dialog.getByTestId("workflow-tab-matrix").click();
   await dialog.getByTestId(`workflow-cell-${backlog}-${doing}`).click();
+  await expect(dialog.getByTestId("workflow-save")).toBeEnabled();
+
+  await dialog.getByRole("tab", { name: "Card keys" }).click();
+  await expect(page).toHaveURL(/[?&]settings=keys(?:&|$)/);
+  await workflow.click();
   await expect(dialog.getByTestId("workflow-save")).toBeEnabled();
 
   await page.keyboard.press("Control+k");

@@ -29,6 +29,8 @@ interface BoardSettingsDialogProps {
   routed?: boolean;
   onOpenChange: (open: boolean) => void;
   initialSection?: BoardSettingsSectionId;
+  section?: BoardSettingsSectionId;
+  onSectionChange?: (section: BoardSettingsSectionId) => void;
   /** Opens the board Agent Control on Live, keeping the board deep link. */
   onOpenLiveControls?: () => void;
 }
@@ -44,6 +46,8 @@ export function BoardSettingsDialog({
   routed,
   onOpenChange,
   initialSection = "workflow",
+  section: routedSection,
+  onSectionChange,
   onOpenLiveControls,
 }: BoardSettingsDialogProps) {
   const { t } = useI18n();
@@ -64,11 +68,11 @@ export function BoardSettingsDialog({
   const [policyDirty, setPolicyDirty] = useState(false);
   const [policyNeverSaved, setPolicyNeverSaved] = useState(false);
   const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
-  const [section, setSection] =
+  const [localSection, setLocalSection] =
     useState<BoardSettingsSectionId>(initialSection);
-  const [policyMounted, setPolicyMounted] = useState(
-    initialSection === "agents",
-  );
+  const section = routedSection ?? localSection;
+  const [policyMounted, setPolicyMounted] = useState(section === "agents");
+  if (section === "agents" && !policyMounted) setPolicyMounted(true);
   const dirty = workflowDirty || policyDirty;
   const boardId = board?.id;
   const boardTitle = board?.title;
@@ -120,11 +124,6 @@ export function BoardSettingsDialog({
           : undefined,
     },
   ];
-
-  const selectSection = (next: BoardSettingsSectionId) => {
-    if (next === "agents") setPolicyMounted(true);
-    setSection(next);
-  };
 
   const save = async (
     workflow: BoardWorkflow | undefined,
@@ -207,7 +206,7 @@ export function BoardSettingsDialog({
         subtitle={t("board.settings.shell.subtitle")}
         sections={sections}
         section={section}
-        onSectionChange={selectSection}
+        onSectionChange={onSectionChange ?? setLocalSection}
         dirty={dirty}
         saving={saving}
         savedLabel={

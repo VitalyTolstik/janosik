@@ -534,7 +534,21 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
             key={settingsBoardId}
             open
             routed
-            initialSection={address.screen.section}
+            section={address.screen.section}
+            onSectionChange={(section) => {
+              const next = copySearchParamsWithoutLanguageHandoff(
+                location.search,
+              );
+              next.set(BOARD_SETTINGS, section);
+              navigate(
+                {
+                  pathname: location.pathname,
+                  search: next.toString(),
+                  hash: location.hash,
+                },
+                { replace: true, state: location.state },
+              );
+            }}
             onOpenChange={(open) => {
               if (!open) workspaceController?.routed?.close(true);
             }}
