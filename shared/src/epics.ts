@@ -9,6 +9,14 @@ export function formatEpicIssueKey(issueNumber: number): string {
   return `EP-${issueNumber}`;
 }
 
+/** Only canonical numeric keys are resolved; title search still accepts substrings. */
+export function parseEpicIssueKey(value: string): number | undefined {
+  const match = /^EP-([1-9][0-9]*)$/i.exec(value.trim());
+  if (!match) return undefined;
+  const number = Number(match[1]);
+  return Number.isSafeInteger(number) ? number : undefined;
+}
+
 export function epicOf(
   board: Pick<Board, "epics">,
   id: string | null | undefined,

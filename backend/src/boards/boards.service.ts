@@ -25,6 +25,7 @@ import {
   DEFAULT_BOARD_AGENT_POLICY,
   LIMITS,
   parseCommentMentions,
+  parseEpicIssueKey,
   parseExport,
   parseExportValue,
   serializeExport,
@@ -640,7 +641,7 @@ export class BoardsService {
           ...cardWhere,
           OR: [{ title: contains }, { description: contains }, { issueKey }],
         },
-        select: { id: true },
+        select: { id: true, issueKey: true },
       }),
       this.prisma.checklistItem.findMany({
         where: {
@@ -671,6 +672,7 @@ export class BoardsService {
       seenIds.add(cardId);
       ids.push(cardId);
     };
+    for (const card of cards) if (card.issueKey === issueKey) addId(card.id);
     for (const card of cards) addId(card.id);
     for (const item of checklistItems) addId(item.checklist.cardId);
     for (const comment of comments) addId(comment.cardId);
@@ -790,10 +792,10 @@ export class BoardsService {
       matches.push(match);
     };
     const needle = query.toLowerCase();
+    for (const card of issueKeyCards) {
+      addMatch({ cardId: card.id, matchIn: "issueKey" });
+    }
     for (const card of detailCards) {
-      if (card.issueKey?.toUpperCase() === issueKey) {
-        addMatch({ cardId: card.id, matchIn: "issueKey" });
-      }
       if (card.title.toLowerCase().includes(needle)) {
         addMatch({ cardId: card.id, matchIn: "title" });
       }
@@ -881,12 +883,14 @@ export class BoardsService {
     // more. The detail lists stay bounded; the two cheap aggregate reads keep
     // `total` honest when more than 200 rows match.
     const issueKeyQuery = query.toUpperCase();
+    const epicIssueNumber = parseEpicIssueKey(query);
     const [
       descriptionCards,
       checklistItems,
       descriptionTotal,
       checklistCards,
       issueKeyCards,
+      epicKeyMatches,
     ] = await Promise.all([
       this.prisma.card.findMany({
         where: { ...cardWhere, description: contains },
@@ -970,6 +974,24 @@ export class BoardsService {
         },
         take: WORKSPACE_SEARCH_LIMIT,
       }),
+      epicIssueNumber === undefined
+        ? []
+        : this.prisma.epic.findMany({
+            where: {
+              issueNumber: BigInt(epicIssueNumber),
+              deletedAt: null,
+              board: { ...board, archivedAt: null },
+            },
+            select: {
+              id: true,
+              issueNumber: true,
+              title: true,
+              boardId: true,
+              board: { select: { title: true } },
+            },
+            orderBy: { boardId: "asc" },
+            take: WORKSPACE_SEARCH_LIMIT,
+          }),
     ]);
 
     // One row per card+kind before the cap: 200 comments on one card become
@@ -1142,7 +1164,11 @@ export class BoardsService {
           attachmentId: attachment.id,
         },
       })),
-    ].sort((a, b) => b.at - a.at);
+    ].sort(
+      (a, b) =>
+        Number(b.match.matchIn === "issueKey") -
+          Number(a.match.matchIn === "issueKey") || b.at - a.at,
+    );
 
     const matches: WorkspaceSearchMatch[] = [];
     const seen = new Set<string>();
@@ -1160,6 +1186,17 @@ export class BoardsService {
     }
     return {
       matches,
+      ...(epicKeyMatches.length > 0
+        ? {
+            epicKeyMatches: epicKeyMatches.map((epic) => ({
+              id: epic.id,
+              issueNumber: Number(epic.issueNumber),
+              title: epic.title,
+              boardId: epic.boardId,
+              boardTitle: epic.board.title,
+            })),
+          }
+        : {}),
       total,
       truncated: total > matches.length,
     };

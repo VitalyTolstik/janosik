@@ -818,6 +818,26 @@ describe("server search merging (TASK-177.13)", () => {
     expect(hit.commentId).toBeUndefined();
   });
 
+  it("ranks an exact key above earlier title matches without interpreting missing zeroes", () => {
+    const keyed: Board = {
+      ...board,
+      cards: {
+        ...board.cards,
+        c1: { ...board.cards.c1!, title: "Work related to JC-007" },
+        c2: { ...board.cards.c2!, issueKey: "JC-007" },
+      },
+    };
+    const hits = mergeWorkspaceSearchHits(
+      searchBoards([keyed], "jc-007"),
+      [keyed],
+      [],
+    );
+    expect(
+      hits.map((hit) => (hit.kind === "card" ? hit.card.id : hit.boardId)),
+    ).toEqual(["c2", "c1"]);
+    expect(searchBoards([keyed], "JC-7")).toEqual([]);
+  });
+
   it("uses the server issue key even when the loaded summary is stale", () => {
     const stale: Board = {
       ...board,

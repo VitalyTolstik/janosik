@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Check, X } from "lucide-react";
+import { useCardKeyDetail } from "@/hooks/use-card-key-detail";
 import { formatDate, useHour12, useI18n } from "@/i18n";
 import { routes } from "@/routes";
 import { useBoard } from "@/store/BoardContext";
@@ -202,6 +203,7 @@ function ArchiveContent({
     boardId === undefined
       ? activeBoard
       : boards.find((entry) => entry.id === boardId);
+  useCardKeyDetail(board, query);
   if (!board) return null;
 
   // The pinned archive may not be the active route board: use the pinned
@@ -220,7 +222,17 @@ function ArchiveContent({
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
   const needle = query.trim().toLowerCase();
   const visible = needle
-    ? archived.filter((card) => card.title.toLowerCase().includes(needle))
+    ? archived
+        .filter(
+          (card) =>
+            card.issueKey?.toLowerCase() === needle ||
+            card.title.toLowerCase().includes(needle),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.issueKey?.toLowerCase() === needle) -
+            Number(a.issueKey?.toLowerCase() === needle),
+        )
     : archived;
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);

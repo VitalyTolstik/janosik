@@ -236,6 +236,7 @@ export function BoardSection() {
     cardIds: ReadonlySet<string>;
     /** TASK-200.9: cards the server matched in their description body. */
     descriptionIds: ReadonlySet<string>;
+    issueKeyCardId?: string;
   } | null>(null);
 
   const boardId = board?.id;
@@ -251,6 +252,9 @@ export function BoardSection() {
             boardId,
             query,
             cardIds: new Set(result.cardIds),
+            issueKeyCardId: result.matches.find(
+              (match) => match.matchIn === "issueKey",
+            )?.cardId,
             // Summary cards have no body: only the server can say that the
             // text hit is in the description rather than a checklist item.
             descriptionIds: new Set(
@@ -306,19 +310,17 @@ export function BoardSection() {
   // A read-model board keeps only the summary pages it has streamed. An exact
   // key hit can point at a card outside those pages; load just that card so
   // the filter can render it instead of silently dropping the server hit.
-  const exactKeyQuery = /^[A-Za-z0-9]{1,8}-\d+$/.test(query);
-  const keyLoadAttemptedRef = useRef(new Set<string>());
+  const exactKeyCardId =
+    serverCardIds === undefined ? undefined : serverMatch?.issueKeyCardId;
   useEffect(() => {
-    if (!serverMode || !board || !exactKeyQuery) return;
-    if (serverCardIds === undefined) return;
-    for (const cardId of serverCardIds) {
-      if (board.cards[cardId] !== undefined) continue;
-      const attemptKey = `${board.id}:${cardId}`;
-      if (keyLoadAttemptedRef.current.has(attemptKey)) continue;
-      keyLoadAttemptedRef.current.add(attemptKey);
-      void loadCardDetail(board.id, cardId).catch(() => undefined);
-    }
-  }, [serverMode, board, exactKeyQuery, serverCardIds, loadCardDetail]);
+    if (
+      !boardId ||
+      exactKeyCardId === undefined ||
+      board?.cards[exactKeyCardId] !== undefined
+    )
+      return;
+    void loadCardDetail(boardId, exactKeyCardId).catch(() => undefined);
+  }, [boardId, board?.cards, exactKeyCardId, loadCardDetail]);
 
   const epicTitleByCard = useMemo(
     () => indexEpicTitlesByCard(board?.cards ?? {}, board?.epics ?? []),

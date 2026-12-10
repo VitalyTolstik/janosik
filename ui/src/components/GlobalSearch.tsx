@@ -24,6 +24,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { shortcutLetterCode } from "@/utils/keyboard";
 
 import { api, isApiEnabled } from "@/api/client";
+import { CardReference } from "@/components/board/CardReference";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/Toast";
 import {
@@ -42,10 +43,13 @@ import {
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
+  formatEpicIssueKey,
+  parseEpicIssueKey,
   LABEL_COLOR_DOT,
   LIMITS,
   stripMentionMarkup,
   type Label,
+  type WorkspaceEpicKeyMatch,
   type WorkspaceSearchMatch,
 } from "@janosik/shared";
 import { EPIC_DETAIL_PARAM, routes } from "@/routes";
@@ -89,6 +93,7 @@ interface EpicHit {
   title: string;
   boardId: string;
   boardTitle: string;
+  issueNumber?: number;
 }
 type PaletteHit = SearchHit | EpicHit;
 
@@ -469,6 +474,7 @@ function GlobalSearchPalette({
   const [serverResult, setServerResult] = useState<{
     query: string;
     matches: WorkspaceSearchMatch[];
+    epicKeyMatches?: WorkspaceEpicKeyMatch[];
     total: number;
     truncated: boolean;
   }>({ query: "", matches: [], total: 0, truncated: false });
@@ -483,6 +489,7 @@ function GlobalSearchPalette({
           setServerResult({
             query: needle,
             matches: result.matches,
+            epicKeyMatches: result.epicKeyMatches,
             total: result.total,
             truncated: result.truncated,
           });
@@ -545,23 +552,35 @@ function GlobalSearchPalette({
   const visibleServerMatches = cardHits.filter(
     (hit) => hit.matchIn === "comment" || hit.matchIn === "attachment",
   ).length;
+  const serverEpicKeyMatches = serverForQuery
+    ? serverResult.epicKeyMatches
+    : undefined;
   const epicMatches = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!embedded || !needle) return [];
-    return boards.flatMap((board) =>
-      board.archivedAt !== undefined
-        ? []
-        : (board.epics ?? [])
-            .filter((epic) => epic.title.toLowerCase().includes(needle))
-            .map((epic): EpicHit => ({
-              kind: "epic",
-              id: epic.id,
-              title: epic.title,
-              boardId: board.id,
-              boardTitle: board.title,
-            })),
-    );
-  }, [boards, embedded, query]);
+    const keyNumber = parseEpicIssueKey(query);
+    const matches = new Map<string, EpicHit>();
+    for (const epic of serverEpicKeyMatches ?? []) {
+      matches.set(`${epic.boardId}:${epic.id}`, { ...epic, kind: "epic" });
+    }
+    for (const board of boards) {
+      if (board.archivedAt !== undefined) continue;
+      for (const epic of board.epics ?? []) {
+        const exact = keyNumber !== undefined && epic.issueNumber === keyNumber;
+        if (!exact && !epic.title.toLowerCase().includes(needle)) continue;
+        if (matches.has(`${board.id}:${epic.id}`)) continue;
+        matches.set(`${board.id}:${epic.id}`, {
+          kind: "epic",
+          id: epic.id,
+          title: epic.title,
+          issueNumber: epic.issueNumber,
+          boardId: board.id,
+          boardTitle: board.title,
+        });
+      }
+    }
+    return [...matches.values()];
+  }, [boards, embedded, query, serverEpicKeyMatches]);
   const epicHits = epicMatches.slice(
     0,
     showAll ? MAX_EXPANDED_RESULTS : MAX_RESULTS,
@@ -936,8 +955,16 @@ function GlobalSearchPalette({
                       onClick={() => openHit(hit)}
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-ui-body">
-                          <HighlightedText text={hit.title} query={query} />
+                        <div className="text-ui-body">
+                          <CardReference
+                            title={hit.title}
+                            issueKey={
+                              hit.issueNumber === undefined
+                                ? undefined
+                                : formatEpicIssueKey(hit.issueNumber)
+                            }
+                            query={query}
+                          />
                         </div>
                         <div className="truncate text-ui-meta text-muted-foreground">
                           {hit.boardTitle}

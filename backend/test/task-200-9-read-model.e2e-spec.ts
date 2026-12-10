@@ -8,6 +8,7 @@ import type {
   BoardEpicDetailDto,
   BoardReadSummaryDto,
   CommandResponse,
+  WorkspaceSearchResult,
 } from "@janosik/shared";
 import request from "supertest";
 import { AppModule } from "@/app.module";
@@ -629,6 +630,47 @@ describe("Board read model v1 (e2e)", () => {
         expect.objectContaining({ id: firstId, issueNumber: issued }),
       ]),
     );
+  });
+
+  it("finds the same epic key on accessible boards and hides it from other users", async () => {
+    const target = await createBoard("Epic key search");
+    const id = randomUUID();
+    await command(target, {
+      type: "ADD_EPIC",
+      epic: {
+        id,
+        title: "Independent epic",
+        status: "active",
+        color: "rose",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+    const search = (token: string, q: string) =>
+      server()
+        .get("/api/v1/boards/search")
+        .query({ q })
+        .set(auth(token))
+        .expect(200);
+
+    const owner = (await search(adminToken, "ep-1"))
+      .body as WorkspaceSearchResult;
+    expect(owner.epicKeyMatches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "epic-1", boardId, issueNumber: 1 }),
+        expect.objectContaining({ id, boardId: target, issueNumber: 1 }),
+      ]),
+    );
+    const viewer = (await search(viewerToken, "EP-1"))
+      .body as WorkspaceSearchResult;
+    expect(viewer.epicKeyMatches?.map((row) => row.boardId)).toEqual([boardId]);
+    expect(
+      (await search(outsiderToken, "EP-1")).body.epicKeyMatches,
+    ).toBeUndefined();
+    expect(
+      (await search(adminToken, "EP-01")).body.epicKeyMatches,
+    ).toBeUndefined();
   });
 
   it("keeps the legacy full read for old clients and gates it explicitly", async () => {

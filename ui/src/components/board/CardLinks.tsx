@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useToast } from "@/components/Toast";
 import { cn } from "@/lib/utils";
+import { useLinkTargets } from "@/hooks/use-link-targets";
 import { useI18n } from "@/i18n";
 import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import { useBoardActions } from "@/store/BoardContext";
@@ -27,7 +28,6 @@ import {
   cardLinkIndex,
   LINK_TYPE_OPTIONS,
   linkRowGroups,
-  suggestLinkTargets,
   wouldCreateCycle,
 } from "@/utils/links";
 import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
@@ -193,10 +193,7 @@ export function CardLinks({
       }).factsOf(cardId),
     [board, cardId],
   );
-  const suggestions = useMemo(
-    () => suggestLinkTargets(board.cards, cardId, query),
-    [board.cards, cardId, query],
-  );
+  const suggestions = useLinkTargets(board, cardId, query);
 
   // Group the rows by how they read from this card, in a stable order —
   // the same helper the card-front popover uses (dangling is the tail

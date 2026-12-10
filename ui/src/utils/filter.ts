@@ -347,9 +347,7 @@ function matchesDueFilter(card: Card, due: DueFilter, now: number): boolean {
 function cardTextMatches(card: Card, labels: Label[], query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === "") return false;
-  // The human key is searchable both exactly (the server route) and as a
-  // substring locally (`JC-0` finds `JC-001`).
-  if (card.issueKey?.toLowerCase().includes(needle)) return true;
+  if (card.issueKey?.toLowerCase() === needle) return true;
   if (card.title.toLowerCase().includes(needle)) return true;
   if (card.description?.toLowerCase().includes(needle)) return true;
   // Checklist items are searchable too (TASK-157, D11) — agents park exact
@@ -668,7 +666,7 @@ export function searchBoards(boards: Board[], query: string): SearchHit[] {
       const matched = MATCH_FIELD_ORDER.find((field) => {
         switch (field) {
           case "issueKey":
-            return card.issueKey?.toLowerCase().includes(needle) ?? false;
+            return card.issueKey?.toLowerCase() === needle;
           case "title":
             return card.title.toLowerCase().includes(needle);
           case "description":
@@ -756,9 +754,9 @@ function cardSearchRank(boards: Board[]): Map<string, number> {
  * the loaded workspace for titles and labels, while descriptions, checklist
  * items, comment text and attachment names come from the server because the
  * read model does not ship them. A card matched in a board that is still
- * hydrating is picked up when that board arrives. One row per card: a local
- * title/label hit wins over a server hit, and the first server hit wins over
- * later ones.
+ * hydrating is picked up when that board arrives. An exact server key
+ * wins and ranks first. Other local hits take precedence
+ * over the additional server text matches.
  */
 export function mergeWorkspaceSearchHits(
   hits: SearchHit[],
@@ -766,10 +764,18 @@ export function mergeWorkspaceSearchHits(
   matches: readonly WorkspaceSearchMatch[],
 ): SearchHit[] {
   const boardById = new Map(boards.map((board) => [board.id, board]));
+  const authoritativeKeys = new Set(
+    matches
+      .filter((match) => match.matchIn === "issueKey")
+      .map((match) => `${match.boardId}:${match.cardId}`),
+  );
+  const localCards = hits.filter(
+    (hit): hit is CardSearchHit =>
+      hit.kind === "card" &&
+      !authoritativeKeys.has(`${hit.boardId}:${hit.card.id}`),
+  );
   const seen = new Set(
-    hits
-      .filter((hit): hit is CardSearchHit => hit.kind === "card")
-      .map((hit) => `${hit.boardId}:${hit.card.id}`),
+    localCards.map((hit) => `${hit.boardId}:${hit.card.id}`),
   );
   const extra: CardSearchHit[] = [];
   for (const match of matches) {
@@ -810,7 +816,7 @@ export function mergeWorkspaceSearchHits(
       });
       continue;
     }
-    if (!board || !card) continue;
+    if (authoritativeKeys.has(key) || !board || !card) continue;
     seen.add(key);
     const columnTitle = board.columns.find((column) =>
       column.cardIds.includes(card.id),
@@ -832,15 +838,19 @@ export function mergeWorkspaceSearchHits(
         : {}),
     });
   }
-  if (extra.length === 0) return hits;
+  if (
+    extra.length === 0 &&
+    !localCards.some((hit) => hit.matchIn === "issueKey")
+  )
+    return hits;
 
   const rank = cardSearchRank(boards);
-  const rankOf = (hit: SearchHit) =>
-    hit.kind === "card"
-      ? (rank.get(`${hit.boardId}:${hit.card.id}`) ?? Number.MAX_SAFE_INTEGER)
-      : Number.MAX_SAFE_INTEGER;
-  const cards = [...hits.filter((hit) => hit.kind === "card"), ...extra].sort(
-    (a, b) => rankOf(a) - rankOf(b),
+  const rankOf = (hit: CardSearchHit) =>
+    rank.get(`${hit.boardId}:${hit.card.id}`) ?? Number.MAX_SAFE_INTEGER;
+  const cards = [...localCards, ...extra].sort(
+    (a, b) =>
+      Number(b.matchIn === "issueKey") - Number(a.matchIn === "issueKey") ||
+      rankOf(a) - rankOf(b),
   );
   const boardHits = hits.filter((hit) => hit.kind === "board");
   return [...cards, ...boardHits];

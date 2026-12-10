@@ -80,6 +80,7 @@ import { CardReference } from "@/components/board/CardReference";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useToast } from "@/components/Toast";
+import { useLinkTargets } from "@/hooks/use-link-targets";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -95,11 +96,7 @@ import { userLabel } from "@/utils/avatar";
 import { cardPath, namedCardLink } from "@/utils/card-nav";
 import { copyText } from "@/utils/clipboard";
 import { PRIORITY_META, PRIORITY_ORDER } from "@/utils/priority";
-import {
-  LINK_TYPE_OPTIONS,
-  suggestLinkTargets,
-  wouldCreateCycle,
-} from "@/utils/links";
+import { LINK_TYPE_OPTIONS, wouldCreateCycle } from "@/utils/links";
 import { collectBacklogEpics } from "@/utils/backlog-rows";
 import { addAssignmentEpic } from "@/utils/epic-assignment";
 import { createId } from "@/utils/id";
@@ -297,10 +294,7 @@ function CardContextMenuBody({
 
   const [linkQuery, setLinkQuery] = useState("");
   const [linkOption, setLinkOption] = useState(LINK_TYPE_OPTIONS[0]);
-  const linkTargets = useMemo(
-    () => suggestLinkTargets(board?.cards ?? {}, cardId, linkQuery),
-    [board?.cards, cardId, linkQuery],
-  );
+  const linkTargets = useLinkTargets(board, cardId, linkQuery);
 
   const card = board?.cards[cardId];
   const copy = useCallback(

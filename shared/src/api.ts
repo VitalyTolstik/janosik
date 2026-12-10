@@ -1411,10 +1411,19 @@ export type WorkspaceSearchMatch =
   | WorkspaceChecklistSearchMatch
   | WorkspaceIssueKeySearchMatch;
 
+export interface WorkspaceEpicKeyMatch {
+  id: string;
+  issueNumber: number;
+  title: string;
+  boardId: string;
+  boardTitle: string;
+}
+
 /** `GET /boards/search?q=` — bounded to live memberships (TASK-177.13). */
 export interface WorkspaceSearchResult {
   /** Newest first, deduped per board/card/kind, capped at 200. */
   matches: WorkspaceSearchMatch[];
+  epicKeyMatches?: WorkspaceEpicKeyMatch[];
   /** Distinct board/card/kind matches before the cap. */
   total: number;
   /** Whether `total` exceeds the returned `matches`. */
