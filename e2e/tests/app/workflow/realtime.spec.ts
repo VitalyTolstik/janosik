@@ -2,7 +2,7 @@ import { test, expect } from "@/fixtures/collaboration.js";
 import { columnSection } from "@/helpers/history.js";
 import {
   allowTransition,
-  dragCard,
+  hoverCardOverColumn,
   openBoardSettings,
   saveWorkflow,
 } from "@/helpers/workflow.js";
@@ -28,9 +28,14 @@ test("a second browser sees a workflow change live in both directions", async ({
   await dialog.getByTestId("workflow-enabled").click();
   await allowTransition(page, backlog, doing);
   await saveWorkflow(page);
-  await partnerBrowser.page.waitForTimeout(1_000);
 
-  await dragCard(partnerBrowser.page, "Backlog", "Realtime task", "Done");
+  const memberPage = partnerBrowser.page;
+  await hoverCardOverColumn(memberPage, "Realtime task", "Done");
+  await expect(columnSection(memberPage, "Done")).toHaveAttribute(
+    "data-workflow-blocked",
+    "true",
+  );
+  await memberPage.mouse.up();
   await expect(
     partnerBrowser.page.locator(".janosik-toast").filter({
       hasText: "Backlog → Done",
@@ -45,9 +50,13 @@ test("a second browser sees a workflow change live in both directions", async ({
   const reopen = await openBoardSettings(page);
   await reopen.getByTestId("workflow-enabled").click();
   await saveWorkflow(page);
-  await partnerBrowser.page.waitForTimeout(1_000);
 
-  await dragCard(partnerBrowser.page, "Backlog", "Realtime task", "Done");
+  await hoverCardOverColumn(memberPage, "Realtime task", "Done");
+  await expect(columnSection(memberPage, "Done")).not.toHaveAttribute(
+    "data-workflow-blocked",
+    "true",
+  );
+  await memberPage.mouse.up();
   await expect(
     columnSection(partnerBrowser.page, "Done").getByTestId("card-title"),
   ).toHaveText("Realtime task");

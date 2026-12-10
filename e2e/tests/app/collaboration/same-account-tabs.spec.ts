@@ -30,12 +30,15 @@ test("a second tab of the same account applies its commands once and dedupes pre
     timeout: 15_000,
   });
   await expect(cardTitle(second, "Tab card")).toHaveCount(1);
-  await page.waitForTimeout(1_500);
+  // Seeing a later command provides an SSE ordering barrier for the first.
+  await addCard(second, "Todo", "Following command");
+  await expect(cardTitle(page, "Following command")).toBeVisible();
   await expect(cardTitle(page, "Tab card")).toHaveCount(1);
   await expect(page.getByTestId("people-overflow")).toHaveCount(0);
 
   await second.close();
-  await page.waitForTimeout(1_500);
+  await page.reload();
+  await expect(cardTitle(page, "Following command")).toBeVisible();
   await expect(page.getByTestId("people-overflow")).toHaveCount(0);
   await expect(cardTitle(page, "Tab card")).toHaveCount(1);
 });

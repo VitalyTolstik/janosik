@@ -191,6 +191,10 @@ export const env = cleanEnv(process.env, {
     default: 3000,
     example: "3000",
   }),
+  PRESENCE_TTL_MS: positiveInt({
+    desc: "Board presence expires after this many milliseconds without a heartbeat",
+    default: 60_000,
+  }),
   DATABASE_URL: url({
     desc: "PostgreSQL connection string used by Prisma",
     example: "postgresql://user:password@localhost:5433/janosik",

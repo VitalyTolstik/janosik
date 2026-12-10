@@ -19,6 +19,7 @@ COOKIE_SECURE=false
 APP_BIND_ADDRESS=127.0.0.1
 PORT=$port
 E2E_MAIL_PORT=$mail_port
+E2E_PRESENCE_TTL_MS=${E2E_PRESENCE_TTL_MS:-60000}
 JANOSIK_IMAGE=janosik-e2e-local
 JANOSIK_TAG=$project
 EOF
@@ -48,7 +49,10 @@ if [[ -n "${E2E_IMAGE:-}" ]]; then
     echo "Local e2e image $E2E_IMAGE is unavailable. Falling back to a local Docker build." >&2
   fi
 fi
-compose up "$build_flag" --detach --wait --wait-timeout 240
+if ! compose up "$build_flag" --detach --wait --wait-timeout 240; then
+  compose logs --no-color --tail=100 app
+  exit 1
+fi
 compose exec -T -e ADMIN_PASSWORD=e2e-master-password app \
   node /app/backend/scripts/admin-cli.cjs create --email master@e2e.example --owner
 export E2E_SITE_URL="http://127.0.0.1:$port/"

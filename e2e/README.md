@@ -27,6 +27,24 @@ commit. With CLI, `gh run rerun --job <database-id>` targets a specific job and
 the aggregate checks that depend on it. Get job IDs with
 `gh run view <run-id> --json jobs`. A new commit automatically gets a fresh run.
 
+The scheduled CI run executes the full pipeline at 02:20 UTC with browser
+retries disabled and traces retained on failure. Use the same mode on demand
+with `gh workflow run ci.yml -f nightly_e2e=true`. For a local equivalent, set
+`E2E_NIGHTLY=1` when running the isolated Compose suites below.
+
+To quarantine a confirmed flaky browser test, use its Janosik ticket as a
+Playwright tag such as `@quarantine:JC-123`. Add its `ticket`, GitHub `owner`
+(e.g. `@qa-owner`), `since` and `expires` UTC dates to
+`e2e/quarantine.json`. The window can last at most seven days. Only active
+registered tags are excluded from the required suites. The nightly quarantine
+job runs them separately with zero retries and uploads their reports and
+traces. Expired entries rejoin the regular suites. Remove the tag and registry
+entry when the test is repaired.
+
+Record workflow duration from run start to completion. Record the longest
+browser shard and its image build as separate values. For a failed-shard
+rerun, measure the attempt separately from the original run.
+
 Run against a fresh isolated self-host stack (Docker Compose, PostgreSQL,
 Redis and Mailpit). The script builds the image from this checkout and removes
 its containers and volumes on exit. Ports 4300 and 4802 must be free.
@@ -82,9 +100,16 @@ WIP limits, online roster, agent attribution, empty feed, board deletion
 boundaries. The watch scenarios cover board, column and card activity, diffs,
 comments, attachments, membership and paging. They also check the Undo/Redo
 controls, administrator attribution, viewer access and public-link secrecy.
-Each test has its own user and board. Board and collaboration fixtures open
-a fresh browser session through the API. Authentication scenarios drive the
-real sign-in form. The retention and legacy-record scenarios
+Each test has its own user and board. Board, account, member, collaboration
+and sharing fixtures use one API sign-in for data setup and the first browser
+context. They transfer that sign-in's cookies in memory. A second browser
+context receives its own sign-in because refresh cookies rotate. The
+board-permission matrix reuses one browser context per role within a worker
+and opens a fresh page and board for each case. Those contexts retain the
+latest rotated cookies. Authentication scenarios drive the real sign-in form. The Compose stack accepts
+`E2E_PRESENCE_TTL_MS` for focused presence checks and defaults to 60 seconds.
+The recurring-heartbeat test advances the browser clock and waits for real
+HTTP acknowledgements. The retention and legacy-record scenarios
 additionally adjust their own feed rows in the disposable Docker database; they
 are skipped when using external development servers. E2E imports use `@/` for
 paths relative to `e2e/`.

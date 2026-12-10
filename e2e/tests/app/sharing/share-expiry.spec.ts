@@ -1,4 +1,5 @@
 import { test, expect, publicUrl } from "@/fixtures/sharing.js";
+import { siteUrl } from "@/helpers/urls.js";
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -16,7 +17,17 @@ test("an expired live link is refused and frees its active slot", async ({
     await viewer.goto(publicUrl(live.token));
     await expect(viewer.getByText("Live · read-only")).toBeVisible();
 
-    await viewer.waitForTimeout(6_000);
+    await expect
+      .poll(
+        async () => {
+          const result = await anonymous.request.get(
+            new URL(`/api/v1/share/${live.token}`, siteUrl).href,
+          );
+          return result.status();
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(404);
     await viewer.reload();
     await expect(viewer.getByTestId("share-unavailable-code")).toHaveText(
       "404",
