@@ -492,7 +492,7 @@ test("every gateway CSP allows its localized recovery script", () => {
 
   for (const file of ["gateway.html", "gateway-ru.html"]) {
     const html = readFileSync(path.join(root, "deploy/errors", file), "utf8");
-    const script = /<script>([\s\S]+?)<\/script>/.exec(html)?.[1];
+    const script = /<script>([\s\S]+?)<\/script>/i.exec(html)?.[1];
     assert.ok(script, file);
     const digest = createHash("sha256").update(script).digest("base64");
     for (const proxy of proxies) {
