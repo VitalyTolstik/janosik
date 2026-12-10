@@ -140,7 +140,9 @@ describe("GlobalSearch server matches (TASK-177.13)", () => {
     expect(
       await screen.findByRole("option", { name: /Newsletter/ }),
     ).toBeVisible();
-    expect(search).toHaveBeenCalledExactlyOnceWith("Newsletter");
+    await waitFor(() =>
+      expect(search).toHaveBeenCalledExactlyOnceWith("Newsletter"),
+    );
   });
 
   it("shows a Comment badge, a snippet and a comment deep link", async () => {
