@@ -28,13 +28,13 @@ const privateDestination =
 
 // The editor can save a generated reference as a link or as pasted text.
 // The latter escapes the opening bracket and destination separator and can
-// preserve escaped brackets in the pasted label. An unescaped closing
-// bracket ends the label so a preceding literal [draft] stays public.
+// preserve legacy double-escaped brackets in the pasted label. A plain
+// closing bracket or the next pasted opener ends a candidate label.
 export const PRIVATE_MARKDOWN_REFERENCE = new RegExp(
   String.raw`\[(?:\\[^\r\n]|[^[\]\\\r\n])*\]\(${privateDestination.source}\)`,
   "g",
 );
 export const PASTED_PRIVATE_MARKDOWN_REFERENCE = new RegExp(
-  String.raw`\\\[(?:\\\\\]|\\[^\r\n]|[^\]\\\r\n])*?\]\\\(${privateDestination.source}\\?\)`,
+  String.raw`(?<!\\)\\\[(?:\\\\\\\[|\\\\\]|\\[^[\r\n]|[^\]\\\r\n])*?\]\\\(${privateDestination.source}\\?\)`,
   "g",
 );
