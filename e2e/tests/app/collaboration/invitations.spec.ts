@@ -26,9 +26,7 @@ test("an admin invites a new account by email", async ({
 
   // The invitation is pending: it must not appear as an accepted member.
   await expect(memberRow(page, partner.user.email)).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "Members (1)" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("board-member-row")).toHaveCount(1);
   const invitations = await partner.invitations();
   expect(
     invitations.some(

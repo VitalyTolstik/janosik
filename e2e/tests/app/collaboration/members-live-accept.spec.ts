@@ -10,9 +10,8 @@ test("an accepted invitation appears in an already open member list", async ({
 }) => {
   await board.open(page);
   const dialog = await openMembers(page);
-  await expect(
-    dialog.getByRole("heading", { name: "Members (1)" }),
-  ).toBeVisible();
+  const members = dialog.getByTestId("board-member-row");
+  await expect(members).toHaveCount(1);
 
   await partner.invite("MEMBER");
   await partner.accept();
@@ -20,9 +19,7 @@ test("an accepted invitation appears in an already open member list", async ({
   await expect(memberRow(page, partner.user.email)).toBeVisible({
     timeout: 15_000,
   });
-  await expect(
-    dialog.getByRole("heading", { name: "Members (2)" }),
-  ).toBeVisible();
+  await expect(members).toHaveCount(2);
   await expect(memberRow(page, partner.user.email)).toHaveAttribute(
     "data-role",
     "MEMBER",
