@@ -202,6 +202,9 @@ function toWire(event: InternalCommandEvent): CommandSseEvent {
     ...(event.commandId !== undefined ? { commandId: event.commandId } : {}),
     touches: event.touches,
     ...(event.issueKeys !== undefined ? { issueKeys: event.issueKeys } : {}),
+    ...(event.epicIssueNumbers !== undefined
+      ? { epicIssueNumbers: event.epicIssueNumbers }
+      : {}),
     ...(event.apiTokenId !== undefined ? { apiTokenId: event.apiTokenId } : {}),
     ...(event.agentSessionId !== undefined
       ? { agentSessionId: event.agentSessionId }

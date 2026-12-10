@@ -5321,6 +5321,11 @@ components:
       required: [id, title, color, status, position, createdAt, updatedAt]
       properties:
         id: { type: string }
+        issueNumber:
+          type: integer
+          minimum: 1
+          readOnly: true
+          description: The permanent board-local number in the EP-N key.
         title: { type: string, minLength: 1, maxLength: 200 }
         color: { type: string, const: rose }
         status: { type: string, enum: [active, completed] }
@@ -6152,6 +6157,12 @@ components:
             after the response; replays return the stored map.
           additionalProperties:
             type: string
+        epicIssueNumbers:
+          type: object
+          description: Permanent board-local numbers keyed by epic id.
+          additionalProperties:
+            type: integer
+            minimum: 1
         runId:
           type: [string, "null"]
         preimage:
@@ -6365,6 +6376,12 @@ components:
             reconnecting tab fills them after replaying the action.
           additionalProperties:
             type: string
+        epicIssueNumbers:
+          type: object
+          description: Permanent board-local numbers keyed by epic id.
+          additionalProperties:
+            type: integer
+            minimum: 1
         apiTokenId:
           type: [string, "null"]
         agentSessionId:

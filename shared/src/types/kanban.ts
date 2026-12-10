@@ -855,6 +855,8 @@ export type EpicStatus = (typeof EPIC_STATUSES)[number];
 
 export interface Epic {
   id: string;
+  /** Stable board-local number as issued by the server. */
+  issueNumber?: number;
   title: string;
   description?: string;
   color: "rose";

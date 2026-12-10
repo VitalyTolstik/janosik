@@ -63,7 +63,7 @@ import type {
   Label,
   MembershipChange,
 } from "@janosik/shared";
-import { normalizeBoards } from "@janosik/shared";
+import { normalizeBoards, withEpicIssueNumbers } from "@janosik/shared";
 import { DEFAULT_COLUMN_ACCENT_STYLE } from "@janosik/shared";
 import { changedEntityIds } from "@/store/board-diff";
 import {
@@ -828,17 +828,22 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * Fill server-assigned card keys into the current board. A command's
-   * optimistic action cannot know them; the response (own ack) and the SSE
-   * frame (other tabs) carry `issueKeys`. `RESTORE_BOARD` is the reducer's
-   * whole-board snapshot action and preserves every other field/activity.
+   * Reconcile keys assigned by the server, from a command response or SSE.
+   * The optimistic action applies before the key is known.
    */
-  const mergeIssuedCardKeys = useCallback(
-    (boardId: string, issueKeys: Readonly<Record<string, string>>) => {
-      if (Object.keys(issueKeys).length === 0) return;
+  const mergeIssuedKeys = useCallback(
+    (
+      boardId: string,
+      issueKeys?: Readonly<Record<string, string>>,
+      epicIssueNumbers?: Readonly<Record<string, number>>,
+    ) => {
+      if (issueKeys === undefined && epicIssueNumbers === undefined) return;
       const current = stateRef.current.find((entry) => entry.id === boardId);
       if (current === undefined) return;
-      const next = withCardIssueKeys(current, issueKeys);
+      const cards = issueKeys ? withCardIssueKeys(current, issueKeys) : current;
+      const next = epicIssueNumbers
+        ? withEpicIssueNumbers(cards, epicIssueNumbers)
+        : cards;
       if (next === current) return;
       apply({
         type: "RESTORE_BOARD",
@@ -1338,9 +1343,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       );
       if (outcome.ok) {
         mergeVersions(boardId, outcome.versions);
-        if (outcome.issueKeys !== undefined) {
-          mergeIssuedCardKeys(boardId, outcome.issueKeys);
-        }
+        mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
         // Same post-commit signal as dispatch: undo/redo writes history rows.
         live.commits.publish(boardId, cardIdsTouchedBy(action));
         realtimeRef.current?.settled(boardId, outcome.seq);
@@ -1367,14 +1370,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
       return outcome;
     },
-    [
-      sync,
-      preconditionsFor,
-      mergeVersions,
-      mergeIssuedCardKeys,
-      live,
-      bumpEpoch,
-    ],
+    [sync, preconditionsFor, mergeVersions, mergeIssuedKeys, live, bumpEpoch],
   );
 
   // Undo/redo lives in its own hook (TASK-21.7d): one command stack per
@@ -2467,7 +2463,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         setBaseline: (id, seq) =>
           seqsRef.current.set(id, Math.max(seqsRef.current.get(id) ?? 0, seq)),
         apply,
-        applyIssueKeys: mergeIssuedCardKeys,
+        applyIssueKeys: mergeIssuedKeys,
         onForeignAction: invalidateForeignFacts,
         markForeign,
         applyPresence: (id, event) => live.presence.apply(id, event),
@@ -2532,7 +2528,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     serverMode,
     board?.id,
     apply,
-    mergeIssuedCardKeys,
+    mergeIssuedKeys,
     invalidateForeignFacts,
     markForeign,
     sync,
@@ -2602,9 +2598,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         handledOutcomesRef.current.add(outcome);
         if (outcome.ok) {
           mergeVersions(boardId, outcome.versions);
-          if (outcome.issueKeys !== undefined) {
-            mergeIssuedCardKeys(boardId, outcome.issueKeys);
-          }
+          mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
           // TASK-200.9: the lock-consistent DELETE_LABEL snapshot from the
           // command response replaces the optimistic (loaded-cards-only)
           // inverse assignments, so undo restores unloaded cards too. An
@@ -2724,7 +2718,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       serverMode,
       sync,
       mergeVersions,
-      mergeIssuedCardKeys,
+      mergeIssuedKeys,
       showFailure,
       rollbackStep,
       live,

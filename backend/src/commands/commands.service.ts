@@ -36,6 +36,7 @@ import {
   readBoardWorkflow,
   workflowReferenceError,
   wouldCloseBlocksCycle,
+  withEpicIssueNumbers,
 } from "@janosik/shared";
 import type {
   AgentRunKind,
@@ -130,6 +131,26 @@ function commandDetail(details: Prisma.JsonValue | null): string | undefined {
     return undefined;
   const detail = (details as { detail?: unknown }).detail;
   return typeof detail === "string" ? detail : undefined;
+}
+
+/** Board-local numbers in a stored command result for reconnects. */
+function storedEpicIssueNumbers(
+  result: Prisma.JsonValue | null,
+): Record<string, number> | undefined {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
+    return undefined;
+  }
+  const value = result.epicIssueNumbers;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, number] =>
+      typeof entry[1] === "number" &&
+      Number.isSafeInteger(entry[1]) &&
+      entry[1] > 0,
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /** The key map stored in a command's result, validated for replay/deltas. */
@@ -1248,6 +1269,9 @@ export class CommandsService {
             ...(outcome.response.issueKeys !== undefined
               ? { issueKeys: outcome.response.issueKeys }
               : {}),
+            ...(outcome.response.epicIssueNumbers !== undefined
+              ? { epicIssueNumbers: outcome.response.epicIssueNumbers }
+              : {}),
             prevSeq: outcome.prevSeq,
             ...attributionFields(applyAttribution),
           });
@@ -1869,6 +1893,7 @@ export class CommandsService {
 
     let touches: string[] = [];
     const issuedCardKeys: Record<string, string> = {};
+    const issuedEpicNumbers: Record<string, number> = Object.create(null);
     if (changed) {
       touches = await applyCommandWrites(tx, {
         boardId,
@@ -1880,6 +1905,7 @@ export class CommandsService {
         apiTokenId: attribution.apiTokenId,
         agentSessionId: attribution.agentSessionId,
         issuedCardKeys,
+        issuedEpicNumbers,
       });
     }
     const versions = changed ? await collectVersions(tx, boardId, touches) : {};
@@ -1896,6 +1922,9 @@ export class CommandsService {
       versions,
       ...(Object.keys(issuedCardKeys).length > 0
         ? { issueKeys: issuedCardKeys }
+        : {}),
+      ...(Object.keys(issuedEpicNumbers).length > 0
+        ? { epicIssueNumbers: issuedEpicNumbers }
         : {}),
       ...(attribution.runId !== null ? { runId: attribution.runId } : {}),
       ...(labelPreimage !== null ? { preimage: labelPreimage } : {}),
@@ -1916,7 +1945,7 @@ export class CommandsService {
       response,
       touches,
       prevSeq: currentVersion,
-      board: persisted,
+      board: withEpicIssueNumbers(persisted, issuedEpicNumbers),
       createdAt,
     };
   }
@@ -2158,6 +2187,7 @@ export class CommandsService {
     detail: string | undefined,
   ): CommandDeltaEntry {
     const issueKeys = storedIssueKeys(row.result);
+    const epicIssueNumbers = storedEpicIssueNumbers(row.result);
     return {
       seq: Number(row.seq),
       // Rows written before ingress stamping may lack `boardId`; replay them
@@ -2171,6 +2201,7 @@ export class CommandsService {
       commandId: row.id,
       touches: row.touches,
       ...(issueKeys !== undefined ? { issueKeys } : {}),
+      ...(epicIssueNumbers !== undefined ? { epicIssueNumbers } : {}),
       ...(detail === undefined ? {} : { detail }),
       ...attributionFields({
         apiTokenId: row.apiTokenId,

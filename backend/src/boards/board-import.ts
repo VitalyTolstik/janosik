@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { Board } from "@janosik/shared";
-import { remapBoardWorkflow } from "@janosik/shared";
+import { compareEpics, remapBoardWorkflow } from "@janosik/shared";
 import {
   allocateCardIssueKeys,
   ensureCardKeyNamespace,
@@ -116,15 +116,16 @@ export async function persistBoard(
   }
 
   const epicIdMap = new Map<string, string>();
-  const epicRows = (board.epics ?? []).map(
-    (epic): Prisma.EpicCreateManyInput => {
+  const epicRows = [...(board.epics ?? [])]
+    .sort(compareEpics)
+    .map((epic): Prisma.EpicCreateManyInput => {
       const id = randomUUID();
       epicIdMap.set(epic.id, id);
       return {
         id,
         boardId: created.id,
         title: epic.title,
-        description: epic.description,
+        description: epic.description ?? null,
         color: epic.color,
         status: epic.status,
         ownerId: epic.ownerId === userId ? userId : null,
@@ -137,8 +138,7 @@ export async function persistBoard(
         createdAt: new Date(epic.createdAt),
         updatedAt: new Date(epic.updatedAt),
       };
-    },
-  );
+    });
   if (epicRows.length) await tx.epic.createMany({ data: epicRows });
 
   // Active cards resolved from the ordered column arrays; archived cards fall

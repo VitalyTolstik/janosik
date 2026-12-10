@@ -72,6 +72,8 @@ export interface CommandResponse {
    * read. A replay carries its stored map.
    */
   issueKeys?: Record<string, string>;
+  /** Server-assigned board-local epic numbers, indexed by epic id. */
+  epicIssueNumbers?: Record<string, number>;
   /** TASK-166.7: the agent run this command belongs to, when one was created. */
   runId?: string | null;
   /**
@@ -491,6 +493,8 @@ export interface CommandDeltaEntry {
   touches: string[];
   /** Keys assigned by this command (replayed from the stored result). */
   issueKeys?: Record<string, string>;
+  /** Server-assigned board-local epic numbers, indexed by epic id. */
+  epicIssueNumbers?: Record<string, number>;
   /**
    * TASK-166 attribution: the PAT and agent session that issued the command.
    * Omitted for browser sessions and rows written before the fields existed.
@@ -521,6 +525,8 @@ export interface CommandSseEvent {
   touches: string[];
   /** Keys assigned by this command — same contract as `CommandResponse`. */
   issueKeys?: Record<string, string>;
+  /** Server-assigned board-local epic numbers, indexed by epic id. */
+  epicIssueNumbers?: Record<string, number>;
   /** TASK-166 attribution — same contract as `CommandDeltaEntry`. */
   apiTokenId?: string;
   agentSessionId?: string;

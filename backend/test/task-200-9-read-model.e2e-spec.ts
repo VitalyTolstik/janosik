@@ -184,12 +184,13 @@ describe("Board read model v1 (e2e)", () => {
   async function command(
     targetBoardId: string,
     action: Record<string, unknown>,
+    commandId = randomUUID(),
   ): Promise<CommandResponse> {
     const res = await server()
       .post(`/api/v1/boards/${targetBoardId}/commands`)
       .set(auth(adminToken))
       .send({
-        commandId: randomUUID(),
+        commandId,
         action: { boardId: targetBoardId, at: Date.now(), ...action },
       })
       .expect(200);
@@ -547,6 +548,87 @@ describe("Board read model v1 (e2e)", () => {
       .set(auth(adminToken))
       .set("If-None-Match", "*")
       .expect(304);
+  });
+
+  it("assigns permanent board-local epic numbers across concurrent writes and restores", async () => {
+    const target = await createBoard("Numbers board");
+    const another = await createBoard("Another numbers board");
+    const added = (id: string) => ({
+      type: "ADD_EPIC",
+      epic: {
+        id,
+        title: id,
+        status: "active",
+        color: "rose",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+        issueNumber: 80,
+      },
+    });
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const requestId = randomUUID();
+    const firstAction = { ...added(firstId), at: Date.now() };
+    const [first, second] = await Promise.all([
+      command(target, firstAction, requestId),
+      command(target, added(secondId)),
+    ]);
+    const issued = first.epicIssueNumbers?.[firstId];
+    expect([issued, second.epicIssueNumbers?.[secondId]].sort()).toEqual([
+      1, 2,
+    ]);
+    expect(await command(target, firstAction, requestId)).toEqual(first);
+
+    await command(target, {
+      type: "UPDATE_EPIC",
+      epicId: firstId,
+      title: "Renamed",
+    });
+    await command(target, {
+      type: "SET_EPIC_STATUS",
+      epicId: firstId,
+      status: "completed",
+    });
+    await command(target, {
+      type: "SET_EPIC_STATUS",
+      epicId: firstId,
+      status: "active",
+    });
+    await command(target, { type: "DELETE_EPIC", epicId: firstId });
+    const nextId = randomUUID();
+    expect((await command(target, added(nextId))).epicIssueNumbers).toEqual({
+      [nextId]: 3,
+    });
+
+    const restored = await command(target, {
+      ...firstAction,
+      type: "RESTORE_EPIC",
+      inverse: true,
+      index: 0,
+    });
+    expect(restored.epicIssueNumbers).toEqual({ [firstId]: issued });
+
+    const ownId = randomUUID();
+    expect((await command(another, added(ownId))).epicIssueNumbers).toEqual({
+      [ownId]: 1,
+    });
+
+    const details = await server()
+      .get(`/api/v1/boards/${target}/epics/${firstId}`)
+      .set(auth(adminToken))
+      .expect(200);
+    expect((details.body as BoardEpicDetailDto).epic.issueNumber).toBe(issued);
+
+    const summary = await server()
+      .get(`/api/v1/boards/${target}/summary`)
+      .set(auth(adminToken))
+      .expect(200);
+    expect((summary.body as BoardReadSummaryDto).epics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: firstId, issueNumber: issued }),
+      ]),
+    );
   });
 
   it("keeps the legacy full read for old clients and gates it explicitly", async () => {

@@ -1,4 +1,4 @@
-import { EPIC_STATUSES, LIMITS } from "@janosik/shared";
+import { EPIC_STATUSES, formatEpicIssueKey, LIMITS } from "@janosik/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -106,10 +106,17 @@ export function registerEpicTools(server: McpServer, client: JanosikClient) {
             (epicId ? stableCommandId(epicId, "create-epic") : undefined),
         },
       );
+      const issueNumber = response.epicIssueNumbers?.[id];
+      const issueKey =
+        issueNumber === undefined ? undefined : formatEpicIssueKey(issueNumber);
       return respond(
         response_format,
-        { resourceId: id, ...commandFields(response) },
-        `Created epic "${title}" — \`${id}\`.`,
+        {
+          resourceId: id,
+          ...(issueKey !== undefined ? { issueKey } : {}),
+          ...commandFields(response),
+        },
+        `Created epic "${title}" — \`${id}\`${issueKey === undefined ? "" : ` (${issueKey})`}.`,
       );
     },
   );

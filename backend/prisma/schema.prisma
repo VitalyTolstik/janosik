@@ -240,6 +240,7 @@ model Board {
   commands           Command[]
   shares             BoardShare[]
   cardKeyNamespace   BoardCardKeyNamespace?
+  lastEpicNumber     BigInt                  @default(0)
 
   @@index([deletedAt]) // board purge sweep (TASK-148)
 }
@@ -802,6 +803,7 @@ model Epic {
   startDate   DateTime?
   dueDate     DateTime?
   position    Int       @default(0)
+  issueNumber BigInt    @default(0) // allocated by Epic_allocate_issue_number
   completedAt DateTime?
   deletedAt   DateTime?
   version     Int       @default(0)
@@ -809,6 +811,7 @@ model Epic {
   updatedAt   DateTime  @updatedAt
   cards       Card[]
 
+  @@unique([boardId, issueNumber])
   @@index([boardId, deletedAt, status, position])
   @@index([boardId, status])
   @@index([ownerId])

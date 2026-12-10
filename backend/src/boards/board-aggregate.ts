@@ -295,6 +295,7 @@ export const EPIC_ORDER = [
 
 export const EPIC_HEADER_SELECT = {
   id: true,
+  issueNumber: true,
   title: true,
   status: true,
   ownerId: true,
@@ -317,6 +318,7 @@ export function toEpic(
     color: "rose",
     status: row.status === "completed" ? "completed" : "active",
     position: row.position,
+    issueNumber: Number(row.issueNumber),
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
     ...(row.ownerId !== null ? { ownerId: row.ownerId } : {}),
