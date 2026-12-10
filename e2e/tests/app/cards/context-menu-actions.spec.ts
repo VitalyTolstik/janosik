@@ -26,7 +26,7 @@ test("context menu opens the card, copies its link and opens a new tab", async (
   await page.getByTestId("ctx-copy-named-link").click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`[${issueKey} · Context task](${copied})`);
+    .toBe(`[${issueKey} · Context task](${copied}#janosik-private-reference)`);
   await contextCard.openMenu();
   const popupPromise = page.waitForEvent("popup");
   await page.getByTestId("ctx-open-new-tab").click();
