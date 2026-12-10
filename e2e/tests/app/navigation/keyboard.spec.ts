@@ -173,8 +173,12 @@ test("the desktop board stays live and keeps its scroll beside the panel", async
   await page.getByTestId("filter-facets-trigger").press("Enter");
   const popup = page.getByTestId("filters-popover");
   await expect(popup).toBeVisible();
+  // Filters occupy the same workspace slot and replace the shortcuts panel.
+  await expect(panel).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(popup).toBeHidden();
+  await boardMenuTrigger(page).focus();
+  await page.keyboard.press("?");
   await expect(panel).toBeVisible();
 
   const filter = searchInput(page);

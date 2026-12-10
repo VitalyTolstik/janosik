@@ -116,11 +116,11 @@ test("a password change signs out other browser sessions but keeps this one", as
       ),
     ).toBeVisible();
 
-    await other.page.reload();
+    await other.page.reload({ waitUntil: "domcontentloaded" });
     await expect(other.page.getByTestId("login-submit")).toBeVisible();
 
     await page.keyboard.press("Escape");
-    await page.reload();
+    await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("account-trigger")).toBeVisible();
   } finally {
     await other.context.close();

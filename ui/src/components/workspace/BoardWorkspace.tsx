@@ -166,7 +166,25 @@ export function BoardWorkspace({
       // An outside click can also start a guarded navigation or panel switch.
       if (!restoreFocus && pendingLeave.current) return;
       if (routed?.id === id) {
-        routed.close(restoreFocus);
+        // Router navigation (especially a history POP) can commit after the
+        // next keydown. Release these panels only after the leave guard has
+        // approved, so a canceled dirty-settings prompt stays interactive.
+        if (id === "search" || id === "board-settings") {
+          requestLeave(() => {
+            const departing = outlet?.querySelector<HTMLElement>(
+              "[data-workspace-panel]:not([hidden])",
+            );
+            if (departing) {
+              const focused = document.activeElement;
+              if (focused instanceof HTMLElement && departing.contains(focused))
+                focused.blur();
+              departing.hidden = true;
+            }
+            routed.close(restoreFocus);
+          });
+        } else {
+          routed.close(restoreFocus);
+        }
         return;
       }
       requestLeave(() => {
@@ -184,7 +202,7 @@ export function BoardWorkspace({
         );
       });
     },
-    [instance, open, panelId, requestLeave, routeKey, routed],
+    [instance, open, outlet, panelId, requestLeave, routeKey, routed],
   );
 
   const releasePanel = useCallback((id: string) => {

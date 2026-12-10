@@ -383,7 +383,7 @@ test("policy edit, stale-version CAS and reset work from the dashboard", async (
   // Reset replaces the draft; Save sends policy:null and increments the
   // version.
   await page.getByTestId("agent-policy-reset").click();
-  const resetDialog = page.getByRole("dialog", {
+  const resetDialog = page.getByRole("group", {
     name: "Reset policy to safe defaults?",
   });
   await resetDialog.getByRole("button", { name: "Reset policy" }).click();

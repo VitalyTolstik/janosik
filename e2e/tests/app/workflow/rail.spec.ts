@@ -234,6 +234,14 @@ test("Escape on a dirty draft asks before closing", async ({ page, board }) => {
 
   await page.keyboard.press("Escape");
   await expect(page.getByText("Discard workflow changes?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Discard workflow changes?")).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("workflow-dirty")).toHaveText(
+    "Unsaved changes",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Discard workflow changes?")).toBeVisible();
   await page.getByRole("button", { name: "Discard changes" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("board-menu-trigger")).toBeFocused();

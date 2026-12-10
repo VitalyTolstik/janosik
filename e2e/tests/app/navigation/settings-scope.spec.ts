@@ -14,7 +14,7 @@ test("forced board switch on a phone focuses the Board menu, not BODY", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.keyboard.press("Control+k");
   const search = page.getByRole("combobox", {
-    name: "Search cards and boards",
+    name: "Search cards, epics, and boards",
   });
   await search.fill(other.title);
   await page.getByRole("option", { name: other.title }).click();
@@ -45,8 +45,13 @@ test("switching boards closes the settings draft before another board can save",
   await expect(dialog.getByTestId("workflow-save")).toBeEnabled();
 
   await page.keyboard.press("Control+k");
+  const discard = page.getByRole("group", {
+    name: "Discard workflow changes?",
+  });
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "Discard changes" }).click();
   const search = page.getByRole("combobox", {
-    name: "Search cards and boards",
+    name: "Search cards, epics, and boards",
   });
   await search.fill(other.title);
   const option = page.getByRole("option", { name: other.title });
@@ -73,8 +78,17 @@ test("switching boards closes the settings draft before another board can save",
   expect((await response.json()).workflow).toBeUndefined();
 
   await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/board/${other.id}$`));
   await expect(page.getByTestId("board-settings-dialog")).toBeHidden();
-  await openBoardSettings(page);
+  // The preceding history entry is Search on the original board. Closing it
+  // returns to that board's settings, whose discarded draft must stay gone.
+  await page.goBack();
+  await expect(search).toHaveValue(other.title);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(
+    new RegExp(`/board/${board.id}\\?settings=workflow$`),
+  );
+  await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("workflow-enabled")).toHaveAttribute(
     "aria-checked",
     "false",
