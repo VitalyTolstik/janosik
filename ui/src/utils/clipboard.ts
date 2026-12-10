@@ -94,8 +94,10 @@ export function privateMarkdownLink(label: string, url: string): string {
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
+    .replaceAll("[", "&#91;")
+    .replaceAll("]", "&#93;")
     .replace(/\s*[\r\n]+\s*/g, " ")
-    .replace(/[\\[\]*_~`]/g, "\\$&");
+    .replace(/[\\*_~`]/g, "\\$&");
   const destination = (url + PRIVATE_REFERENCE_FRAGMENT).replace(
     /[()<>\s]/g,
     (char) => encodeURIComponent(char).replace("(", "%28").replace(")", "%29"),

@@ -9,6 +9,17 @@ describe("public board projection", () => {
     expect(stripPrivateReferences(text)).toBe("Private: ….");
   });
 
+  it("clears a pasted private reference with escaped brackets in its label", () => {
+    const text = String.raw`First: \[JC-999 · Release \\\[QA\\] (next) \\\_first\\\_]\(https://kb.example/app/board/b?cardKey\=JC-999#janosik-private-reference) after.`;
+    expect(stripPrivateReferences(text)).toBe("First: … after.");
+  });
+
+  it("withholds the field when the marked link cannot be parsed safely", () => {
+    const text =
+      "Private title\nhttps://kb.example/app/board/b?cardKey=JC-999#janosik-private-reference";
+    expect(stripPrivateReferences(text)).toBe("…");
+  });
+
   it("strips issue keys and the prefix from live/snapshot payloads", () => {
     const board: Board = {
       id: "board-1",

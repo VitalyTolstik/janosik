@@ -39,7 +39,7 @@ describe("card-nav under a deploy base", () => {
       "/board/b-1?cardKey=JC-151",
     );
     expect(namedCardLink("b-1", card)).toBe(
-      `[JC-151 · Fix \\[retry\\] &lt;team&gt; &amp;amp;](${window.location.origin}/app/board/b-1?cardKey=JC-151#janosik-private-reference)`,
+      `[JC-151 · Fix &#91;retry&#93; &lt;team&gt; &amp;amp;](${window.location.origin}/app/board/b-1?cardKey=JC-151#janosik-private-reference)`,
     );
   });
 
