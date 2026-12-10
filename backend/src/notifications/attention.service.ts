@@ -28,6 +28,7 @@ import type {
   NotificationSettingsDto,
   UpdateNotificationSettingsRequest,
 } from "@janosik/shared";
+import { privateCardUrl } from "@/common/private-card-url";
 import { activeMembershipWhere } from "@/common/membership";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import {
@@ -92,6 +93,13 @@ interface AttentionInput {
   /** Localized in-app body when it must differ from the private e-mail body. */
   inboxBody?: (locale: MailLocale) => string;
   data?: Record<string, unknown>;
+}
+
+interface NotificationContext {
+  cardId: string | null;
+  cardState: AttentionNotificationCardState | null;
+  cardIssueKey?: string;
+  boardArchived: boolean;
 }
 
 export interface CommentAttentionInput {
@@ -423,7 +431,7 @@ export class AttentionService {
             deletedAt: null,
             column: { boardId: input.boardId, deletedAt: null },
           },
-          select: { title: true },
+          select: { title: true, issueKey: true },
         }),
         this.prisma.comment.findFirst({
           where: {
@@ -458,7 +466,13 @@ export class AttentionService {
         // gets the snapshot below.
         emailVars: () => ({
           board,
-          card: card.title,
+          card: [card.issueKey, card.title].filter(Boolean).join(" · "),
+          cardUrl: privateCardUrl(
+            input.boardId,
+            input.cardId,
+            card.issueKey,
+            input.commentId,
+          ),
           actor: input.actorName ?? "",
         }),
         inboxBody: (locale) =>
@@ -1021,24 +1035,8 @@ export class AttentionService {
       cardId: string | null;
       data: Prisma.JsonValue | null;
     }>,
-  ): Promise<
-    Map<
-      string,
-      {
-        cardId: string | null;
-        cardState: AttentionNotificationCardState | null;
-        boardArchived: boolean;
-      }
-    >
-  > {
-    const context = new Map<
-      string,
-      {
-        cardId: string | null;
-        cardState: AttentionNotificationCardState | null;
-        boardArchived: boolean;
-      }
-    >();
+  ): Promise<Map<string, NotificationContext>> {
+    const context = new Map<string, NotificationContext>();
     if (rows.length === 0) return context;
     const cardRefs = [
       ...new Set(
@@ -1063,6 +1061,7 @@ export class AttentionService {
               id: true,
               deletedAt: true,
               archivedAt: true,
+              issueKey: true,
               column: { select: { boardId: true, deletedAt: true } },
             },
           }),
@@ -1080,9 +1079,16 @@ export class AttentionService {
         .map((board) => board.id),
     );
     for (const row of rows) {
+      const cardId = notificationCardId(row);
+      const cardState = cardStateOf(row, cardById);
+      const cardIssueKey =
+        cardState === "live" && cardId !== null
+          ? cardById.get(cardId)?.issueKey
+          : null;
       context.set(row.id, {
-        cardId: notificationCardId(row),
-        cardState: cardStateOf(row, cardById),
+        cardId,
+        cardState,
+        ...(cardIssueKey ? { cardIssueKey } : {}),
         boardArchived:
           row.boardId !== null && archivedBoardIds.has(row.boardId),
       });
@@ -1184,13 +1190,7 @@ export class AttentionService {
     // INBOX-11: one resolved lifecycle snapshot for every recipient row of
     // this one event. The card/board are shared, so the stream must not send
     // `boardArchived: false` by default and then correct it on the next list.
-    let streamContext:
-      | {
-          cardId: string | null;
-          cardState: AttentionNotificationCardState | null;
-          boardArchived: boolean;
-        }
-      | undefined;
+    let streamContext: NotificationContext | undefined;
     let streamContextResolved = false;
     for (const recipient of input.recipients) {
       if (seen.has(recipient.id) || recipient.disabledAt !== null) continue;
@@ -1497,11 +1497,7 @@ function toAttentionDto(
     readAt: Date | null;
     createdAt: Date;
   },
-  context?: {
-    cardId: string | null;
-    cardState: AttentionNotificationCardState | null;
-    boardArchived: boolean;
-  },
+  context?: NotificationContext,
 ): AttentionNotificationDto {
   const cardId = context?.cardId ?? notificationCardId(row);
   return {
@@ -1510,6 +1506,9 @@ function toAttentionDto(
     category: notificationCategory(row.type),
     boardId: row.boardId,
     cardId,
+    ...(context?.cardIssueKey !== undefined
+      ? { cardIssueKey: context.cardIssueKey }
+      : {}),
     // A freshly-created streamed row was verified live by its producer; the
     // next list fetch supplies the authoritative state.
     cardState: context?.cardState ?? (cardId === null ? null : "live"),

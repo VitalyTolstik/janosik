@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   addDays,
@@ -653,7 +654,9 @@ export function CalendarView({
                 : (event) => touchDrag.onPointerDown(event, card.id)
             }
             onAuxClick={(event) => chipAuxOpen(event, card.id)}
-            title={`${columnTitle} · ${card.title}`}
+            title={[columnTitle, card.issueKey, card.title]
+              .filter(Boolean)
+              .join(" · ")}
             data-card-href={boardId ? cardHref(boardId, card.id) : undefined}
             {...cardActivation(card.id)}
             className={cn(
@@ -663,7 +666,7 @@ export function CalendarView({
                 "opacity-60 ring-1 ring-primary/50",
             )}
           >
-            {card.title}
+            <CardReference title={card.title} issueKey={card.issueKey} />
           </button>
           <CardMenuButton onOpen={open} testId="unscheduled-card-menu" />
         </span>
@@ -704,7 +707,7 @@ export function CalendarView({
             data-card-href={
               boardId ? cardHref(boardId, entry.card.id) : undefined
             }
-            title={`${entry.columnTitle} · ${entry.card.title}${entry.labels.length > 0 ? ` · ${entry.labels.map((l) => l.name).join(", ")}` : ""}`}
+            title={`${[entry.columnTitle, entry.card.issueKey, entry.card.title].filter(Boolean).join(" · ")}${entry.labels.length > 0 ? ` · ${entry.labels.map((l) => l.name).join(", ")}` : ""}`}
             className={cn(
               "flex min-h-6 w-full touch-manipulation items-center gap-1.5 rounded-md py-1 pl-1.5 pr-7 text-left text-ui-meta text-foreground/80 transition-colors hover:bg-hover",
             )}
@@ -727,11 +730,14 @@ export function CalendarView({
             ) : null}
             <span
               className={cn(
-                "truncate",
+                "flex min-w-0",
                 entry.labels.length === 0 && "pl-[7px]",
               )}
             >
-              {entry.card.title}
+              <CardReference
+                title={entry.card.title}
+                issueKey={entry.card.issueKey}
+              />
             </span>
           </button>
           <CardMenuButton onOpen={open} testId="day-panel-card-menu" />
@@ -783,10 +789,10 @@ export function CalendarView({
                       hour12,
                     )} · `
                   : ""
-              }${columnTitle} · ${card.title}${labels.length > 0 ? ` · ${labels.map((l) => l.name).join(", ")}` : ""}`}
+              }${[columnTitle, card.issueKey, card.title].filter(Boolean).join(" · ")}${labels.length > 0 ? ` · ${labels.map((l) => l.name).join(", ")}` : ""}`}
               {...cardActivation(card.id)}
               className={cn(
-                "flex min-h-6 w-full touch-manipulation items-stretch gap-1 overflow-hidden rounded-md border text-left text-ui-meta leading-tight transition-colors hover:border-primary/50",
+                "@container/calendar-chip flex min-h-6 w-full touch-manipulation items-stretch gap-1 overflow-hidden rounded-md border text-left text-ui-meta leading-tight transition-colors hover:border-primary/50",
                 status === "overdue" &&
                   "border-danger/40 bg-danger/10 text-(--chip-red)",
                 status === "soon" &&
@@ -835,7 +841,15 @@ export function CalendarView({
                     )}
                   </span>
                 ) : null}
-                <span className="truncate">{card.title}</span>
+                <CardReference
+                  title={card.title}
+                  issueKey={card.issueKey}
+                  keyClassName={
+                    withTime
+                      ? "sr-only @min-[8rem]/calendar-chip:not-sr-only"
+                      : "sr-only @min-[5rem]/calendar-chip:not-sr-only"
+                  }
+                />
               </span>
             </button>
             <CardMenuButton

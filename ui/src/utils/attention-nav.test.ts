@@ -193,6 +193,25 @@ describe("attention-nav card lifecycle (INBOX-11)", () => {
     });
   });
 
+  it("keeps the short key and exact comment in the same private link", async () => {
+    const { attentionTarget } = await nav();
+    expect(
+      attentionTarget(
+        mention({
+          cardIssueKey: "JC-007",
+          cardState: "live",
+          boardArchived: true,
+        }),
+        location,
+        "MEMBER",
+      ),
+    ).toEqual({
+      kind: "board",
+      path: "/board/b-1?cardKey=JC-007&comment=m-1",
+      href: "/app/board/b-1?cardKey=JC-007&comment=m-1",
+    });
+  });
+
   it("uses the top-level cardId and keeps legacy rows without state navigable", async () => {
     const { attentionTarget } = await nav();
     expect(

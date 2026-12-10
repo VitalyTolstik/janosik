@@ -88,5 +88,11 @@ export function copyTextWithTextarea(text: string): boolean {
 
 /** Markdown label and URL for paste into comments and descriptions. */
 export function markdownLink(label: string, url: string): string {
-  return `[${label.replace(/[\\[\]]/g, "\\$&")}](${url})`;
+  const text = label
+    .replace(/\s*[\r\n]+\s*/g, " ")
+    .replace(/[\\[\]*_~`]/g, "\\$&");
+  const destination = url.replace(/[()<>\s]/g, (char) =>
+    encodeURIComponent(char).replace("(", "%28").replace(")", "%29"),
+  );
+  return "[" + text + "](" + destination + ")";
 }

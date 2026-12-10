@@ -770,7 +770,7 @@ export class BoardsService {
       }),
       this.prisma.card.findMany({
         where: { ...cardWhere, issueKey },
-        select: { id: true },
+        select: { id: true, title: true, issueKey: true },
       }),
     ]);
 
@@ -793,11 +793,21 @@ export class BoardsService {
     };
     const needle = query.toLowerCase();
     for (const card of issueKeyCards) {
-      addMatch({ cardId: card.id, matchIn: "issueKey" });
+      addMatch({
+        cardId: card.id,
+        matchIn: "issueKey",
+        cardTitle: card.title,
+        issueKey: card.issueKey ?? undefined,
+      });
     }
     for (const card of detailCards) {
       if (card.title.toLowerCase().includes(needle)) {
-        addMatch({ cardId: card.id, matchIn: "title" });
+        addMatch({
+          cardId: card.id,
+          matchIn: "title",
+          cardTitle: card.title,
+          issueKey: card.issueKey ?? undefined,
+        });
       }
       if (card.description?.toLowerCase().includes(needle)) {
         addMatch({

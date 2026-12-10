@@ -11,7 +11,8 @@ const URL_PATTERN = /https?:\/\/[^\s<>"'()[\]]+/g;
 const TRAILING = /[.,!?;:]+$/;
 
 /** `[text](url)` runs — markdown links that must not be re-linked. */
-const MD_LINK_PATTERN = /\[[^\]]*\]\([^)]*\)/g;
+const MD_LINK_PATTERN =
+  /\[(?:\\[^\r\n]|[^[\]\\\r\n]|\[(?:\\[^\r\n]|[^[\]\\\r\n])*\])*\]\((?:\\[^\r\n]|[^()\\\r\n]|\([^()\r\n]*\))*\)/g;
 
 /**
  * Wrap bare `http(s)://…` URLs in markdown links so legacy plain-text

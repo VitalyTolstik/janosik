@@ -798,6 +798,8 @@ describe("Card issue keys (e2e)", () => {
     expect(boardHit.matches).toContainEqual({
       cardId: "card-sk",
       matchIn: "issueKey",
+      cardTitle: "Searchable",
+      issueKey: "SK-001",
     });
 
     const global = await server()

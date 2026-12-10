@@ -1,10 +1,12 @@
-import type { AttentionNotificationDto, BoardRole } from "@janosik/shared";
+import {
+  privateCardParams,
+  type AttentionNotificationDto,
+  type BoardRole,
+} from "@janosik/shared";
 
 import { appPath } from "./app-path";
 import { accountHref, accountPath, type AccountSection } from "./account-nav";
 import { routes } from "@/routes";
-
-import { cardHref, cardPath } from "./card-nav";
 
 /**
  * Where one attention row leads (TASK-177.6).
@@ -29,6 +31,7 @@ export interface AttentionTargetItem {
   boardId: string | null;
   data: Record<string, unknown> | null;
   cardId?: string | null;
+  cardIssueKey?: string;
   cardState?: AttentionNotificationDto["cardState"];
   boardArchived?: boolean;
 }
@@ -64,24 +67,13 @@ export function approvalPath(
 function cardTarget(
   boardId: string,
   cardId: string,
+  issueKey?: string,
   commentId: string | null = null,
 ): AttentionLinkTarget {
-  if (commentId === null) {
-    return {
-      kind: "card",
-      path: cardPath(boardId, cardId),
-      href: cardHref(boardId, cardId),
-    };
-  }
-  // TASK-177.12: a mention opens the exact comment. `BoardSection` already
-  // reads `?comment=` and hands it to `CardComments` as a focus id.
-  const query = new URLSearchParams({ card: cardId, comment: commentId });
-  const path = `/board/${boardId}?${query.toString()}`;
-  return {
-    kind: "card",
-    path,
-    href: appPath(path),
-  };
+  const query = privateCardParams(cardId, issueKey);
+  if (commentId !== null) query.set("comment", commentId);
+  const target = boardTarget(boardId, query);
+  return { ...target, kind: "card" };
 }
 
 function boardTarget(
@@ -102,11 +94,16 @@ function boardTarget(
 function archivedBoardTarget(
   boardId: string,
   cardId: string | null,
-  options: { commentId?: string | null; assigneeId?: string | null } = {},
+  options: {
+    issueKey?: string;
+    commentId?: string | null;
+    assigneeId?: string | null;
+  } = {},
 ): AttentionLinkTarget {
-  const query = new URLSearchParams();
-  if (cardId !== null) query.set("card", cardId);
-  else query.set("archived", "1");
+  const query =
+    cardId === null
+      ? new URLSearchParams({ archived: "1" })
+      : privateCardParams(cardId, options.issueKey);
   if (options.commentId != null) query.set("comment", options.commentId);
   if (options.assigneeId != null) query.set("f.assignee", options.assigneeId);
   return boardTarget(boardId, query);
@@ -154,6 +151,7 @@ export function attentionTarget(
     // card deep link that `BoardContext` permits.
     if (boardArchived) {
       return archivedBoardTarget(boardId, cardId, {
+        issueKey: item.cardIssueKey,
         commentId:
           item.type === "comment.mention"
             ? stringField(item.data, "commentId")
@@ -163,6 +161,7 @@ export function attentionTarget(
     return cardTarget(
       boardId,
       cardId,
+      item.cardIssueKey,
       item.type === "comment.mention"
         ? stringField(item.data, "commentId")
         : null,
@@ -178,9 +177,12 @@ export function attentionTarget(
     // to the recipient (TASK-177.20). Archived boards use the safe
     // `?card=`/`?archived=1` route so the destination is not redirected home.
     if (boardArchived) {
-      return archivedBoardTarget(boardId, cardId, { assigneeId });
+      return archivedBoardTarget(boardId, cardId, {
+        assigneeId,
+        issueKey: item.cardIssueKey,
+      });
     }
-    if (cardId !== null) return cardTarget(boardId, cardId);
+    if (cardId !== null) return cardTarget(boardId, cardId, item.cardIssueKey);
     if (assigneeId === null) return null;
     const query = new URLSearchParams({ "f.assignee": assigneeId });
     return boardTarget(boardId, query);

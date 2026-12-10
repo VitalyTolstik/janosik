@@ -1,0 +1,147 @@
+import { test, expect } from "@/fixtures/board.js";
+import {
+  archiveCard,
+  archiveSearchInput,
+  openArchive,
+} from "@/helpers/search.js";
+import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { getBoard } from "@/helpers/boards.js";
+import {
+  calendarDay,
+  openCalendar,
+  openTable,
+  tableRow,
+  todayKey,
+} from "@/helpers/views.js";
+
+test("inserts a named private link in a description and a comment", async ({
+  board,
+  page,
+  request,
+}) => {
+  const todo = await board.column("Todo");
+  const source = await board.card(todo, "Plan follow-up");
+  const title = "Release [QA] (next) _first_";
+  const target = await board.card(todo, title);
+  const issueKey = (await getBoard(board.api, board.id)).cards[target]
+    ?.issueKey;
+  expect(issueKey).toBeTruthy();
+
+  await board.open(page);
+  await page.goto(
+    new URL("board/" + board.id + "?card=" + source, appUrl).href,
+  );
+  const dialog = page.getByRole("dialog", { name: "Card details" });
+  const description = dialog
+    .locator(".janosik-md-content[contenteditable=true]")
+    .first();
+  await description.fill("Before ");
+  const insertLink = async () => {
+    const picker = page.getByRole("dialog", { name: "Insert Janosik link" });
+    await picker.getByRole("searchbox").fill(issueKey!.toLowerCase());
+    await picker.getByRole("button", { name: new RegExp(issueKey!) }).click();
+  };
+  await dialog
+    .getByRole("button", { name: "Insert Janosik link", exact: true })
+    .first()
+    .click();
+  await insertLink();
+  const linkName = issueKey + " · " + title;
+  const href = new RegExp(
+    "cardKey=" + issueKey + "#janosik-private-reference$",
+  );
+  await expect(
+    description.getByRole("link", { name: linkName }),
+  ).toHaveAttribute("href", href);
+  await expect(description).toContainText("Before");
+
+  const composer = dialog.getByTestId("comment-input");
+  await composer
+    .getByRole("button", { name: "Insert Janosik link", exact: true })
+    .click();
+  await insertLink();
+  await dialog.getByTestId("comment-send").click();
+  await expect(
+    dialog.getByTestId("comment").getByRole("link", { name: linkName }),
+  ).toHaveAttribute("href", href);
+  await page.reload();
+  await expect(
+    description.getByRole("link", { name: linkName }),
+  ).toHaveAttribute("href", href);
+  await expect(
+    dialog.getByTestId("comment").getByRole("link", { name: linkName }),
+  ).toHaveAttribute("href", href);
+  for (const mode of ["live", "snapshot"]) {
+    const created = await board.api.post(
+      "/api/v1/boards/" + board.id + "/shares",
+      {
+        data: { mode, includeComments: true },
+      },
+    );
+    expect(created.ok()).toBe(true);
+    const { token } = (await created.json()) as { token: string };
+    const publicPath = new URL("/api/v1/share/" + token, siteUrl).href;
+    const share = await request.get(publicPath);
+    expect(share.ok()).toBe(true);
+    const data = (await share.json()) as {
+      board: { cards: Record<string, { description?: string }> };
+    };
+    expect(data.board.cards[source]?.description).toContain("Before");
+    expect(data.board.cards[source]?.description).not.toContain(issueKey!);
+    expect(data.board.cards[source]?.description).not.toContain(title);
+    const comments = await request.get(
+      publicPath + "/cards/" + source + "/comments",
+    );
+    expect(comments.ok()).toBe(true);
+    expect(await comments.text()).not.toContain(issueKey!);
+  }
+});
+
+for (const width of [390, 1440]) {
+  test(
+    "opens stable keys from table, calendar and archive at " + width + "px",
+    async ({ board, page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const todo = await board.column("Todo");
+      const id = await board.card(todo, "Scheduled task");
+      const archiveId = await board.card(todo, "Old task");
+      const data = await getBoard(board.api, board.id);
+      const key = data.cards[id]?.issueKey;
+      const archiveKey = data.cards[archiveId]?.issueKey;
+      expect(key).toBeTruthy();
+      expect(archiveKey).toBeTruthy();
+      await board.command({
+        type: "SET_CARD_DUE_DATE",
+        cardId: id,
+        dueDate: Date.now(),
+      });
+      await archiveCard(board, archiveId);
+      await board.open(page);
+      await openTable(page);
+      await expect(
+        tableRow(page, "Scheduled task").getByText(key!, { exact: true }),
+      ).toBeVisible();
+
+      await openCalendar(page);
+      await calendarDay(page, todayKey())
+        .getByTestId("calendar-chip")
+        .filter({ hasText: "Scheduled task" })
+        .click();
+      const card = page.getByRole("dialog", { name: "Card details" });
+      await expect(card).toContainText(key!);
+      await card
+        .getByRole("button", { name: "Close", exact: true })
+        .first()
+        .click();
+
+      const archive = await openArchive(page);
+      await archiveSearchInput(page).fill(archiveKey!.toLowerCase());
+      await expect(archive.getByTestId("archive-row-title")).toHaveCount(1);
+      await expect(
+        archive
+          .getByTestId("archive-row-title")
+          .getByText(archiveKey!, { exact: true }),
+      ).toBeVisible();
+    },
+  );
+}

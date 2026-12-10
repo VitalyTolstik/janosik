@@ -14,6 +14,7 @@ import {
   CLAIM_LEASE_MIN_MS,
   DEFAULT_CARD_PRIORITY,
   LIMITS,
+  privateCardPath,
   READY_WORK_CROSS_BOARD_MAX_MS,
   READY_WORK_CROSS_BOARD_MIN_MS,
   READY_WORK_HOLD_MAX_MS,
@@ -336,7 +337,8 @@ export function registerCardTools(
         "Read one card in full: fields, description, checklists and links, " +
         "plus the column it sits in. This tool reads the board aggregate to " +
         "assemble the card; targeted claim/move/update use the one-card " +
-        "context instead. Pass outputPath to save large documents.",
+        "context instead. Includes the private app-relative cardPath. " +
+        "Pass outputPath to save large documents.",
       inputSchema: {
         boardId: boardIdSchema,
         cardId: cardIdSchema,
@@ -353,15 +355,18 @@ export function registerCardTools(
         : undefined;
       if (!card) return cardNotFound(cardId, boardId);
       const location = findCardLocation(board, cardId);
+      const cardPath = privateCardPath(boardId, cardId, card.issueKey);
       return respondDocument(
         output,
         args,
         {
           card,
+          cardPath,
           columnId: location?.column.id ?? null,
           columnTitle: location?.column.title ?? null,
         },
-        () => renderCard(card, board),
+        () =>
+          renderCard(card, board) + "\n\nApp path: " + JSON.stringify(cardPath),
       );
     },
   );

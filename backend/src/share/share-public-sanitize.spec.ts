@@ -15,6 +15,8 @@ describe("public board projection", () => {
           id: "card-1",
           issueKey: "JC-001",
           title: "Visible card",
+          description:
+            "See [JC-999 · Confidential \\[plan\\]](https://kb.example/app/board/b?cardKey=JC-999#janosik-private-reference) and [docs](https://docs.example).",
           labelIds: [],
           createdAt: 1,
           updatedAt: 1,
@@ -29,5 +31,8 @@ describe("public board projection", () => {
     expect(publicBoard.cardKeyPrefix).toBeUndefined();
     expect(publicBoard.cards["card-1"]?.issueKey).toBeUndefined();
     expect(publicBoard.cards["card-1"]?.title).toBe("Visible card");
+    expect(publicBoard.cards["card-1"]?.description).toBe(
+      "See … and [docs](https://docs.example).",
+    );
   });
 });

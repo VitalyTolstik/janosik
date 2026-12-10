@@ -373,6 +373,10 @@ describe("AttentionService", () => {
       recipient("mentioned-2"),
     ]);
     const { service, mail, templates } = makeService(prisma);
+    (prisma.card.findFirst as jest.Mock).mockResolvedValue({
+      title: "Card",
+      issueKey: "JC-007",
+    });
     const input = {
       boardId: "board-1",
       cardId: "card-1",
@@ -409,10 +413,17 @@ describe("AttentionService", () => {
       }),
     );
     expect(mail.create).toHaveBeenCalledTimes(2);
-    // The letter gets only board/card/actor: the excerpt is in-app only.
+    // The letter carries the private destination. The excerpt stays in-app.
     expect(templates.attentionEmail).toHaveBeenCalledWith(
       "comment.mention",
-      { board: "Board", card: "Card", actor: "Alice" },
+      {
+        board: "Board",
+        card: "JC-007 · Card",
+        cardUrl: expect.stringMatching(
+          /\/board\/board-1\?cardKey=JC-007&comment=comment-1$/,
+        ),
+        actor: "Alice",
+      },
       "en",
     );
     const mailPayloads = (mail.create as unknown as jest.Mock).mock.calls.map(

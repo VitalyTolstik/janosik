@@ -919,10 +919,14 @@ function NotificationRow({
             <span
               data-testid="inbox-mention-context"
               className="mt-0.5 block truncate text-ui-label text-muted-foreground"
-              title={`${mention.cardTitle} · ${mention.boardTitle}`}
+              title={[item.cardIssueKey, mention.cardTitle, mention.boardTitle]
+                .filter(Boolean)
+                .join(" · ")}
             >
               <span className="font-medium text-foreground">
-                {mention.cardTitle}
+                {[item.cardIssueKey, mention.cardTitle]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
               {" · "}
               {mention.boardTitle}

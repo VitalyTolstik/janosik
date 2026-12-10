@@ -1,3 +1,4 @@
+import { cardPath } from "@/utils/card-nav";
 /* eslint-disable react-refresh/only-export-components -- shared session rows and their pure grouping helpers live together */
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -706,7 +707,7 @@ export function SessionDetail({
   const boardHref =
     row.currentCardId === null
       ? routes.board(row.boardId)
-      : `${routes.board(row.boardId)}?card=${encodeURIComponent(row.currentCardId)}`;
+      : cardPath(row.boardId, row.currentCardId, row.cardIssueKey);
   const agentControlHref = routes.agentControl(row.boardId, "live");
   const agentHref = `${routes.agent(row.apiTokenId)}?${new URLSearchParams({
     board: row.boardId,
@@ -841,9 +842,16 @@ export function SessionDetail({
               ) : (
                 <span
                   className="block truncate"
-                  title={row.cardTitle ?? row.currentCardId}
+                  title={[row.cardIssueKey, row.cardTitle ?? row.currentCardId]
+                    .filter(Boolean)
+                    .join(" · ")}
                 >
-                  {row.cardTitle ?? shortId(row.currentCardId)}
+                  {[
+                    row.cardIssueKey,
+                    row.cardTitle ?? shortId(row.currentCardId),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               )}
             </MetaField>
@@ -888,7 +896,9 @@ export function SessionDetail({
                 className="inline-flex h-[22px] items-center gap-1 rounded-[4px] border border-border bg-[color-mix(in_oklab,var(--surface)_45%,transparent)] px-1.5 text-ui-meta text-muted-foreground hover:border-[color:color-mix(in_oklab,var(--muted-foreground)_30%,var(--border))] hover:text-foreground max-md:h-11 max-md:px-2.5"
               >
                 <Folder className="h-[10px] w-[10px]" aria-hidden />
-                {row.cardTitle ?? shortId(row.currentCardId)}
+                {[row.cardIssueKey, row.cardTitle ?? shortId(row.currentCardId)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Link>
             )}
             {row.currentRunId !== null ? (

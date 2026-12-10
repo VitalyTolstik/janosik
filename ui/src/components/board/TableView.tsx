@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlignLeft,
@@ -43,7 +44,6 @@ import { PriorityBadge } from "@/components/board/PriorityBadge";
 import { ComposerLabelPicker } from "@/components/board/ComposerLabelPicker";
 import { LabelPicker } from "@/components/board/LabelPicker";
 import { DueDatePickerContent } from "@/components/board/CardDueDate";
-import { HighlightedText } from "@/components/ui/highlight";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -1002,7 +1002,9 @@ function TableRowBody({
                 <span
                   role="button"
                   tabIndex={0}
-                  title={card.title}
+                  title={[card.issueKey, card.title]
+                    .filter(Boolean)
+                    .join(" · ")}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
@@ -1025,10 +1027,18 @@ function TableRowBody({
                   className={cn(
                     "block truncate text-foreground/90 focus-visible:ring-2 focus-visible:ring-primary/40",
                     !readOnly && (selectionMode ? "pr-0" : "pr-14 lg:pr-16"),
-                    showEpic && "max-sm:line-clamp-2 max-sm:whitespace-normal",
                   )}
                 >
-                  <HighlightedText text={card.title} query={highlight ?? ""} />
+                  <CardReference
+                    title={card.title}
+                    issueKey={card.issueKey}
+                    query={highlight}
+                    titleClassName={
+                      showEpic
+                        ? "max-sm:line-clamp-2 max-sm:whitespace-normal"
+                        : undefined
+                    }
+                  />
                 </span>
                 {readOnly || selectionMode ? null : isArchiveConfirm ? (
                   <span

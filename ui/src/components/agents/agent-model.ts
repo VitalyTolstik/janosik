@@ -11,6 +11,7 @@ export interface AgentSessionRow extends AgentSessionDto {
   boardRole: BoardRole;
   /** Card title when the open board aggregate is hydrated; null otherwise. */
   cardTitle: string | null;
+  cardIssueKey?: string;
   /** The caller's own token name; null for another member's token. */
   tokenName: string | null;
   /**
@@ -249,6 +250,7 @@ export function matchesAgentFilter(
     row.model,
     row.boardTitle,
     row.cardTitle,
+    row.cardIssueKey,
     row.apiTokenId,
     row.id,
     row.currentRunId,

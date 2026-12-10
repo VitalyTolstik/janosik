@@ -224,10 +224,18 @@ export class ApprovalsService {
     if (!admin && !owner) {
       throw this.ownerMismatch(row);
     }
-    return this.toDto(
-      { row, includePlan: true },
-      await approvalImpact(this.prisma, row),
-    );
+    const [impact, card] = await Promise.all([
+      approvalImpact(this.prisma, row),
+      row.cardId === null
+        ? Promise.resolve(null)
+        : this.prisma.card.findFirst({
+            where: { id: row.cardId, deletedAt: null, column: { boardId } },
+            select: { issueKey: true },
+          }),
+    ]);
+    const result = this.toDto({ row, includePlan: true }, impact);
+    if (card?.issueKey) result.cardIssueKey = card.issueKey;
+    return result;
   }
 
   /**

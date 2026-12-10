@@ -1017,10 +1017,13 @@ describe("Activity & comments API (e2e)", () => {
         .set(auth(memberToken))
         .expect(200);
       expect(byTitle.body.cardIds).toContain(cardId);
-      expect(byTitle.body.matches).toContainEqual({
-        cardId,
-        matchIn: "title",
-      });
+      expect(byTitle.body.matches).toContainEqual(
+        expect.objectContaining({
+          cardId,
+          matchIn: "title",
+          cardTitle: expect.any(String),
+        }),
+      );
 
       const byChecklist = await server()
         .get(`/api/v1/boards/${boardId}/search?q=widget%20migration`)

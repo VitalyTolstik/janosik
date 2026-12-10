@@ -3820,6 +3820,10 @@ export function useBoardState(): BoardStateValue {
   return required(useContext(BoardStateContext), "useBoardState");
 }
 
+export function useOptionalBoardState(): BoardStateValue | null {
+  return useContext(BoardStateContext);
+}
+
 /**
  * The active board's id and title. Changes only when one of them does, so
  * the header's title sits out every card edit — reach for it instead of

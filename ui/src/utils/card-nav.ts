@@ -1,11 +1,16 @@
 import type { MouseEvent } from "react";
 
-import { isSameCardIssueKey, type Board, type Card } from "@janosik/shared";
+import {
+  isSameCardIssueKey,
+  privateCardPath,
+  type Board,
+  type Card,
+} from "@janosik/shared";
 
 import { appPath, appShareUrl } from "./app-path";
 import { markdownLink } from "./clipboard";
 
-export const CARD_KEY_PARAM = "cardKey";
+export { CARD_KEY_PARAM } from "@janosik/shared";
 
 /**
  * Middle-click / modifier-click card opening (the browser affordances the
@@ -52,10 +57,7 @@ export function cardPath(
   cardId: string,
   issueKey?: string,
 ): string {
-  const params = issueKey
-    ? new URLSearchParams({ [CARD_KEY_PARAM]: issueKey })
-    : new URLSearchParams({ card: cardId });
-  return `/board/${boardId}?${params}`;
+  return privateCardPath(boardId, cardId, issueKey);
 }
 
 export function cardReferenceTitle(title: string, issueKey?: string): string {
@@ -72,8 +74,9 @@ export function cardReferenceTitle(title: string, issueKey?: string): string {
 export function namedCardLink(
   boardId: string,
   card: Pick<Card, "id" | "title" | "issueKey">,
+  fragment = "",
 ): string {
-  const url = appShareUrl(cardPath(boardId, card.id, card.issueKey));
+  const url = appShareUrl(cardPath(boardId, card.id, card.issueKey)) + fragment;
   const title = cardReferenceTitle(card.title, card.issueKey);
   const label = [card.issueKey, title].filter(Boolean).join(" · ");
   return markdownLink(label, url);

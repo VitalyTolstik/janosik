@@ -28,3 +28,4 @@ export * from "./share";
 export * from "./admin";
 export * from "./announcements";
 export * from "./mentions";
+export * from "./private-links";

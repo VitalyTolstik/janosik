@@ -1321,6 +1321,9 @@ export type BoardSearchMatchKind =
 export interface BoardSearchMatch {
   cardId: string;
   matchIn: BoardSearchMatchKind;
+  /** Display fields on title and exact-key matches, without loading the card. */
+  cardTitle?: string;
+  issueKey?: string;
   /** Short snippet for description/checklist/comment/attachment matches. */
   text?: string;
   commentId?: string;
@@ -2067,6 +2070,7 @@ export interface ApprovalRequestDto {
   createdAt: number;
   plan?: ApprovalPlan;
   impact?: ApprovalImpactDto;
+  cardIssueKey?: string;
 }
 
 /** `GET /boards/:id/approvals` filters. */
@@ -2388,6 +2392,7 @@ export interface AgentsOverviewSessionItem extends AgentSessionDto {
   boardRole: BoardRole;
   tokenName: string | null;
   cardTitle: string | null;
+  cardIssueKey?: string;
 }
 
 /** One run row in the overview, decorated for the global list. */
@@ -2711,6 +2716,8 @@ export interface AttentionNotificationDto {
    * assignment batches. INBOX-11.
    */
   cardId: string | null;
+  /** Stable member-only key for a live card on the row's board. */
+  cardIssueKey?: string;
   /**
    * Resolved on list: whether `cardId` still points at a live card on the
    * row's board. Legacy rows without a resolvable card report `deleted`, so

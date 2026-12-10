@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import { Archive } from "lucide-react";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
@@ -539,10 +540,16 @@ function ArchiveContent({
                       data-testid="archive-row-title"
                       onClick={() => openCard(card.id)}
                       disabled={busy}
-                      className="line-clamp-2 text-left text-ui-body font-medium text-foreground/90 wrap-anywhere transition-colors hover:text-primary"
-                      title={card.title}
+                      className="w-full text-left text-ui-body font-medium text-foreground/90 transition-colors hover:text-primary"
+                      title={[card.issueKey, card.title]
+                        .filter(Boolean)
+                        .join(" · ")}
                     >
-                      {card.title}
+                      <CardReference
+                        title={card.title}
+                        issueKey={card.issueKey}
+                        titleClassName="line-clamp-2 whitespace-normal wrap-anywhere"
+                      />
                     </button>
                     <div className="text-ui-meta text-muted-foreground wrap-anywhere">
                       {t("archive.created", {

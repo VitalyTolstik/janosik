@@ -1,3 +1,4 @@
+import { cardPath } from "@/utils/card-nav";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -38,7 +39,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/Toast";
 import { useI18n, type MessageKey } from "@/i18n";
-import { routes } from "@/routes";
 import { cn } from "@/lib/utils";
 import { useBoardLive } from "@/store/board-live";
 import {
@@ -746,6 +746,7 @@ function ApprovalDetail({
   const boardCard =
     detail?.cardId != null ? board?.cards[detail.cardId] : undefined;
   const cardTitle = boardCard?.title ?? fallbackCardTitle ?? null;
+  const cardIssueKey = detail?.cardIssueKey ?? boardCard?.issueKey;
   const requestedBy =
     memberName(detail?.requestedBy ?? null) ?? detail?.requestedBy ?? "";
   const decidedBy =
@@ -1087,11 +1088,11 @@ function ApprovalDetail({
                     `${t("agents.approvals.targetBoard")} · ${boardLabel}`
                   ) : (
                     <Link
-                      to={`${routes.board(boardId)}?card=${encodeURIComponent(detail.cardId)}`}
+                      to={cardPath(boardId, detail.cardId, cardIssueKey)}
                       className="hover:text-foreground hover:underline"
                       data-testid="agents-approval-card"
                     >
-                      {`${t("agents.approvals.targetCard")} · ${cardTitle ?? detail.cardId}`}
+                      {`${t("agents.approvals.targetCard")} · ${[cardIssueKey, cardTitle ?? detail.cardId].filter(Boolean).join(" · ")}`}
                     </Link>
                   )}
                 </RequestMeta>

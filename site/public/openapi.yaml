@@ -4450,6 +4450,9 @@ components:
           description: >
             Card target from the indexed column or the legacy data.cardId
             snapshot; null for non-card rows and multi-card assignment batches.
+        cardIssueKey:
+          type: string
+          description: Stable key of the live card, restricted to board members.
         cardState:
           type: [string, "null"]
           enum: [live, deleted, null]
@@ -5773,6 +5776,12 @@ components:
         matchIn:
           type: string
           enum: [title, issueKey, description, checklist, comment, attachment]
+        cardTitle:
+          type: string
+          description: Card title on title and exact-key matches.
+        issueKey:
+          type: string
+          description: Member-facing card key on title and exact-key matches.
         text:
           type: string
           description: |
@@ -7502,6 +7511,9 @@ components:
           type: string
         cardId:
           type: [string, "null"]
+        cardIssueKey:
+          type: string
+          description: Key of the live target card when available.
         requestedBy:
           type: string
         requestedByTokenId:
@@ -8094,6 +8106,9 @@ components:
               type: [string, "null"]
             cardTitle:
               type: [string, "null"]
+            cardIssueKey:
+              type: string
+              description: Key of the session's current card when available.
     AgentsOverviewRunItem:
       allOf:
         - $ref: "#/components/schemas/AgentRun"

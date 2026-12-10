@@ -629,6 +629,7 @@ export const ATTENTION_EMAIL_TEMPLATE_KEYS: Record<
 export interface AttentionEmailVars {
   board?: string;
   card?: string;
+  cardUrl?: string;
   summary?: string;
   /** English decision word: `approved` or `rejected`. */
   status?: string;
@@ -873,12 +874,15 @@ export function attentionEmail(
     case "comment.mention": {
       const who =
         actor === "" ? (ru ? "Участник доски" : "A board member") : actor;
+      const linkedCard = vars.cardUrl
+        ? `<a href="${escapeHtml(vars.cardUrl)}">${card}</a>`
+        : `<b>${card}</b>`;
       return ru
         ? attentionLetter(
             "Вас упомянули",
             `${BRAND}: вас упомянули на доске «${board}»`,
             [
-              `${who} упомянул(а) вас в комментарии к карточке <b>${card}</b> на доске <b>${board}</b>.`,
+              `${who} упомянул(а) вас в комментарии к карточке ${linkedCard} на доске <b>${board}</b>.`,
               "Откройте карточку, чтобы ответить в обсуждении.",
             ],
           )
@@ -886,7 +890,7 @@ export function attentionEmail(
             "You were mentioned",
             `${BRAND}: you were mentioned on "${board}"`,
             [
-              `${who} mentioned you in a comment on card <b>${card}</b> on board <b>${board}</b>.`,
+              `${who} mentioned you in a comment on card ${linkedCard} on board <b>${board}</b>.`,
               "Open the card to reply in the discussion.",
             ],
           );
@@ -1193,8 +1197,13 @@ const agentNeedsHumanDefault = attentionDefault(
 );
 const commentMentionDefault = attentionDefault(
   "comment.mention",
-  { board: "{{board}}", card: "{{card}}", actor: "{{actor}}" },
-  ["board", "card", "actor"],
+  {
+    board: "{{board}}",
+    card: "{{card}}",
+    cardUrl: "{{cardUrl}}",
+    actor: "{{actor}}",
+  },
+  ["board", "card", "cardUrl", "actor"],
 );
 /**
  * Editable default for an assignment letter. Deliberately neutral: the editor
