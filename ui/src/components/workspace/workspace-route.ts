@@ -14,6 +14,7 @@ import {
   isAccountView,
 } from "@/utils/account-nav";
 
+import { CARD_KEY_PARAM } from "@/utils/card-nav";
 import { WORKSPACE_SEARCH } from "@/utils/search-params";
 
 export { WORKSPACE_SEARCH };
@@ -151,6 +152,7 @@ export function boardWorkspaceParams(search: string | URLSearchParams) {
 export function clearBoardScreen(params: URLSearchParams) {
   for (const key of [
     "card",
+    CARD_KEY_PARAM,
     "comment",
     ATTACHMENT_PREVIEW,
     COMMENT_HISTORY,
@@ -173,7 +175,13 @@ export function clearBoardScreen(params: URLSearchParams) {
  * Remove the card layers while retaining the surrounding epic for Back.
  */
 export function clearCardScreen(params: URLSearchParams) {
-  for (const key of ["card", "comment", ATTACHMENT_PREVIEW, COMMENT_HISTORY])
+  for (const key of [
+    "card",
+    CARD_KEY_PARAM,
+    "comment",
+    ATTACHMENT_PREVIEW,
+    COMMENT_HISTORY,
+  ])
     params.delete(key);
   return params;
 }

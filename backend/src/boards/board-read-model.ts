@@ -32,6 +32,7 @@ import {
   BOARD_CARD_PAGE_LIMIT_MAX,
   COVER_COLORS,
   COVER_GRADIENTS,
+  cardIssueKeyNumber,
   countEpicProgress,
   isCardLinkType,
   LIMITS,
@@ -627,6 +628,23 @@ export class BoardReadModelService {
       select: { id: true },
     });
     if (card === null) throw new NotFoundException("Card not found");
+  }
+
+  async resolveCardIssueKey(
+    boardId: string,
+    key: string,
+  ): Promise<{ cardId: string }> {
+    const issueKey = key.trim().toUpperCase();
+    if (cardIssueKeyNumber(issueKey) === null) {
+      throw new NotFoundException("Card not found");
+    }
+
+    const card = await this.prisma.card.findFirst({
+      where: { issueKey, column: { boardId }, deletedAt: null },
+      select: { id: true },
+    });
+    if (card === null) throw new NotFoundException("Card not found");
+    return { cardId: card.id };
   }
 
   /** Conditional-read precheck: an epic must exist on this board. */

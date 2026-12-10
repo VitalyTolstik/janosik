@@ -25,6 +25,24 @@ describe("card-nav under a deploy base", () => {
     );
   });
 
+  it("builds a named short link under the deploy base and escapes brackets in the title", async () => {
+    vi.stubEnv("BASE_URL", "/app/");
+    vi.resetModules();
+    const { cardPath, namedCardLink } = await import("./card-nav");
+    const card = {
+      id: "c-1",
+      issueKey: "JC-151",
+      title: "jc-151 · Fix [retry]",
+    };
+
+    expect(cardPath("b-1", card.id, card.issueKey)).toBe(
+      "/board/b-1?cardKey=JC-151",
+    );
+    expect(namedCardLink("b-1", card)).toBe(
+      `[JC-151 · Fix \\[retry\\]](${window.location.origin}/app/board/b-1?cardKey=JC-151)`,
+    );
+  });
+
   it("recognises a read-model archived id without a loaded card", async () => {
     const { hasCard } = await import("./card-nav");
     const board = {

@@ -717,6 +717,16 @@ export class BoardsController {
     return this.readModel.labelAssignments(id, labelId);
   }
 
+  @UseGuards(MembershipGuard)
+  @Get(":id/cards/by-key/:issueKey")
+  @Header("Cache-Control", "private, no-store")
+  resolveCardIssueKey(
+    @Param("id") id: string,
+    @Param("issueKey") issueKey: string,
+  ): Promise<{ cardId: string }> {
+    return this.readModel.resolveCardIssueKey(id, issueKey);
+  }
+
   /** TASK-200.9: one full card (description, checklists, links). */
   @UseGuards(MembershipGuard)
   @Get(":id/cards/:cardId")

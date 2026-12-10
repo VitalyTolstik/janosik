@@ -75,7 +75,7 @@ import {
   readModelReducer,
   withCardIssueKeys,
 } from "@/store/read-model";
-import { hasCard } from "@/utils/card-nav";
+import { CARD_KEY_PARAM, hasCard } from "@/utils/card-nav";
 import { affectsBlockedFacts } from "@/utils/links";
 import {
   ServerSync,
@@ -762,6 +762,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // closing the dialog drops the param and the redirect takes over again.
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
+  const cardKeyParam = searchParams.get(CARD_KEY_PARAM);
   // INBOX-11: an archived inbox row may open the board without a card (for a
   // multi-card assignment batch). `archived=1` is the explicit safe route;
   // the card link remains the preferred, tighter deep link.
@@ -791,7 +792,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     ? state.find(
         (b) =>
           b.id === routeBoardId &&
-          (!b.archivedAt || hasCard(b, cardParam) || archivedView),
+          (!b.archivedAt ||
+            hasCard(b, cardParam) ||
+            cardKeyParam ||
+            archivedView),
       )
     : undefined;
   if (board && board.id !== recentBoardId) setRecentBoardId(board.id);
@@ -1485,7 +1489,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     // Viewing an archived board is allowed only via an explicit ?card=
     // deep-link onto one of its cards (global search) or the inbox's
     // `?archived=1` safe route for a row without a single live card.
-    if (routed?.archivedAt && (hasCard(routed, cardParam) || archivedView)) {
+    if (
+      routed?.archivedAt &&
+      (hasCard(routed, cardParam) || cardKeyParam || archivedView)
+    ) {
       return;
     }
     // Only the home route and archived boards redirect; anything else — an
@@ -1512,6 +1519,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     location.pathname,
     navigate,
     cardParam,
+    cardKeyParam,
     archivedView,
     syncStatus,
     homeRedirectPaused,

@@ -873,6 +873,39 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /boards/{boardId}/cards/by-key/{issueKey}:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+      - name: issueKey
+        in: path
+        required: true
+        description: The case-insensitive short issue key, including any leading zeroes.
+        schema:
+          type: string
+          example: JC-001
+    get:
+      tags: [Boards]
+      operationId: resolveBoardCardIssueKey
+      summary: Resolve a short card key within a board
+      description: Requires board membership. Archived cards can resolve, and deleted cards or keys from another board return 404.
+      responses:
+        "200":
+          description: The card's stable internal identifier.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/PrivateNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cardId]
+                properties:
+                  cardId:
+                    type: string
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /boards/{boardId}/cards/{cardId}:
     parameters:
       - $ref: "#/components/parameters/BoardId"

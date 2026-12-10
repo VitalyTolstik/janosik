@@ -6,7 +6,7 @@ test("copy a card link from its details and open it in another tab", async ({
   board,
 }) => {
   const column = await board.column("Tasks");
-  const cardId = await board.card(column, "Linked task");
+  await board.card(column, "Linked task");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await board.open(page);
   await page
@@ -25,7 +25,9 @@ test("copy a card link from its details and open it in another tab", async ({
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const url = new URL(copied);
   expect(url.pathname).toContain(`/board/${board.id}`);
-  expect(url.searchParams.get("card")).toBe(cardId);
+  const issueKey = await dialog.getByTestId("card-issue-key").textContent();
+  expect(issueKey).toMatch(/^[A-Z0-9]+-[0-9]+$/);
+  expect(url.searchParams.get("cardKey")).toBe(issueKey);
 
   const newTab = await context.newPage();
   await newTab.goto(copied);

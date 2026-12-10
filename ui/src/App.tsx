@@ -20,11 +20,14 @@ import {
 } from "lucide-react";
 import {
   LIMITS,
+  isSameCardIssueKey,
+  type Board,
   type BoardStarterLocale,
   type BoardTemplateId,
 } from "@janosik/shared";
 
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
+import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardSection } from "@/components/BoardSection";
 import {
   TemplatePickerDialog,
@@ -48,7 +51,10 @@ import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation";
-import { workspaceScreenKey } from "@/components/workspace/workspace-route";
+import {
+  clearCardScreen,
+  workspaceScreenKey,
+} from "@/components/workspace/workspace-route";
 import {
   useWorkspaceScroll,
   type WorkspaceScrollPositions,
@@ -67,7 +73,7 @@ import {
   BootUnavailable,
 } from "@/components/auth/BootSkeleton";
 import { EmailVerificationGate } from "@/components/auth/EmailVerificationGate";
-import { ToastProvider } from "@/components/Toast";
+import { ToastProvider, useToast } from "@/components/Toast";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
@@ -79,6 +85,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { routes } from "@/routes";
 import { useI18n } from "@/i18n";
 import { APP_BASE } from "@/utils/app-path";
+import { CARD_KEY_PARAM } from "@/utils/card-nav";
 import { allBoardsArchived } from "@/utils/board-list";
 
 /**
@@ -351,6 +358,9 @@ function BoardRoute({
   emptyFallback: boolean;
 }) {
   const { board } = useBoard();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const issueKey = params.has("card") ? null : params.get(CARD_KEY_PARAM);
   const { view } = useBoardView();
   const root = useRef<HTMLDivElement>(null);
   useWorkspaceScroll(root, JSON.stringify([board?.id, view]), scroll);
@@ -358,10 +368,108 @@ function BoardRoute({
   // is a genuinely unknown id — show the 404 rather than an empty board.
   if (!board)
     return emptyFallback ? <NoBoardRoute /> : <NotFoundPage variant="board" />;
+  if (issueKey) {
+    return (
+      <CardKeyRoute
+        key={location.key}
+        board={board}
+        issueKey={issueKey}
+        serverMode={isApiEnabled()}
+      />
+    );
+  }
   return (
     <div ref={root} key={board.id} className="flex min-h-0 min-w-0 flex-1">
       <BoardSection />
     </div>
+  );
+}
+
+function CardKeyRoute({
+  board,
+  issueKey,
+  serverMode,
+}: {
+  board: Board;
+  issueKey: string;
+  serverMode: boolean;
+}) {
+  const toast = useToast();
+  const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [unavailable, setUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const localCardId = serverMode
+    ? undefined
+    : Object.values(board.cards).find(
+        (card) => card.issueKey && isSameCardIssueKey(card.issueKey, issueKey),
+      )?.id;
+
+  useEffect(() => {
+    let cancelled = false;
+    const finish = (cardId: string | undefined) => {
+      if (cancelled) return;
+      const params = new URLSearchParams(location.search);
+      params.delete(CARD_KEY_PARAM);
+      if (cardId) params.set("card", cardId);
+      else {
+        clearCardScreen(params);
+        toast.error(t("card.notFound"));
+      }
+      navigate(
+        {
+          pathname: location.pathname,
+          search: params.toString(),
+          hash: location.hash,
+        },
+        { replace: true, state: location.state },
+      );
+    };
+
+    if (serverMode) {
+      void api.resolveBoardCardIssueKey(board.id, issueKey).then(
+        ({ cardId }) => finish(cardId),
+        (error: unknown) => {
+          if (cancelled) return;
+          if (
+            error instanceof ApiError &&
+            (error.status === 403 || error.status === 404)
+          ) {
+            finish(undefined);
+          } else {
+            setUnavailable(true);
+          }
+        },
+      );
+    } else {
+      finish(localCardId);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    attempt,
+    board.id,
+    issueKey,
+    localCardId,
+    location,
+    navigate,
+    serverMode,
+    t,
+    toast,
+  ]);
+
+  return unavailable ? (
+    <WorkspaceUnavailable
+      reason="boards"
+      onRetry={() => {
+        setUnavailable(false);
+        setAttempt((previous) => previous + 1);
+      }}
+    />
+  ) : (
+    <BoardShellSkeleton />
   );
 }
 

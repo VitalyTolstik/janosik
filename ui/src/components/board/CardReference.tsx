@@ -1,5 +1,4 @@
-import { isSameCardIssueKey } from "@janosik/shared";
-
+import { cardReferenceTitle } from "@/utils/card-nav";
 import { splitHighlight } from "@/utils/filter";
 
 interface CardReferenceProps {
@@ -9,14 +8,7 @@ interface CardReferenceProps {
 }
 
 export function CardReference({ title, issueKey, query }: CardReferenceProps) {
-  const trimmedTitle = title.trimStart();
-  const titlePrefix = trimmedTitle.match(
-    /^([a-z0-9]+-\d+)(?=$|[\s:·–—-])\s*[:·–—-]?\s*/i,
-  );
-  const displayTitle =
-    issueKey && titlePrefix && isSameCardIssueKey(titlePrefix[1], issueKey)
-      ? trimmedTitle.slice(titlePrefix[0].length)
-      : title;
+  const displayTitle = cardReferenceTitle(title, issueKey);
 
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-1.5" title={title}>

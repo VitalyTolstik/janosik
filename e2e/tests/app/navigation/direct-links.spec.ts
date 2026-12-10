@@ -42,6 +42,39 @@ test("opens a card direct link after signing in", async ({
   );
 });
 
+test("resolves a lowercase short link after signing in and keeps the board filters", async ({
+  page,
+  board,
+  navigation,
+}) => {
+  const column = await board.column("Todo");
+  const cardId = await board.card(column, "Card for a short link");
+  const response = await board.api.get(
+    `/api/v1/boards/${board.id}/cards/${cardId}`,
+  );
+  expect(response.ok()).toBe(true);
+  const {
+    card: { issueKey },
+  } = (await response.json()) as {
+    card: { issueKey: string };
+  };
+  const url = new URL(navigation.boardUrl);
+  url.searchParams.set("cardKey", issueKey.toLowerCase());
+  url.searchParams.set("f.q", "short link");
+
+  await navigation.signInAt(page, url.href);
+  await expect(
+    cardDialog(page).getByRole("textbox", { name: "Title" }),
+  ).toHaveValue("Card for a short link");
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("card"))
+    .toBe(cardId);
+  expect(new URL(page.url()).searchParams.get("f.q")).toBe("short link");
+
+  await page.reload();
+  await expect(cardDialog(page)).toBeVisible();
+});
+
 test("keeps the card dialog open after a reload", async ({
   page,
   board,

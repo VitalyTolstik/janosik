@@ -92,7 +92,7 @@ import { hasCardDetail, unhydratedEpicProgress } from "@/store/read-model";
 import { moveTargetBlockReason } from "@/utils/workflow";
 import { WorkflowRulesDialog } from "@/components/board/WorkflowRulesDialog";
 import { userLabel } from "@/utils/avatar";
-import { cardPath } from "@/utils/card-nav";
+import { cardPath, namedCardLink } from "@/utils/card-nav";
 import { copyText } from "@/utils/clipboard";
 import { PRIORITY_META, PRIORITY_ORDER } from "@/utils/priority";
 import {
@@ -302,16 +302,18 @@ function CardContextMenuBody({
     [board?.cards, cardId, linkQuery],
   );
 
-  const copyLink = useCallback(() => {
-    if (!board) return;
-    const url = appShareUrl(cardPath(board.id, cardId));
-    void copyText(url).then((ok) => {
-      if (ok) toast.success(t("card.linkCopied"));
-      else toast.error(t("card.linkCopyError"));
-    });
-  }, [board, cardId, toast, t]);
-
   const card = board?.cards[cardId];
+  const copy = useCallback(
+    (value: string, keyOnly = false) => {
+      void copyText(value).then((ok) => {
+        if (ok)
+          toast.success(t(keyOnly ? "card.keyCopied" : "card.linkCopied"));
+        else
+          toast.error(t(keyOnly ? "card.keyCopyError" : "card.linkCopyError"));
+      });
+    },
+    [toast, t],
+  );
   const boardId = board?.id;
   const detailReady = hasCardDetail(card);
   // Link cycle checks and checklist rows need the full card. The menu opens
@@ -581,15 +583,34 @@ function CardContextMenuBody({
       ) : null}
 
       <ContextMenuSeparator />
-      <ContextMenuItem onClick={copyLink} data-testid="ctx-copy-link">
+      {card.issueKey && (
+        <ContextMenuItem
+          onClick={() => copy(card.issueKey!, true)}
+          data-testid="ctx-copy-key"
+        >
+          {t("card.copyKey")}
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem
+        onClick={() =>
+          copy(appShareUrl(cardPath(boardId, card.id, card.issueKey)))
+        }
+        data-testid="ctx-copy-link"
+      >
         {/* Jira-style: the chain link is tilted, not horizontal. */}
         <Link2 className="-rotate-45" />
         {t("card.copyLink")}
       </ContextMenuItem>
       <ContextMenuItem
+        onClick={() => copy(namedCardLink(boardId, card))}
+        data-testid="ctx-copy-named-link"
+      >
+        {t("card.copyNamedLink")}
+      </ContextMenuItem>
+      <ContextMenuItem
         onClick={() =>
           window.open(
-            appShareUrl(cardPath(boardId, cardId)),
+            appShareUrl(cardPath(boardId, cardId, card.issueKey)),
             "_blank",
             "noopener,noreferrer",
           )

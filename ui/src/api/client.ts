@@ -1140,6 +1140,15 @@ export class ApiClient {
     );
   }
 
+  resolveBoardCardIssueKey(
+    boardId: string,
+    issueKey: string,
+  ): Promise<{ cardId: string }> {
+    return this.request<{ cardId: string }>(
+      `/boards/${encodeURIComponent(boardId)}/cards/by-key/${encodeURIComponent(issueKey)}`,
+    );
+  }
+
   /** TASK-200.9: one full card (description, checklists, links). */
   getBoardCardDetail(
     boardId: string,

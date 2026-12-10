@@ -473,6 +473,35 @@ describe("Board read model v1 (e2e)", () => {
       .expect(400);
   });
 
+  it("resolves case-insensitive short keys only on the requested board", async () => {
+    const archived = await prisma.card.findUniqueOrThrow({
+      where: { id: "card-archived" },
+      select: { issueKey: true },
+    });
+    const issueKey = archived.issueKey;
+    if (issueKey === null) throw new Error("Expected an issued card key");
+    const path = (id: string, key: string) =>
+      `/api/v1/boards/${id}/cards/by-key/${encodeURIComponent(key)}`;
+
+    await server()
+      .get(path(boardId, issueKey.toLowerCase()))
+      .set(auth(viewerToken))
+      .expect(200, { cardId: "card-archived" });
+    await server()
+      .get(path(archivedBoardId, issueKey))
+      .set(auth(adminToken))
+      .expect(404);
+    await server()
+      .get(path(boardId, issueKey))
+      .set(auth(outsiderToken))
+      .expect(403);
+    await server().get(path(boardId, issueKey)).expect(401);
+    await server()
+      .get(path(boardId, "UNKNOWN-999"))
+      .set(auth(viewerToken))
+      .expect(404);
+  });
+
   it("returns one epic with its description and live progress", async () => {
     const res = await server()
       .get(`/api/v1/boards/${boardId}/epics/epic-1`)

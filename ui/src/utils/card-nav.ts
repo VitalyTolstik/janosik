@@ -1,8 +1,10 @@
 import type { MouseEvent } from "react";
 
-import type { Board } from "@janosik/shared";
+import { isSameCardIssueKey, type Board, type Card } from "@janosik/shared";
 
-import { appPath } from "./app-path";
+import { appPath, appShareUrl } from "./app-path";
+
+export const CARD_KEY_PARAM = "cardKey";
 
 /**
  * Middle-click / modifier-click card opening (the browser affordances the
@@ -44,8 +46,36 @@ export function hasCard(
 }
 
 /** The router-relative deep link (for `navigate` and `appShareUrl`). */
-export function cardPath(boardId: string, cardId: string): string {
-  return `/board/${boardId}?card=${cardId}`;
+export function cardPath(
+  boardId: string,
+  cardId: string,
+  issueKey?: string,
+): string {
+  const params = issueKey
+    ? new URLSearchParams({ [CARD_KEY_PARAM]: issueKey })
+    : new URLSearchParams({ card: cardId });
+  return `/board/${boardId}?${params}`;
+}
+
+export function cardReferenceTitle(title: string, issueKey?: string): string {
+  if (!issueKey) return title;
+  const trimmed = title.trimStart();
+  const prefix = trimmed.match(
+    /^([a-z0-9]+-[0-9]+)(?=$|[\s:·–—-])\s*[:·–—-]?\s*/i,
+  );
+  return prefix && isSameCardIssueKey(prefix[1], issueKey)
+    ? trimmed.slice(prefix[0].length)
+    : title;
+}
+
+export function namedCardLink(
+  boardId: string,
+  card: Pick<Card, "id" | "title" | "issueKey">,
+): string {
+  const url = appShareUrl(cardPath(boardId, card.id, card.issueKey));
+  const title = cardReferenceTitle(card.title, card.issueKey);
+  const label = [card.issueKey, title].filter(Boolean).join(" · ");
+  return `[${label.replace(/[\\[\]]/g, "\\$&")}](${url})`;
 }
 
 /** The deep link that opens a board with the card dialog up. */

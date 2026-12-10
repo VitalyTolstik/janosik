@@ -109,7 +109,7 @@ describe("CardDialog copy link (TASK-37)", () => {
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/board/b-1?card=card-1`,
+        `${window.location.origin}/board/b-1?cardKey=LB-001`,
       ),
     );
     expect(await screen.findByText("Card link copied")).toBeInTheDocument();
