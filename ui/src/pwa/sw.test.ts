@@ -278,7 +278,8 @@ describe("service worker", () => {
 
     const result = await dispatch("fetch", navigation);
 
-    expect(result).toMatchObject({ status: 503, body: "Offline" });
+    expect(result).toMatchObject({ status: 503 });
+    expect(result?.body).toContain("No connection. No saved page.");
   });
 
   it("ignores non-GET requests", async () => {

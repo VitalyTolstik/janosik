@@ -76,17 +76,24 @@ describe("App board shell", () => {
     );
   });
 
-  it("keeps the retry state instead of a skeleton after a failed hydration", async () => {
+  it.each([
+    ["outage", "Could not load your boards"],
+    ["maintenance", "Janosik is under maintenance"],
+  ])("shows the correct recovery screen for %s", async (reason, title) => {
     const server = new FakeServer([seedBoard()]);
     vi.stubGlobal(
       "fetch",
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), "http://api.test");
         if (url.pathname === "/api/v1/boards") {
-          return new Response(JSON.stringify({ message: "down" }), {
-            status: 500,
-            headers: { "Content-Type": "application/json" },
-          });
+          return new Response(
+            JSON.stringify({
+              code: "service_unavailable",
+              details: { reason },
+              message: "unpublished response detail",
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
         }
         return server.handle(input, init);
       },
@@ -94,9 +101,9 @@ describe("App board shell", () => {
 
     render(<App router={createAppRouter()} />);
 
-    expect(
-      await screen.findByTestId("sync-retry", {}, { timeout: 3000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+    expect(screen.getByTestId("sync-retry")).toBeVisible();
+    expect(screen.queryByText("unpublished response detail")).toBeNull();
     expect(screen.queryByTestId("board-shell-skeleton")).toBeNull();
   });
 });

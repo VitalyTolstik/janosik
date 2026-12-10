@@ -37,6 +37,24 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.recovery-notice {
+  --recovery-accent: var(--primary);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--recovery-accent) 9%, var(--card)),
+    var(--card) 70%
+  );
+}
+.recovery-notice[data-kind="access"],
+.recovery-notice[data-kind="warning"] {
+  --recovery-accent: #d49844;
+}
+.recovery-notice-icon {
+  border-color: color-mix(in srgb, var(--recovery-accent) 25%, var(--border));
+  background: color-mix(in srgb, var(--recovery-accent) 16%, var(--card));
+  color: color-mix(in srgb, var(--recovery-accent) 56%, var(--foreground));
+}
+
 /* Touch (no hover): the card's hover-revealed quick actions are hidden
    entirely — on touch they were invisible but still tappable. Full
    duplicate/archive actions live in the card dialog. */

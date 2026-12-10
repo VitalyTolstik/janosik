@@ -4,11 +4,15 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   useParams,
 } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { Loader2, LockKeyhole } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ServiceFallback } from "@/components/errors/ServiceFallback";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
+import { useI18n } from "@/i18n";
 import { AdminAuthProvider, useAdminAuth } from "./AdminAuthContext";
 import { AdminLoginPage } from "./AdminLoginPage";
 import { AdminShell } from "./AdminShell";
@@ -92,32 +96,52 @@ function LegacyRedirect({ to, tab }: { to: string; tab?: string }) {
 
 function AdminGate() {
   const t = useAdminT();
+  const { t: translate } = useI18n();
   const { status, recovering, recoveryFailed, retryRefresh, signIn } =
     useAdminAuth();
 
   if (status === "boot") {
     if (recoveryFailed !== null) {
       return (
-        <div className="flex h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
-          <p
-            className="max-w-sm text-ui-label text-(--agent-tone-danger)"
-            data-testid="admin-boot-failed"
-            role="alert"
-          >
-            {t(
+        <div className="flex min-h-dvh flex-col bg-background text-foreground">
+          <ServiceFallback
+            appearance="service-fallback-maintenance"
+            testId="admin-boot-failed"
+            retryTestId="admin-boot-retry"
+            title={translate(
+              recoveryFailed === "rateLimited"
+                ? "recovery.rateTitle"
+                : "recovery.adminTitle",
+            )}
+            hint={t(
               recoveryFailed === "rateLimited"
                 ? "admin.boot.failed.rateLimited"
                 : "admin.boot.failed.unavailable",
             )}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button size="sm" onClick={retryRefresh}>
-              {t("admin.common.retry")}
-            </Button>
-            <Button size="sm" variant="outline" onClick={signIn}>
-              {t("admin.boot.signIn")}
-            </Button>
-          </div>
+            onRetry={retryRefresh}
+            secondaryAction={
+              <Button
+                className="h-11 w-full rounded-xl sm:w-auto"
+                variant="outline"
+                onClick={signIn}
+              >
+                {t("admin.boot.signIn")}
+              </Button>
+            }
+            illustration={
+              <div className="service-fallback-board-art" aria-hidden="true">
+                <div className="service-fallback-board-outline" />
+                <div className="service-fallback-board-preview">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <div className="service-fallback-board-signal">
+                  <LockKeyhole />
+                </div>
+              </div>
+            }
+          />
         </div>
       );
     }
@@ -275,9 +299,32 @@ function AdminGate() {
           element={<LegacyRedirect to="/admin/settings" tab="demo" />}
         />
 
-        <Route path="*" element={<Navigate to="/admin" replace />} />
+        <Route path="*" element={<AdminNotFound />} />
       </Route>
     </Routes>
+  );
+}
+
+function AdminNotFound() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  return (
+    <div className="mx-auto w-full max-w-lg p-6">
+      <RecoveryNotice
+        kind="missing"
+        testId="admin-not-found"
+        title={t("notFound.page.title")}
+        detail={t("recovery.adminNotFound")}
+        actions={
+          <Button
+            type="button"
+            onClick={() => navigate("/admin", { replace: true })}
+          >
+            {t("recovery.adminHome")}
+          </Button>
+        }
+      />
+    </div>
   );
 }
 

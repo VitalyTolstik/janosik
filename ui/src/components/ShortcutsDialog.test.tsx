@@ -321,6 +321,23 @@ describe("keyboard shortcuts", () => {
     expect(await screen.findByTestId("shortcuts-table")).toBeInTheDocument();
   });
 
+  it("waits for the outgoing search route before opening the cheat sheet", async () => {
+    renderBoard();
+    const closing = document.createElement("section");
+    closing.dataset.testid = "search-workspace-panel";
+    closing.hidden = true;
+    document.body.append(closing);
+
+    try {
+      pressKey("?");
+      expect(screen.queryByTestId("shortcuts-table")).toBeNull();
+    } finally {
+      closing.remove();
+    }
+
+    expect(await screen.findByTestId("shortcuts-table")).toBeVisible();
+  });
+
   it("focuses the board search with slash unless an overlay is open", () => {
     renderBoard();
     const search = screen.getByRole("textbox", { name: "Search cards" });

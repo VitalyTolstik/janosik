@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Plugin } from "vite";
+import {
+  offlineDocument,
+  recoveryScriptHash,
+  startupRecoveryMarkup,
+} from "./document-recovery.ts";
 
 /**
  * Emits `dist/sw.js` from `src/pwa/sw.js` with `__CACHE_VERSION__` replaced
@@ -127,6 +132,13 @@ export function stampServiceWorkerSource(
   base = "/",
 ): string {
   return source
+    .replace("__OFFLINE_SCRIPT_HASH__", () => recoveryScriptHash)
+    .replace('"__OFFLINE_DOCUMENT_EN__"', () =>
+      JSON.stringify(offlineDocument(false)),
+    )
+    .replace('"__OFFLINE_DOCUMENT_RU__"', () =>
+      JSON.stringify(offlineDocument(true)),
+    )
     .replaceAll(VERSION_PLACEHOLDER, version)
     .replaceAll(BASE_PLACEHOLDER, base)
     .replace(
@@ -137,17 +149,26 @@ export function stampServiceWorkerSource(
 
 export function serviceWorkerPlugin(): Plugin {
   let base = "/";
+  let root = "";
   return {
     name: "janosik:service-worker",
     apply: "build",
     configResolved(config) {
       base = config.base;
+      root = config.root;
     },
     generateBundle(_options, bundle) {
       const source = readFileSync(SW_SOURCE, "utf8");
       // The version is hashed from the bundle's file names BEFORE `version.json`
       // is added, so emitting the manifest never changes the cache version.
-      const version = cacheVersionFrom(Object.keys(bundle));
+      const version = cacheVersionFrom([
+        ...Object.keys(bundle),
+        source,
+        offlineDocument(false),
+        offlineDocument(true),
+        readFileSync(path.join(root, "index.html"), "utf8"),
+        startupRecoveryMarkup(),
+      ]);
       const precacheAssets = entryAssetNames(bundle as Bundle, base);
       this.emitFile({
         type: "asset",

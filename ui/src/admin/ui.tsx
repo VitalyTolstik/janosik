@@ -1,4 +1,5 @@
 import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   Check,
@@ -10,6 +11,8 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
@@ -325,12 +328,33 @@ export function LoadingState() {
 export function ErrorState({
   onRetry,
   reference,
+  status,
 }: {
   onRetry: () => void;
   /** A short support reference (request id, timestamp or entity key). */
   reference?: string;
+  status?: number;
 }) {
   const t = useAdminT();
+  const { t: translate } = useI18n();
+  if (status === 403 || status === 404 || status === 410) {
+    return (
+      <RecoveryNotice
+        kind={status === 403 ? "access" : "missing"}
+        testId="admin-error-state"
+        title={
+          status === 403
+            ? t("admin.common.forbidden")
+            : translate("recovery.adminItemMissing")
+        }
+        actions={
+          <Button type="button" variant="outline" asChild>
+            <Link to="/admin">{translate("recovery.adminHome")}</Link>
+          </Button>
+        }
+      />
+    );
+  }
   return (
     <div
       className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center"

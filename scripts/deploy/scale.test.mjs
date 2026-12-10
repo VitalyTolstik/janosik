@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   mkdirSync,
@@ -361,7 +362,7 @@ test("SSE query strings are preserved by both proxies", () => {
     "utf8",
   );
   assert.doesNotMatch(
-    caddy.split("handle /healthz")[0],
+    caddy.split("handle @sse {")[1].split("# Uploads,")[0],
     /rewrite /,
     "an SSE rewrite would drop ?since=",
   );
@@ -481,3 +482,21 @@ test(
     );
   },
 );
+
+test("every gateway CSP allows its localized recovery script", () => {
+  const proxies = [
+    "deploy/nginx.conf",
+    "deploy/scale/nginx.conf",
+    "deploy/scale/Caddyfile",
+  ].map((file) => readFileSync(path.join(root, file), "utf8"));
+
+  for (const file of ["gateway.html", "gateway-ru.html"]) {
+    const html = readFileSync(path.join(root, "deploy/errors", file), "utf8");
+    const script = /<script>([\s\S]+?)<\/script>/i.exec(html)?.[1];
+    assert.ok(script, file);
+    const digest = createHash("sha256").update(script).digest("base64");
+    for (const proxy of proxies) {
+      assert.ok(proxy.includes(`script-src 'sha256-${digest}'`), file);
+    }
+  }
+});

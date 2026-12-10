@@ -137,6 +137,7 @@ services:
       - ./deploy/scale/nginx-main.conf:/etc/nginx/nginx.conf:ro
       - ./deploy/scale/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./deploy/scale/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/errors:/etc/janosik-errors:ro
     healthcheck:
       test:
         [

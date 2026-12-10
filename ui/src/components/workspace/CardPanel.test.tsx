@@ -149,10 +149,13 @@ describe("RP-03 card workspace panel", () => {
   it("does not resolve a prototype id as a card even when labels exist", async () => {
     renderBoard("/board/board-panel?card=constructor");
 
-    // The unknown id stays a loading card until BoardSection reports it
-    // missing; it must never render the prototype function as a card.
+    // Keep recovery on the original card URL until the user leaves the panel.
     expect(screen.queryByTestId("error-compact")).not.toBeInTheDocument();
-    expect(await screen.findByText("Card not found")).toBeVisible();
+    const panel = await screen.findByTestId("card-panel-empty");
+    expect(within(panel).getByText("Card not found")).toBeVisible();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Back to board" }),
+    );
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Card details" }),

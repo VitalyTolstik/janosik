@@ -451,6 +451,21 @@ p {
   }
 }
 
+@media (max-width: 360px) {
+  .header-inner {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+
+  .header-actions {
+    gap: 0.25rem;
+  }
+
+  .header-actions .btn-ghost {
+    padding-inline: 0.75rem;
+  }
+}
+
 @media (min-width: 720px) {
   .site-nav {
     display: flex;

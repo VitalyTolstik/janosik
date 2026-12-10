@@ -28,7 +28,8 @@ info:
 
     **Errors.** API errors use `ApiErrorEnvelope`; callers branch on `code`.
     The readiness probe returns `ReadinessReport` for both 200 and 503. `retryable` says whether the identical request may be retried.
-    HTTP statuses are preserved for compatibility.
+    HTTP statuses are preserved for compatibility. During planned maintenance,
+    `503 service_unavailable` includes `details.reason: maintenance`.
 
     **Concurrency and idempotency.** Board writes carry the board sequence in
     `CommandRequest.ifMatch` and optional per-entity versions in

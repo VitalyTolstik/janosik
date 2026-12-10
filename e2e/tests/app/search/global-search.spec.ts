@@ -108,6 +108,10 @@ test("keeps search open when a pending card deep link is missing", async ({
   await expect(globalSearchOption(page, "Still searchable")).toBeVisible();
   await expect(globalSearchInput(page)).toHaveValue("Still searchable");
   await page.keyboard.press("Escape");
+  const recovery = page.getByTestId("card-panel-empty");
+  await expect(recovery.getByText("Card not found")).toBeVisible();
+  await expect(page).toHaveURL(url.href);
+  await recovery.getByRole("button", { name: "Back to board" }).click();
   await expect(page).not.toHaveURL(/[?&]card=/);
 });
 

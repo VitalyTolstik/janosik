@@ -6,6 +6,7 @@ import { api, ApiError } from "@/api/client";
 import { AuthBackground } from "./AuthBackground";
 import { PasswordRecovery } from "./PasswordRecovery";
 import { BrandMark } from "@/components/BrandMark";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/auth/AuthContext";
@@ -74,7 +75,7 @@ function loginBackoffMessage(
 
 export function LoginPage() {
   const { lang, t } = useI18n();
-  const { login, register } = useAuth();
+  const { login, register, sessionExpired } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
@@ -83,6 +84,9 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [oauthFailure, setOAuthFailure] = useState<"busy" | "failed" | null>(
+    null,
+  );
   const [invalidField, setInvalidField] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [oauthProviders, setOauthProviders] = useState<OAuthProviderDto[]>([]);
@@ -97,7 +101,9 @@ export function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (!params.has("authError")) return;
-    setError(t("auth.oauthFailed"));
+    setOAuthFailure(
+      params.get("authError") === "oauth_busy" ? "busy" : "failed",
+    );
     params.delete("authError");
     void navigate(
       {
@@ -107,7 +113,7 @@ export function LoginPage() {
       },
       { replace: true, state: location.state },
     );
-  }, [location, navigate, t]);
+  }, [location, navigate]);
 
   // Enabled providers only — an unconfigured instance renders no buttons
   // and behaves exactly like before TASK-54.
@@ -144,6 +150,7 @@ export function LoginPage() {
     event.preventDefault();
     if (pending) return;
     setError(null);
+    setOAuthFailure(null);
     setInvalidField(null);
     const invalid = Array.from(
       event.currentTarget.querySelectorAll("input"),
@@ -180,6 +187,7 @@ export function LoginPage() {
   const toggleMode = () => {
     const next: Mode = isRegister ? "login" : "register";
     setError(null);
+    setOAuthFailure(null);
     setInvalidField(null);
     // Keep the URL in step so a reload lands on the same form.
     const params = new URLSearchParams(searchParams);
@@ -234,6 +242,30 @@ export function LoginPage() {
             onSubmit={handleSubmit}
             className="flex flex-col gap-3 rounded-xl border bg-card p-5 shadow-sm"
           >
+            {sessionExpired && !isRegister ? (
+              <RecoveryNotice
+                kind="access"
+                testId="session-expired"
+                title={t("recovery.sessionTitle")}
+                detail={t("recovery.sessionHint")}
+              />
+            ) : null}
+            {oauthFailure ? (
+              <RecoveryNotice
+                kind="access"
+                testId="oauth-recovery"
+                title={t(
+                  oauthFailure === "busy"
+                    ? "recovery.rateTitle"
+                    : "recovery.oauthTitle",
+                )}
+                detail={t(
+                  oauthFailure === "busy"
+                    ? "recovery.oauthBusy"
+                    : "auth.oauthFailed",
+                )}
+              />
+            ) : null}
             {isRegister ? (
               <>
                 <label

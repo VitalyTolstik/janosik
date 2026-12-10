@@ -86,6 +86,7 @@ COPY --from=build /app/backend/scripts ./backend/scripts
 # The app (SPA) is served under `/app/`; the marketing site + docs at `/`.
 COPY --from=build /app/ui/dist ./public
 COPY --from=build /app/site/dist ./site
+COPY deploy/errors ./deploy/errors
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh \
   && mkdir -p /data/uploads \

@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { FileQuestion, Layers } from "lucide-react";
 import type { Epic } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
@@ -39,6 +40,9 @@ import {
 import type { EpicFormValues } from "@/components/board/EpicForm";
 import { EpicListWorkspacePanel } from "@/components/board/EpicListPopover";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
+import { Button } from "@/components/ui/button";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useBoardView } from "@/components/board/BoardViewProvider";
 import { CommentHistoryDialog } from "@/components/board/CommentHistoryDialog";
 import { useBoardSearch } from "@/components/workspace/use-board-search";
@@ -463,12 +467,24 @@ export function BoardSection() {
   useEffect(() => {
     if (epicParam === null || detailEntry) {
       missingEpicRef.current = null;
-    } else if (boardLoaded && missingEpicRef.current !== epicParam) {
+    } else if (
+      !routedWorkspace &&
+      boardLoaded &&
+      missingEpicRef.current !== epicParam
+    ) {
       missingEpicRef.current = epicParam;
       toast.error(t("epic.notFound"));
       closeEpicDetail();
     }
-  }, [boardLoaded, closeEpicDetail, detailEntry, epicParam, t, toast]);
+  }, [
+    boardLoaded,
+    closeEpicDetail,
+    detailEntry,
+    epicParam,
+    routedWorkspace,
+    t,
+    toast,
+  ]);
 
   /**
    * The tile (or its menu trigger) is unmounted when an epic moves to the
@@ -892,6 +908,9 @@ export function BoardSection() {
       : null;
   const knownCard = board && hasCard(board, cardParam);
   const closedCard = useRef<string | null>(null);
+  const [nestedAttempt, setNestedAttempt] = useState(0);
+  const [nestedFailureKey, setNestedFailureKey] = useState<string | null>(null);
+  const nestedFailure = !openCardId && nestedFailureKey === location.key;
   // One nested screen owns the return focus. A single record (instead of one
   // state per screen) makes it impossible for a comment and an attachment
   // return target to race after Back.
@@ -907,6 +926,7 @@ export function BoardSection() {
     }
     if (
       !boardId ||
+      (routedWorkspace && cardScreen?.kind === "card") ||
       searchOpen ||
       openCardId ||
       closedCard.current === cardParam ||
@@ -916,10 +936,15 @@ export function BoardSection() {
     let cancelled = false;
     const reportMissing = () => {
       if (cancelled) return;
-      toast.error(t("card.notFound"));
+      if (!routedWorkspace) toast.error(t("card.notFound"));
       setSearchParams(
-        (current) =>
-          clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
+        (current) => {
+          const next = clearBoardScreen(
+            copySearchParamsWithoutLanguageHandoff(current),
+          );
+          if (routedWorkspace) next.set("card", cardParam);
+          return next;
+        },
         { replace: true },
       );
     };
@@ -929,7 +954,9 @@ export function BoardSection() {
           if (card === null) reportMissing();
         })
         .catch(() => {
-          if (!cancelled) toast.error(t("sync.loadFailed"));
+          if (cancelled) return;
+          if (routedWorkspace) setNestedFailureKey(location.key);
+          else toast.error(t("sync.loadFailed"));
         });
     } else {
       reportMissing();
@@ -940,9 +967,13 @@ export function BoardSection() {
   }, [
     boardId,
     cardParam,
+    cardScreen?.kind,
     knownCard,
+    location.key,
     loadCardDetail,
+    nestedAttempt,
     openCardId,
+    routedWorkspace,
     searchOpen,
     serverMode,
     setSearchParams,
@@ -1188,27 +1219,39 @@ export function BoardSection() {
             onEpicAction={handleEpicAction}
           />
         ) : view === "watch" ? (
-          <WatchView boardId={board.id} />
+          <ErrorBoundary
+            compact
+            resetKey={view}
+            onReset={() => setView("board")}
+          >
+            <WatchView boardId={board.id} />
+          </ErrorBoundary>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {view === "calendar" ? (
-              <CalendarView
-                filteredCardIds={filteredIds ?? undefined}
-                isFiltering={active}
-                onCardClick={handleCardClick}
-                readOnly={readOnly}
-              />
-            ) : (
-              <TableView
-                filteredCardIds={filteredIds ?? undefined}
-                isFiltering={active}
-                filterPending={serverPending}
-                highlight={filter.query}
-                onCardClick={handleCardClick}
-                readOnly={readOnly}
-                onVisibleOrderChange={handleTableOrder}
-              />
-            )}
+            <ErrorBoundary
+              compact
+              resetKey={view}
+              onReset={() => setView("board")}
+            >
+              {view === "calendar" ? (
+                <CalendarView
+                  filteredCardIds={filteredIds ?? undefined}
+                  isFiltering={active}
+                  onCardClick={handleCardClick}
+                  readOnly={readOnly}
+                />
+              ) : (
+                <TableView
+                  filteredCardIds={filteredIds ?? undefined}
+                  isFiltering={active}
+                  filterPending={serverPending}
+                  highlight={filter.query}
+                  onCardClick={handleCardClick}
+                  readOnly={readOnly}
+                  onVisibleOrderChange={handleTableOrder}
+                />
+              )}
+            </ErrorBoundary>
           </div>
         )}
 
@@ -1257,6 +1300,44 @@ export function BoardSection() {
           />
         </ErrorBoundary>
 
+        {openCardId === null &&
+        (historyId !== null || attachmentId !== null) ? (
+          <WorkspacePanel
+            id={historyId !== null ? "comment-history" : "attachment"}
+            title={
+              historyId !== null
+                ? t("comment.history.title")
+                : t("card.attachments.previewLabel")
+            }
+            icon={FileQuestion}
+            closeLabel={t("common.close")}
+            testId="nested-link-recovery"
+          >
+            {nestedFailure ? (
+              <RecoveryNotice
+                kind="connection"
+                title={t("card.loadError")}
+                actions={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setNestedFailureKey(null);
+                      setNestedAttempt((value) => value + 1);
+                    }}
+                  >
+                    {t("sync.retry")}
+                  </Button>
+                }
+              />
+            ) : (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t("card.loading")}
+              </p>
+            )}
+          </WorkspacePanel>
+        ) : null}
+
         {historyId !== null && openCardId !== null ? (
           <CommentHistoryDialog
             key={historyId}
@@ -1270,7 +1351,7 @@ export function BoardSection() {
           />
         ) : null}
 
-        {attachmentId !== null && cardParam !== null ? (
+        {attachmentId !== null && openCardId !== null ? (
           <ErrorBoundary
             compact
             resetKey={`attachment:${attachmentId}`}
@@ -1278,10 +1359,10 @@ export function BoardSection() {
             onError={() => window.setTimeout(closeAttachment, 0)}
           >
             <AttachmentPanel
-              key={`${cardParam}:${attachmentId}`}
-              cardId={cardParam}
+              key={`${openCardId}:${attachmentId}`}
+              cardId={openCardId}
               attachmentId={attachmentId}
-              issueKey={board.cards[cardParam]?.issueKey}
+              issueKey={board.cards[openCardId]?.issueKey}
             />
           </ErrorBoundary>
         ) : null}
@@ -1313,6 +1394,37 @@ export function BoardSection() {
             onCancel={closeEpicCreate}
             onCreate={createEpicInPanel}
           />
+        ) : null}
+
+        {routedWorkspace &&
+        epicParam !== null &&
+        boardLoaded &&
+        !detailEntry ? (
+          <WorkspacePanel
+            id="epics"
+            title={t("epic.field")}
+            subtitle={board.title}
+            icon={Layers}
+            role="dialog"
+            ariaLabel={t("epic.notFound")}
+            testId="epic-unavailable"
+            closeLabel={t("common.close")}
+          >
+            <RecoveryNotice
+              kind="missing"
+              title={t("epic.notFound")}
+              detail={t("recovery.missingItemHint")}
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={closeEpicDetail}
+                >
+                  {t("recovery.backToBoard")}
+                </Button>
+              }
+            />
+          </WorkspacePanel>
         ) : null}
 
         {detailEntry ? (

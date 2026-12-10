@@ -4,10 +4,15 @@ import App, { createAppRouter } from "@/App";
 import { registerServiceWorker } from "@/pwa/register-sw";
 import "./index.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App router={createAppRouter()} />
-  </React.StrictMode>,
-);
-
-registerServiceWorker();
+if (
+  getComputedStyle(document.documentElement)
+    .getPropertyValue("--background")
+    .trim()
+) {
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <App router={createAppRouter()} />
+    </React.StrictMode>,
+  );
+  registerServiceWorker();
+}

@@ -1,10 +1,13 @@
-import { CloudOff, RefreshCw, WifiOff } from "lucide-react";
+import { CloudOff, Timer, WifiOff } from "lucide-react";
 
 import type { BootError } from "@/auth/AuthContext";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
 import { BrandMark } from "@/components/BrandMark";
+import { ServiceFallback } from "@/components/errors/ServiceFallback";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useI18n } from "@/i18n";
+
+import "./boot-unavailable.css";
 
 /**
  * The two boot placeholders shown while `POST /auth/refresh` is in flight.
@@ -64,8 +67,16 @@ export function AppBootSkeleton({ variant }: { variant: "app" | "neutral" }) {
 }
 
 interface BootCopy {
-  title: "auth.bootOffline" | "auth.bootServer" | "auth.bootTimeout";
-  hint: "auth.bootOfflineHint" | "auth.bootServerHint" | "auth.bootTimeoutHint";
+  title:
+    | "auth.bootOffline"
+    | "auth.bootServer"
+    | "auth.bootTimeout"
+    | "recovery.rateTitle";
+  hint:
+    | "auth.bootOfflineHint"
+    | "auth.bootServerHint"
+    | "auth.bootTimeoutHint"
+    | "recovery.rateHint";
   Icon: typeof WifiOff;
 }
 
@@ -83,7 +94,12 @@ const BOOT_COPY: Record<BootError, BootCopy> = {
   timeout: {
     title: "auth.bootTimeout",
     hint: "auth.bootTimeoutHint",
-    Icon: CloudOff,
+    Icon: Timer,
+  },
+  rateLimited: {
+    title: "recovery.rateTitle",
+    hint: "recovery.rateHint",
+    Icon: Timer,
   },
 };
 
@@ -106,36 +122,27 @@ export function BootUnavailable({
   const Icon = copy.Icon;
 
   return (
-    <main
-      data-testid="app-boot-unavailable"
-      className="flex flex-1 items-center justify-center p-6"
-    >
-      <div className="flex w-full max-w-[360px] flex-col items-center gap-3 text-center">
-        <span
-          aria-hidden
-          className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card text-muted-foreground shadow-sm"
-        >
-          <Icon className="h-5 w-5" />
-        </span>
-        <h1 className="text-ui-title font-semibold text-foreground">
-          {t(copy.title)}
-        </h1>
-        <p
-          role="alert"
-          className="text-ui-body leading-[1.55] text-muted-foreground"
-        >
-          {t(copy.hint)}
-        </p>
-        <button
-          type="button"
-          data-testid="app-boot-retry"
-          onClick={onRetry}
-          className="inline-flex h-9 items-center gap-2 rounded-lg bg-action-primary px-4 text-ui-body font-medium text-primary-foreground shadow-sm transition-colors hover:bg-[#1d4ed8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden />
-          {t("sync.retry")}
-        </button>
-      </div>
-    </main>
+    <ServiceFallback
+      testId="app-boot-unavailable"
+      retryTestId="app-boot-retry"
+      title={t(copy.title)}
+      hint={t(copy.hint)}
+      onRetry={onRetry}
+      illustration={
+        <div className="boot-unavailable-illustration" aria-hidden="true">
+          <div className="boot-unavailable-lane boot-unavailable-lane-sent">
+            <span />
+            <span />
+          </div>
+          <div className="boot-unavailable-signal">
+            <Icon />
+          </div>
+          <div className="boot-unavailable-lane boot-unavailable-lane-waiting">
+            <span />
+            <span />
+          </div>
+        </div>
+      }
+    />
   );
 }

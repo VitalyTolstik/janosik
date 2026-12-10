@@ -266,7 +266,7 @@ export function UserDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const backTo = readReturnTo(searchParams) ?? "/admin/users";
   const [detail, setDetail] = useState<AdminUserDetailDto | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<number | null>(null);
   const [tab, setTabState] = useState<TabKey>(() => {
     const requested = searchParams.get("tab");
     return isTabKey(requested) ? requested : "overview";
@@ -291,7 +291,7 @@ export function UserDetailPage() {
     useState<AdminUserDetailSection | null>(null);
 
   const load = () => {
-    setError(false);
+    setError(null);
     setReloadKey((key) => key + 1);
   };
 
@@ -336,18 +336,18 @@ export function UserDetailPage() {
       .then((page) => {
         if (active) setDetail(page);
       })
-      .catch(() => {
-        if (active) setError(true);
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof ApiError ? cause.status : 500);
       });
     return () => {
       active = false;
     };
   }, [userId, reloadKey]);
 
-  if (error) {
+  if (error !== null) {
     return (
       <div className="p-4">
-        <ErrorState onRetry={load} />
+        <ErrorState onRetry={load} status={error} />
       </div>
     );
   }

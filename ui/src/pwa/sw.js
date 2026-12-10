@@ -53,6 +53,32 @@ function offlineResponse() {
   });
 }
 
+function offlineNavigation(request, url) {
+  const lang =
+    url.searchParams.get("lng") ||
+    request.headers?.get("Accept-Language") ||
+    "";
+  const document = /^ru(?:[-;,]|$)/i.test(lang)
+    ? "__OFFLINE_DOCUMENT_RU__"
+    : "__OFFLINE_DOCUMENT_EN__";
+  const theme = url.searchParams.get("theme");
+  return new Response(
+    theme === "dark" || theme === "light"
+      ? document.replace("<html ", `<html data-theme="${theme}" `)
+      : document,
+    {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-__OFFLINE_SCRIPT_HASH__'; base-uri 'none'",
+        "X-Content-Type-Options": "nosniff",
+      },
+    },
+  );
+}
+
 /** Shell files (beyond the entry) that are safe to cache at runtime. */
 const STATIC_SHELL_PATHS = new Set([
   BASE + "manifest.webmanifest",
@@ -237,7 +263,8 @@ self.addEventListener("fetch", (event) => {
           caches
             .open(CACHE_VERSION)
             .then((cache) => cache.match(APP_SHELL_URL))
-            .then((cached) => cached || offlineResponse()),
+            .then((cached) => cached || offlineNavigation(request, url))
+            .catch(() => offlineNavigation(request, url)),
         ),
     );
     return;

@@ -10,10 +10,13 @@ import type {
   PublicBoardDto,
 } from "@janosik/shared";
 import { boardReducer } from "@janosik/shared";
+import { ApiError } from "@/api/client";
 import { BoardTitle } from "@/components/board/BoardTitle";
 import { UserProfileProvider } from "@/components/board/UserProfileDialog";
 import { BrandMark } from "@/components/BrandMark";
 import { DndBoard } from "@/components/board/DndBoard";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
+import { WorkspaceUnavailable } from "@/components/errors/WorkspaceUnavailable";
 import { useI18n } from "@/i18n";
 import { ShareBoardProvider } from "@/store/BoardContext";
 import { BoardRealtime } from "@/store/realtime";
@@ -26,14 +29,23 @@ import {
   publicOgUrl,
 } from "@/share/share-api";
 
-type PageStatus = "loading" | "ready" | "gone" | "missing" | "error";
+type PageStatus =
+  "loading" | "ready" | "gone" | "missing" | "error" | "maintenance";
+
+export function PublicShareNotFound() {
+  return (
+    <main className="flex min-h-dvh flex-col justify-center bg-background text-foreground">
+      <ShareUnavailable variant="missing" />
+    </main>
+  );
+}
 
 /**
  * The page state for a refused request: `410` — the board behind a live link
  * is gone; `404`/`403` — the link itself is no longer available (revoked,
  * expired, sharing switched off); anything else is a retryable failure.
  */
-function refusedStatus(code: number | undefined): PageStatus {
+function refusedStatus(code: number | undefined): "gone" | "missing" | "error" {
   if (code === 410) return "gone";
   if (code === 404 || code === 403) return "missing";
   return "error";
@@ -49,6 +61,10 @@ function refusedStatus(code: number | undefined): PageStatus {
  */
 export function PublicBoardPage() {
   const { token = "" } = useParams();
+  return <PublicBoardContent key={token} token={token} />;
+}
+
+function PublicBoardContent({ token }: { token: string }) {
   const [params] = useSearchParams();
   const embed = params.get("embed") === "1";
   const { t } = useI18n();
@@ -58,6 +74,7 @@ export function PublicBoardPage() {
   const [status, setStatus] = useState<PageStatus>("loading");
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [reconnecting, setReconnecting] = useState(false);
   // A live update or resync can remove the open card. Close its workspace
   // panel as part of the same render so the mobile board stays interactive.
   if (
@@ -107,16 +124,32 @@ export function PublicBoardPage() {
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset before the token's payload is fetched
     setStatus("loading");
+    const deadline = window.setTimeout(() => {
+      controller.abort();
+      setStatus("error");
+    }, 10_000);
     fetchPublicBoard(token, controller.signal)
       .then((data) => {
+        if (controller.signal.aborted) return;
         setDto(data);
         setBoard(data.board);
         setStatus("ready");
       })
       .catch((error: unknown) => {
-        setStatus(refusedStatus((error as { status?: number }).status));
-      });
-    return () => controller.abort();
+        if (controller.signal.aborted) return;
+        setStatus(
+          error instanceof ApiError && error.maintenance
+            ? "maintenance"
+            : refusedStatus(
+                error instanceof ApiError ? error.status : undefined,
+              ),
+        );
+      })
+      .finally(() => window.clearTimeout(deadline));
+    return () => {
+      window.clearTimeout(deadline);
+      controller.abort();
+    };
   }, [token, reloadKey]);
 
   // Sanitized roster in the shape the board components expect (email never
@@ -138,7 +171,7 @@ export function PublicBoardPage() {
   // Live mode: follow the board's commands, read-only.
   const baselineRef = useRef(0);
   useEffect(() => {
-    if (dto === null || dto.mode !== "live") return;
+    if (status !== "ready" || dto === null || dto.mode !== "live") return;
     baselineRef.current = dto.seq ?? 0;
     const controller = new AbortController();
     const apply = (event: CommandSseEvent): void => {
@@ -167,8 +200,8 @@ export function PublicBoardPage() {
         if (controller.signal.aborted) return;
         // The link died in between: the same dead-end as a failed load. A
         // transient failure keeps the live board and its stream going.
-        const code = (error as { status?: number }).status;
-        if (refusedStatus(code) !== "error") setStatus(refusedStatus(code));
+        const status = refusedStatus((error as { status?: number }).status);
+        if (status === "gone" || status === "missing") setStatus(status);
       } finally {
         const pending = held ?? [];
         held = null;
@@ -176,7 +209,18 @@ export function PublicBoardPage() {
       }
     };
     const connection = new BoardRealtime({
-      open: (_boardId, since, signal) => openPublicEvents(token, since, signal),
+      open: async (_boardId, since, signal) => {
+        try {
+          return await openPublicEvents(token, since, signal);
+        } catch (error) {
+          if (!signal.aborted) setReconnecting(true);
+          throw error;
+        }
+      },
+      onConnected: () => setReconnecting(false),
+      onDisconnected: () => {
+        if (!controller.signal.aborted) setReconnecting(true);
+      },
       onEvent: (event) => {
         if (event.type === "resync") {
           void resync();
@@ -198,7 +242,7 @@ export function PublicBoardPage() {
       controller.abort();
       connection.stop();
     };
-  }, [dto, token]);
+  }, [dto, status, token]);
 
   // Meta: title + the messenger preview tags. Client-side only (the API
   // origin owns the OG image); noindex so a link is never crawled.
@@ -234,6 +278,17 @@ export function PublicBoardPage() {
     };
   }, [board, token, t]);
 
+  if (status === "maintenance") {
+    return (
+      <div className="flex min-h-dvh flex-col bg-background text-foreground">
+        <WorkspaceUnavailable
+          reason="maintenance"
+          onRetry={() => setReloadKey((key) => key + 1)}
+        />
+      </div>
+    );
+  }
+
   if (status !== "ready" || dto === null || board === null) {
     return (
       <div className="flex h-dvh flex-col overflow-hidden bg-background pb-[env(safe-area-inset-bottom)] text-foreground">
@@ -260,6 +315,15 @@ export function PublicBoardPage() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background pb-[env(safe-area-inset-bottom)] text-foreground">
+      {dto.mode === "live" && reconnecting ? (
+        <RecoveryNotice
+          className="mx-3 my-2"
+          kind="connection"
+          testId="public-share-reconnecting"
+          title={t("recovery.livePaused")}
+          detail={t("recovery.liveHint")}
+        />
+      ) : null}
       <ShareBoardProvider board={board} members={members}>
         <BoardWorkspace
           chrome={!embed ? <PublicHeader mode={dto.mode} /> : null}

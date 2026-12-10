@@ -135,7 +135,7 @@ export function BoardDetailPage() {
   const t = useAdminT();
   const toast = useToast();
   const [detail, setDetail] = useState<AdminBoardDetailDto | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<number | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState("MEMBER");
@@ -151,7 +151,7 @@ export function BoardDetailPage() {
   const [confirmArchive, setConfirmArchive] = useState(false);
 
   const load = () => {
-    setError(false);
+    setError(null);
     setReloadKey((key) => key + 1);
   };
 
@@ -162,18 +162,18 @@ export function BoardDetailPage() {
       .then((page) => {
         if (active) setDetail(page);
       })
-      .catch(() => {
-        if (active) setError(true);
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof ApiError ? cause.status : 500);
       });
     return () => {
       active = false;
     };
   }, [boardId, reloadKey]);
 
-  if (error) {
+  if (error !== null) {
     return (
       <div className="p-4">
-        <ErrorState onRetry={load} />
+        <ErrorState onRetry={load} status={error} />
       </div>
     );
   }

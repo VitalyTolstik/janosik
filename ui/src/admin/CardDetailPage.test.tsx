@@ -1115,7 +1115,9 @@ describe("CardDetailPage admin field editing (TASK-176.9)", () => {
       dueDate: nextDue,
     });
 
-    fireEvent.click(screen.getByTestId("admin-card-due-remove"));
+    const removeDueDate = screen.getByTestId("admin-card-due-remove");
+    await waitFor(() => expect(removeDueDate).toBeEnabled());
+    fireEvent.click(removeDueDate);
     await waitFor(() => {
       expect(state.cards[0]?.dueDate).toBeNull();
     });

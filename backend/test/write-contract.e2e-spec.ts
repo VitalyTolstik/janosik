@@ -268,6 +268,7 @@ describe("Reliable write contract (e2e)", () => {
         .expect(503);
       expect(res.body).toMatchObject({
         code: "service_unavailable",
+        details: { reason: "maintenance" },
         retryable: true,
         requestId: res.headers["x-request-id"],
       });

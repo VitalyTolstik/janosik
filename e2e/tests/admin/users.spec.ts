@@ -556,17 +556,17 @@ async function seedDetailUser(
   return { ...seeded, context: panel.context, boardTitle: board.title };
 }
 
-test("ADM-X11: an unknown user detail shows the error state", async ({
+test("ADM-X11: an unknown user offers a way back to the overview", async ({
   page,
 }) => {
   await loginAsMaster(page, ownerCredentials());
   await page.goto(adminPath("users/does-not-exist"), {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.getByText("Could not load the data")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Retry", exact: true }),
-  ).toBeVisible();
+  const recovery = page.getByTestId("admin-error-state");
+  await expect(recovery.getByText("This item is unavailable")).toBeVisible();
+  await recovery.getByRole("link", { name: "Back to overview" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
 });
 
 test("ADM-X11: the user list paginates across 51 matches", async ({

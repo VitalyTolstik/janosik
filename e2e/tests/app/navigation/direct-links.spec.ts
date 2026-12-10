@@ -89,18 +89,75 @@ test("closes the card dialog with browser Back and reopens it with Forward", asy
   );
 });
 
-test("drops a card link that no longer resolves", async ({
+test("keeps recovery on a card link that no longer resolves", async ({
   page,
   board,
   navigation,
 }) => {
   await board.open(page);
 
-  await page.goto(navigation.cardUrl(randomUUID()));
+  const missingId = randomUUID();
+  await page.goto(navigation.cardUrl(missingId));
 
-  await expectToast(page, "Card not found");
+  const recovery = page.getByTestId("card-panel-empty");
+  await expect(recovery.getByText("Card not found")).toBeVisible();
+  await expect(page).toHaveURL(
+    new RegExp(`/board/${board.id}\\?card=${missingId}$`),
+  );
+  await recovery.getByRole("button", { name: "Back to board" }).click();
   await expect(cardDialog(page)).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
+});
+
+test("keeps history navigation available while retrying a card read on mobile", async ({
+  page,
+  board,
+  navigation,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.open(page);
+
+  const missingId = randomUUID();
+  const url = new URL(navigation.cardUrl(missingId));
+  const commentId = randomUUID();
+  url.searchParams.set("commentHistory", commentId);
+  let attempts = 0;
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    `**/api/v1/boards/${board.id}/cards/${missingId}`,
+    async (route) => {
+      if (++attempts <= 2) {
+        await route.fulfill({
+          status: 503,
+          json: { message: "private details" },
+        });
+        return;
+      }
+      await pending;
+      await route.fulfill({ status: 404, json: { code: "not_found" } });
+    },
+  );
+
+  try {
+    await page.goto(url.href);
+    const panel = page.getByTestId("nested-link-recovery");
+    await expect(panel.getByText("Could not load this card")).toBeVisible();
+    await expect(panel.getByText("private details")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Retry" }).click();
+    await expect(panel.getByText("Loading card details…")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(page).toHaveURL(url.href);
+    await panel.getByRole("button", { name: "Close" }).click();
+    url.searchParams.delete("commentHistory");
+    url.searchParams.set("comment", commentId);
+    await expect(page).toHaveURL(url.href);
+    await expect(panel).toBeHidden();
+  } finally {
+    release();
+  }
 });
 
 test("refuses a prototype property as a card id", async ({
@@ -115,9 +172,12 @@ test("refuses a prototype property as a card id", async ({
 
   await page.goto(`${navigation.boardUrl}?card=constructor`);
 
-  await expectToast(page, "Card not found");
-  await expect(cardDialog(page)).toBeHidden();
-  await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
+  await expect(
+    page.getByTestId("card-panel-empty").getByText("Card not found"),
+  ).toBeVisible();
+  await expect(page).toHaveURL(
+    new RegExp(`/board/${board.id}\\?card=constructor$`),
+  );
 });
 
 test("does not open a prototype property from an archived board", async ({

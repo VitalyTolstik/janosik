@@ -154,8 +154,12 @@ export function EmailChangeSteps({
         setError(t("account.email.error.taken"));
       } else if (cause instanceof ApiError && cause.status === 429) {
         setError(t("account.email.error.tooMany"));
-      } else {
+      } else if (cause instanceof ApiError && cause.offline) {
+        setError(t("auth.networkError"));
+      } else if (cause instanceof ApiError && cause.status === 400) {
         setError(t("account.email.error.invalidCode"));
+      } else {
+        setError(t("recovery.emailUnavailable"));
       }
     } finally {
       if (epoch === requestEpoch.current) setBusy(false);
@@ -167,6 +171,17 @@ export function EmailChangeSteps({
     setCode("");
     setError(null);
   };
+
+  const errorNotice =
+    error !== null ? (
+      <p
+        role="alert"
+        data-testid="email-change-error"
+        className="rounded-lg border border-danger/25 bg-danger/5 px-3 py-2 text-ui-label text-danger"
+      >
+        {error}
+      </p>
+    ) : null;
 
   return (
     <section className="space-y-4" data-testid="email-change-view">
@@ -236,6 +251,7 @@ export function EmailChangeSteps({
           <p className="text-ui-meta text-muted-foreground">
             {t("account.email.sessionsNote")}
           </p>
+          {errorNotice}
           <div className="flex flex-wrap justify-end gap-2">
             {onExit !== undefined ? (
               <Button type="button" variant="ghost" onClick={handleExit}>
@@ -303,6 +319,7 @@ export function EmailChangeSteps({
               </Button>
             )}
           </div>
+          {errorNotice}
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -322,16 +339,6 @@ export function EmailChangeSteps({
           </div>
         </form>
       )}
-
-      {error !== null ? (
-        <p
-          role="alert"
-          data-testid="email-change-error"
-          className="text-ui-label text-danger"
-        >
-          {error}
-        </p>
-      ) : null}
     </section>
   );
 }

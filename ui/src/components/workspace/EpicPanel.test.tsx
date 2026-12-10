@@ -602,6 +602,10 @@ describe("RP-07 epic workspace panel", () => {
     expect(
       await screen.findByText("Epic not found on this board"),
     ).toBeVisible();
+    expect(screen.getByTestId("route-probe")).toHaveTextContent(
+      "?epic=missing",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Back to board" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );

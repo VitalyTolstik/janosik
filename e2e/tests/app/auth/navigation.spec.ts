@@ -48,7 +48,7 @@ test("registration, OAuth and recovery controls are reachable on short screens",
 
   deepLink.searchParams.set("authError", "oauth_failed");
   await page.goto(deepLink.href);
-  await expect(page.getByTestId("login-error")).toContainText(
+  await expect(page.getByTestId("oauth-recovery")).toContainText(
     "External sign-in failed",
   );
   deepLink.searchParams.delete("authError");

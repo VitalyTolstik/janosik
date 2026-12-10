@@ -20,7 +20,7 @@ import {
   consumeImpersonationHash,
   getImpersonationToken,
 } from "@/impersonation";
-import { setSessionHint } from "@/auth/session-hint";
+import { hasSessionHint, setSessionHint } from "@/auth/session-hint";
 import { resetInboxSummary } from "@/utils/inbox-summary-events";
 
 /**
@@ -43,7 +43,7 @@ import { resetInboxSummary } from "@/utils/inbox-summary-events";
 export type AuthStatus = "boot" | "anonymous" | "authenticated" | "unavailable";
 
 /** Why the boot refresh produced no session but was not a 401. */
-export type BootError = "offline" | "server" | "timeout";
+export type BootError = "offline" | "server" | "timeout" | "rateLimited";
 
 /**
  * A hung `POST /auth/refresh` (captive portal, dead proxy) must not leave the
@@ -57,6 +57,7 @@ export interface AuthValue {
   user: AuthUserDto | null;
   /** Set only while `status === "unavailable"`. */
   bootError?: BootError | null;
+  sessionExpired?: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (
     email: string,
@@ -123,6 +124,7 @@ export function AuthProvider({
   );
   const [user, setUser] = useState<AuthUserDto | null>(null);
   const [bootError, setBootError] = useState<BootError | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
   const bootTimerRef = useRef<number | null>(null);
 
@@ -162,11 +164,12 @@ export function AuthProvider({
       // owns the session now; that path already set the authenticated state.
       if (api.getAccessToken() !== null) return;
       const failure = api.getRefreshFailure();
-      if (failure === "offline" || failure === "server") {
+      if (failure && failure !== "anonymous") {
         setBootError(failure);
         setStatus("unavailable");
         return;
       }
+      setSessionExpired(hasSessionHint());
       setSessionHint(false);
       setBootError(null);
       setStatus("anonymous");
@@ -183,6 +186,7 @@ export function AuthProvider({
         return;
       }
       setUser(null);
+      setSessionExpired(true);
       setBootError(null);
       setStatus("anonymous");
     };
@@ -279,6 +283,7 @@ export function AuthProvider({
     (session: AuthResponseDto) => {
       clearBootTimer();
       setSessionHint(true);
+      setSessionExpired(false);
       setBootError(null);
       setUser(session.user);
       setStatus("authenticated");
@@ -324,6 +329,7 @@ export function AuthProvider({
     clearSessionCaches();
     clearBootTimer();
     setSessionHint(false);
+    setSessionExpired(false);
     setBootError(null);
     setUser(null);
     setStatus("anonymous");
@@ -387,6 +393,7 @@ export function AuthProvider({
       status,
       user,
       bootError,
+      sessionExpired,
       login,
       register,
       updateUser,
@@ -399,6 +406,7 @@ export function AuthProvider({
       status,
       user,
       bootError,
+      sessionExpired,
       login,
       register,
       updateUser,
