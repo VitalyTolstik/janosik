@@ -1,5 +1,5 @@
 import { test, expect } from "@/fixtures/member.js";
-import { createExtraBoard } from "@/helpers/boards.js";
+import { createExtraBoard, getBoard } from "@/helpers/boards.js";
 import { cardDialog } from "@/helpers/history.js";
 import { appUrl } from "@/helpers/urls.js";
 
@@ -11,6 +11,8 @@ test("returns from a cross-board notification and its edit history to the filter
   await page.setViewportSize({ width: 1440, height: 900 });
   const col = await board.column("Todo");
   const card = await board.card(col, "Review this card");
+  const issueKey = (await getBoard(board.api, board.id)).cards[card]?.issueKey;
+  expect(issueKey).toBeTruthy();
   const mention = `[@Owner](https://janosik.invalid/mention/${board.userId})`;
   // Enough mention rows to give the inbox a real scroll position to restore.
   // The edited mention is created last so it stays on the first paged view.
@@ -111,7 +113,7 @@ test("returns from a cross-board notification and its edit history to the filter
     .first();
   await expect(mentionLink).toHaveAttribute(
     "href",
-    new RegExp(`/board/${board.id}\\?card=${card}&comment=${comment}`),
+    new RegExp(`/board/${board.id}\\?cardKey=${issueKey}&comment=${comment}`),
   );
   // Click without scrolling the list so the saved position is the one a
   // user would actually return to.
