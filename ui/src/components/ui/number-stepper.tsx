@@ -71,6 +71,7 @@ export function NumberStepper({
         name={name}
         data-testid={testId}
         autoFocus={autoFocus}
+        data-workspace-initial-focus={autoFocus ? "" : undefined}
         disabled={disabled}
         invalid={invalid}
         aria-describedby={ariaDescribedBy}

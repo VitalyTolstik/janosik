@@ -314,12 +314,12 @@ for (const width of [390, 1024, 1440, 1920, 2560]) {
         await expect(page).toHaveURL(new RegExp(`f\\.epic=${epicId}`));
         await expect(epicOption).toBeChecked();
         await expect(epicOption).toBeInViewport();
-        const count = facetCount(page);
-        await expect(count).toBeVisible();
-        await expect(count).toHaveText("1");
         await capture(page, testInfo, "filter");
         await audit(page);
         await closeFilters(page);
+        const count = facetCount(page);
+        await expect(count).toBeVisible();
+        await expect(count).toHaveText("1");
         await expect(child).toBeVisible();
         await expect(child.getByTestId("card-epic-chip")).toHaveCount(0);
         await expect(face(page, alphaTitle)).toHaveCount(0);

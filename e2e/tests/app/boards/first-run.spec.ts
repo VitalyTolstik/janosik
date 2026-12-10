@@ -126,8 +126,10 @@ test("first run can create a curated example without a name", async ({
     page.getByRole("heading", { name: "Launch prep", exact: true }),
   ).toBeVisible();
   await page.getByText("Write the launch brief").click();
+  const detail = page.getByTestId("card-dialog-content");
+  await expect(detail).toBeVisible({ timeout: 15_000 });
   await expect(
-    page.getByRole("button", { name: "Brief checklist", exact: true }),
+    detail.getByRole("button", { name: "Brief checklist", exact: true }),
   ).toBeVisible();
 });
 
@@ -175,8 +177,11 @@ test("first run picker fits a phone viewport with a sticky CTA", async ({
   const picker = page.getByTestId("template-picker");
   await expect(picker).toBeVisible();
   const box = await picker.boundingBox();
+  expect(box?.x).toBe(0);
+  expect(box?.y).toBe(0);
   expect(box?.width).toBe(390);
   expect(box?.height).toBe(844);
+  await expect(picker).toHaveAttribute("aria-modal", "true");
 
   const create = picker.getByTestId("template-create-board");
   const createBox = await create.boundingBox();

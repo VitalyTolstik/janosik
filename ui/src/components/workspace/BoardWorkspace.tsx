@@ -29,22 +29,29 @@ interface PanelState {
   origin: HTMLElement | null;
   open: boolean;
   instance: number;
+  parent?: PanelState;
 }
 
 export function BoardWorkspace({
   chrome,
   children,
   routePanel,
+  suspendedRouteId,
+  searchUnderlayKey,
   routeKey: screenKey = "",
   boardSearch = "",
   back,
+  wrap,
 }: {
   chrome: ReactNode;
   children?: ReactNode;
   routePanel?: WorkspaceRoutePanel;
+  suspendedRouteId?: string;
+  searchUnderlayKey?: string;
   routeKey?: string;
   boardSearch?: string;
   back?: () => void;
+  wrap?: (content: ReactNode) => ReactNode;
 }) {
   const { pathname } = useLocation();
   const routeKey = pathname + screenKey;
@@ -58,13 +65,32 @@ export function BoardWorkspace({
 
   // Filters may change without resetting the local panel, but a different
   // destination takes its place.
-  const current = panel?.routeKey === routeKey ? panel : null;
-  if (panel && !current) setPanel(null);
-  const routed = current?.open === true ? undefined : routePanel;
+  const searchOpen = routePanel?.id === "search";
+  const localRouteKey =
+    searchOpen && searchUnderlayKey !== undefined
+      ? pathname + searchUnderlayKey
+      : routeKey;
+  const current =
+    panel?.routeKey === routeKey || panel?.routeKey === localRouteKey
+      ? panel
+      : null;
+  const suspendedLocal = current?.open && current.routeKey !== routeKey;
+  const routed = current?.open && !suspendedLocal ? undefined : routePanel;
   const open = routed !== undefined || current?.open === true;
   const panelId = routed?.id ?? current?.id ?? null;
   const instance = routed?.id ?? current?.instance ?? 0;
   const pageInert = open && mobile;
+  const suspendedIds = useMemo(() => {
+    const ids: string[] = [];
+    if (suspendedRouteId) ids.push(suspendedRouteId);
+    if (current?.open && routePanel) {
+      ids.push(suspendedLocal ? current.id : routePanel.id);
+    }
+    for (let parent = current?.parent; parent; parent = parent.parent) {
+      ids.push(parent.id);
+    }
+    return ids;
+  }, [current, routePanel, suspendedLocal, suspendedRouteId]);
 
   const registerLeaveGuard = useCallback((guard: PanelLeaveGuard) => {
     leaveGuard.current = guard;
@@ -105,8 +131,13 @@ export function BoardWorkspace({
   );
 
   const openPanel = useCallback(
-    (id: string, origin?: HTMLElement | null) => {
-      if (routePanel || (open && panelId === id)) return;
+    (
+      id: string,
+      origin?: HTMLElement | null,
+      onCancel?: () => void,
+      nested = false,
+    ) => {
+      if (open && panelId === id) return;
 
       const focused = document.activeElement;
       const opener =
@@ -114,17 +145,19 @@ export function BoardWorkspace({
       const replaceFromPanel = Boolean(
         opener?.closest("[data-workspace-panel]"),
       );
-      requestLeave(() => {
+      return requestLeave(() => {
         setPanel((previous) => ({
           id,
           routeKey,
-          origin: replaceFromPanel ? (previous?.origin ?? null) : opener,
+          origin:
+            replaceFromPanel && !nested ? (previous?.origin ?? null) : opener,
           open: true,
           instance: (previous?.instance ?? 0) + 1,
+          parent: nested && previous?.open ? previous : undefined,
         }));
-      });
+      }, onCancel);
     },
-    [open, panelId, requestLeave, routeKey, routePanel],
+    [open, panelId, requestLeave, routeKey],
   );
 
   const closePanel = useCallback(
@@ -133,7 +166,25 @@ export function BoardWorkspace({
       // An outside click can also start a guarded navigation or panel switch.
       if (!restoreFocus && pendingLeave.current) return;
       if (routed?.id === id) {
-        routed.close(restoreFocus);
+        // Router navigation (especially a history POP) can commit after the
+        // next keydown. Release these panels only after the leave guard has
+        // approved, so a canceled dirty-settings prompt stays interactive.
+        if (id === "search" || id === "board-settings") {
+          requestLeave(() => {
+            const departing = outlet?.querySelector<HTMLElement>(
+              "[data-workspace-panel]:not([hidden])",
+            );
+            if (departing) {
+              const focused = document.activeElement;
+              if (focused instanceof HTMLElement && departing.contains(focused))
+                focused.blur();
+              departing.hidden = true;
+            }
+            routed.close(restoreFocus);
+          });
+        } else {
+          routed.close(restoreFocus);
+        }
         return;
       }
       requestLeave(() => {
@@ -142,31 +193,46 @@ export function BoardWorkspace({
           previous.id === id &&
           previous.instance === instance &&
           previous.routeKey === routeKey
-            ? {
+            ? (previous.parent ?? {
                 ...previous,
                 open: false,
                 origin: restoreFocus ? previous.origin : null,
-              }
+              })
             : previous,
         );
       });
     },
-    [instance, open, panelId, requestLeave, routeKey, routed],
+    [instance, open, outlet, panelId, requestLeave, routeKey, routed],
   );
+
+  const releasePanel = useCallback((id: string) => {
+    setPanel((previous) =>
+      previous?.id === id && previous.open
+        ? (previous.parent ?? { ...previous, open: false })
+        : previous,
+    );
+  }, []);
+  const clearLocalPanel = useCallback(() => setPanel(null), []);
 
   useLayoutEffect(() => {
     // React 18 does not forward the boolean inert attribute.
     pageRef.current?.toggleAttribute("inert", pageInert);
     outlet?.toggleAttribute("inert", !open);
+    const expired = panel && !current;
+    const origin =
+      current?.open === false
+        ? current.origin
+        : expired && !open
+          ? panel.origin
+          : null;
     if (
-      !open &&
-      current?.open === false &&
-      current.origin?.isConnected &&
-      !current.origin.closest('[inert], [aria-hidden="true"]')
+      origin?.isConnected &&
+      !origin.closest('[inert], [aria-hidden="true"]')
     ) {
-      current.origin.focus({ preventScroll: true });
+      origin.focus({ preventScroll: true });
     }
-  }, [current, open, outlet, pageInert]);
+    if (expired) releasePanel(panel.id);
+  }, [current, open, outlet, pageInert, panel, releasePanel]);
 
   useEffect(() => {
     if (!panel || panel.open) return;
@@ -185,11 +251,18 @@ export function BoardWorkspace({
       open,
       outlet,
       instance,
-      routed,
+      suspendedIds,
+      routed: routePanel,
       back,
+      localBack:
+        current?.open && (current.parent || routePanel)
+          ? () => closePanel(current.id)
+          : undefined,
       boardSearch,
       openPanel,
       closePanel,
+      releasePanel,
+      clearLocalPanel,
       requestLeave,
       hasLeaveGuard,
       registerLeaveGuard,
@@ -199,19 +272,23 @@ export function BoardWorkspace({
       open,
       outlet,
       instance,
-      routed,
+      suspendedIds,
       back,
+      current,
+      routePanel,
       boardSearch,
       openPanel,
       closePanel,
+      releasePanel,
+      clearLocalPanel,
       requestLeave,
       hasLeaveGuard,
       registerLeaveGuard,
     ],
   );
 
-  return (
-    <WorkspacePanelContext.Provider value={controller}>
+  const content = (
+    <>
       {chrome}
       <div
         className="board-workspace"
@@ -235,6 +312,11 @@ export function BoardWorkspace({
           aria-hidden={!open || undefined}
         />
       </div>
+    </>
+  );
+  return (
+    <WorkspacePanelContext.Provider value={controller}>
+      {wrap ? wrap(content) : content}
     </WorkspacePanelContext.Provider>
   );
 }

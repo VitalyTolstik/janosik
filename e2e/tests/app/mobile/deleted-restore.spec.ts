@@ -40,10 +40,16 @@ test("Data menu and Recently deleted stay usable at 390", async ({
   await deletedItem.click();
   const dialog = page.getByRole("dialog", { name: "Recently deleted" });
   await expect(dialog).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      return box === null ? Number.POSITIVE_INFINITY : box.x + box.width;
+    })
+    .toBeLessThanOrEqual(390.5);
   await expectInsideViewport(dialog, "recently deleted");
   await expectNoOwnOverflow(dialog, "recently deleted");
   await expectNoPageOverflow(page, "recently deleted");
-  const close = dialog.getByTestId("dialog-close");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
   const closeBox = await close.boundingBox();
   expect(closeBox).not.toBeNull();
   expect(Math.min(closeBox!.width, closeBox!.height)).toBeGreaterThanOrEqual(
@@ -56,13 +62,12 @@ test("Data menu and Recently deleted stay usable at 390", async ({
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: /Restore/ }).click();
   await expect(page.getByText("Restored")).toBeVisible();
-  await expect(
-    page.getByTestId("card-title").filter({ hasText: "Recover me" }),
-  ).toBeVisible();
-
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
+  await expect(
+    page.getByTestId("card-title").filter({ hasText: "Recover me" }),
+  ).toBeVisible();
 });
 
 test("Data menu and dialog close targets are 44px at 768", async ({
@@ -85,7 +90,7 @@ test("Data menu and dialog close targets are 44px at 768", async ({
   await page.getByTestId("data-deleted").click();
   const dialog = page.getByRole("dialog", { name: "Recently deleted" });
   await expect(dialog).toBeVisible();
-  const close = dialog.getByTestId("dialog-close");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
   const closeBox = await close.boundingBox();
   expect(closeBox).not.toBeNull();
   expect(Math.min(closeBox!.width, closeBox!.height)).toBeGreaterThanOrEqual(

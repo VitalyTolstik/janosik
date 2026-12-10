@@ -1,4 +1,5 @@
 import { appPath } from "./app-path";
+import { WORKSPACE_SEARCH } from "./search-params";
 
 /**
  * Account panel deep links (TASK-177.6, RP-08).
@@ -60,9 +61,10 @@ export function accountPath(
   search: string,
   section: AccountSection,
 ): string {
-  // Keep the board's filters/view in the copied or reloaded link; only the
-  // `account` key is ours to add or replace.
   const params = new URLSearchParams(search);
+  params.delete(WORKSPACE_SEARCH);
+  params.delete(ACCOUNT_VIEW_PARAM);
+  params.delete(ACCOUNT_TOKEN_PARAM);
   params.set(ACCOUNT_QUERY_PARAM, section);
   return `${pathname}?${params.toString()}`;
 }

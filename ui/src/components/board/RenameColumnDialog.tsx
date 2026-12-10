@@ -1,19 +1,16 @@
-import { useState } from "react";
+import { Pencil } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useState, type RefObject } from "react";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LIMITS } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
 
 interface RenameColumnDialogProps {
+  returnFocusRef?: RefObject<HTMLElement>;
   open: boolean;
   initialTitle: string;
   onOpenChange: (open: boolean) => void;
@@ -29,21 +26,26 @@ export function RenameColumnDialog({
   initialTitle,
   onOpenChange,
   onSave,
+  returnFocusRef,
 }: RenameColumnDialogProps) {
+  const { t } = useI18n();
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        {/* The draft lives inside `DialogContent`, which Radix unmounts when
-            the dialog closes — every open mounts a fresh form, so the draft
-            reset cannot be forgotten or desynced (AGENT.md: reset by
-            remount, never by an `open` effect). */}
-        <RenameColumnForm
-          initialTitle={initialTitle}
-          onOpenChange={onOpenChange}
-          onSave={onSave}
-        />
-      </DialogContent>
-    </Dialog>
+    <WorkspaceDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("column.renameDialogTitle")}
+      icon={Pencil}
+      returnFocusRef={returnFocusRef}
+      dismissOnOutside
+      className="sm:max-w-sm"
+      contentClassName="flex flex-col gap-3"
+    >
+      <RenameColumnForm
+        initialTitle={initialTitle}
+        onOpenChange={onOpenChange}
+        onSave={onSave}
+      />
+    </WorkspaceDialog>
   );
 }
 
@@ -69,12 +71,10 @@ function RenameColumnForm({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{t("column.renameDialogTitle")}</DialogTitle>
-      </DialogHeader>
       <Input
         name="column-rename"
         autoFocus
+        data-workspace-initial-focus=""
         value={title}
         maxLength={LIMITS.columnTitle}
         onChange={(e) => setTitle(e.target.value)}

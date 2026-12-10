@@ -16,7 +16,7 @@ import { isApiEnabled } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
 import { DataMenuDialogs, DataMenuItems } from "@/components/DataMenu";
 import { useDataMenu } from "@/hooks/use-data-menu";
-import { useBoardPeople } from "@/hooks/use-board-people";
+import { useBoardPeople, type PeopleDialog } from "@/hooks/use-board-people";
 import { HelpMenuItems } from "@/components/HelpMenu";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { ShortcutsTable } from "@/components/ShortcutsDialog";
@@ -43,8 +43,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useShortcutsHotkey } from "@/hooks/use-shortcuts-hotkey";
 import { useI18n } from "@/i18n";
 import { useBoardActions, useBoardHistory } from "@/store/BoardContext";
-import { ACCOUNT_QUERY_PARAM } from "@/utils/account-nav";
-import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
+import { accountPath } from "@/utils/account-nav";
 
 /**
  * The board's overflow menu (H1): low-frequency admin and recovery actions
@@ -96,6 +95,7 @@ export function BoardMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const shortcutsFromMenu = useRef(false);
   const searchFromMenu = useRef(false);
+  const peopleFromMenu = useRef<PeopleDialog | null>(null);
   const { openPanel } = useWorkspacePanel();
 
   const openShortcutsFromMenu = () => {
@@ -107,16 +107,8 @@ export function BoardMenu({
   // reuses the dialog's existing `?account=` deep link instead of duplicating
   // its state.
   const openAccount = () => {
-    const params = copySearchParamsWithoutLanguageHandoff(location.search);
-    params.set(ACCOUNT_QUERY_PARAM, "profile");
-    navigate(
-      { pathname: location.pathname, search: params.toString() },
-      { replace: true },
-    );
+    navigate(accountPath(location.pathname, location.search, "profile"));
   };
-  const openPeopleDialog = (dialog: "members" | "share") =>
-    people?.openDialog(dialog, triggerRef.current ?? undefined);
-
   useShortcutsHotkey(() => {
     const target = document.activeElement;
     openPanel(
@@ -186,6 +178,13 @@ export function BoardMenu({
           // so the last rows stay reachable.
           className="w-60 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
           onCloseAutoFocus={(event) => {
+            const peopleDialog = peopleFromMenu.current;
+            if (peopleDialog !== null) {
+              peopleFromMenu.current = null;
+              event.preventDefault();
+              people?.openDialog(peopleDialog, triggerRef.current ?? undefined);
+              return;
+            }
             if (searchFromMenu.current) {
               searchFromMenu.current = false;
               event.preventDefault();
@@ -244,7 +243,9 @@ export function BoardMenu({
                     <DropdownMenuItem
                       className="max-lg:h-11"
                       data-testid="board-menu-members"
-                      onClick={() => openPeopleDialog("members")}
+                      onSelect={() => {
+                        peopleFromMenu.current = "members";
+                      }}
                     >
                       <UserPlus className="h-4 w-4" />
                       {t("board.members.button")}
@@ -254,7 +255,9 @@ export function BoardMenu({
                     <DropdownMenuItem
                       className="max-lg:h-11"
                       data-testid="board-menu-share"
-                      onClick={() => openPeopleDialog("share")}
+                      onSelect={() => {
+                        peopleFromMenu.current = "share";
+                      }}
                     >
                       <Share2 className="h-4 w-4" />
                       {t("share.button")}

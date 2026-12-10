@@ -144,6 +144,44 @@ test("keeps the shell usable on mobile and restores focus after API keys", async
   ).toBe(true);
 });
 
+test("moves focus to Sessions from an empty attention queue", async ({
+  page,
+  board,
+  playwright,
+  testIp,
+}) => {
+  const agent = await createAgentSession(playwright, board, testIp, {
+    tokenName: "Queue agent",
+    sessionName: "Queue review",
+  });
+  try {
+    await board.open(page);
+    await page.getByTestId("agent-control-trigger").click();
+    await page.getByTestId("agent-control-all-agents").click();
+    const attention = page.getByTestId("agents-section-attention");
+    const sessions = page.getByTestId("agents-section-sessions");
+    for (const [width, key] of [
+      [320, "Enter"],
+      [390, "Space"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await attention.click();
+      const action = page
+        .getByTestId("agents-attention-clear")
+        .getByRole("button");
+      await action.press(key);
+      await expect(sessions).toHaveAttribute("aria-selected", "true");
+      await expect(sessions).toBeFocused();
+      await page.screenshot({
+        path: test.info().outputPath(`agent-sessions-focus-${width}.png`),
+        animations: "disabled",
+      });
+    }
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("pauses and resumes a session with a reason", async ({
   page,
   board,

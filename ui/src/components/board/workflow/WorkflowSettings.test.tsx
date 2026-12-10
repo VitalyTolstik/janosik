@@ -5,14 +5,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardWorkflow, Card, Column } from "@janosik/shared";
 
 import { WorkflowSettings } from "@/components/board/workflow/WorkflowSettings";
 import type { WorkflowSave } from "@/components/board/workflow/useWorkflowDraft";
 import { I18nProvider } from "@/i18n";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
 const columns: Column[] = [
   { id: "ideas", title: "Ideas", cardIds: [], createdAt: 1 },
@@ -101,13 +99,6 @@ function renderEditor(
 describe("WorkflowSettings rail", () => {
   beforeEach(() => {
     localStorage.clear();
-    // jsdom has no layout, so scrollIntoView is absent. The rail calls it to
-    // keep the selected tab reachable; every test gets a fresh spy.
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-  });
-
-  afterEach(() => {
-    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   });
 
   it("opens the busiest source column and its first forward rule", () => {
@@ -145,7 +136,7 @@ describe("WorkflowSettings rail", () => {
     );
   });
 
-  it("keeps the last of many columns reachable with End and Arrow", () => {
+  it("keeps the last of many columns reachable with End and Arrow", async () => {
     const manyColumns: Column[] = [
       ...columns,
       ...Array.from({ length: 8 }, (_, index) => ({
@@ -156,8 +147,24 @@ describe("WorkflowSettings rail", () => {
       })),
     ];
     renderEditor({ columns: manyColumns });
-    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
-    scrollIntoView.mockClear();
+    const rail = screen.getByTestId("workflow-rail");
+    const tabWidth = 128;
+    const railWidth = tabWidth * 2;
+    Object.defineProperties(rail, {
+      clientWidth: { value: railWidth },
+      scrollTo: {
+        value: ({ left }: ScrollToOptions) => {
+          if (left !== undefined) rail.scrollLeft = left;
+        },
+      },
+    });
+    for (const [index, column] of manyColumns.entries()) {
+      const tab = screen.getByTestId(`workflow-rail-${column.id}`);
+      vi.spyOn(tab, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(index * tabWidth - rail.scrollLeft, 0, tabWidth, 32),
+      );
+    }
+    const rightEdge = manyColumns.length * tabWidth - railWidth;
 
     const first = screen.getByTestId("workflow-rail-ideas");
     first.focus();
@@ -166,43 +173,26 @@ describe("WorkflowSettings rail", () => {
       `workflow-rail-${manyColumns[manyColumns.length - 1]?.id}`,
     );
     expect(last).toHaveAttribute("aria-selected", "true");
-    expect(document.activeElement).toBe(last);
-    expect(scrollIntoView).toHaveBeenLastCalledWith({
-      inline: "nearest",
-      block: "nearest",
-    });
-    expect(scrollIntoView.mock.instances.at(-1)).toBe(last);
+    expect(last).toHaveFocus();
+    await waitFor(() => expect(rail.scrollLeft).toBe(rightEdge));
 
-    scrollIntoView.mockClear();
     fireEvent.keyDown(last, { key: "ArrowLeft" });
     const penultimate = screen.getByTestId(
       `workflow-rail-${manyColumns[manyColumns.length - 2]?.id}`,
     );
     expect(penultimate).toHaveAttribute("aria-selected", "true");
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      inline: "nearest",
-      block: "nearest",
-    });
+    expect(penultimate).toHaveFocus();
+    expect(rail.scrollLeft).toBe(rightEdge);
 
-    scrollIntoView.mockClear();
     fireEvent.keyDown(penultimate, { key: "ArrowRight" });
     expect(last).toHaveAttribute("aria-selected", "true");
-    expect(document.activeElement).toBe(last);
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      inline: "nearest",
-      block: "nearest",
-    });
-    expect(scrollIntoView.mock.instances.at(-1)).toBe(last);
+    expect(last).toHaveFocus();
+    expect(rail.scrollLeft).toBe(rightEdge);
 
-    scrollIntoView.mockClear();
     fireEvent.keyDown(last, { key: "Home" });
     expect(first).toHaveAttribute("aria-selected", "true");
-    expect(document.activeElement).toBe(first);
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      inline: "nearest",
-      block: "nearest",
-    });
-    expect(scrollIntoView.mock.instances.at(-1)).toBe(first);
+    expect(first).toHaveFocus();
+    await waitFor(() => expect(rail.scrollLeft).toBe(0));
   });
 
   it("maps a vertical wheel to horizontal scroll only while the rail overflows", () => {

@@ -11,6 +11,7 @@ import {
   Signal,
   Trash2,
 } from "lucide-react";
+import { useRef, type RefObject } from "react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useI18n } from "@/i18n";
@@ -29,6 +30,7 @@ import {
 import type { ColumnSortBy } from "@janosik/shared";
 
 interface ColumnMenuProps {
+  triggerRef?: RefObject<HTMLButtonElement>;
   onRename: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -60,6 +62,7 @@ const SORT_ITEMS: Array<{ sortBy: ColumnSortBy; icon: typeof Clock4 }> = [
  * pointer events from bubbling up to the header's drag handle.
  */
 export function ColumnMenu({
+  triggerRef,
   onRename,
   onDuplicate,
   onDelete,
@@ -74,10 +77,12 @@ export function ColumnMenu({
   // Radix always opens a submenu to the right; at phone width it would run
   // past the viewport, so the criteria are inlined instead.
   const narrow = useMediaQuery("(max-width: 639px)");
+  const openingForm = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           aria-label={t("column.options")}
           className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-hover hover:text-foreground max-lg:h-11 max-lg:w-11"
@@ -88,6 +93,11 @@ export function ColumnMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        onCloseAutoFocus={(event) => {
+          if (!openingForm.current) return;
+          openingForm.current = false;
+          event.preventDefault();
+        }}
         className={cn(
           "w-40",
           // A short phone viewport fits less than the inlined list. Radix
@@ -97,7 +107,12 @@ export function ColumnMenu({
             "max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain",
         )}
       >
-        <DropdownMenuItem onClick={onRename}>
+        <DropdownMenuItem
+          onSelect={() => {
+            openingForm.current = true;
+            onRename();
+          }}
+        >
           <Pencil className="h-4 w-4" />
           {t("column.rename")}
         </DropdownMenuItem>
@@ -137,7 +152,12 @@ export function ColumnMenu({
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         )}
-        <DropdownMenuItem onClick={onSetWipLimit}>
+        <DropdownMenuItem
+          onSelect={() => {
+            openingForm.current = true;
+            onSetWipLimit();
+          }}
+        >
           <Gauge className="h-4 w-4" />
           {t("column.wipLimit")}
           {wipLimit !== undefined && (

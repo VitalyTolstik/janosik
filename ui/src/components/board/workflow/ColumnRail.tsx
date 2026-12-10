@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 import type { Card, Column } from "@janosik/shared";
 
 import { useI18n } from "@/i18n";
@@ -32,17 +32,25 @@ export function ColumnRail({
   const { t } = useI18n();
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const keyboardTarget = useRef<string | null>(null);
 
-  // The rail becomes a horizontal scroller as soon as the columns stop
-  // fitting. Keep the selected column in view when it is opened from the
-  // keyboard or from a deep link; `nearest` leaves an already visible tab
-  // alone and never scrolls the dialog itself sideways.
+  const reveal = useCallback((columnId: string) => {
+    const rail = scrollerRef.current;
+    const tab = refs.current[columnId];
+    if (!rail || !tab) return;
+    const railLeft = rail.getBoundingClientRect().left + rail.clientLeft;
+    const railRight = railLeft + rail.clientWidth;
+    const { left, right } = tab.getBoundingClientRect();
+    const distance =
+      left < railLeft ? left - railLeft : Math.max(0, right - railRight);
+    if (distance !== 0)
+      rail.scrollTo({ left: rail.scrollLeft + distance, behavior: "instant" });
+  }, []);
+
+  // Keep the selected tab in view without scrolling the surrounding panel.
   useEffect(() => {
-    refs.current[activeId]?.scrollIntoView?.({
-      inline: "nearest",
-      block: "nearest",
-    });
-  }, [activeId, columns.length]);
+    reveal(activeId);
+  }, [activeId, columns.length, reveal]);
 
   // A vertical mouse wheel over an overflowing rail moves it sideways. The
   // listener is native and non-passive because React's wheel listener cannot
@@ -53,6 +61,7 @@ export function ColumnRail({
     const scroller = scrollerRef.current;
     if (scroller === null) return;
     const onWheel = (event: WheelEvent) => {
+      keyboardTarget.current = null;
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const max = scroller.scrollWidth - scroller.clientWidth;
       if (max <= 1) return;
@@ -65,9 +74,27 @@ export function ColumnRail({
       event.preventDefault();
       scroller.scrollLeft = next;
     };
+    const revealAfterGesture = () => {
+      const id = keyboardTarget.current;
+      if (id !== null && document.activeElement === refs.current[id])
+        reveal(id);
+    };
     scroller.addEventListener("wheel", onWheel, { passive: false });
-    return () => scroller.removeEventListener("wheel", onWheel);
-  }, []);
+    // A touch fling can finish after Home or End. Reapply the keyboard
+    // position when native scrolling settles, while that tab still owns focus.
+    scroller.addEventListener("scrollend", revealAfterGesture);
+    return () => {
+      scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("scrollend", revealAfterGesture);
+    };
+  }, [reveal]);
+
+  const focusTab = (columnId: string) => {
+    keyboardTarget.current = columnId;
+    onSelect(columnId);
+    refs.current[columnId]?.focus({ preventScroll: true });
+    reveal(columnId);
+  };
 
   const move = (direction: 1 | -1) => {
     if (columns.length === 0) return;
@@ -76,8 +103,7 @@ export function ColumnRail({
       (current + direction + columns.length) % Math.max(columns.length, 1);
     const column = columns[next];
     if (!column) return;
-    onSelect(column.id);
-    refs.current[column.id]?.focus();
+    focusTab(column.id);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -90,17 +116,11 @@ export function ColumnRail({
     } else if (event.key === "Home") {
       event.preventDefault();
       const first = columns[0];
-      if (first) {
-        onSelect(first.id);
-        refs.current[first.id]?.focus();
-      }
+      if (first) focusTab(first.id);
     } else if (event.key === "End") {
       event.preventDefault();
       const last = columns[columns.length - 1];
-      if (last) {
-        onSelect(last.id);
-        refs.current[last.id]?.focus();
-      }
+      if (last) focusTab(last.id);
     }
   };
 
@@ -110,6 +130,9 @@ export function ColumnRail({
       role={columns.length === 0 ? undefined : "tablist"}
       aria-label={columns.length === 0 ? undefined : t("workflow.rail.label")}
       data-testid={`${testIdPrefix}-rail`}
+      onPointerDown={() => {
+        keyboardTarget.current = null;
+      }}
       className="column-rail-scroll flex w-full min-w-0 max-w-full shrink-0 touch-pan-x snap-x flex-nowrap items-stretch gap-0 overflow-x-auto overscroll-x-contain scroll-px-3 border-b border-border/80 px-3 max-md:scroll-px-1.5 max-md:px-1.5"
     >
       {columns.length === 0 ? (

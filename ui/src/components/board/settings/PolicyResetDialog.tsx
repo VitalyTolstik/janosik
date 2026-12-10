@@ -1,3 +1,5 @@
+import { ConfirmDialog } from "@/components/board/ConfirmDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { RotateCcw } from "lucide-react";
 
 import {
@@ -34,6 +36,28 @@ export function PolicyResetDialog({
   onConfirm,
 }: PolicyResetDialogProps) {
   const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace) {
+    return (
+      <ConfirmDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={title}
+        description={description}
+        confirmLabel={confirmLabel}
+        destructive
+        onConfirm={onConfirm}
+        presentation="inline"
+      >
+        <p
+          data-testid="agent-policy-reset-impact"
+          className="mt-2 border-l-2 border-warning bg-warning/10 p-2 text-ui-label"
+        >
+          {impact}
+        </p>
+      </ConfirmDialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

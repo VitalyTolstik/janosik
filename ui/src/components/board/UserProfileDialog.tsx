@@ -1,3 +1,6 @@
+import { UserRound } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { BoardRole } from "@janosik/shared";
 
@@ -55,17 +58,24 @@ export function UserProfileProvider({
   publicView = false,
   children,
 }: UserProfileProviderProps) {
-  const [userId, setUserId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{
+    boardId: string | undefined;
+    userId: string;
+  } | null>(null);
+  if (selection !== null && selection.boardId !== boardId) setSelection(null);
+  const userId = selection?.userId ?? null;
 
   return (
-    <OpenProfileContext.Provider value={setUserId}>
+    <OpenProfileContext.Provider
+      value={(userId) => setSelection({ boardId, userId })}
+    >
       {children}
       <UserProfileDialog
         boardId={boardId}
         userId={userId}
         publicView={publicView}
         onOpenChange={(open) => {
-          if (!open) setUserId(null);
+          if (!open) setSelection(null);
         }}
       />
     </OpenProfileContext.Provider>
@@ -93,6 +103,31 @@ export function UserProfileDialog({
   publicView = false,
   onOpenChange,
 }: UserProfileDialogProps) {
+  const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace) {
+    return (
+      <WorkspaceDialog
+        open={userId !== null}
+        onOpenChange={onOpenChange}
+        title={t("profile.title")}
+        icon={UserRound}
+        testId="user-profile-dialog"
+        contentClassName="flex flex-col gap-4"
+        nested
+      >
+        {userId !== null ? (
+          <UserProfileBody
+            key={userId}
+            boardId={boardId}
+            userId={userId}
+            publicView={publicView}
+            embedded
+          />
+        ) : null}
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={userId !== null} onOpenChange={onOpenChange}>
       <DialogContent data-testid="user-profile-dialog" className="sm:max-w-sm">
@@ -115,10 +150,12 @@ function UserProfileBody({
   boardId,
   userId,
   publicView = false,
+  embedded = false,
 }: {
   boardId: string | undefined;
   userId: string;
   publicView?: boolean;
+  embedded?: boolean;
 }) {
   const { t, lang } = useI18n();
   const { user } = useAuth();
@@ -136,6 +173,8 @@ function UserProfileBody({
   const expired = member?.expiresAt != null && member.expiresAt <= now;
   const isSelf = userId === user?.id;
 
+  const Title = embedded ? "h3" : DialogTitle;
+  const Description = embedded ? "p" : DialogDescription;
   return (
     <>
       <DialogHeader className="items-center space-y-3 text-center sm:items-center sm:text-center">
@@ -149,7 +188,7 @@ function UserProfileBody({
           className="h-16 w-16 text-xl shadow-sm"
         />
         <div className="space-y-1">
-          <DialogTitle
+          <Title
             data-testid="user-profile-name"
             className="flex items-center justify-center gap-2 text-ui-title"
           >
@@ -159,13 +198,13 @@ function UserProfileBody({
                 {t("profile.you")}
               </span>
             ) : null}
-          </DialogTitle>
-          <DialogDescription
+          </Title>
+          <Description
             data-testid="user-profile-email"
             className={cn(!email && "sr-only")}
           >
             {email || t("profile.title")}
-          </DialogDescription>
+          </Description>
         </div>
         {publicView ? null : (
           <span

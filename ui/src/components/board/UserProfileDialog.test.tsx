@@ -58,17 +58,19 @@ function Trigger({ userId }: { userId: string }) {
 }
 
 function renderDialog(live: BoardLive, userId: string) {
-  return render(
+  const dialog = (boardId: string) => (
     <I18nProvider>
       <TooltipProvider>
         <BoardLiveProvider live={live}>
-          <UserProfileProvider boardId="b-1">
+          <UserProfileProvider boardId={boardId}>
             <Trigger userId={userId} />
           </UserProfileProvider>
         </BoardLiveProvider>
       </TooltipProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+  const { rerender } = render(dialog("b-1"));
+  return (boardId: string) => rerender(dialog(boardId));
 }
 
 function seededLive(users: PresenceUser[]): BoardLive {
@@ -112,6 +114,17 @@ describe("UserProfileDialog", () => {
     expect(screen.getByTestId("user-profile-access")).toHaveTextContent(
       "until",
     );
+  });
+
+  it("clears the open profile when switching boards", () => {
+    const switchBoard = renderDialog(seededLive([]), ANNA.userId);
+    fireEvent.click(screen.getByText(`open ${ANNA.userId}`));
+    expect(screen.getByTestId("user-profile-dialog")).toBeInTheDocument();
+
+    switchBoard("b-2");
+    expect(screen.queryByTestId("user-profile-dialog")).not.toBeInTheDocument();
+    switchBoard("b-1");
+    expect(screen.queryByTestId("user-profile-dialog")).not.toBeInTheDocument();
   });
 
   it("falls back to the presence roster before the directory loads", () => {

@@ -175,7 +175,9 @@ describe("BoardSection", () => {
 
     await runCommand("filters");
     const filters = await screen.findByTestId("filters-popover");
-    expect(filters).toContainElement(document.activeElement as HTMLElement);
+    await waitFor(() =>
+      expect(filters).toContainElement(document.activeElement as HTMLElement),
+    );
     await user.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.getByTestId("filter-facets-trigger")).toHaveFocus(),

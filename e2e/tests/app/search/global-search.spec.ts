@@ -11,6 +11,7 @@ import {
   openGlobalSearch,
   searchGlobally,
 } from "@/helpers/search.js";
+import { appUrl } from "@/helpers/urls.js";
 
 test("opens from the header and focuses the input", async ({ page, board }) => {
   await board.open(page);
@@ -21,6 +22,137 @@ test("opens from the header and focuses the input", async ({ page, board }) => {
   await expect(globalSearchResults(page)).toContainText(
     "Type to search titles, descriptions, labels, checklists, comments and visible attachment file names across all boards.",
   );
+});
+
+test("search stays available on the not-found page", async ({
+  page,
+  board,
+}) => {
+  const todo = await board.column("Todo");
+  await board.card(todo, "Recoverable search card");
+  await board.open(page);
+  const missing = new URL("not-found-search", appUrl);
+  await page.goto(missing.href);
+
+  await expect(page.getByTestId("not-found-back")).toBeVisible();
+  await openGlobalSearch(page);
+  await expect(globalSearchInput(page)).toBeFocused();
+  await searchGlobally(page, "Recoverable search card");
+  await expect(
+    globalSearchOption(page, "Recoverable search card"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await expect(page).toHaveURL(missing.href);
+  await expect(page.getByTestId("global-search-trigger")).toBeFocused();
+});
+
+test("returns to the same focused card control after dismissing search", async ({
+  page,
+  board,
+}) => {
+  const todo = await board.column("Todo");
+  await board.card(todo, "Card beneath search");
+  await board.open(page);
+  await page.getByText("Card beneath search", { exact: true }).click();
+  const card = page.getByTestId("card-dialog");
+  const closeCard = card.getByRole("button", { name: "Close", exact: true });
+  await closeCard.focus();
+  await page.keyboard.press("Control+k");
+  await expect(globalSearchInput(page)).toBeFocused();
+  await expect(card).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(closeCard).toBeFocused();
+  await page.goBack();
+  await expect(card).toBeHidden();
+});
+
+test("keeps search open when a pending card deep link is missing", async ({
+  page,
+  board,
+}) => {
+  const todo = await board.column("Todo");
+  await board.card(todo, "Still searchable");
+  await board.open(page);
+
+  const missingId = "missing-under-search";
+  const detail = `**/boards/${board.id}/cards/${missingId}`;
+  let releaseMissing!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    releaseMissing = resolve;
+  });
+  await page.route(detail, async (route) => {
+    await pending;
+    await route.fulfill({ status: 404, json: { message: "Card not found" } });
+  });
+
+  const requested = page.waitForRequest(detail);
+  const url = new URL(page.url());
+  url.searchParams.set("card", missingId);
+  await page.goto(url.href);
+  await requested;
+  const missingResponse = page.waitForResponse(detail);
+  try {
+    await openGlobalSearch(page);
+    await searchGlobally(page, "Still searchable");
+  } finally {
+    releaseMissing();
+  }
+  await (await missingResponse).finished();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(globalSearchOption(page, "Still searchable")).toBeVisible();
+  await expect(globalSearchInput(page)).toHaveValue("Still searchable");
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/[?&]card=/);
+});
+
+test("preserves the archive filter until a search result opens", async ({
+  page,
+  board,
+}) => {
+  const todo = await board.column("Todo");
+  const archived = await board.card(todo, "Archived beneath search");
+  await archiveCard(board, archived);
+  await board.open(page);
+  const openArchive = async () => {
+    await page.getByTestId("board-menu-trigger").click();
+    await page.getByTestId("board-menu-archive").click();
+  };
+  await openArchive();
+  const archiveInput = page.getByTestId("archive-search");
+  await archiveInput.fill("Archived beneath");
+
+  await page.keyboard.press("Control+k");
+  await expect(globalSearchInput(page)).toBeFocused();
+  await expect(archiveInput).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(archiveInput).toHaveValue("Archived beneath");
+  await expect(archiveInput).toBeFocused();
+
+  await page.keyboard.press("Control+k");
+  await searchGlobally(page, board.title);
+  await globalSearchOption(page, board.title).click();
+  await expect(globalSearchInput(page)).toBeHidden();
+  await expect(archiveInput).toBeHidden();
+  await openArchive();
+  await expect(archiveInput).toHaveValue("");
+  await page
+    .getByTestId("archive-workspace-panel")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await expect(archiveInput).toBeHidden();
+
+  await openGlobalSearch(page);
+  await openArchive();
+  await expect(archiveInput).toBeVisible();
+  await expect(globalSearchInput(page)).toBeHidden();
+  await archiveInput.press("Escape");
+  await expect(globalSearchInput(page)).toBeFocused();
 });
 
 test("toggles with Ctrl+K and leaves the board search untouched", async ({
@@ -301,9 +433,10 @@ test("opens the card dialog from a search hit", async ({ page, board }) => {
     "Ship release",
   );
 
-  // A cross-board hit must restore the board the search started from.
+  // Back restores the source board together with its search query.
   await dialog.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/board/${board.id}\\?search=1$`));
+  await expect(globalSearchInput(page)).toHaveValue("Ship release");
   await expect(page.getByRole("heading", { name: board.title })).toBeVisible();
 });
 

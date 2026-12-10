@@ -155,7 +155,7 @@ test("switcher empty-board path is name-gated and lands on the new board", async
   );
 });
 
-test("switcher picker returns focus to the trigger on Escape", async ({
+test("switcher picker resets its keyboard selection after Escape", async ({
   page,
   board,
 }) => {
@@ -165,9 +165,23 @@ test("switcher picker returns focus to the trigger on Escape", async ({
   await page.getByTestId("switcher-create-template").click();
   const picker = page.getByTestId("template-picker");
   await expect(picker).toBeVisible();
+  const product = picker.getByRole("button", { name: /Product launch/ });
+  const sprint = picker.getByRole("button", { name: /Sprint board/ });
+  await expect(product).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(sprint).toBeFocused();
+  await expect(sprint).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(product).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(sprint).toBeFocused();
 
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await trigger.click();
+  await page.getByTestId("switcher-create-template").click();
+  await expect(product).toHaveAttribute("aria-pressed", "true");
+  await expect(product).toBeFocused();
 });

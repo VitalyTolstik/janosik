@@ -26,8 +26,11 @@ import {
 
 interface BoardSettingsDialogProps {
   open: boolean;
+  routed?: boolean;
   onOpenChange: (open: boolean) => void;
   initialSection?: BoardSettingsSectionId;
+  section?: BoardSettingsSectionId;
+  onSectionChange?: (section: BoardSettingsSectionId) => void;
   /** Opens the board Agent Control on Live, keeping the board deep link. */
   onOpenLiveControls?: () => void;
 }
@@ -40,8 +43,11 @@ interface BoardSettingsDialogProps {
  */
 export function BoardSettingsDialog({
   open,
+  routed,
   onOpenChange,
   initialSection = "workflow",
+  section: routedSection,
+  onSectionChange,
   onOpenLiveControls,
 }: BoardSettingsDialogProps) {
   const { t } = useI18n();
@@ -56,16 +62,17 @@ export function BoardSettingsDialog({
       mountedRef.current = false;
     };
   }, []);
+  const leaveApproved = useRef(false);
   const [saving, setSaving] = useState(false);
   const [workflowDirty, setWorkflowDirty] = useState(false);
   const [policyDirty, setPolicyDirty] = useState(false);
   const [policyNeverSaved, setPolicyNeverSaved] = useState(false);
   const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
-  const [section, setSection] =
+  const [localSection, setLocalSection] =
     useState<BoardSettingsSectionId>(initialSection);
-  const [policyMounted, setPolicyMounted] = useState(
-    initialSection === "agents",
-  );
+  const section = routedSection ?? localSection;
+  const [policyMounted, setPolicyMounted] = useState(section === "agents");
+  if (section === "agents" && !policyMounted) setPolicyMounted(true);
   const dirty = workflowDirty || policyDirty;
   const boardId = board?.id;
   const boardTitle = board?.title;
@@ -118,11 +125,6 @@ export function BoardSettingsDialog({
     },
   ];
 
-  const selectSection = (next: BoardSettingsSectionId) => {
-    if (next === "agents") setPolicyMounted(true);
-    setSection(next);
-  };
-
   const save = async (
     workflow: BoardWorkflow | undefined,
   ): Promise<boolean> => {
@@ -141,8 +143,9 @@ export function BoardSettingsDialog({
       if (!policyDirty && mountedRef.current) {
         // A successful save bypasses the discard guard: there is nothing left
         // to lose in this section. The policy draft still guards the close.
+        leaveApproved.current = true;
         onOpenChange(false);
-        restoreBoardSettingsFocus();
+        if (!routed) restoreBoardSettingsFocus();
       }
       return true;
     } catch {
@@ -167,13 +170,14 @@ export function BoardSettingsDialog({
       setLiveConfirmOpen(true);
       return;
     }
-    onOpenChange(false);
+    if (!routed) onOpenChange(false);
     onOpenLiveControls();
   };
 
   const confirmOpenLiveControls = () => {
     setLiveConfirmOpen(false);
-    onOpenChange(false);
+    leaveApproved.current = true;
+    if (!routed) onOpenChange(false);
     onOpenLiveControls?.();
   };
 
@@ -181,12 +185,28 @@ export function BoardSettingsDialog({
     <>
       <BoardSettingsShell
         open={open}
+        routed={routed}
+        canLeave={() => !dirty || leaveApproved.current}
+        confirmation={
+          routed ? (
+            <ConfirmDialog
+              presentation="inline"
+              open={liveConfirmOpen}
+              onOpenChange={setLiveConfirmOpen}
+              title={discardTitle}
+              description={discardDescription}
+              confirmLabel={t("workflow.discard")}
+              destructive
+              onConfirm={confirmOpenLiveControls}
+            />
+          ) : null
+        }
         onOpenChange={onOpenChange}
         title={board.title}
         subtitle={t("board.settings.shell.subtitle")}
         sections={sections}
         section={section}
-        onSectionChange={selectSection}
+        onSectionChange={onSectionChange ?? setLocalSection}
         dirty={dirty}
         saving={saving}
         savedLabel={
@@ -233,7 +253,9 @@ export function BoardSettingsDialog({
         >
           <section
             data-testid="board-settings-keys-panel"
-            className="mx-auto max-w-2xl space-y-4 p-1"
+            className={
+              routed ? "space-y-4 p-4" : "mx-auto max-w-2xl space-y-4 p-1"
+            }
           >
             <div>
               <h3 className="text-ui-title font-semibold">
@@ -289,15 +311,17 @@ export function BoardSettingsDialog({
           ) : null}
         </div>
       </BoardSettingsShell>
-      <ConfirmDialog
-        open={liveConfirmOpen}
-        onOpenChange={setLiveConfirmOpen}
-        title={discardTitle}
-        description={discardDescription}
-        confirmLabel={t("workflow.discard")}
-        destructive
-        onConfirm={confirmOpenLiveControls}
-      />
+      {routed ? null : (
+        <ConfirmDialog
+          open={liveConfirmOpen}
+          onOpenChange={setLiveConfirmOpen}
+          title={discardTitle}
+          description={discardDescription}
+          confirmLabel={t("workflow.discard")}
+          destructive
+          onConfirm={confirmOpenLiveControls}
+        />
+      )}
     </>
   );
 }

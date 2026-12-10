@@ -38,6 +38,7 @@ import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import { Header } from "@/components/Header";
 import { AgentsPanelFooter } from "@/components/agents/AgentsPanelFooter";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
@@ -317,6 +318,7 @@ export function NoBoardRoute() {
       </div>
       <TemplatePickerDialog
         open={pickerOpen}
+        standalone
         onOpenChange={setPickerOpen}
         existingTitles={existingTitles}
         initialName={title}
@@ -383,7 +385,7 @@ function BoardNotices() {
  * empty board list (TASK-29).
  */
 function BoardShell() {
-  const { board, syncStatus } = useBoard();
+  const { syncStatus } = useBoard();
   const { t } = useI18n();
 
   if (syncStatus === "loading") {
@@ -416,13 +418,7 @@ function BoardShell() {
     );
   }
 
-  return (
-    <UserProfileProvider boardId={board?.id}>
-      <BoardPeopleProvider>
-        <WorkspaceRoutes />
-      </BoardPeopleProvider>
-    </UserProfileProvider>
-  );
+  return <WorkspaceRoutes />;
 }
 
 function WorkspaceRoutes() {
@@ -434,20 +430,38 @@ function WorkspaceRoutes() {
     routePanel,
     back,
     workspaceSearch,
+    searchUnderlay,
   } = useWorkspaceNavigation(board);
   const [boardScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const [panelScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const inbox = screen?.kind === "inbox";
   const agents = screen?.kind === "agents" || screen?.kind === "agent";
   const boardAgents = screen?.kind === "board-agents";
-  const accountScreen = screen?.kind === "account" ? screen : null;
+  const underlay = searchUnderlay?.screen;
+  const suspendedAccount = underlay?.kind === "account";
+  const accountScreen =
+    screen?.kind === "account" ? screen : suspendedAccount ? underlay : null;
   const routeKey = workspaceScreenKey(location);
   return (
     <BoardWorkspace
       routePanel={routePanel}
+      suspendedRouteId={searchUnderlay?.panelId}
+      searchUnderlayKey={
+        searchUnderlay
+          ? workspaceScreenKey({
+              pathname: location.pathname,
+              search: searchUnderlay.params.toString(),
+            })
+          : undefined
+      }
       routeKey={routeKey}
       boardSearch={workspaceSearch}
       back={back}
+      wrap={(content) => (
+        <UserProfileProvider boardId={board?.id}>
+          <BoardPeopleProvider>{content}</BoardPeopleProvider>
+        </UserProfileProvider>
+      )}
       chrome={
         <>
           <Header workspace />
@@ -544,7 +558,12 @@ function WorkspaceRoutes() {
       ) : accountScreen !== null ? (
         <GlobalWorkspacePanel
           scroll={panelScroll}
-          scrollKey={location.pathname + location.search}
+          scrollKey={
+            location.pathname +
+            (suspendedAccount && searchUnderlay
+              ? `?${searchUnderlay.params.toString()}`
+              : location.search)
+          }
           id="account"
           title={t("account.panel.title")}
           icon={UserRound}
@@ -709,6 +728,7 @@ export function createAppRouter() {
     [
       {
         path: "*",
+        errorElement: <ErrorScreen />,
         element: (
           <UpdateAvailabilityProvider>
             <Suspense fallback={<RouteSplash />}>

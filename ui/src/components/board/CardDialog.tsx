@@ -42,6 +42,7 @@ import { CardEpic } from "@/components/board/CardEpic";
 import { CardCoverPicker } from "@/components/board/CardCoverPicker";
 import { ArchivedBoardNotice } from "@/components/board/ArchivedBoardNotice";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import type { PanelLeaveDecision } from "@/components/workspace/workspace-panel";
 import { LabelPicker } from "@/components/board/LabelPicker";
 // MDXEditor + Lexical are ~half of the app bundle but only needed once the
 // user opens a card — load them on demand (TASK-19). vi.mock in tests
@@ -271,6 +272,19 @@ export function CardDialog({
   // spec editor must announce itself before Escape reaches the dialog. A ref
   // is enough here: the guard is read from the event handler, never rendered.
   const taskSpecEditingRef = useRef(false);
+  const [taskSpecDirty, setTaskSpecDirty] = useState(false);
+  const [taskSpecLeave, setTaskSpecLeave] = useState<PanelLeaveDecision | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!taskSpecDirty || !open) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [open, taskSpecDirty]);
   const handleTaskSpecEditing = useCallback((editing: boolean) => {
     taskSpecEditingRef.current = editing;
   }, []);
@@ -1776,6 +1790,7 @@ export function CardDialog({
           definitionOfDone={card.definitionOfDone}
           canEdit={canEditCardTaskSpec(role, readOnly)}
           onEditingChange={handleTaskSpecEditing}
+          onDraftChange={inPanel ? setTaskSpecDirty : undefined}
         />
 
         <CardLinks
@@ -1846,6 +1861,7 @@ export function CardDialog({
           actions={cardActionsMenu}
           viewKey={card.id}
           flush
+          onBeforeLeave={taskSpecDirty ? setTaskSpecLeave : undefined}
           onEscape={() => {
             // Escape closes the innermost editor first; the panel (and the
             // staged draft) stays until a second Escape.
@@ -1956,6 +1972,26 @@ export function CardDialog({
           </DialogContent>
         </Dialog>
       )}
+      <ConfirmDialog
+        open={taskSpecLeave !== null}
+        title={t("card.taskSpec.discardTitle")}
+        description={t("card.taskSpec.discardDescription")}
+        confirmLabel={t("card.taskSpec.discard")}
+        destructive
+        onConfirm={() => taskSpecLeave?.proceed()}
+        onOpenChange={(open) => {
+          if (open) return;
+          taskSpecLeave?.cancel();
+          setTaskSpecLeave(null);
+        }}
+        onClosed={() => {
+          contentRef.current
+            ?.querySelector<HTMLTextAreaElement>(
+              '[data-testid="card-task-spec-criteria-input"]',
+            )
+            ?.focus({ preventScroll: true });
+        }}
+      />
       {/* Short destructive confirm, shared by the dialog and panel surfaces. */}
       <ConfirmDialog
         open={deleteConfirm && !readOnly}
@@ -1979,6 +2015,7 @@ export function CardDialog({
         open={archiveOpen}
         onOpenChange={setArchiveOpen}
         boardId={board.id}
+        cardSurface={surface}
       />
     </>
   );

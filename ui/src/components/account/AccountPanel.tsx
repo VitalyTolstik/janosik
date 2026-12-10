@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ChevronLeft,
@@ -83,6 +89,16 @@ export function AccountPanel({
     Partial<Record<AccountSection, HTMLButtonElement | null>>
   >({});
   const logoutConfirmRef = useRef<HTMLDivElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  const changeEmailButton = useRef<HTMLButtonElement>(null);
+  const previousView = useRef(view);
+
+  useLayoutEffect(() => {
+    const previous = previousView.current;
+    previousView.current = view;
+    if (view === "email-change") emailField.current?.focus();
+    else if (previous === "email-change") changeEmailButton.current?.focus();
+  }, [view]);
 
   /** Section switch: replace, so Back keeps leaving the panel, not walking tabs. */
   const openSection = useCallback(
@@ -107,13 +123,18 @@ export function AccountPanel({
       params.set(ACCOUNT_VIEW_PARAM, target);
       if (id === undefined) params.delete(ACCOUNT_TOKEN_PARAM);
       else params.set(ACCOUNT_TOKEN_PARAM, id);
-      navigate({
-        pathname: location.pathname,
-        search: params.toString(),
-      });
+      navigate(
+        { pathname: location.pathname, search: params.toString() },
+        { state: { accountViewFromSection: section } },
+      );
     },
     [location.pathname, location.search, navigate, section],
   );
+
+  const closeEmailChange = () => {
+    if (location.state?.accountViewFromSection === "profile") navigate(-1);
+    else openSection("profile");
+  };
 
   // TASK-177.6: agents surfaces and approvals deep-link to the keys via a
   // window event; the routed panel moves to the tokens section in response.
@@ -310,10 +331,18 @@ export function AccountPanel({
         </aside>
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
+          {(section === "profile" || view === "email-change") && (
+            <ProfileSection
+              suspended={view === "email-change"}
+              onOpenEmailChange={() => openView("email-change")}
+              changeEmailButtonRef={changeEmailButton}
+            />
+          )}
           {view === "email-change" ? (
             <EmailChangeSteps
-              onExit={() => openSection("profile")}
-              onDone={() => openSection("profile")}
+              onExit={closeEmailChange}
+              onDone={closeEmailChange}
+              emailFieldRef={emailField}
             />
           ) : view === "token-create" ? (
             <TokenCreateView onDone={() => openSection("tokens")} />
@@ -321,10 +350,6 @@ export function AccountPanel({
             <TokenEditView
               tokenId={tokenId}
               onDone={() => openSection("tokens")}
-            />
-          ) : section === "profile" ? (
-            <ProfileSection
-              onOpenEmailChange={() => openView("email-change")}
             />
           ) : section === "security" ? (
             <SecuritySection />
@@ -337,9 +362,9 @@ export function AccountPanel({
             <PreferencesSection />
           ) : section === "data" ? (
             <DataPrivacySection />
-          ) : (
+          ) : section !== "profile" ? (
             <div data-testid="account-unreachable" />
-          )}
+          ) : null}
         </div>
       </div>
     </div>

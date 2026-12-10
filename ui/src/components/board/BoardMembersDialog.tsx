@@ -1,3 +1,5 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useCallback,
   useEffect,
@@ -14,6 +16,7 @@ import {
   LogOut,
   Search,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -369,6 +372,7 @@ export function BoardMembersDialog({
   returnFocusRef?: RefObject<HTMLElement>;
 } = {}) {
   const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
   const { board, roleOf, leaveBoard } = useBoard();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = openProp ?? internalOpen;
@@ -410,38 +414,61 @@ export function BoardMembersDialog({
         </Tooltip>
       ) : null}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          className="w-[calc(100vw-1.5rem)] sm:max-w-xl"
-          onEscapeKeyDown={(event) => {
-            // A nested calendar must consume the first Escape: close only the
-            // picker, keep the member dialog open for the next action.
-            if (document.querySelector('[data-testid="expiry-calendar"]')) {
-              event.preventDefault();
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            const target = returnFocusRef?.current;
-            if (!target) return;
-            event.preventDefault();
-            target.focus();
-          }}
+      {workspace ? (
+        <WorkspaceDialog
+          open={open}
+          onOpenChange={setOpen}
+          returnFocusRef={returnFocusRef}
+          title={t("board.members.titlePlain")}
+          subtitle={board.title}
+          icon={Users}
+          testId="board-members-workspace-panel"
+          contentClassName="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4"
+          fill
         >
           <BoardMembersPanel
-            // A board switch must never leave the previous roster on screen.
             key={board.id}
             boardId={board.id}
-            boardTitle={board.title}
             canManage={canManage}
             onLeave={leaveAndClose}
+            embedded
           />
-        </DialogContent>
-      </Dialog>
+        </WorkspaceDialog>
+      ) : (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent
+            className="w-[calc(100vw-1.5rem)] sm:max-w-xl"
+            onEscapeKeyDown={(event) => {
+              // A nested calendar must consume the first Escape: close only the
+              // picker, keep the member dialog open for the next action.
+              if (document.querySelector('[data-testid="expiry-calendar"]')) {
+                event.preventDefault();
+              }
+            }}
+            onCloseAutoFocus={(event) => {
+              const target = returnFocusRef?.current;
+              if (!target) return;
+              event.preventDefault();
+              target.focus();
+            }}
+          >
+            <BoardMembersPanel
+              // A board switch must never leave the previous roster on screen.
+              key={board.id}
+              boardId={board.id}
+              boardTitle={board.title}
+              canManage={canManage}
+              onLeave={leaveAndClose}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }
 
 interface BoardMembersPanelProps {
+  embedded?: boolean;
   boardId: string;
   /** Visible in the dialog header so a roster is never context-free. */
   boardTitle?: string;
@@ -463,6 +490,7 @@ export function BoardMembersPanel({
   canManage,
   onLeave,
   currentUserId,
+  embedded = false,
 }: BoardMembersPanelProps) {
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -743,24 +771,26 @@ export function BoardMembersPanel({
 
   return (
     <>
-      <DialogHeader className="shrink-0">
-        <DialogTitle className="text-ui-title font-semibold">
-          {members === null
-            ? t("board.members.titlePlain")
-            : t("board.members.title", { count: members.length })}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          {t("board.members.button")}
-        </DialogDescription>
-        {boardTitle ? (
-          <p
-            data-testid="board-members-board-title"
-            className="truncate text-ui-body text-muted-foreground"
-          >
-            {boardTitle}
-          </p>
-        ) : null}
-      </DialogHeader>
+      {!embedded ? (
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="text-ui-title font-semibold">
+            {members === null
+              ? t("board.members.titlePlain")
+              : t("board.members.title", { count: members.length })}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {t("board.members.button")}
+          </DialogDescription>
+          {boardTitle ? (
+            <p
+              data-testid="board-members-board-title"
+              className="truncate text-ui-body text-muted-foreground"
+            >
+              {boardTitle}
+            </p>
+          ) : null}
+        </DialogHeader>
+      ) : null}
 
       {members === null && !loadFailed ? (
         <SkeletonRegion
@@ -783,7 +813,7 @@ export function BoardMembersPanel({
         // height (the dialog is capped to the viewport) instead of a fixed
         // max-height — 1000 members scroll inside, the form never leaves.
         <div
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border"
+          className="@container/members flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border"
           data-testid="board-members-box"
           aria-busy={members === null}
         >
@@ -828,13 +858,13 @@ export function BoardMembersPanel({
                   data-testid="board-member-row"
                   data-role={member.role}
                   data-user-id={member.userId}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:flex-nowrap sm:px-4"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 @min-[520px]/members:flex-nowrap @min-[520px]/members:px-4"
                 >
                   <button
                     type="button"
                     data-testid="board-member-open"
                     onClick={() => openProfile(member.userId)}
-                    className="group/member-profile flex w-full min-w-0 basis-full items-center gap-3 rounded-md text-left sm:w-auto sm:flex-1 sm:basis-0"
+                    className="group/member-profile flex w-full min-w-0 basis-full items-center gap-3 rounded-md text-left @min-[520px]/members:w-auto @min-[520px]/members:flex-1 @min-[520px]/members:basis-0"
                   >
                     <UserAvatar
                       userId={member.userId}
@@ -887,7 +917,7 @@ export function BoardMembersPanel({
                   </button>
 
                   {isSelf && onLeave !== undefined ? (
-                    <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:flex-nowrap">
+                    <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5 @min-[520px]/members:flex-nowrap">
                       {canManage ? (
                         // Keep the admin's existing self-role control; only
                         // the self-remove is replaced by Leave.
@@ -972,7 +1002,7 @@ export function BoardMembersPanel({
                       )}
                     </div>
                   ) : canManage ? (
-                    <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
+                    <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 @min-[520px]/members:flex-nowrap">
                       {member.role === "VIEWER" ? (
                         <ExpiryPicker
                           value={member.expiresAt}

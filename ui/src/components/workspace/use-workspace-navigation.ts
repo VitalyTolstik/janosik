@@ -9,16 +9,23 @@ import {
 import { EPIC_CREATE_PARAM, EPIC_DETAIL_PARAM, routes } from "@/routes";
 
 import { ACCOUNT_TOKEN_PARAM, ACCOUNT_VIEW_PARAM } from "@/utils/account-nav";
+import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 
 import {
   ATTACHMENT_PREVIEW,
   boardWorkspaceParams,
+  BOARD_SETTINGS,
   canRouteBack,
   COMMENT_HISTORY,
+  readSearchUnderlay,
   readWorkspaceRoute,
   WORKSPACE_BOARD,
+  WORKSPACE_SEARCH,
 } from "./workspace-route";
-import type { WorkspaceRoutePanel } from "./workspace-panel";
+import {
+  findWorkspaceFocusTarget,
+  type WorkspaceRoutePanel,
+} from "./workspace-panel";
 
 interface Entry {
   location: Location;
@@ -31,6 +38,17 @@ interface Trail {
   entries: Map<string, Entry>;
 }
 
+const SEARCH_TRIGGER = '[data-testid="global-search-trigger"]';
+const BOARD_MENU = '[data-testid="board-menu-trigger"]';
+const BRAND_HOME = '[data-testid="brand-home"]';
+const SEARCH_FOCUS = [SEARCH_TRIGGER, BOARD_MENU, BRAND_HOME] as const;
+const MENU_FOCUS = [BOARD_MENU, SEARCH_TRIGGER, BRAND_HOME] as const;
+
+function searchOpenerSelectors(value: unknown) {
+  if (value === "global-search-trigger") return SEARCH_FOCUS;
+  if (value === "board-menu-trigger") return MENU_FOCUS;
+}
+
 export function useWorkspaceNavigation(board?: {
   id: string;
   archivedAt?: number;
@@ -40,6 +58,10 @@ export function useWorkspaceNavigation(board?: {
   const action = useNavigationType();
   const address = useMemo(() => readWorkspaceRoute(location), [location]);
   const { screen, params } = address;
+  const searchUnderlay = useMemo(
+    () => readSearchUnderlay(location),
+    [location],
+  );
   const global = address.global !== null;
   const workspaceBoardId = params.get(WORKSPACE_BOARD);
   // `/agents` already names its board in `?board=`; do not append a duplicate
@@ -51,6 +73,10 @@ export function useWorkspaceNavigation(board?: {
     from: undefined,
     entries: new Map(),
   }));
+  const [searchReturnFocus, setSearchReturnFocus] = useState<{
+    key: string;
+    selectors: readonly string[];
+  } | null>(null);
   if (trail.current.location.key !== location.key) {
     const previous = trail.current;
     const entries = new Map(trail.entries);
@@ -145,7 +171,7 @@ export function useWorkspaceNavigation(board?: {
       if (
         current instanceof HTMLElement &&
         current !== document.body &&
-        !current.closest("[inert], [data-workspace-panel]")
+        !current.closest('[inert], [hidden], [aria-hidden="true"]')
       )
         return;
       const source = origin.current;
@@ -164,29 +190,53 @@ export function useWorkspaceNavigation(board?: {
     return () => window.cancelAnimationFrame(focus);
   }, [previousKind, location.key, screen]);
 
-  // A card opened from an epic keeps `?epic=` behind it (URL precedence still
-  // puts the card first). Closing that card must reveal the epic again, not
-  // drop the whole workspace context.
-  const epicBehindCard =
-    screen?.kind === "card" ? params.get(EPIC_DETAIL_PARAM) : null;
   const background = boardWorkspaceParams(params);
-  if (epicBehindCard) background.set(EPIC_DETAIL_PARAM, epicBehindCard);
   const cleanPath = board ? routes.board(board.id) : routes.home;
   if (board?.archivedAt !== undefined) background.set("archived", "1");
   const clean = { pathname: cleanPath, search: background.toString() };
   const predecessor = trail.current.predecessor;
   const close = (shouldRestore: boolean) => {
     restoreFocus.current = shouldRestore;
-    const before = predecessor ? readWorkspaceRoute(predecessor) : null;
-    if (
-      epicBehindCard &&
-      before?.screen?.kind === "epic" &&
-      before.screen.id === epicBehindCard &&
-      predecessor
-    ) {
-      navigate(-1);
+    if (screen?.kind === "search") {
+      // Remove the palette synchronously so the next key reaches the
+      // underlying screen, even if a browser POP would arrive after it.
+      const next = copySearchParamsWithoutLanguageHandoff(params);
+      next.delete(WORKSPACE_SEARCH);
+      const opener = shouldRestore ? location.state?.searchOpener : undefined;
+      const selectors = searchOpenerSelectors(opener);
+      if (
+        searchUnderlay?.panelId !== undefined &&
+        predecessor?.pathname === location.pathname &&
+        new URLSearchParams(predecessor.search).toString() ===
+          next.toString() &&
+        predecessor.hash === location.hash
+      ) {
+        setSearchReturnFocus(
+          selectors ? { key: predecessor.key, selectors } : null,
+        );
+        navigate(-1);
+        return;
+      }
+      navigate(
+        {
+          pathname: location.pathname,
+          search: next.toString(),
+          hash: location.hash,
+        },
+        {
+          replace: true,
+          flushSync: true,
+          state: selectors ? { restoreSearchOpener: opener } : null,
+        },
+      );
+      if (selectors) {
+        window.requestAnimationFrame(() =>
+          findWorkspaceFocusTarget(selectors)?.focus({ preventScroll: true }),
+        );
+      }
       return;
     }
+    const before = predecessor ? readWorkspaceRoute(predecessor) : null;
     if (
       predecessor &&
       predecessor.pathname === cleanPath &&
@@ -232,6 +282,15 @@ export function useWorkspaceNavigation(board?: {
     const next = new URLSearchParams(params);
     next.delete(EPIC_CREATE_PARAM);
     fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "card" && params.has(EPIC_DETAIL_PARAM)) {
+    const next = new URLSearchParams(params);
+    next.delete("card");
+    next.delete("comment");
+    fallback = { pathname: location.pathname, search: next.toString() };
+  } else if (screen?.kind === "board-settings" && params.has("agents")) {
+    const next = new URLSearchParams(params);
+    next.delete(BOARD_SETTINGS);
+    fallback = { pathname: location.pathname, search: next.toString() };
   } else if (screen?.kind === "account" && screen.view !== null) {
     // RP-08: a nested account form sits inside its section — Back lands on
     // the section, not out of the panel.
@@ -252,6 +311,14 @@ export function useWorkspaceNavigation(board?: {
   const nestedCardScreen =
     screen?.kind === "comment-history" || screen?.kind === "attachment";
   const boardAgentsScreen = screen?.kind === "board-agents";
+  // The destination may mount after the header has already regained focus.
+  // Its initial focus must respect an explicit dismissal of the palette.
+  const initialFocusSelectors =
+    action === "REPLACE"
+      ? searchOpenerSelectors(location.state?.restoreSearchOpener)
+      : previousKind === "search" && searchReturnFocus?.key === location.key
+        ? searchReturnFocus.selectors
+        : undefined;
   const routePanel: WorkspaceRoutePanel | undefined =
     screen &&
     [
@@ -262,6 +329,8 @@ export function useWorkspaceNavigation(board?: {
       "attachment",
       "card",
       "board-agents",
+      "board-settings",
+      "search",
       "epic",
       "epic-list",
       "epic-create",
@@ -280,11 +349,12 @@ export function useWorkspaceNavigation(board?: {
             nestedCardScreen && back
               ? (focus) => (focus ? back() : close(false))
               : close,
+          initialFocusSelectors,
           // Board agents owns its detail Back (list -> detail -> list) inside
           // the panel; Browser Back still closes the whole routed panel.
           ...(boardAgentsScreen ? {} : { back }),
         }
       : undefined;
 
-  return { address, routePanel, back, workspaceSearch };
+  return { address, routePanel, back, workspaceSearch, searchUnderlay };
 }

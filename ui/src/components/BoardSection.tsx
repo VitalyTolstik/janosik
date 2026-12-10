@@ -47,6 +47,7 @@ import {
   clearBoardScreen,
   clearCardScreen,
   COMMENT_HISTORY,
+  readSearchUnderlay,
   readWorkspaceRoute,
 } from "@/components/workspace/workspace-route";
 import { ViewSwitcher } from "@/components/board/ViewSwitcher";
@@ -160,6 +161,12 @@ export function BoardSection() {
   const workspace = useOptionalWorkspacePanel();
   const { state: locationState } = location;
   const screen = useMemo(() => readWorkspaceRoute(location).screen, [location]);
+  const cardScreen = useMemo(
+    () =>
+      screen?.kind === "search" ? readSearchUnderlay(location)?.screen : screen,
+    [location, screen],
+  );
+  const searchOpen = screen?.kind === "search";
   // A routed workspace panel is what makes the card a panel screen. A
   // standalone BoardSection (public view, tests) keeps the centered dialog.
   const routedWorkspace = workspace?.routed !== undefined;
@@ -167,9 +174,11 @@ export function BoardSection() {
   // and the tile menu must enter the panel, not fall back to a centered dialog.
   const workspaceShell = workspace !== null;
   const historyId =
-    routedWorkspace && screen?.kind === "comment-history" ? screen.id : null;
+    routedWorkspace && cardScreen?.kind === "comment-history"
+      ? cardScreen.id
+      : null;
   const attachmentId =
-    routedWorkspace && screen?.kind === "attachment" ? screen.id : null;
+    routedWorkspace && cardScreen?.kind === "attachment" ? cardScreen.id : null;
   const boardLoaded = board !== undefined;
   const boardEpics = board?.epics;
   const knownEpicIds = useMemo(
@@ -386,6 +395,9 @@ export function BoardSection() {
     epicId: string;
     target: HTMLElement;
   } | null>(null);
+  const [epicChildOpeners, setEpicChildOpeners] = useState(
+    () => new Map<string, string>(),
+  );
   // Scopes the epic-list filter snapshot to this board mount, so a fresh page
   // load never inherits a filter from a previous mount; Back within the panel
   // keeps the same instance and history key.
@@ -866,10 +878,11 @@ export function BoardSection() {
   // for partial server boards, and a response from a previous URL may not
   // overwrite the next screen.
   const cardParam =
-    screen?.kind === "card"
-      ? screen.id
-      : screen?.kind === "comment-history" || screen?.kind === "attachment"
-        ? screen.card
+    cardScreen?.kind === "card"
+      ? cardScreen.id
+      : cardScreen?.kind === "comment-history" ||
+          cardScreen?.kind === "attachment"
+        ? cardScreen.card
         : null;
   const openCardId =
     board &&
@@ -894,6 +907,7 @@ export function BoardSection() {
     }
     if (
       !boardId ||
+      searchOpen ||
       openCardId ||
       closedCard.current === cardParam ||
       (!serverMode && knownCard)
@@ -929,6 +943,7 @@ export function BoardSection() {
     knownCard,
     loadCardDetail,
     openCardId,
+    searchOpen,
     serverMode,
     setSearchParams,
     t,
@@ -963,12 +978,8 @@ export function BoardSection() {
     closedCard.current = cardParam;
     setNestedReturn(undefined);
     setSearchParams(
-      (current) => {
-        const next = copySearchParamsWithoutLanguageHandoff(current);
-        return next.has(EPIC_DETAIL_PARAM)
-          ? clearCardScreen(next)
-          : clearBoardScreen(next);
-      },
+      (current) =>
+        clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
       { replace: true },
     );
   };
@@ -1335,7 +1346,21 @@ export function BoardSection() {
               if (!open) closeEpicDetail();
             }}
             onCopyLink={copyEpicLink}
-            onCardOpen={handleCardClick}
+            historyKey={`${epicPanelInstance}:${location.key}`}
+            returnCardId={epicChildOpeners.get(location.key)}
+            onCardOpen={(cardId) => {
+              setEpicChildOpeners((current) => {
+                const next = new Map(current);
+                next.delete(location.key);
+                next.set(location.key, cardId);
+                if (next.size > 48) {
+                  const oldest = next.keys().next();
+                  if (!oldest.done) next.delete(oldest.value);
+                }
+                return next;
+              });
+              handleCardClick(cardId);
+            }}
             onAddSubtask={(epicId, title) => {
               const firstColumn = board.columns[0];
               if (firstColumn)

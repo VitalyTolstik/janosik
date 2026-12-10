@@ -14,6 +14,10 @@ import {
   isAccountView,
 } from "@/utils/account-nav";
 
+import { WORKSPACE_SEARCH } from "@/utils/search-params";
+
+export { WORKSPACE_SEARCH };
+export const BOARD_SETTINGS = "settings";
 export const WORKSPACE_BOARD = "workspaceBoard";
 export const COMMENT_HISTORY = "commentHistory";
 export const ATTACHMENT_PREVIEW = "attachment";
@@ -49,6 +53,7 @@ export function readWorkspaceRoute({
   const card = boardId && params.get("card");
   const epic = boardId && params.get(EPIC_DETAIL_PARAM);
   const epicList = boardId && params.get(EPIC_LIST_PARAM);
+  const settings = boardId && params.get(BOARD_SETTINGS);
   const agents = boardId && params.get("agents");
   const history = params.get(COMMENT_HISTORY);
   const attachment = card && params.get(ATTACHMENT_PREVIEW);
@@ -57,30 +62,39 @@ export function readWorkspaceRoute({
   // the account from the header never loses to a stale deep link — the screen
   // behind it comes back through Back.
   const screen =
-    isAccountSection(account) && (global || boardId || pathname === "/")
-      ? {
-          kind: "account" as const,
-          section: account,
-          // RP-08: a nested form replaces the section inside the panel;
-          // the view travels in the URL so Back lands on the section.
-          view: isAccountView(accountView) ? accountView : null,
-          tokenId: params.get(ACCOUNT_TOKEN_PARAM),
-        }
-      : agents
-        ? { kind: "board-agents" as const, tab: agents }
-        : card
-          ? history
-            ? { kind: "comment-history" as const, id: history, card }
-            : attachment
-              ? { kind: "attachment" as const, id: attachment, card }
-              : { kind: "card" as const, id: card }
-          : epic
-            ? { kind: "epic" as const, id: epic }
-            : epicList
-              ? params.get(EPIC_CREATE_PARAM)
-                ? { kind: "epic-create" as const }
-                : { kind: "epic-list" as const }
-              : global;
+    params.get(WORKSPACE_SEARCH) === "1"
+      ? { kind: "search" as const }
+      : isAccountSection(account) && (global || boardId || pathname === "/")
+        ? {
+            kind: "account" as const,
+            section: account,
+            // RP-08: a nested form replaces the section inside the panel;
+            // the view travels in the URL so Back lands on the section.
+            view: isAccountView(accountView) ? accountView : null,
+            tokenId: params.get(ACCOUNT_TOKEN_PARAM),
+          }
+        : settings === "workflow" ||
+            settings === "keys" ||
+            settings === "agents"
+          ? {
+              kind: "board-settings" as const,
+              section: settings as "workflow" | "keys" | "agents",
+            }
+          : agents
+            ? { kind: "board-agents" as const, tab: agents }
+            : card
+              ? history
+                ? { kind: "comment-history" as const, id: history, card }
+                : attachment
+                  ? { kind: "attachment" as const, id: attachment, card }
+                  : { kind: "card" as const, id: card }
+              : epic
+                ? { kind: "epic" as const, id: epic }
+                : epicList
+                  ? params.get(EPIC_CREATE_PARAM)
+                    ? { kind: "epic-create" as const }
+                    : { kind: "epic-list" as const }
+                  : global;
 
   return { boardId, global, screen, params };
 }
@@ -98,13 +112,32 @@ export function workspaceScreenKey(
   location: Pick<Location, "pathname" | "search">,
 ) {
   const { screen } = readWorkspaceRoute(location);
-  if (screen?.kind === "board-agents") {
+  if (screen?.kind === "board-agents" || screen?.kind === "board-settings") {
     // The tab is reflected in the URL, but switching tabs must not reset the
     // shared panel's route state (or animate it as a new screen). The tab is
     // handled inside BoardAgentsPanel.
     return JSON.stringify({ kind: screen.kind });
   }
   return screen ? JSON.stringify(screen) : "";
+}
+
+export function readSearchUnderlay({
+  pathname,
+  search,
+}: Pick<Location, "pathname" | "search">) {
+  const params = new URLSearchParams(search);
+  if (params.get(WORKSPACE_SEARCH) !== "1") return null;
+  params.delete(WORKSPACE_SEARCH);
+  const address = readWorkspaceRoute({ pathname, search: params.toString() });
+  const kind = address.screen?.kind;
+  const panelId =
+    kind === "account" ||
+    kind === "card" ||
+    kind === "attachment" ||
+    kind === "comment-history"
+      ? kind
+      : undefined;
+  return { ...address, panelId };
 }
 
 export function boardWorkspaceParams(search: string | URLSearchParams) {
@@ -125,6 +158,8 @@ export function clearBoardScreen(params: URLSearchParams) {
     EPIC_LIST_PARAM,
     EPIC_CREATE_PARAM,
     "agents",
+    BOARD_SETTINGS,
+    WORKSPACE_SEARCH,
     "approval",
     ACCOUNT_QUERY_PARAM,
     ACCOUNT_VIEW_PARAM,
@@ -135,9 +170,7 @@ export function clearBoardScreen(params: URLSearchParams) {
 }
 
 /**
- * Close the card layers without losing an epic it was opened from. A card
- * over an epic (`?epic=e&card=c`) returns to that epic; every other card
- * screen still closes to the board.
+ * Remove the card layers while retaining the surrounding epic for Back.
  */
 export function clearCardScreen(params: URLSearchParams) {
   for (const key of ["card", "comment", ATTACHMENT_PREVIEW, COMMENT_HISTORY])

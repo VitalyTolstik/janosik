@@ -112,6 +112,36 @@ export async function expectInsideViewport(
   locator: Locator,
   label: string,
 ): Promise<void> {
+  // Workspace panels become visible before their outlet finishes sliding in.
+  // Measure the final layout, including transforms on ancestor elements,
+  // rather than sampling a transient position during the entrance motion.
+  await locator.evaluate(async (element) => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve()),
+    );
+    for (;;) {
+      const animations: Animation[] = [];
+      for (
+        let node: Element | null = element;
+        node;
+        node = node.parentElement
+      ) {
+        animations.push(
+          ...node
+            .getAnimations()
+            .filter(
+              (animation) =>
+                animation.playState === "running" &&
+                Number.isFinite(animation.effect?.getComputedTiming().endTime),
+            ),
+        );
+      }
+      if (animations.length === 0) break;
+      await Promise.all(
+        animations.map((animation) => animation.finished.catch(() => {})),
+      );
+    }
+  });
   const box = await locator.boundingBox();
   const viewport = locator.page().viewportSize();
   if (!box || !viewport) throw new Error(`${label}: no bounding box`);

@@ -1,5 +1,9 @@
+import { Archive } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -52,6 +56,7 @@ interface ArchiveDialogProps {
   boardId?: string;
   /** Board menu trigger, so closing returns focus there, not BODY. */
   returnFocusRef?: RefObject<HTMLElement>;
+  cardSurface?: "dialog" | "panel";
 }
 
 const MIN_PAGE_SIZE = 5;
@@ -100,7 +105,30 @@ export function ArchiveDialog({
   onOpenChange,
   boardId,
   returnFocusRef,
+  cardSurface,
 }: ArchiveDialogProps) {
+  const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (workspace && cardSurface !== "dialog") {
+    return (
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocusRef={returnFocusRef}
+        title={t("archive.title")}
+        icon={Archive}
+        testId="archive-workspace-panel"
+        nested={cardSurface === "panel"}
+        contentClassName="flex flex-col gap-3"
+      >
+        <ArchiveContent
+          onOpenChange={onOpenChange}
+          boardId={boardId}
+          embedded
+        />
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -122,11 +150,16 @@ export function ArchiveDialog({
 }
 
 interface ArchiveContentProps {
+  embedded?: boolean;
   onOpenChange: (open: boolean) => void;
   boardId?: string;
 }
 
-function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
+function ArchiveContent({
+  onOpenChange,
+  boardId,
+  embedded,
+}: ArchiveContentProps) {
   const {
     board: activeBoard,
     boards,
@@ -139,8 +172,10 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
   const hour12 = useHour12();
   const navigate = useNavigate();
   const selectAllId = useId();
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const titleRef = useRef<HTMLHeadingElement & HTMLParagraphElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const rowDeleteOpener = useRef<HTMLLIElement | null>(null);
+  const rowDeleteCancel = useRef<HTMLButtonElement>(null);
   const pageSize = useSyncExternalStore(
     subscribeToResize,
     archivePageSize,
@@ -151,6 +186,17 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  useLayoutEffect(() => {
+    if (confirmDeleteId !== null) {
+      rowDeleteCancel.current?.focus();
+      return;
+    }
+    rowDeleteOpener.current
+      ?.querySelector<HTMLButtonElement>('[data-testid="archive-delete"]')
+      ?.focus();
+    rowDeleteOpener.current = null;
+  }, [confirmDeleteId]);
 
   const board =
     boardId === undefined
@@ -222,21 +268,34 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle
-          ref={titleRef}
+      {embedded ? (
+        <p
+          className="text-ui-body text-muted-foreground"
           tabIndex={-1}
-          className="focus:outline-none"
+          ref={titleRef}
         >
-          {t("archive.title")}
-        </DialogTitle>
-        <DialogDescription>
           {t("archive.subtitle", {
             board: board.title,
             count: archived.length,
           })}
-        </DialogDescription>
-      </DialogHeader>
+        </p>
+      ) : (
+        <DialogHeader>
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="focus:outline-none"
+          >
+            {t("archive.title")}
+          </DialogTitle>
+          <DialogDescription>
+            {t("archive.subtitle", {
+              board: board.title,
+              count: archived.length,
+            })}
+          </DialogDescription>
+        </DialogHeader>
+      )}
 
       {board.archivedAt !== undefined ? (
         <ArchivedBoardNotice
@@ -269,105 +328,132 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
 
       {canManage && (archived.length > 0 || busy) && (
         <div className="space-y-2" data-testid="archive-bulk-controls">
-          <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap px-2.5">
-            <Checkbox
-              id={selectAllId}
-              checked={allVisibleSelected}
-              className={
-                allVisibleSelected
-                  ? "h-11 w-11 lg:h-6 lg:w-6"
-                  : "h-11 w-11 border-muted-foreground lg:h-6 lg:w-6"
-              }
-              disabled={busy || visible.length === 0}
-              aria-label={t("archive.selectVisible")}
-              onCheckedChange={(checked) =>
-                setSelectedIds((current) => {
-                  const next = new Set(current);
-                  for (const card of visible) {
-                    if (checked) next.add(card.id);
-                    else next.delete(card.id);
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="flex min-w-0 items-center gap-1">
+                <Checkbox
+                  id={selectAllId}
+                  checked={
+                    allVisibleSelected ||
+                    (selected.length > hiddenSelectedCount ? "mixed" : false)
                   }
-                  return next;
-                })
-              }
-            />
-            <label
-              htmlFor={selectAllId}
-              className="cursor-pointer text-ui-label text-foreground"
-            >
-              {t(needle ? "archive.selectMatching" : "archive.selectAll")}
-            </label>
-            <span className="text-ui-label text-muted-foreground">
-              {t("archive.selected", { count: selected.length })}
-            </span>
-            {selected.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => setSelectedIds(new Set())}
-                className="max-lg:h-11 lg:h-8"
-              >
-                {t("archive.clearSelection")}
-              </Button>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+                  touchTarget
+                  disabled={busy || visible.length === 0}
+                  aria-label={t("archive.selectVisible")}
+                  onCheckedChange={(checked) =>
+                    setSelectedIds((current) => {
+                      const next = new Set(current);
+                      for (const card of visible) {
+                        if (checked) next.add(card.id);
+                        else next.delete(card.id);
+                      }
+                      return next;
+                    })
+                  }
+                />
+                <label
+                  htmlFor={selectAllId}
+                  className="cursor-pointer text-ui-label text-foreground"
+                >
+                  {t(needle ? "archive.selectMatching" : "archive.selectAll")}
+                </label>
+              </div>
+              <span className="text-ui-label text-muted-foreground">
+                {t("archive.selected", { count: selected.length })}
+              </span>
+              {selected.length > 0 && (
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
-                  disabled={busy || selected.length === 0}
+                  disabled={busy}
+                  onClick={() => setSelectedIds(new Set())}
                   className="max-lg:h-11 lg:h-8"
                 >
-                  <ArchiveRestore className="h-4 w-4" />
-                  {t("archive.restoreSelected")}
+                  {t("archive.clearSelection")}
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
-                <DropdownMenuLabel>{t("card.restoreTo")}</DropdownMenuLabel>
-                {board.columns.map((column) => {
-                  const reason =
-                    selected
-                      .map((card) =>
-                        restoreTargetBlockReason(board, card, column, role, t),
+              )}
+            </div>
+            <div className="grid min-w-0 max-w-full grid-cols-2 gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || selected.length === 0}
+                    className="h-auto min-h-11 max-w-full whitespace-normal py-1 text-left lg:min-h-8"
+                  >
+                    <ArchiveRestore className="h-4 w-4" />
+                    {t("archive.restoreSelected")}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-56">
+                  <DropdownMenuLabel>{t("card.restoreTo")}</DropdownMenuLabel>
+                  {board.columns.map((column) => {
+                    const reason =
+                      selected
+                        .map((card) =>
+                          restoreTargetBlockReason(
+                            board,
+                            card,
+                            column,
+                            role,
+                            t,
+                          ),
+                        )
+                        .find((value) => value !== null) ??
+                      (column.cardIds.length + selected.length >
+                      Math.min(
+                        column.wipLimit ?? LIMITS.cardsPerColumn,
+                        LIMITS.cardsPerColumn,
                       )
-                      .find((value) => value !== null) ??
-                    (column.cardIds.length + selected.length >
-                    Math.min(
-                      column.wipLimit ?? LIMITS.cardsPerColumn,
-                      LIMITS.cardsPerColumn,
-                    )
-                      ? t("archive.restoreCapacity")
-                      : null);
-                  return (
-                    <DropdownMenuItem
-                      key={column.id}
-                      disabled={reason !== null}
-                      title={reason ?? undefined}
-                      onSelect={() => void runBulk("restore", column.id)}
-                    >
-                      <span className="truncate">{column.title}</span>
-                      {column.wipLimit !== undefined && (
-                        <span className="ml-auto pl-2 text-ui-label tabular-nums text-muted-foreground">
-                          {column.cardIds.length}/{column.wipLimit}
-                        </span>
-                      )}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy || selected.length === 0}
-              onClick={() => setConfirmBulkDelete(true)}
-              className="max-lg:h-11 text-destructive hover:text-destructive lg:h-8"
-            >
-              <Trash2 className="h-4 w-4" />
-              {t("archive.deleteSelected")}
-            </Button>
+                        ? t("archive.restoreCapacity")
+                        : null);
+                    return (
+                      <DropdownMenuItem
+                        key={column.id}
+                        disabled={reason !== null}
+                        title={reason ?? undefined}
+                        onSelect={() => void runBulk("restore", column.id)}
+                      >
+                        <span className="truncate">{column.title}</span>
+                        {column.wipLimit !== undefined && (
+                          <span className="ml-auto pl-2 text-ui-label tabular-nums text-muted-foreground">
+                            {column.cardIds.length}/{column.wipLimit}
+                          </span>
+                        )}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || selected.length === 0}
+                onClick={() => {
+                  rowDeleteOpener.current = null;
+                  setConfirmDeleteId(null);
+                  setConfirmBulkDelete(true);
+                }}
+                className="h-auto min-h-11 max-w-full whitespace-normal py-1 text-left text-destructive hover:text-destructive lg:min-h-8"
+              >
+                <Trash2 className="h-4 w-4" />
+                {t("archive.deleteSelected")}
+              </Button>
+            </div>
           </div>
+          <ConfirmDialog
+            presentation="inline"
+            open={confirmBulkDelete}
+            onOpenChange={setConfirmBulkDelete}
+            title={t("archive.bulkDeleteTitle", { count: selected.length })}
+            description={t("archive.bulkDeleteDescription", {
+              count: selected.length,
+            })}
+            confirmLabel={t("archive.deleteSelected")}
+            destructive
+            onConfirm={() => void runBulk("delete")}
+          />
           {currentBatch && (
             <p
               role="status"
@@ -415,7 +501,7 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
                 <li
                   key={card.id}
                   data-testid="archive-row"
-                  className="flex flex-wrap items-center gap-2 px-2.5 py-2 transition-colors hover:bg-hover/60"
+                  className="flex flex-wrap items-center gap-y-2 py-2 transition-colors hover:bg-hover/60"
                 >
                   {canManage && (
                     <Checkbox
@@ -432,25 +518,21 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
                           return next;
                         })
                       }
-                      className={
-                        selectedIds.has(card.id)
-                          ? "h-11 w-11 lg:h-6 lg:w-6"
-                          : "h-11 w-11 border-muted-foreground lg:h-6 lg:w-6"
-                      }
+                      touchTarget
                     />
                   )}
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-1">
                     <button
                       type="button"
                       data-testid="archive-row-title"
                       onClick={() => openCard(card.id)}
                       disabled={busy}
-                      className="min-w-0 flex-1 truncate text-left text-ui-body text-foreground/90 transition-colors hover:text-primary"
+                      className="line-clamp-2 text-left text-ui-body font-medium text-foreground/90 wrap-anywhere transition-colors hover:text-primary"
                       title={card.title}
                     >
                       {card.title}
                     </button>
-                    <div className="shrink-0 text-ui-meta text-muted-foreground sm:w-[22rem]">
+                    <div className="text-ui-meta text-muted-foreground wrap-anywhere">
                       {t("archive.created", {
                         date: formatDate(card.createdAt, lang, hour12),
                       })}
@@ -462,7 +544,15 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
                   </div>
                   {canManage ? (
                     confirming ? (
-                      <div className="mt-1 flex w-full min-w-0 items-center justify-end gap-0.5 lg:mt-0 lg:w-auto">
+                      <div
+                        className="mt-1 flex w-full min-w-0 items-center justify-end gap-0.5 lg:mt-0 lg:w-auto"
+                        onKeyDown={(event) => {
+                          if (event.key !== "Escape") return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setConfirmDeleteId(null);
+                        }}
+                      >
                         <span className="min-w-0 whitespace-normal break-words text-right text-ui-label leading-tight text-muted-foreground">
                           {t("archive.deleteConfirm")}
                         </span>
@@ -473,6 +563,7 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
                           aria-label={t("archive.deleteConfirmYes")}
                           disabled={busy}
                           onClick={() => {
+                            rowDeleteOpener.current = null;
                             setConfirmDeleteId(null);
                             void dispatch(
                               bulkAction("delete", board.id, card.id),
@@ -482,6 +573,7 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
                           <Check className="h-3.5 w-3.5" />
                         </Button>
                         <Button
+                          ref={rowDeleteCancel}
                           variant="ghost"
                           size="icon"
                           className="h-11 w-11 shrink-0 text-muted-foreground lg:h-6 lg:w-6"
@@ -555,7 +647,12 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
                           aria-label={t("archive.delete")}
                           data-testid="archive-delete"
                           disabled={busy}
-                          onClick={() => setConfirmDeleteId(card.id)}
+                          onClick={(event) => {
+                            rowDeleteOpener.current =
+                              event.currentTarget.closest("li");
+                            setConfirmBulkDelete(false);
+                            setConfirmDeleteId(card.id);
+                          }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -608,17 +705,6 @@ function ArchiveContent({ onOpenChange, boardId }: ArchiveContentProps) {
           </div>
         </div>
       )}
-      <ConfirmDialog
-        open={confirmBulkDelete}
-        onOpenChange={setConfirmBulkDelete}
-        title={t("archive.bulkDeleteTitle", { count: selected.length })}
-        description={t("archive.bulkDeleteDescription", {
-          count: selected.length,
-        })}
-        confirmLabel={t("archive.deleteSelected")}
-        destructive
-        onConfirm={() => void runBulk("delete")}
-      />
     </>
   );
 }

@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -29,6 +32,7 @@ interface ConfirmDialogProps {
    * (the trigger is often unmounted by the command itself).
    */
   onClosed?: () => void;
+  presentation?: "inline" | "panel";
 }
 
 /**
@@ -45,14 +49,60 @@ export function ConfirmDialog({
   onConfirm,
   onOpenChange,
   onClosed,
+  presentation,
 }: ConfirmDialogProps) {
   const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
 
   const handleConfirm = () => {
     onConfirm();
     onOpenChange(false);
   };
 
+  const actions = (
+    <div className="mt-2 flex flex-wrap justify-end gap-2">
+      <Button
+        variant="outline"
+        className="max-lg:h-11 no-hover:min-h-11"
+        onClick={() => onOpenChange(false)}
+      >
+        {t("common.cancel")}
+      </Button>
+      <Button
+        variant={destructive ? "destructive" : "default"}
+        className="max-lg:h-11 no-hover:min-h-11"
+        onClick={handleConfirm}
+      >
+        {confirmLabel}
+      </Button>
+    </div>
+  );
+  if (workspace && presentation === "inline") {
+    return open ? (
+      <InlineConfirmation
+        title={title}
+        description={description}
+        onCancel={() => onOpenChange(false)}
+      >
+        {children}
+        {actions}
+      </InlineConfirmation>
+    ) : null;
+  }
+  if (workspace && presentation === "panel") {
+    return (
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={title}
+        description={description}
+        icon={TriangleAlert}
+      >
+        {children}
+        {actions}
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -70,23 +120,57 @@ export function ConfirmDialog({
           ) : null}
         </DialogHeader>
         {children}
-        <DialogFooter className="mt-2">
-          <Button
-            variant="outline"
-            className="max-lg:h-11 no-hover:min-h-11"
-            onClick={() => onOpenChange(false)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            variant={destructive ? "destructive" : "default"}
-            className="max-lg:h-11 no-hover:min-h-11"
-            onClick={handleConfirm}
-          >
-            {confirmLabel}
-          </Button>
-        </DialogFooter>
+        <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function InlineConfirmation({
+  title,
+  description,
+  onCancel,
+  children,
+}: {
+  title: string;
+  description?: string;
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
+    ref.current?.querySelector("button")?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus();
+      }
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      role="group"
+      aria-labelledby={titleId}
+      className="my-2 rounded-lg border border-border bg-popover p-3"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
+    >
+      <h3 id={titleId} className="text-ui-body font-semibold">
+        {title}
+      </h3>
+      {description ? (
+        <p className="mt-1 text-ui-label text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+      {children}
+    </div>
   );
 }

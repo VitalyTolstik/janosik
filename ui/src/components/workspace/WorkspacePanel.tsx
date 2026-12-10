@@ -14,13 +14,13 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { isEditableTarget } from "@/utils/keyboard";
-import {
-  findOpenOverlay,
-  isOverlayEvent,
-  isOverlayOpen,
-} from "@/utils/overlay";
+import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
 
-import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
+import {
+  findWorkspaceFocusTarget,
+  useWorkspacePanel,
+  type PanelLeaveGuard,
+} from "./workspace-panel";
 
 interface WorkspacePanelProps {
   id: string;
@@ -34,6 +34,9 @@ interface WorkspacePanelProps {
   testId?: string;
   /** Card screens keep the historical "Close" name used by deep-link flows. */
   closeLabel?: string;
+  closeTestId?: string;
+  preserveWhenNested?: boolean;
+  dismissOnOutside?: boolean;
   /** Opt-in keyboard access for panels whose own content has no tab stops. */
   focusableScroll?: boolean;
   actions?: ReactNode;
@@ -64,6 +67,9 @@ export function WorkspacePanel({
   role,
   testId,
   closeLabel,
+  closeTestId,
+  preserveWhenNested,
+  dismissOnOutside = role !== "dialog",
   focusableScroll,
   actions,
   tabs,
@@ -89,10 +95,15 @@ export function WorkspacePanel({
     requestLeave,
     registerLeaveGuard,
     routed,
+    suspendedIds,
+    localBack,
   } = panel;
   const active = panelId === id && open;
+  const suspended = suspendedIds.includes(id);
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const wasSuspended = useRef(false);
   const panelRef = useRef<HTMLElement | null>(null);
   const setPanelRef = useCallback((node: HTMLElement | null) => {
     panelRef.current = node;
@@ -117,7 +128,8 @@ export function WorkspacePanel({
     });
   }, [active, hasGuard, instance, registerLeaveGuard]);
   const requestClose = useCallback(() => closePanel(id), [closePanel, id]);
-  const routeBack = routed?.id === id ? routed.back : undefined;
+  const routeBack =
+    routed?.id === id ? routed.back : active ? localBack : undefined;
   const back = useCallback(() => {
     // A nested local layer (for example an epic edit form or confirmation)
     // owns Back first; only an unhandled Back leaves the routed screen.
@@ -126,17 +138,49 @@ export function WorkspacePanel({
   }, [onBack, requestLeave, routeBack]);
   const canGoBack = Boolean(routeBack || onBack);
 
-  useEffect(() => {
+  const isRouted = routed?.id === id;
+  const initialFocusSelectors = isRouted
+    ? routed.initialFocusSelectors
+    : undefined;
+  useLayoutEffect(() => {
+    if (suspended) {
+      wasSuspended.current = true;
+      return;
+    }
     if (!active) return;
-    // A compact overlay that opened this view can finish releasing its focus
-    // scope first. preventScroll keeps the board and the window in place.
-    const frame = window.requestAnimationFrame(() => {
-      (initialFocusRef?.current ?? titleRef.current)?.focus({
+    const previousFocus = wasSuspended.current ? lastFocus.current : null;
+    wasSuspended.current = false;
+    const focus = () => {
+      (
+        (initialFocusSelectors
+          ? findWorkspaceFocusTarget(initialFocusSelectors)
+          : null) ??
+        (previousFocus?.isConnected ? previousFocus : null) ??
+        initialFocusRef?.current ??
+        panelRef.current?.querySelector<HTMLElement>(
+          "[data-workspace-initial-focus]",
+        ) ??
+        titleRef.current
+      )?.focus({
         preventScroll: true,
       });
+    };
+    // Routed views wait for navigation to remember their opener.
+    if (!isRouted) focus();
+    // A compact menu may still be releasing its focus scope.
+    const frame = window.requestAnimationFrame(() => {
+      if (!panelRef.current?.contains(document.activeElement)) focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [active, initialFocusRef, instance, viewKey]);
+  }, [
+    active,
+    initialFocusRef,
+    initialFocusSelectors,
+    instance,
+    isRouted,
+    suspended,
+    viewKey,
+  ]);
 
   useEffect(() => {
     if (!active) return;
@@ -177,7 +221,7 @@ export function WorkspacePanel({
   }, [active, back, canGoBack, outlet, onEscape, requestClose]);
 
   useEffect(() => {
-    if (!active || !outlet) return;
+    if (!active || !outlet || !dismissOnOutside) return;
     let pressedOutside = false;
     let overlayAtPress = false;
     let pointerUrl = "";
@@ -199,7 +243,8 @@ export function WorkspacePanel({
       // overlay unmounted, so the panel must not guess from the click alone —
       // remember that an overlay was open at press time and treat the
       // dismissing click as "close the overlay", not "close the panel".
-      overlayAtPress = isOverlayOpen();
+      const overlay = findOpenOverlay();
+      overlayAtPress = overlay !== undefined && overlay !== panelRef.current;
       pressedOutside =
         event.isPrimary && event.button === 0 && isOutside(event);
     };
@@ -224,9 +269,9 @@ export function WorkspacePanel({
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("click", onClick);
     };
-  }, [active, closePanel, id, outlet]);
+  }, [active, closePanel, dismissOnOutside, id, outlet]);
 
-  if (panelId !== id || !outlet) return null;
+  if ((panelId !== id && !suspended) || !outlet) return null;
 
   // `dialog` is not allowed on <aside>. A section keeps the semantic
   // header/footer landmarks scoped while exposing the non-modal dialog role.
@@ -238,8 +283,14 @@ export function WorkspacePanel({
       role={role}
       aria-modal={role === "dialog" ? false : undefined}
       aria-label={ariaLabel}
+      aria-hidden={suspended || undefined}
       aria-labelledby={ariaLabel ? undefined : titleId}
       data-workspace-panel=""
+      hidden={suspended}
+      onFocusCapture={(event) => {
+        if (event.target instanceof HTMLElement)
+          lastFocus.current = event.target;
+      }}
       data-testid={testId}
     >
       {/* A sectioning element scopes the header/footer landmarks so the card
@@ -284,6 +335,7 @@ export function WorkspacePanel({
             size="icon"
             className="workspace-panel-button"
             aria-label={closeLabel ?? t("workspacePanel.close")}
+            data-testid={closeTestId}
             onClick={requestClose}
           >
             <X aria-hidden="true" />
@@ -320,6 +372,6 @@ export function WorkspacePanel({
       ) : null}
     </Root>,
     outlet,
-    instance,
+    suspended || preserveWhenNested ? id : instance,
   );
 }

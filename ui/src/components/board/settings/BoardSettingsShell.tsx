@@ -1,5 +1,13 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { X, type LucideIcon } from "lucide-react";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import type { PanelLeaveDecision } from "@/components/workspace/workspace-panel";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Settings, X, type LucideIcon } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { restoreBoardSettingsFocus } from "@/components/board/settings/focus";
@@ -24,6 +32,9 @@ export interface BoardSettingsRailItem {
 
 export interface BoardSettingsShellProps {
   open: boolean;
+  routed?: boolean;
+  canLeave?: () => boolean;
+  confirmation?: ReactNode;
   onOpenChange: (open: boolean) => void;
   title: string;
   subtitle: string;
@@ -50,6 +61,9 @@ export interface BoardSettingsShellProps {
  */
 export function BoardSettingsShell({
   open,
+  routed = false,
+  canLeave,
+  confirmation,
   onOpenChange,
   title,
   subtitle,
@@ -66,11 +80,21 @@ export function BoardSettingsShell({
   children,
 }: BoardSettingsShellProps) {
   const { t } = useI18n();
-  const verticalRail = useMediaQuery("(min-width: 768px)");
+  const desktop = useMediaQuery("(min-width: 768px)");
+  const verticalRail = desktop && !routed;
+  const approved = useRef(false);
+  const [leave, setLeave] = useState<PanelLeaveDecision | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const tabRefs = useRef<
     Partial<Record<BoardSettingsSectionId, HTMLButtonElement | null>>
   >({});
+  useLayoutEffect(() => {
+    if (routed)
+      tabRefs.current[section]?.scrollIntoView?.({
+        block: "nearest",
+        inline: "nearest",
+      });
+  }, [routed, section]);
 
   const closeDialog = () => {
     onOpenChange(false);
@@ -125,6 +149,156 @@ export function BoardSettingsShell({
     onSectionChange(next.id);
     tabRefs.current[next.id]?.focus();
   };
+
+  const body = (
+    <div
+      className={cn("flex min-h-0 flex-1 flex-col", !routed && "md:flex-row")}
+      data-testid="board-settings-body"
+    >
+      <div
+        className={cn(
+          "shrink-0 border-b border-border bg-popover p-2",
+          !routed &&
+            "md:flex md:w-[194px] md:flex-col md:border-b-0 md:border-r md:p-[12px_9px]",
+        )}
+        data-testid="board-settings-rail"
+      >
+        <p
+          className={cn(
+            routed && "!hidden",
+            "hidden px-2 pb-[7px] text-ui-micro font-[650] uppercase leading-[1.45] tracking-[0.08em] text-muted-foreground md:block",
+          )}
+        >
+          {t("board.settings.shell.settings")}
+        </p>
+        <nav
+          aria-label={t("board.settings.title")}
+          className={cn(
+            "flex gap-1 overflow-x-auto",
+            !routed && "md:flex-col md:overflow-visible",
+          )}
+          role="tablist"
+          aria-orientation={verticalRail ? "vertical" : "horizontal"}
+        >
+          {sections.map((entry, index) => {
+            const Icon = entry.icon;
+            const active = section === entry.id;
+            return (
+              <button
+                key={entry.id}
+                ref={(element) => {
+                  tabRefs.current[entry.id] = element;
+                }}
+                type="button"
+                role="tab"
+                id={`board-settings-tab-${entry.id}`}
+                aria-selected={active}
+                aria-controls={`board-settings-panel-${entry.id}`}
+                tabIndex={active ? 0 : -1}
+                onClick={() => onSectionChange(entry.id)}
+                onKeyDown={(event) => moveSection(event, index)}
+                data-testid={`board-settings-${entry.id}`}
+                className={cn(
+                  "flex min-h-11 w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-[9px] text-left text-ui-label font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none lg:min-h-[38px]",
+                  !routed && "md:w-full md:whitespace-normal md:px-2",
+                  active &&
+                    "border-border bg-popover text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-popover",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                {entry.label}
+                {entry.badge ? (
+                  <span className="ml-auto inline-flex h-[17px] min-w-[17px] shrink-0 items-center justify-center rounded-full bg-warning px-1 text-ui-micro font-extrabold leading-none tabular-nums text-[#1b1305] shadow-[0_0_0_1px_color-mix(in_oklab,var(--warning)_20%,transparent)]">
+                    {entry.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+        <p
+          className={cn(
+            routed && "!hidden",
+            "mt-4 hidden border-t border-border px-2 pt-2.5 text-ui-label leading-[1.55] text-muted-foreground md:block",
+          )}
+        >
+          <b className="mb-0.5 block text-ui-label font-semibold text-foreground">
+            {t("board.settings.shell.noteTitle")}
+          </b>
+          {t("board.settings.shell.hint")}
+        </p>
+      </div>
+      <div
+        className="min-h-0 min-w-0 flex-1 overflow-hidden bg-popover"
+        data-testid="board-settings-content"
+      >
+        {children}
+      </div>
+    </div>
+  );
+
+  if (routed) {
+    return (
+      <WorkspacePanel
+        id="board-settings"
+        title={t("board.settings.title")}
+        subtitle={title}
+        icon={Settings}
+        role="dialog"
+        testId="board-settings-dialog"
+        closeLabel={t("common.close")}
+        closeTestId={closeTestId}
+        actions={
+          <span
+            data-testid="board-settings-save-state"
+            aria-live="polite"
+            className="hidden text-ui-meta text-muted-foreground min-[420px]:block"
+          >
+            {statusText}
+          </span>
+        }
+        onBeforeLeave={(decision) => {
+          if (approved.current || canLeave?.()) decision.proceed();
+          else setLeave(decision);
+        }}
+        onEscape={() => {
+          if (!leave) return false;
+          leave.cancel();
+          setLeave(null);
+          return true;
+        }}
+        flush
+        fill
+      >
+        <div className="flex min-h-0 flex-1 flex-col">
+          {leave ? (
+            <div className="px-3">
+              <ConfirmDialog
+                presentation="inline"
+                open
+                onOpenChange={(open) => {
+                  if (!open) {
+                    leave.cancel();
+                    setLeave(null);
+                  }
+                }}
+                title={discardTitle}
+                description={discardDescription}
+                confirmLabel={discardConfirmLabel}
+                destructive
+                onConfirm={() => {
+                  approved.current = true;
+                  leave.proceed();
+                }}
+              />
+            </div>
+          ) : null}
+          {confirmation}
+          {body}
+        </div>
+      </WorkspacePanel>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={requestOpenChange}>
@@ -183,72 +357,7 @@ export function BoardSettingsShell({
           </button>
         </div>
 
-        <div
-          className="flex min-h-0 flex-1 flex-col md:flex-row"
-          data-testid="board-settings-body"
-        >
-          <div
-            className="shrink-0 border-b border-border bg-[color-mix(in_oklab,var(--background)_22%,var(--popover))] p-[5px_8px] max-md:min-h-[46px] md:flex md:w-[194px] md:flex-col md:border-b-0 md:border-r md:p-[12px_9px]"
-            data-testid="board-settings-rail"
-          >
-            <p className="hidden px-2 pb-[7px] text-ui-micro font-[650] uppercase leading-[1.45] tracking-[0.08em] text-muted-foreground md:block">
-              {t("board.settings.shell.settings")}
-            </p>
-            <nav
-              aria-label={t("board.settings.title")}
-              className="flex gap-0 overflow-x-auto md:flex-col md:gap-1 md:overflow-visible"
-              role="tablist"
-              aria-orientation={verticalRail ? "vertical" : "horizontal"}
-            >
-              {sections.map((entry, index) => {
-                const Icon = entry.icon;
-                const active = section === entry.id;
-                return (
-                  <button
-                    key={entry.id}
-                    ref={(element) => {
-                      tabRefs.current[entry.id] = element;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`board-settings-tab-${entry.id}`}
-                    aria-selected={active}
-                    aria-controls={`board-settings-panel-${entry.id}`}
-                    tabIndex={active ? 0 : -1}
-                    onClick={() => onSectionChange(entry.id)}
-                    onKeyDown={(event) => moveSection(event, index)}
-                    data-testid={`board-settings-${entry.id}`}
-                    className={cn(
-                      "flex min-h-11 w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-[9px] text-left text-ui-label font-[550] leading-[1.45] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:w-full md:whitespace-normal md:px-2 lg:min-h-[38px]",
-                      active &&
-                        "border-border bg-popover text-foreground shadow-[inset_2px_0_0_var(--primary)] hover:bg-popover",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" aria-hidden />
-                    {entry.label}
-                    {entry.badge ? (
-                      <span className="ml-auto inline-flex h-[17px] min-w-[17px] shrink-0 items-center justify-center rounded-full bg-warning px-1 text-ui-micro font-extrabold leading-none tabular-nums text-[#1b1305] shadow-[0_0_0_1px_color-mix(in_oklab,var(--warning)_20%,transparent)]">
-                        {entry.badge}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </nav>
-            <p className="mt-4 hidden border-t border-border px-2 pt-2.5 text-ui-label leading-[1.55] text-muted-foreground md:block">
-              <b className="mb-0.5 block text-ui-label font-semibold text-foreground">
-                {t("board.settings.shell.noteTitle")}
-              </b>
-              {t("board.settings.shell.hint")}
-            </p>
-          </div>
-          <div
-            className="min-h-0 min-w-0 flex-1 overflow-hidden bg-popover"
-            data-testid="board-settings-content"
-          >
-            {children}
-          </div>
-        </div>
+        {body}
       </DialogContent>
 
       <ConfirmDialog

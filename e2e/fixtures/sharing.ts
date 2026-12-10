@@ -136,7 +136,7 @@ export async function confirmShareRevoke(
   row: Locator,
 ): Promise<void> {
   await row.getByRole("button", { name: "Revoke" }).click();
-  const dialog = page.getByRole("dialog", { name: /^Revoke / });
+  const dialog = page.getByRole("group", { name: /^Revoke / });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Revoke" }).click();
 }

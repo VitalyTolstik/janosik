@@ -130,10 +130,13 @@ describe("AccountPanel (TASK-36.1, RP-08)", () => {
     expect(screen.queryByTestId("account-nav-agents")).toBeNull();
   });
 
-  it("opens the email change as a nested view and Back returns to profile", async () => {
+  it("retains the unsaved profile when cancelling a nested email change", async () => {
     const server = new FakeServer();
     renderPanel(server);
     await screen.findByTestId("account-profile");
+    const name = screen.getByTestId("account-display-name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Unsaved name");
 
     await userEvent.click(screen.getByTestId("account-email-change"));
 
@@ -144,6 +147,10 @@ describe("AccountPanel (TASK-36.1, RP-08)", () => {
 
     expect(screen.getByTestId("account-profile")).toBeInTheDocument();
     expect(screen.queryByTestId("email-change-view")).toBeNull();
+    expect(screen.getByTestId("account-display-name")).toHaveValue(
+      "Unsaved name",
+    );
+    expect(screen.getByTestId("account-profile-save")).toBeEnabled();
   });
 
   it("opens the key create and edit views nested in the tokens section", async () => {

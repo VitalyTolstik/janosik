@@ -83,6 +83,36 @@ test("dismisses the panel on an outside click without stealing board focus", asy
   await expect(cardDialog(page)).toBeVisible();
 });
 
+test("dismisses column forms outside the panel on desktop", async ({
+  page,
+  board,
+}) => {
+  await board.column("Workspace");
+  await board.open(page);
+  for (const width of [768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const options = page.getByRole("button", {
+      name: "Column options",
+      exact: true,
+    });
+    for (const [action, field] of [
+      ["Rename", "column-rename"],
+      ["WIP limit", "wip-limit"],
+    ]) {
+      await options.click();
+      await page.getByRole("menuitem", { name: action, exact: true }).click();
+      const input = page.locator(`input[name="${field}"]`);
+      await expect(input).toBeFocused();
+      await page.getByTestId("board-main").click({ position: { x: 4, y: 5 } });
+      await expect(input).toBeHidden();
+    }
+    await page.screenshot({
+      path: test.info().outputPath(`column-outside-${width}.png`),
+      animations: "disabled",
+    });
+  }
+});
+
 test("the desktop board stays live and keeps its scroll beside the panel", async ({
   page,
   board,
@@ -143,8 +173,12 @@ test("the desktop board stays live and keeps its scroll beside the panel", async
   await page.getByTestId("filter-facets-trigger").press("Enter");
   const popup = page.getByTestId("filters-popover");
   await expect(popup).toBeVisible();
+  // Filters occupy the same workspace slot and replace the shortcuts panel.
+  await expect(panel).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(popup).toBeHidden();
+  await boardMenuTrigger(page).focus();
+  await page.keyboard.press("?");
   await expect(panel).toBeVisible();
 
   const filter = searchInput(page);

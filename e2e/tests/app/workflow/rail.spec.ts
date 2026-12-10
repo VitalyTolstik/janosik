@@ -189,7 +189,7 @@ test("the rail opens a column, allows a rule and saves it", async ({
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("wide screens fit the transition matrix next to its inspector", async ({
+test("the desktop workspace fits the matrix above its inspector", async ({
   page,
   board,
 }) => {
@@ -201,11 +201,16 @@ test("wide screens fit the transition matrix next to its inspector", async ({
   const dialog = await openBoardSettings(page);
   await showWorkflowMatrix(page);
   const box = await dialog.boundingBox();
-  // The Board Settings shell follows the 1040 px prototype; the matrix and
-  // inspector must fit inside it without an inner horizontal scrollbar.
-  expect(box?.width ?? 0).toBeGreaterThanOrEqual(1038);
-  expect(box?.width ?? 0).toBeLessThanOrEqual(1040);
-  await expect(dialog.getByTestId("workflow-inspector")).toBeVisible();
+  expect(box?.width ?? 0).toBeCloseTo(1465 * 0.38, 0);
+  const inspector = dialog.getByTestId("workflow-inspector");
+  await expect(inspector).toBeVisible();
+  expect(
+    await inspector.evaluate((element) => element.getBoundingClientRect().top),
+  ).toBeGreaterThan(
+    await dialog
+      .getByTestId("workflow-matrix-grid")
+      .evaluate((grid) => grid.getBoundingClientRect().bottom),
+  );
   expect(
     await dialog.getByTestId("workflow-matrix-grid").evaluate((grid) => {
       const container = grid.parentElement;
@@ -227,6 +232,14 @@ test("Escape on a dirty draft asks before closing", async ({ page, board }) => {
     "Unsaved changes",
   );
 
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Discard workflow changes?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Discard workflow changes?")).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("workflow-dirty")).toHaveText(
+    "Unsaved changes",
+  );
   await page.keyboard.press("Escape");
   await expect(page.getByText("Discard workflow changes?")).toBeVisible();
   await page.getByRole("button", { name: "Discard changes" }).click();
@@ -290,6 +303,14 @@ test("many columns stay reachable on desktop and mobile screens", async ({
         (element) => element.scrollWidth > element.clientWidth,
       ),
     ).toBe(true);
+    await expect
+      .poll(async () => {
+        const box = await dialog.boundingBox();
+        return box === null
+          ? Number.POSITIVE_INFINITY
+          : Math.abs(box.x + box.width - viewport.width);
+      })
+      .toBeLessThan(1);
     await expectNoPageOverflow(page, `workflow rail ${viewport.width}`);
     await expectTabInsideRail(rail, lastTab);
     await expectTabsDoNotOverlap(rail);
@@ -318,6 +339,22 @@ test("many columns stay reachable on desktop and mobile screens", async ({
       path: testInfo.outputPath(`rail-${viewport.width}.png`),
       scale: "css",
     });
+    if (viewport.width === 1440) {
+      await rail.hover();
+      const scrolled = rail.evaluate(
+        (element) =>
+          new Promise<number>((resolve) => {
+            element.addEventListener(
+              "scrollend",
+              () => resolve(element.scrollLeft),
+              { once: true },
+            );
+          }),
+      );
+      await page.mouse.wheel(0, -2000);
+      expect(await scrolled).toBe(0);
+      await expect(lastTab).toBeFocused();
+    }
     await dialog.getByTestId("workflow-close").click();
     await expect(dialog).toBeHidden();
   }

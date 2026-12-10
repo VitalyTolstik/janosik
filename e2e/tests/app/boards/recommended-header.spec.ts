@@ -183,6 +183,15 @@ test("global search moves into the Board menu below 721px", async ({
   await expect(menuSearch).toHaveCount(0);
   await page.keyboard.press("Escape");
 
+  await trigger.click();
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(trigger).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
+  await expect(account).toBeVisible();
+  await expect(menu).toBeFocused();
+
   for (const width of [720, 710, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(trigger).toBeHidden();
@@ -200,6 +209,79 @@ test("global search moves into the Board menu below 721px", async ({
     await expect(account).toBeVisible();
     await expect(menu).toBeFocused();
   }
+});
+
+test("global search restores each query and yields to header settings", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Todo");
+  await board.card(column, "First history result");
+  await board.card(column, "Second history result");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await board.open(page);
+
+  const trigger = page.getByTestId("global-search-trigger");
+  const input = page.getByTestId("global-search-input");
+  const results = page.getByTestId("global-search-results");
+  const card = page.getByTestId("card-dialog");
+  for (const title of ["First history result", "Second history result"]) {
+    await trigger.click();
+    await input.fill(title);
+    await results.getByRole("option", { name: new RegExp(title) }).click();
+    await expect(card).toBeVisible();
+  }
+  await page.goBack();
+  await expect(input).toHaveValue("Second history result");
+  await page.goBack();
+  await expect(card).toBeVisible();
+  await page.goBack();
+  await expect(input).toHaveValue("First history result");
+
+  await page.getByTestId("account-trigger").click();
+  const account = page.getByTestId("account-workspace-panel");
+  await expect(account).toBeVisible();
+  await expect(input).toBeHidden();
+  await account.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(input).toHaveValue("First history result");
+
+  await page.getByTestId("board-menu-trigger").click();
+  await page.getByTestId("board-settings-trigger").click();
+  await expect(page.getByTestId("board-settings-dialog")).toBeVisible();
+  await expect(input).toBeHidden();
+  await page.goBack();
+  await expect(input).toHaveValue("First history result");
+});
+
+test("keeps the single-avatar People button circular", async ({
+  page,
+  board,
+}) => {
+  await board.open(page);
+  const people = page.getByTestId("people-trigger");
+  for (const width of [640, 768, 1024, 1546]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(people.getByTestId("people-avatar")).toHaveCount(1);
+    await expect
+      .poll(async () => {
+        const box = await people.boundingBox();
+        return box === null ? null : [box.width, box.height];
+      })
+      .toEqual(width < 1024 ? [44, 44] : [32, 32]);
+    await expect(people.getByTestId("people-live-dot")).toBeVisible();
+    if (width === 640 || width === 1546) {
+      await page.screenshot({
+        path: test.info().outputPath(`people-circle-${width}.png`),
+        animations: "disabled",
+      });
+    }
+  }
+  await people.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByTestId("board-menu-trigger").click();
+  await expect(page.getByRole("menuitem", { name: /Members/ })).toBeVisible();
 });
 
 test("recommended header and toolbar structure at 1440", async ({
@@ -513,6 +595,20 @@ for (const width of [390, 768]) {
         (element) => element.scrollWidth - element.clientWidth,
       ),
     ).toBe(0);
+
+    const opener = page.getByTestId(
+      width === 390 ? "board-menu-trigger" : "people-trigger",
+    );
+    await expect(dialog.getByRole("heading").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    const share = await openShare(page);
+    await expect(share.getByRole("heading").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(share).toBeHidden();
+    await expect(opener).toBeFocused();
   });
 }
 

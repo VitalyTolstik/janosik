@@ -25,9 +25,10 @@ for (const width of [390, 1024, 1440]) {
     await openPalette();
     await keyboard.type(">");
     await expect(page.getByRole("listbox", { name: "Commands" })).toBeVisible();
-    await keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
+    // Close precedes the search field in the non-modal workspace header.
     await keyboard.press("Shift+Tab");
+    await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
+    await keyboard.press("Tab");
     await expect(input).toBeFocused();
     await keyboard.press("Escape");
     await expect(input).toBeHidden();
@@ -91,7 +92,7 @@ for (const width of [390, 1024, 1440]) {
     await openPalette();
     await keyboard.type(">");
     await keyboard.press("Backspace");
-    await expect(input).toHaveAccessibleName("Search cards and boards");
+    await expect(input).toHaveAccessibleName("Search cards, epics, and boards");
     await keyboard.type("Release checklist");
     await expect(globalSearchOption(page, "Release checklist")).toBeVisible();
   });

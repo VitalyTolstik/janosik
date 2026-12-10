@@ -1,3 +1,4 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import {
   useCallback,
   useEffect,
@@ -29,14 +30,6 @@ import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
@@ -93,40 +86,38 @@ export function ShareDialog({
     return null;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <>
       {showTrigger ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <DialogTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("share.button")}
-                data-testid="share-trigger"
-              >
-                <LazyAnimatedIcon name="external-link" size={18} aria-hidden />
-              </Button>
-            </DialogTrigger>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("share.button")}
+              data-testid="share-trigger"
+              onClick={() => setOpen(true)}
+            >
+              <LazyAnimatedIcon name="external-link" size={18} aria-hidden />
+            </Button>
           </TooltipTrigger>
           <TooltipContent>{t("share.button")}</TooltipContent>
         </Tooltip>
       ) : null}
-      <DialogContent
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={setOpen}
+        returnFocusRef={returnFocusRef}
+        title={t("share.title")}
+        description={t("share.description")}
+        icon={Link2}
+        testId="share-workspace-panel"
         className="h-[min(800px,calc(100dvh-2rem))] max-w-lg overflow-hidden"
-        onCloseAutoFocus={(event) => {
-          const target = returnFocusRef?.current;
-          if (!target) return;
-          event.preventDefault();
-          target.focus();
-        }}
+        contentClassName="flex h-full min-h-0 flex-col gap-3 px-4 py-3"
+        fill
       >
-        <DialogHeader>
-          <DialogTitle>{t("share.title")}</DialogTitle>
-          <DialogDescription>{t("share.description")}</DialogDescription>
-        </DialogHeader>
-        {open ? <SharePanel boardId={board.id} /> : null}
-      </DialogContent>
-    </Dialog>
+        <SharePanel key={board.id} boardId={board.id} />
+      </WorkspaceDialog>
+    </>
   );
 }
 
@@ -536,6 +527,7 @@ function ShareRow({
       )}
 
       <ConfirmDialog
+        presentation="inline"
         open={confirmRevoke}
         onOpenChange={setConfirmRevoke}
         title={t("share.revokeConfirmTitle", { label: shareLabel })}
@@ -751,6 +743,7 @@ function ShareForm({
   const [pendingUpdate, setPendingUpdate] = useState<UpdateShareRequest | null>(
     null,
   );
+  const confirming = pendingUpdate !== null;
 
   useEffect(() => {
     if (editing) titleInput.current?.focus();
@@ -779,6 +772,7 @@ function ShareForm({
       );
 
   const submit = () => {
+    if (confirming) return;
     if (editing) {
       const request: UpdateShareRequest = {
         title: title.trim() === "" ? null : title.trim(),
@@ -869,45 +863,47 @@ function ShareForm({
         </>
       )}
 
-      <Input
-        ref={titleInput}
-        value={title}
-        maxLength={SHARE_LIMITS.titleMax}
-        aria-label={t("share.titlePlaceholder")}
-        placeholder={t("share.titlePlaceholder")}
-        onChange={(event) => setTitle(event.target.value)}
-      />
-
-      <div className="flex flex-wrap items-center gap-4 text-ui-body">
-        <label className="flex items-center gap-2 max-lg:min-h-11">
-          <Checkbox
-            checked={includeComments}
-            onCheckedChange={setIncludeComments}
-            aria-label={t("share.flag.comments")}
-          />
-          {t("share.flag.comments")}
-        </label>
-        <label className="flex items-center gap-2 max-lg:min-h-11">
-          <Checkbox
-            checked={includeAttachments}
-            onCheckedChange={setIncludeAttachments}
-            aria-label={t("share.flag.attachments")}
-          />
-          {t("share.flag.attachments")}
-        </label>
-      </div>
-
-      <div className="flex items-center justify-between gap-2 text-ui-body">
-        <span className="text-muted-foreground">{t("share.ttl.label")}</span>
-        <TtlPicker
-          value={ttlHours}
-          allowKeep={editing !== null && editing.expiresAt !== null}
-          onChange={(hours) => {
-            setTtlHours(hours);
-            setTtlTouched(true);
-          }}
+      <fieldset disabled={confirming} className="min-w-0 space-y-3">
+        <Input
+          ref={titleInput}
+          value={title}
+          maxLength={SHARE_LIMITS.titleMax}
+          aria-label={t("share.titlePlaceholder")}
+          placeholder={t("share.titlePlaceholder")}
+          onChange={(event) => setTitle(event.target.value)}
         />
-      </div>
+
+        <div className="flex flex-wrap items-center gap-4 text-ui-body">
+          <label className="flex items-center gap-2 max-lg:min-h-11">
+            <Checkbox
+              checked={includeComments}
+              onCheckedChange={setIncludeComments}
+              aria-label={t("share.flag.comments")}
+            />
+            {t("share.flag.comments")}
+          </label>
+          <label className="flex items-center gap-2 max-lg:min-h-11">
+            <Checkbox
+              checked={includeAttachments}
+              onCheckedChange={setIncludeAttachments}
+              aria-label={t("share.flag.attachments")}
+            />
+            {t("share.flag.attachments")}
+          </label>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-ui-body">
+          <span className="text-muted-foreground">{t("share.ttl.label")}</span>
+          <TtlPicker
+            value={ttlHours}
+            allowKeep={editing !== null && editing.expiresAt !== null}
+            onChange={(hours) => {
+              setTtlHours(hours);
+              setTtlTouched(true);
+            }}
+          />
+        </div>
+      </fieldset>
 
       {similar && (
         <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-ui-label text-(--chip-warning)">
@@ -934,7 +930,7 @@ function ShareForm({
             type="button"
             variant="outline"
             className="flex-1"
-            disabled={busy}
+            disabled={busy || confirming}
             onClick={onCancel}
           >
             {t("common.cancel")}
@@ -943,10 +939,11 @@ function ShareForm({
         <Button
           type="button"
           className={cn(
-            "bg-action-primary hover:bg-[#1d4ed8] max-lg:min-h-11",
+            "bg-action-primary hover:bg-[#1d4ed8] aria-disabled:opacity-50 max-lg:min-h-11",
             editing ? "flex-1 gap-1.5" : "w-full gap-1.5",
           )}
           disabled={busy || shares === null || (!editing && count >= limit)}
+          aria-disabled={confirming || undefined}
           data-testid={editing ? "share-save" : "share-create"}
           onClick={submit}
         >
@@ -960,7 +957,8 @@ function ShareForm({
       </div>
 
       <ConfirmDialog
-        open={pendingUpdate !== null}
+        presentation="inline"
+        open={confirming}
         onOpenChange={(open) => {
           if (!open) setPendingUpdate(null);
         }}

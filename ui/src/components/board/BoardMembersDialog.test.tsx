@@ -193,10 +193,11 @@ describe("BoardMembersPanel (TASK-35)", () => {
 
     const [selfRow] = await screen.findAllByTestId("board-member-row");
     const selfOpen = within(selfRow).getByTestId("board-member-open");
-    // 390: the profile owns a full wrapped row instead of collapsing beside
-    // the role/leave controls; 768+: it goes back to one flex line.
-    expect(selfOpen.className).toContain("basis-full");
-    expect(selfOpen.className).toContain("sm:basis-0");
+    // Narrow roster rows wrap the controls below the profile even on tablets.
+    expect(screen.getByTestId("board-members-box")).toHaveClass(
+      "@container/members",
+    );
+    expect(selfOpen).toHaveClass("basis-full", "@min-[520px]/members:basis-0");
     expect(within(selfRow).getByTestId("board-member-email")).toHaveTextContent(
       self.email,
     );

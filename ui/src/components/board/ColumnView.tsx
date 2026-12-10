@@ -193,6 +193,7 @@ function ColumnViewBody({
   const selection = useCardSelection();
   const [renameOpen, setRenameOpen] = useState(false);
   const openRename = useCallback(() => setRenameOpen(true), []);
+  const columnMenuTrigger = useRef<HTMLButtonElement>(null);
   // Touch has no reliable `dblclick` here: the header owns dnd-kit's
   // TouchSensor listeners, so the second tap can be consumed as a pending
   // drag and the browser skips the synthetic `dblclick`. Read the double tap
@@ -768,6 +769,7 @@ function ColumnViewBody({
                   onChange={(next) => setColumnAccent(column.id, next)}
                 />
                 <ColumnMenu
+                  triggerRef={columnMenuTrigger}
                   onRename={openRename}
                   onDuplicate={() =>
                     duplicateColumn(
@@ -942,6 +944,7 @@ function ColumnViewBody({
       </section>
 
       <RenameColumnDialog
+        returnFocusRef={columnMenuTrigger}
         open={renameOpen}
         initialTitle={column.title}
         onOpenChange={setRenameOpen}
@@ -949,6 +952,7 @@ function ColumnViewBody({
       />
 
       <WipLimitDialog
+        returnFocusRef={columnMenuTrigger}
         open={wipLimitOpen}
         columnTitle={column.title}
         initialLimit={wipLimit}
@@ -957,6 +961,7 @@ function ColumnViewBody({
       />
 
       <ConfirmDialog
+        presentation="panel"
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={t("column.deleteTitle")}
@@ -969,6 +974,7 @@ function ColumnViewBody({
       />
 
       <ConfirmDialog
+        presentation="panel"
         open={confirmArchiveCards}
         onOpenChange={setConfirmArchiveCards}
         title={t("column.archiveCardsTitle")}

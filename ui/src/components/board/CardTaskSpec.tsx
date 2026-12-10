@@ -32,6 +32,7 @@ export function CardTaskSpec({
   definitionOfDone,
   canEdit = false,
   onEditingChange,
+  onDraftChange,
 }: {
   cardId: string;
   acceptanceCriteria?: string[];
@@ -43,6 +44,7 @@ export function CardTaskSpec({
    * Escape before Radix's document-capture listener closes the whole dialog.
    */
   onEditingChange?: (editing: boolean) => void;
+  onDraftChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -97,6 +99,16 @@ export function CardTaskSpec({
   useEffect(() => {
     return () => onEditingChange?.(false);
   }, [onEditingChange]);
+
+  useEffect(() => {
+    onDraftChange?.(
+      editing &&
+        (criteriaDraft !== initialCriteria.current.join("\n") ||
+          doneDraft !== initialDone.current.join("\n")),
+    );
+  }, [criteriaDraft, doneDraft, editing, onDraftChange]);
+
+  useEffect(() => () => onDraftChange?.(false), [onDraftChange]);
 
   // The dialog can swap cards without unmounting, so CardDialog keys this
   // component by card id; local drafts therefore never cross cards.

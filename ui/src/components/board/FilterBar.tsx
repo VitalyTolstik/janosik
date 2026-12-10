@@ -1,3 +1,5 @@
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   Ban,
   CalendarClock,
@@ -279,7 +281,9 @@ export function FilterBar({
   containerWidth,
 }: FilterBarProps) {
   const { t, lang } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
   const inputRef = useRef<HTMLInputElement>(null);
+  const facetsTriggerRef = useRef<HTMLButtonElement>(null);
   const [epicQuery, setEpicQuery] = useState("");
   const [facetsOpen, setFacetsOpen] = useState(false);
   useImperativeHandle(openFacetsRef, () => () => setFacetsOpen(true), []);
@@ -383,6 +387,378 @@ export function FilterBar({
     });
   };
 
+  const facetsTrigger = (
+    <Button
+      variant={facetCount > 0 ? "secondary" : "outline"}
+      size="sm"
+      data-testid="filter-facets-trigger"
+      ref={facetsTriggerRef}
+      data-workspace-keep-open=""
+      onClick={workspace ? () => setFacetsOpen((open) => !open) : undefined}
+      // 390px touch target: shadcn `sm` is 32px; touch screens get the
+      // 44px minimum while desktop keeps the compact toolbar. Below lg
+      // the label and chevron hide and the badge sits as an overlay
+      // (JC-130 one-row toolbar).
+      // Switch the foreground and background together when a facet is toggled.
+      className={cn(
+        "relative max-lg:h-11 text-ui-body transition-none",
+        iconFacets && "w-11 shrink-0 px-0 lg:w-8",
+      )}
+      aria-label={
+        facetCount > 0
+          ? `${t("filter.filtersAria")} ${facetCount}`
+          : t("filter.filtersAria")
+      }
+    >
+      <ListFilter className="h-3.5 w-3.5" />
+      {iconFacets ? (
+        <>
+          <span className="sr-only">
+            {t("filter.filters")}
+            {facetCount > 0 ? ` ${facetCount}` : ""}
+          </span>
+          {facetCount > 0 && (
+            <span
+              data-testid="filter-facet-count"
+              className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
+            >
+              {facetCount}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          {t("filter.filters")}{" "}
+          {facetCount > 0 && (
+            <span
+              data-testid="filter-facet-count"
+              className="flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
+            >
+              {facetCount}
+            </span>
+          )}
+          <ChevronDown
+            className={cn(
+              "h-3.5 w-3.5",
+              facetCount > 0
+                ? "text-secondary-foreground"
+                : "text-muted-foreground",
+            )}
+          />
+        </>
+      )}
+    </Button>
+  );
+  const facets = (
+    <>
+      <div
+        role="radiogroup"
+        aria-label={t("filter.dueAria")}
+        onKeyDown={handleRadioGroupKeys}
+      >
+        <FilterSection title={t("filter.due")}>
+          {(["any", "overdue", "soon", "none"] as const).map((value) => (
+            <OptionRow
+              key={value}
+              selected={filter.due === value}
+              onSelect={() =>
+                onChange((current) => ({ ...current, due: value }))
+              }
+            >
+              <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
+              {t(DUE_LABEL_KEY[value])}
+            </OptionRow>
+          ))}
+        </FilterSection>
+      </div>
+      <FilterSection title={t("filter.labels")}>
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-ui-label text-muted-foreground">
+            {t("filter.match")}
+          </span>
+          <div
+            role="radiogroup"
+            aria-label={t("filter.matchAria")}
+            onKeyDown={handleRadioGroupKeys}
+            className="flex rounded-md border border-border p-0.5"
+          >
+            {(["any", "all"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={filter.labelMatch === mode}
+                tabIndex={filter.labelMatch === mode ? 0 : -1}
+                onClick={() =>
+                  onChange((current) => ({
+                    ...current,
+                    labelMatch: mode,
+                  }))
+                }
+                className={cn(
+                  "rounded px-2 py-0.5 text-ui-label transition-colors",
+                  filter.labelMatch === mode
+                    ? "bg-primary/15 font-medium text-(--tab-text)"
+                    : "text-muted-foreground hover:bg-hover",
+                )}
+              >
+                {t(MATCH_LABEL_KEY[mode])}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          {labels.map((label) => (
+            <CheckRow
+              key={label.id}
+              checked={filter.labelIds.includes(label.id)}
+              onCheckedChange={(checked) => toggleLabel(label.id, checked)}
+            >
+              <span
+                className={cn(
+                  "inline-block h-2.5 w-2.5 rounded-full",
+                  dotClass(label.color),
+                )}
+              />
+              {label.name}
+            </CheckRow>
+          ))}
+          <CheckRow
+            checked={filter.noLabel}
+            onCheckedChange={(checked) =>
+              onChange((current) => ({ ...current, noLabel: checked }))
+            }
+          >
+            <span className="inline-block h-2.5 w-2.5 rounded-full border border-dashed border-border bg-transparent" />
+            {t("filter.noLabel")}
+          </CheckRow>
+        </div>
+      </FilterSection>
+      <FilterSection title={t("filter.priority")}>
+        {PRIORITY_ORDER.map((value) => {
+          const meta = PRIORITY_META[value];
+          const Icon = meta.icon;
+          return (
+            <CheckRow
+              key={value}
+              checked={filter.priorities.includes(value)}
+              onCheckedChange={(checked) => {
+                onChange((current) => {
+                  const next = new Set(current.priorities);
+                  if (checked) {
+                    next.add(value);
+                  } else {
+                    next.delete(value);
+                  }
+                  return { ...current, priorities: [...next] };
+                });
+              }}
+            >
+              <Icon
+                className={`h-3.5 w-3.5 shrink-0 ${meta.iconClass}`}
+                aria-hidden
+              />
+              {t(`priority.${value}`)}
+            </CheckRow>
+          );
+        })}
+      </FilterSection>
+      <FilterSection title={t("filter.assignee")}>
+        {members.map((member) => (
+          <CheckRow
+            key={member.userId}
+            checked={filter.assignees.includes(member.userId)}
+            onCheckedChange={(checked) => {
+              onChange((current) => {
+                const next = new Set(current.assignees);
+                if (checked) {
+                  next.add(member.userId);
+                } else {
+                  next.delete(member.userId);
+                }
+                return { ...current, assignees: [...next] };
+              });
+            }}
+          >
+            <UserAvatar
+              userId={member.userId}
+              displayName={member.displayName}
+              email={member.email}
+              color={member.avatarColor}
+              avatarPath={member.avatarPath}
+              size="xs"
+              className="shrink-0"
+            />
+            {userLabel(member.displayName, member.email)}
+          </CheckRow>
+        ))}
+        <CheckRow
+          checked={filter.unassigned}
+          onCheckedChange={(checked) =>
+            onChange((current) => ({ ...current, unassigned: checked }))
+          }
+        >
+          <CircleUserRound
+            className="h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          {t("filter.assignee.unassigned")}
+        </CheckRow>
+      </FilterSection>
+      <FilterSection title={t("epic.field")}>
+        <div data-testid="filter-epic">
+          {selectableEpics.length > 0 ? (
+            <>
+              <Input
+                aria-label={t("epic.search")}
+                placeholder={t("epic.search")}
+                value={epicQuery}
+                onChange={(event) => setEpicQuery(event.target.value)}
+                className="mb-1 max-lg:h-11"
+              />
+              <div className="max-h-44 overflow-y-auto">
+                {epicMatches.map((epic) => (
+                  <CheckRow
+                    className="max-lg:min-h-11"
+                    key={epic.id}
+                    checked={filter.epicIds.includes(epic.id)}
+                    onCheckedChange={(checked) =>
+                      onChange((current) => ({
+                        ...current,
+                        hasEpic: false,
+                        epicIds: checked
+                          ? [...new Set([...current.epicIds, epic.id])]
+                          : current.epicIds.filter((id) => id !== epic.id),
+                      }))
+                    }
+                  >
+                    <EpicDot />
+                    <span className="min-w-0 truncate" title={epic.title}>
+                      {epic.title}
+                    </span>
+                  </CheckRow>
+                ))}
+                {epicMatches.length === 0 ? (
+                  <p className="px-2 py-1 text-ui-meta text-muted-foreground">
+                    {t("epic.noMatches")}
+                  </p>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+          <CheckRow
+            className="max-lg:min-h-11"
+            checked={filter.hasEpic}
+            onCheckedChange={(checked) =>
+              onChange((current) => ({
+                ...current,
+                epicIds: [],
+                hasEpic: checked,
+                noEpic: checked ? false : current.noEpic,
+              }))
+            }
+          >
+            {t("epic.only")}
+          </CheckRow>
+          <CheckRow
+            className="max-lg:min-h-11"
+            checked={filter.noEpic}
+            onCheckedChange={(checked) =>
+              onChange((current) => ({
+                ...current,
+                noEpic: checked,
+                hasEpic: checked ? false : current.hasEpic,
+              }))
+            }
+          >
+            {t("epic.none")}
+          </CheckRow>
+        </div>
+      </FilterSection>
+      <FilterSection title={t("filter.links")}>
+        <CheckRow
+          checked={filter.blocked}
+          onCheckedChange={(checked) =>
+            onChange((current) => ({ ...current, blocked: checked }))
+          }
+        >
+          <Ban className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden />
+          {t("filter.blocked")}
+        </CheckRow>
+        <CheckRow
+          checked={filter.hasLinks}
+          onCheckedChange={(checked) =>
+            onChange((current) => ({ ...current, hasLinks: checked }))
+          }
+        >
+          <Link2
+            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          {t("filter.hasLinks")}
+        </CheckRow>
+      </FilterSection>
+      <FilterSection title={t("filter.created")}>
+        <div
+          role="radiogroup"
+          aria-label={t("filter.createdAria")}
+          onKeyDown={handleRadioGroupKeys}
+        >
+          {(["any", "today", "7d", "30d"] as const).map((value) => (
+            <OptionRow
+              key={value}
+              selected={filter.createdOn === null && filter.created === value}
+              onSelect={() =>
+                onChange((current) => ({
+                  ...current,
+                  created: value,
+                  // An exact day and a relative window are mutually exclusive.
+                  createdOn: null,
+                }))
+              }
+            >
+              <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
+              {t(CREATED_LABEL_KEY[value])}
+            </OptionRow>
+          ))}
+          <OptionRow
+            selected={filter.createdOn !== null}
+            onSelect={() => setDayCalendarOpen((open) => !open)}
+            calendarToggle
+          >
+            <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
+            {filter.createdOn
+              ? formatDay(filter.createdOn, lang)
+              : t("filter.onDate")}
+          </OptionRow>
+        </div>
+        {dayCalendarOpen && (
+          <div className="mt-2 border-t border-border pt-2">
+            <Calendar
+              aria-label={t("filter.dateTitle")}
+              mode="single"
+              selected={
+                filter.createdOn ? parseIsoDate(filter.createdOn) : undefined
+              }
+              onSelect={(day) => {
+                onChange((current) => ({
+                  ...current,
+                  // Picking a day retires the relative window for good:
+                  // leaving it dormant made it resurrect when the day
+                  // chip was removed.
+                  created: "any",
+                  createdOn: day ? formatIsoDate(day) : null,
+                }));
+                if (day) setDayCalendarOpen(false);
+              }}
+              autoFocus
+            />
+          </div>
+        )}
+      </FilterSection>
+    </>
+  );
+
   return (
     <div data-testid="filter-bar" className="contents">
       {/* Keep the search slot in the layout while its field is open. */}
@@ -480,393 +856,54 @@ export function FilterBar({
       ) : null}
 
       {/* Faceted filters (labels, due date, creation date) */}
-      <Popover
-        open={facetsOpen}
-        onOpenChange={(open) => {
-          setFacetsOpen(open);
-          if (!open) setEpicQuery("");
-        }}
-      >
-        <PopoverTrigger asChild>
-          <Button
-            variant={facetCount > 0 ? "secondary" : "outline"}
-            size="sm"
-            data-testid="filter-facets-trigger"
-            // 390px touch target: shadcn `sm` is 32px; touch screens get the
-            // 44px minimum while desktop keeps the compact toolbar. Below lg
-            // the label and chevron hide and the badge sits as an overlay
-            // (JC-130 one-row toolbar).
-            // Switch the foreground and background together when a facet is toggled.
-            className={cn(
-              "relative max-lg:h-11 text-ui-body transition-none",
-              iconFacets && "w-11 shrink-0 px-0 lg:w-8",
-            )}
-            aria-label={
-              facetCount > 0
-                ? `${t("filter.filtersAria")} ${facetCount}`
-                : t("filter.filtersAria")
-            }
+      {workspace ? (
+        <>
+          {facetsTrigger}
+          <WorkspaceDialog
+            open={facetsOpen}
+            returnFocusRef={facetsTriggerRef}
+            onOpenChange={(open) => {
+              setFacetsOpen(open);
+              if (!open) {
+                setEpicQuery("");
+                setDayCalendarOpen(false);
+              }
+            }}
+            title={t("filter.filters")}
+            icon={ListFilter}
+            testId="filters-popover"
+            onEscape={() => {
+              if (!dayCalendarOpen) return false;
+              setDayCalendarOpen(false);
+              return true;
+            }}
           >
-            <ListFilter className="h-3.5 w-3.5" />
-            {iconFacets ? (
-              <>
-                <span className="sr-only">
-                  {t("filter.filters")}
-                  {facetCount > 0 ? ` ${facetCount}` : ""}
-                </span>
-                {facetCount > 0 && (
-                  <span
-                    data-testid="filter-facet-count"
-                    className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
-                  >
-                    {facetCount}
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                {t("filter.filters")}{" "}
-                {facetCount > 0 && (
-                  <span
-                    data-testid="filter-facet-count"
-                    className="flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary-foreground px-1 text-ui-micro font-semibold text-secondary"
-                  >
-                    {facetCount}
-                  </span>
-                )}
-                <ChevronDown
-                  className={cn(
-                    "h-3.5 w-3.5",
-                    facetCount > 0
-                      ? "text-secondary-foreground"
-                      : "text-muted-foreground",
-                  )}
-                />
-              </>
-            )}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          collisionPadding={8}
-          data-testid="filters-popover"
-          aria-label={t("filter.filtersAria")}
-          // On short viewports the whole panel (labels + the date calendar)
-          // must stay reachable: cap it to the space Radix measured around
-          // the trigger and scroll the single surface instead of clipping.
-          className="max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto overscroll-contain p-0"
+            {facets}
+          </WorkspaceDialog>
+        </>
+      ) : (
+        <Popover
+          open={facetsOpen}
+          onOpenChange={(open) => {
+            setFacetsOpen(open);
+            if (!open) setEpicQuery("");
+          }}
         >
-          <div
-            role="radiogroup"
-            aria-label={t("filter.dueAria")}
-            onKeyDown={handleRadioGroupKeys}
+          <PopoverTrigger asChild>{facetsTrigger}</PopoverTrigger>
+          <PopoverContent
+            align="end"
+            collisionPadding={8}
+            data-testid="filters-popover"
+            aria-label={t("filter.filtersAria")}
+            // On short viewports the whole panel (labels + the date calendar)
+            // must stay reachable: cap it to the space Radix measured around
+            // the trigger and scroll the single surface instead of clipping.
+            className="max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto overscroll-contain p-0"
           >
-            <FilterSection title={t("filter.due")}>
-              {(["any", "overdue", "soon", "none"] as const).map((value) => (
-                <OptionRow
-                  key={value}
-                  selected={filter.due === value}
-                  onSelect={() =>
-                    onChange((current) => ({ ...current, due: value }))
-                  }
-                >
-                  <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
-                  {t(DUE_LABEL_KEY[value])}
-                </OptionRow>
-              ))}
-            </FilterSection>
-          </div>
-          <FilterSection title={t("filter.labels")}>
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-ui-label text-muted-foreground">
-                {t("filter.match")}
-              </span>
-              <div
-                role="radiogroup"
-                aria-label={t("filter.matchAria")}
-                onKeyDown={handleRadioGroupKeys}
-                className="flex rounded-md border border-border p-0.5"
-              >
-                {(["any", "all"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={filter.labelMatch === mode}
-                    tabIndex={filter.labelMatch === mode ? 0 : -1}
-                    onClick={() =>
-                      onChange((current) => ({
-                        ...current,
-                        labelMatch: mode,
-                      }))
-                    }
-                    className={cn(
-                      "rounded px-2 py-0.5 text-ui-label transition-colors",
-                      filter.labelMatch === mode
-                        ? "bg-primary/15 font-medium text-(--tab-text)"
-                        : "text-muted-foreground hover:bg-hover",
-                    )}
-                  >
-                    {t(MATCH_LABEL_KEY[mode])}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              {labels.map((label) => (
-                <CheckRow
-                  key={label.id}
-                  checked={filter.labelIds.includes(label.id)}
-                  onCheckedChange={(checked) => toggleLabel(label.id, checked)}
-                >
-                  <span
-                    className={cn(
-                      "inline-block h-2.5 w-2.5 rounded-full",
-                      dotClass(label.color),
-                    )}
-                  />
-                  {label.name}
-                </CheckRow>
-              ))}
-              <CheckRow
-                checked={filter.noLabel}
-                onCheckedChange={(checked) =>
-                  onChange((current) => ({ ...current, noLabel: checked }))
-                }
-              >
-                <span className="inline-block h-2.5 w-2.5 rounded-full border border-dashed border-border bg-transparent" />
-                {t("filter.noLabel")}
-              </CheckRow>
-            </div>
-          </FilterSection>
-          <FilterSection title={t("filter.priority")}>
-            {PRIORITY_ORDER.map((value) => {
-              const meta = PRIORITY_META[value];
-              const Icon = meta.icon;
-              return (
-                <CheckRow
-                  key={value}
-                  checked={filter.priorities.includes(value)}
-                  onCheckedChange={(checked) => {
-                    onChange((current) => {
-                      const next = new Set(current.priorities);
-                      if (checked) {
-                        next.add(value);
-                      } else {
-                        next.delete(value);
-                      }
-                      return { ...current, priorities: [...next] };
-                    });
-                  }}
-                >
-                  <Icon
-                    className={`h-3.5 w-3.5 shrink-0 ${meta.iconClass}`}
-                    aria-hidden
-                  />
-                  {t(`priority.${value}`)}
-                </CheckRow>
-              );
-            })}
-          </FilterSection>
-          <FilterSection title={t("filter.assignee")}>
-            {members.map((member) => (
-              <CheckRow
-                key={member.userId}
-                checked={filter.assignees.includes(member.userId)}
-                onCheckedChange={(checked) => {
-                  onChange((current) => {
-                    const next = new Set(current.assignees);
-                    if (checked) {
-                      next.add(member.userId);
-                    } else {
-                      next.delete(member.userId);
-                    }
-                    return { ...current, assignees: [...next] };
-                  });
-                }}
-              >
-                <UserAvatar
-                  userId={member.userId}
-                  displayName={member.displayName}
-                  email={member.email}
-                  color={member.avatarColor}
-                  avatarPath={member.avatarPath}
-                  size="xs"
-                  className="shrink-0"
-                />
-                {userLabel(member.displayName, member.email)}
-              </CheckRow>
-            ))}
-            <CheckRow
-              checked={filter.unassigned}
-              onCheckedChange={(checked) =>
-                onChange((current) => ({ ...current, unassigned: checked }))
-              }
-            >
-              <CircleUserRound
-                className="h-4 w-4 shrink-0 text-muted-foreground"
-                aria-hidden
-              />
-              {t("filter.assignee.unassigned")}
-            </CheckRow>
-          </FilterSection>
-          <FilterSection title={t("epic.field")}>
-            <div data-testid="filter-epic">
-              {selectableEpics.length > 0 ? (
-                <>
-                  <Input
-                    aria-label={t("epic.search")}
-                    placeholder={t("epic.search")}
-                    value={epicQuery}
-                    onChange={(event) => setEpicQuery(event.target.value)}
-                    className="mb-1 max-lg:h-11"
-                  />
-                  <div className="max-h-44 overflow-y-auto">
-                    {epicMatches.map((epic) => (
-                      <CheckRow
-                        className="max-lg:min-h-11"
-                        key={epic.id}
-                        checked={filter.epicIds.includes(epic.id)}
-                        onCheckedChange={(checked) =>
-                          onChange((current) => ({
-                            ...current,
-                            hasEpic: false,
-                            epicIds: checked
-                              ? [...new Set([...current.epicIds, epic.id])]
-                              : current.epicIds.filter((id) => id !== epic.id),
-                          }))
-                        }
-                      >
-                        <EpicDot />
-                        <span className="min-w-0 truncate" title={epic.title}>
-                          {epic.title}
-                        </span>
-                      </CheckRow>
-                    ))}
-                    {epicMatches.length === 0 ? (
-                      <p className="px-2 py-1 text-ui-meta text-muted-foreground">
-                        {t("epic.noMatches")}
-                      </p>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-              <CheckRow
-                className="max-lg:min-h-11"
-                checked={filter.hasEpic}
-                onCheckedChange={(checked) =>
-                  onChange((current) => ({
-                    ...current,
-                    epicIds: [],
-                    hasEpic: checked,
-                    noEpic: checked ? false : current.noEpic,
-                  }))
-                }
-              >
-                {t("epic.only")}
-              </CheckRow>
-              <CheckRow
-                className="max-lg:min-h-11"
-                checked={filter.noEpic}
-                onCheckedChange={(checked) =>
-                  onChange((current) => ({
-                    ...current,
-                    noEpic: checked,
-                    hasEpic: checked ? false : current.hasEpic,
-                  }))
-                }
-              >
-                {t("epic.none")}
-              </CheckRow>
-            </div>
-          </FilterSection>
-          <FilterSection title={t("filter.links")}>
-            <CheckRow
-              checked={filter.blocked}
-              onCheckedChange={(checked) =>
-                onChange((current) => ({ ...current, blocked: checked }))
-              }
-            >
-              <Ban className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden />
-              {t("filter.blocked")}
-            </CheckRow>
-            <CheckRow
-              checked={filter.hasLinks}
-              onCheckedChange={(checked) =>
-                onChange((current) => ({ ...current, hasLinks: checked }))
-              }
-            >
-              <Link2
-                className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                aria-hidden
-              />
-              {t("filter.hasLinks")}
-            </CheckRow>
-          </FilterSection>
-          <FilterSection title={t("filter.created")}>
-            <div
-              role="radiogroup"
-              aria-label={t("filter.createdAria")}
-              onKeyDown={handleRadioGroupKeys}
-            >
-              {(["any", "today", "7d", "30d"] as const).map((value) => (
-                <OptionRow
-                  key={value}
-                  selected={
-                    filter.createdOn === null && filter.created === value
-                  }
-                  onSelect={() =>
-                    onChange((current) => ({
-                      ...current,
-                      created: value,
-                      // An exact day and a relative window are mutually exclusive.
-                      createdOn: null,
-                    }))
-                  }
-                >
-                  <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
-                  {t(CREATED_LABEL_KEY[value])}
-                </OptionRow>
-              ))}
-              <OptionRow
-                selected={filter.createdOn !== null}
-                onSelect={() => setDayCalendarOpen((open) => !open)}
-                calendarToggle
-              >
-                <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
-                {filter.createdOn
-                  ? formatDay(filter.createdOn, lang)
-                  : t("filter.onDate")}
-              </OptionRow>
-            </div>
-            {dayCalendarOpen && (
-              <div className="mt-2 border-t border-border pt-2">
-                <Calendar
-                  aria-label={t("filter.dateTitle")}
-                  mode="single"
-                  selected={
-                    filter.createdOn
-                      ? parseIsoDate(filter.createdOn)
-                      : undefined
-                  }
-                  onSelect={(day) => {
-                    onChange((current) => ({
-                      ...current,
-                      // Picking a day retires the relative window for good:
-                      // leaving it dormant made it resurrect when the day
-                      // chip was removed.
-                      created: "any",
-                      createdOn: day ? formatIsoDate(day) : null,
-                    }));
-                    if (day) setDayCalendarOpen(false);
-                  }}
-                  autoFocus
-                />
-              </div>
-            )}
-          </FilterSection>
-        </PopoverContent>
-      </Popover>
+            {facets}
+          </PopoverContent>
+        </Popover>
+      )}
     </div>
   );
 }

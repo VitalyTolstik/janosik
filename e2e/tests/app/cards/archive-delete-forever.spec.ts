@@ -113,7 +113,7 @@ test("keeps the archive row and inline confirm usable at 768", async ({
   expect(rowBox).not.toBeNull();
   expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(768);
   await row.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(row.getByTestId("archive-delete")).toBeVisible();
+  await expect(row.getByTestId("archive-delete")).toBeFocused();
 });
 
 test("keeps the archive inline confirm readable at 390", async ({
@@ -148,4 +148,49 @@ test("keeps the archive inline confirm readable at 390", async ({
   expect(rowBox).not.toBeNull();
   expect(rowBox!.x).toBeGreaterThanOrEqual(0);
   expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(390);
+  await expect(buttons[1]!).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row.getByTestId("archive-delete")).toBeFocused();
 });
+
+for (const width of [390, 1440]) {
+  test(`reveals archive bulk delete confirmation at ${width}px`, async ({
+    page,
+    board,
+  }) => {
+    const column = await board.column("Archive bulk delete");
+    for (let index = 0; index < 8; index += 1) {
+      const cardId = await board.card(column, `Bulk archive row ${index}`);
+      await board.command({ type: "ARCHIVE_CARD", cardId });
+    }
+    await page.setViewportSize({ width, height: 600 });
+    await board.open(page);
+
+    const archive = await openCardArchive(page);
+    await archive
+      .getByRole("checkbox", {
+        name: "Select all matching cards",
+      })
+      .click();
+    const deleteSelected = archive.getByRole("button", {
+      name: "Delete selected",
+      exact: true,
+    });
+    await deleteSelected.click();
+    const confirmation = archive.getByRole("group", {
+      name: "Delete 8 selected cards from the archive?",
+    });
+    await expect(confirmation).toBeInViewport({ ratio: 1 });
+    await expect(
+      confirmation.getByRole("button", { name: "Cancel" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toHaveCount(0);
+    await expect(deleteSelected).toBeFocused();
+    await expect(
+      archive.getByRole("checkbox", {
+        name: "Select all matching cards",
+      }),
+    ).toBeChecked();
+  });
+}
