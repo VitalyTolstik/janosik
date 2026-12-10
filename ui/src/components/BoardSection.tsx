@@ -386,6 +386,10 @@ export function BoardSection() {
     epicId: string;
     target: HTMLElement;
   } | null>(null);
+  const [epicChildOpener, setEpicChildOpener] = useState<{
+    entryKey: string;
+    cardId: string;
+  } | null>(null);
   // Scopes the epic-list filter snapshot to this board mount, so a fresh page
   // load never inherits a filter from a previous mount; Back within the panel
   // keeps the same instance and history key.
@@ -963,12 +967,8 @@ export function BoardSection() {
     closedCard.current = cardParam;
     setNestedReturn(undefined);
     setSearchParams(
-      (current) => {
-        const next = copySearchParamsWithoutLanguageHandoff(current);
-        return next.has(EPIC_DETAIL_PARAM)
-          ? clearCardScreen(next)
-          : clearBoardScreen(next);
-      },
+      (current) =>
+        clearBoardScreen(copySearchParamsWithoutLanguageHandoff(current)),
       { replace: true },
     );
   };
@@ -1335,7 +1335,15 @@ export function BoardSection() {
               if (!open) closeEpicDetail();
             }}
             onCopyLink={copyEpicLink}
-            onCardOpen={handleCardClick}
+            returnCardId={
+              epicChildOpener?.entryKey === location.key
+                ? epicChildOpener.cardId
+                : undefined
+            }
+            onCardOpen={(cardId) => {
+              setEpicChildOpener({ entryKey: location.key, cardId });
+              handleCardClick(cardId);
+            }}
             onAddSubtask={(epicId, title) => {
               const firstColumn = board.columns[0];
               if (firstColumn)

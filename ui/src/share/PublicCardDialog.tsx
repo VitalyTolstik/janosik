@@ -162,9 +162,12 @@ function CardBody({
       {assignee !== undefined ? (
         <div className="flex items-center gap-2 text-ui-body">
           <PublicAvatar member={assignee} />
-          <span className="text-muted-foreground">
-            {t("card.assigneeLabel")}
-          </span>
+          <div className="min-w-0 wrap-anywhere">
+            <p className="text-muted-foreground">{t("card.assigneeLabel")}</p>
+            {assignee.displayName?.trim() ? (
+              <p>{assignee.displayName}</p>
+            ) : null}
+          </div>
         </div>
       ) : null}
 

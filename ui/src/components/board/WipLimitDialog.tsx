@@ -1,6 +1,6 @@
 import { Gauge } from "lucide-react";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { LIMITS } from "@janosik/shared";
 import { clamp } from "@janosik/shared";
 
 interface WipLimitDialogProps {
+  returnFocusRef?: RefObject<HTMLElement>;
   open: boolean;
   columnTitle: string;
   /** The column's current limit, or `undefined` when unset. */
@@ -29,6 +30,7 @@ export function WipLimitDialog({
   initialLimit,
   onOpenChange,
   onSave,
+  returnFocusRef,
 }: WipLimitDialogProps) {
   const { t } = useI18n();
   return (
@@ -37,6 +39,7 @@ export function WipLimitDialog({
       onOpenChange={onOpenChange}
       title={t("column.wipLimitDialogTitle", { title: columnTitle })}
       icon={Gauge}
+      returnFocusRef={returnFocusRef}
       className="sm:max-w-sm"
       contentClassName="flex flex-col gap-3"
     >

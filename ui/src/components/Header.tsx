@@ -39,6 +39,7 @@ import {
 import {
   boardWorkspaceParams,
   BOARD_SETTINGS,
+  WORKSPACE_SEARCH,
   clearBoardScreen,
   readWorkspaceRoute,
 } from "@/components/workspace/workspace-route";
@@ -148,6 +149,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
       }
       const next = copySearchParamsWithoutLanguageHandoff(location.search);
       next.delete("account");
+      next.delete(WORKSPACE_SEARCH);
       next.set(BOARD_SETTINGS, section);
       navigate({
         pathname: routes.board(settingsBoardId),

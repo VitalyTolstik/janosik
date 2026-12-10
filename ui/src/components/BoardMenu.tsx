@@ -43,8 +43,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useShortcutsHotkey } from "@/hooks/use-shortcuts-hotkey";
 import { useI18n } from "@/i18n";
 import { useBoardActions, useBoardHistory } from "@/store/BoardContext";
-import { ACCOUNT_QUERY_PARAM } from "@/utils/account-nav";
-import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
+import { accountPath } from "@/utils/account-nav";
 
 /**
  * The board's overflow menu (H1): low-frequency admin and recovery actions
@@ -107,12 +106,7 @@ export function BoardMenu({
   // reuses the dialog's existing `?account=` deep link instead of duplicating
   // its state.
   const openAccount = () => {
-    const params = copySearchParamsWithoutLanguageHandoff(location.search);
-    params.set(ACCOUNT_QUERY_PARAM, "profile");
-    navigate(
-      { pathname: location.pathname, search: params.toString() },
-      { replace: true },
-    );
+    navigate(accountPath(location.pathname, location.search, "profile"));
   };
   const openPeopleDialog = (dialog: "members" | "share") =>
     people?.openDialog(dialog, triggerRef.current ?? undefined);

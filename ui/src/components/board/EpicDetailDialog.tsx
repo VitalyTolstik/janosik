@@ -3,9 +3,9 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronRight,
+  Copy,
   Ellipsis,
   Layers,
-  Link2,
   Pencil,
   Plus,
   RotateCcw,
@@ -62,6 +62,7 @@ import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { EPIC_THEME } from "@/components/board/epic-theme";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useWorkspaceScroll,
   type WorkspaceScrollPositions,
@@ -135,6 +136,7 @@ interface EpicDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   onCopyLink: (epicId: string) => Promise<boolean>;
   onCardOpen: (cardId: string) => void;
+  returnCardId?: string;
   onAddSubtask: (epicId: string, title: string) => void;
   onRequestComplete: (epicId: string) => void;
   onRequestReopen: (epicId: string) => void;
@@ -166,10 +168,12 @@ function ChildRow({
   card,
   board,
   onOpen,
+  returnFocus,
 }: {
   card: Card;
   board: Board;
   onOpen: (id: string) => void;
+  returnFocus: boolean;
 }) {
   const { t, lang } = useI18n();
   const labels = card.labelIds
@@ -182,6 +186,7 @@ function ChildRow({
         onClick={() => onOpen(card.id)}
         className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
         data-testid="epic-detail-child"
+        data-workspace-initial-focus={returnFocus ? "" : undefined}
       >
         <ArrowUpRight
           className="size-3.5 shrink-0 text-muted-foreground"
@@ -236,6 +241,7 @@ export function EpicDetailDialog({
   onOpenChange,
   onCopyLink,
   onCardOpen,
+  returnCardId,
   onAddSubtask,
   onRequestComplete,
   onRequestReopen,
@@ -254,7 +260,14 @@ export function EpicDetailDialog({
   const confirmTitleId = useId();
   const panelStateKey = epicPanelStateKey(board.id, epic.id);
   const scrollRef = useRef<HTMLDivElement>(null);
-  useWorkspaceScroll(scrollRef, panelStateKey, epicPanelScroll);
+  const workspace = useOptionalWorkspacePanel();
+  useWorkspaceScroll(
+    scrollRef,
+    panelStateKey,
+    epicPanelScroll,
+    undefined,
+    workspace?.outlet,
+  );
   const contentRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
@@ -359,6 +372,13 @@ export function EpicDetailDialog({
 
   const openChildCard = (cardId: string) => {
     openingCard.current = true;
+    const scroll = scrollRef.current;
+    if (scroll) {
+      epicPanelScroll.get(panelStateKey)?.set("self", {
+        left: scroll.scrollLeft,
+        top: scroll.scrollTop,
+      });
+    }
     onCardOpen(cardId);
   };
 
@@ -492,7 +512,7 @@ export function EpicDetailDialog({
                 onClick={() => void onCopyLink(epic.id).then(setCopyResult)}
                 className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover/key:opacity-100 focus-visible:opacity-100 no-hover:size-11 no-hover:opacity-100"
               >
-                <Link2 aria-hidden />
+                <Copy aria-hidden className="size-3.5" />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
@@ -833,6 +853,7 @@ export function EpicDetailDialog({
                             card={card}
                             board={board}
                             onOpen={openChildCard}
+                            returnFocus={cardId === returnCardId}
                           />
                         ) : null;
                       })}

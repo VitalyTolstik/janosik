@@ -7,7 +7,8 @@ interface CheckboxProps extends Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
   "onChange" | "checked" | "type"
 > {
-  checked: boolean;
+  checked: boolean | "mixed";
+  touchTarget?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }
 
@@ -17,23 +18,45 @@ interface CheckboxProps extends Omit<
  * it works in dropdown menus and keeps native Space/Enter semantics.
  */
 export const Checkbox = React.forwardRef<HTMLButtonElement, CheckboxProps>(
-  ({ checked, onCheckedChange, className, ...props }, ref) => (
+  ({ checked, onCheckedChange, touchTarget, className, ...props }, ref) => (
     <button
       ref={ref}
       type="button"
       role="checkbox"
       aria-checked={checked}
-      onClick={() => onCheckedChange(!checked)}
+      onClick={() => onCheckedChange(checked !== true)}
       className={cn(
-        "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        checked
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-border bg-transparent hover:border-foreground/40",
+        "group/checkbox flex shrink-0 items-center justify-center rounded focus-visible:outline-none",
+        touchTarget
+          ? "size-11 lg:size-7"
+          : cn(
+              "size-4 border transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              checked
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-transparent hover:border-foreground/40",
+            ),
         className,
       )}
       {...props}
     >
-      {checked ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "grid size-4 place-items-center",
+          touchTarget &&
+            "rounded border transition-colors group-focus-visible/checkbox:ring-2 group-focus-visible/checkbox:ring-ring",
+          touchTarget &&
+            (checked
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-muted-foreground group-hover/checkbox:border-foreground"),
+        )}
+      >
+        {checked === "mixed" ? (
+          <span className="h-0.5 w-2 rounded-full bg-current" />
+        ) : checked ? (
+          <Check className="size-3" strokeWidth={3} />
+        ) : null}
+      </span>
     </button>
   ),
 );

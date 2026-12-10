@@ -2410,20 +2410,24 @@ function AllClear({ onViewSessions }: { onViewSessions: () => void }) {
       className="mt-0.5 flex flex-wrap items-center gap-2.5 rounded-lg border border-[color:color-mix(in_oklab,var(--success)_28%,var(--border))] bg-success/5 px-[11px] py-[9px]"
       data-testid="agents-attention-clear"
     >
-      <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] border border-success/25 bg-success/10 text-[color:var(--agent-tone-success)]">
-        <ShieldCheck className="h-[18px] w-[18px]" aria-hidden />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-ui-body font-[650]">{t("agents.shell.allClear")}</p>
-        <p className="text-ui-label leading-[1.45] text-muted-foreground">
-          {t("agents.shell.allClearBody")}
-        </p>
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2.5">
+        <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] border border-success/25 bg-success/10 text-[color:var(--agent-tone-success)]">
+          <ShieldCheck className="size-[18px]" aria-hidden />
+        </span>
+        <div className="min-w-0 wrap-anywhere">
+          <p className="text-ui-body font-[650]">
+            {t("agents.shell.allClear")}
+          </p>
+          <p className="text-ui-label leading-[1.45] text-muted-foreground">
+            {t("agents.shell.allClearBody")}
+          </p>
+        </div>
       </div>
       <Button
         variant="ghost"
         size="sm"
         onClick={onViewSessions}
-        className={`${SMALL_BUTTON_CLASS} px-[9px]`}
+        className={`${SMALL_BUTTON_CLASS} ml-auto max-w-full whitespace-normal px-[9px] text-left`}
       >
         {t("agents.shell.viewSessions")}
         <ChevronRight className="h-[13px] w-[13px]" aria-hidden />

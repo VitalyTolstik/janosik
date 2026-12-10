@@ -9,6 +9,7 @@ import {
 import { EPIC_CREATE_PARAM, EPIC_DETAIL_PARAM, routes } from "@/routes";
 
 import { ACCOUNT_TOKEN_PARAM, ACCOUNT_VIEW_PARAM } from "@/utils/account-nav";
+import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 
 import {
   ATTACHMENT_PREVIEW,
@@ -18,6 +19,7 @@ import {
   COMMENT_HISTORY,
   readWorkspaceRoute,
   WORKSPACE_BOARD,
+  WORKSPACE_SEARCH,
 } from "./workspace-route";
 import type { WorkspaceRoutePanel } from "./workspace-panel";
 
@@ -30,6 +32,12 @@ interface Trail {
   current: Entry;
   from: Location | undefined;
   entries: Map<string, Entry>;
+}
+
+function searchOpenerSelector(value: unknown) {
+  if (value === "board-menu-trigger" || value === "global-search-trigger")
+    return `[data-testid="${value}"]`;
+  return undefined;
 }
 
 export function useWorkspaceNavigation(board?: {
@@ -173,9 +181,31 @@ export function useWorkspaceNavigation(board?: {
   const close = (shouldRestore: boolean) => {
     restoreFocus.current = shouldRestore;
     if (screen?.kind === "search") {
-      // The next key must reach the board, even if a browser POP would
-      // arrive after it. Back from a result still uses the search entry.
-      navigate(clean, { replace: true, flushSync: true });
+      // Remove the palette synchronously so the next key reaches the
+      // underlying screen, even if a browser POP would arrive after it.
+      const next = copySearchParamsWithoutLanguageHandoff(params);
+      next.delete(WORKSPACE_SEARCH);
+      const opener = shouldRestore ? location.state?.searchOpener : undefined;
+      const selector = searchOpenerSelector(opener);
+      navigate(
+        {
+          pathname: location.pathname,
+          search: next.toString(),
+          hash: location.hash,
+        },
+        {
+          replace: true,
+          flushSync: true,
+          state: selector ? { restoreSearchOpener: opener } : null,
+        },
+      );
+      if (selector) {
+        window.requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLElement>(selector)
+            ?.focus({ preventScroll: true }),
+        );
+      }
       return;
     }
     const before = predecessor ? readWorkspaceRoute(predecessor) : null;
@@ -253,6 +283,12 @@ export function useWorkspaceNavigation(board?: {
   const nestedCardScreen =
     screen?.kind === "comment-history" || screen?.kind === "attachment";
   const boardAgentsScreen = screen?.kind === "board-agents";
+  // The destination may mount after the header has already regained focus.
+  // Its initial focus must respect an explicit dismissal of the palette.
+  const initialFocusSelector =
+    action === "REPLACE"
+      ? searchOpenerSelector(location.state?.restoreSearchOpener)
+      : undefined;
   const routePanel: WorkspaceRoutePanel | undefined =
     screen &&
     [
@@ -283,6 +319,7 @@ export function useWorkspaceNavigation(board?: {
             nestedCardScreen && back
               ? (focus) => (focus ? back() : close(false))
               : close,
+          initialFocusSelector,
           // Board agents owns its detail Back (list -> detail -> list) inside
           // the panel; Browser Back still closes the whole routed panel.
           ...(boardAgentsScreen ? {} : { back }),

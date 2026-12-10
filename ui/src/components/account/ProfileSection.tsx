@@ -29,8 +29,10 @@ import {
  */
 export function ProfileSection({
   onOpenEmailChange,
+  suspended = false,
 }: {
   onOpenEmailChange: () => void;
+  suspended?: boolean;
 }) {
   const { user, updateUser } = useAuth();
   const { t } = useI18n();
@@ -48,7 +50,7 @@ export function ProfileSection({
   const [uploading, setUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
-  if (user === null) return null;
+  if (user === null || suspended) return null;
 
   const trimmed = name.trim();
   const attentionChanged = attention !== (user.notifyAttention ?? true);

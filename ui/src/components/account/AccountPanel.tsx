@@ -310,6 +310,12 @@ export function AccountPanel({
         </aside>
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
+          {(section === "profile" || view === "email-change") && (
+            <ProfileSection
+              suspended={view === "email-change"}
+              onOpenEmailChange={() => openView("email-change")}
+            />
+          )}
           {view === "email-change" ? (
             <EmailChangeSteps
               onExit={() => openSection("profile")}
@@ -322,10 +328,6 @@ export function AccountPanel({
               tokenId={tokenId}
               onDone={() => openSection("tokens")}
             />
-          ) : section === "profile" ? (
-            <ProfileSection
-              onOpenEmailChange={() => openView("email-change")}
-            />
           ) : section === "security" ? (
             <SecuritySection />
           ) : section === "tokens" ? (
@@ -337,9 +339,9 @@ export function AccountPanel({
             <PreferencesSection />
           ) : section === "data" ? (
             <DataPrivacySection />
-          ) : (
+          ) : section !== "profile" ? (
             <div data-testid="account-unreachable" />
-          )}
+          ) : null}
         </div>
       </div>
     </div>

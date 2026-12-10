@@ -169,11 +169,11 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await expect(page).toHaveURL(filteredBoard);
 });
 
-test("opens a child card over the epic and Back returns to the same detail", async ({
+test("Back from a child restores its epic and Close dismisses both screens", async ({
   board,
   page,
 }) => {
-  const { epicUrl } = await seedEpic(board);
+  const { boardUrl, epicUrl } = await seedEpic(board);
   await board.open(page);
   await page.goto(epicUrl);
   const detail = page.getByRole("dialog", {
@@ -189,10 +189,10 @@ test("opens a child card over the epic and Back returns to the same detail", asy
     }
   };
   await expandBacklog();
-  await detail
+  const child = detail
     .getByTestId("epic-detail-child")
-    .filter({ hasText: "Document retry rules" })
-    .click();
+    .filter({ hasText: "Document retry rules" });
+  await child.press("Enter");
 
   const card = page.getByRole("dialog", { name: "Card details" });
   await expect(card).toBeVisible();
@@ -204,17 +204,41 @@ test("opens a child card over the epic and Back returns to the same detail", asy
   await card.getByRole("button", { name: "Back", exact: true }).click();
   await expect(detail).toBeVisible();
   await expect(page).toHaveURL(epicUrl);
+  await expect(child).toBeFocused();
 
   // Browser Back reaches the same epic screen and keeps the panel open.
-  await expandBacklog();
-  await detail
-    .getByTestId("epic-detail-child")
-    .filter({ hasText: "Document retry rules" })
-    .click();
+  await child.press("Enter");
   await expect(card).toBeVisible();
   await page.goBack();
   await expect(detail).toBeVisible();
   await expect(page).toHaveURL(epicUrl);
+  await expect(child).toBeFocused();
+
+  await child.press("Enter");
+  await card.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(card).toBeHidden();
+  await expect(detail).toBeHidden();
+  await expect(page).toHaveURL(boardUrl);
+
+  await page.goto(epicUrl);
+  await expandBacklog();
+  await child.press("Enter");
+  await card.getByTestId("card-task-spec-edit").click();
+  const criteria = card.getByTestId("card-task-spec-criteria-input");
+  await criteria.fill("Unsaved criterion");
+  const confirm = page.getByRole("dialog", {
+    name: "Discard changes to the task spec?",
+  });
+  const closeCard = card.getByRole("button", { name: "Close", exact: true });
+  await closeCard.click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(criteria).toHaveValue("Unsaved criterion");
+  await closeCard.click();
+  await confirm.getByRole("button", { name: "Discard changes" }).click();
+  await expect(card).toBeHidden();
+  await expect(detail).toBeHidden();
+  await expect(page).toHaveURL(boardUrl);
 });
 
 test("uses board membership for direct links and lets a viewer copy", async ({

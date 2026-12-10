@@ -183,9 +183,15 @@ describe("ArchiveDialog", () => {
     expect(screen.getByTestId("archive-pagination")).toHaveTextContent(
       "Page 1 of 2",
     );
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Select all matching cards",
+    });
     await userEvent.click(
-      screen.getByRole("checkbox", { name: "Select all matching cards" }),
+      screen.getByRole("checkbox", { name: "Select Archived thing" }),
     );
+    expect(selectAll).toBePartiallyChecked();
+    await userEvent.click(selectAll);
+    expect(selectAll).toBeChecked();
     expect(screen.getByText("Selected: 13")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(screen.getAllByTestId("archive-row")).toHaveLength(3);

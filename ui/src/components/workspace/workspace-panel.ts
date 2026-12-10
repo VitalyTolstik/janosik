@@ -11,6 +11,7 @@ export interface WorkspaceRoutePanel {
   id: string;
   close: (restoreFocus: boolean) => void;
   back?: () => void;
+  initialFocusSelector?: string;
 }
 
 interface WorkspacePanelController {

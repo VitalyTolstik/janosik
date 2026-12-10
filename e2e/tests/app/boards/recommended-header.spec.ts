@@ -202,6 +202,48 @@ test("global search moves into the Board menu below 721px", async ({
   }
 });
 
+test("global search restores each query and yields to header settings", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Todo");
+  await board.card(column, "First history result");
+  await board.card(column, "Second history result");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await board.open(page);
+
+  const trigger = page.getByTestId("global-search-trigger");
+  const input = page.getByTestId("global-search-input");
+  const results = page.getByTestId("global-search-results");
+  const card = page.getByTestId("card-dialog");
+  for (const title of ["First history result", "Second history result"]) {
+    await trigger.click();
+    await input.fill(title);
+    await results.getByRole("option", { name: new RegExp(title) }).click();
+    await expect(card).toBeVisible();
+  }
+  await page.goBack();
+  await expect(input).toHaveValue("Second history result");
+  await page.goBack();
+  await expect(card).toBeVisible();
+  await page.goBack();
+  await expect(input).toHaveValue("First history result");
+
+  await page.getByTestId("account-trigger").click();
+  const account = page.getByTestId("account-workspace-panel");
+  await expect(account).toBeVisible();
+  await expect(input).toBeHidden();
+  await account.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(input).toHaveValue("First history result");
+
+  await page.getByTestId("board-menu-trigger").click();
+  await page.getByTestId("board-settings-trigger").click();
+  await expect(page.getByTestId("board-settings-dialog")).toBeVisible();
+  await expect(input).toBeHidden();
+  await page.goBack();
+  await expect(input).toHaveValue("First history result");
+});
+
 test("recommended header and toolbar structure at 1440", async ({
   page,
   board,

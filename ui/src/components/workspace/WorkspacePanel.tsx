@@ -135,10 +135,16 @@ export function WorkspacePanel({
   const canGoBack = Boolean(routeBack || onBack);
 
   const isRouted = routed?.id === id;
+  const initialFocusSelector = isRouted
+    ? routed.initialFocusSelector
+    : undefined;
   useLayoutEffect(() => {
     if (!active) return;
     const focus = () => {
       (
+        (initialFocusSelector
+          ? document.querySelector<HTMLElement>(initialFocusSelector)
+          : null) ??
         initialFocusRef?.current ??
         panelRef.current?.querySelector<HTMLElement>(
           "[data-workspace-initial-focus]",
@@ -155,7 +161,14 @@ export function WorkspacePanel({
       if (!panelRef.current?.contains(document.activeElement)) focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [active, initialFocusRef, instance, isRouted, viewKey]);
+  }, [
+    active,
+    initialFocusRef,
+    initialFocusSelector,
+    instance,
+    isRouted,
+    viewKey,
+  ]);
 
   useEffect(() => {
     if (!active) return;

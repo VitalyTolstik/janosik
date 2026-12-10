@@ -149,7 +149,33 @@ export function GlobalSearch({
   const open = workspace
     ? readWorkspaceRoute(location).screen?.kind === "search"
     : dialogOpen;
-  const [snapshot, setSnapshot] = useState<SearchSnapshot>();
+  const [snapshots, setSnapshots] = useState(
+    () => new Map<string, SearchSnapshot>(),
+  );
+  const saveSnapshot = useCallback(
+    (snapshot: SearchSnapshot) => {
+      setSnapshots((current) => {
+        const previous = current.get(location.key);
+        if (
+          previous?.query === snapshot.query &&
+          previous.expanded === snapshot.expanded &&
+          previous.cursorKey === snapshot.cursorKey &&
+          previous.scrollTop === snapshot.scrollTop
+        ) {
+          return current;
+        }
+        const entries = new Map(current);
+        entries.delete(location.key);
+        entries.set(location.key, snapshot);
+        if (entries.size > 80) {
+          const oldest = entries.keys().next();
+          if (!oldest.done) entries.delete(oldest.value);
+        }
+        return entries;
+      });
+    },
+    [location.key],
+  );
   const pendingCommand = useRef<(() => void) | null>(null);
   const [commandsBlocked, setCommandsBlocked] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -165,7 +191,6 @@ export function GlobalSearch({
     (next: boolean, opener?: HTMLElement | null) => {
       if (workspace) {
         if (next && !open) {
-          setSnapshot(undefined);
           const overlay = findOpenOverlay();
           setCommandsBlocked(
             Boolean(overlay && !overlay.hasAttribute("data-workspace-panel")),
@@ -177,11 +202,14 @@ export function GlobalSearch({
               : location.search;
           const params = new URLSearchParams(currentSearch);
           params.set(WORKSPACE_SEARCH, "1");
-          navigate({
-            pathname: location.pathname,
-            search: params.toString(),
-            hash: location.hash,
-          });
+          navigate(
+            {
+              pathname: location.pathname,
+              search: params.toString(),
+              hash: location.hash,
+            },
+            { state: { searchOpener: opener?.dataset.testid } },
+          );
         } else if (!next && open) {
           workspace.closePanel("search");
         }
@@ -238,7 +266,7 @@ export function GlobalSearch({
             aria-label={t("search.label")}
             data-testid="global-search-trigger"
             data-workspace-keep-open=""
-            onClick={() => setOpenBoth(true)}
+            onClick={(event) => setOpenBoth(true, event.currentTarget)}
             className={cn(
               "gap-1.5 text-muted-foreground transition-colors hover:text-foreground",
               iconOnly && "w-8 justify-center !px-0",
@@ -274,6 +302,7 @@ export function GlobalSearch({
           fill
         >
           <GlobalSearchPalette
+            key={location.key}
             commands={commands}
             commandsBlocked={commandsBlocked}
             onRun={(run) => {
@@ -282,8 +311,8 @@ export function GlobalSearch({
               setOpenBoth(false);
             }}
             onClose={() => {}}
-            saved={snapshot}
-            onSave={setSnapshot}
+            saved={snapshots.get(location.key)}
+            onSave={saveSnapshot}
             embedded
           />
         </WorkspacePanel>
@@ -359,7 +388,7 @@ interface SearchSnapshot {
   query: string;
   scrollTop: number;
   expanded: boolean;
-  cursorKey: string;
+  cursorKey: string | null;
 }
 
 interface GlobalSearchPaletteProps {
@@ -417,13 +446,13 @@ function GlobalSearchPalette({
 
   // Debounce the query before the (synchronous) search runs over it.
   useEffect(() => {
-    if (commandMode) return;
+    if (commandMode || debouncedQuery === rawQuery) return;
     const timer = setTimeout(() => {
       setQuery(rawQuery);
       setScrollRequest((request) => request + 1);
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [commandMode, rawQuery]);
+  }, [commandMode, debouncedQuery, rawQuery]);
 
   // Focus on mount: the DialogTrigger covers the click path, this covers
   // the Ctrl/Cmd+K path (previously done by an `open` effect).
@@ -556,6 +585,24 @@ function GlobalSearchPalette({
     resultsRef.current.scrollTop = restoredSnapshot.scrollTop;
   }, [restoredSnapshot, serverPending]);
 
+  const saveSnapshot = useCallback(
+    (cursor = cursorKey) =>
+      onSave?.({
+        query: rawQuery,
+        expanded: showAllFor === rawQuery,
+        cursorKey: cursor,
+        scrollTop:
+          restoredSnapshot && !restored.current
+            ? restoredSnapshot.scrollTop
+            : (resultsRef.current?.scrollTop ?? 0),
+      }),
+    [cursorKey, onSave, rawQuery, restoredSnapshot, showAllFor],
+  );
+
+  useLayoutEffect(() => {
+    saveSnapshot();
+  }, [saveSnapshot]);
+
   const openBoard = useCallback(
     (id: string) => navigate(routes.board(id)),
     [navigate],
@@ -610,12 +657,7 @@ function GlobalSearchPalette({
       toast.info(t("search.archivedBoard"));
       return;
     }
-    onSave?.({
-      query: rawQuery,
-      scrollTop: resultsRef.current?.scrollTop ?? 0,
-      expanded: showAll,
-      cursorKey: searchHitKey(hit),
-    });
+    saveSnapshot(searchHitKey(hit));
     onClose();
     if (hit.kind === "board") {
       openBoard(hit.boardId);
@@ -742,6 +784,7 @@ function GlobalSearchPalette({
 
       <div
         ref={resultsRef}
+        onScroll={onSave ? () => saveSnapshot() : undefined}
         className={cn(
           "overflow-y-auto p-2",
           embedded ? "min-h-0 flex-1" : "max-h-[60vh]",

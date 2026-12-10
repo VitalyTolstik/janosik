@@ -1,6 +1,6 @@
 import { Pencil } from "lucide-react";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { LIMITS } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
 
 interface RenameColumnDialogProps {
+  returnFocusRef?: RefObject<HTMLElement>;
   open: boolean;
   initialTitle: string;
   onOpenChange: (open: boolean) => void;
@@ -25,6 +26,7 @@ export function RenameColumnDialog({
   initialTitle,
   onOpenChange,
   onSave,
+  returnFocusRef,
 }: RenameColumnDialogProps) {
   const { t } = useI18n();
   return (
@@ -33,6 +35,7 @@ export function RenameColumnDialog({
       onOpenChange={onOpenChange}
       title={t("column.renameDialogTitle")}
       icon={Pencil}
+      returnFocusRef={returnFocusRef}
       className="sm:max-w-sm"
       contentClassName="flex flex-col gap-3"
     >

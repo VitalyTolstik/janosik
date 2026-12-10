@@ -14,7 +14,9 @@ import {
   isAccountView,
 } from "@/utils/account-nav";
 
-export const WORKSPACE_SEARCH = "search";
+import { WORKSPACE_SEARCH } from "@/utils/search-params";
+
+export { WORKSPACE_SEARCH };
 export const BOARD_SETTINGS = "settings";
 export const WORKSPACE_BOARD = "workspaceBoard";
 export const COMMENT_HISTORY = "commentHistory";
@@ -150,9 +152,7 @@ export function clearBoardScreen(params: URLSearchParams) {
 }
 
 /**
- * Close the card layers without losing an epic it was opened from. A card
- * over an epic (`?epic=e&card=c`) returns to that epic; every other card
- * screen still closes to the board.
+ * Remove the card layers while retaining the surrounding epic for Back.
  */
 export function clearCardScreen(params: URLSearchParams) {
   for (const key of ["card", "comment", ATTACHMENT_PREVIEW, COMMENT_HISTORY])
