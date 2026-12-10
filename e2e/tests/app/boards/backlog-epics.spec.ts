@@ -172,7 +172,7 @@ for (const width of [390, 1440]) {
       await menu.click();
       const epicMenu = page.getByRole("dialog", { name: /Cards in Checkout/ });
       await expect(
-        epicMenu.getByRole("button", { name: "Document retry policy" }),
+        epicMenu.getByRole("link", { name: /Document retry policy$/ }),
       ).toBeVisible();
       await capture(page, testInfo, `backlog-${width}-${theme}-menu.png`);
       await page.keyboard.press("Escape");

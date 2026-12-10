@@ -58,6 +58,7 @@ import {
   EpicSubtaskForm,
   type EpicFormValues,
 } from "@/components/board/EpicForm";
+import { CardReference } from "@/components/board/CardReference";
 import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { EPIC_THEME } from "@/components/board/epic-theme";
@@ -74,6 +75,7 @@ import { cn } from "@/lib/utils";
 import { useBoardActions } from "@/store/BoardContext";
 import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
+import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import { userLabel } from "@/utils/avatar";
 import type { BacklogEpic } from "@/utils/backlog-rows";
 
@@ -177,10 +179,14 @@ function ChildRow({
     .filter((label): label is Board["labels"][number] => label !== undefined);
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => onOpen(card.id)}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+      <a
+        href={cardHref(board.id, card.id)}
+        onClick={(event) => {
+          if (shouldLeaveToBrowser(event)) return;
+          event.preventDefault();
+          onOpen(card.id);
+        }}
+        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-body hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
         data-testid="epic-detail-child"
         data-workspace-initial-focus={returnFocus ? "" : undefined}
       >
@@ -188,12 +194,7 @@ function ChildRow({
           className="size-3.5 shrink-0 text-muted-foreground"
           aria-hidden
         />
-        <span
-          className="min-w-0 flex-1 truncate text-ui-body"
-          title={card.title}
-        >
-          {card.title}
-        </span>
+        <CardReference issueKey={card.issueKey} title={card.title} />
         {labels.slice(0, 2).map((label) => (
           <span
             key={label.id}
@@ -211,7 +212,7 @@ function ChildRow({
             {t("epic.due", { date: formatDateOnly(card.dueDate, lang) })}
           </span>
         ) : null}
-      </button>
+      </a>
     </li>
   );
 }

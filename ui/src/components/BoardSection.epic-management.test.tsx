@@ -123,6 +123,7 @@ function epicBoard(): Board {
       b1: {
         id: "b1",
         title: "Retry declined payments",
+        issueKey: "CR-001",
         epicId: "active",
         labelIds: ["blue"],
         createdAt: 1,
@@ -485,9 +486,11 @@ describe("E4 epic management", () => {
     await user.click(
       within(groups[0]).getByRole("button", { name: /Backlog/ }),
     );
-    expect(
-      within(detail).getByRole("button", { name: /Retry declined payments/ }),
-    ).toBeVisible();
+    const child = within(detail).getByRole("link", {
+      name: /CR-001.*Retry declined payments/,
+    });
+    expect(child).toBeVisible();
+    expect(child).toHaveAttribute("href", "/board/e4-board?card=b1");
     const labels = within(detail).getByRole("list", { name: "Labels" });
     expect(within(labels).getAllByText("Checkout")).toHaveLength(1);
 

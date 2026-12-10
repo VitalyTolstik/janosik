@@ -47,9 +47,10 @@ async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
       updatedAt: 1,
     },
   });
+  const childId = randomUUID();
   await board.command({
     type: "ADD_CARD",
-    newCardId: randomUUID(),
+    newCardId: childId,
     columnId: backlog,
     title: isRu ? "Описать правила повторов" : "Document retry rules",
     epicId,
@@ -67,6 +68,7 @@ async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
     description,
     boardUrl,
     epicId,
+    childId,
     epicUrl: `${boardUrl}?epic=${epicId}`,
   };
 }
@@ -187,6 +189,55 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await detail.getByRole("button", { name: "Close", exact: true }).click();
   await expect(detail).toBeHidden();
   await expect(page).toHaveURL(filteredBoard);
+});
+
+test("keeps a subtask key visible on mobile and supports native tab navigation", async ({
+  board,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { childId, epicUrl } = await seedEpic(board);
+  const lookup = await board.api.get(
+    `/api/v1/boards/${board.id}/cards/${childId}`,
+  );
+  expect(lookup.ok()).toBe(true);
+  const {
+    card: { issueKey },
+  } = (await lookup.json()) as {
+    card: { issueKey: string };
+  };
+  expect(issueKey).toMatch(/^[A-Z0-9]+-[0-9]+$/);
+
+  await board.open(page);
+  await page.goto(epicUrl);
+  const epic = page.getByRole("dialog", {
+    name: "Payment retries during a temporary outage",
+  });
+  const backlog = epic.getByRole("button", { name: /Backlog/ });
+  if ((await backlog.getAttribute("aria-expanded")) === "false") {
+    await backlog.click();
+  }
+  const child = epic.getByRole("link", {
+    name: new RegExp(issueKey + ".*Document retry rules"),
+  });
+  const key = child.getByText(issueKey, { exact: true });
+  await expect(key).toBeVisible();
+  expect(await key.evaluate((node) => node.scrollWidth)).toBe(
+    await key.evaluate((node) => node.clientWidth),
+  );
+
+  const opened = page.context().waitForEvent("page");
+  await child.click({ button: "middle" });
+  const tab = await opened;
+  await expect(tab.getByRole("dialog", { name: "Card details" })).toBeVisible();
+  await tab.close();
+  await expect(epic).toBeVisible();
+
+  await child.focus();
+  await child.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Card details" }),
+  ).toBeVisible();
 });
 
 test("Back from a child restores its epic and Close dismisses both screens", async ({
@@ -316,7 +367,7 @@ test("restores scroll and row focus for each historical visit to an epic", async
   const scroll = epic.locator('[data-workspace-scroll="self"]');
   const group = epic.getByRole("button", { name: /^History 30/ });
   const child = (index: number) =>
-    epic.getByRole("button", { name: `History child ${index}`, exact: true });
+    epic.getByRole("link", { name: new RegExp(`History child ${index}$`) });
 
   const openVisit = async (index: number) => {
     if ((await group.getAttribute("aria-expanded")) === "false")

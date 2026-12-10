@@ -2,6 +2,7 @@ import { Ban, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { CardReference } from "@/components/board/CardReference";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
 import {
   Popover,
@@ -270,6 +271,7 @@ function LinkedCardRow({
           target?.archivedAt !== undefined && "opacity-60",
         )}
         onClick={(event) => {
+          if (!row.live) return;
           // Left click only; modifier clicks keep the browser's behavior
           // (new tab) and default is what the new tab navigates to.
           if (shouldLeaveToBrowser(event)) return;
@@ -281,7 +283,7 @@ function LinkedCardRow({
           event.stopPropagation();
         }}
       >
-        <span className="min-w-0 flex-1 truncate">{row.title}</span>
+        <CardReference issueKey={target?.issueKey} title={row.title} />
         {columnTitle ? (
           <span className="max-w-20 shrink-0 truncate text-ui-meta text-muted-foreground/70">
             {columnTitle}

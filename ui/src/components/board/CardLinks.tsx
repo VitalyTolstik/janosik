@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowUpRight, CornerDownLeft, Link2, X } from "lucide-react";
 
+import { CardReference } from "@/components/board/CardReference";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,7 +22,6 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import { useBoardActions } from "@/store/BoardContext";
-import { splitHighlight } from "@/utils/filter";
 import {
   boardCardIds,
   cardLinkIndex,
@@ -381,7 +381,10 @@ export function CardLinks({
                           title={target?.title}
                         >
                           <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                          <span className="truncate">{row.title}</span>
+                          <CardReference
+                            issueKey={target?.issueKey}
+                            title={row.title}
+                          />
                         </a>
                       ) : (
                         <span
@@ -486,7 +489,11 @@ export function CardLinks({
                       onClick={() => pick(hit)}
                     >
                       <Link2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <HighlightedTitle title={hit.title} query={query} />
+                      <CardReference
+                        issueKey={hit.issueKey}
+                        title={hit.title}
+                        query={query}
+                      />
                       <span className="ml-auto flex shrink-0 items-center gap-1 text-ui-meta text-muted-foreground">
                         <ColumnChip cardId={hit.id} board={board} />
                         {index === cursor ? (
@@ -517,23 +524,6 @@ function ColumnChip({ cardId, board }: { cardId: string; board: Board }) {
   const column = board.columns.find((col) => col.cardIds.includes(cardId));
   if (!column) return <span>{t("archive.title")}</span>;
   return <span className="max-w-24 truncate">{column.title}</span>;
-}
-
-function HighlightedTitle({ title, query }: { title: string; query?: string }) {
-  if (!query?.trim()) return <span className="truncate">{title}</span>;
-  return (
-    <span className="truncate">
-      {splitHighlight(title, query).map((segment, index) =>
-        typeof segment === "string" ? (
-          <span key={index}>{segment}</span>
-        ) : (
-          <mark key={index} className="rounded-sm bg-primary/20">
-            {segment.text}
-          </mark>
-        ),
-      )}
-    </span>
-  );
 }
 
 /**

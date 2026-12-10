@@ -76,6 +76,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { CardReference } from "@/components/board/CardReference";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useToast } from "@/components/Toast";
@@ -534,9 +535,11 @@ function CardContextMenuBody({
                     onClick={() => linkPick(target)}
                     data-testid={`ctx-link-target-${target.id}`}
                   >
-                    <span className="min-w-0 flex-1 truncate">
-                      {target.title}
-                    </span>
+                    <CardReference
+                      issueKey={target.issueKey}
+                      title={target.title}
+                      query={linkQuery}
+                    />
                     <span className="shrink-0 text-ui-meta text-muted-foreground">
                       {columnTitleOf(target.id)}
                     </span>
