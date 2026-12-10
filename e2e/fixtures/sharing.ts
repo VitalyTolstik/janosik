@@ -4,8 +4,8 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { test as authTest, expect, login } from "./auth.js";
-import { expectAppShell, openShare } from "../helpers/header.js";
+import { test as authTest, expect, prepareAppSession } from "./auth.js";
+import { openShare } from "../helpers/header.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
 type Share = {
@@ -37,17 +37,11 @@ type Sharing = {
 export const test = authTest.extend<{ sharing: Sharing }>({
   sharing: async ({ playwright, createUser, testIp }, use) => {
     const user = await createUser();
-    const client = await playwright.request.newContext({
-      baseURL: siteUrl,
-      extraHTTPHeaders: { "X-Forwarded-For": testIp },
-    });
-    const loginResponse = await client.post("/api/v1/auth/login", {
-      data: user,
-    });
-    expect(loginResponse.ok()).toBeTruthy();
-    const { accessToken } = (await loginResponse.json()) as {
-      accessToken: string;
-    };
+    const { accessToken, openBrowserSession } = await prepareAppSession(
+      playwright,
+      user,
+      testIp,
+    );
     const api = await playwright.request.newContext({
       baseURL: siteUrl,
       extraHTTPHeaders: {
@@ -55,7 +49,6 @@ export const test = authTest.extend<{ sharing: Sharing }>({
         Authorization: `Bearer ${accessToken}`,
       },
     });
-    await client.dispose();
     const created = await api.post("/api/v1/boards", {
       data: { title: `Sharing ${randomUUID()}` },
     });
@@ -88,8 +81,7 @@ export const test = authTest.extend<{ sharing: Sharing }>({
       cardId,
       api,
       openOwner: async (page) => {
-        await login(page, user);
-        await expectAppShell(page);
+        await openBrowserSession(page);
         await page.goto(new URL(`board/${boardId}`, appUrl).href);
         const loaded = page.waitForResponse(
           (response) =>

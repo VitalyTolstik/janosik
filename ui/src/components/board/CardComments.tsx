@@ -963,7 +963,15 @@ export function CardComments({
   }, [focusId]);
 
   useEffect(() => {
-    if (!focusId || !loaded || status !== "ready" || nextCursor === null) {
+    // A deep link pages through All after its first page has replaced the
+    // filtered list. Both lists can have the same cursor for different rows.
+    if (
+      !focusId ||
+      status !== "ready" ||
+      filtering ||
+      loadedKind !== undefined ||
+      nextCursor === null
+    ) {
       return;
     }
     if (
@@ -987,10 +995,11 @@ export function CardComments({
       if (!ok) focusAutoStuckRef.current = focusId;
     });
   }, [
+    filtering,
     focusId,
     handleShowOlder,
     items,
-    loaded,
+    loadedKind,
     loadingOlder,
     nextCursor,
     status,
@@ -998,8 +1007,9 @@ export function CardComments({
 
   const focusMissing =
     focusId !== undefined &&
-    loaded &&
     status === "ready" &&
+    !filtering &&
+    loadedKind === undefined &&
     nextCursor === null &&
     !loadingOlder &&
     !items.some((comment) => comment.id === focusId);

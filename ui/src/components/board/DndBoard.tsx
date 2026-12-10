@@ -49,6 +49,7 @@ import { EPIC_THEME } from "@/components/board/epic-theme";
 import type { EpicCollapse } from "@/hooks/use-epic-collapse";
 import type { EpicSurfaceHandler } from "@/utils/epic-actions";
 import {
+  BACKLOG_BODY_DROP_ID,
   buildBacklogRows,
   OTHER_CARDS_DROP_ID,
   type BacklogEpic,
@@ -308,7 +309,7 @@ export function DndBoard({
       }
 
       const pointer = args.pointerCoordinates;
-      const pointerIntersections = pointerWithin(args).filter(({ id }) => {
+      const visiblePointerHits = pointerWithin(args).filter(({ id }) => {
         if (typeof id !== "number" || !pointer) return true;
         const data = args.droppableContainers.find((c) => c.id === id)?.data
           .current;
@@ -318,11 +319,16 @@ export function DndBoard({
         // A long virtualized epic can extend beyond the visible scroller.
         return !rect || (pointer.y >= rect.top && pointer.y <= rect.bottom);
       });
+      const pointerIntersections = visiblePointerHits.filter(
+        ({ id }) => id !== BACKLOG_BODY_DROP_ID,
+      );
       const intersections =
         pointerIntersections.length > 0
           ? pointerIntersections
           : rectIntersection(args).filter(
-              ({ id }) => !pointer || typeof id === "string",
+              ({ id }) =>
+                id !== BACKLOG_BODY_DROP_ID &&
+                (!pointer || typeof id === "string"),
             );
       const specialTarget = pointerIntersections.find(
         ({ id }) => typeof id === "number",
@@ -349,6 +355,16 @@ export function DndBoard({
           activeHit?.id ??
           backlogColumnId ??
           firstHit;
+      }
+
+      // A gap in the virtualized Backlog has no card droppable. The column
+      // itself sits outside the scroller, so use the list as the fallback
+      // there to keep dnd-kit's scrollable ancestor during a held drag.
+      if (
+        firstHit === backlogColumnId &&
+        visiblePointerHits.some(({ id }) => id === BACKLOG_BODY_DROP_ID)
+      ) {
+        firstHit = BACKLOG_BODY_DROP_ID;
       }
 
       if (firstHit != null) {
@@ -570,7 +586,10 @@ export function DndBoard({
       // firing while `over` stays the same card, so the draft alone can be
       // one slot stale — dragEnd's arrayMove fixes exactly that.
       const cols = current.columns;
-      const overId = event.over?.id;
+      const overId =
+        event.over?.id === BACKLOG_BODY_DROP_ID
+          ? backlogColumnId
+          : event.over?.id;
       if (overId === undefined) return; // No valid target; discard the draft.
       const epicTarget =
         typeof overId === "number" ? epicDrops.get(overId) : undefined;

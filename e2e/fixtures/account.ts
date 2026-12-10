@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { test as authTest, expect, login } from "./auth.js";
+import { test as authTest, expect, prepareAppSession } from "./auth.js";
 import { expectAppShell } from "../helpers/header.js";
-import { siteUrl } from "../helpers/urls.js";
+import { appUrl, siteUrl } from "../helpers/urls.js";
 
 export type AccountUser = { email: string; password: string };
 
@@ -12,7 +12,7 @@ type Account = {
   user: AccountUser;
   /** Session-authenticated API client for setup and assertions. */
   api: APIRequestContext;
-  /** Sign in through the UI and wait for the account trigger. */
+  /** Open the app with this test’s session and wait for the shell. */
   open: (page: Page) => Promise<void>;
   createBoard: (title?: string) => Promise<string>;
   createToken: (name?: string) => Promise<CreatedToken>;
@@ -27,14 +27,11 @@ type Account = {
 export const test = authTest.extend<{ account: Account }>({
   account: async ({ playwright, createUser, testIp }, use) => {
     const user = await createUser();
-    const client = await playwright.request.newContext({
-      baseURL: siteUrl,
-      extraHTTPHeaders: { "X-Forwarded-For": testIp },
-    });
-    const logged = await client.post("/api/v1/auth/login", { data: user });
-    expect(logged.ok()).toBeTruthy();
-    const { accessToken } = (await logged.json()) as { accessToken: string };
-    await client.dispose();
+    const { accessToken, openBrowserSession } = await prepareAppSession(
+      playwright,
+      user,
+      testIp,
+    );
 
     const api = await playwright.request.newContext({
       baseURL: siteUrl,
@@ -48,7 +45,8 @@ export const test = authTest.extend<{ account: Account }>({
         user,
         api,
         open: async (page) => {
-          await login(page, user);
+          await openBrowserSession(page);
+          await page.goto(appUrl);
           await expectAppShell(page);
         },
         createBoard: async (title = `Account board ${randomUUID()}`) => {

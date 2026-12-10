@@ -10,7 +10,7 @@
 # Run:    see docker-compose.yml (app + postgres + redis).
 
 # ---------------------------------------------------------------- build ----
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS dependencies
 WORKDIR /app
 
 # openssl must be present when `prisma generate` runs, so the generated query
@@ -30,26 +30,36 @@ COPY backend/package.json backend/package.json
 COPY e2e/package.json e2e/package.json
 RUN npm ci
 
-# Sources. Symlinks (backend/src/shared → ../../shared/src) are preserved by
-# COPY and resolve inside the build context.
-COPY . .
+# The artifacts depend on separate source trees. BuildKit can compile them
+# together, and a change to one workspace leaves the others cached.
+FROM dependencies AS backend-build
+COPY shared/ ./shared/
+# The backend's shared-source symlink resolves inside this stage.
+COPY backend/ ./backend/
+RUN npm run build -w backend
 
-# The marketing site is baked with the app's sub-path (`/app/`) and a
-# reserved build-time origin for canonical/OG tags. At startup the server
-# materializes those URLs using PUBLIC_ORIGIN, without modifying this image.
+FROM dependencies AS ui-build
+COPY shared/ ./shared/
+COPY brand/ ./brand/
+COPY ui/ ./ui/
+# Stamped into the SPA's version.json when supplied by the release build.
+ARG GIT_COMMIT=
+RUN UI_BASE=/app/ npm run build -w ui
+
+FROM dependencies AS site-build
+COPY brand/ ./brand/
+COPY site/ ./site/
+# The API replaces the reserved origin in canonical and OG URLs at startup.
 ARG SITE_URL=https://site-origin.invalid
 ARG PUBLIC_APP_URL=/app/
-# The commit the image was built from — stamped into the app's `version.json`
-# and reported by the master panel. Pass with `--build-arg GIT_COMMIT=$(git rev-parse HEAD)`.
-ARG GIT_COMMIT=
 ENV SITE_URL=${SITE_URL} PUBLIC_APP_URL=${PUBLIC_APP_URL}
+RUN npm run build -w site
 
-# `npm run build -w backend` runs `prisma generate` (prebuild) and compiles the
-# backend + the inlined shared sources; `-w ui` builds the app under `/app/`;
-# `-w site` builds the marketing site + docs at the root.
-RUN npm run build -w backend \
-  && UI_BASE=/app/ npm run build -w ui \
-  && npm run build -w site
+# Prune outside the final image so the discarded development dependencies
+# never become a distributed image layer. Carry the generated Prisma client.
+FROM dependencies AS runtime-dependencies
+COPY --from=backend-build /app/node_modules/.prisma ./node_modules/.prisma
+RUN npm prune --omit=dev && mkdir -p backend/node_modules
 
 # -------------------------------------------------------------- runtime ----
 FROM node:24-bookworm-slim AS runtime
@@ -73,19 +83,17 @@ COPY ui/package.json ui/package.json
 COPY site/package.json site/package.json
 COPY backend/package.json backend/package.json
 COPY e2e/package.json e2e/package.json
-COPY --from=build /app/node_modules ./node_modules
-# Now that everything is built, drop dev-only dependencies (typescript, jest,
-# the whole UI toolchain) to slim the image.
-RUN npm prune --omit=dev
+COPY --from=runtime-dependencies /app/node_modules ./node_modules
+COPY --from=runtime-dependencies /app/backend/node_modules ./backend/node_modules
 
-COPY --from=build /app/backend/dist ./backend/dist
-COPY --from=build /app/backend/prisma ./backend/prisma
+COPY --from=backend-build /app/backend/dist ./backend/dist
+COPY --from=backend-build /app/backend/prisma ./backend/prisma
 # The master-account CLI (create/list/re-key an admin) — the only way to make
 # a master, run in the container: `docker compose exec app node /app/backend/scripts/admin-cli.cjs …`.
-COPY --from=build /app/backend/scripts ./backend/scripts
+COPY --from=backend-build /app/backend/scripts ./backend/scripts
 # The app (SPA) is served under `/app/`; the marketing site + docs at `/`.
-COPY --from=build /app/ui/dist ./public
-COPY --from=build /app/site/dist ./site
+COPY --from=ui-build /app/ui/dist ./public
+COPY --from=site-build /app/site/dist ./site
 COPY deploy/errors ./deploy/errors
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh \

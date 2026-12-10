@@ -17,6 +17,7 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import { useEpicCollapse } from "@/hooks/use-epic-collapse";
 import {
+  BACKLOG_BODY_DROP_ID,
   buildBacklogRows,
   collectBacklogEpics,
   OTHER_CARDS_DROP_ID,
@@ -245,7 +246,7 @@ describe("DndBoard drag orchestration (T-6)", () => {
     expect(snapshot().membership["card-3"]).toBe("card-1");
   });
 
-  it.each([OTHER_CARDS_DROP_ID, "card-1"])(
+  it.each([OTHER_CARDS_DROP_ID, BACKLOG_BODY_DROP_ID, "card-1"])(
     "detaches a Doing child dropped on Backlog ordinary target %s",
     (target) => {
       seedBoard(true);

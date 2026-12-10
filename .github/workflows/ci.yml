@@ -5,8 +5,14 @@ on:
     branches: [main]
     tags: ["v*", "mcp-v*"]
   pull_request:
+  schedule:
+    - cron: "20 2 * * *"
   workflow_dispatch:
     inputs:
+      nightly_e2e:
+        description: Run the full browser suite with zero retries and the separate quarantine lane
+        type: boolean
+        default: false
       demo_task176_integration:
         description: Run the destructive TASK-176 fixture suite on a dedicated PostgreSQL service
         type: boolean
@@ -14,12 +20,15 @@ on:
 
 # One run per ref: a new push cancels the previous, still-running check.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.nightly_e2e) && 'nightly' || 'checks' }}
   cancel-in-progress: true
 
 # Least privilege — the workflow only reads the repository.
 permissions:
   contents: read
+
+env:
+  E2E_NIGHTLY: ${{ (github.event_name == 'schedule' || inputs.nightly_e2e) && '1' || '0' }}
 
 jobs:
   ci-scope:
@@ -114,7 +123,7 @@ jobs:
         run: npm run build -w ui
 
       - name: CI scope tests
-        run: node --test scripts/ci/docs-only.test.mjs
+        run: node --test scripts/ci/docs-only.test.mjs e2e/quarantine.test.mjs
 
       - name: Site tests
         run: npm run test -w site
@@ -431,6 +440,55 @@ jobs:
             e2e/test-results/
           if-no-files-found: ignore
 
+  browser-e2e-quarantine:
+    if: github.event_name == 'schedule' || inputs.nightly_e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      E2E_IMAGE: janosik-e2e-local:quarantine-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check quarantine registry
+        id: inventory
+        run: |
+          count=$(node e2e/quarantine.ts)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "Active e2e quarantine tickets: $count" >> "$GITHUB_STEP_SUMMARY"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.inventory.outputs.count != '0'
+      - name: Build and load e2e image
+        if: steps.inventory.outputs.count != '0'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.E2E_IMAGE }}
+          cache-from: type=gha,scope=janosik-e2e-amd64
+      - run: npm ci
+        if: steps.inventory.outputs.count != '0'
+      - name: Install Chromium
+        if: steps.inventory.outputs.count != '0'
+        run: bash scripts/ci/install-chromium.sh
+      - name: Run quarantined browser tests
+        id: quarantine
+        if: steps.inventory.outputs.count != '0'
+        run: bash e2e/run-quarantine.sh
+      - name: Upload quarantine reports and traces
+        if: always() && steps.quarantine.outcome != 'skipped' && steps.quarantine.outcome != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-e2e-quarantine
+          path: |
+            e2e/playwright-report-quarantine-*/
+            e2e/test-results-quarantine-*/
+          if-no-files-found: ignore
+
   browser-e2e-shard:
     needs: ci-scope
     if: needs.ci-scope.outputs.docs_only != 'true'
@@ -681,7 +739,7 @@ jobs:
   # are committed, so this only re-renders on a version tag or a manual run, and
   # uploads them as an artifact to compare against what is committed.
   video:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'workflow_dispatch' && !inputs.nightly_e2e) || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

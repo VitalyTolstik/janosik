@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { readQuarantine } from "./quarantine.js";
 
 /**
  * Browser suites (TASK-162):
@@ -36,9 +37,16 @@ const filter = mailDisabled
           testIgnore: ["**/mail-disabled.spec.ts", "**/admin/**"],
         };
 
+const quarantineOnly = process.env.E2E_QUARANTINE === "only";
+const { pattern: quarantined } = readQuarantine();
+const strict = globalAdmin || process.env.E2E_NIGHTLY === "1" || quarantineOnly;
+
 export default defineConfig({
   testDir: "./tests",
   ...filter,
+  ...(quarantineOnly
+    ? { grep: quarantined ?? /(?!)/u }
+    : { grepInvert: quarantined }),
   fullyParallel: !globalAdmin,
   workers: globalAdmin ? 1 : process.env.CI ? 4 : undefined,
   // The lifecycle flows in cards/ and boards/ are long (create, archive,
@@ -46,7 +54,7 @@ export default defineConfig({
   // loaded CI runner once the shared stack warms up.
   timeout: 60_000,
   forbidOnly: !!process.env.CI,
-  retries: globalAdmin ? 0 : process.env.CI ? 1 : 0,
+  retries: !strict && process.env.CI ? 1 : 0,
   reporter: [
     ["list"],
     [

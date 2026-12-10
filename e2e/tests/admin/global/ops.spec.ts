@@ -119,18 +119,31 @@ test("S10: a per-user rate limit returns 429 until it is cleared", async ({
     await page.getByTestId("admin-ops-peruser").fill("2");
     await page.getByTestId("admin-ops-rate-limit-save").click();
     await expectToast(page, "Saved");
-    // The interceptor caches the setting for up to five seconds.
-    await page.waitForTimeout(5_500);
-
-    expect((await api.get("/api/v1/boards")).status()).toBe(200);
-    expect((await api.get("/api/v1/boards")).status()).toBe(200);
-    expect((await api.get("/api/v1/boards")).status()).toBe(429);
+    // Wait until the interceptor's cached setting is applied to user requests.
+    await expect
+      .poll(
+        async () => {
+          const statuses: number[] = [];
+          for (let index = 0; index < 3; index += 1) {
+            statuses.push((await api.get("/api/v1/boards")).status());
+          }
+          return statuses;
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual([200, 200, 429]);
   } finally {
     await admin.put("/api/v1/admin/ops", { data: { perUserRateLimit: null } });
   }
-  await page.waitForTimeout(5_500);
-  expect((await api.get("/api/v1/boards")).status()).toBe(200);
-  await api.dispose();
+  try {
+    await expect
+      .poll(async () => (await api.get("/api/v1/boards")).status(), {
+        timeout: 10_000,
+      })
+      .toBe(200);
+  } finally {
+    await api.dispose();
+  }
 });
 
 test("S11: retention purge removes an aged soft-deleted card", async ({

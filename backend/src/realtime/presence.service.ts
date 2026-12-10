@@ -12,6 +12,7 @@ import type {
   PresenceUser,
   UserAvatarColor,
 } from "@janosik/shared";
+import { env } from "../config/env";
 import { RealtimeService } from "./realtime.service";
 
 /**
@@ -32,10 +33,13 @@ export function clientIdTaken(): ConflictException {
  * the TTL covers half-open sockets no FIN ever reaches — the honest bound
  * the roadmap promises ("отвалившийся клиент исчезает за ≤60 с").
  */
-export const PRESENCE_TTL_MS = 60_000;
+export const PRESENCE_TTL_MS = env.PRESENCE_TTL_MS;
 
 /** Cadence of the stale-session sweep. */
-export const PRESENCE_SWEEP_MS = 15_000;
+export const PRESENCE_SWEEP_MS = Math.max(
+  100,
+  Math.min(15_000, Math.floor(PRESENCE_TTL_MS / 4)),
+);
 
 /** Identity the auth layer knows about a connection. */
 export interface PresenceIdentity {

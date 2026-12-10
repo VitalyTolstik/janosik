@@ -10,7 +10,9 @@ test("a lapsed invitation disappears from the bell and cannot be accepted", asyn
   const pending = await partner.invitations();
   expect(pending).toHaveLength(1);
 
-  await partnerBrowser.page.waitForTimeout(4_000);
+  await expect
+    .poll(() => partner.invitations(), { timeout: 10_000 })
+    .toEqual([]);
   await partnerBrowser.page.reload();
   await expect(
     partnerBrowser.page.getByTestId("notifications-bell"),

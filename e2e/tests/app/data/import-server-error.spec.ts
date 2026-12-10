@@ -1,4 +1,5 @@
 import { test, expect } from "@/fixtures/data.js";
+import { chooseImportFile } from "@/helpers/data.js";
 
 test("reports a server failure without a success toast", async ({
   page,
@@ -21,15 +22,15 @@ test("reports a server failure without a success toast", async ({
     });
   });
 
-  const rejected = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/v1/boards/import" &&
-      response.request().method() === "POST",
-  );
-  await page
-    .locator('input[name="import-file"]')
-    .setInputFiles(importable.file);
-  expect((await rejected).status()).toBe(500);
+  const [rejected] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/v1/boards/import" &&
+        response.request().method() === "POST",
+    ),
+    chooseImportFile(page, importable.file),
+  ]);
+  expect(rejected.status()).toBe(500);
 
   await expect(
     page.getByRole("status").filter({ hasText: "Import failed" }),

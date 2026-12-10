@@ -9,6 +9,12 @@ import { appUrl, siteUrl } from "../helpers/urls.js";
 
 export const password = "e2e-password-123";
 type User = { email: string; password: string };
+type PlaywrightApi = typeof import("playwright-core");
+
+interface AppSession {
+  accessToken: string;
+  openBrowserSession: (page: Page) => Promise<void>;
+}
 type Fixtures = {
   testIp: string;
   admin: APIRequestContext;
@@ -91,6 +97,54 @@ export async function signInThroughApi(page: Page, user: User) {
   );
   expect(response.ok(), "could not start a browser session").toBe(true);
 }
+export async function loginState(
+  playwright: PlaywrightApi,
+  user: User,
+  ip: string,
+) {
+  const request = await playwright.request.newContext({
+    baseURL: siteUrl,
+    extraHTTPHeaders: { "X-Forwarded-For": ip },
+  });
+  try {
+    const response = await request.post("/api/v1/auth/login", { data: user });
+    expect(response.ok(), "could not prepare an app session").toBe(true);
+    const { accessToken } = (await response.json()) as { accessToken: string };
+    const storageState = await request.storageState();
+    expect(
+      storageState.cookies.length,
+      "app login must supply session cookies",
+    ).toBeGreaterThan(0);
+    return { accessToken, storageState };
+  } finally {
+    await request.dispose();
+  }
+}
+
+/**
+ * Seed a fresh identity with one HTTP login. Setup uses the access token,
+ * and the first browser context receives the refresh cookie from the same
+ * login. Refresh cookies rotate, so subsequent contexts get a fresh login
+ * and every test keeps its own identity.
+ */
+export async function prepareAppSession(
+  playwright: PlaywrightApi,
+  user: User,
+  ip: string,
+): Promise<AppSession> {
+  const { accessToken, storageState } = await loginState(playwright, user, ip);
+  let initialCookies = storageState.cookies;
+  return {
+    accessToken,
+    openBrowserSession: async (page) => {
+      const cookies = initialCookies;
+      initialCookies = [];
+      if (cookies.length > 0) await page.context().addCookies(cookies);
+      else await signInThroughApi(page, user);
+    },
+  };
+}
+
 export async function enterCode(page: Page, code: string) {
   const inputs = page.getByTestId("email-verify-code").locator("input");
   for (let i = 0; i < code.length; i++) await inputs.nth(i).fill(code[i]);

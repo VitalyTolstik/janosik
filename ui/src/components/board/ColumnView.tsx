@@ -1,4 +1,4 @@
-import { useDroppable } from "@dnd-kit/core";
+import { useDndContext, useDroppable } from "@dnd-kit/core";
 import {
   SortableContext,
   useSortable,
@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { AddCardZone } from "@/components/board/AddCardZone";
@@ -33,6 +34,7 @@ import {
 } from "@/components/ui/popover";
 import type { EpicCollapse } from "@/hooks/use-epic-collapse";
 import {
+  BACKLOG_BODY_DROP_ID,
   epicChildrenId,
   type BacklogEpic,
   type BacklogRows,
@@ -74,6 +76,26 @@ import {
 const NO_IDS: string[] = [];
 const EPIC_GROUP_SURFACE =
   "border-x border-(--epic-border) bg-(--epic-surface)";
+
+function BacklogDropList({
+  children,
+  scrollViewport,
+}: {
+  children: ReactNode;
+  scrollViewport: RefObject<HTMLDivElement | null>;
+}) {
+  const { activatorEvent } = useDndContext();
+  const { setNodeRef } = useDroppable({
+    id: BACKLOG_BODY_DROP_ID,
+    data: { scrollViewport },
+    disabled: activatorEvent === null || activatorEvent.type === "keydown",
+  });
+  return (
+    <ul className="py-1" data-testid="backlog-rows" ref={setNodeRef}>
+      {children}
+    </ul>
+  );
+}
 
 interface ColumnViewProps {
   column: Column;
@@ -820,9 +842,9 @@ function ColumnViewBody({
               items={backlog.ungroupedCardIds}
               strategy={verticalListSortingStrategy}
             >
-              <ul className="py-1" data-testid="backlog-rows">
+              <BacklogDropList scrollViewport={scrollRef}>
                 {renderBacklogRows(backlog)}
-              </ul>
+              </BacklogDropList>
             </SortableContext>
           ) : count === 0 && inlineAnchor === undefined ? (
             <ul className="flex flex-col pt-3">

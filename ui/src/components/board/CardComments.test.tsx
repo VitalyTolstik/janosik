@@ -1167,16 +1167,22 @@ describe("CardComments", () => {
     const server = new FakeServer([seedBoard()]);
     server.seedComments(
       "card-1",
-      Array.from({ length: 51 }, (_, index) =>
+      Array.from({ length: 55 }, (_, index) =>
         comment({
           id: `comment-${index}`,
           text: `Comment ${index}`,
-          kind: index === 50 ? "blocker" : "note",
+          kind: index === 54 ? "blocker" : "note",
           createdAt: 1_700_000_000_000 - index,
         }),
       ),
     );
-    const view = renderComments(server);
+    const requests: URLSearchParams[] = [];
+    const handler: FetchHandler = (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/comments")) requests.push(url.searchParams);
+      return server.handle(input, init);
+    };
+    const view = renderComments(server, false, handler);
 
     await screen.findByText("Comment 0");
     fireEvent.click(screen.getByTestId("comment-filter-note"));
@@ -1186,15 +1192,20 @@ describe("CardComments", () => {
         "true",
       ),
     );
-    expect(screen.queryByText("Comment 50")).toBeNull();
+    expect(screen.queryByText("Comment 54")).toBeNull();
 
-    act(() => view.setFocus("comment-50"));
+    act(() => view.setFocus("comment-54"));
 
-    expect(await screen.findByText("Comment 50")).toBeInTheDocument();
+    expect(await screen.findByText("Comment 54")).toBeInTheDocument();
     expect(screen.getByTestId("comment-filter-all")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+    expect(
+      requests
+        .filter((params) => params.has("cursor"))
+        .map((params) => params.get("kind")),
+    ).toEqual([null]);
     await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 

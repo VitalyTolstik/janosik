@@ -4,7 +4,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { test as boardTest, expect } from "./board.js";
-import { randomIp, signInThroughApi } from "./auth.js";
+import { randomIp, prepareAppSession } from "./auth.js";
 import { expectAppShell } from "../helpers/header.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
@@ -57,18 +57,11 @@ export const test = boardTest.extend<{
   },
   partner: async ({ board, createUser, partnerIp, playwright }, use) => {
     const user = await createUser();
-    const client = await playwright.request.newContext({
-      baseURL: siteUrl,
-      extraHTTPHeaders: { "X-Forwarded-For": partnerIp },
-    });
-    let accessToken: string;
-    try {
-      const logged = await client.post("/api/v1/auth/login", { data: user });
-      expect(logged.ok()).toBeTruthy();
-      ({ accessToken } = (await logged.json()) as { accessToken: string });
-    } finally {
-      await client.dispose();
-    }
+    const { accessToken, openBrowserSession } = await prepareAppSession(
+      playwright,
+      user,
+      partnerIp,
+    );
 
     const api = await playwright.request.newContext({
       baseURL: siteUrl,
@@ -131,7 +124,7 @@ export const test = boardTest.extend<{
           return boards.find((item) => item.id === board.id)?.role;
         },
         open: async (page) => {
-          await signInThroughApi(page, user);
+          await openBrowserSession(page);
           await page.goto(appUrl);
           await expectAppShell(page);
         },

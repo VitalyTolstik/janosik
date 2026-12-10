@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { test as authTest, expect, signInThroughApi } from "./auth.js";
+import { test as authTest, expect, prepareAppSession } from "./auth.js";
 import { appUrl, siteUrl } from "../helpers/urls.js";
 
 export type BoardFixture = {
@@ -20,18 +20,11 @@ export type BoardFixture = {
 export const test = authTest.extend<{ board: BoardFixture }>({
   board: async ({ playwright, createUser, testIp }, use) => {
     const user = await createUser();
-    const client = await playwright.request.newContext({
-      baseURL: siteUrl,
-      extraHTTPHeaders: { "X-Forwarded-For": testIp },
-    });
-    let accessToken: string;
-    try {
-      const logged = await client.post("/api/v1/auth/login", { data: user });
-      expect(logged.ok()).toBeTruthy();
-      ({ accessToken } = (await logged.json()) as { accessToken: string });
-    } finally {
-      await client.dispose();
-    }
+    const { accessToken, openBrowserSession } = await prepareAppSession(
+      playwright,
+      user,
+      testIp,
+    );
     const api = await playwright.request.newContext({
       baseURL: siteUrl,
       extraHTTPHeaders: {
@@ -67,7 +60,7 @@ export const test = authTest.extend<{ board: BoardFixture }>({
         email: me.email,
         command,
         open: async (page) => {
-          await signInThroughApi(page, user);
+          await openBrowserSession(page);
           await page.goto(new URL(`board/${id}`, appUrl).href);
           await expect(
             page.getByRole("button", { name: "Switch board" }),
