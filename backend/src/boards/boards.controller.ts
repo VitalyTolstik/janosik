@@ -416,12 +416,18 @@ export class BoardsController {
     @CurrentUser() user: AuthUser,
     @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @Query("q") q?: unknown,
+    @Query("references") references?: unknown,
   ): Promise<WorkspaceSearchResult> {
-    return this.boards.searchMatchesAcrossBoards(
-      user.id,
-      searchQuery(q),
-      principal?.tokenScope?.boardId,
-    );
+    const query = searchQuery(q);
+    const boardScope = principal?.tokenScope?.boardId;
+    if (references === "1") {
+      return this.boards.searchReferencesAcrossBoards(
+        user.id,
+        query,
+        boardScope,
+      );
+    }
+    return this.boards.searchMatchesAcrossBoards(user.id, query, boardScope);
   }
 
   /**

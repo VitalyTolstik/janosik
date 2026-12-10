@@ -1425,11 +1425,23 @@ export interface WorkspaceEpicKeyMatch {
   boardTitle: string;
 }
 
+interface WorkspaceReferenceBase {
+  id: string;
+  title: string;
+  boardId: string;
+  boardTitle: string;
+}
+
+export type WorkspaceReferenceMatch = WorkspaceReferenceBase &
+  ({ kind: "card"; issueKey?: string } | { kind: "epic"; issueNumber: number });
+
 /** `GET /boards/search?q=` — bounded to live memberships (TASK-177.13). */
 export interface WorkspaceSearchResult {
   /** Newest first, deduped per board/card/kind, capped at 200. */
   matches: WorkspaceSearchMatch[];
   epicKeyMatches?: WorkspaceEpicKeyMatch[];
+  /** Identity matches returned when references=1. */
+  referenceMatches?: WorkspaceReferenceMatch[];
   /** Distinct board/card/kind matches before the cap. */
   total: number;
   /** Whether `total` exceeds the returned `matches`. */

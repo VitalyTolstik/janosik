@@ -1120,6 +1120,19 @@ describe("Activity & comments API (e2e)", () => {
         truncated: false,
       });
 
+      const reference = await server()
+        .get("/api/v1/boards/search?q=search%20board&references=1")
+        .set(auth(memberToken))
+        .expect(200);
+      expect(reference.body.referenceMatches).toEqual([
+        expect.objectContaining({ kind: "card", id: cardId, boardId }),
+      ]);
+      const outsiderReferences = await server()
+        .get("/api/v1/boards/search?q=search%20board&references=1")
+        .set(auth(strangerToken))
+        .expect(200);
+      expect(outsiderReferences.body.referenceMatches).toEqual([]);
+
       // TASK-200.9: the read model hides description/checklist text, so the
       // palette's single cross-board request also matches those fields.
       const content = await boardWithCard("Palette content", "content");
@@ -1450,6 +1463,14 @@ describe("Activity & comments API (e2e)", () => {
         .expect(200);
       expect(result.body.matches).toHaveLength(1);
       expect(result.body.matches[0].boardId).toBe(first.boardId);
+
+      const references = await server()
+        .get("/api/v1/boards/search?q=pat%20scope&references=1")
+        .set(auth(scopedToken))
+        .expect(200);
+      expect(references.body.referenceMatches).toEqual([
+        expect.objectContaining({ kind: "card", boardId: first.boardId }),
+      ]);
     });
 
     it("omits a soft-deleted board from the workspace search", async () => {

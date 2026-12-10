@@ -14,6 +14,13 @@ describe("public board projection", () => {
     expect(stripPrivateReferences(text)).toBe("First: … after.");
   });
 
+  it("preserves bracketed public text before a pasted private reference", () => {
+    const text = String.raw`Public \[draft] notes; \[JC-999 · Confidential]\(https://kb.example/app/board/b?cardKey=JC-999#janosik-private-reference) and public follow-up.`;
+    expect(stripPrivateReferences(text)).toBe(
+      String.raw`Public \[draft] notes; … and public follow-up.`,
+    );
+  });
+
   it("withholds the field when the marked link cannot be parsed safely", () => {
     const text =
       "Private title\nhttps://kb.example/app/board/b?cardKey=JC-999#janosik-private-reference";

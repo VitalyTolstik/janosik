@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect } from "@/fixtures/board.js";
 import {
   archiveCard,
@@ -5,7 +6,7 @@ import {
   openArchive,
 } from "@/helpers/search.js";
 import { appUrl, siteUrl } from "@/helpers/urls.js";
-import { getBoard } from "@/helpers/boards.js";
+import { createExtraBoard, getBoard } from "@/helpers/boards.js";
 import {
   calendarDay,
   openCalendar,
@@ -48,6 +49,7 @@ test("inserts a named private link in a description and a comment", async ({
   await dismissed.getByRole("searchbox").fill(issueKey!.toLowerCase());
   await page.keyboard.press("Escape");
   await expect(dismissed).toBeHidden();
+  await expect(description).toBeFocused();
   await page.keyboard.insertText("HERE ");
   await expect(description).toHaveText("Before HERE After");
   await description.fill("Before!");
@@ -111,6 +113,63 @@ test("inserts a named private link in a description and a comment", async ({
     expect(comments.ok()).toBe(true);
     expect(await comments.text()).not.toContain(issueKey!);
   }
+});
+
+test("finds newly created link targets on another board without reloading", async ({
+  board,
+  page,
+}) => {
+  const todo = await board.column("Todo");
+  await board.card(todo, "Plan follow-up");
+  const remote = await createExtraBoard(board.api, "Reference roadmap");
+  const column = await remote.column("Backlog");
+  await remote.card(column, "Existing remote card");
+  const hydrated = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith(
+      "/boards/" + remote.id + "/summary",
+    ),
+  );
+  await board.open(page);
+  await hydrated;
+  await page.getByText("Plan follow-up", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Card details" });
+  await dialog
+    .getByRole("button", { name: "Insert Janosik link", exact: true })
+    .first()
+    .click();
+  const picker = page.getByRole("dialog", { name: "Insert Janosik link" });
+
+  const title = "Fresh remote card";
+  const epicTitle = "Fresh remote epic";
+  await remote.card(column, title);
+  await remote.command({
+    type: "ADD_EPIC",
+    epic: {
+      id: randomUUID(),
+      title: epicTitle,
+      color: "rose",
+      status: "active",
+      position: 0,
+      ownerId: board.userId,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  });
+  const input = picker.getByRole("searchbox");
+  await input.fill(title);
+  await expect(
+    picker.getByRole("button", { name: new RegExp(title) }),
+  ).toBeVisible();
+  await input.fill(epicTitle);
+  await picker.getByRole("button", { name: new RegExp(epicTitle) }).click();
+  await expect(
+    dialog.getByRole("link", { name: new RegExp(epicTitle) }),
+  ).toHaveAttribute(
+    "href",
+    new RegExp(
+      "/board/" + remote.id + "[?]epicKey=EP-[0-9]+#janosik-private-reference$",
+    ),
+  );
 });
 
 for (const width of [390, 1440]) {

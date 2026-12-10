@@ -479,9 +479,15 @@ paths:
           schema:
             type: string
             maxLength: 200
+        - name: references
+          in: query
+          description: Use 1 to return link targets matched by key, title or board title.
+          schema:
+            type: string
+            enum: ["1"]
       responses:
         "200":
-          description: Matching comment, attachment, description and checklist rows.
+          description: Matching content rows or link targets.
           content:
             application/json:
               schema:
@@ -5957,6 +5963,21 @@ components:
               title: { type: string }
               boardId: { type: string }
               boardTitle: { type: string }
+        referenceMatches:
+          type: array
+          description: Identity-only matches for references=1, with exact keys first.
+          maxItems: 200
+          items:
+            type: object
+            required: [kind, id, title, boardId, boardTitle]
+            properties:
+              kind: { type: string, enum: [card, epic] }
+              id: { type: string }
+              title: { type: string }
+              boardId: { type: string }
+              boardTitle: { type: string }
+              issueKey: { type: string }
+              issueNumber: { type: integer, minimum: 1 }
         total:
           type: integer
           description: Distinct board/card/kind matches before the cap.

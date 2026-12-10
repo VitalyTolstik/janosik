@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { Link } from "lucide-react";
-import { cardIssueKeyNumber, formatEpicIssueKey } from "@janosik/shared";
+import { formatEpicIssueKey } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
 import { CardReference } from "@/components/board/CardReference";
@@ -65,7 +65,7 @@ function JanosikLinkPicker({
   const [limit, setLimit] = useState(LINK_RESULTS_PAGE_SIZE);
   const [remote, setRemote] = useState<{
     query: string;
-    targets: LinkTarget[];
+    targets: LinkTarget[] | undefined;
   }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -80,70 +80,31 @@ function JanosikLinkPicker({
     backward: boolean;
   } | null>(null);
   const needle = query.trim().toLowerCase();
-  const activeBoardId = workspace.board?.id;
 
   useEffect(() => {
     if (!isApiEnabled() || !open || !needle) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      const currentBoardMatches = activeBoardId
-        ? api.searchBoardCards(activeBoardId, needle).then((result) =>
-            result.matches.flatMap((match): LinkTarget[] =>
-              match.cardTitle === undefined
-                ? []
-                : [
-                    {
-                      kind: "card",
-                      id: match.cardId,
-                      title: match.cardTitle,
-                      issueKey: match.issueKey,
-                      boardId: activeBoardId,
-                      boardTitle: "",
-                    },
-                  ],
-            ),
-          )
-        : Promise.resolve([]);
-      void Promise.allSettled([
-        currentBoardMatches,
-        cardIssueKeyNumber(needle.toUpperCase()) === null
-          ? Promise.resolve({ matches: [], epicKeyMatches: [] })
-          : api.searchWorkspaceMatches(needle),
-      ]).then(([board, global]) => {
-        if (cancelled) return;
-        const targets = board.status === "fulfilled" ? board.value : [];
-        if (global.status === "fulfilled") {
-          for (const match of global.value.matches) {
-            if (match.matchIn !== "issueKey") continue;
-            targets.push({
-              kind: "card",
-              id: match.cardId,
-              title: match.cardTitle,
-              boardId: match.boardId,
-              boardTitle: match.boardTitle,
-              issueKey: match.issueKey,
-            });
-          }
-          for (const match of global.value.epicKeyMatches ?? []) {
-            targets.push({
-              kind: "epic",
-              id: match.id,
-              title: match.title,
-              boardId: match.boardId,
-              boardTitle: match.boardTitle,
-              issueKey: formatEpicIssueKey(match.issueNumber),
-              issueNumber: match.issueNumber,
-            });
-          }
-        }
-        setRemote({ query: needle, targets });
-      });
+      void api.searchWorkspaceReferences(needle).then(
+        (matches) => {
+          if (cancelled) return;
+          const targets = matches?.map((match): LinkTarget =>
+            match.kind === "card"
+              ? match
+              : { ...match, issueKey: formatEpicIssueKey(match.issueNumber) },
+          );
+          setRemote({ query: needle, targets });
+        },
+        () => {
+          if (!cancelled) setRemote({ query: needle, targets: undefined });
+        },
+      );
     }, 180);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeBoardId, needle, open]);
+  }, [needle, open]);
 
   useLayoutEffect(() => {
     const index = focusResultAt.current;
@@ -207,7 +168,11 @@ function JanosikLinkPicker({
   };
 
   const targets = new Map<string, LinkTarget>();
-  if (open && needle) {
+  const serverTargets = remote?.query === needle ? remote.targets : undefined;
+  const searching = isApiEnabled() && remote?.query !== needle;
+  if (serverTargets) {
+    for (const target of serverTargets) targets.set(targetId(target), target);
+  } else if (open && needle) {
     for (const board of workspace.boards) {
       const boardMatches = board.title.toLowerCase().includes(needle);
       for (const card of Object.values(board.cards)) {
@@ -250,19 +215,6 @@ function JanosikLinkPicker({
           issueNumber,
         } as const;
         targets.set(targetId(target), target);
-      }
-    }
-    if (remote?.query === needle) {
-      for (const target of remote.targets) {
-        const key = targetId(target);
-        targets.set(key, {
-          ...target,
-          boardTitle:
-            target.boardTitle ||
-            targets.get(key)?.boardTitle ||
-            workspace.board?.title ||
-            "",
-        });
       }
     }
   }
@@ -410,9 +362,7 @@ function JanosikLinkPicker({
               role="status"
               className="px-2 py-1 text-ui-label text-muted-foreground"
             >
-              {isApiEnabled() && remote?.query !== needle
-                ? t("common.loading")
-                : t("editor.janosikLink.empty")}
+              {searching ? t("common.loading") : t("editor.janosikLink.empty")}
             </p>
           )
         )}
