@@ -366,12 +366,10 @@ describe("CardDialog read-model deep links (TASK-200.9)", () => {
     vi.stubGlobal("fetch", server.handle);
 
     renderBoard("/board/b-1?card=deep-55");
-    const title = await screen.findByLabelText(
-      "Title",
-      {},
+    await waitFor(
+      () => expect(screen.getByLabelText("Title")).toHaveValue("Deep card 55"),
       { timeout: 15_000 },
     );
-    expect(title).toHaveValue("Deep card 55");
     expect(
       (await screen.findByLabelText("Description")) as HTMLTextAreaElement,
     ).toHaveValue("deep body 55");

@@ -16,7 +16,11 @@ import { cn } from "@/lib/utils";
 import { isEditableTarget } from "@/utils/keyboard";
 import { findOpenOverlay, isOverlayEvent } from "@/utils/overlay";
 
-import { useWorkspacePanel, type PanelLeaveGuard } from "./workspace-panel";
+import {
+  findWorkspaceFocusTarget,
+  useWorkspacePanel,
+  type PanelLeaveGuard,
+} from "./workspace-panel";
 
 interface WorkspacePanelProps {
   id: string;
@@ -135,8 +139,8 @@ export function WorkspacePanel({
   const canGoBack = Boolean(routeBack || onBack);
 
   const isRouted = routed?.id === id;
-  const initialFocusSelector = isRouted
-    ? routed.initialFocusSelector
+  const initialFocusSelectors = isRouted
+    ? routed.initialFocusSelectors
     : undefined;
   useLayoutEffect(() => {
     if (suspended) {
@@ -148,8 +152,8 @@ export function WorkspacePanel({
     wasSuspended.current = false;
     const focus = () => {
       (
-        (initialFocusSelector
-          ? document.querySelector<HTMLElement>(initialFocusSelector)
+        (initialFocusSelectors
+          ? findWorkspaceFocusTarget(initialFocusSelectors)
           : null) ??
         (previousFocus?.isConnected ? previousFocus : null) ??
         initialFocusRef?.current ??
@@ -171,7 +175,7 @@ export function WorkspacePanel({
   }, [
     active,
     initialFocusRef,
-    initialFocusSelector,
+    initialFocusSelectors,
     instance,
     isRouted,
     suspended,

@@ -11,7 +11,7 @@ export interface WorkspaceRoutePanel {
   id: string;
   close: (restoreFocus: boolean) => void;
   back?: () => void;
-  initialFocusSelector?: string;
+  initialFocusSelectors?: readonly string[];
 }
 
 interface WorkspacePanelController {
@@ -32,6 +32,7 @@ interface WorkspacePanelController {
   ) => void | (() => void);
   closePanel: (id: string, options?: { restoreFocus: boolean }) => void;
   releasePanel: (id: string) => void;
+  clearLocalPanel: () => void;
   requestLeave: (
     action: () => void,
     onCancel?: () => void,
@@ -42,6 +43,17 @@ interface WorkspacePanelController {
 
 export const WorkspacePanelContext =
   createContext<WorkspacePanelController | null>(null);
+
+export function findWorkspaceFocusTarget(selectors: readonly string[]) {
+  for (const selector of selectors) {
+    const target = document.querySelector<HTMLElement>(selector);
+    if (
+      target?.getClientRects().length &&
+      !target.closest('[inert], [aria-hidden="true"]')
+    )
+      return target;
+  }
+}
 
 export function useOptionalWorkspacePanel() {
   return useContext(WorkspacePanelContext);

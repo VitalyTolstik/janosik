@@ -191,10 +191,7 @@ export function GlobalSearch({
     (next: boolean, opener?: HTMLElement | null) => {
       if (workspace) {
         if (next && !open) {
-          const overlay = findOpenOverlay();
-          setCommandsBlocked(
-            Boolean(overlay && !overlay.hasAttribute("data-workspace-panel")),
-          );
+          setCommandsBlocked(isOverlayOpen());
           // A filter write can reach history before React commits it.
           const currentSearch =
             window.location.pathname === appPath(location.pathname)
@@ -294,7 +291,7 @@ export function GlobalSearch({
         <WorkspacePanel
           id="search"
           title={t("search.label")}
-          ariaLabel={t("search.aria")}
+          ariaLabel={t("search.workspaceAria")}
           icon={Search}
           role="dialog"
           testId="search-workspace-panel"
@@ -310,7 +307,7 @@ export function GlobalSearch({
               pendingCommand.current = run;
               setOpenBoth(false);
             }}
-            onClose={() => {}}
+            onClose={workspace.clearLocalPanel}
             saved={snapshots.get(location.key)}
             onSave={saveSnapshot}
             embedded
@@ -412,6 +409,7 @@ function GlobalSearchPalette({
   embedded = false,
 }: GlobalSearchPaletteProps) {
   const { t } = useI18n();
+  const searchLabel = t(embedded ? "search.workspaceAria" : "search.aria");
   const toast = useToast();
   const { boards, pendingBoardCount } = useBoard();
   const navigate = useNavigate();
@@ -751,7 +749,7 @@ function GlobalSearchPalette({
             }
           }}
           placeholder={t("search.placeholder")}
-          aria-label={commandMode ? commandLabel : t("search.aria")}
+          aria-label={commandMode ? commandLabel : searchLabel}
           className={cn(
             "h-9 border-0 pr-12 shadow-none",
             commandMode
@@ -855,7 +853,7 @@ function GlobalSearchPalette({
             <div
               id={listId}
               role="listbox"
-              aria-label={t("search.aria")}
+              aria-label={searchLabel}
               hidden={hits.length === 0}
             >
               {cardHits.length > 0 ? (
@@ -1004,10 +1002,16 @@ function GlobalSearchPalette({
                 data-testid="search-results-status"
                 className="sr-only"
               >
-                {t("search.resultsStatus", {
-                  cards: groups.totalCards,
-                  boards: groups.totalBoards,
-                })}
+                {t(
+                  embedded
+                    ? "search.workspaceResultsStatus"
+                    : "search.resultsStatus",
+                  {
+                    cards: groups.totalCards,
+                    epics: epicMatches.length,
+                    boards: groups.totalBoards,
+                  },
+                )}
               </p>
             ) : null}
           </>

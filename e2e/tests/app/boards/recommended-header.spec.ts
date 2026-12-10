@@ -183,6 +183,15 @@ test("global search moves into the Board menu below 721px", async ({
   await expect(menuSearch).toHaveCount(0);
   await page.keyboard.press("Escape");
 
+  await trigger.click();
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(trigger).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
+  await expect(account).toBeVisible();
+  await expect(menu).toBeFocused();
+
   for (const width of [720, 710, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(trigger).toBeHidden();
@@ -586,6 +595,20 @@ for (const width of [390, 768]) {
         (element) => element.scrollWidth - element.clientWidth,
       ),
     ).toBe(0);
+
+    const opener = page.getByTestId(
+      width === 390 ? "board-menu-trigger" : "people-trigger",
+    );
+    await expect(dialog.getByRole("heading").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    const share = await openShare(page);
+    await expect(share.getByRole("heading").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(share).toBeHidden();
+    await expect(opener).toBeFocused();
   });
 }
 

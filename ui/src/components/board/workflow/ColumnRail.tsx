@@ -61,6 +61,7 @@ export function ColumnRail({
     const scroller = scrollerRef.current;
     if (scroller === null) return;
     const onWheel = (event: WheelEvent) => {
+      keyboardTarget.current = null;
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const max = scroller.scrollWidth - scroller.clientWidth;
       if (max <= 1) return;

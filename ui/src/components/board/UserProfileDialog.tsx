@@ -62,8 +62,8 @@ export function UserProfileProvider({
     boardId: string | undefined;
     userId: string;
   } | null>(null);
-  const userId =
-    selection?.boardId === boardId ? (selection?.userId ?? null) : null;
+  if (selection !== null && selection.boardId !== boardId) setSelection(null);
+  const userId = selection?.userId ?? null;
 
   return (
     <OpenProfileContext.Provider

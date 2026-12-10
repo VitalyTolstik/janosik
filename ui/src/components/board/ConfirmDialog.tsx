@@ -142,9 +142,10 @@ function InlineConfirmation({
   useLayoutEffect(() => {
     const opener = document.activeElement;
     ref.current?.querySelector("button")?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) {
-        opener.focus({ preventScroll: true });
+        opener.focus();
       }
     };
   }, []);

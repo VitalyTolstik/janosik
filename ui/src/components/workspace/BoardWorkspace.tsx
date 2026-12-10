@@ -37,6 +37,7 @@ export function BoardWorkspace({
   children,
   routePanel,
   suspendedRouteId,
+  searchUnderlayKey,
   routeKey: screenKey = "",
   boardSearch = "",
   back,
@@ -46,6 +47,7 @@ export function BoardWorkspace({
   children?: ReactNode;
   routePanel?: WorkspaceRoutePanel;
   suspendedRouteId?: string;
+  searchUnderlayKey?: string;
   routeKey?: string;
   boardSearch?: string;
   back?: () => void;
@@ -63,8 +65,17 @@ export function BoardWorkspace({
 
   // Filters may change without resetting the local panel, but a different
   // destination takes its place.
-  const current = panel?.routeKey === routeKey ? panel : null;
-  const routed = current?.open === true ? undefined : routePanel;
+  const searchOpen = routePanel?.id === "search";
+  const localRouteKey =
+    searchOpen && searchUnderlayKey !== undefined
+      ? pathname + searchUnderlayKey
+      : routeKey;
+  const current =
+    panel?.routeKey === routeKey || panel?.routeKey === localRouteKey
+      ? panel
+      : null;
+  const suspendedLocal = current?.open && current.routeKey !== routeKey;
+  const routed = current?.open && !suspendedLocal ? undefined : routePanel;
   const open = routed !== undefined || current?.open === true;
   const panelId = routed?.id ?? current?.id ?? null;
   const instance = routed?.id ?? current?.instance ?? 0;
@@ -72,12 +83,14 @@ export function BoardWorkspace({
   const suspendedIds = useMemo(() => {
     const ids: string[] = [];
     if (suspendedRouteId) ids.push(suspendedRouteId);
-    if (current?.open && routePanel) ids.push(routePanel.id);
+    if (current?.open && routePanel) {
+      ids.push(suspendedLocal ? current.id : routePanel.id);
+    }
     for (let parent = current?.parent; parent; parent = parent.parent) {
       ids.push(parent.id);
     }
     return ids;
-  }, [current, routePanel, suspendedRouteId]);
+  }, [current, routePanel, suspendedLocal, suspendedRouteId]);
 
   const registerLeaveGuard = useCallback((guard: PanelLeaveGuard) => {
     leaveGuard.current = guard;
@@ -181,6 +194,7 @@ export function BoardWorkspace({
         : previous,
     );
   }, []);
+  const clearLocalPanel = useCallback(() => setPanel(null), []);
 
   useLayoutEffect(() => {
     // React 18 does not forward the boolean inert attribute.
@@ -230,6 +244,7 @@ export function BoardWorkspace({
       openPanel,
       closePanel,
       releasePanel,
+      clearLocalPanel,
       requestLeave,
       hasLeaveGuard,
       registerLeaveGuard,
@@ -247,6 +262,7 @@ export function BoardWorkspace({
       openPanel,
       closePanel,
       releasePanel,
+      clearLocalPanel,
       requestLeave,
       hasLeaveGuard,
       registerLeaveGuard,

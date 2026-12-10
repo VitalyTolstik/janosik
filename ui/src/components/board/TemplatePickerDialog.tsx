@@ -2,6 +2,7 @@ import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -62,6 +63,7 @@ export type TemplateCreateOutcome =
 
 interface TemplatePickerDialogProps {
   open: boolean;
+  standalone?: boolean;
   onOpenChange: (open: boolean) => void;
   /** All account board titles (archived included) for the dedupe suffix. */
   existingTitles: readonly string[];
@@ -90,6 +92,7 @@ interface TemplatePickerDialogProps {
 }
 
 type NameMode = "auto" | "manual" | "empty";
+const DEFAULT_TEMPLATE_ID = "product-launch";
 
 /**
  * TASK-177.16 follow-up: one-screen gallery + live preview.
@@ -101,6 +104,7 @@ type NameMode = "auto" | "manual" | "empty";
  */
 export function TemplatePickerDialog({
   open,
+  standalone = false,
   onOpenChange,
   existingTitles,
   initialName,
@@ -111,11 +115,12 @@ export function TemplatePickerDialog({
   returnFocusRef,
 }: TemplatePickerDialogProps) {
   const { t, lang } = useI18n();
-  const embedded = useOptionalWorkspacePanel() !== null;
+  const workspace = useOptionalWorkspacePanel();
+  const embedded = workspace !== null && !standalone;
   const locale: BoardStarterLocale = lang.startsWith("ru") ? "ru" : "en";
 
   const [selectedId, setSelectedId] =
-    useState<BoardTemplateId>("product-launch");
+    useState<BoardTemplateId>(DEFAULT_TEMPLATE_ID);
   const [now, setNow] = useState(() => new Date());
   const [nameValue, setNameValue] = useState("");
   const [nameMode, setNameMode] = useState<NameMode>("auto");
@@ -151,7 +156,7 @@ export function TemplatePickerDialog({
 
   // A fresh draft per opening. The displayed auto name is derived, so this
   // effect only resets the manual draft and the frozen date.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) {
       wasOpen.current = false;
       return;
@@ -162,7 +167,7 @@ export function TemplatePickerDialog({
     const seeded = initialName.trim();
     // Opening a controlled dialog is an external event; this resets its draft.
     setNow(openedAt);
-    setSelectedId("product-launch");
+    setSelectedId(DEFAULT_TEMPLATE_ID);
     setCreated(null);
     setError("");
     setVersionSkew(false);
@@ -199,21 +204,27 @@ export function TemplatePickerDialog({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    if (
-      event.key !== "ArrowDown" &&
-      event.key !== "ArrowUp" &&
-      event.key !== "Home" &&
-      event.key !== "End"
-    ) {
-      return;
+    const last = BOARD_TEMPLATES.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowRight":
+        next = index === last ? 0 : index + 1;
+        break;
+      case "ArrowUp":
+      case "ArrowLeft":
+        next = index === 0 ? last : index - 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = last;
+        break;
+      default:
+        return;
     }
     event.preventDefault();
-    const last = BOARD_TEMPLATES.length - 1;
-    let next = index;
-    if (event.key === "ArrowDown") next = index === last ? 0 : index + 1;
-    if (event.key === "ArrowUp") next = index === 0 ? last : index - 1;
-    if (event.key === "Home") next = 0;
-    if (event.key === "End") next = last;
     const target = BOARD_TEMPLATES[next]!;
     galleryButtons.current[next]?.focus();
     selectTemplate(target);
@@ -453,7 +464,9 @@ export function TemplatePickerDialog({
                       tabIndex={selected ? 0 : -1}
                       disabled={busy}
                       data-template-id={item.id}
-                      data-workspace-initial-focus={selected ? "" : undefined}
+                      data-workspace-initial-focus={
+                        item.id === DEFAULT_TEMPLATE_ID ? "" : undefined
+                      }
                       onClick={() => selectTemplate(item)}
                       onKeyDown={(event) => onGalleryKeyDown(event, index)}
                       className={cn(

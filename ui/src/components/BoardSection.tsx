@@ -47,6 +47,7 @@ import {
   clearBoardScreen,
   clearCardScreen,
   COMMENT_HISTORY,
+  readSearchUnderlay,
   readWorkspaceRoute,
 } from "@/components/workspace/workspace-route";
 import { ViewSwitcher } from "@/components/board/ViewSwitcher";
@@ -160,6 +161,12 @@ export function BoardSection() {
   const workspace = useOptionalWorkspacePanel();
   const { state: locationState } = location;
   const screen = useMemo(() => readWorkspaceRoute(location).screen, [location]);
+  const cardScreen = useMemo(
+    () =>
+      screen?.kind === "search" ? readSearchUnderlay(location)?.screen : screen,
+    [location, screen],
+  );
+  const searchOpen = screen?.kind === "search";
   // A routed workspace panel is what makes the card a panel screen. A
   // standalone BoardSection (public view, tests) keeps the centered dialog.
   const routedWorkspace = workspace?.routed !== undefined;
@@ -167,9 +174,11 @@ export function BoardSection() {
   // and the tile menu must enter the panel, not fall back to a centered dialog.
   const workspaceShell = workspace !== null;
   const historyId =
-    routedWorkspace && screen?.kind === "comment-history" ? screen.id : null;
+    routedWorkspace && cardScreen?.kind === "comment-history"
+      ? cardScreen.id
+      : null;
   const attachmentId =
-    routedWorkspace && screen?.kind === "attachment" ? screen.id : null;
+    routedWorkspace && cardScreen?.kind === "attachment" ? cardScreen.id : null;
   const boardLoaded = board !== undefined;
   const boardEpics = board?.epics;
   const knownEpicIds = useMemo(
@@ -869,10 +878,11 @@ export function BoardSection() {
   // for partial server boards, and a response from a previous URL may not
   // overwrite the next screen.
   const cardParam =
-    screen?.kind === "card"
-      ? screen.id
-      : screen?.kind === "comment-history" || screen?.kind === "attachment"
-        ? screen.card
+    cardScreen?.kind === "card"
+      ? cardScreen.id
+      : cardScreen?.kind === "comment-history" ||
+          cardScreen?.kind === "attachment"
+        ? cardScreen.card
         : null;
   const openCardId =
     board &&
@@ -897,6 +907,7 @@ export function BoardSection() {
     }
     if (
       !boardId ||
+      searchOpen ||
       openCardId ||
       closedCard.current === cardParam ||
       (!serverMode && knownCard)
@@ -932,6 +943,7 @@ export function BoardSection() {
     knownCard,
     loadCardDetail,
     openCardId,
+    searchOpen,
     serverMode,
     setSearchParams,
     t,

@@ -900,10 +900,11 @@ export function EpicDetailDialog({
     return (
       <WorkspacePanel
         id="epics"
-        title={epic.title}
+        title={t("epic.field")}
         subtitle={board.title}
         icon={Layers}
         role="dialog"
+        ariaLabel={epic.title}
         testId="epic-detail-panel"
         closeLabel={t("common.close")}
         actions={actionsMenu}
@@ -928,6 +929,9 @@ export function EpicDetailDialog({
         }}
       >
         <div className="min-w-0" style={EPIC_THEME}>
+          <h3 className="mb-2 text-ui-title font-semibold wrap-anywhere">
+            {epic.title}
+          </h3>
           {meta}
           {metadata}
           {progress}

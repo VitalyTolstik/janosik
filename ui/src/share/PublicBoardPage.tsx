@@ -58,6 +58,16 @@ export function PublicBoardPage() {
   const [status, setStatus] = useState<PageStatus>("loading");
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // A live update or resync can remove the open card. Close its workspace
+  // panel as part of the same render so the mobile board stays interactive.
+  if (
+    status === "ready" &&
+    board !== null &&
+    openCardId !== null &&
+    board.cards[openCardId] === undefined
+  ) {
+    setOpenCardId(null);
+  }
   // Focus return for the public card panel (U-04): remember the read-only
   // card face that opened it, then restore after the host state closes it.
   const cardOpenerRef = useRef<HTMLElement | null>(null);
@@ -77,6 +87,10 @@ export function PublicBoardPage() {
     cardWasOpenRef.current = false;
     const opener = cardOpenerRef.current;
     const timer = window.setTimeout(() => {
+      // On desktop, a live deletion can close the panel while the reader is
+      // using another control on the board. Only recover focus if it was lost.
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
       const target =
         opener?.isConnected === true
           ? opener

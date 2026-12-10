@@ -62,8 +62,7 @@ export function readWorkspaceRoute({
   // the account from the header never loses to a stale deep link — the screen
   // behind it comes back through Back.
   const screen =
-    params.get(WORKSPACE_SEARCH) === "1" &&
-    (boardId || global || pathname === "/")
+    params.get(WORKSPACE_SEARCH) === "1"
       ? { kind: "search" as const }
       : isAccountSection(account) && (global || boardId || pathname === "/")
         ? {
@@ -120,6 +119,25 @@ export function workspaceScreenKey(
     return JSON.stringify({ kind: screen.kind });
   }
   return screen ? JSON.stringify(screen) : "";
+}
+
+export function readSearchUnderlay({
+  pathname,
+  search,
+}: Pick<Location, "pathname" | "search">) {
+  const params = new URLSearchParams(search);
+  if (params.get(WORKSPACE_SEARCH) !== "1") return null;
+  params.delete(WORKSPACE_SEARCH);
+  const address = readWorkspaceRoute({ pathname, search: params.toString() });
+  const kind = address.screen?.kind;
+  const panelId =
+    kind === "account" ||
+    kind === "card" ||
+    kind === "attachment" ||
+    kind === "comment-history"
+      ? kind
+      : undefined;
+  return { ...address, panelId };
 }
 
 export function boardWorkspaceParams(search: string | URLSearchParams) {

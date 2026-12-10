@@ -17,11 +17,15 @@ import {
   BOARD_SETTINGS,
   canRouteBack,
   COMMENT_HISTORY,
+  readSearchUnderlay,
   readWorkspaceRoute,
   WORKSPACE_BOARD,
   WORKSPACE_SEARCH,
 } from "./workspace-route";
-import type { WorkspaceRoutePanel } from "./workspace-panel";
+import {
+  findWorkspaceFocusTarget,
+  type WorkspaceRoutePanel,
+} from "./workspace-panel";
 
 interface Entry {
   location: Location;
@@ -34,10 +38,15 @@ interface Trail {
   entries: Map<string, Entry>;
 }
 
-function searchOpenerSelector(value: unknown) {
-  if (value === "board-menu-trigger" || value === "global-search-trigger")
-    return `[data-testid="${value}"]`;
-  return undefined;
+const SEARCH_TRIGGER = '[data-testid="global-search-trigger"]';
+const BOARD_MENU = '[data-testid="board-menu-trigger"]';
+const BRAND_HOME = '[data-testid="brand-home"]';
+const SEARCH_FOCUS = [SEARCH_TRIGGER, BOARD_MENU, BRAND_HOME] as const;
+const MENU_FOCUS = [BOARD_MENU, SEARCH_TRIGGER, BRAND_HOME] as const;
+
+function searchOpenerSelectors(value: unknown) {
+  if (value === "global-search-trigger") return SEARCH_FOCUS;
+  if (value === "board-menu-trigger") return MENU_FOCUS;
 }
 
 export function useWorkspaceNavigation(board?: {
@@ -49,15 +58,10 @@ export function useWorkspaceNavigation(board?: {
   const action = useNavigationType();
   const address = useMemo(() => readWorkspaceRoute(location), [location]);
   const { screen, params } = address;
-  const searchUnderlay = useMemo(() => {
-    if (screen?.kind !== "search") return null;
-    const next = new URLSearchParams(location.search);
-    next.delete(WORKSPACE_SEARCH);
-    return readWorkspaceRoute({
-      pathname: location.pathname,
-      search: next.toString(),
-    });
-  }, [location.pathname, location.search, screen?.kind]);
+  const searchUnderlay = useMemo(
+    () => readSearchUnderlay(location),
+    [location],
+  );
   const global = address.global !== null;
   const workspaceBoardId = params.get(WORKSPACE_BOARD);
   // `/agents` already names its board in `?board=`; do not append a duplicate
@@ -71,7 +75,7 @@ export function useWorkspaceNavigation(board?: {
   }));
   const [searchReturnFocus, setSearchReturnFocus] = useState<{
     key: string;
-    selector: string;
+    selectors: readonly string[];
   } | null>(null);
   if (trail.current.location.key !== location.key) {
     const previous = trail.current;
@@ -167,7 +171,7 @@ export function useWorkspaceNavigation(board?: {
       if (
         current instanceof HTMLElement &&
         current !== document.body &&
-        !current.closest("[inert], [data-workspace-panel]")
+        !current.closest('[inert], [hidden], [aria-hidden="true"]')
       )
         return;
       const source = origin.current;
@@ -199,16 +203,16 @@ export function useWorkspaceNavigation(board?: {
       const next = copySearchParamsWithoutLanguageHandoff(params);
       next.delete(WORKSPACE_SEARCH);
       const opener = shouldRestore ? location.state?.searchOpener : undefined;
-      const selector = searchOpenerSelector(opener);
+      const selectors = searchOpenerSelectors(opener);
       if (
-        searchUnderlay?.screen?.kind === "account" &&
+        searchUnderlay?.panelId !== undefined &&
         predecessor?.pathname === location.pathname &&
         new URLSearchParams(predecessor.search).toString() ===
           next.toString() &&
         predecessor.hash === location.hash
       ) {
         setSearchReturnFocus(
-          selector ? { key: predecessor.key, selector } : null,
+          selectors ? { key: predecessor.key, selectors } : null,
         );
         navigate(-1);
         return;
@@ -222,14 +226,12 @@ export function useWorkspaceNavigation(board?: {
         {
           replace: true,
           flushSync: true,
-          state: selector ? { restoreSearchOpener: opener } : null,
+          state: selectors ? { restoreSearchOpener: opener } : null,
         },
       );
-      if (selector) {
+      if (selectors) {
         window.requestAnimationFrame(() =>
-          document
-            .querySelector<HTMLElement>(selector)
-            ?.focus({ preventScroll: true }),
+          findWorkspaceFocusTarget(selectors)?.focus({ preventScroll: true }),
         );
       }
       return;
@@ -311,11 +313,11 @@ export function useWorkspaceNavigation(board?: {
   const boardAgentsScreen = screen?.kind === "board-agents";
   // The destination may mount after the header has already regained focus.
   // Its initial focus must respect an explicit dismissal of the palette.
-  const initialFocusSelector =
+  const initialFocusSelectors =
     action === "REPLACE"
-      ? searchOpenerSelector(location.state?.restoreSearchOpener)
+      ? searchOpenerSelectors(location.state?.restoreSearchOpener)
       : previousKind === "search" && searchReturnFocus?.key === location.key
-        ? searchReturnFocus.selector
+        ? searchReturnFocus.selectors
         : undefined;
   const routePanel: WorkspaceRoutePanel | undefined =
     screen &&
@@ -347,7 +349,7 @@ export function useWorkspaceNavigation(board?: {
             nestedCardScreen && back
               ? (focus) => (focus ? back() : close(false))
               : close,
-          initialFocusSelector,
+          initialFocusSelectors,
           // Board agents owns its detail Back (list -> detail -> list) inside
           // the panel; Browser Back still closes the whole routed panel.
           ...(boardAgentsScreen ? {} : { back }),

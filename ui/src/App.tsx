@@ -318,6 +318,7 @@ export function NoBoardRoute() {
       </div>
       <TemplatePickerDialog
         open={pickerOpen}
+        standalone
         onOpenChange={setPickerOpen}
         existingTitles={existingTitles}
         initialName={title}
@@ -444,7 +445,15 @@ function WorkspaceRoutes() {
   return (
     <BoardWorkspace
       routePanel={routePanel}
-      suspendedRouteId={suspendedAccount ? "account" : undefined}
+      suspendedRouteId={searchUnderlay?.panelId}
+      searchUnderlayKey={
+        searchUnderlay
+          ? workspaceScreenKey({
+              pathname: location.pathname,
+              search: searchUnderlay.params.toString(),
+            })
+          : undefined
+      }
       routeKey={routeKey}
       boardSearch={workspaceSearch}
       back={back}

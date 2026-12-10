@@ -1,10 +1,10 @@
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Share2, UserPlus, Users } from "lucide-react";
 import type { BoardRole, PresenceUser } from "@janosik/shared";
 
 import { isApiEnabled } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
-import { useBoardPeople } from "@/hooks/use-board-people";
+import { useBoardPeople, type PeopleDialog } from "@/hooks/use-board-people";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,7 @@ export function PeopleMenu() {
   const openProfile = useOpenProfile();
   const users = useBoardPresence(board?.id);
   const [open, setOpen] = useState(false);
+  const pendingDialog = useRef<PeopleDialog | null>(null);
   const people = useBoardPeople();
   const isPhone = useMediaQuery("(max-width: 639px)");
   const isTablet = useMediaQuery("(max-width: 1023px)");
@@ -158,7 +159,17 @@ export function PeopleMenu() {
         </TooltipTrigger>
         <TooltipContent>{t("people.button")}</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent
+        align="start"
+        className="w-64"
+        onCloseAutoFocus={(event) => {
+          const dialog = pendingDialog.current;
+          if (dialog === null) return;
+          pendingDialog.current = null;
+          event.preventDefault();
+          openDialog(dialog);
+        }}
+      >
         <DropdownMenuLabel className="text-ui-label uppercase tracking-wide text-muted-foreground">
           {t("people.title")}
         </DropdownMenuLabel>
@@ -166,7 +177,9 @@ export function PeopleMenu() {
           <DropdownMenuItem
             className="max-lg:h-11"
             data-testid="people-members"
-            onSelect={() => openDialog("members")}
+            onSelect={() => {
+              pendingDialog.current = "members";
+            }}
           >
             <UserPlus className="h-4 w-4" />
             {t("board.members.button")}
@@ -176,7 +189,9 @@ export function PeopleMenu() {
           <DropdownMenuItem
             className="max-lg:h-11"
             data-testid="people-share"
-            onSelect={() => openDialog("share")}
+            onSelect={() => {
+              pendingDialog.current = "share";
+            }}
           >
             <Share2 className="h-4 w-4" />
             {t("share.button")}

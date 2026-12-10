@@ -62,6 +62,7 @@ export function PublicCardDialog({
   includeAttachments: boolean;
   onClose?: () => void;
 }) {
+  const { t } = useI18n();
   const card = board.cards[cardId];
   const workspace = useOptionalWorkspacePanel();
 
@@ -100,13 +101,17 @@ export function PublicCardDialog({
   return (
     <WorkspacePanel
       id="public-card"
-      title={card.title}
+      title={card.issueKey ?? t("card.detailsTitle")}
       subtitle={board.title}
       icon={KanbanSquare}
       role="dialog"
+      ariaLabel={card.title}
       testId="public-card-workspace-panel"
       viewKey={card.id}
     >
+      <h3 className="mb-4 text-ui-title font-semibold wrap-anywhere">
+        {card.title}
+      </h3>
       {body}
     </WorkspacePanel>
   );

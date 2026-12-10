@@ -92,7 +92,7 @@ for (const width of [390, 1024, 1440]) {
     await openPalette();
     await keyboard.type(">");
     await keyboard.press("Backspace");
-    await expect(input).toHaveAccessibleName("Search cards and boards");
+    await expect(input).toHaveAccessibleName("Search cards, epics, and boards");
     await keyboard.type("Release checklist");
     await expect(globalSearchOption(page, "Release checklist")).toBeVisible();
   });

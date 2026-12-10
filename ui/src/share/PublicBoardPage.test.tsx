@@ -178,6 +178,24 @@ describe("PublicBoardPage", () => {
     await waitFor(() => expect(face).toHaveFocus());
   });
 
+  it("keeps a long public card title with its scrolling details", async () => {
+    const board = snapshotBoard();
+    const title = "W".repeat(300);
+    board.cards.k1!.title = title;
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(new Response(JSON.stringify(dto({ board })))),
+    );
+
+    renderPage("snaptok");
+    await userEvent.click(await screen.findByText(title));
+
+    const panel = await screen.findByRole("dialog", { name: title });
+    const scroll = panel.querySelector<HTMLElement>("[data-workspace-scroll]");
+    expect(scroll).toContainElement(
+      within(panel).getByRole("heading", { name: title }),
+    );
+  });
+
   it("hides the chrome in embed mode", async () => {
     vi.stubGlobal("fetch", () =>
       Promise.resolve(
@@ -254,6 +272,80 @@ describe("PublicBoardPage", () => {
       expect(screen.getByText(/Live · read-only/)).toBeInTheDocument(),
     );
   });
+
+  it.each(["removed panel", "surviving card"] as const)(
+    "closes a live-deleted public panel while handling focus on the %s",
+    async (focus) => {
+      let sendFrame!: (frame: string) => void;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          sendFrame = (frame) =>
+            controller.enqueue(new TextEncoder().encode(frame));
+        },
+      });
+      const board = snapshotBoard();
+      board.cards.k2 = { ...board.cards.k1!, id: "k2", title: "Keep reading" };
+      board.columns[0]!.cardIds.push("k2");
+      vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+        if (String(input).includes("/events")) {
+          return Promise.resolve(new Response(stream, { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(dto({ mode: "live", seq: 8, board })), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      });
+
+      renderPage("livetok");
+      await userEvent.click(await screen.findByText("Read me"));
+      const panel = await screen.findByRole("dialog", { name: "Read me" });
+      const survivingCard = screen
+        .getByText("Keep reading")
+        .closest("article")!;
+      if (focus === "surviving card") survivingCard.focus();
+      else
+        await waitFor(() =>
+          expect(panel.contains(document.activeElement)).toBe(true),
+        );
+
+      act(() => {
+        sendFrame(
+          `data: ${JSON.stringify({
+            type: "command",
+            seq: 9,
+            actorId: "u1",
+            touches: ["card:k1"],
+            action: {
+              type: "DELETE_CARD",
+              boardId: "b1",
+              cardId: "k1",
+              at: 2,
+            },
+          })}\n\n`,
+        );
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("board-workspace")).toHaveAttribute(
+          "data-panel-open",
+          "false",
+        ),
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      if (focus === "removed panel") {
+        await waitFor(() =>
+          expect(screen.getByTestId("public-board-main")).toHaveFocus(),
+        );
+      } else {
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        );
+        expect(survivingCard).toHaveFocus();
+      }
+    },
+  );
 
   it("refetches the payload when the stream asks for a resync", async () => {
     const fresh = snapshotBoard();

@@ -743,6 +743,7 @@ function ShareForm({
   const [pendingUpdate, setPendingUpdate] = useState<UpdateShareRequest | null>(
     null,
   );
+  const confirming = pendingUpdate !== null;
 
   useEffect(() => {
     if (editing) titleInput.current?.focus();
@@ -771,6 +772,7 @@ function ShareForm({
       );
 
   const submit = () => {
+    if (confirming) return;
     if (editing) {
       const request: UpdateShareRequest = {
         title: title.trim() === "" ? null : title.trim(),
@@ -861,45 +863,47 @@ function ShareForm({
         </>
       )}
 
-      <Input
-        ref={titleInput}
-        value={title}
-        maxLength={SHARE_LIMITS.titleMax}
-        aria-label={t("share.titlePlaceholder")}
-        placeholder={t("share.titlePlaceholder")}
-        onChange={(event) => setTitle(event.target.value)}
-      />
-
-      <div className="flex flex-wrap items-center gap-4 text-ui-body">
-        <label className="flex items-center gap-2 max-lg:min-h-11">
-          <Checkbox
-            checked={includeComments}
-            onCheckedChange={setIncludeComments}
-            aria-label={t("share.flag.comments")}
-          />
-          {t("share.flag.comments")}
-        </label>
-        <label className="flex items-center gap-2 max-lg:min-h-11">
-          <Checkbox
-            checked={includeAttachments}
-            onCheckedChange={setIncludeAttachments}
-            aria-label={t("share.flag.attachments")}
-          />
-          {t("share.flag.attachments")}
-        </label>
-      </div>
-
-      <div className="flex items-center justify-between gap-2 text-ui-body">
-        <span className="text-muted-foreground">{t("share.ttl.label")}</span>
-        <TtlPicker
-          value={ttlHours}
-          allowKeep={editing !== null && editing.expiresAt !== null}
-          onChange={(hours) => {
-            setTtlHours(hours);
-            setTtlTouched(true);
-          }}
+      <fieldset disabled={confirming} className="min-w-0 space-y-3">
+        <Input
+          ref={titleInput}
+          value={title}
+          maxLength={SHARE_LIMITS.titleMax}
+          aria-label={t("share.titlePlaceholder")}
+          placeholder={t("share.titlePlaceholder")}
+          onChange={(event) => setTitle(event.target.value)}
         />
-      </div>
+
+        <div className="flex flex-wrap items-center gap-4 text-ui-body">
+          <label className="flex items-center gap-2 max-lg:min-h-11">
+            <Checkbox
+              checked={includeComments}
+              onCheckedChange={setIncludeComments}
+              aria-label={t("share.flag.comments")}
+            />
+            {t("share.flag.comments")}
+          </label>
+          <label className="flex items-center gap-2 max-lg:min-h-11">
+            <Checkbox
+              checked={includeAttachments}
+              onCheckedChange={setIncludeAttachments}
+              aria-label={t("share.flag.attachments")}
+            />
+            {t("share.flag.attachments")}
+          </label>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-ui-body">
+          <span className="text-muted-foreground">{t("share.ttl.label")}</span>
+          <TtlPicker
+            value={ttlHours}
+            allowKeep={editing !== null && editing.expiresAt !== null}
+            onChange={(hours) => {
+              setTtlHours(hours);
+              setTtlTouched(true);
+            }}
+          />
+        </div>
+      </fieldset>
 
       {similar && (
         <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-ui-label text-(--chip-warning)">
@@ -926,7 +930,7 @@ function ShareForm({
             type="button"
             variant="outline"
             className="flex-1"
-            disabled={busy}
+            disabled={busy || confirming}
             onClick={onCancel}
           >
             {t("common.cancel")}
@@ -935,10 +939,11 @@ function ShareForm({
         <Button
           type="button"
           className={cn(
-            "bg-action-primary hover:bg-[#1d4ed8] max-lg:min-h-11",
+            "bg-action-primary hover:bg-[#1d4ed8] aria-disabled:opacity-50 max-lg:min-h-11",
             editing ? "flex-1 gap-1.5" : "w-full gap-1.5",
           )}
           disabled={busy || shares === null || (!editing && count >= limit)}
+          aria-disabled={confirming || undefined}
           data-testid={editing ? "share-save" : "share-create"}
           onClick={submit}
         >
@@ -953,7 +958,7 @@ function ShareForm({
 
       <ConfirmDialog
         presentation="inline"
-        open={pendingUpdate !== null}
+        open={confirming}
         onOpenChange={(open) => {
           if (!open) setPendingUpdate(null);
         }}

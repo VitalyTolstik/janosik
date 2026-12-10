@@ -16,7 +16,7 @@ import { isApiEnabled } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
 import { DataMenuDialogs, DataMenuItems } from "@/components/DataMenu";
 import { useDataMenu } from "@/hooks/use-data-menu";
-import { useBoardPeople } from "@/hooks/use-board-people";
+import { useBoardPeople, type PeopleDialog } from "@/hooks/use-board-people";
 import { HelpMenuItems } from "@/components/HelpMenu";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { ShortcutsTable } from "@/components/ShortcutsDialog";
@@ -95,6 +95,7 @@ export function BoardMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const shortcutsFromMenu = useRef(false);
   const searchFromMenu = useRef(false);
+  const peopleFromMenu = useRef<PeopleDialog | null>(null);
   const { openPanel } = useWorkspacePanel();
 
   const openShortcutsFromMenu = () => {
@@ -108,9 +109,6 @@ export function BoardMenu({
   const openAccount = () => {
     navigate(accountPath(location.pathname, location.search, "profile"));
   };
-  const openPeopleDialog = (dialog: "members" | "share") =>
-    people?.openDialog(dialog, triggerRef.current ?? undefined);
-
   useShortcutsHotkey(() => {
     const target = document.activeElement;
     openPanel(
@@ -180,6 +178,13 @@ export function BoardMenu({
           // so the last rows stay reachable.
           className="w-60 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
           onCloseAutoFocus={(event) => {
+            const peopleDialog = peopleFromMenu.current;
+            if (peopleDialog !== null) {
+              peopleFromMenu.current = null;
+              event.preventDefault();
+              people?.openDialog(peopleDialog, triggerRef.current ?? undefined);
+              return;
+            }
             if (searchFromMenu.current) {
               searchFromMenu.current = false;
               event.preventDefault();
@@ -238,7 +243,9 @@ export function BoardMenu({
                     <DropdownMenuItem
                       className="max-lg:h-11"
                       data-testid="board-menu-members"
-                      onClick={() => openPeopleDialog("members")}
+                      onSelect={() => {
+                        peopleFromMenu.current = "members";
+                      }}
                     >
                       <UserPlus className="h-4 w-4" />
                       {t("board.members.button")}
@@ -248,7 +255,9 @@ export function BoardMenu({
                     <DropdownMenuItem
                       className="max-lg:h-11"
                       data-testid="board-menu-share"
-                      onClick={() => openPeopleDialog("share")}
+                      onSelect={() => {
+                        peopleFromMenu.current = "share";
+                      }}
                     >
                       <Share2 className="h-4 w-4" />
                       {t("share.button")}

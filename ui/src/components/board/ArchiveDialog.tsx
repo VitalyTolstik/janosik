@@ -3,6 +3,7 @@ import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -173,6 +174,8 @@ function ArchiveContent({
   const selectAllId = useId();
   const titleRef = useRef<HTMLHeadingElement & HTMLParagraphElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const rowDeleteOpener = useRef<HTMLLIElement | null>(null);
+  const rowDeleteCancel = useRef<HTMLButtonElement>(null);
   const pageSize = useSyncExternalStore(
     subscribeToResize,
     archivePageSize,
@@ -183,6 +186,17 @@ function ArchiveContent({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  useLayoutEffect(() => {
+    if (confirmDeleteId !== null) {
+      rowDeleteCancel.current?.focus();
+      return;
+    }
+    rowDeleteOpener.current
+      ?.querySelector<HTMLButtonElement>('[data-testid="archive-delete"]')
+      ?.focus();
+    rowDeleteOpener.current = null;
+  }, [confirmDeleteId]);
 
   const board =
     boardId === undefined
@@ -416,7 +430,11 @@ function ArchiveContent({
                 variant="outline"
                 size="sm"
                 disabled={busy || selected.length === 0}
-                onClick={() => setConfirmBulkDelete(true)}
+                onClick={() => {
+                  rowDeleteOpener.current = null;
+                  setConfirmDeleteId(null);
+                  setConfirmBulkDelete(true);
+                }}
                 className="h-auto min-h-11 max-w-full whitespace-normal py-1 text-left text-destructive hover:text-destructive lg:min-h-8"
               >
                 <Trash2 className="h-4 w-4" />
@@ -424,6 +442,18 @@ function ArchiveContent({
               </Button>
             </div>
           </div>
+          <ConfirmDialog
+            presentation="inline"
+            open={confirmBulkDelete}
+            onOpenChange={setConfirmBulkDelete}
+            title={t("archive.bulkDeleteTitle", { count: selected.length })}
+            description={t("archive.bulkDeleteDescription", {
+              count: selected.length,
+            })}
+            confirmLabel={t("archive.deleteSelected")}
+            destructive
+            onConfirm={() => void runBulk("delete")}
+          />
           {currentBatch && (
             <p
               role="status"
@@ -514,7 +544,15 @@ function ArchiveContent({
                   </div>
                   {canManage ? (
                     confirming ? (
-                      <div className="mt-1 flex w-full min-w-0 items-center justify-end gap-0.5 lg:mt-0 lg:w-auto">
+                      <div
+                        className="mt-1 flex w-full min-w-0 items-center justify-end gap-0.5 lg:mt-0 lg:w-auto"
+                        onKeyDown={(event) => {
+                          if (event.key !== "Escape") return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setConfirmDeleteId(null);
+                        }}
+                      >
                         <span className="min-w-0 whitespace-normal break-words text-right text-ui-label leading-tight text-muted-foreground">
                           {t("archive.deleteConfirm")}
                         </span>
@@ -525,6 +563,7 @@ function ArchiveContent({
                           aria-label={t("archive.deleteConfirmYes")}
                           disabled={busy}
                           onClick={() => {
+                            rowDeleteOpener.current = null;
                             setConfirmDeleteId(null);
                             void dispatch(
                               bulkAction("delete", board.id, card.id),
@@ -534,6 +573,7 @@ function ArchiveContent({
                           <Check className="h-3.5 w-3.5" />
                         </Button>
                         <Button
+                          ref={rowDeleteCancel}
                           variant="ghost"
                           size="icon"
                           className="h-11 w-11 shrink-0 text-muted-foreground lg:h-6 lg:w-6"
@@ -607,7 +647,12 @@ function ArchiveContent({
                           aria-label={t("archive.delete")}
                           data-testid="archive-delete"
                           disabled={busy}
-                          onClick={() => setConfirmDeleteId(card.id)}
+                          onClick={(event) => {
+                            rowDeleteOpener.current =
+                              event.currentTarget.closest("li");
+                            setConfirmBulkDelete(false);
+                            setConfirmDeleteId(card.id);
+                          }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -660,18 +705,6 @@ function ArchiveContent({
           </div>
         </div>
       )}
-      <ConfirmDialog
-        presentation="inline"
-        open={confirmBulkDelete}
-        onOpenChange={setConfirmBulkDelete}
-        title={t("archive.bulkDeleteTitle", { count: selected.length })}
-        description={t("archive.bulkDeleteDescription", {
-          count: selected.length,
-        })}
-        confirmLabel={t("archive.deleteSelected")}
-        destructive
-        onConfirm={() => void runBulk("delete")}
-      />
     </>
   );
 }

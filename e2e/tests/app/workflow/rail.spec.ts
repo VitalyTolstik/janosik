@@ -331,6 +331,22 @@ test("many columns stay reachable on desktop and mobile screens", async ({
       path: testInfo.outputPath(`rail-${viewport.width}.png`),
       scale: "css",
     });
+    if (viewport.width === 1440) {
+      await rail.hover();
+      const scrolled = rail.evaluate(
+        (element) =>
+          new Promise<number>((resolve) => {
+            element.addEventListener(
+              "scrollend",
+              () => resolve(element.scrollLeft),
+              { once: true },
+            );
+          }),
+      );
+      await page.mouse.wheel(0, -2000);
+      expect(await scrolled).toBe(0);
+      await expect(lastTab).toBeFocused();
+    }
     await dialog.getByTestId("workflow-close").click();
     await expect(dialog).toBeHidden();
   }

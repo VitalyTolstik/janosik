@@ -71,6 +71,25 @@ async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
   };
 }
 
+test("announces an epic-only search result and opens the epic", async ({
+  board,
+  page,
+}) => {
+  const { title, epicUrl } = await seedEpic(board);
+  await board.open(page);
+  await page.getByTestId("global-search-trigger").click();
+  await page.getByTestId("global-search-input").fill(title);
+  const results = page.getByTestId("global-search-results");
+  await expect(
+    results.getByRole("option", { name: new RegExp(title) }),
+  ).toBeVisible();
+  await expect(page.getByTestId("search-results-status")).toHaveText(
+    "Cards: 0; epics: 1; boards: 0.",
+  );
+  await results.getByRole("option", { name: new RegExp(title) }).click();
+  await expect(page).toHaveURL(epicUrl);
+});
+
 test("copies the epic URL, opens a middle-click tab, and follows board history", async ({
   board,
   context,
@@ -252,6 +271,26 @@ test("Back from a child restores its epic and Close dismisses both screens", asy
   await expect(card).toBeHidden();
   await expect(detail).toBeHidden();
   await expect(page).toHaveURL(boardUrl);
+});
+
+test("keeps epic details reachable with a long title on mobile", async ({
+  board,
+  page,
+}) => {
+  const { description, epicId, epicUrl } = await seedEpic(board);
+  const title = "W".repeat(200);
+  await board.command({ type: "UPDATE_EPIC", epicId, title });
+  await page.setViewportSize({ width: 320, height: 470 });
+  await board.open(page);
+  await page.goto(epicUrl);
+
+  const detail = page.getByRole("dialog", { name: title });
+  const scroll = detail.locator("[data-workspace-scroll]");
+  await expect(scroll.getByRole("heading", { name: title })).toBeVisible();
+  const content = scroll.getByText(description, { exact: true });
+  await content.scrollIntoViewIfNeeded();
+  await expect(content).toBeInViewport();
+  await expect(detail.getByRole("button", { name: "Close" })).toBeInViewport();
 });
 
 test("restores scroll and row focus for each historical visit to an epic", async ({
