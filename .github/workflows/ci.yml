@@ -46,8 +46,9 @@ jobs:
           if [[ "$EVENT" == pull_request && -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
             # Run the classifier from the trusted base, including on fork PRs.
             # Missing history, a missing classifier or an error keeps full CI.
-            if git show "$BASE:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs"; then
-              docs_only=$(git diff --no-renames --name-only -z "$BASE" HEAD | node "$RUNNER_TEMP/docs-only.mjs") || docs_only=false
+            if git show "$BASE:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs" &&
+              git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changed-files"; then
+              docs_only=$(node "$RUNNER_TEMP/docs-only.mjs" < "$RUNNER_TEMP/changed-files") || docs_only=false
             fi
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
@@ -416,10 +417,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Build site for browser smoke tests
-        env:
-          SITE_URL: http://127.0.0.1:4300
-        run: npm run build -w site
       - name: Install Chromium
         run: bash scripts/ci/install-chromium.sh
       - name: Check docs in Chromium

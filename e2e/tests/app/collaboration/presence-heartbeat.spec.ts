@@ -28,9 +28,11 @@ test("a live tab sends recurring presence heartbeats and leaves cleanly", async 
   await firstPing;
   await expectPresence(page, 2);
 
-  // Advance only the partner's clock. Each heartbeat must reach the real
-  // backend. The backend presence suite separately checks expiry at the TTL.
-  // Stop before two expected intervals so a slower heartbeat fails the test.
+  // Freeze only the partner's clock so waiting for HTTP cannot allow a late ping.
+  const partnerTime = await partnerPage.evaluate(() => Date.now());
+  await partnerPage.clock.pauseAt(new Date(partnerTime + 1_000));
+
+  // Each advance must trigger a heartbeat that reaches the real backend.
   for (const milliseconds of [21_000, 20_000, 20_000]) {
     const ping = nextPing();
     await partnerPage.clock.fastForward(milliseconds);
