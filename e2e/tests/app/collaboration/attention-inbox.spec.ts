@@ -26,12 +26,15 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     currentCardId: card,
   });
   try {
+    const blockerComments: string[] = [];
     for (const text of ["Blocked on review", "Blocked on deploy"]) {
       const response = await agent.api.post(`/api/v1/cards/${card}/comments`, {
         headers: { "X-Agent-Session": agent.session.id },
         data: { text, kind: "blocker" },
       });
       expect(response.status(), await response.text()).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      blockerComments.push(id);
     }
 
     await board.open(page);
@@ -54,8 +57,11 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     const link = rows.first().getByTestId("inbox-row-link");
     await expect(link).toHaveAttribute(
       "href",
-      new RegExp(`/board/${board.id}\\?cardKey=${issueKey}$`),
+      new RegExp("cardKey=" + issueKey + "&comment="),
     );
+    const linkTarget = new URL((await link.getAttribute("href"))!, appUrl);
+    const blockerId = linkTarget.searchParams.get("comment")!;
+    expect(blockerComments).toContain(blockerId);
 
     // Plain click: mark read, then the existing card deep link.
     await link.click();
@@ -64,6 +70,9 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
       page.getByRole("dialog", { name: "Card details" }),
     ).toBeVisible();
     expect(new URL(page.url()).searchParams.get("card")).toBe(card);
+    await expect(
+      page.locator('[data-comment-id="' + blockerId + '"]'),
+    ).toHaveAttribute("data-search-highlight", "true");
     // Back from the card restores the previous inbox list and tab.
     await page
       .getByRole("dialog", { name: "Card details" })

@@ -120,11 +120,13 @@ function CardMenuButton({
   onOpen,
   testId,
   compact = false,
+  className,
 }: {
   onOpen: () => void;
   testId: string;
   /** Month chips are ~43 px wide; a 24 px overlay would swallow the chip. */
   compact?: boolean;
+  className?: string;
 }) {
   const { t } = useI18n();
   return (
@@ -140,6 +142,7 @@ function CardMenuButton({
       className={cn(
         "absolute right-0 top-1/2 z-10 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 no-hover:opacity-100 sm:opacity-0 sm:group-hover/chip:opacity-100",
         compact ? "hidden h-5 w-5 sm:flex" : "flex h-6 w-6",
+        className,
       )}
     >
       <MoreHorizontal
@@ -762,7 +765,7 @@ export function CalendarView({
       >
         {({ open }) => (
           <span
-            className="group/chip relative flex w-full min-w-0"
+            className="@container/calendar-chip group/chip relative flex w-full min-w-0"
             onTouchStart={touchDrag.onTouchStart}
           >
             <button
@@ -792,7 +795,7 @@ export function CalendarView({
               }${[columnTitle, card.issueKey, card.title].filter(Boolean).join(" · ")}${labels.length > 0 ? ` · ${labels.map((l) => l.name).join(", ")}` : ""}`}
               {...cardActivation(card.id)}
               className={cn(
-                "@container/calendar-chip flex min-h-6 w-full touch-manipulation items-stretch gap-1 overflow-hidden rounded-md border text-left text-ui-meta leading-tight transition-colors hover:border-primary/50",
+                "flex min-h-6 w-full touch-manipulation items-stretch gap-1 overflow-hidden rounded-md border text-left text-ui-meta leading-tight transition-colors hover:border-primary/50",
                 status === "overdue" &&
                   "border-danger/40 bg-danger/10 text-(--chip-red)",
                 status === "soon" &&
@@ -823,17 +826,19 @@ export function CalendarView({
               ) : null}
               <span
                 className={cn(
-                  "flex min-w-0 items-center gap-1 py-0.5",
-                  // Week chips keep the explicit menu; month chips reserve
-                  // nothing and open it from the day panel instead.
-                  withTime ? "pr-7" : "pr-1.5",
+                  "flex min-w-0 flex-1 items-center gap-1 py-0.5",
+                  // Narrow chips use the menu in the day panel.
+                  "pr-1.5",
+                  withTime
+                    ? "@min-[4.5rem]/calendar-chip:pr-7"
+                    : "sm:@min-[4.5rem]/calendar-chip:pr-6",
                   // Chips without a stripe start the title at the same offset as
                   // striped ones (stripe 3px + gap).
                   labels.length === 0 && "pl-[7px]",
                 )}
               >
                 {withTime ? (
-                  <span className="shrink-0 text-ui-micro tabular-nums">
+                  <span className="sr-only shrink-0 text-ui-micro tabular-nums @min-[6rem]/calendar-chip:not-sr-only">
                     {formatTime(
                       formatTimeOfDay(new Date(card.dueDate as number)),
                       lang,
@@ -846,8 +851,8 @@ export function CalendarView({
                   issueKey={card.issueKey}
                   keyClassName={
                     withTime
-                      ? "sr-only @min-[8rem]/calendar-chip:not-sr-only"
-                      : "sr-only @min-[5rem]/calendar-chip:not-sr-only"
+                      ? "sr-only @min-[11rem]/calendar-chip:not-sr-only"
+                      : "sr-only @min-[10rem]/calendar-chip:not-sr-only"
                   }
                 />
               </span>
@@ -856,6 +861,9 @@ export function CalendarView({
               onOpen={open}
               testId="calendar-chip-menu"
               compact={!withTime}
+              className={
+                withTime ? "hidden @min-[4.5rem]/calendar-chip:flex" : undefined
+              }
             />
           </span>
         )}

@@ -34,10 +34,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 
 function stripHtmlSegments(line: string): string {
-  // Markdown serializes a literal opening angle as "\\<". Encode it
-  // before stripping tags so link labels keep their text after a reload.
-  // An even number of backslashes still leaves raw HTML to be stripped.
-  return line.replace(/(?<!\\)((?:\\\\)*)\\</g, "$1&lt;").replace(TAG, "");
+  return line.replace(TAG, "");
 }
 
 export function sanitizeMarkdownForImport(markdown: string): string {

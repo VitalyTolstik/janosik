@@ -35,6 +35,21 @@ test("inserts a named private link in a description and a comment", async ({
   const description = dialog
     .locator(".janosik-md-content[contenteditable=true]")
     .first();
+  await description.fill("Before After");
+  await description.press("End");
+  for (let distance = 0; distance < "After".length; distance++) {
+    await description.press("ArrowLeft");
+  }
+  await dialog
+    .getByRole("button", { name: "Insert Janosik link", exact: true })
+    .first()
+    .click();
+  const dismissed = page.getByRole("dialog", { name: "Insert Janosik link" });
+  await dismissed.getByRole("searchbox").fill(issueKey!.toLowerCase());
+  await page.keyboard.press("Escape");
+  await expect(dismissed).toBeHidden();
+  await page.keyboard.insertText("HERE ");
+  await expect(description).toHaveText("Before HERE After");
   await description.fill("Before!");
   const insertLink = async () => {
     const picker = page.getByRole("dialog", { name: "Insert Janosik link" });

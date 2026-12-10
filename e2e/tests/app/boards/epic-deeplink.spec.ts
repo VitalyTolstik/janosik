@@ -237,12 +237,28 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await expect(page).toHaveURL(filteredBoard);
 });
 
-test("keeps a subtask key visible on mobile and supports native tab navigation", async ({
+test("keeps a subtask key and due date visible on mobile and supports native tab navigation", async ({
   board,
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { childId, epicUrl } = await seedEpic(board);
+  const labelId = randomUUID();
+  await board.command({
+    type: "ADD_LABEL",
+    label: { id: labelId, name: "Bug", color: "red" },
+  });
+  await board.command({
+    type: "SET_CARD_LABEL",
+    cardId: childId,
+    labelId,
+    on: true,
+  });
+  await board.command({
+    type: "SET_CARD_DUE_DATE",
+    cardId: childId,
+    dueDate: Date.UTC(2026, 11, 19, 12),
+  });
   const lookup = await board.api.get(
     `/api/v1/boards/${board.id}/cards/${childId}`,
   );
@@ -271,6 +287,25 @@ test("keeps a subtask key visible on mobile and supports native tab navigation",
   expect(await key.evaluate((node) => node.scrollWidth)).toBe(
     await key.evaluate((node) => node.clientWidth),
   );
+
+  const due = child.getByText(/^Due /);
+  await expect(child.getByText("Bug", { exact: true })).toHaveCount(0);
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(due).toBeVisible();
+    const [rowBounds, dateBounds] = await Promise.all([
+      child.boundingBox(),
+      due.boundingBox(),
+    ]);
+    expect(dateBounds!.x).toBeGreaterThanOrEqual(rowBounds!.x);
+    expect(dateBounds!.x + dateBounds!.width).toBeLessThanOrEqual(
+      rowBounds!.x + rowBounds!.width,
+    );
+    expect(await due.evaluate((node) => node.scrollWidth)).toBe(
+      await due.evaluate((node) => node.clientWidth),
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
 
   const opened = page.context().waitForEvent("page");
   await child.click({ button: "middle" });

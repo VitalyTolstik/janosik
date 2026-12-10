@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import { cardPath } from "@/utils/card-nav";
 /* eslint-disable react-refresh/only-export-components -- shared session rows and their pure grouping helpers live together */
 import { useState } from "react";
@@ -439,9 +440,14 @@ export function SessionRow({
       </span>
       <span className="hidden min-w-0 @min-[1181px]:block @max-[760px]:col-start-1 @max-[760px]:row-start-2 @max-[760px]:block">
         <b className="block truncate text-ui-label font-[550] leading-[1.35]">
-          {row.currentCardId === null
-            ? "—"
-            : (row.cardTitle ?? shortId(row.currentCardId))}
+          {row.currentCardId === null ? (
+            "—"
+          ) : (
+            <CardReference
+              title={row.cardTitle ?? shortId(row.currentCardId)}
+              issueKey={row.cardIssueKey}
+            />
+          )}
         </b>
         <span className="mt-px block truncate text-ui-meta text-muted-foreground">
           {row.currentRunId === null
@@ -893,12 +899,13 @@ export function SessionDetail({
             ) : (
               <Link
                 to={boardHref}
-                className="inline-flex h-[22px] items-center gap-1 rounded-[4px] border border-border bg-[color-mix(in_oklab,var(--surface)_45%,transparent)] px-1.5 text-ui-meta text-muted-foreground hover:border-[color:color-mix(in_oklab,var(--muted-foreground)_30%,var(--border))] hover:text-foreground max-md:h-11 max-md:px-2.5"
+                className="inline-flex h-[22px] min-w-0 max-w-full items-center gap-1 rounded-[4px] border border-border bg-[color-mix(in_oklab,var(--surface)_45%,transparent)] px-1.5 text-ui-meta text-muted-foreground hover:border-[color:color-mix(in_oklab,var(--muted-foreground)_30%,var(--border))] hover:text-foreground max-md:h-11 max-md:px-2.5"
               >
-                <Folder className="h-[10px] w-[10px]" aria-hidden />
-                {[row.cardIssueKey, row.cardTitle ?? shortId(row.currentCardId)]
-                  .filter(Boolean)
-                  .join(" · ")}
+                <Folder className="size-2.5 shrink-0" aria-hidden />
+                <CardReference
+                  title={row.cardTitle ?? shortId(row.currentCardId)}
+                  issueKey={row.cardIssueKey}
+                />
               </Link>
             )}
             {row.currentRunId !== null ? (

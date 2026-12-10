@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
+import { normalizePrivateReferenceMarkdown } from "@/utils/clipboard";
 import { emojify } from "@/utils/emoji";
 import {
   handleAttachmentImageOpen,
@@ -169,6 +170,9 @@ export const DescriptionEditor = forwardRef<
   const wrapperRef = useRef<HTMLDivElement>(null);
   useToolbarScrollHint(wrapperRef);
 
+  const markdown = sanitizeMarkdownForImport(
+    normalizePrivateReferenceMarkdown(value),
+  );
   return (
     <div
       ref={wrapperRef}
@@ -193,14 +197,10 @@ export const DescriptionEditor = forwardRef<
               contentClassName,
             )}
             readOnly={readOnly}
-            markdown={
-              readOnly
-                ? emojify(sanitizeMarkdownForImport(value))
-                : sanitizeMarkdownForImport(value)
-            }
+            markdown={readOnly ? emojify(markdown) : markdown}
             onChange={(markdown, initialNormalize) => {
               if (!readOnly && !initialNormalize) {
-                onChange?.(markdown);
+                onChange?.(normalizePrivateReferenceMarkdown(markdown));
               }
             }}
             placeholder={placeholder}

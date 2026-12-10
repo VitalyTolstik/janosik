@@ -6,6 +6,7 @@ interface CardReferenceProps {
   title: string;
   issueKey?: string;
   query?: string;
+  className?: string;
   keyClassName?: string;
   titleClassName?: string;
 }
@@ -14,6 +15,7 @@ export function CardReference({
   title,
   issueKey,
   query,
+  className,
   keyClassName,
   titleClassName,
 }: CardReferenceProps) {
@@ -21,7 +23,7 @@ export function CardReference({
 
   return (
     <span
-      className="flex min-w-0 flex-1 items-baseline gap-1.5"
+      className={cn("flex min-w-0 flex-1 items-baseline gap-1.5", className)}
       title={[issueKey, displayTitle].filter(Boolean).join(" · ")}
     >
       {issueKey ? (

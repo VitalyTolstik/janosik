@@ -21,6 +21,7 @@ import { MentionPicker } from "@/components/board/MentionPicker";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { useBoardMembersList } from "@/store/board-live";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
+import { normalizePrivateReferenceMarkdown } from "@/utils/clipboard";
 import { autolinkMarkdown } from "@/utils/linkify";
 import { emojify } from "@/utils/emoji";
 import {
@@ -365,10 +366,12 @@ export const CommentComposerEditor = forwardRef<
           key={lang}
           className="janosik-mdx janosik-mdx-edit"
           contentEditableClassName="janosik-md-content janosik-md-compact"
-          markdown={sanitizeMarkdownForImport(value)}
+          markdown={sanitizeMarkdownForImport(
+            normalizePrivateReferenceMarkdown(value),
+          )}
           onChange={(markdown, initialNormalize) => {
             if (!initialNormalize) {
-              onChange(markdown);
+              onChange(normalizePrivateReferenceMarkdown(markdown));
             }
           }}
           placeholder={placeholder}
@@ -409,7 +412,11 @@ export function CommentBody({
   const { lang } = useI18n();
   const openProfile = useOpenProfile();
   const methodsRef = useRef<MDXEditorMethods | null>(null);
-  const markdown = emojify(autolinkMarkdown(sanitizeMarkdownForImport(text)));
+  const markdown = emojify(
+    autolinkMarkdown(
+      sanitizeMarkdownForImport(normalizePrivateReferenceMarkdown(text)),
+    ),
+  );
 
   // A row can change text without remounting (a live edit from another tab,
   // TASK-176.2). The `markdown` prop alone does not refresh the read-only

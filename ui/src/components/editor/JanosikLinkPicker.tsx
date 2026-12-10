@@ -1,5 +1,12 @@
 import { ButtonWithTooltip, type MDXEditorMethods } from "@mdxeditor/editor";
-import { type RefObject, useContext, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "lucide-react";
 import { cardIssueKeyNumber, formatEpicIssueKey } from "@janosik/shared";
 
@@ -33,6 +40,8 @@ interface LinkTarget {
   issueNumber?: number;
 }
 
+const LINK_RESULTS_PAGE_SIZE = 12;
+
 const targetId = (target: LinkTarget) =>
   JSON.stringify([target.kind, target.boardId, target.id]);
 
@@ -53,6 +62,7 @@ function JanosikLinkPicker({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(LINK_RESULTS_PAGE_SIZE);
   const [remote, setRemote] = useState<{
     query: string;
     targets: LinkTarget[];
@@ -61,6 +71,14 @@ function JanosikLinkPicker({
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const insert = useRef<string | null>(null);
+  const resultScroll = useRef<HTMLDivElement>(null);
+  const focusResultAt = useRef<number | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const selectionBeforeOpen = useRef<{
+    editable: HTMLElement;
+    range: Range;
+    backward: boolean;
+  } | null>(null);
   const needle = query.trim().toLowerCase();
   const activeBoardId = workspace.board?.id;
 
@@ -127,11 +145,22 @@ function JanosikLinkPicker({
     };
   }, [activeBoardId, needle, open]);
 
+  useLayoutEffect(() => {
+    const index = focusResultAt.current;
+    if (index === null) return;
+    focusResultAt.current = null;
+    resultScroll.current
+      ?.querySelectorAll<HTMLButtonElement>("li button")
+      .item(index)
+      ?.focus();
+  }, [limit]);
+
   const changeOpen = (next: boolean) => {
     setOpen(next);
     if (!next) {
       request.current += 1;
       setQuery("");
+      setLimit(LINK_RESULTS_PAGE_SIZE);
       setRemote(undefined);
       setFailed(false);
       setBusy(false);
@@ -180,9 +209,11 @@ function JanosikLinkPicker({
   const targets = new Map<string, LinkTarget>();
   if (open && needle) {
     for (const board of workspace.boards) {
+      const boardMatches = board.title.toLowerCase().includes(needle);
       for (const card of Object.values(board.cards)) {
         const { id, title, issueKey } = card;
         if (
+          !boardMatches &&
           issueKey?.toLowerCase() !== needle &&
           !title.toLowerCase().includes(needle)
         )
@@ -204,6 +235,7 @@ function JanosikLinkPicker({
             ? undefined
             : formatEpicIssueKey(issueNumber);
         if (
+          !boardMatches &&
           issueKey?.toLowerCase() !== needle &&
           !title.toLowerCase().includes(needle)
         )
@@ -238,7 +270,7 @@ function JanosikLinkPicker({
     target.issueKey?.toLowerCase() === needle;
   const results = [...targets.values()]
     .sort((a, b) => Number(exact(b)) - Number(exact(a)))
-    .slice(0, 12);
+    .slice(0, limit);
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -247,6 +279,31 @@ function JanosikLinkPicker({
           title={t("editor.janosikLink.insert")}
           aria-label={t("editor.janosikLink.insert")}
           onMouseDown={(event) => event.preventDefault()}
+          onClick={({ currentTarget }) => {
+            opener.current = currentTarget;
+            selectionBeforeOpen.current = null;
+            const editable = document.activeElement;
+            const selection = document.getSelection();
+            if (
+              editable instanceof HTMLElement &&
+              editable.isContentEditable &&
+              currentTarget.closest(".janosik-mdx")?.contains(editable) &&
+              selection?.anchorNode &&
+              selection.focusNode &&
+              editable.contains(selection.anchorNode) &&
+              editable.contains(selection.focusNode) &&
+              selection.rangeCount > 0
+            ) {
+              const range = selection.getRangeAt(0).cloneRange();
+              selectionBeforeOpen.current = {
+                editable,
+                range,
+                backward:
+                  selection.anchorNode !== range.startContainer ||
+                  selection.anchorOffset !== range.startOffset,
+              };
+            }
+          }}
         >
           <Link className="size-4" aria-hidden />
         </ButtonWithTooltip>
@@ -256,15 +313,39 @@ function JanosikLinkPicker({
         className="w-[calc(100vw-1.5rem)] max-w-md gap-3"
         onKeyDown={(event) => event.stopPropagation()}
         onCloseAutoFocus={(event) => {
-          if (insert.current === null) return;
-          event.preventDefault();
           const markdown = insert.current;
           insert.current = null;
-          editor.current?.focus(
-            () =>
-              editor.current?.insertMarkdown(
-                sanitizeMarkdownForImport(markdown),
-              ),
+          const previous = selectionBeforeOpen.current;
+          selectionBeforeOpen.current = null;
+          const trigger = opener.current;
+          opener.current = null;
+          if (markdown === null) {
+            if (
+              previous?.editable.isConnected &&
+              previous.editable.contains(previous.range.commonAncestorContainer)
+            ) {
+              event.preventDefault();
+              const { editable, range, backward } = previous;
+              editable.focus({ preventScroll: true });
+              document
+                .getSelection()
+                ?.setBaseAndExtent(
+                  backward ? range.endContainer : range.startContainer,
+                  backward ? range.endOffset : range.startOffset,
+                  backward ? range.startContainer : range.endContainer,
+                  backward ? range.startOffset : range.endOffset,
+                );
+            } else if (trigger?.isConnected) {
+              event.preventDefault();
+              trigger.focus({ preventScroll: true });
+            }
+            return;
+          }
+          const methods = editor.current;
+          if (!methods) return;
+          event.preventDefault();
+          methods.focus(
+            () => methods.insertMarkdown(sanitizeMarkdownForImport(markdown)),
             { defaultSelection: "rootEnd", preventScroll: true },
           );
         }}
@@ -277,7 +358,11 @@ function JanosikLinkPicker({
           aria-label={t("editor.janosikLink.search")}
           placeholder={t("editor.janosikLink.search")}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setLimit(LINK_RESULTS_PAGE_SIZE);
+            if (resultScroll.current) resultScroll.current.scrollTop = 0;
+          }}
         />
         {failed && (
           <p role="alert" className="px-2 text-ui-label text-destructive">
@@ -285,26 +370,40 @@ function JanosikLinkPicker({
           </p>
         )}
         {results.length > 0 ? (
-          <ul className="max-h-56 overflow-y-auto">
-            {results.map((target) => (
-              <li key={targetId(target)}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="block min-h-11 w-full rounded-md px-2 py-1 text-left hover:bg-accent focus-visible:bg-accent"
-                  onClick={() => void select(target)}
-                >
-                  <CardReference
-                    title={target.title}
-                    issueKey={target.issueKey}
-                  />
-                  <span className="block truncate text-ui-micro text-muted-foreground">
-                    {target.boardTitle}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div ref={resultScroll} className="max-h-56 overflow-y-auto">
+            <ul>
+              {results.map((target) => (
+                <li key={targetId(target)}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="block min-h-11 w-full rounded-md px-2 py-1 text-left hover:bg-accent focus-visible:bg-accent"
+                    onClick={() => void select(target)}
+                  >
+                    <CardReference
+                      title={target.title}
+                      issueKey={target.issueKey}
+                    />
+                    <span className="block truncate text-ui-micro text-muted-foreground">
+                      {target.boardTitle}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {targets.size > results.length ? (
+              <button
+                type="button"
+                className="min-h-11 w-full rounded-md px-2 text-left text-ui-label font-medium text-primary hover:bg-accent focus-visible:bg-accent"
+                onClick={() => {
+                  focusResultAt.current = results.length;
+                  setLimit(limit + LINK_RESULTS_PAGE_SIZE);
+                }}
+              >
+                {t("common.showMore")}
+              </button>
+            ) : null}
+          </div>
         ) : (
           needle && (
             <p

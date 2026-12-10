@@ -1,4 +1,7 @@
-import { PRIVATE_REFERENCE_FRAGMENT } from "@janosik/shared";
+import {
+  PRIVATE_MARKDOWN_REFERENCE,
+  PRIVATE_REFERENCE_FRAGMENT,
+} from "@janosik/shared";
 
 /**
  * Copy text to the clipboard with a legacy fallback.
@@ -100,7 +103,16 @@ export function privateMarkdownLink(label: string, url: string): string {
     .replace(/[\\*_~`]/g, "\\$&");
   const destination = (url + PRIVATE_REFERENCE_FRAGMENT).replace(
     /[()<>\s]/g,
-    (char) => encodeURIComponent(char).replace("(", "%28").replace(")", "%29"),
+    (char) =>
+      char === "(" ? "%28" : char === ")" ? "%29" : encodeURIComponent(char),
   );
   return "[" + text + "](" + destination + ")";
+}
+
+/** Keep the literal angle brackets that the editor escaped in a reference label. */
+export function normalizePrivateReferenceMarkdown(markdown: string): string {
+  if (!markdown.includes(PRIVATE_REFERENCE_FRAGMENT)) return markdown;
+  return markdown.replace(PRIVATE_MARKDOWN_REFERENCE, (reference) =>
+    reference.replace(/(?<!\\)((?:\\\\)*)\\</g, "$1&lt;"),
+  );
 }

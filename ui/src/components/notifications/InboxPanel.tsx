@@ -816,6 +816,7 @@ function NotificationRow({
   // keeps its localized title/body untouched.
   const mention =
     item.type === "comment.mention" ? mentionNotificationView(item.data) : null;
+  const mentionCardTitle = item.cardTitle ?? mention?.cardTitle;
   const mentionSegments =
     mention === null
       ? []
@@ -920,12 +921,12 @@ function NotificationRow({
             <span
               data-testid="inbox-mention-context"
               className="mt-0.5 block truncate text-ui-label text-muted-foreground"
-              title={[item.cardIssueKey, mention.cardTitle, mention.boardTitle]
+              title={[item.cardIssueKey, mentionCardTitle, mention.boardTitle]
                 .filter(Boolean)
                 .join(" · ")}
             >
               <span className="font-medium text-foreground">
-                {[item.cardIssueKey, mention.cardTitle]
+                {[item.cardIssueKey, mentionCardTitle]
                   .filter(Boolean)
                   .join(" · ")}
               </span>

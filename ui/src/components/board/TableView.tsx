@@ -580,10 +580,7 @@ export function TableView({
                 sortKey="title"
                 sort={sort}
                 onCycle={cycleSort}
-                className={cn(
-                  showEpic ? "w-[42%]" : "w-[42%] min-[360px]:w-[52%]",
-                  "sm:w-40 md:w-auto lg:w-72",
-                )}
+                className="w-[52%] sm:w-40 md:w-auto lg:w-72"
               />
               <SortHeader
                 label={t("view.table.column")}
@@ -591,7 +588,7 @@ export function TableView({
                 sort={sort}
                 onCycle={cycleSort}
                 className={cn(
-                  showEpic ? "w-[22%]" : "w-[30%] min-[360px]:w-[26%]",
+                  showEpic ? "w-[18%]" : "w-[26%]",
                   "max-sm:px-2 sm:w-28 lg:w-40",
                 )}
               />
@@ -601,7 +598,7 @@ export function TableView({
                 sort={sort}
                 onCycle={cycleSort}
                 className={cn(
-                  showEpic ? "w-[17%]" : "w-[28%] min-[360px]:w-[22%]",
+                  showEpic ? "w-[15%]" : "w-[22%]",
                   "max-sm:px-2 sm:w-28 lg:w-48",
                 )}
               />
@@ -635,7 +632,7 @@ export function TableView({
                   sortKey="epic"
                   sort={sort}
                   onCycle={cycleSort}
-                  className="w-[19%] max-sm:px-2 sm:w-32 lg:w-44"
+                  className="w-[15%] max-sm:px-2 sm:w-32 lg:w-44"
                 />
               ) : null}
               {visibleColumns.includes("checklists") ? (
@@ -1026,18 +1023,22 @@ function TableRowBody({
                   }
                   className={cn(
                     "block truncate text-foreground/90 focus-visible:ring-2 focus-visible:ring-primary/40",
-                    !readOnly && (selectionMode ? "pr-0" : "pr-14 lg:pr-16"),
+                    !readOnly &&
+                      !selectionMode &&
+                      "pr-[50px] sm:pr-14 lg:pr-16",
                   )}
                 >
                   <CardReference
                     title={card.title}
                     issueKey={card.issueKey}
                     query={highlight}
-                    titleClassName={
-                      showEpic
-                        ? "max-sm:line-clamp-2 max-sm:whitespace-normal"
+                    className={
+                      card.issueKey
+                        ? "max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-1"
                         : undefined
                     }
+                    keyClassName="max-sm:max-w-full max-sm:truncate"
+                    titleClassName="max-sm:max-w-full"
                   />
                 </span>
                 {readOnly || selectionMode ? null : isArchiveConfirm ? (

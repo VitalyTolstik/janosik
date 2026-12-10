@@ -149,23 +149,17 @@ export function attentionTarget(
     if (cardDeleted) return null;
     // An archived board is read-only but still reachable through the explicit
     // card deep link that `BoardContext` permits.
+    const commentId =
+      item.type === "claim.expired"
+        ? null
+        : stringField(item.data, "commentId");
     if (boardArchived) {
       return archivedBoardTarget(boardId, cardId, {
         issueKey: item.cardIssueKey,
-        commentId:
-          item.type === "comment.mention"
-            ? stringField(item.data, "commentId")
-            : null,
+        commentId,
       });
     }
-    return cardTarget(
-      boardId,
-      cardId,
-      item.cardIssueKey,
-      item.type === "comment.mention"
-        ? stringField(item.data, "commentId")
-        : null,
-    );
+    return cardTarget(boardId, cardId, item.cardIssueKey, commentId);
   }
 
   if (item.type === "card.assigned") {
@@ -190,6 +184,7 @@ export function attentionTarget(
 
   if (item.type.startsWith("approval.")) {
     if (boardId === null) return null;
+    if (boardArchived) return archivedBoardTarget(boardId, null);
     if (role === "ADMIN") {
       const approvalId = stringField(item.data, "approvalId");
       const path = approvalPath(boardId, approvalId);

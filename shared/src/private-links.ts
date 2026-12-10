@@ -22,3 +22,18 @@ export function privateCardPath(
     privateCardParams(cardId, issueKey)
   );
 }
+
+const privateDestination =
+  /<?https?:\/\/[^\s<>()\\]+\/board\/[^\s<>()?#\\]+\?(?:cardKey|card|epicKey|epic)\\?=[^\s<>()#\\]+#janosik-private-reference>?/;
+
+// The editor can save a generated reference as a link or as pasted text.
+// The latter escapes the opening bracket and destination separator and can
+// preserve literal brackets in the pasted label.
+export const PRIVATE_MARKDOWN_REFERENCE = new RegExp(
+  String.raw`\[(?:\\[^\r\n]|[^[\]\\\r\n])*\]\(${privateDestination.source}\)`,
+  "g",
+);
+export const PASTED_PRIVATE_MARKDOWN_REFERENCE = new RegExp(
+  String.raw`\\\[(?:\\[^\r\n]|[^\\\r\n])*?\]\\\(${privateDestination.source}\\?\)`,
+  "g",
+);

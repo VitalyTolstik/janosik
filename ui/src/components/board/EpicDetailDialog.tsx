@@ -22,7 +22,6 @@ import {
   useState,
 } from "react";
 import {
-  LABEL_COLOR_CHIP,
   LIMITS,
   workflowDoneColumnIds,
   type Board,
@@ -175,11 +174,8 @@ function ChildRow({
   returnFocus: boolean;
 }) {
   const { t, lang } = useI18n();
-  const labels = card.labelIds
-    .map((id) => board.labels.find((label) => label.id === id))
-    .filter((label): label is Board["labels"][number] => label !== undefined);
   return (
-    <li>
+    <li className="@container/epic-child">
       <a
         href={cardHref(board.id, card.id)}
         onClick={(event) => {
@@ -187,7 +183,7 @@ function ChildRow({
           event.preventDefault();
           onOpen(card.id);
         }}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-body hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+        className="grid min-h-9 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-md @min-[25rem]/epic-child:flex px-2 py-1.5 text-left text-ui-body hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
         data-testid="epic-detail-child"
         data-workspace-initial-focus={returnFocus ? "" : undefined}
       >
@@ -196,20 +192,8 @@ function ChildRow({
           aria-hidden
         />
         <CardReference issueKey={card.issueKey} title={card.title} />
-        {labels.slice(0, 2).map((label) => (
-          <span
-            key={label.id}
-            title={label.name}
-            className={cn(
-              "max-w-1/4 shrink-0 truncate rounded px-1 text-ui-micro font-medium",
-              LABEL_COLOR_CHIP[label.color],
-            )}
-          >
-            {label.name}
-          </span>
-        ))}
         {card.dueDate !== undefined ? (
-          <span className="shrink-0 text-ui-micro text-muted-foreground">
+          <span className="col-start-2 shrink-0 whitespace-nowrap text-ui-micro text-muted-foreground">
             {t("epic.due", { date: formatDateOnly(card.dueDate, lang) })}
           </span>
         ) : null}
