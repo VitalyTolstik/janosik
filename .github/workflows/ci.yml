@@ -398,7 +398,9 @@ jobs:
                 .["browser-e2e-no-mail"].result == "skipped" and
                 .["browser-e2e-docs"].result == "success"
               else
-                [to_entries[] | select(.key != "browser-e2e-docs")] | all(.[]; .value.result == "success")
+                .["browser-e2e-shard"].result == "success" and
+                .["browser-e2e-no-mail"].result == "success" and
+                .["browser-e2e-docs"].result == "skipped"
               end)
           ' <<< "$NEEDS"
 
