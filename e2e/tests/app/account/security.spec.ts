@@ -120,6 +120,8 @@ test("a password change signs out other browser sessions but keeps this one", as
     await expect(other.page.getByTestId("login-submit")).toBeVisible();
 
     await page.keyboard.press("Escape");
+    await expect(page.getByTestId("account-panel")).toBeHidden();
+    await expect(page).not.toHaveURL(/[?&]account=/);
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("account-trigger")).toBeVisible();
   } finally {

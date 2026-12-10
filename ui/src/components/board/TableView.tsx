@@ -580,7 +580,7 @@ export function TableView({
                 sortKey="title"
                 sort={sort}
                 onCycle={cycleSort}
-                className="w-[52%] sm:w-40 md:w-auto lg:w-72"
+                className="w-[57%] sm:w-44 lg:w-72"
               />
               <SortHeader
                 label={t("view.table.column")}
@@ -588,8 +588,8 @@ export function TableView({
                 sort={sort}
                 onCycle={cycleSort}
                 className={cn(
-                  showEpic ? "w-[18%]" : "w-[26%]",
-                  "max-sm:px-2 sm:w-28 lg:w-40",
+                  showEpic ? "w-[16%]" : "w-[24%]",
+                  "max-sm:px-2 sm:w-24 lg:w-40",
                 )}
               />
               <SortHeader
@@ -598,13 +598,13 @@ export function TableView({
                 sort={sort}
                 onCycle={cycleSort}
                 className={cn(
-                  showEpic ? "w-[15%]" : "w-[22%]",
-                  "max-sm:px-2 sm:w-28 lg:w-48",
+                  showEpic ? "w-[14%]" : "w-[19%]",
+                  "max-sm:px-2 sm:w-24 lg:w-48",
                 )}
               />
               <th
                 scope="col"
-                className="hidden w-36 px-3 py-2 text-left text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground sm:table-cell lg:w-44"
+                className="hidden w-32 px-3 py-2 text-left text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground sm:table-cell lg:w-44"
               >
                 {t("view.table.labels")}
               </th>
@@ -623,7 +623,7 @@ export function TableView({
                   sortKey="assignee"
                   sort={sort}
                   onCycle={cycleSort}
-                  className="hidden w-32 md:table-cell lg:w-36"
+                  className="hidden w-28 md:table-cell lg:w-36"
                 />
               ) : null}
               {showEpic ? (
@@ -632,7 +632,7 @@ export function TableView({
                   sortKey="epic"
                   sort={sort}
                   onCycle={cycleSort}
-                  className="w-[15%] max-sm:px-2 sm:w-32 lg:w-44"
+                  className="w-[13%] max-sm:px-2 sm:w-28 lg:w-44"
                 />
               ) : null}
               {visibleColumns.includes("checklists") ? (
@@ -1022,7 +1022,7 @@ function TableRowBody({
                         }
                   }
                   className={cn(
-                    "block truncate text-foreground/90 focus-visible:ring-2 focus-visible:ring-primary/40",
+                    "@container/table-title block min-w-0 text-foreground/90 focus-visible:ring-2 focus-visible:ring-primary/40",
                     !readOnly &&
                       !selectionMode &&
                       "pr-[50px] sm:pr-14 lg:pr-16",
@@ -1034,11 +1034,11 @@ function TableRowBody({
                     query={highlight}
                     className={
                       card.issueKey
-                        ? "max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-1"
+                        ? "@max-[10rem]/table-title:flex-col @max-[10rem]/table-title:items-start @max-[10rem]/table-title:gap-0 @max-[10rem]/table-title:py-1"
                         : undefined
                     }
-                    keyClassName="max-sm:max-w-full max-sm:truncate"
-                    titleClassName="max-sm:max-w-full"
+                    keyClassName="max-w-full @max-[10rem]/table-title:break-all"
+                    titleClassName="max-w-full"
                   />
                 </span>
                 {readOnly || selectionMode ? null : isArchiveConfirm ? (

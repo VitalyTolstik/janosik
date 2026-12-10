@@ -851,7 +851,7 @@ export function CalendarView({
                   issueKey={card.issueKey}
                   keyClassName={
                     withTime
-                      ? "sr-only @min-[11rem]/calendar-chip:not-sr-only"
+                      ? "sr-only @min-[14rem]/calendar-chip:not-sr-only"
                       : "sr-only @min-[10rem]/calendar-chip:not-sr-only"
                   }
                 />
