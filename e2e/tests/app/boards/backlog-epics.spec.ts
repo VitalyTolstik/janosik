@@ -813,6 +813,58 @@ test.describe("390px touch", () => {
       return result.request().postDataJSON().action;
     }
 
+    // Check cancelled gestures while the source is near the top. Dropping
+    // onto Other cards can move it to the end of the virtualized list.
+    await scroller.evaluate((element) => {
+      element.scrollTop = 72;
+    });
+    await source.scrollIntoViewIfNeeded();
+    const before = await scroller.evaluate((element) => element.scrollTop);
+    const start = await lift();
+    const scrollBox = (await scroller.boundingBox())!;
+    await move(start, {
+      x: scrollBox.x + scrollBox.width / 2,
+      y: scrollBox.y + scrollBox.height - 16,
+    });
+    await expect(overlay).toBeVisible();
+    await expect
+      .poll(() => scroller.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(before + 100);
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchCancel",
+      touchPoints: [],
+    });
+    await expect(overlay).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(commands).toEqual([]);
+    await scroller.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await source.scrollIntoViewIfNeeded();
+    await lift();
+    const menu = page.getByTestId("card-context-menu");
+    // Keep the finger down past Base UI's 500 ms context-menu delay.
+    await page.evaluate(
+      () => new Promise((resolve) => setTimeout(resolve, 600)),
+    );
+    await expect(overlay).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchCancel",
+      touchPoints: [],
+    });
+    await expect(overlay).toHaveCount(0);
+    await source.getByTestId("board-card-actions").tap();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await source.tap();
+    const dialog = page.getByRole("dialog", { name: "Card details" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
     const attached = await drop(activeTile);
     expect(attached).toMatchObject({ toColumnId: backlog, epicId: active.id });
     await expect(activeTile).toContainText("1 of 5 done");
@@ -836,56 +888,6 @@ test.describe("390px touch", () => {
       source.locator("xpath=ancestor::li[@data-epic-child]"),
     ).toHaveCount(0);
     await disclosure(activeTile).tap();
-
-    // The detach can place the card in the first row after the mounted
-    // window at 390 (the list is virtualized), so Playwright cannot scroll to
-    // a locator that is not in the DOM yet. Nudge the column down one row to
-    // mount it, then let Playwright reveal it.
-    await scroller.evaluate((element) => {
-      element.scrollTop = 72;
-    });
-    await source.scrollIntoViewIfNeeded();
-    const before = await scroller.evaluate((element) => element.scrollTop);
-    const scrollBox = (await scroller.boundingBox())!;
-    const start = await lift();
-    await move(start, { x: start.x, y: scrollBox.y + scrollBox.height - 16 });
-    await expect(overlay).toBeVisible();
-    await expect
-      .poll(() => scroller.evaluate((element) => element.scrollTop))
-      .toBeGreaterThan(before + 100);
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchCancel",
-      touchPoints: [],
-    });
-    await expect(overlay).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    expect(commands).toEqual([attached, detached]);
-    await scroller.evaluate((element) => {
-      element.scrollTop = 0;
-    });
-    await source.scrollIntoViewIfNeeded();
-    await lift();
-    const menu = page.getByTestId("card-context-menu");
-    // Keep the finger down past Base UI's 500 ms context-menu delay.
-    await page.evaluate(
-      () => new Promise((resolve) => setTimeout(resolve, 600)),
-    );
-    await expect(overlay).toBeVisible();
-    await expect(menu).toHaveCount(0);
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchCancel",
-      touchPoints: [],
-    });
-    await expect(overlay).toHaveCount(0);
-    await source.getByTestId("board-card-actions").tap();
-    await expect(menu).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
-    await source.tap();
-    await expect(
-      page.getByRole("dialog", { name: "Card details" }),
-    ).toBeVisible();
     expect(commands).toEqual([attached, detached]);
     expect(errors).toEqual([]);
   });
