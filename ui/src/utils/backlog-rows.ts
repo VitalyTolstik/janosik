@@ -1,5 +1,6 @@
 import {
   compareEpics,
+  formatEpicIssueKey,
   workflowDoneColumnIds,
   type Board,
   type Epic,
@@ -39,7 +40,7 @@ export function collectBacklogEpics(
   let codeNumber = 0;
   ordered.forEach((epic, index) => {
     codeNumber = Math.max(codeNumber + 1, epic.position + 1);
-    const code = `EP-${codeNumber}`;
+    const code = formatEpicIssueKey(epic.issueNumber ?? codeNumber);
     epics.set(epic.id, {
       epic,
       code,

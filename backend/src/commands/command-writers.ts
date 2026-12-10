@@ -233,6 +233,7 @@ export interface WriteContext {
    * returns the stored response instead of running the writer again.
    */
   issuedCardKeys?: Record<string, string>;
+  issuedEpicNumbers?: Record<string, number>;
 }
 
 /**
@@ -826,6 +827,13 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
           }
           throw error;
         }
+      }
+      if (ctx.issuedEpicNumbers) {
+        const { issueNumber } = await tx.epic.findUniqueOrThrow({
+          where: { id: epic.id },
+          select: { issueNumber: true },
+        });
+        ctx.issuedEpicNumbers[epic.id] = Number(issueNumber);
       }
       return [boardTouch, touch.epic(epic.id)];
     }

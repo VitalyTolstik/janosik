@@ -14,6 +14,7 @@ import {
   CLAIM_LEASE_MIN_MS,
   DEFAULT_CARD_PRIORITY,
   LIMITS,
+  privateCardPath,
   READY_WORK_CROSS_BOARD_MAX_MS,
   READY_WORK_CROSS_BOARD_MIN_MS,
   READY_WORK_HOLD_MAX_MS,
@@ -336,7 +337,8 @@ export function registerCardTools(
         "Read one card in full: fields, description, checklists and links, " +
         "plus the column it sits in. This tool reads the board aggregate to " +
         "assemble the card; targeted claim/move/update use the one-card " +
-        "context instead. Pass outputPath to save large documents.",
+        "context instead. Includes the private app-relative cardPath. " +
+        "Pass outputPath to save large documents.",
       inputSchema: {
         boardId: boardIdSchema,
         cardId: cardIdSchema,
@@ -353,15 +355,18 @@ export function registerCardTools(
         : undefined;
       if (!card) return cardNotFound(cardId, boardId);
       const location = findCardLocation(board, cardId);
+      const cardPath = privateCardPath(boardId, cardId, card.issueKey);
       return respondDocument(
         output,
         args,
         {
           card,
+          cardPath,
           columnId: location?.column.id ?? null,
           columnTitle: location?.column.title ?? null,
         },
-        () => renderCard(card, board),
+        () =>
+          renderCard(card, board) + "\n\nApp path: " + JSON.stringify(cardPath),
       );
     },
   );
@@ -1380,13 +1385,41 @@ export function registerCardTools(
         !(args.assigneeId && card.assigneeId !== args.assigneeId) &&
         (!needle || matchesText(card, boardId, needle, serverText));
 
-      // A labelled break stops the whole scan once `limit` is reached, not
-      // just the innermost loop.
+      // Reserve the first slot for an exact key before text matches can fill
+      // the result limit. Keep the existing board/column order for the rest.
+      let exactCardId: string | undefined;
+      if (needle) {
+        for (const board of boards) {
+          const card = Object.values(board.cards).find(
+            (entry) => entry.issueKey?.toLowerCase() === needle,
+          );
+          if (!card || !matchesFilters(card, board.id)) continue;
+          const column =
+            card.archivedAt === undefined
+              ? board.columns.find((entry) => entry.cardIds.includes(card.id))
+                  ?.title
+              : args.include_archived
+                ? "(archived)"
+                : undefined;
+          if (!column) continue;
+          matches.push({ board, card, column });
+          exactCardId = card.id;
+          break;
+        }
+      }
+
+      // A labelled break stops the whole scan once `limit` is reached.
       search: for (const board of boards) {
+        if (matches.length >= args.limit) break;
         for (const column of board.columns) {
           for (const cardId of column.cardIds) {
             const card = board.cards[cardId];
-            if (!card || !matchesFilters(card, board.id)) continue;
+            if (
+              !card ||
+              card.id === exactCardId ||
+              !matchesFilters(card, board.id)
+            )
+              continue;
             matches.push({ board, card, column: column.title });
             if (matches.length >= args.limit) break search;
           }
@@ -1397,6 +1430,7 @@ export function registerCardTools(
           for (const card of Object.values(board.cards)) {
             if (
               card.archivedAt === undefined ||
+              card.id === exactCardId ||
               !matchesFilters(card, board.id)
             ) {
               continue;
@@ -1919,8 +1953,7 @@ function matchesText(
   needle: string,
   serverText: Map<string, Set<string>>,
 ): boolean {
-  // Exact or partial human key (JC-001), case-insensitive.
-  if (card.issueKey?.toLowerCase().includes(needle)) return true;
+  if (card.issueKey?.toLowerCase() === needle) return true;
   if (card.title.toLowerCase().includes(needle)) return true;
   if (card.description?.toLowerCase().includes(needle)) return true;
   if (

@@ -207,9 +207,8 @@ test("sorts by every header asc, desc and back to board order", async ({
   const titles = () =>
     page
       .getByTestId("table-row")
-      .evaluateAll((rows) =>
-        rows.map((row) => row.querySelector("td")?.textContent ?? ""),
-      );
+      .getByTestId("card-reference-title")
+      .allTextContents();
   const header = (key: string) =>
     page.locator("th", { has: page.getByTestId(`table-sort-${key}`) });
 

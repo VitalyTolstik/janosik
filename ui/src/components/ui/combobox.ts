@@ -12,6 +12,7 @@ import {
 export interface ComboboxOption {
   value: string;
   label: string;
+  typeaheadAliases?: readonly string[];
   disabled?: boolean;
 }
 
@@ -52,7 +53,10 @@ export function useCombobox({
   const selectedIndex = options.findIndex((option) => option.value === value);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      typeahead.current = { query: "", at: 0 };
+      return;
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the popover seeds the active option
     setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
   }, [open, selectedIndex]);
@@ -186,7 +190,9 @@ export function useCombobox({
         if (
           option !== undefined &&
           option.disabled !== true &&
-          option.label.toLocaleLowerCase().startsWith(query)
+          [option.label, ...(option.typeaheadAliases ?? [])].some((text) =>
+            text.toLocaleLowerCase().startsWith(query),
+          )
         ) {
           event.preventDefault();
           setActiveIndex(index);

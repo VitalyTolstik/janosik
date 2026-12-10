@@ -249,6 +249,7 @@ export function matchesAgentFilter(
     row.model,
     row.boardTitle,
     row.cardTitle,
+    row.cardIssueKey,
     row.apiTokenId,
     row.id,
     row.currentRunId,

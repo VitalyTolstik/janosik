@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlignLeft,
@@ -43,7 +44,6 @@ import { PriorityBadge } from "@/components/board/PriorityBadge";
 import { ComposerLabelPicker } from "@/components/board/ComposerLabelPicker";
 import { LabelPicker } from "@/components/board/LabelPicker";
 import { DueDatePickerContent } from "@/components/board/CardDueDate";
-import { HighlightedText } from "@/components/ui/highlight";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -580,10 +580,7 @@ export function TableView({
                 sortKey="title"
                 sort={sort}
                 onCycle={cycleSort}
-                className={cn(
-                  showEpic ? "w-[42%]" : "w-[42%] min-[360px]:w-[52%]",
-                  "sm:w-40 md:w-auto lg:w-72",
-                )}
+                className="w-[57%] sm:w-44 lg:w-72"
               />
               <SortHeader
                 label={t("view.table.column")}
@@ -591,8 +588,8 @@ export function TableView({
                 sort={sort}
                 onCycle={cycleSort}
                 className={cn(
-                  showEpic ? "w-[22%]" : "w-[30%] min-[360px]:w-[26%]",
-                  "max-sm:px-2 sm:w-28 lg:w-40",
+                  showEpic ? "w-[16%]" : "w-[24%]",
+                  "max-sm:px-2 sm:w-24 lg:w-40",
                 )}
               />
               <SortHeader
@@ -601,13 +598,13 @@ export function TableView({
                 sort={sort}
                 onCycle={cycleSort}
                 className={cn(
-                  showEpic ? "w-[17%]" : "w-[28%] min-[360px]:w-[22%]",
-                  "max-sm:px-2 sm:w-28 lg:w-48",
+                  showEpic ? "w-[14%]" : "w-[19%]",
+                  "max-sm:px-2 sm:w-24 lg:w-48",
                 )}
               />
               <th
                 scope="col"
-                className="hidden w-36 px-3 py-2 text-left text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground sm:table-cell lg:w-44"
+                className="hidden w-32 px-3 py-2 text-left text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground sm:table-cell lg:w-44"
               >
                 {t("view.table.labels")}
               </th>
@@ -626,7 +623,7 @@ export function TableView({
                   sortKey="assignee"
                   sort={sort}
                   onCycle={cycleSort}
-                  className="hidden w-32 md:table-cell lg:w-36"
+                  className="hidden w-28 md:table-cell lg:w-36"
                 />
               ) : null}
               {showEpic ? (
@@ -635,7 +632,7 @@ export function TableView({
                   sortKey="epic"
                   sort={sort}
                   onCycle={cycleSort}
-                  className="w-[19%] max-sm:px-2 sm:w-32 lg:w-44"
+                  className="w-[13%] max-sm:px-2 sm:w-28 lg:w-44"
                 />
               ) : null}
               {visibleColumns.includes("checklists") ? (
@@ -1002,7 +999,9 @@ function TableRowBody({
                 <span
                   role="button"
                   tabIndex={0}
-                  title={card.title}
+                  title={[card.issueKey, card.title]
+                    .filter(Boolean)
+                    .join(" · ")}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
@@ -1023,12 +1022,24 @@ function TableRowBody({
                         }
                   }
                   className={cn(
-                    "block truncate text-foreground/90 focus-visible:ring-2 focus-visible:ring-primary/40",
-                    !readOnly && (selectionMode ? "pr-0" : "pr-14 lg:pr-16"),
-                    showEpic && "max-sm:line-clamp-2 max-sm:whitespace-normal",
+                    "@container/table-title block min-w-0 text-foreground/90 focus-visible:ring-2 focus-visible:ring-primary/40",
+                    !readOnly &&
+                      !selectionMode &&
+                      "pr-[50px] sm:pr-14 lg:pr-16",
                   )}
                 >
-                  <HighlightedText text={card.title} query={highlight ?? ""} />
+                  <CardReference
+                    title={card.title}
+                    issueKey={card.issueKey}
+                    query={highlight}
+                    className={
+                      card.issueKey
+                        ? "@max-[10rem]/table-title:flex-col @max-[10rem]/table-title:items-start @max-[10rem]/table-title:gap-0 @max-[10rem]/table-title:py-1"
+                        : undefined
+                    }
+                    keyClassName="max-w-full @max-[10rem]/table-title:break-all"
+                    titleClassName="max-w-full"
+                  />
                 </span>
                 {readOnly || selectionMode ? null : isArchiveConfirm ? (
                   <span

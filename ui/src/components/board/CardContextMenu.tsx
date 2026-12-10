@@ -76,9 +76,11 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { CardReference } from "@/components/board/CardReference";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useToast } from "@/components/Toast";
+import { useLinkTargets } from "@/hooks/use-link-targets";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -91,14 +93,10 @@ import { hasCardDetail, unhydratedEpicProgress } from "@/store/read-model";
 import { moveTargetBlockReason } from "@/utils/workflow";
 import { WorkflowRulesDialog } from "@/components/board/WorkflowRulesDialog";
 import { userLabel } from "@/utils/avatar";
-import { cardPath } from "@/utils/card-nav";
+import { cardPath, namedCardLink } from "@/utils/card-nav";
 import { copyText } from "@/utils/clipboard";
 import { PRIORITY_META, PRIORITY_ORDER } from "@/utils/priority";
-import {
-  LINK_TYPE_OPTIONS,
-  suggestLinkTargets,
-  wouldCreateCycle,
-} from "@/utils/links";
+import { LINK_TYPE_OPTIONS, wouldCreateCycle } from "@/utils/links";
 import { collectBacklogEpics } from "@/utils/backlog-rows";
 import { addAssignmentEpic } from "@/utils/epic-assignment";
 import { createId } from "@/utils/id";
@@ -296,21 +294,20 @@ function CardContextMenuBody({
 
   const [linkQuery, setLinkQuery] = useState("");
   const [linkOption, setLinkOption] = useState(LINK_TYPE_OPTIONS[0]);
-  const linkTargets = useMemo(
-    () => suggestLinkTargets(board?.cards ?? {}, cardId, linkQuery),
-    [board?.cards, cardId, linkQuery],
-  );
-
-  const copyLink = useCallback(() => {
-    if (!board) return;
-    const url = appShareUrl(cardPath(board.id, cardId));
-    void copyText(url).then((ok) => {
-      if (ok) toast.success(t("card.linkCopied"));
-      else toast.error(t("card.linkCopyError"));
-    });
-  }, [board, cardId, toast, t]);
+  const linkTargets = useLinkTargets(board, cardId, linkQuery);
 
   const card = board?.cards[cardId];
+  const copy = useCallback(
+    (value: string, keyOnly = false) => {
+      void copyText(value).then((ok) => {
+        if (ok)
+          toast.success(t(keyOnly ? "card.keyCopied" : "card.linkCopied"));
+        else
+          toast.error(t(keyOnly ? "card.keyCopyError" : "card.linkCopyError"));
+      });
+    },
+    [toast, t],
+  );
   const boardId = board?.id;
   const detailReady = hasCardDetail(card);
   // Link cycle checks and checklist rows need the full card. The menu opens
@@ -534,9 +531,11 @@ function CardContextMenuBody({
                     onClick={() => linkPick(target)}
                     data-testid={`ctx-link-target-${target.id}`}
                   >
-                    <span className="min-w-0 flex-1 truncate">
-                      {target.title}
-                    </span>
+                    <CardReference
+                      issueKey={target.issueKey}
+                      title={target.title}
+                      query={linkQuery}
+                    />
                     <span className="shrink-0 text-ui-meta text-muted-foreground">
                       {columnTitleOf(target.id)}
                     </span>
@@ -578,15 +577,34 @@ function CardContextMenuBody({
       ) : null}
 
       <ContextMenuSeparator />
-      <ContextMenuItem onClick={copyLink} data-testid="ctx-copy-link">
+      {card.issueKey && (
+        <ContextMenuItem
+          onClick={() => copy(card.issueKey!, true)}
+          data-testid="ctx-copy-key"
+        >
+          {t("card.copyKey")}
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem
+        onClick={() =>
+          copy(appShareUrl(cardPath(boardId, card.id, card.issueKey)))
+        }
+        data-testid="ctx-copy-link"
+      >
         {/* Jira-style: the chain link is tilted, not horizontal. */}
         <Link2 className="-rotate-45" />
         {t("card.copyLink")}
       </ContextMenuItem>
       <ContextMenuItem
+        onClick={() => copy(namedCardLink(boardId, card))}
+        data-testid="ctx-copy-named-link"
+      >
+        {t("card.copyNamedLink")}
+      </ContextMenuItem>
+      <ContextMenuItem
         onClick={() =>
           window.open(
-            appShareUrl(cardPath(boardId, cardId)),
+            appShareUrl(cardPath(boardId, cardId, card.issueKey)),
             "_blank",
             "noopener,noreferrer",
           )

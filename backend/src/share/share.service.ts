@@ -1,3 +1,4 @@
+import { stripPrivateReferences } from "./private-reference";
 import {
   BadRequestException,
   ConflictException,
@@ -1115,6 +1116,9 @@ export function sanitizePublicBoard(board: BoardAggregate): BoardAggregate {
       // snapshot projections explicitly drop them (snapshot freezing runs
       // through this same sanitizer before the payload is stored).
       delete copy.issueKey;
+      if (copy.description !== undefined) {
+        copy.description = stripPrivateReferences(copy.description);
+      }
       if (copy.activity) {
         copy.activity = copy.activity.filter(
           ({ type }) => type !== "epic-set" && type !== "epic-removed",
@@ -1155,7 +1159,7 @@ function toPublicComment(comment: CommentDto): CommentDto {
     ...(comment.authorName !== undefined
       ? { authorName: comment.authorName }
       : {}),
-    text: comment.text,
+    text: stripPrivateReferences(comment.text),
     kind: comment.kind,
     actorType: comment.actorType,
     createdAt: comment.createdAt,

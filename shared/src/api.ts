@@ -72,6 +72,8 @@ export interface CommandResponse {
    * read. A replay carries its stored map.
    */
   issueKeys?: Record<string, string>;
+  /** Server-assigned board-local epic numbers, indexed by epic id. */
+  epicIssueNumbers?: Record<string, number>;
   /** TASK-166.7: the agent run this command belongs to, when one was created. */
   runId?: string | null;
   /**
@@ -491,6 +493,8 @@ export interface CommandDeltaEntry {
   touches: string[];
   /** Keys assigned by this command (replayed from the stored result). */
   issueKeys?: Record<string, string>;
+  /** Server-assigned board-local epic numbers, indexed by epic id. */
+  epicIssueNumbers?: Record<string, number>;
   /**
    * TASK-166 attribution: the PAT and agent session that issued the command.
    * Omitted for browser sessions and rows written before the fields existed.
@@ -521,6 +525,8 @@ export interface CommandSseEvent {
   touches: string[];
   /** Keys assigned by this command — same contract as `CommandResponse`. */
   issueKeys?: Record<string, string>;
+  /** Server-assigned board-local epic numbers, indexed by epic id. */
+  epicIssueNumbers?: Record<string, number>;
   /** TASK-166 attribution — same contract as `CommandDeltaEntry`. */
   apiTokenId?: string;
   agentSessionId?: string;
@@ -1225,6 +1231,9 @@ export interface AgentSessionDto {
   model: string | null;
   status: AgentSessionStatus;
   currentCardId: string | null;
+  /** Member-facing context for the current card, when it still exists. */
+  cardIssueKey?: string;
+  cardTitle?: string | null;
   currentRunId: string | null;
   startedAt: number;
   lastHeartbeatAt: number;
@@ -1315,6 +1324,9 @@ export type BoardSearchMatchKind =
 export interface BoardSearchMatch {
   cardId: string;
   matchIn: BoardSearchMatchKind;
+  /** Display fields on title and exact-key matches, without loading the card. */
+  cardTitle?: string;
+  issueKey?: string;
   /** Short snippet for description/checklist/comment/attachment matches. */
   text?: string;
   commentId?: string;
@@ -1405,10 +1417,31 @@ export type WorkspaceSearchMatch =
   | WorkspaceChecklistSearchMatch
   | WorkspaceIssueKeySearchMatch;
 
+export interface WorkspaceEpicKeyMatch {
+  id: string;
+  issueNumber: number;
+  title: string;
+  boardId: string;
+  boardTitle: string;
+}
+
+interface WorkspaceReferenceBase {
+  id: string;
+  title: string;
+  boardId: string;
+  boardTitle: string;
+}
+
+export type WorkspaceReferenceMatch = WorkspaceReferenceBase &
+  ({ kind: "card"; issueKey?: string } | { kind: "epic"; issueNumber: number });
+
 /** `GET /boards/search?q=` — bounded to live memberships (TASK-177.13). */
 export interface WorkspaceSearchResult {
   /** Newest first, deduped per board/card/kind, capped at 200. */
   matches: WorkspaceSearchMatch[];
+  epicKeyMatches?: WorkspaceEpicKeyMatch[];
+  /** Identity matches returned when references=1. */
+  referenceMatches?: WorkspaceReferenceMatch[];
   /** Distinct board/card/kind matches before the cap. */
   total: number;
   /** Whether `total` exceeds the returned `matches`. */
@@ -2052,6 +2085,7 @@ export interface ApprovalRequestDto {
   createdAt: number;
   plan?: ApprovalPlan;
   impact?: ApprovalImpactDto;
+  cardIssueKey?: string;
 }
 
 /** `GET /boards/:id/approvals` filters. */
@@ -2696,6 +2730,10 @@ export interface AttentionNotificationDto {
    * assignment batches. INBOX-11.
    */
   cardId: string | null;
+  /** Stable member-only key for a live card on the row's board. */
+  cardIssueKey?: string;
+  /** Current title of the same visible card, when available. */
+  cardTitle?: string;
   /**
    * Resolved on list: whether `cardId` still points at a live card on the
    * row's board. Legacy rows without a resolvable card report `deleted`, so

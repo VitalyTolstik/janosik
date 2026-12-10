@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
+import { normalizePrivateReferenceMarkdown } from "@/utils/clipboard";
 import { emojify } from "@/utils/emoji";
 import {
   handleAttachmentImageOpen,
@@ -36,6 +37,7 @@ import {
   publicViewerPlugins,
 } from "@/components/editor/plugins";
 import { MediaDirectiveProvider } from "@/components/editor/MediaDirective";
+import { JanosikLinkEditorContext } from "@/components/editor/janosik-link-context";
 import { useToolbarScrollHint } from "@/components/editor/useToolbarScrollHint";
 
 /** Imperative editor surface exposed to the card dialog (paste embedding). */
@@ -168,6 +170,9 @@ export const DescriptionEditor = forwardRef<
   const wrapperRef = useRef<HTMLDivElement>(null);
   useToolbarScrollHint(wrapperRef);
 
+  const markdown = sanitizeMarkdownForImport(
+    normalizePrivateReferenceMarkdown(value),
+  );
   return (
     <div
       ref={wrapperRef}
@@ -177,33 +182,34 @@ export const DescriptionEditor = forwardRef<
       onDoubleClickCapture={onImageDoubleClickCapture}
     >
       <MediaDirectiveProvider authenticated={authenticatedAttachments}>
-        <MDXEditor
-          ref={methodsRef}
-          // Re-key on language change so toolbar tooltips/labels re-resolve.
-          key={lang}
-          className={cn(
-            "janosik-mdx",
-            readOnly ? "janosik-mdx-readonly" : "janosik-mdx-edit",
-            className,
-          )}
-          contentEditableClassName={cn("janosik-md-content", contentClassName)}
-          readOnly={readOnly}
-          markdown={
-            readOnly
-              ? emojify(sanitizeMarkdownForImport(value))
-              : sanitizeMarkdownForImport(value)
-          }
-          onChange={(markdown, initialNormalize) => {
-            if (!readOnly && !initialNormalize) {
-              onChange?.(markdown);
-            }
-          }}
-          placeholder={placeholder}
-          suppressHtmlProcessing
-          translation={translation}
-          iconComponentFor={janosikIconFor}
-          plugins={plugins}
-        />
+        <JanosikLinkEditorContext.Provider value={readOnly ? null : methodsRef}>
+          <MDXEditor
+            ref={methodsRef}
+            // Re-key on language change so toolbar tooltips/labels re-resolve.
+            key={lang}
+            className={cn(
+              "janosik-mdx",
+              readOnly ? "janosik-mdx-readonly" : "janosik-mdx-edit",
+              className,
+            )}
+            contentEditableClassName={cn(
+              "janosik-md-content",
+              contentClassName,
+            )}
+            readOnly={readOnly}
+            markdown={readOnly ? emojify(markdown) : markdown}
+            onChange={(markdown, initialNormalize) => {
+              if (!readOnly && !initialNormalize) {
+                onChange?.(normalizePrivateReferenceMarkdown(markdown));
+              }
+            }}
+            placeholder={placeholder}
+            suppressHtmlProcessing
+            translation={translation}
+            iconComponentFor={janosikIconFor}
+            plugins={plugins}
+          />
+        </JanosikLinkEditorContext.Provider>
       </MediaDirectiveProvider>
     </div>
   );

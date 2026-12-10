@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import {
   useEffect,
   useId,
@@ -815,6 +816,7 @@ function NotificationRow({
   // keeps its localized title/body untouched.
   const mention =
     item.type === "comment.mention" ? mentionNotificationView(item.data) : null;
+  const mentionCardTitle = item.cardTitle ?? mention?.cardTitle;
   const mentionSegments =
     mention === null
       ? []
@@ -919,10 +921,14 @@ function NotificationRow({
             <span
               data-testid="inbox-mention-context"
               className="mt-0.5 block truncate text-ui-label text-muted-foreground"
-              title={`${mention.cardTitle} · ${mention.boardTitle}`}
+              title={[item.cardIssueKey, mentionCardTitle, mention.boardTitle]
+                .filter(Boolean)
+                .join(" · ")}
             >
               <span className="font-medium text-foreground">
-                {mention.cardTitle}
+                {[item.cardIssueKey, mentionCardTitle]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
               {" · "}
               {mention.boardTitle}
@@ -953,6 +959,17 @@ function NotificationRow({
         ) : copy.body ? (
           <span className="mt-0.5 line-clamp-2 block break-words text-ui-body text-muted-foreground">
             {copy.body}
+          </span>
+        ) : null}
+        {mention === null && item.cardTitle !== undefined && !cardDeleted ? (
+          <span
+            data-testid="inbox-card-context"
+            className="mt-0.5 block min-w-0 text-ui-label font-medium"
+          >
+            <CardReference
+              title={item.cardTitle}
+              issueKey={item.cardIssueKey}
+            />
           </span>
         ) : null}
         <span className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-ui-meta">

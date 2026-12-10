@@ -54,7 +54,7 @@ import { ReadCapacityError, ReadSemaphore } from "@/common/read-semaphore";
 import { SingleFlight, SingleFlightTimeoutError } from "@/common/single-flight";
 
 /** The only projection on this route today; part of every ETag and key. */
-export const BOARD_FULL_PROJECTION = "board-full:v1";
+export const BOARD_FULL_PROJECTION = "board-full:v2";
 
 /** Route string used in the ETag material (not user input). */
 export const BOARD_READ_ROUTE = "GET /boards/:id";

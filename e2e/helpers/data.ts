@@ -12,8 +12,8 @@ import { openBoardMenu } from "./header.js";
  * UI helpers for the data menu (export/import) and the board switcher.
  *
  * The export is a browser download, so the helper reads the downloaded file
- * back and parses the shared Janosik envelope. Import goes through the real
- * menu item and the file chooser — tests never set the hidden input directly.
+ * back and parses the shared Janosik envelope. The import helper drives the
+ * menu item and the browser file chooser.
  */
 
 export interface ExportCard {

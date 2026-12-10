@@ -39,6 +39,7 @@ import { CurrentShare } from "./current-share.decorator";
 import { ShareAccessGuard } from "./share-access.guard";
 import { ShareThrottlerGuard } from "./share-throttler.guard";
 import { ShareService } from "./share.service";
+import { stripPrivateReferences } from "./private-reference";
 
 /** Comment kinds the public contour may announce (still id-only). */
 const PUBLIC_ACTIVITY_KINDS = new Set([
@@ -212,7 +213,12 @@ function projectPublicAction(value: unknown): Record<string, unknown> | null {
   };
   for (const field of fields) {
     const copy = publicActionValue(field, action[field]);
-    if (copy !== undefined) projected[field] = copy;
+    if (copy !== undefined) {
+      projected[field] =
+        field === "description" && typeof copy === "string"
+          ? stripPrivateReferences(copy)
+          : copy;
+    }
   }
   return projected;
 }

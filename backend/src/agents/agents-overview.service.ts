@@ -636,7 +636,12 @@ export class AgentsOverviewService {
                 deletedAt: null,
                 column: { boardId: { in: context.adminBoardIds } },
               },
-              select: { id: true, title: true },
+              select: {
+                id: true,
+                title: true,
+                issueKey: true,
+                column: { select: { boardId: true } },
+              },
             }),
         sessionIds.length === 0
           ? Promise.resolve([])
@@ -656,7 +661,7 @@ export class AgentsOverviewService {
         this.visibleMembers(context.adminBoardIds, userIds, context.now),
         approvalImpacts(this.prisma, rows),
       ]);
-    const cardTitles = new Map(cards.map((row) => [row.id, row.title]));
+    const cardsById = new Map(cards.map((row) => [row.id, row]));
     const sessionNames = new Map(
       sessions.map((row) => [row.id, row.name ?? row.clientName]),
     );
@@ -665,6 +670,9 @@ export class AgentsOverviewService {
     return rows.flatMap((row) => {
       const board = boards.get(row.boardId);
       if (board === undefined) return [];
+      const target =
+        row.cardId === null ? undefined : cardsById.get(row.cardId);
+      const card = target?.column.boardId === row.boardId ? target : undefined;
       const plan = planCounts(row.plan);
       const requestedBy = visibleMembers.get(
         memberKey(row.boardId, row.requestedBy),
@@ -702,8 +710,8 @@ export class AgentsOverviewService {
           createdAt: row.createdAt.getTime(),
           boardTitle: board.board.title,
           boardRole: board.role,
-          cardTitle:
-            row.cardId === null ? null : (cardTitles.get(row.cardId) ?? null),
+          cardTitle: card?.title ?? null,
+          ...(card?.issueKey ? { cardIssueKey: card.issueKey } : {}),
           sessionName:
             row.agentSessionId === null
               ? null
@@ -872,7 +880,12 @@ export class AgentsOverviewService {
               deletedAt: null,
               column: { boardId: { in: context.boardIds } },
             },
-            select: { id: true, title: true },
+            select: {
+              id: true,
+              title: true,
+              issueKey: true,
+              column: { select: { boardId: true } },
+            },
           }),
       tokenIds.length === 0
         ? Promise.resolve([])
@@ -887,12 +900,17 @@ export class AgentsOverviewService {
             },
           }),
     ]);
-    const cardTitles = new Map(cards.map((row) => [row.id, row.title]));
+    const cardsById = new Map(cards.map((row) => [row.id, row]));
     const tokenById = new Map(tokens.map((row) => [row.id, row]));
 
     return rows.flatMap((row) => {
       const board = boards.get(row.boardId);
       if (board === undefined) return [];
+      const target =
+        row.currentCardId === null
+          ? undefined
+          : cardsById.get(row.currentCardId);
+      const card = target?.column.boardId === row.boardId ? target : undefined;
       const token = tokenById.get(row.apiTokenId);
       const dto = toAgentSessionDto(
         row,
@@ -914,10 +932,8 @@ export class AgentsOverviewService {
             token !== undefined && token.userId === context.userId
               ? token.name
               : null,
-          cardTitle:
-            row.currentCardId === null
-              ? null
-              : (cardTitles.get(row.currentCardId) ?? null),
+          cardTitle: card?.title ?? null,
+          ...(card?.issueKey ? { cardIssueKey: card.issueKey } : {}),
         },
       ];
     });

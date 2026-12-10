@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 export interface SelectOption<T extends string> {
   value: T;
   label: string;
+  typeaheadAliases?: readonly string[];
   content?: ReactNode;
 }
 
@@ -124,7 +125,7 @@ export function SelectField<T extends string>({
         className="z-[70] max-h-64 overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-xl outline-none"
         style={{
           width: "var(--radix-popover-trigger-width)",
-          minWidth: 300,
+          minWidth: "min(300px, calc(100vw - 1rem))",
           maxWidth: "min(320px, calc(100vw - 1rem))",
           pointerEvents: "auto",
         }}

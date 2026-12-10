@@ -102,6 +102,7 @@ export interface BoardSnapshot {
     string,
     {
       id: string;
+      issueKey?: string;
       title: string;
       dueDate?: number;
       labelIds: string[];

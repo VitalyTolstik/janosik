@@ -28,6 +28,7 @@ import type {
   NotificationSettingsDto,
   UpdateNotificationSettingsRequest,
 } from "@janosik/shared";
+import { privateCardUrl } from "@/common/private-card-url";
 import { activeMembershipWhere } from "@/common/membership";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import {
@@ -94,6 +95,14 @@ interface AttentionInput {
   data?: Record<string, unknown>;
 }
 
+interface NotificationContext {
+  cardId: string | null;
+  cardState: AttentionNotificationCardState | null;
+  cardIssueKey?: string;
+  cardTitle?: string;
+  boardArchived: boolean;
+}
+
 export interface CommentAttentionInput {
   boardId: string;
   cardId: string;
@@ -118,6 +127,7 @@ export interface CommentMentionInput {
 export interface ClaimExpiredInput {
   boardId: string;
   cardId: string;
+  cardIssueKey?: string | null;
   cardTitle: string;
   claimedBy: string | null;
   agentName: string | null;
@@ -374,7 +384,7 @@ export class AttentionService {
             deletedAt: null,
             column: { boardId: input.boardId },
           },
-          select: { title: true },
+          select: { title: true, issueKey: true },
         }),
       ]);
       if (board === null || card === null) return;
@@ -390,7 +400,13 @@ export class AttentionService {
         recipients,
         emailVars: () => ({
           board,
-          card: card.title,
+          card: [card.issueKey, card.title].filter(Boolean).join(" · "),
+          cardUrl: privateCardUrl(
+            input.boardId,
+            input.cardId,
+            card.issueKey,
+            input.commentId,
+          ),
           agent: input.agentName ?? "agent",
         }),
         data: {
@@ -423,7 +439,7 @@ export class AttentionService {
             deletedAt: null,
             column: { boardId: input.boardId, deletedAt: null },
           },
-          select: { title: true },
+          select: { title: true, issueKey: true },
         }),
         this.prisma.comment.findFirst({
           where: {
@@ -458,7 +474,13 @@ export class AttentionService {
         // gets the snapshot below.
         emailVars: () => ({
           board,
-          card: card.title,
+          card: [card.issueKey, card.title].filter(Boolean).join(" · "),
+          cardUrl: privateCardUrl(
+            input.boardId,
+            input.cardId,
+            card.issueKey,
+            input.commentId,
+          ),
           actor: input.actorName ?? "",
         }),
         inboxBody: (locale) =>
@@ -599,7 +621,7 @@ export class AttentionService {
             archivedAt: null,
             column: { boardId: input.boardId, deletedAt: null },
           },
-          select: { id: true, title: true, assigneeId: true },
+          select: { id: true, title: true, issueKey: true, assigneeId: true },
         }),
         this.prisma.user.findUnique({
           where: { id: input.actorId },
@@ -628,19 +650,32 @@ export class AttentionService {
           })
           .sort((left, right) => left.seq - right.seq);
         if (live.length === 0) continue;
-        const titles = live.map((change) => cardById.get(change.cardId)!.title);
-        const cardIds = live.map((change) => change.cardId);
+        const liveCards = live.map((change) => cardById.get(change.cardId)!);
+        const titles = liveCards.map(({ issueKey, title }) =>
+          [issueKey, title].filter(Boolean).join(" · "),
+        );
+        const cardIds = liveCards.map(({ id }) => id);
+        const singleCard = liveCards.length === 1 ? liveCards[0] : undefined;
         const minSeq = live[0]!.seq;
         const maxSeq = live[live.length - 1]!.seq;
         await this.notify({
           type: "card.assigned",
           boardId: input.boardId,
-          cardId: cardIds.length === 1 ? cardIds[0]! : null,
+          cardId: singleCard?.id ?? null,
           dedupKey: `card.assigned:${minSeq}-${maxSeq}`,
           recipients: [recipient],
           emailVars: (locale) => ({
             board: board.title,
             cards: assignmentCardList(titles, locale),
+            ...(singleCard === undefined
+              ? {}
+              : {
+                  cardUrl: privateCardUrl(
+                    input.boardId,
+                    singleCard.id,
+                    singleCard.issueKey,
+                  ),
+                }),
             count: live.length,
             actor: actorName ?? "",
           }),
@@ -685,7 +720,14 @@ export class AttentionService {
         recipients: [...admins, ...(claimant === null ? [] : [claimant])],
         emailVars: () => ({
           board,
-          card: input.cardTitle,
+          card: [input.cardIssueKey, input.cardTitle]
+            .filter(Boolean)
+            .join(" · "),
+          cardUrl: privateCardUrl(
+            input.boardId,
+            input.cardId,
+            input.cardIssueKey,
+          ),
           agent: input.agentName ?? "agent",
         }),
         data: {
@@ -1021,24 +1063,8 @@ export class AttentionService {
       cardId: string | null;
       data: Prisma.JsonValue | null;
     }>,
-  ): Promise<
-    Map<
-      string,
-      {
-        cardId: string | null;
-        cardState: AttentionNotificationCardState | null;
-        boardArchived: boolean;
-      }
-    >
-  > {
-    const context = new Map<
-      string,
-      {
-        cardId: string | null;
-        cardState: AttentionNotificationCardState | null;
-        boardArchived: boolean;
-      }
-    >();
+  ): Promise<Map<string, NotificationContext>> {
+    const context = new Map<string, NotificationContext>();
     if (rows.length === 0) return context;
     const cardRefs = [
       ...new Set(
@@ -1063,6 +1089,8 @@ export class AttentionService {
               id: true,
               deletedAt: true,
               archivedAt: true,
+              issueKey: true,
+              title: true,
               column: { select: { boardId: true, deletedAt: true } },
             },
           }),
@@ -1080,9 +1108,17 @@ export class AttentionService {
         .map((board) => board.id),
     );
     for (const row of rows) {
+      const cardId = notificationCardId(row);
+      const cardState = cardStateOf(row, cardById);
+      const card =
+        cardState === "live" && cardId !== null
+          ? cardById.get(cardId)
+          : undefined;
       context.set(row.id, {
-        cardId: notificationCardId(row),
-        cardState: cardStateOf(row, cardById),
+        cardId,
+        cardState,
+        ...(card?.issueKey ? { cardIssueKey: card.issueKey } : {}),
+        ...(card?.title !== undefined ? { cardTitle: card.title } : {}),
         boardArchived:
           row.boardId !== null && archivedBoardIds.has(row.boardId),
       });
@@ -1184,13 +1220,7 @@ export class AttentionService {
     // INBOX-11: one resolved lifecycle snapshot for every recipient row of
     // this one event. The card/board are shared, so the stream must not send
     // `boardArchived: false` by default and then correct it on the next list.
-    let streamContext:
-      | {
-          cardId: string | null;
-          cardState: AttentionNotificationCardState | null;
-          boardArchived: boolean;
-        }
-      | undefined;
+    let streamContext: NotificationContext | undefined;
     let streamContextResolved = false;
     for (const recipient of input.recipients) {
       if (seen.has(recipient.id) || recipient.disabledAt !== null) continue;
@@ -1497,11 +1527,7 @@ function toAttentionDto(
     readAt: Date | null;
     createdAt: Date;
   },
-  context?: {
-    cardId: string | null;
-    cardState: AttentionNotificationCardState | null;
-    boardArchived: boolean;
-  },
+  context?: NotificationContext,
 ): AttentionNotificationDto {
   const cardId = context?.cardId ?? notificationCardId(row);
   return {
@@ -1510,10 +1536,16 @@ function toAttentionDto(
     category: notificationCategory(row.type),
     boardId: row.boardId,
     cardId,
+    ...(context?.cardIssueKey !== undefined
+      ? { cardIssueKey: context.cardIssueKey }
+      : {}),
     // A freshly-created streamed row was verified live by its producer; the
     // next list fetch supplies the authoritative state.
     cardState: context?.cardState ?? (cardId === null ? null : "live"),
     boardArchived: context?.boardArchived ?? false,
+    ...(context?.cardTitle !== undefined
+      ? { cardTitle: context.cardTitle }
+      : {}),
     title: row.title,
     body: row.body,
     data:

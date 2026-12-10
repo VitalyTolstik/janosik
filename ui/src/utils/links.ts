@@ -439,11 +439,19 @@ export function suggestLinkTargets(
   for (const card of Object.values(cards)) {
     if (card.id === cardId) continue;
     if (card.archivedAt !== undefined) continue;
-    if (!card.title.toLowerCase().includes(needle)) continue;
+    if (
+      card.issueKey?.toLowerCase() !== needle &&
+      !card.title.toLowerCase().includes(needle)
+    )
+      continue;
     if (linked.has(card.id)) continue;
     matches.push(card);
   }
   matches.sort((a, b) => {
+    const exactKeyOrder =
+      Number(b.issueKey?.toLowerCase() === needle) -
+      Number(a.issueKey?.toLowerCase() === needle);
+    if (exactKeyOrder !== 0) return exactKeyOrder;
     const aStarts = a.title.toLowerCase().startsWith(needle) ? 0 : 1;
     const bStarts = b.title.toLowerCase().startsWith(needle) ? 0 : 1;
     if (aStarts !== bStarts) return aStarts - bStarts;

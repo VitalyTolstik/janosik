@@ -22,6 +22,7 @@ import {
   type RealmPlugin,
 } from "@mdxeditor/editor";
 
+import { JanosikLinkToolbar } from "@/components/editor/JanosikLinkPicker";
 import { editorTranslation } from "@/components/editor/editor-i18n";
 import { PlainTextCodeBlockEditor } from "@/components/editor/PlainTextCodeBlock";
 import { janosikIconFor } from "@/components/editor/janosik-icons";
@@ -121,6 +122,7 @@ const uiPlugins: RealmPlugin[] = [
         <Separator />
         <ListsToggle options={["bullet", "number", "check"]} />
         <CreateLink />
+        <JanosikLinkToolbar />
       </>
     ),
   }),
@@ -161,6 +163,7 @@ export const commentEditorPlugins: RealmPlugin[] = [
         <Separator />
         <ListsToggle options={["bullet", "number", "check"]} />
         <CreateLink />
+        <JanosikLinkToolbar />
       </>
     ),
   }),

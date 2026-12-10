@@ -71,6 +71,7 @@ import type {
   UpdateUserTokenRequest,
   UserDataExportDto,
   UserTokenDto,
+  WorkspaceReferenceMatch,
   WorkspaceSearchResult,
 } from "@janosik/shared";
 import { DEFAULT_COMMENT_KIND, MAX_IMPORT_BYTES } from "@janosik/shared";
@@ -1140,6 +1141,15 @@ export class ApiClient {
     );
   }
 
+  resolveBoardCardIssueKey(
+    boardId: string,
+    issueKey: string,
+  ): Promise<{ cardId: string }> {
+    return this.request<{ cardId: string }>(
+      `/boards/${encodeURIComponent(boardId)}/cards/by-key/${encodeURIComponent(issueKey)}`,
+    );
+  }
+
   /** TASK-200.9: one full card (description, checklists, links). */
   getBoardCardDetail(
     boardId: string,
@@ -1194,6 +1204,15 @@ export class ApiClient {
     return this.request<WorkspaceSearchResult>(
       `/boards/search?q=${encodeURIComponent(query)}`,
     );
+  }
+
+  searchWorkspaceReferences(
+    query: string,
+  ): Promise<WorkspaceReferenceMatch[] | undefined> {
+    const params = new URLSearchParams({ q: query, references: "1" });
+    return this.request<WorkspaceSearchResult>(
+      "/boards/search?" + params.toString(),
+    ).then((result) => result.referenceMatches);
   }
 
   deleteBoard(boardId: string): Promise<{ status: "ok" }> {

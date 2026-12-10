@@ -416,12 +416,18 @@ export class BoardsController {
     @CurrentUser() user: AuthUser,
     @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @Query("q") q?: unknown,
+    @Query("references") references?: unknown,
   ): Promise<WorkspaceSearchResult> {
-    return this.boards.searchMatchesAcrossBoards(
-      user.id,
-      searchQuery(q),
-      principal?.tokenScope?.boardId,
-    );
+    const query = searchQuery(q);
+    const boardScope = principal?.tokenScope?.boardId;
+    if (references === "1") {
+      return this.boards.searchReferencesAcrossBoards(
+        user.id,
+        query,
+        boardScope,
+      );
+    }
+    return this.boards.searchMatchesAcrossBoards(user.id, query, boardScope);
   }
 
   /**
@@ -715,6 +721,16 @@ export class BoardsController {
     @Param("labelId") labelId: string,
   ): Promise<LabelAssignment[]> {
     return this.readModel.labelAssignments(id, labelId);
+  }
+
+  @UseGuards(MembershipGuard)
+  @Get(":id/cards/by-key/:issueKey")
+  @Header("Cache-Control", "private, no-store")
+  resolveCardIssueKey(
+    @Param("id") id: string,
+    @Param("issueKey") issueKey: string,
+  ): Promise<{ cardId: string }> {
+    return this.readModel.resolveCardIssueKey(id, issueKey);
   }
 
   /** TASK-200.9: one full card (description, checklists, links). */

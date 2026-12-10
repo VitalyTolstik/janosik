@@ -1,3 +1,4 @@
+import { cardPath } from "@/utils/card-nav";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -38,7 +39,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/Toast";
 import { useI18n, type MessageKey } from "@/i18n";
-import { routes } from "@/routes";
 import { cn } from "@/lib/utils";
 import { useBoardLive } from "@/store/board-live";
 import {
@@ -414,7 +414,10 @@ export function AttentionApprovalList({
               row.expiresAt,
               now,
             );
-            const title = titleForApproval(row, row.cardTitle ?? null, t);
+            const cardLabel = [row.cardIssueKey, row.cardTitle]
+              .filter(Boolean)
+              .join(" · ");
+            const title = titleForApproval(row, cardLabel || null, t);
             const timeLabel =
               effective === "pending"
                 ? t("agents.approvals.expiresIn", {
@@ -465,10 +468,10 @@ export function AttentionApprovalList({
                       <span>{timeLabel}</span>
                       <ApprovalRiskBadge risk={row.risk} />
                     </span>
-                    <span className="mb-[3px] block text-ui-heading leading-[1.35] font-[650] text-foreground">
+                    <span className="mb-[3px] block wrap-anywhere text-ui-heading leading-[1.35] font-[650] text-foreground">
                       {title}
                     </span>
-                    <span className="block text-ui-body leading-[1.5] text-muted-foreground">
+                    <span className="block wrap-anywhere text-ui-body leading-[1.5] text-muted-foreground">
                       <b className="font-semibold text-foreground">
                         {row.agentName ?? shortTokenId(row.requestedByTokenId)}
                       </b>{" "}
@@ -480,7 +483,7 @@ export function AttentionApprovalList({
                         <>
                           {". "}
                           {deleteCardImpactSentence(
-                            row.cardTitle ?? "",
+                            cardLabel,
                             row.impact,
                             t,
                             tp,
@@ -494,7 +497,7 @@ export function AttentionApprovalList({
                           <b className="font-semibold text-foreground">
                             {row.cardTitle == null
                               ? row.boardTitle
-                              : `${t("agents.approvals.targetCard")} ${row.cardTitle}`}
+                              : `${t("agents.approvals.targetCard")} ${cardLabel}`}
                           </b>
                           {row.kind === "custom" ? null : (
                             <>
@@ -746,6 +749,7 @@ function ApprovalDetail({
   const boardCard =
     detail?.cardId != null ? board?.cards[detail.cardId] : undefined;
   const cardTitle = boardCard?.title ?? fallbackCardTitle ?? null;
+  const cardIssueKey = detail?.cardIssueKey ?? boardCard?.issueKey;
   const requestedBy =
     memberName(detail?.requestedBy ?? null) ?? detail?.requestedBy ?? "";
   const decidedBy =
@@ -1087,11 +1091,14 @@ function ApprovalDetail({
                     `${t("agents.approvals.targetBoard")} · ${boardLabel}`
                   ) : (
                     <Link
-                      to={`${routes.board(boardId)}?card=${encodeURIComponent(detail.cardId)}`}
-                      className="hover:text-foreground hover:underline"
+                      to={cardPath(boardId, detail.cardId, cardIssueKey)}
+                      className="block min-w-0 truncate hover:text-foreground hover:underline"
+                      title={[cardIssueKey, cardTitle ?? detail.cardId]
+                        .filter(Boolean)
+                        .join(" · ")}
                       data-testid="agents-approval-card"
                     >
-                      {`${t("agents.approvals.targetCard")} · ${cardTitle ?? detail.cardId}`}
+                      {`${t("agents.approvals.targetCard")} · ${[cardIssueKey, cardTitle ?? detail.cardId].filter(Boolean).join(" · ")}`}
                     </Link>
                   )}
                 </RequestMeta>

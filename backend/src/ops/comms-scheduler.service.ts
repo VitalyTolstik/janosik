@@ -15,7 +15,7 @@ import {
 import { env } from "@/config/env";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { activeMembershipWhere } from "@/common/membership";
-import { appBasePath } from "@/common/ui-base";
+import { privateCardUrl } from "@/common/private-card-url";
 import {
   NotificationDeliveryService,
   notificationMailId,
@@ -306,6 +306,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true,
         title: true,
+        issueKey: true,
         dueDate: true,
         column: {
           select: {
@@ -335,6 +336,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
         locale: MailLocale;
         items: Array<{
           cardId: string;
+          issueKey?: string | null;
           title: string;
           board: string;
           boardId: string;
@@ -356,6 +358,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
       };
       entry.items.push({
         cardId: card.id,
+        issueKey: card.issueKey,
         title: card.title,
         board: card.column.board.title,
         boardId: card.column.boardId,
@@ -467,6 +470,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
 function dueReminderTasks(
   items: ReadonlyArray<{
     cardId: string;
+    issueKey?: string | null;
     title: string;
     board: string;
     boardId: string;
@@ -475,15 +479,14 @@ function dueReminderTasks(
   locale: MailLocale,
   date: Intl.DateTimeFormat,
 ): string {
-  const origin = env.PUBLIC_ORIGIN.replace(/\/+$/, "");
-  const base = appBasePath();
   const dueLabel = locale === "ru" ? "срок" : "due";
   const shown = items.slice(0, DUE_REMINDER_LIST_LIMIT);
   const rows = shown.map((item) => {
     const href = escapeHtml(
-      `${origin}${base}/board/${encodeURIComponent(item.boardId)}?card=${encodeURIComponent(item.cardId)}`,
+      privateCardUrl(item.boardId, item.cardId, item.issueKey),
     );
-    return `<li><a href="${href}"><strong>${escapeHtml(item.title)}</strong></a> (${escapeHtml(item.board)}) — ${dueLabel} ${date.format(item.due)} UTC</li>`;
+    const label = [item.issueKey, item.title].filter(Boolean).join(" · ");
+    return `<li><a href="${href}"><strong>${escapeHtml(label)}</strong></a> (${escapeHtml(item.board)}) — ${dueLabel} ${date.format(item.due)} UTC</li>`;
   });
   const more = items.length - shown.length;
   if (more > 0) {

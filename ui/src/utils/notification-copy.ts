@@ -44,7 +44,6 @@ const BODIES = {
   "approval.cancelled": "notifications.system.approvalCancelled.body",
   "approval.consumed": "notifications.system.approvalConsumed.body",
   "approval.expired": "notifications.system.approvalExpired.body",
-  "approval.requested": "notifications.system.approvalRequested.body",
   "card.assigned": "notifications.system.cardAssigned.body",
   "claim.expired": "notifications.system.claimExpired.body",
   "token.revoked": "notifications.system.tokenRevoked.body",
@@ -92,6 +91,15 @@ export function localizedNotificationCopy(
 
   const data = item.data ?? {};
   switch (item.type) {
+    case "approval.requested":
+      return {
+        title: t(titleKey),
+        body: t(
+          item.boardArchived
+            ? "board.archivedReadOnly"
+            : "notifications.system.approvalRequested.body",
+        ),
+      };
     case "approval.decided": {
       const approved =
         text(data.decision)?.toLowerCase() === "approved" ||

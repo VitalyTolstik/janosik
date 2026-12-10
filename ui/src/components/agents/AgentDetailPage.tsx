@@ -1,3 +1,5 @@
+import { CardReference } from "@/components/board/CardReference";
+import { cardPath } from "@/utils/card-nav";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -339,7 +341,7 @@ function SessionCard({
   const boardHref =
     row.currentCardId === null
       ? routes.board(row.boardId)
-      : `${routes.board(row.boardId)}?card=${encodeURIComponent(row.currentCardId)}`;
+      : cardPath(row.boardId, row.currentCardId, row.cardIssueKey);
   const agentControlHref = routes.agentControl(row.boardId, "live");
 
   return (
@@ -451,10 +453,15 @@ function SessionCard({
           ) : (
             <Link
               to={boardHref}
-              className="truncate text-[color:var(--agent-tone-primary)] hover:underline"
-              title={row.cardTitle ?? row.currentCardId}
+              className="block min-w-0 text-[color:var(--agent-tone-primary)] hover:underline"
+              title={[row.cardIssueKey, row.cardTitle ?? row.currentCardId]
+                .filter(Boolean)
+                .join(" · ")}
             >
-              {row.cardTitle ?? shortId(row.currentCardId)}
+              <CardReference
+                title={row.cardTitle ?? shortId(row.currentCardId)}
+                issueKey={row.cardIssueKey}
+              />
             </Link>
           )}
         </Field>

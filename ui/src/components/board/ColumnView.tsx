@@ -401,6 +401,7 @@ function ColumnViewBody({
         return (
           <div className="pt-2" style={{ height: row.height }}>
             <BacklogEpicTile
+              boardId={boardId}
               entry={row.entry}
               getCard={getCard!}
               onCardClick={onCardClick}

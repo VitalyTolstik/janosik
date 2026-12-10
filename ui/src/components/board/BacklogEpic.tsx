@@ -26,6 +26,7 @@ import {
 } from "react";
 import type { Card, Epic, Label } from "@janosik/shared";
 
+import { CardReference } from "@/components/board/CardReference";
 import { CardComposer } from "@/components/board/CardComposer";
 import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
@@ -47,6 +48,7 @@ import {
   OTHER_CARDS_DROP_ID,
   type BacklogEpic,
 } from "@/utils/backlog-rows";
+import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import type {
   EpicSurfaceAction,
   EpicSurfaceHandler,
@@ -57,6 +59,7 @@ const TOUCH_TARGET =
 const PAGE_SIZE = 12;
 
 interface EpicCardsProps {
+  boardId?: string;
   entry: BacklogEpic;
   getCard: (id: string) => Card | undefined;
   onCardClick?: (id: string) => void;
@@ -73,6 +76,7 @@ const EPIC_MENU_ACTION = cn(EPIC_MENU_ITEM, MENU_ITEM_ICON_COLOR);
 const EPIC_MENU_SEPARATOR = "-mx-1 my-1 border-0 border-t border-border";
 
 function EpicCardLinks({
+  boardId,
   entry,
   getCard,
   onCardClick,
@@ -146,6 +150,24 @@ function EpicCardLinks({
           <Link2 aria-hidden />
           {t("epic.copyLink")}
         </button>
+        {entry.epic.issueNumber !== undefined && (
+          <button
+            type="button"
+            className={EPIC_MENU_ACTION}
+            onClick={() => run("copy-key")}
+          >
+            <Link2 aria-hidden />
+            {t("epic.copyKey")}
+          </button>
+        )}
+        <button
+          type="button"
+          className={EPIC_MENU_ACTION}
+          onClick={() => run("copy-named-link")}
+        >
+          <Link2 aria-hidden />
+          {t("epic.copyNamedLink")}
+        </button>
         {readOnly ? null : (
           <>
             <hr className={EPIC_MENU_SEPARATOR} />
@@ -184,6 +206,7 @@ function EpicCardLinks({
         )}
         <hr className={EPIC_MENU_SEPARATOR} />
         <EpicCardList
+          boardId={boardId}
           label={label}
           entry={entry}
           getCard={getCard}
@@ -198,6 +221,7 @@ function EpicCardLinks({
 }
 
 function EpicCardList({
+  boardId,
   entry,
   getCard,
   onCardClick,
@@ -226,18 +250,41 @@ function EpicCardList({
         <ul>
           {entry.childIds
             .slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
-            .map((id) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  className={EPIC_MENU_ACTION}
-                  onClick={() => onCardClick?.(id)}
-                >
+            .map((id) => {
+              const card = getCard(id);
+              if (!card) return null;
+              const reference = (
+                <>
                   <ArrowUpRight aria-hidden />
-                  <span className="min-w-0 truncate">{getCard(id)?.title}</span>
-                </button>
-              </li>
-            ))}
+                  <CardReference issueKey={card.issueKey} title={card.title} />
+                </>
+              );
+              return (
+                <li key={id}>
+                  {boardId ? (
+                    <a
+                      href={cardHref(boardId, id)}
+                      className={EPIC_MENU_ACTION}
+                      onClick={(event) => {
+                        if (shouldLeaveToBrowser(event) || !onCardClick) return;
+                        event.preventDefault();
+                        onCardClick(id);
+                      }}
+                    >
+                      {reference}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className={EPIC_MENU_ACTION}
+                      onClick={() => onCardClick?.(id)}
+                    >
+                      {reference}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
         </ul>
       )}
       {lastPage > 0 ? (
@@ -304,6 +351,7 @@ export function BacklogEpicGroup({
 }
 
 export const BacklogEpicTile = memo(function BacklogEpicTile({
+  boardId,
   entry,
   getCard,
   onCardClick,
@@ -498,6 +546,7 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
         </>
       )}
       <EpicCardLinks
+        boardId={boardId}
         entry={entry}
         getCard={getCard}
         onCardClick={onCardClick}

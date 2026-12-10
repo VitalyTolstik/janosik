@@ -64,7 +64,7 @@ test("exports the columns, cards, labels and epics of a board", async ({
   expect(exportedBoard?.labels.map((label) => label.name)).toContain(
     "Exported label",
   );
-  expect(exportedBoard?.epics).toStrictEqual([epic]);
+  expect(exportedBoard?.epics).toStrictEqual([{ ...epic, issueNumber: 1 }]);
 });
 
 test("exports every board of the workspace", async ({ page, board }) => {

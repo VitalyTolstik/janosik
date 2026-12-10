@@ -9,6 +9,7 @@ import {
   invert,
   LIMITS,
   MAX_BOARD_EXPORT_BYTES,
+  withEpicIssueNumbers,
 } from "@janosik/shared";
 import request from "supertest";
 
@@ -135,8 +136,13 @@ describe("Epic foundation (e2e)", () => {
     const initial = await board(boardId);
     const addResult = await command(boardId, add).expect(200);
     expect(addResult.body.versions).toHaveProperty(`epic:${epic.id}`, 0);
+    const numbers = { [epic.id]: 1 };
+    expect(addResult.body.epicIssueNumbers).toEqual(numbers);
     expect(await board(boardId)).toEqual(
-      boardReducer([initial], add, { withActivity: false })[0],
+      withEpicIssueNumbers(
+        boardReducer([initial], add, { withActivity: false })[0],
+        numbers,
+      ),
     );
 
     const child = await card(boardId, backlog, epic.id);

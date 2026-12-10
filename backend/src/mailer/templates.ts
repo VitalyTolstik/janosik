@@ -629,6 +629,7 @@ export const ATTENTION_EMAIL_TEMPLATE_KEYS: Record<
 export interface AttentionEmailVars {
   board?: string;
   card?: string;
+  cardUrl?: string;
   summary?: string;
   /** English decision word: `approved` or `rejected`. */
   status?: string;
@@ -715,6 +716,11 @@ export function attentionEmail(
   const agent = escapeHtml(vars.agent ?? "");
   const actor = escapeHtml(vars.actor ?? "");
   const cards = escapeHtml(vars.cards ?? "");
+  const cardHref = vars.cardUrl === undefined ? "" : escapeHtml(vars.cardUrl);
+  const linkedCard =
+    cardHref === "" ? `<b>${card}</b>` : `<a href="${cardHref}">${card}</a>`;
+  const linkedAssignment =
+    cardHref === "" ? cards : `<a href="${cardHref}">${cards}</a>`;
   const countValue = vars.count ?? 0;
   const countNumber = Number(countValue);
   const countLabel = Number.isFinite(countNumber)
@@ -840,7 +846,7 @@ export function attentionEmail(
             "Агент заблокирован",
             `${BRAND}: агент заблокирован на доске «${board}»`,
             [
-              `Агент <b>${agent}</b> сообщил о блокере на карточке <b>${card}</b> на доске <b>${board}</b>.`,
+              `Агент <b>${agent}</b> сообщил о блокере на карточке ${linkedCard} на доске <b>${board}</b>.`,
               "Откройте доску и комментарий агента, чтобы разблокировать работу.",
             ],
           )
@@ -848,7 +854,7 @@ export function attentionEmail(
             "Agent blocked",
             `${BRAND}: agent blocked on "${board}"`,
             [
-              `Agent <b>${agent}</b> reported a blocker on card <b>${card}</b> on board <b>${board}</b>.`,
+              `Agent <b>${agent}</b> reported a blocker on card ${linkedCard} on board <b>${board}</b>.`,
               "Open the board and the agent's comment to unblock the work.",
             ],
           );
@@ -858,7 +864,7 @@ export function attentionEmail(
             "Агенту нужен человек",
             `${BRAND}: агенту нужен человек на доске «${board}»`,
             [
-              `Агент <b>${agent}</b> передал карточку <b>${card}</b> на доске <b>${board}</b> человеку.`,
+              `Агент <b>${agent}</b> передал карточку ${linkedCard} на доске <b>${board}</b> человеку.`,
               "Откройте доску и комментарий-передачу, чтобы продолжить.",
             ],
           )
@@ -866,7 +872,7 @@ export function attentionEmail(
             "A human is needed",
             `${BRAND}: a human is needed on "${board}"`,
             [
-              `Agent <b>${agent}</b> handed card <b>${card}</b> on board <b>${board}</b> to a human.`,
+              `Agent <b>${agent}</b> handed card ${linkedCard} on board <b>${board}</b> to a human.`,
               "Open the board and the handoff comment to continue.",
             ],
           );
@@ -878,7 +884,7 @@ export function attentionEmail(
             "Вас упомянули",
             `${BRAND}: вас упомянули на доске «${board}»`,
             [
-              `${who} упомянул(а) вас в комментарии к карточке <b>${card}</b> на доске <b>${board}</b>.`,
+              `${who} упомянул(а) вас в комментарии к карточке ${linkedCard} на доске <b>${board}</b>.`,
               "Откройте карточку, чтобы ответить в обсуждении.",
             ],
           )
@@ -886,7 +892,7 @@ export function attentionEmail(
             "You were mentioned",
             `${BRAND}: you were mentioned on "${board}"`,
             [
-              `${who} mentioned you in a comment on card <b>${card}</b> on board <b>${board}</b>.`,
+              `${who} mentioned you in a comment on card ${linkedCard} on board <b>${board}</b>.`,
               "Open the card to reply in the discussion.",
             ],
           );
@@ -900,7 +906,7 @@ export function attentionEmail(
             `${BRAND}: новое назначение на доске «${board}»`,
             oneCard
               ? [
-                  `${who} назначил(а) вам карточку на доске <b>${board}</b>: ${cards}.`,
+                  `${who} назначил(а) вам карточку на доске <b>${board}</b>: ${linkedAssignment}.`,
                   "Откройте карточку, чтобы посмотреть детали.",
                 ]
               : [
@@ -913,7 +919,7 @@ export function attentionEmail(
             `${BRAND}: new card assignment on "${board}"`,
             oneCard
               ? [
-                  `${who} assigned you a card on board <b>${board}</b>: ${cards}.`,
+                  `${who} assigned you a card on board <b>${board}</b>: ${linkedAssignment}.`,
                   "Open the card to see the details.",
                 ]
               : [
@@ -928,7 +934,7 @@ export function attentionEmail(
             "Захват карточки истёк",
             `${BRAND}: захват карточки истёк на доске «${board}»`,
             [
-              `Захват карточки <b>${card}</b> агентом <b>${agent}</b> истёк; карточка снова свободна.`,
+              `Захват карточки ${linkedCard} агентом <b>${agent}</b> истёк; карточка снова свободна.`,
               "Если работа ещё идёт, назначьте карточку или захватите её заново.",
             ],
           )
@@ -936,7 +942,7 @@ export function attentionEmail(
             "Card claim expired",
             `${BRAND}: card claim expired on "${board}"`,
             [
-              `The claim on card <b>${card}</b> held by agent <b>${agent}</b> expired; the card is free again.`,
+              `The claim on card ${linkedCard} held by agent <b>${agent}</b> expired; the card is free again.`,
               "If the work is still in progress, assign or claim the card again.",
             ],
           );
@@ -1193,8 +1199,13 @@ const agentNeedsHumanDefault = attentionDefault(
 );
 const commentMentionDefault = attentionDefault(
   "comment.mention",
-  { board: "{{board}}", card: "{{card}}", actor: "{{actor}}" },
-  ["board", "card", "actor"],
+  {
+    board: "{{board}}",
+    card: "{{card}}",
+    cardUrl: "{{cardUrl}}",
+    actor: "{{actor}}",
+  },
+  ["board", "card", "cardUrl", "actor"],
 );
 /**
  * Editable default for an assignment letter. Deliberately neutral: the editor

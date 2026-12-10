@@ -63,7 +63,7 @@ import type {
   Label,
   MembershipChange,
 } from "@janosik/shared";
-import { normalizeBoards } from "@janosik/shared";
+import { normalizeBoards, withEpicIssueNumbers } from "@janosik/shared";
 import { DEFAULT_COLUMN_ACCENT_STYLE } from "@janosik/shared";
 import { changedEntityIds } from "@/store/board-diff";
 import {
@@ -75,7 +75,7 @@ import {
   readModelReducer,
   withCardIssueKeys,
 } from "@/store/read-model";
-import { hasCard } from "@/utils/card-nav";
+import { CARD_KEY_PARAM, hasCard } from "@/utils/card-nav";
 import { affectsBlockedFacts } from "@/utils/links";
 import {
   ServerSync,
@@ -90,7 +90,7 @@ import {
   QUOTA_WARNING_BYTES,
   type DebouncedPersistence,
 } from "@/utils/persistence";
-import { routes } from "@/routes";
+import { EPIC_DETAIL_PARAM, EPIC_KEY_PARAM, routes } from "@/routes";
 import {
   readWorkspaceRoute,
   WORKSPACE_BOARD,
@@ -762,10 +762,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // closing the dialog drops the param and the redirect takes over again.
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
+  const cardKeyParam = searchParams.get(CARD_KEY_PARAM);
+  const epicParam = searchParams.get(EPIC_DETAIL_PARAM);
+  const epicKeyParam = searchParams.get(EPIC_KEY_PARAM);
   // INBOX-11: an archived inbox row may open the board without a card (for a
   // multi-card assignment batch). `archived=1` is the explicit safe route;
   // the card link remains the preferred, tighter deep link.
   const archivedView = searchParams.get("archived") === "1";
+  const canViewArchivedBoard = useCallback(
+    (candidate: Board) =>
+      archivedView ||
+      Boolean(cardKeyParam || epicKeyParam) ||
+      hasCard(candidate, cardParam) ||
+      candidate.epics?.some(({ id }) => id === epicParam) === true,
+    [archivedView, cardKeyParam, cardParam, epicKeyParam, epicParam],
+  );
   const address = readWorkspaceRoute(location);
   const [recentBoardId, setRecentBoardId] = useState<string>();
   const workspaceBoardId = address.params.get(WORKSPACE_BOARD);
@@ -790,8 +801,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const board = routeBoardId
     ? state.find(
         (b) =>
-          b.id === routeBoardId &&
-          (!b.archivedAt || hasCard(b, cardParam) || archivedView),
+          b.id === routeBoardId && (!b.archivedAt || canViewArchivedBoard(b)),
       )
     : undefined;
   if (board && board.id !== recentBoardId) setRecentBoardId(board.id);
@@ -824,17 +834,22 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * Fill server-assigned card keys into the current board. A command's
-   * optimistic action cannot know them; the response (own ack) and the SSE
-   * frame (other tabs) carry `issueKeys`. `RESTORE_BOARD` is the reducer's
-   * whole-board snapshot action and preserves every other field/activity.
+   * Reconcile keys assigned by the server, from a command response or SSE.
+   * The optimistic action applies before the key is known.
    */
-  const mergeIssuedCardKeys = useCallback(
-    (boardId: string, issueKeys: Readonly<Record<string, string>>) => {
-      if (Object.keys(issueKeys).length === 0) return;
+  const mergeIssuedKeys = useCallback(
+    (
+      boardId: string,
+      issueKeys?: Readonly<Record<string, string>>,
+      epicIssueNumbers?: Readonly<Record<string, number>>,
+    ) => {
+      if (issueKeys === undefined && epicIssueNumbers === undefined) return;
       const current = stateRef.current.find((entry) => entry.id === boardId);
       if (current === undefined) return;
-      const next = withCardIssueKeys(current, issueKeys);
+      const cards = issueKeys ? withCardIssueKeys(current, issueKeys) : current;
+      const next = epicIssueNumbers
+        ? withEpicIssueNumbers(cards, epicIssueNumbers)
+        : cards;
       if (next === current) return;
       apply({
         type: "RESTORE_BOARD",
@@ -1334,9 +1349,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       );
       if (outcome.ok) {
         mergeVersions(boardId, outcome.versions);
-        if (outcome.issueKeys !== undefined) {
-          mergeIssuedCardKeys(boardId, outcome.issueKeys);
-        }
+        mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
         // Same post-commit signal as dispatch: undo/redo writes history rows.
         live.commits.publish(boardId, cardIdsTouchedBy(action));
         realtimeRef.current?.settled(boardId, outcome.seq);
@@ -1363,14 +1376,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
       return outcome;
     },
-    [
-      sync,
-      preconditionsFor,
-      mergeVersions,
-      mergeIssuedCardKeys,
-      live,
-      bumpEpoch,
-    ],
+    [sync, preconditionsFor, mergeVersions, mergeIssuedKeys, live, bumpEpoch],
   );
 
   // Undo/redo lives in its own hook (TASK-21.7d): one command stack per
@@ -1482,12 +1488,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       ? state.find((b) => b.id === routeBoardId)
       : undefined;
     if (routed && !routed.archivedAt) return;
-    // Viewing an archived board is allowed only via an explicit ?card=
-    // deep-link onto one of its cards (global search) or the inbox's
-    // `?archived=1` safe route for a row without a single live card.
-    if (routed?.archivedAt && (hasCard(routed, cardParam) || archivedView)) {
-      return;
-    }
+    // A card or epic reference and the explicit archive view retain access
+    // to the archived board in read-only mode.
+    if (routed?.archivedAt && canViewArchivedBoard(routed)) return;
     // Only the home route and archived boards redirect; anything else — an
     // unknown path, or a board id that is not ours — is a 404.
     const isHome = location.pathname === routes.home;
@@ -1512,7 +1515,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     location.pathname,
     navigate,
     cardParam,
-    archivedView,
+    canViewArchivedBoard,
     syncStatus,
     homeRedirectPaused,
     globalWorkspace,
@@ -2459,7 +2462,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         setBaseline: (id, seq) =>
           seqsRef.current.set(id, Math.max(seqsRef.current.get(id) ?? 0, seq)),
         apply,
-        applyIssueKeys: mergeIssuedCardKeys,
+        applyIssueKeys: mergeIssuedKeys,
         onForeignAction: invalidateForeignFacts,
         markForeign,
         applyPresence: (id, event) => live.presence.apply(id, event),
@@ -2524,7 +2527,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     serverMode,
     board?.id,
     apply,
-    mergeIssuedCardKeys,
+    mergeIssuedKeys,
     invalidateForeignFacts,
     markForeign,
     sync,
@@ -2594,9 +2597,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         handledOutcomesRef.current.add(outcome);
         if (outcome.ok) {
           mergeVersions(boardId, outcome.versions);
-          if (outcome.issueKeys !== undefined) {
-            mergeIssuedCardKeys(boardId, outcome.issueKeys);
-          }
+          mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
           // TASK-200.9: the lock-consistent DELETE_LABEL snapshot from the
           // command response replaces the optimistic (loaded-cards-only)
           // inverse assignments, so undo restores unloaded cards too. An
@@ -2716,7 +2717,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       serverMode,
       sync,
       mergeVersions,
-      mergeIssuedCardKeys,
+      mergeIssuedKeys,
       showFailure,
       rollbackStep,
       live,
@@ -3816,6 +3817,10 @@ function required<T>(value: T | null, hook: string): T {
 /** The board data. Re-renders the consumer on every edit, anywhere. */
 export function useBoardState(): BoardStateValue {
   return required(useContext(BoardStateContext), "useBoardState");
+}
+
+export function useOptionalBoardState(): BoardStateValue | null {
+  return useContext(BoardStateContext);
 }
 
 /**

@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FileQuestion, Layers } from "lucide-react";
-import type { Epic } from "@janosik/shared";
+import { epicOf, formatEpicIssueKey, type Epic } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
 import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
@@ -76,10 +76,10 @@ import { useBoardMembersList } from "@/store/board-live";
 import { unhydratedEpicProgress } from "@/store/read-model";
 import { CardSelectionProvider } from "@/store/board-selection";
 import { boardBackgroundById } from "@/types/board-background";
-import { hasCard } from "@/utils/card-nav";
-import type { EpicSurfaceHandler } from "@/utils/epic-actions";
+import { cardReferenceTitle, hasCard } from "@/utils/card-nav";
+import type { EpicCopyAction, EpicSurfaceHandler } from "@/utils/epic-actions";
 import { appShareUrl } from "@/utils/app-path";
-import { copyText } from "@/utils/clipboard";
+import { copyText, privateMarkdownLink } from "@/utils/clipboard";
 import { createId } from "@/utils/id";
 import {
   filterCardIds,
@@ -236,6 +236,7 @@ export function BoardSection() {
     cardIds: ReadonlySet<string>;
     /** TASK-200.9: cards the server matched in their description body. */
     descriptionIds: ReadonlySet<string>;
+    issueKeyCardId?: string;
   } | null>(null);
 
   const boardId = board?.id;
@@ -251,6 +252,9 @@ export function BoardSection() {
             boardId,
             query,
             cardIds: new Set(result.cardIds),
+            issueKeyCardId: result.matches.find(
+              (match) => match.matchIn === "issueKey",
+            )?.cardId,
             // Summary cards have no body: only the server can say that the
             // text hit is in the description rather than a checklist item.
             descriptionIds: new Set(
@@ -306,19 +310,17 @@ export function BoardSection() {
   // A read-model board keeps only the summary pages it has streamed. An exact
   // key hit can point at a card outside those pages; load just that card so
   // the filter can render it instead of silently dropping the server hit.
-  const exactKeyQuery = /^[A-Za-z0-9]{1,8}-\d+$/.test(query);
-  const keyLoadAttemptedRef = useRef(new Set<string>());
+  const exactKeyCardId =
+    serverCardIds === undefined ? undefined : serverMatch?.issueKeyCardId;
   useEffect(() => {
-    if (!serverMode || !board || !exactKeyQuery) return;
-    if (serverCardIds === undefined) return;
-    for (const cardId of serverCardIds) {
-      if (board.cards[cardId] !== undefined) continue;
-      const attemptKey = `${board.id}:${cardId}`;
-      if (keyLoadAttemptedRef.current.has(attemptKey)) continue;
-      keyLoadAttemptedRef.current.add(attemptKey);
-      void loadCardDetail(board.id, cardId).catch(() => undefined);
-    }
-  }, [serverMode, board, exactKeyQuery, serverCardIds, loadCardDetail]);
+    if (
+      !boardId ||
+      exactKeyCardId === undefined ||
+      board?.cards[exactKeyCardId] !== undefined
+    )
+      return;
+    void loadCardDetail(boardId, exactKeyCardId).catch(() => undefined);
+  }, [boardId, board?.cards, exactKeyCardId, loadCardDetail]);
 
   const epicTitleByCard = useMemo(
     () => indexEpicTitlesByCard(board?.cards ?? {}, board?.epics ?? []),
@@ -747,14 +749,33 @@ export function BoardSection() {
   );
 
   const copyEpicLink = useCallback(
-    async (epicId: string) => {
-      if (boardId === undefined) return false;
-      const copied = await copyText(appShareUrl(routes.epic(boardId, epicId)));
-      if (copied) toast.success(t("epic.linkCopied"));
-      else toast.error(t("epic.linkCopyError"));
+    async (epicId: string, action: EpicCopyAction = "copy-link") => {
+      if (!board) return false;
+      const epic = epicOf(board, epicId);
+      const key =
+        epic?.issueNumber === undefined
+          ? undefined
+          : formatEpicIssueKey(epic.issueNumber);
+      const url = appShareUrl(routes.epic(board.id, epicId, epic?.issueNumber));
+      const keyOnly = action === "copy-key";
+      const value = keyOnly
+        ? key
+        : action === "copy-named-link" && epic
+          ? privateMarkdownLink(
+              [key, cardReferenceTitle(epic.title, key)]
+                .filter(Boolean)
+                .join(" · "),
+              url,
+            )
+          : url;
+      if (value === undefined) return false;
+      const copied = await copyText(value);
+      if (copied)
+        toast.success(t(keyOnly ? "epic.keyCopied" : "epic.linkCopied"));
+      else toast.error(t(keyOnly ? "epic.keyCopyError" : "epic.linkCopyError"));
       return copied;
     },
-    [boardId, t, toast],
+    [board, t, toast],
   );
 
   const handleEpicAction = useCallback<EpicSurfaceHandler>(
@@ -774,13 +795,20 @@ export function BoardSection() {
         return;
       }
       if (boardId === undefined || epicId === null) return;
-      if (action === "copy-link") {
-        void copyEpicLink(epicId);
+      if (
+        action === "copy-link" ||
+        action === "copy-key" ||
+        action === "copy-named-link"
+      ) {
+        void copyEpicLink(epicId, action);
         return;
       }
       if (action === "open-new-tab") {
+        const issueNumber = board
+          ? epicOf(board, epicId)?.issueNumber
+          : undefined;
         window.open(
-          appShareUrl(routes.epic(boardId, epicId)),
+          appShareUrl(routes.epic(boardId, epicId, issueNumber)),
           "_blank",
           "noopener,noreferrer",
         );
@@ -828,6 +856,7 @@ export function BoardSection() {
       if (action === "reopen") setEpicStatus(epicId, "active");
     },
     [
+      board,
       boardId,
       copyEpicLink,
       epicParam,

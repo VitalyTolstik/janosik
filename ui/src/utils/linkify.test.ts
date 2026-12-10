@@ -47,6 +47,15 @@ describe("autolinkMarkdown", () => {
     );
   });
 
+  it("preserves links with escaped labels and parentheses in their destinations", () => {
+    const named =
+      "[JC-007 · Release \\[QA\\]](https://a.b/board/one?cardKey=JC-007)";
+    const manual = "[Reference [draft]](https://example.com/doc_(draft))";
+    expect(autolinkMarkdown(named + " " + manual + " https://a.b")).toBe(
+      named + " " + manual + " [https://a.b](https://a.b)",
+    );
+  });
+
   it("returns markdown without urls untouched", () => {
     expect(autolinkMarkdown("plain **bold** text")).toBe("plain **bold** text");
   });

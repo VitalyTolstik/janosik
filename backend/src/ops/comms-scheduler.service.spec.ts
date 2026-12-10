@@ -317,6 +317,7 @@ describe("CommsSchedulerService", () => {
       (prisma.card.findMany as jest.Mock).mockResolvedValue(
         Array.from({ length: 12 }, (_, index) => ({
           id: `c${index + 1}`,
+          issueKey: index === 0 ? "JC-013" : null,
           title: index === 0 ? "<b>Bold</b>" : `Task ${index + 1}`,
           dueDate: due,
           column: { boardId: "b1", board: { title: "Board" } },
@@ -346,9 +347,12 @@ describe("CommsSchedulerService", () => {
         .calls[0]![1] as string;
       const origin = env.PUBLIC_ORIGIN.replace(/\/+$/, "");
       expect(tasksHtml).toContain(
-        `href="${origin}${appBasePath()}/board/b1?card=c1"`,
+        `href="${origin}${appBasePath()}/board/b1?cardKey=JC-013"`,
       );
-      expect(tasksHtml).toContain("&lt;b&gt;Bold&lt;/b&gt;");
+      expect(tasksHtml).toContain("JC-013 · &lt;b&gt;Bold&lt;/b&gt;");
+      expect(tasksHtml).toContain(
+        `href="${origin}${appBasePath()}/board/b1?card=c2"`,
+      );
       expect(tasksHtml).not.toContain("<b>Bold</b>");
       expect(tasksHtml).toContain(locale === "ru" ? "и ещё 2" : "and 2 more");
       expect(tasksHtml).toContain(locale === "ru" ? "— срок " : "— due ");

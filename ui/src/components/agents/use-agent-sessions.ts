@@ -261,7 +261,13 @@ export function useAgentSessions(): AgentSessionsState {
         return [...current, session];
       }
       const next = [...current];
-      next[index] = session;
+      const previous = current[index];
+      // Pause/resume replies omit card display fields. Keep the last
+      // confirmed context while the session still points to the same card.
+      next[index] =
+        previous.currentCardId === session.currentCardId
+          ? { ...previous, ...session }
+          : session;
       return next;
     });
   }, []);
@@ -303,11 +309,11 @@ export function useAgentSessions(): AgentSessionsState {
     handleAccessLost,
   );
 
-  const cardTitles = useMemo(() => {
-    const map = new Map<string, string>();
+  const cards = useMemo(() => {
+    const map = new Map<string, { title: string; issueKey?: string }>();
     for (const board of loadedBoards) {
       for (const card of Object.values(board.cards))
-        map.set(card.id, card.title);
+        map.set(board.id + ":" + card.id, card);
     }
     return map;
   }, [loadedBoards]);
@@ -318,14 +324,16 @@ export function useAgentSessions(): AgentSessionsState {
     const tokenById = new Map(tokens.map((token) => [token.id, token.name]));
     return sessions.map((session) => {
       const board = boardById.get(session.boardId);
+      const card =
+        session.currentCardId === null
+          ? undefined
+          : cards.get(session.boardId + ":" + session.currentCardId);
       return {
         ...session,
         boardTitle: board?.title ?? session.boardId,
         boardRole: board?.role ?? "VIEWER",
-        cardTitle:
-          session.currentCardId === null
-            ? null
-            : (cardTitles.get(session.currentCardId) ?? null),
+        cardTitle: session.cardTitle ?? card?.title ?? null,
+        cardIssueKey: session.cardIssueKey ?? card?.issueKey,
         tokenName:
           session.tokenName ?? tokenById.get(session.apiTokenId) ?? null,
         // `listTokens` is session-only and returns the caller's own keys;
@@ -334,7 +342,7 @@ export function useAgentSessions(): AgentSessionsState {
         isOwnToken: tokenById.has(session.apiTokenId),
       };
     });
-  }, [cardTitles, sessions, summaries, tokens]);
+  }, [cards, sessions, summaries, tokens]);
 
   const groups = useMemo(() => groupAgents(rows), [rows]);
 

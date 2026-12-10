@@ -13,10 +13,10 @@ import { BoardProvider } from "@/store/BoardContext";
 /**
  * Who re-renders while the user types in a card title (TASK-21.4.1).
  *
- * Counting happens through two leaf modules replaced by counting doubles:
+ * Counting happens through leaf modules replaced by counting doubles:
  * they sit *inside* the memoized subtrees, so they run exactly when the
- * component around them runs — `HighlightedText` once per rendered card
- * front and table row, `CardComposer` once per rendered column.
+ * component around them runs. `HighlightedText` counts card fronts,
+ * `CardReference` counts table titles, and `CardComposer` counts columns.
  *
  * Before TASK-21.4.1 an edit to one card re-rendered every column (and with
  * it every insert zone, menu and dialog inside them) and every row of the
@@ -27,6 +27,7 @@ import { BoardProvider } from "@/store/BoardContext";
 const counter = vi.hoisted(() => ({
   fronts: {} as Record<string, number>,
   columns: {} as Record<string, number>,
+  tableRows: {} as Record<string, number>,
 }));
 
 vi.mock("@/components/ui/highlight", async () => {
@@ -38,6 +39,19 @@ vi.mock("@/components/ui/highlight", async () => {
     HighlightedText: (props: { text: string; query: string }) => {
       counter.fronts[props.text] = (counter.fronts[props.text] ?? 0) + 1;
       return <actual.HighlightedText {...props} />;
+    },
+  };
+});
+
+vi.mock("@/components/board/CardReference", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/components/board/CardReference")>();
+  return {
+    ...actual,
+    CardReference: (props: Parameters<typeof actual.CardReference>[0]) => {
+      counter.tableRows[props.title] =
+        (counter.tableRows[props.title] ?? 0) + 1;
+      return <actual.CardReference {...props} />;
     },
   };
 });
@@ -131,6 +145,7 @@ describe("render isolation on a card edit (TASK-21.4.1)", () => {
     seedBoard();
     counter.fronts = {};
     counter.columns = {};
+    counter.tableRows = {};
   });
 
   it("leaves the other column, and every other card, alone", async () => {
@@ -194,15 +209,16 @@ describe("render isolation on a card edit (TASK-21.4.1)", () => {
     await screen.findByRole("dialog");
     await act(async () => {});
     const before = {
-      neighbour: counter.fronts["Neighbour card"] ?? 0,
-      otherColumnCard: counter.fronts["Other column card"] ?? 0,
+      neighbour: counter.tableRows["Neighbour card"] ?? 0,
+      otherColumnCard: counter.tableRows["Other column card"] ?? 0,
     };
     expect(before.neighbour).toBeGreaterThan(0);
 
     await typeInCardTitle("12345");
+    expect(counter.tableRows["Edited card12345"]).toBeGreaterThan(0);
 
-    expect(counter.fronts["Neighbour card"] ?? 0).toBe(before.neighbour);
-    expect(counter.fronts["Other column card"] ?? 0).toBe(
+    expect(counter.tableRows["Neighbour card"] ?? 0).toBe(before.neighbour);
+    expect(counter.tableRows["Other column card"] ?? 0).toBe(
       before.otherColumnCard,
     );
   });

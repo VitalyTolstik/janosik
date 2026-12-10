@@ -32,6 +32,7 @@ import {
   BOARD_CARD_PAGE_LIMIT_MAX,
   COVER_COLORS,
   COVER_GRADIENTS,
+  cardIssueKeyNumber,
   countEpicProgress,
   isCardLinkType,
   LIMITS,
@@ -54,7 +55,7 @@ export const BOARD_CARD_DETAIL_ROUTE = "GET /boards/:id/cards/:cardId";
 export const BOARD_EPIC_DETAIL_ROUTE = "GET /boards/:id/epics/:epicId";
 
 export function boardSummaryProjection(limit: number): string {
-  return `board-summary:v2:limit=${limit}`;
+  return `board-summary:v3:limit=${limit}`;
 }
 
 export function boardPageProjection(input: {
@@ -77,7 +78,7 @@ export function boardCardDetailProjection(cardId: string): string {
 }
 
 export function boardEpicDetailProjection(epicId: string): string {
-  return `board-epic-detail:v1:epic=${epicId}`;
+  return `board-epic-detail:v2:epic=${epicId}`;
 }
 
 export function boardCardDetailsProjection(ids: readonly string[]): string {
@@ -627,6 +628,23 @@ export class BoardReadModelService {
       select: { id: true },
     });
     if (card === null) throw new NotFoundException("Card not found");
+  }
+
+  async resolveCardIssueKey(
+    boardId: string,
+    key: string,
+  ): Promise<{ cardId: string }> {
+    const issueKey = key.trim().toUpperCase();
+    if (cardIssueKeyNumber(issueKey) === null) {
+      throw new NotFoundException("Card not found");
+    }
+
+    const card = await this.prisma.card.findFirst({
+      where: { issueKey, column: { boardId }, deletedAt: null },
+      select: { id: true },
+    });
+    if (card === null) throw new NotFoundException("Card not found");
+    return { cardId: card.id };
   }
 
   /** Conditional-read precheck: an epic must exist on this board. */

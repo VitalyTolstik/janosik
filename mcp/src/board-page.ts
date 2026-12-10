@@ -1007,7 +1007,11 @@ function composePage(
       };
     }),
     labels: board.labels,
-    epics: board.epics.map((epic) => ({ id: epic.id, title: epic.title })),
+    epics: board.epics.map(({ id, title, issueNumber }) => ({
+      id,
+      title,
+      issueNumber,
+    })),
     detail: input.detail,
     count: cards.length,
     total: input.total,

@@ -96,6 +96,10 @@ function EpicListRow({
             {entry.epic.title}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-ui-micro text-muted-foreground">
+            <span className="shrink-0 font-medium tabular-nums">
+              {entry.code}
+            </span>
+            <span aria-hidden>·</span>
             <span className="tabular-nums">
               {entry.done}/{entry.total}
             </span>
@@ -161,7 +165,9 @@ function EpicListContent({
   const rows = all.filter(
     (entry) =>
       (tab === "all" || entry.epic.status === tab) &&
-      (needle === "" || entry.epic.title.toLocaleLowerCase().includes(needle)),
+      (needle === "" ||
+        entry.epic.title.toLocaleLowerCase().includes(needle) ||
+        entry.code.toLowerCase() === needle),
   );
   const empty =
     needle !== ""

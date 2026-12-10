@@ -1,3 +1,4 @@
+import { CardReference } from "@/components/board/CardReference";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   addDays,
@@ -119,11 +120,13 @@ function CardMenuButton({
   onOpen,
   testId,
   compact = false,
+  className,
 }: {
   onOpen: () => void;
   testId: string;
   /** Month chips are ~43 px wide; a 24 px overlay would swallow the chip. */
   compact?: boolean;
+  className?: string;
 }) {
   const { t } = useI18n();
   return (
@@ -139,6 +142,7 @@ function CardMenuButton({
       className={cn(
         "absolute right-0 top-1/2 z-10 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 no-hover:opacity-100 sm:opacity-0 sm:group-hover/chip:opacity-100",
         compact ? "hidden h-5 w-5 sm:flex" : "flex h-6 w-6",
+        className,
       )}
     >
       <MoreHorizontal
@@ -653,7 +657,9 @@ export function CalendarView({
                 : (event) => touchDrag.onPointerDown(event, card.id)
             }
             onAuxClick={(event) => chipAuxOpen(event, card.id)}
-            title={`${columnTitle} · ${card.title}`}
+            title={[columnTitle, card.issueKey, card.title]
+              .filter(Boolean)
+              .join(" · ")}
             data-card-href={boardId ? cardHref(boardId, card.id) : undefined}
             {...cardActivation(card.id)}
             className={cn(
@@ -663,7 +669,7 @@ export function CalendarView({
                 "opacity-60 ring-1 ring-primary/50",
             )}
           >
-            {card.title}
+            <CardReference title={card.title} issueKey={card.issueKey} />
           </button>
           <CardMenuButton onOpen={open} testId="unscheduled-card-menu" />
         </span>
@@ -704,7 +710,7 @@ export function CalendarView({
             data-card-href={
               boardId ? cardHref(boardId, entry.card.id) : undefined
             }
-            title={`${entry.columnTitle} · ${entry.card.title}${entry.labels.length > 0 ? ` · ${entry.labels.map((l) => l.name).join(", ")}` : ""}`}
+            title={`${[entry.columnTitle, entry.card.issueKey, entry.card.title].filter(Boolean).join(" · ")}${entry.labels.length > 0 ? ` · ${entry.labels.map((l) => l.name).join(", ")}` : ""}`}
             className={cn(
               "flex min-h-6 w-full touch-manipulation items-center gap-1.5 rounded-md py-1 pl-1.5 pr-7 text-left text-ui-meta text-foreground/80 transition-colors hover:bg-hover",
             )}
@@ -727,11 +733,14 @@ export function CalendarView({
             ) : null}
             <span
               className={cn(
-                "truncate",
+                "flex min-w-0",
                 entry.labels.length === 0 && "pl-[7px]",
               )}
             >
-              {entry.card.title}
+              <CardReference
+                title={entry.card.title}
+                issueKey={entry.card.issueKey}
+              />
             </span>
           </button>
           <CardMenuButton onOpen={open} testId="day-panel-card-menu" />
@@ -756,7 +765,7 @@ export function CalendarView({
       >
         {({ open }) => (
           <span
-            className="group/chip relative flex w-full min-w-0"
+            className="@container/calendar-chip group/chip relative flex w-full min-w-0"
             onTouchStart={touchDrag.onTouchStart}
           >
             <button
@@ -783,7 +792,7 @@ export function CalendarView({
                       hour12,
                     )} · `
                   : ""
-              }${columnTitle} · ${card.title}${labels.length > 0 ? ` · ${labels.map((l) => l.name).join(", ")}` : ""}`}
+              }${[columnTitle, card.issueKey, card.title].filter(Boolean).join(" · ")}${labels.length > 0 ? ` · ${labels.map((l) => l.name).join(", ")}` : ""}`}
               {...cardActivation(card.id)}
               className={cn(
                 "flex min-h-6 w-full touch-manipulation items-stretch gap-1 overflow-hidden rounded-md border text-left text-ui-meta leading-tight transition-colors hover:border-primary/50",
@@ -817,17 +826,19 @@ export function CalendarView({
               ) : null}
               <span
                 className={cn(
-                  "flex min-w-0 items-center gap-1 py-0.5",
-                  // Week chips keep the explicit menu; month chips reserve
-                  // nothing and open it from the day panel instead.
-                  withTime ? "pr-7" : "pr-1.5",
+                  "flex min-w-0 flex-1 items-center gap-1 py-0.5",
+                  // Narrow chips use the menu in the day panel.
+                  "pr-1.5",
+                  withTime
+                    ? "@min-[4.5rem]/calendar-chip:pr-7"
+                    : "sm:@min-[4.5rem]/calendar-chip:pr-6",
                   // Chips without a stripe start the title at the same offset as
                   // striped ones (stripe 3px + gap).
                   labels.length === 0 && "pl-[7px]",
                 )}
               >
                 {withTime ? (
-                  <span className="shrink-0 text-ui-micro tabular-nums">
+                  <span className="sr-only shrink-0 text-ui-micro tabular-nums @min-[6rem]/calendar-chip:not-sr-only">
                     {formatTime(
                       formatTimeOfDay(new Date(card.dueDate as number)),
                       lang,
@@ -835,13 +846,24 @@ export function CalendarView({
                     )}
                   </span>
                 ) : null}
-                <span className="truncate">{card.title}</span>
+                <CardReference
+                  title={card.title}
+                  issueKey={card.issueKey}
+                  keyClassName={
+                    withTime
+                      ? "sr-only @min-[14rem]/calendar-chip:not-sr-only"
+                      : "sr-only @min-[10rem]/calendar-chip:not-sr-only"
+                  }
+                />
               </span>
             </button>
             <CardMenuButton
               onOpen={open}
               testId="calendar-chip-menu"
               compact={!withTime}
+              className={
+                withTime ? "hidden @min-[4.5rem]/calendar-chip:flex" : undefined
+              }
             />
           </span>
         )}

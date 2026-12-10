@@ -43,6 +43,7 @@ export type SendOutcome =
       seq: number;
       /** Server-assigned card keys created by this command. */
       issueKeys?: Record<string, string>;
+      epicIssueNumbers?: Record<string, number>;
       preimage?: CommandResponse["preimage"];
     }
   | { ok: false; failure: SendFailure; uncertainCommandId?: string };
@@ -326,6 +327,9 @@ export class ServerSync {
           seq: response.seq,
           ...(response.issueKeys !== undefined
             ? { issueKeys: response.issueKeys }
+            : {}),
+          ...(response.epicIssueNumbers !== undefined
+            ? { epicIssueNumbers: response.epicIssueNumbers }
             : {}),
           ...(response.preimage !== undefined
             ? { preimage: response.preimage }

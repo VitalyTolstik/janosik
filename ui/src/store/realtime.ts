@@ -403,7 +403,8 @@ export interface RealtimeHost {
    */
   applyIssueKeys: (
     boardId: string,
-    issueKeys: Readonly<Record<string, string>>,
+    issueKeys: Readonly<Record<string, string>> | undefined,
+    epicIssueNumbers?: Readonly<Record<string, number>>,
   ) => void;
   /**
    * A foreign command was applied. Used to invalidate summary facts the
@@ -526,7 +527,9 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     // The actor rides along (TASK-36): the reducer writes it into the card
     // activity feed, so the timeline names who did what, not just what.
     host.apply({ ...action, boardId, actorId: event.actorId } as BoardAction);
-    if (event.issueKeys !== undefined) {
+    if (event.epicIssueNumbers !== undefined) {
+      host.applyIssueKeys(boardId, event.issueKeys, event.epicIssueNumbers);
+    } else if (event.issueKeys !== undefined) {
       host.applyIssueKeys(boardId, event.issueKeys);
     }
     const ids = touchedEntityIds(event.touches);

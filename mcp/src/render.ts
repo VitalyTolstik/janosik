@@ -13,6 +13,7 @@ import type {
   BoardSummary,
   Card,
   CommentDto,
+  Epic,
   Label,
 } from "@janosik/shared";
 import {
@@ -20,9 +21,18 @@ import {
   DEFAULT_CARD_PRIORITY,
   DEFAULT_COMMENT_KIND,
   epicOf,
+  formatEpicIssueKey,
 } from "@janosik/shared";
 
 import { bullets, code, formatTimestamp } from "./format.js";
+
+type EpicReference = Pick<Epic, "id" | "title" | "issueNumber">;
+
+function epicTitle(epic: EpicReference): string {
+  return epic.issueNumber === undefined
+    ? epic.title
+    : `${formatEpicIssueKey(epic.issueNumber)} ${epic.title}`;
+}
 
 function labelsById(labels: Label[]): Map<string, Label> {
   return new Map(labels.map((label) => [label.id, label]));
@@ -131,7 +141,7 @@ export function renderBoard(
       .map((card) => {
         const epic =
           card.epicId === undefined ? undefined : epics.get(card.epicId);
-        const membership = epic ? ` [epic: ${epic.title}]` : "";
+        const membership = epic ? ` [epic: ${epicTitle(epic)}]` : "";
         return `${card.title}${cardBadges(card, labels)}${membership} — ${code(card.id)}`;
       });
     return `## ${column.title}${wip}\n${code(column.id)}\n\n${bullets(cards, "_(empty)_")}`;
@@ -157,7 +167,7 @@ export function renderBoard(
     ? `\n\n## Epics\n\n${bullets(
         board.epics.map((epic) => {
           const count = progress.get(epic.id);
-          return `${epic.title} (${epic.status}, ${count?.done ?? 0}/${count?.total ?? 0} done) — ${code(epic.id)}`;
+          return `${epicTitle(epic)} (${epic.status}, ${count?.done ?? 0}/${count?.total ?? 0} done) — ${code(epic.id)}`;
         }),
       )}`
     : "";
@@ -185,7 +195,7 @@ export interface BoardPageView {
   }>;
   cards: BoardPageCardFace[];
   labels: Label[];
-  epics?: Array<{ id: string; title: string }>;
+  epics?: EpicReference[];
   detail: "summary" | "full";
   count: number;
   total: number;
@@ -205,14 +215,14 @@ export interface BoardPageView {
 function pageCardLine(
   card: BoardPageCardFace,
   labels: Map<string, Label>,
-  epics: Map<string, { id: string; title: string }>,
+  epics: Map<string, EpicReference>,
 ): string {
   const key =
     card.issueKey !== undefined && !card.title.startsWith(card.issueKey)
       ? `${card.issueKey} `
       : "";
   const epic = card.epicId === undefined ? undefined : epics.get(card.epicId);
-  const membership = epic ? ` [epic: ${epic.title}]` : "";
+  const membership = epic ? ` [epic: ${epicTitle(epic)}]` : "";
   return `${key}${card.title}${faceBadges(card, labels)}${membership} — ${code(card.id)}`;
 }
 

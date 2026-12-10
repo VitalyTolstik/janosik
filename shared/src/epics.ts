@@ -5,11 +5,40 @@ import { workflowDoneColumnIds } from "./workflow";
 
 export const MAX_EPIC_POSITION = 2_147_483_647;
 
+export function formatEpicIssueKey(issueNumber: number): string {
+  return `EP-${issueNumber}`;
+}
+
+/** Only canonical numeric keys are resolved; title search still accepts substrings. */
+export function parseEpicIssueKey(value: string): number | undefined {
+  const match = /^EP-([1-9][0-9]*)$/i.exec(value.trim());
+  if (!match) return undefined;
+  const number = Number(match[1]);
+  return Number.isSafeInteger(number) ? number : undefined;
+}
+
 export function epicOf(
   board: Pick<Board, "epics">,
   id: string | null | undefined,
 ): Epic | undefined {
   return board.epics?.find((epic) => epic.id === id);
+}
+
+/** Merge the server's allocation into a locally applied epic command. */
+export function withEpicIssueNumbers(
+  board: Board,
+  numbers: Readonly<Record<string, number>>,
+): Board {
+  if (Object.keys(numbers).length === 0 || !board.epics) return board;
+  let changed = false;
+  const epics = board.epics.map((epic) => {
+    if (!Object.hasOwn(numbers, epic.id)) return epic;
+    const issueNumber = numbers[epic.id];
+    if (issueNumber === epic.issueNumber) return epic;
+    changed = true;
+    return { ...epic, issueNumber };
+  });
+  return changed ? { ...board, epics } : board;
 }
 
 export function compareEpics(a: Epic, b: Epic): number {
@@ -61,6 +90,13 @@ export function normalizeEpic(value: unknown, index: number): Epic | undefined {
     createdAt,
     updatedAt,
   };
+  if (
+    typeof raw.issueNumber === "number" &&
+    Number.isSafeInteger(raw.issueNumber) &&
+    raw.issueNumber > 0
+  ) {
+    epic.issueNumber = raw.issueNumber;
+  }
   if (typeof raw.description === "string") {
     epic.description = clampText(raw.description, LIMITS.epicDescription);
   }

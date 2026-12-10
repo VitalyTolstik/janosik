@@ -22,7 +22,6 @@ import {
   useState,
 } from "react";
 import {
-  LABEL_COLOR_CHIP,
   LIMITS,
   workflowDoneColumnIds,
   type Board,
@@ -58,6 +57,7 @@ import {
   EpicSubtaskForm,
   type EpicFormValues,
 } from "@/components/board/EpicForm";
+import { CardReference } from "@/components/board/CardReference";
 import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import { EPIC_THEME } from "@/components/board/epic-theme";
@@ -74,7 +74,9 @@ import { cn } from "@/lib/utils";
 import { useBoardActions } from "@/store/BoardContext";
 import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
+import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import { userLabel } from "@/utils/avatar";
+import type { EpicCopyAction } from "@/utils/epic-actions";
 import type { BacklogEpic } from "@/utils/backlog-rows";
 
 // The card detail uses the same lazy MDX viewer; keep the editor out of the
@@ -129,7 +131,7 @@ interface EpicDetailDialogProps {
   onPromptHandled?: () => void;
   onReturnFocus: () => void;
   onOpenChange: (open: boolean) => void;
-  onCopyLink: (epicId: string) => Promise<boolean>;
+  onCopyLink: (epicId: string, action?: EpicCopyAction) => Promise<boolean>;
   onCardOpen: (cardId: string) => void;
   historyKey: string;
   returnCardId?: string;
@@ -172,15 +174,16 @@ function ChildRow({
   returnFocus: boolean;
 }) {
   const { t, lang } = useI18n();
-  const labels = card.labelIds
-    .map((id) => board.labels.find((label) => label.id === id))
-    .filter((label): label is Board["labels"][number] => label !== undefined);
   return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onOpen(card.id)}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+    <li className="@container/epic-child">
+      <a
+        href={cardHref(board.id, card.id)}
+        onClick={(event) => {
+          if (shouldLeaveToBrowser(event)) return;
+          event.preventDefault();
+          onOpen(card.id);
+        }}
+        className="grid min-h-9 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-md @min-[25rem]/epic-child:flex px-2 py-1.5 text-left text-ui-body hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
         data-testid="epic-detail-child"
         data-workspace-initial-focus={returnFocus ? "" : undefined}
       >
@@ -188,30 +191,13 @@ function ChildRow({
           className="size-3.5 shrink-0 text-muted-foreground"
           aria-hidden
         />
-        <span
-          className="min-w-0 flex-1 truncate text-ui-body"
-          title={card.title}
-        >
-          {card.title}
-        </span>
-        {labels.slice(0, 2).map((label) => (
-          <span
-            key={label.id}
-            title={label.name}
-            className={cn(
-              "max-w-1/4 shrink-0 truncate rounded px-1 text-ui-micro font-medium",
-              LABEL_COLOR_CHIP[label.color],
-            )}
-          >
-            {label.name}
-          </span>
-        ))}
+        <CardReference issueKey={card.issueKey} title={card.title} />
         {card.dueDate !== undefined ? (
-          <span className="shrink-0 text-ui-micro text-muted-foreground">
+          <span className="col-start-2 shrink-0 whitespace-nowrap text-ui-micro text-muted-foreground">
             {t("epic.due", { date: formatDateOnly(card.dueDate, lang) })}
           </span>
         ) : null}
-      </button>
+      </a>
     </li>
   );
 }
@@ -455,6 +441,21 @@ export function EpicDetailDialog({
             confirmCancelRef.current?.focus({ preventScroll: true });
           }}
         >
+          {epic.issueNumber !== undefined && (
+            <DropdownMenuItem
+              onSelect={() => void onCopyLink(epic.id, "copy-key")}
+            >
+              <Copy className="text-muted-foreground" aria-hidden />
+              {t("epic.copyKey")}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onSelect={() => void onCopyLink(epic.id, "copy-named-link")}
+          >
+            <Copy className="text-muted-foreground" aria-hidden />
+            {t("epic.copyNamedLink")}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={descriptionLoading || descriptionError}
             onSelect={openEdit}

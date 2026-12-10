@@ -479,9 +479,15 @@ paths:
           schema:
             type: string
             maxLength: 200
+        - name: references
+          in: query
+          description: Use 1 to return link targets matched by key, title or board title.
+          schema:
+            type: string
+            enum: ["1"]
       responses:
         "200":
-          description: Matching comment, attachment, description and checklist rows.
+          description: Matching content rows or link targets.
           content:
             application/json:
               schema:
@@ -869,6 +875,39 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/BoardLabelAssignment"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /boards/{boardId}/cards/by-key/{issueKey}:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+      - name: issueKey
+        in: path
+        required: true
+        description: The case-insensitive short issue key, including any leading zeroes.
+        schema:
+          type: string
+          example: JC-001
+    get:
+      tags: [Boards]
+      operationId: resolveBoardCardIssueKey
+      summary: Resolve a short card key within a board
+      description: Requires board membership. Archived cards can resolve, and deleted cards or keys from another board return 404.
+      responses:
+        "200":
+          description: The card's stable internal identifier.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/PrivateNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cardId]
+                properties:
+                  cardId:
+                    type: string
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -4417,6 +4456,12 @@ components:
           description: >
             Card target from the indexed column or the legacy data.cardId
             snapshot; null for non-card rows and multi-card assignment batches.
+        cardIssueKey:
+          type: string
+          description: Stable key of the live card, restricted to board members.
+        cardTitle:
+          type: string
+          description: Current title of the live card, when available.
         cardState:
           type: [string, "null"]
           enum: [live, deleted, null]
@@ -5288,6 +5333,11 @@ components:
       required: [id, title, color, status, position, createdAt, updatedAt]
       properties:
         id: { type: string }
+        issueNumber:
+          type: integer
+          minimum: 1
+          readOnly: true
+          description: The permanent board-local number in the EP-N key.
         title: { type: string, minLength: 1, maxLength: 200 }
         color: { type: string, const: rose }
         status: { type: string, enum: [active, completed] }
@@ -5735,6 +5785,12 @@ components:
         matchIn:
           type: string
           enum: [title, issueKey, description, checklist, comment, attachment]
+        cardTitle:
+          type: string
+          description: Card title on title and exact-key matches.
+        issueKey:
+          type: string
+          description: Member-facing card key on title and exact-key matches.
         text:
           type: string
           description: |
@@ -5894,6 +5950,34 @@ components:
           description: Newest first, deduped per board/card/kind, capped at 200.
           items:
             $ref: "#/components/schemas/WorkspaceSearchMatch"
+        epicKeyMatches:
+          type: array
+          description: Exact matches for the same EP-N key across accessible active boards.
+          maxItems: 200
+          items:
+            type: object
+            required: [id, issueNumber, title, boardId, boardTitle]
+            properties:
+              id: { type: string }
+              issueNumber: { type: integer, minimum: 1 }
+              title: { type: string }
+              boardId: { type: string }
+              boardTitle: { type: string }
+        referenceMatches:
+          type: array
+          description: Identity-only matches for references=1, with exact keys first.
+          maxItems: 200
+          items:
+            type: object
+            required: [kind, id, title, boardId, boardTitle]
+            properties:
+              kind: { type: string, enum: [card, epic] }
+              id: { type: string }
+              title: { type: string }
+              boardId: { type: string }
+              boardTitle: { type: string }
+              issueKey: { type: string }
+              issueNumber: { type: integer, minimum: 1 }
         total:
           type: integer
           description: Distinct board/card/kind matches before the cap.
@@ -6119,6 +6203,12 @@ components:
             after the response; replays return the stored map.
           additionalProperties:
             type: string
+        epicIssueNumbers:
+          type: object
+          description: Permanent board-local numbers keyed by epic id.
+          additionalProperties:
+            type: integer
+            minimum: 1
         runId:
           type: [string, "null"]
         preimage:
@@ -6332,6 +6422,12 @@ components:
             reconnecting tab fills them after replaying the action.
           additionalProperties:
             type: string
+        epicIssueNumbers:
+          type: object
+          description: Permanent board-local numbers keyed by epic id.
+          additionalProperties:
+            type: integer
+            minimum: 1
         apiTokenId:
           type: [string, "null"]
         agentSessionId:
@@ -7439,6 +7535,9 @@ components:
           type: string
         cardId:
           type: [string, "null"]
+        cardIssueKey:
+          type: string
+          description: Key of the live target card when available.
         requestedBy:
           type: string
         requestedByTokenId:
@@ -7558,6 +7657,12 @@ components:
           $ref: "#/components/schemas/AgentSessionStatus"
         currentCardId:
           type: [string, "null"]
+        cardIssueKey:
+          type: string
+          description: Key of the current card on this board, when available.
+        cardTitle:
+          type: [string, "null"]
+          description: Member-facing title of the current card, when available.
         currentRunId:
           type: [string, "null"]
         startedAt:

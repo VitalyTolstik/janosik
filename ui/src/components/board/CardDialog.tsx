@@ -99,7 +99,7 @@ import {
 } from "@/utils/workflow";
 import { createId } from "@/utils/id";
 import { appShareUrl } from "@/utils/app-path";
-import { cardPath } from "@/utils/card-nav";
+import { cardPath, namedCardLink } from "@/utils/card-nav";
 import { copyText } from "@/utils/clipboard";
 import { cn } from "@/lib/utils";
 import { canEditCardTaskSpec } from "@/utils/card-permissions";
@@ -1259,6 +1259,12 @@ export function CardDialog({
 
   // The same actions menu serves both surfaces: floating in the dialog
   // header and inline in the workspace-panel header.
+  const cardUrl = appShareUrl(cardPath(board.id, card.id, card.issueKey));
+  const copy = async (value: string, keyOnly = false) => {
+    const ok = await copyText(value);
+    if (ok) toast.success(t(keyOnly ? "card.keyCopied" : "card.linkCopied"));
+    else toast.error(t(keyOnly ? "card.keyCopyError" : "card.linkCopyError"));
+  };
   const cardActionsMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1271,15 +1277,25 @@ export function CardDialog({
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-56">
+        {card.issueKey && (
+          <DropdownMenuItem onSelect={() => void copy(card.issueKey!, true)}>
+            <Copy className="h-4 w-4" />
+            {t("card.copyKey")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => void copy(cardUrl)}>
+          <Copy className="h-4 w-4" />
+          {t("card.copyLink")}
+        </DropdownMenuItem>
         <DropdownMenuItem
-          onSelect={() =>
-            window.open(
-              appShareUrl(cardPath(board.id, card.id)),
-              "_blank",
-              "noopener,noreferrer",
-            )
-          }
+          onSelect={() => void copy(namedCardLink(board.id, card))}
+        >
+          <Copy className="h-4 w-4" />
+          {t("card.copyNamedLink")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => window.open(cardUrl, "_blank", "noopener,noreferrer")}
         >
           <ExternalLink className="h-4 w-4" />
           {t("card.menu.openNewTab")}
@@ -1352,10 +1368,7 @@ export function CardDialog({
             </span>
           ) : null}
           <span className="opacity-100 transition-opacity no-hover:opacity-100 sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
-            <CopyCardLinkButton
-              key={card.id}
-              url={appShareUrl(cardPath(board.id, card.id))}
-            />
+            <CopyCardLinkButton key={card.id} url={cardUrl} />
           </span>
         </div>
         <label htmlFor="card-title-input" className="sr-only">

@@ -18,13 +18,16 @@ import type {
   BoardPendingInvitationDto,
   BoardState,
   BoardSummary,
+  WorkspaceReferenceMatch,
   WorkspaceSearchMatch,
   WorkspaceSearchResult,
 } from "@janosik/shared";
 import {
+  cardIssueKeyNumber,
   DEFAULT_BOARD_AGENT_POLICY,
   LIMITS,
   parseCommentMentions,
+  parseEpicIssueKey,
   parseExport,
   parseExportValue,
   serializeExport,
@@ -90,6 +93,17 @@ const IMPORT_TIMEOUT_MS = 120_000;
  * only adds query cost; both source queries and the merged list stop here.
  */
 const WORKSPACE_SEARCH_LIMIT = 200;
+
+function workspaceSearchScope(
+  userId: string,
+  boardIdScope?: string | null,
+): Prisma.BoardWhereInput {
+  return {
+    deletedAt: null,
+    ...(boardIdScope ? { id: boardIdScope } : {}),
+    members: { some: { userId, ...activeMembershipWhere() } },
+  };
+}
 
 /**
  * Rows read per match source and the final `matches` length on the per-board
@@ -640,7 +654,7 @@ export class BoardsService {
           ...cardWhere,
           OR: [{ title: contains }, { description: contains }, { issueKey }],
         },
-        select: { id: true },
+        select: { id: true, issueKey: true },
       }),
       this.prisma.checklistItem.findMany({
         where: {
@@ -671,6 +685,7 @@ export class BoardsService {
       seenIds.add(cardId);
       ids.push(cardId);
     };
+    for (const card of cards) if (card.issueKey === issueKey) addId(card.id);
     for (const card of cards) addId(card.id);
     for (const item of checklistItems) addId(item.checklist.cardId);
     for (const comment of comments) addId(comment.cardId);
@@ -768,7 +783,7 @@ export class BoardsService {
       }),
       this.prisma.card.findMany({
         where: { ...cardWhere, issueKey },
-        select: { id: true },
+        select: { id: true, title: true, issueKey: true },
       }),
     ]);
 
@@ -790,12 +805,22 @@ export class BoardsService {
       matches.push(match);
     };
     const needle = query.toLowerCase();
+    for (const card of issueKeyCards) {
+      addMatch({
+        cardId: card.id,
+        matchIn: "issueKey",
+        cardTitle: card.title,
+        issueKey: card.issueKey ?? undefined,
+      });
+    }
     for (const card of detailCards) {
-      if (card.issueKey?.toUpperCase() === issueKey) {
-        addMatch({ cardId: card.id, matchIn: "issueKey" });
-      }
       if (card.title.toLowerCase().includes(needle)) {
-        addMatch({ cardId: card.id, matchIn: "title" });
+        addMatch({
+          cardId: card.id,
+          matchIn: "title",
+          cardTitle: card.title,
+          issueKey: card.issueKey ?? undefined,
+        });
       }
       if (card.description?.toLowerCase().includes(needle)) {
         addMatch({
@@ -836,6 +861,103 @@ export class BoardsService {
     };
   }
 
+  /** Link picker identities across live memberships, without card content. */
+  async searchReferencesAcrossBoards(
+    userId: string,
+    q: string,
+    boardIdScope?: string | null,
+  ): Promise<WorkspaceSearchResult> {
+    const query = normalizeSearchQuery(q);
+    const empty = { matches: [], total: 0, truncated: false };
+    if (query === null) return { ...empty, referenceMatches: [] };
+
+    const contains = { contains: query, mode: "insensitive" as const };
+    const board = workspaceSearchScope(userId, boardIdScope);
+    const cardWhere = { deletedAt: null, column: { board } };
+    const epicWhere = { deletedAt: null, board };
+    const cardSelect = {
+      id: true,
+      title: true,
+      issueKey: true,
+      column: { select: { boardId: true, board: { select: { title: true } } } },
+    } as const;
+    const epicSelect = {
+      id: true,
+      title: true,
+      issueNumber: true,
+      boardId: true,
+      board: { select: { title: true } },
+    } as const;
+    const issueKey = query.toUpperCase();
+    const epicNumber = parseEpicIssueKey(query);
+    const [keyedCards, keyedEpics, titleCards, titleEpics] = await Promise.all([
+      cardIssueKeyNumber(issueKey) === null
+        ? []
+        : this.prisma.card.findMany({
+            where: { ...cardWhere, issueKey },
+            select: cardSelect,
+            take: WORKSPACE_SEARCH_LIMIT,
+          }),
+      epicNumber === undefined
+        ? []
+        : this.prisma.epic.findMany({
+            where: { ...epicWhere, issueNumber: BigInt(epicNumber) },
+            select: epicSelect,
+            orderBy: { boardId: "asc" },
+            take: WORKSPACE_SEARCH_LIMIT,
+          }),
+      this.prisma.card.findMany({
+        where: {
+          ...cardWhere,
+          OR: [{ title: contains }, { column: { board: { title: contains } } }],
+        },
+        select: cardSelect,
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        take: WORKSPACE_SEARCH_LIMIT / 2,
+      }),
+      this.prisma.epic.findMany({
+        where: {
+          ...epicWhere,
+          OR: [{ title: contains }, { board: { title: contains } }],
+        },
+        select: epicSelect,
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        take: WORKSPACE_SEARCH_LIMIT / 2,
+      }),
+    ]);
+    const results = new Map<string, WorkspaceReferenceMatch>();
+    for (const card of [...keyedCards, ...titleCards]) {
+      results.set("card:" + card.id, {
+        kind: "card",
+        id: card.id,
+        title: card.title,
+        boardId: card.column.boardId,
+        boardTitle: card.column.board.title,
+        ...(card.issueKey === null ? {} : { issueKey: card.issueKey }),
+      });
+    }
+    for (const epic of [...keyedEpics, ...titleEpics]) {
+      results.set("epic:" + epic.id, {
+        kind: "epic",
+        id: epic.id,
+        title: epic.title,
+        boardId: epic.boardId,
+        boardTitle: epic.board.title,
+        issueNumber: Number(epic.issueNumber),
+      });
+    }
+    const referenceMatches = [...results.values()]
+      .sort((a, b) => {
+        const exact = (match: WorkspaceReferenceMatch) =>
+          match.kind === "card"
+            ? match.issueKey === issueKey
+            : match.issueNumber === epicNumber;
+        return Number(exact(b)) - Number(exact(a));
+      })
+      .slice(0, WORKSPACE_SEARCH_LIMIT);
+    return { ...empty, referenceMatches };
+  }
+
   /**
    * Comment and attachment filename matches across every board the caller is
    * an active member of (TASK-177.13). One bounded request replaces N+1
@@ -856,11 +978,7 @@ export class BoardsService {
     const query = normalizeSearchQuery(q);
     if (query === null) return { matches: [], total: 0, truncated: false };
     const contains = { contains: query, mode: "insensitive" as const };
-    const board: Prisma.BoardWhereInput = {
-      deletedAt: null,
-      ...(boardIdScope ? { id: boardIdScope } : {}),
-      members: { some: { userId, ...activeMembershipWhere() } },
-    };
+    const board = workspaceSearchScope(userId, boardIdScope);
     const cardWhere = {
       deletedAt: null,
       column: { board },
@@ -881,12 +999,14 @@ export class BoardsService {
     // more. The detail lists stay bounded; the two cheap aggregate reads keep
     // `total` honest when more than 200 rows match.
     const issueKeyQuery = query.toUpperCase();
+    const epicIssueNumber = parseEpicIssueKey(query);
     const [
       descriptionCards,
       checklistItems,
       descriptionTotal,
       checklistCards,
       issueKeyCards,
+      epicKeyMatches,
     ] = await Promise.all([
       this.prisma.card.findMany({
         where: { ...cardWhere, description: contains },
@@ -970,6 +1090,24 @@ export class BoardsService {
         },
         take: WORKSPACE_SEARCH_LIMIT,
       }),
+      epicIssueNumber === undefined
+        ? []
+        : this.prisma.epic.findMany({
+            where: {
+              issueNumber: BigInt(epicIssueNumber),
+              deletedAt: null,
+              board: { ...board, archivedAt: null },
+            },
+            select: {
+              id: true,
+              issueNumber: true,
+              title: true,
+              boardId: true,
+              board: { select: { title: true } },
+            },
+            orderBy: { boardId: "asc" },
+            take: WORKSPACE_SEARCH_LIMIT,
+          }),
     ]);
 
     // One row per card+kind before the cap: 200 comments on one card become
@@ -1142,7 +1280,11 @@ export class BoardsService {
           attachmentId: attachment.id,
         },
       })),
-    ].sort((a, b) => b.at - a.at);
+    ].sort(
+      (a, b) =>
+        Number(b.match.matchIn === "issueKey") -
+          Number(a.match.matchIn === "issueKey") || b.at - a.at,
+    );
 
     const matches: WorkspaceSearchMatch[] = [];
     const seen = new Set<string>();
@@ -1160,6 +1302,17 @@ export class BoardsService {
     }
     return {
       matches,
+      ...(epicKeyMatches.length > 0
+        ? {
+            epicKeyMatches: epicKeyMatches.map((epic) => ({
+              id: epic.id,
+              issueNumber: Number(epic.issueNumber),
+              title: epic.title,
+              boardId: epic.boardId,
+              boardTitle: epic.board.title,
+            })),
+          }
+        : {}),
       total,
       truncated: total > matches.length,
     };
