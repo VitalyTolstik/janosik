@@ -167,13 +167,14 @@ const title = `${COPY.en.title} — ${site.name}`;
 <style>
   .nf-grid {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: clamp(2.5rem, 6vw, 4.5rem);
     align-items: center;
   }
 
   @media (min-width: 900px) {
     .nf-grid {
-      grid-template-columns: 1fr 1.05fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
     }
   }
 
@@ -302,6 +303,22 @@ const title = `${COPY.en.title} — ${site.name}`;
   .nf-agent {
     width: 0.7rem;
     height: 0.7rem;
+  }
+
+  @media (max-width: 420px) {
+    .nf-board .slot-canvas {
+      grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr);
+      padding: 0.55rem;
+    }
+
+    .nf-board .slot-col:first-child {
+      display: none;
+    }
+
+    .nf-due,
+    .nf-bubble {
+      overflow-wrap: anywhere;
+    }
   }
 
   @keyframes nf-drop {

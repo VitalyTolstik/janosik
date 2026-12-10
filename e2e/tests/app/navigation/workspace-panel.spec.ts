@@ -203,6 +203,12 @@ test("resolves standalone revisions and refuses a comment from a different card"
   );
   expect(rejected.status()).toBe(404);
   await page.goto(historyUrl(otherCard));
+  await expect(history.getByTestId("comment-history-gone")).toHaveText(
+    /Comment history is unavailable/,
+  );
+  await expect(history).not.toContainText("New revision");
+  await expect(page).toHaveURL(historyUrl(otherCard));
+  await history.getByRole("button", { name: "Back", exact: true }).click();
   await expect(cardDialog(page)).toBeVisible();
   await expect(history).toBeHidden();
   await expect(cardDialog(page)).not.toContainText("New revision");

@@ -65,6 +65,7 @@ function Probe() {
     board,
     boards,
     pendingBoardCount,
+    recoveryNotice,
     syncStatus,
     canUndo,
     canRedo,
@@ -81,6 +82,7 @@ function Probe() {
   return (
     <div>
       <div data-testid="status">{syncStatus}</div>
+      <div data-testid="recovery-notice">{recoveryNotice}</div>
       <div data-testid="me">{user?.id ?? ""}</div>
       <div data-testid="presence">
         {presence.map((person) => person.displayName).join(",")}
@@ -1157,9 +1159,7 @@ describe("BoardProvider membership revocation (TASK-36)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("title").textContent).toBe("Second"),
     );
-    expect(
-      await screen.findByText("You no longer have access to this board"),
-    ).toBeTruthy();
+    expect(screen.getByTestId("recovery-notice")).toHaveTextContent("access");
   });
 
   it("says 'You left the board' for a cross-tab voluntary leave", async () => {
@@ -1189,9 +1189,7 @@ describe("BoardProvider membership revocation (TASK-36)", () => {
       expect(screen.getByTestId("board-count").textContent).toBe("1"),
     );
     expect(await screen.findByText("You left the board")).toBeInTheDocument();
-    expect(
-      screen.queryByText("You no longer have access to this board"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("recovery-notice")).toBeEmptyDOMElement();
   });
 
   it("leaves the only board and lands on the empty state", async () => {
@@ -1798,11 +1796,11 @@ describe("BoardProvider realtime review fixes (U-1…U-9)", () => {
     const before = snapshotGets(server);
 
     fireEvent.click(screen.getByTestId("edit"));
-    expect(
-      await screen.findByText(
-        "Could not confirm the change. Syncing with the server.",
+    await waitFor(() =>
+      expect(screen.getByTestId("recovery-notice")).toHaveTextContent(
+        "uncertain",
       ),
-    ).toBeInTheDocument();
+    );
     expect(snapshotGets(server)).toBe(before);
 
     online.mockReturnValue(true);

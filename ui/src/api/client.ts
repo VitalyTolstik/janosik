@@ -1,5 +1,6 @@
 import type {
   ActivityFeedPage,
+  ApiErrorEnvelope,
   AgentSessionDto,
   AgentStopAllPauseDto,
   AgentsOverviewQuery,
@@ -125,6 +126,15 @@ export class ApiError extends Error {
   /** True when the request failed before any HTTP answer (offline). */
   get offline(): boolean {
     return this.status === 0 && !this.clientSide;
+  }
+
+  get maintenance(): boolean {
+    const envelope = this.body as Partial<ApiErrorEnvelope> | null;
+    return (
+      this.status === 503 &&
+      this.code === "service_unavailable" &&
+      envelope?.details?.reason === "maintenance"
+    );
   }
 
   /** `409` conflict category, when the server named one. */
@@ -299,7 +309,8 @@ async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
  * "no cookie/expired session" answer (401/403); `offline` and `server` are
  * failures that must not be presented as a signed-out user.
  */
-export type RefreshFailureReason = "anonymous" | "offline" | "server";
+export type RefreshFailureReason =
+  "anonymous" | "offline" | "server" | "rateLimited";
 
 export class ApiClient {
   private accessToken: string | null = null;
@@ -939,6 +950,19 @@ export class ApiClient {
     return this.refreshFailure;
   }
 
+  getTransientRefreshError(): ApiError | null {
+    switch (this.refreshFailure) {
+      case "offline":
+        return new ApiError(0, null);
+      case "server":
+        return new ApiError(503, null);
+      case "rateLimited":
+        return new ApiError(429, { code: "rate_limited" });
+      default:
+        return null;
+    }
+  }
+
   /**
    * Restore the session from the refresh cookie via `POST /auth/refresh`.
    * Single-flight: every caller shares one in-flight refresh; a failure
@@ -982,9 +1006,11 @@ export class ApiClient {
       if (error instanceof ApiError) {
         this.refreshFailure = error.offline
           ? "offline"
-          : error.status >= 500 || error.status === 408 || error.status === 429
-            ? "server"
-            : "anonymous";
+          : error.status === 429
+            ? "rateLimited"
+            : error.status >= 500 || error.status === 408
+              ? "server"
+              : "anonymous";
       } else {
         this.refreshFailure = "offline";
       }
@@ -1787,7 +1813,10 @@ export class ApiClient {
     };
     try {
       let response = await send();
-      if (response.status === 401 && this.accessToken !== null) {
+      if (
+        response.status === 401 &&
+        (this.accessToken !== null || this.getTransientRefreshError() !== null)
+      ) {
         if (this.impersonating) {
           this.onAuthLost?.();
           throw new ApiError(401, null);
@@ -1796,6 +1825,8 @@ export class ApiClient {
         if (restored !== null || this.accessToken !== null) {
           response = await send();
         } else {
+          const transient = this.getTransientRefreshError();
+          if (transient) throw transient;
           this.onAuthLost?.();
         }
       }
@@ -1833,6 +1864,8 @@ export class ApiClient {
         if (restored !== null || this.accessToken !== null) {
           return this.attempt<T>(path, init);
         }
+        const transient = this.getTransientRefreshError();
+        if (transient) throw transient;
         this.onAuthLost?.();
       }
       throw error;

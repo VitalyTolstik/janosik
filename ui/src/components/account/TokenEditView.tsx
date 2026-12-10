@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { type BoardSummary, type UserTokenDto } from "@janosik/shared";
 
 import { api } from "@/api/client";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/i18n";
@@ -23,32 +24,40 @@ export function TokenEditView({
   onDone: () => void;
 }) {
   const { t } = useI18n();
-  const [token, setToken] = useState<UserTokenDto | null>(null);
-  const [boards, setBoards] = useState<BoardSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    id: string;
+    attempt: number;
+    data: { token: UserTokenDto | null; boards: BoardSummary[] } | null;
+  } | null>(null);
 
   useEffect(() => {
-    if (tokenId === null) {
-      setLoaded(true);
-      return;
-    }
+    if (tokenId === null) return;
     let alive = true;
     void Promise.all([api.listTokens(), api.listBoards()])
       .then(([tokens, boardRows]) => {
         if (!alive) return;
-        setBoards(boardRows);
-        setToken(tokens.find((entry) => entry.id === tokenId) ?? null);
-        setLoaded(true);
+        setResult({
+          id: tokenId,
+          attempt,
+          data: {
+            token: tokens.find((entry) => entry.id === tokenId) ?? null,
+            boards: boardRows,
+          },
+        });
       })
       .catch(() => {
-        if (alive) setLoaded(true);
+        if (alive) setResult({ id: tokenId, attempt, data: null });
       });
     return () => {
       alive = false;
     };
-  }, [tokenId]);
+  }, [attempt, tokenId]);
 
-  if (!loaded) {
+  if (
+    tokenId !== null &&
+    (result?.id !== tokenId || result.attempt !== attempt)
+  ) {
     return (
       <section className="space-y-4" data-testid="token-edit-view" aria-busy>
         <Skeleton width={180} height={16} />
@@ -58,17 +67,46 @@ export function TokenEditView({
     );
   }
 
+  if (tokenId !== null && result?.data === null) {
+    return (
+      <section data-testid="token-edit-view">
+        <RecoveryNotice
+          kind="connection"
+          testId="token-edit-load-failed"
+          title={t("recovery.tokenLoad")}
+          detail={t("recovery.tokenLoadHint")}
+          actions={
+            <>
+              <Button
+                type="button"
+                onClick={() => setAttempt((value) => value + 1)}
+              >
+                {t("sync.retry")}
+              </Button>
+              <Button type="button" variant="outline" onClick={onDone}>
+                {t("common.cancel")}
+              </Button>
+            </>
+          }
+        />
+      </section>
+    );
+  }
+
+  const token = tokenId === null ? null : (result?.data?.token ?? null);
+
   if (token === null) {
     return (
-      <section className="space-y-4" data-testid="token-edit-view">
-        <p className="text-ui-body text-danger">
-          {t("account.tokens.editRevoked")}
-        </p>
-        <div className="flex justify-end">
-          <Button type="button" variant="outline" onClick={onDone}>
-            {t("common.cancel")}
-          </Button>
-        </div>
+      <section data-testid="token-edit-view">
+        <RecoveryNotice
+          kind="missing"
+          title={t("account.tokens.editRevoked")}
+          actions={
+            <Button type="button" variant="outline" onClick={onDone}>
+              {t("common.cancel")}
+            </Button>
+          }
+        />
       </section>
     );
   }
@@ -77,7 +115,7 @@ export function TokenEditView({
     <section className="space-y-4" data-testid="token-edit-view">
       <TokenEditForm
         token={token}
-        boards={boards}
+        boards={result?.data?.boards ?? []}
         onClose={onDone}
         onSaved={onDone}
       />

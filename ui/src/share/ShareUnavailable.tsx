@@ -53,7 +53,7 @@ export function ShareUnavailable({
           <p className="text-ui-body text-muted-foreground">{body}</p>
         </div>
 
-        <div className="flex justify-center gap-2">
+        <div className="flex flex-wrap justify-center gap-2 max-sm:[&>*]:min-h-11">
           {variant === "error" && onRetry ? (
             <Button onClick={onRetry}>
               <RotateCw className="h-4 w-4" aria-hidden />

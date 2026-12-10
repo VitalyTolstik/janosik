@@ -34,6 +34,7 @@ import {
   type InboxInvitationActions,
 } from "@/components/notifications/InboxPanel";
 import { useToast } from "@/components/Toast";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePersonalEvents } from "@/hooks/use-personal-events";
@@ -98,15 +99,13 @@ const RAIL_COUNT_KEYS: Record<InboxTab, MessageKey> = {
   system: "notifications.inbox.tab.system",
 };
 
-type Translate = ReturnType<typeof useI18n>["t"];
-
-function invitationError(error: unknown, t: Translate): string {
+function invitationError(error: unknown): MessageKey {
   if (error instanceof ApiError) {
-    if (error.offline) return t("notifications.errors.offline");
-    if (error.status === 409) return t("notifications.errors.expired");
-    if (error.status === 404) return t("notifications.errors.gone");
+    if (error.offline) return "notifications.errors.offline";
+    if (error.status === 409) return "notifications.errors.expired";
+    if (error.status === 404) return "notifications.errors.gone";
   }
-  return t("notifications.errors.generic");
+  return "notifications.errors.generic";
 }
 
 function categoryKey(
@@ -168,6 +167,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
+  const [invitationFailure, setInvitationFailure] = useState<{
+    id: string;
+    message: MessageKey;
+  } | null>(null);
   const serverMode = isApiEnabled();
   const wideViewport = useMediaQuery("(min-width: 1080px)");
   const desktopRail = !embedded && wideViewport;
@@ -762,6 +765,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     setInvitationBusy(invitation.id, true);
     try {
       await api.acceptInvitation(invitation.id);
+      setInvitationFailure((failure) =>
+        failure?.id === invitation.id ? null : failure,
+      );
       invitationVersion.current += 1;
       resolvedInvitations.current.add(invitation.id);
       setInvitations(
@@ -773,10 +779,15 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         t("notifications.accepted", { title: invitation.boardTitle }),
       );
       await loadInvitations();
-      await refreshBoards();
+      await refreshBoards().catch(() =>
+        toast.error(t("recovery.partialBoards")),
+      );
       reloadCurrentPage();
     } catch (error) {
-      toast.error(invitationError(error, t));
+      setInvitationFailure({
+        id: invitation.id,
+        message: invitationError(error),
+      });
       await loadInvitations();
     } finally {
       invitationDecisions.current.delete(invitation.id);
@@ -790,6 +801,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     setInvitationBusy(invitation.id, true);
     try {
       await api.declineInvitation(invitation.id);
+      setInvitationFailure((failure) =>
+        failure?.id === invitation.id ? null : failure,
+      );
       invitationVersion.current += 1;
       resolvedInvitations.current.add(invitation.id);
       setInvitations(
@@ -801,7 +815,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       await loadInvitations();
       reloadCurrentPage();
     } catch (error) {
-      toast.error(invitationError(error, t));
+      setInvitationFailure({
+        id: invitation.id,
+        message: invitationError(error),
+      });
       await loadInvitations();
     } finally {
       invitationDecisions.current.delete(invitation.id);
@@ -954,6 +971,25 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               embedded && "flex min-h-0 flex-1 flex-col",
             )}
           >
+            {invitationFailure ? (
+              <RecoveryNotice
+                className="m-3 shrink-0"
+                kind="warning"
+                testId="invitation-recovery"
+                title={t("recovery.inviteTitle")}
+                detail={t(invitationFailure.message)}
+                actions={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setInvitationFailure(null)}
+                  >
+                    {t("common.close")}
+                  </Button>
+                }
+              />
+            ) : null}
             <InboxPanel
               activeTab={activeTab}
               onTabChange={handleTabChange}

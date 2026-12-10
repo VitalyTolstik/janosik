@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Janosik is temporarily unavailable</title>
+    <script>
+      (function () {
+        var theme = new URLSearchParams(location.search).get("theme");
+        if (theme === "dark" || theme === "light")
+          document.documentElement.dataset.theme = theme;
+        document.addEventListener("click", function (event) {
+          if (
+            event.target.closest("a.retry") &&
+            event.button === 0 &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            event.preventDefault();
+            location.reload();
+          }
+        });
+      })();
+    </script>
+    <link rel="stylesheet" href="/_janosik/gateway.css" />
+  </head>
+  <body>
+    <main>
+      <section class="panel">
+        <div class="scene">
+          <div class="brand"><i aria-hidden="true"></i>Janosik</div>
+          <div class="route" aria-hidden="true">
+            <div class="node board"><i></i><i></i><i></i></div>
+            <div class="lost-signal"><i></i><i></i><i></i></div>
+            <div class="node server"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div class="content">
+          <h1>Janosik is temporarily unavailable</h1>
+          <p>Give it a moment, then try opening this page again.</p>
+          <a class="retry" href=""
+            ><span aria-hidden="true">↻</span> Try again</a
+          >
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

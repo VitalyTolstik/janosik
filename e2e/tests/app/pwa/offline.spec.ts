@@ -5,7 +5,6 @@ import {
   resumeStream,
   streamAttempts,
 } from "@/helpers/collaboration.js";
-import { expectToast } from "@/helpers/data.js";
 import { cardTitle, columnSection } from "@/helpers/history.js";
 import {
   goOffline,
@@ -43,7 +42,9 @@ test("rejects an offline card creation with a clear error and no ghost card", as
     await composer.fill("Offline draft");
     await composer.press("Enter");
 
-    await expectToast(page, "No network — the change was not saved");
+    await expect(page.getByTestId("board-recovery-notice")).toContainText(
+      "No network — the change was not saved",
+    );
     await expect(cardTitle(page, "Offline draft")).toHaveCount(0);
   } finally {
     await goOnline(context, page);

@@ -3,6 +3,7 @@ import path from "node:path";
 import { Logger } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
+import { inlineScriptHashes } from "./csp";
 
 /**
  * Serve the built frontends from the API process (TASK-38b, TASK-123). One
@@ -63,6 +64,39 @@ export function serveFrontends(
   const siteRoot = resolveDir(config.siteDir, "SITE_DIR");
   const base = normalizeBase(config.appBase);
   const appIndex = appRoot === null ? null : path.join(appRoot, "index.html");
+  const appConfigured = config.appDir.trim() !== "";
+  const recoveryRoot = path.resolve(__dirname, "../../../deploy/errors");
+  const recoveryScripts = inlineScriptHashes([recoveryRoot]).join(" ");
+  const sendRecovery = (req: Request, res: Response, next: NextFunction) => {
+    const appPath = req.path.slice(base === "/" ? 0 : base.length - 1);
+    const embedded = appPath.startsWith("/s/");
+    const requestedLanguage = req.query.lng;
+    const russian =
+      requestedLanguage === "ru" ||
+      (requestedLanguage !== "en" &&
+        /^ru(?:[-;,]|$)/i.test(req.get("Accept-Language") ?? ""));
+    if (embedded) res.removeHeader("X-Frame-Options");
+    res.set({
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": `default-src 'none'; style-src 'self'; script-src ${recoveryScripts || "'none'"}; base-uri 'none'; frame-ancestors ${embedded ? "*" : "'self'"}`,
+      "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow",
+    });
+    res.vary("Accept-Language");
+    res
+      .status(503)
+      .sendFile(
+        path.join(recoveryRoot, russian ? "gateway-ru.html" : "gateway.html"),
+        (error) => {
+          if (error && !res.headersSent)
+            res
+              .status(503)
+              .type("text")
+              .send("Janosik is temporarily unavailable");
+          else if (error) next(error);
+        },
+      );
+  };
 
   if (siteRoot !== null) {
     app.useStaticAssets(siteRoot, {
@@ -99,13 +133,33 @@ export function serveFrontends(
     // The API, the public share API and the queue dashboard live under
     // `/api/v1` — never fall back for them.
     if (req.path.startsWith("/api/")) return next();
+    if (appConfigured && req.path === "/_janosik/gateway.css") {
+      res.sendFile(path.join(recoveryRoot, "gateway.css"), (error) => {
+        if (error) next(error);
+      });
+      return;
+    }
 
     const withoutBase = base === "/" ? "" : base.slice(0, -1);
     const isAppPath =
-      appIndex !== null &&
+      appConfigured &&
       (base === "/" || req.path === withoutBase || req.path.startsWith(base));
 
-    if (isAppPath && appIndex !== null) {
+    if (isAppPath) {
+      const appPath = req.path.slice(withoutBase.length);
+      if (
+        /^\/(?:assets|icons)\//.test(appPath) ||
+        /^\/(?:sw\.js|manifest\.webmanifest|version\.json|icon\.svg|favicon\.ico)$/.test(
+          appPath,
+        )
+      ) {
+        res.status(404).type("text").send("Not found");
+        return;
+      }
+      if (appIndex === null) {
+        sendRecovery(req, res, next);
+        return;
+      }
       // Public share pages may be embedded by any site (TASK-58 `?embed=1`).
       if (req.path.startsWith(`${base}s/`)) {
         res.removeHeader("X-Frame-Options");
@@ -120,7 +174,13 @@ export function serveFrontends(
       }
       res.setHeader("Cache-Control", "no-cache");
       res.sendFile(appIndex, (error) => {
-        if (error) next(error);
+        if (
+          error &&
+          !res.headersSent &&
+          (error as NodeJS.ErrnoException).code === "ENOENT"
+        ) {
+          sendRecovery(req, res, next);
+        } else if (error) next(error);
       });
       return;
     }

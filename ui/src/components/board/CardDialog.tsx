@@ -82,6 +82,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api, ApiError } from "@/api/client";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { useAuth } from "@/auth/AuthContext";
 import {
   embedMarkdown,
@@ -989,10 +990,7 @@ export function CardDialog({
         if (!cancelled && loaded === null) setMissingDetailFor(cardId);
       })
       .catch(() => {
-        if (!cancelled) {
-          setDetailErrorFor(cardId);
-          toast.error(t("sync.loadFailed"));
-        }
+        if (!cancelled) setDetailErrorFor(cardId);
       });
     return () => {
       cancelled = true;
@@ -1009,8 +1007,6 @@ export function CardDialog({
     card?.readModel?.detailLoaded,
     card?.readModel?.reverseLinksStale,
     loadCardDetail,
-    t,
-    toast,
   ]);
 
   // Every early state keeps the same surface as the loaded card: the panel
@@ -1027,14 +1023,21 @@ export function CardDialog({
         testId="card-dialog"
         closeLabel={t("common.close")}
       >
-        <div
-          role="status"
-          data-testid="card-panel-empty"
-          className="space-y-2 rounded-md border border-dashed border-border/70 px-3 py-6"
-        >
-          <h3 className="text-ui-body font-semibold">{title}</h3>
-          <p className="text-ui-body text-muted-foreground">{description}</p>
-        </div>
+        <RecoveryNotice
+          kind="missing"
+          testId="card-panel-empty"
+          title={title}
+          detail={description}
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
+              {t("recovery.backToBoard")}
+            </Button>
+          }
+        />
       </WorkspacePanel>
     ) : (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1052,18 +1055,16 @@ export function CardDialog({
     setDetailRetryTick((tick) => tick + 1);
   };
   const detailErrorNotice = (
-    <div
-      role="alert"
-      data-testid="card-detail-error"
-      className="space-y-3 rounded-md border border-dashed border-border/70 p-4"
-    >
-      <p className="text-ui-body text-muted-foreground">
-        {t("card.loadError")}
-      </p>
-      <Button type="button" variant="outline" size="sm" onClick={retryDetail}>
-        {t("sync.retry")}
-      </Button>
-    </div>
+    <RecoveryNotice
+      kind="connection"
+      testId="card-detail-error"
+      title={t("card.loadError")}
+      actions={
+        <Button type="button" variant="outline" size="sm" onClick={retryDetail}>
+          {t("sync.retry")}
+        </Button>
+      }
+    />
   );
   const detailErrorSurface = () =>
     inPanel ? (
@@ -1136,7 +1137,7 @@ export function CardDialog({
     // surface already showed and that then left the store is deleted now.
     const gone = missingDetailFor === cardId || seenCardFor === cardId;
     return gone
-      ? emptyPanel(t("card.notFoundTitle"), t("card.deletedDesc"))
+      ? emptyPanel(t("card.notFound"), t("recovery.missingItemHint"))
       : loadingSurface();
   }
 

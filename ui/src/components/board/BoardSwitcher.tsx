@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
 import { api, isApiEnabled } from "@/api/client";
 import { useBoard } from "@/store/BoardContext";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { routes } from "@/routes";
 import { boardColor } from "@/utils/board-color";
 import type {
@@ -287,6 +288,8 @@ function BoardSwitcherPanel({
     unarchiveBoard,
     roleOf,
     pendingBoardCount,
+    partialBoardList,
+    refreshBoards,
   } = useBoard();
 
   const [query, setQuery] = useState("");
@@ -598,6 +601,24 @@ function BoardSwitcherPanel({
 
       {/* Board list */}
       <div ref={listRef} className="max-h-[300px] overflow-y-auto p-1.5">
+        {partialBoardList ? (
+          <RecoveryNotice
+            className="mb-1.5"
+            kind="connection"
+            testId="board-list-partial"
+            title={t("recovery.partialBoards")}
+            actions={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void refreshBoards().catch(() => undefined)}
+              >
+                {t("sync.retry")}
+              </Button>
+            }
+          />
+        ) : null}
         {groups.flat.length === 0 ? (
           pendingBoardCount > 0 ? (
             <BoardListSkeleton pending={pendingBoardCount} />

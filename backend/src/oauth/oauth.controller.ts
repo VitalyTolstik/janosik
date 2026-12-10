@@ -15,11 +15,11 @@ import type { Response } from "express";
 import type { AuthOAuthProvidersResponse } from "@janosik/shared";
 import { env } from "@/config/env";
 import { cookieSecure } from "@/config/security";
-import { appBasePrefix } from "@/common/ui-base";
 import { REFRESH_COOKIE } from "@/auth/auth.types";
 import { OAUTH_STATE_COOKIE } from "./oauth.types";
 import { RequestCookie } from "./request-cookie.decorator";
 import { OAuthService } from "./oauth.service";
+import { oauthReturnUrl } from "./oauth-return";
 import { AuthService } from "@/auth/auth.service";
 import { JwtAuthGuard } from "@/auth/jwt-auth.guard";
 import { SessionOnlyGuard } from "@/auth/auth-principal";
@@ -29,36 +29,6 @@ import type { AuthUser } from "@/auth/auth.types";
 const OAUTH_LINK_COOKIE = "oauth_link_proof";
 const OAUTH_RETURN_COOKIE = "oauth_return_to";
 const OAUTH_COOKIE_PATH = "/api/v1/auth/oauth";
-// Leave room for the cookie name and attributes within the browser's 4 KiB limit.
-const MAX_ENCODED_RETURN_BYTES = 3800;
-
-/** The provider may only return the browser to a route in the user app. */
-function oauthReturnUrl(path: unknown): URL {
-  const prefix = appBasePrefix();
-  const fallback = new URL(prefix, env.PUBLIC_ORIGIN);
-  if (
-    typeof path !== "string" ||
-    path.length > MAX_ENCODED_RETURN_BYTES ||
-    !path.startsWith(prefix) ||
-    path.startsWith("//") ||
-    /[\\\r\n\t]/.test(path)
-  ) {
-    return fallback;
-  }
-
-  const url = new URL(path, fallback);
-  const route = url.pathname.slice(prefix.length);
-  if (
-    url.origin !== fallback.origin ||
-    !url.pathname.startsWith(prefix) ||
-    encodeURIComponent(url.pathname + url.search + url.hash).length >
-      MAX_ENCODED_RETURN_BYTES ||
-    !/^(?:|board\/[^/]+\/?|agents(?:\/[^/]+)?\/?)$/.test(route)
-  ) {
-    return fallback;
-  }
-  return url;
-}
 class OAuthLinkDto {
   @IsString()
   @MinLength(1)

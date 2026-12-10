@@ -13,7 +13,6 @@ import {
   cardDialog,
   cardTitle,
   closeCardDialog,
-  notification,
   openCard,
 } from "@/helpers/history.js";
 import { appUrl } from "@/helpers/urls.js";
@@ -162,11 +161,10 @@ test("removing a member revokes access on the open board", async ({
   await page.keyboard.press("Escape");
 
   await expect(
-    notification(
-      partnerBrowser.page,
-      "You no longer have access to this board",
-    ),
-  ).toBeVisible({ timeout: 15_000 });
+    partnerBrowser.page.getByTestId("board-recovery-notice"),
+  ).toContainText("You no longer have access to this board", {
+    timeout: 15_000,
+  });
   await expect(partnerBrowser.page).not.toHaveURL(
     new RegExp(`/board/${board.id}`),
   );

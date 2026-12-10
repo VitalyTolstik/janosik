@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 import { serviceWorkerPlugin } from "./vite/sw-plugin.ts";
+import { documentRecoveryPlugin } from "./vite/document-recovery.ts";
 import { assertLazySavedViewsPlugin } from "./vite/assert-lazy-saved-views.ts";
 
 // Vite config: React plugin + Tailwind v4 plugin + `@/` path alias.
@@ -30,6 +31,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    documentRecoveryPlugin(),
     serviceWorkerPlugin(),
     assertLazySavedViewsPlugin(),
   ],

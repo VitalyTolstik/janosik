@@ -3,6 +3,7 @@ import { Download, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ErrorScreen } from "@/components/errors/ErrorScreen";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import type { BoardState } from "@janosik/shared";
 import { serializeExport } from "@janosik/shared";
 import { downloadTextFile, timestampedFilename } from "@/utils/download";
@@ -114,31 +115,35 @@ export class ErrorBoundary extends Component<
 
 /** Small, self-contained fallback for a section/dialog subtree. */
 function CompactFallback({ onReset }: { onReset?: () => void }) {
+  const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   return (
-    <div
-      role="alert"
-      data-testid="error-compact"
-      className="m-auto flex max-w-xs flex-col items-center gap-3 rounded-xl border border-border/70 bg-card p-5 text-center text-ui-body shadow-lg"
-    >
-      <p className="text-muted-foreground">
-        This section hit an unexpected error.
-      </p>
-      <div className="flex items-center justify-center gap-2">
-        {onReset !== undefined ? (
-          <Button
-            variant="outline"
-            data-testid="error-compact-close"
-            onClick={onReset}
-          >
-            Close
+    <RecoveryNotice
+      kind="warning"
+      testId="error-compact"
+      className="m-auto max-w-sm"
+      title={
+        russian
+          ? "Не удалось открыть раздел"
+          : "This section hit an unexpected error."
+      }
+      actions={
+        <>
+          {onReset !== undefined ? (
+            <Button
+              variant="outline"
+              data-testid="error-compact-close"
+              onClick={onReset}
+            >
+              {russian ? "Закрыть" : "Close"}
+            </Button>
+          ) : null}
+          <Button onClick={() => window.location.reload()}>
+            <RotateCcw className="h-4 w-4" />
+            {russian ? "Обновить" : "Reload"}
           </Button>
-        ) : null}
-        <Button onClick={() => window.location.reload()}>
-          <RotateCcw className="h-4 w-4" />
-          Reload
-        </Button>
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }
 

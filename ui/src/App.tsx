@@ -39,6 +39,9 @@ import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ErrorScreen } from "@/components/errors/ErrorScreen";
+import { WorkspaceUnavailable } from "@/components/errors/WorkspaceUnavailable";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
+import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { AgentsPanelFooter } from "@/components/agents/AgentsPanelFooter";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
@@ -127,6 +130,11 @@ const AccountPanel = lazy(() =>
 const PublicBoardPage = lazy(() =>
   import("@/share/PublicBoardPage").then((m) => ({
     default: m.PublicBoardPage,
+  })),
+);
+const PublicShareNotFound = lazy(() =>
+  import("@/share/PublicBoardPage").then((m) => ({
+    default: m.PublicShareNotFound,
   })),
 );
 
@@ -363,11 +371,55 @@ function BoardRoute({
  * two different stacks.
  */
 function BoardNotices() {
+  const { t } = useI18n();
+  const { recoveryNotice, reconnecting, dismissRecoveryNotice } = useBoard();
+  const title =
+    recoveryNotice === "access"
+      ? t("board.accessRevoked")
+      : recoveryNotice === "deleted"
+        ? t("board.deleted")
+        : recoveryNotice === "offline"
+          ? t("sync.offline")
+          : recoveryNotice === "uncertain"
+            ? t("recovery.uncertainTitle")
+            : t("recovery.livePaused");
   return (
     <>
       <NoticeStack>
         <ImpersonationBanner />
         <DataSafetyBanner />
+        {recoveryNotice || reconnecting ? (
+          <RecoveryNotice
+            kind={
+              recoveryNotice === "access"
+                ? "access"
+                : recoveryNotice === "deleted"
+                  ? "missing"
+                  : "connection"
+            }
+            testId="board-recovery-notice"
+            title={title}
+            detail={
+              recoveryNotice === "uncertain"
+                ? t("recovery.uncertainHint")
+                : !recoveryNotice
+                  ? t("recovery.liveHint")
+                  : undefined
+            }
+            actions={
+              recoveryNotice ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={dismissRecoveryNotice}
+                >
+                  {t("common.close")}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : null}
         <UpdatePrompt variant="inline" />
       </NoticeStack>
       {/* Floating corner surface: it must not reserve a slot in the notice
@@ -386,7 +438,6 @@ function BoardNotices() {
  */
 function BoardShell() {
   const { syncStatus } = useBoard();
-  const { t } = useI18n();
 
   if (syncStatus === "loading") {
     return (
@@ -397,23 +448,14 @@ function BoardShell() {
     );
   }
 
-  if (syncStatus === "error") {
+  if (syncStatus === "error" || syncStatus === "maintenance") {
     return (
       <>
         <BoardNotices />
-        <main className="flex flex-1 items-center justify-center p-6">
-          <div className="flex max-w-sm flex-col items-center gap-3 text-center text-muted-foreground">
-            <p className="text-ui-body">{t("sync.loadFailed")}</p>
-            <button
-              type="button"
-              data-testid="sync-retry"
-              onClick={() => window.location.reload()}
-              className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-ui-body font-medium text-primary-foreground shadow-sm transition-colors hover:bg-[#1d4ed8]"
-            >
-              {t("sync.retry")}
-            </button>
-          </div>
-        </main>
+        <WorkspaceUnavailable
+          reason={syncStatus === "maintenance" ? "maintenance" : "boards"}
+          onRetry={() => window.location.reload()}
+        />
       </>
     );
   }
@@ -753,6 +795,7 @@ export function createAppRouter() {
                     </>
                   }
                 />
+                <Route path="/s/*" element={<PublicShareNotFound />} />
                 <Route
                   path="*"
                   element={
@@ -782,6 +825,7 @@ export default function App({
   useEffect(() => {
     document.documentElement.classList.add("__janosik-ready");
     document.getElementById("__janosik_preflight")?.remove();
+    document.getElementById("janosik-document-recovery")?.remove();
   }, []);
 
   // Input modality (TASK-31): on touch, a tap focuses an icon-only header

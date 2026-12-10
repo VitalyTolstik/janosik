@@ -192,7 +192,12 @@ export function WorkspacePanel({
       if (event.defaultPrevented || event.isComposing || !escapeOwnedByPanel())
         return;
       if (event.key === "Escape") {
-        if (event.target instanceof Node && outlet?.contains(event.target)) {
+        // The global palette owns Escape as soon as it is visible, including
+        // the frame before focus moves from the underlying board to its input.
+        if (
+          id === "search" ||
+          (event.target instanceof Node && outlet?.contains(event.target))
+        ) {
           event.preventDefault();
           escape();
         } else {
@@ -218,7 +223,7 @@ export function WorkspacePanel({
       document.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(pendingEscape);
     };
-  }, [active, back, canGoBack, outlet, onEscape, requestClose]);
+  }, [active, back, canGoBack, id, outlet, onEscape, requestClose]);
 
   useEffect(() => {
     if (!active || !outlet || !dismissOnOutside) return;

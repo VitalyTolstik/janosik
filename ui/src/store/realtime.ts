@@ -335,7 +335,7 @@ export async function openBoardEvents(
     // `null` with a token present: the refresh lost to a login/register that
     // started later (see `ApiClient.sessionEpoch`) — the token is fresh.
     if (restored === null && api.getAccessToken() === null) {
-      throw new ApiError(401, null);
+      throw api.getTransientRefreshError() ?? new ApiError(401, null);
     }
     response = await requestEvents(boardId, since, clientId, signal);
   }
@@ -421,6 +421,7 @@ export interface RealtimeHost {
   ) => void;
   /** The caller lost access to the board (TASK-36). */
   onAccessRevoked: (boardId: string) => void;
+  onConnectionStatus?: (boardId: string, connected: boolean) => void;
   /** The stream says the board no longer exists; verify before dropping it. */
   onBoardGone?: (boardId: string) => void;
   /** A non-command activity frame — a comment (TASK-37). */
@@ -758,13 +759,23 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   };
 
   const connection = new BoardRealtime({
-    open: (boardId, since, signal) =>
-      openBoardEvents(boardId, since, signal, clientId),
+    open: async (boardId, since, signal) => {
+      try {
+        return await openBoardEvents(boardId, since, signal, clientId);
+      } catch (error) {
+        if (!signal.aborted) host.onConnectionStatus?.(boardId, false);
+        throw error;
+      }
+    },
     onEvent: handle,
-    onConnected: startPing,
+    onConnected: (boardId) => {
+      host.onConnectionStatus?.(boardId, true);
+      startPing(boardId);
+    },
     onDisconnected: (boardId) => {
       // Live up to this moment: the idle clock starts now.
       host.markSynced(boardId);
+      host.onConnectionStatus?.(boardId, false);
       stopPing(boardId);
     },
     onFatal: (boardId, status) => {

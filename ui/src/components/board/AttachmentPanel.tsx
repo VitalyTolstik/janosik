@@ -4,6 +4,7 @@ import type { AttachmentDto } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { mimeIcon, mimeLabelKey } from "@/components/board/CardAttachments";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,6 +43,8 @@ export function AttachmentPanel({
   >("loading");
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [imageAttempt, setImageAttempt] = useState(0);
   const [downloading, setDownloading] = useState(false);
   // The preview can be taller than a phone screen; start on the scrollport so
   // PageDown/arrow keys work without tabbing through the header first.
@@ -83,7 +86,7 @@ export function AttachmentPanel({
     return () => {
       alive = false;
     };
-  }, [attachmentId, cardId]);
+  }, [attachmentId, cardId, attempt]);
 
   useEffect(() => {
     if (attachment === null || !attachment.mimeType.startsWith("image/"))
@@ -104,7 +107,7 @@ export function AttachmentPanel({
       alive = false;
       if (created !== null) URL.revokeObjectURL(created);
     };
-  }, [attachment]);
+  }, [attachment, imageAttempt]);
 
   const download = async () => {
     if (attachment === null || downloading) return;
@@ -180,14 +183,36 @@ export function AttachmentPanel({
           <Skeleton className="h-52 w-full" />
         </div>
       ) : attachment === null ? (
-        <p
-          role="status"
+        <div
+          className="m-4"
           data-testid={`attachment-${status}`}
           data-status={status}
-          className="m-4 rounded-md border border-dashed border-border/70 px-3 py-6 text-center text-ui-body text-muted-foreground"
         >
-          {statusMessage}
-        </p>
+          <RecoveryNotice
+            kind={
+              status === "error"
+                ? "connection"
+                : status === "forbidden"
+                  ? "access"
+                  : "missing"
+            }
+            title={statusMessage}
+            actions={
+              status === "error" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setStatus("loading");
+                    setAttempt((value) => value + 1);
+                  }}
+                >
+                  {t("sync.retry")}
+                </Button>
+              ) : undefined
+            }
+          />
+        </div>
       ) : (
         <div className="space-y-4 p-4">
           {image ? (
@@ -202,9 +227,22 @@ export function AttachmentPanel({
                   className="max-h-[60dvh] max-w-full object-contain"
                 />
               ) : failed ? (
-                <p className="px-3 py-8 text-center text-ui-body text-muted-foreground">
-                  {t("card.attachments.downloadError")}
-                </p>
+                <RecoveryNotice
+                  kind="connection"
+                  title={t("card.attachments.downloadError")}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setFailed(false);
+                        setImageAttempt((value) => value + 1);
+                      }}
+                    >
+                      {t("sync.retry")}
+                    </Button>
+                  }
+                />
               ) : (
                 <Skeleton className="h-52 w-full" />
               )}

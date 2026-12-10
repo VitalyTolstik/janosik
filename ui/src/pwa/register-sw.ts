@@ -76,8 +76,9 @@ export function registerServiceWorker(): void {
   // applying the waiting update. Without a waiting worker there is nothing to
   // apply — an offline idle prefetch, for example — and a "new version"
   // banner would only be misleading.
-  window.addEventListener("vite:preloadError", (event) => {
-    event.preventDefault();
+  window.addEventListener("vite:preloadError", () => {
+    // Let an active lazy route reject into its error boundary even when
+    // there is no registration or newer worker to apply.
     // An emergency, not a routine announcement: the running bundle just
     // broke, so the prompt is raised even when this worker was announced
     // (and dismissed) before.
@@ -165,10 +166,29 @@ export function applyServiceWorkerUpdate(): void {
         void registration?.update().catch(() => undefined);
         return;
       }
-      waiting.postMessage({ type: "SKIP_WAITING" });
-      reloadTimer = window.setTimeout(reloadOnce, CONTROLLER_CHANGE_TIMEOUT_MS);
+      activateWaitingWorker(waiting);
     })
     .catch(() => {
       /* the registration is unreachable — nothing to apply */
     });
+}
+
+function activateWaitingWorker(waiting: ServiceWorker): void {
+  if (reloadTimer !== undefined || reloading) return;
+  waiting.postMessage({ type: "SKIP_WAITING" });
+  reloadTimer = window.setTimeout(reloadOnce, CONTROLLER_CHANGE_TIMEOUT_MS);
+}
+
+export function reloadAfterRecovery(): void {
+  if (!("serviceWorker" in navigator)) {
+    reloadOnce();
+    return;
+  }
+  void navigator.serviceWorker
+    .getRegistration()
+    .then((registration) => {
+      if (registration?.waiting) activateWaitingWorker(registration.waiting);
+      else reloadOnce();
+    })
+    .catch(reloadOnce);
 }

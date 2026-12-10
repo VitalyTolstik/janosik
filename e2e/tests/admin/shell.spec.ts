@@ -14,7 +14,7 @@ import { addAttachment, addComment } from "@/helpers/admin-content.js";
 /**
  * Panel shell and navigation (TASK-162.15 full): every sidebar destination,
  * the collapsible rail, theme/language persistence, the omnibox across all six
- * entity types, browser history, deep links and the unknown-route redirect.
+ * entity types, browser history, deep links and the unknown-route recovery.
  */
 
 const OWNER_HUBS = [
@@ -403,14 +403,18 @@ test("NAV-8: a deep link survives the login screen", async ({
   ).toBeVisible();
 });
 
-test("NAV-9: an unknown route redirects to the dashboard", async ({ page }) => {
+test("NAV-9: an unknown route offers a way back to the dashboard", async ({
+  page,
+}) => {
   await loginAsMaster(page, ownerCredentials());
-  await page.goto(`${adminUrl}/does-not-exist`, {
-    waitUntil: "domcontentloaded",
-  });
+  const missing = `${adminUrl}/does-not-exist`;
+  await page.goto(missing, { waitUntil: "domcontentloaded" });
+  const recovery = page.getByTestId("admin-not-found");
+  await expect(recovery.getByText("Page not found")).toBeVisible();
+  await expect(page).toHaveURL(missing);
+  await recovery.getByRole("button", { name: "Back to overview" }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(
     page.getByRole("heading", { name: "Master panel", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Could not load the data")).toHaveCount(0);
 });

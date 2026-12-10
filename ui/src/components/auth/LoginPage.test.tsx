@@ -317,8 +317,8 @@ describe("LoginPage", () => {
     });
 
     renderPage(["/?authError=oauth_failed"]);
-    const error = await screen.findByTestId("login-error");
-    expect(error.textContent).not.toBe("");
+    const notice = await screen.findByTestId("oauth-recovery");
+    expect(notice).toHaveTextContent("External sign-in failed");
   });
 
   it("gives the primary and text actions a 44 px mobile target", async () => {

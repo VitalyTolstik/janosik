@@ -429,6 +429,10 @@ generated navigation, assets and SEO URLs. Root-relative links authored in the
 docs body still resolve from the origin root. Serve those paths there or use a
 root site build if every inline docs link must work without extra routing.
 
+Mount `deploy/errors` read-only at `/etc/janosik-errors` so nginx can serve the
+recovery page even when the app files are unavailable. The scaled Compose
+overlay already mounts these files for Nginx and Caddy.
+
 ---
 
 ## 5. Email (optional)

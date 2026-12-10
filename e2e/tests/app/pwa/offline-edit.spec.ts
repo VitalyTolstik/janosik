@@ -1,5 +1,4 @@
 import { test, expect } from "@/fixtures/board.js";
-import { expectToast } from "@/helpers/data.js";
 import { cardDialog, cardTitle, openCard } from "@/helpers/history.js";
 import {
   goOffline,
@@ -35,7 +34,9 @@ test("rolls back an offline card edit and keeps the server title", async ({
       .getByRole("button", { name: "Close", exact: true })
       .first()
       .click();
-    await expectToast(page, "No network — the change was not saved");
+    await expect(page.getByTestId("board-recovery-notice")).toContainText(
+      "No network — the change was not saved",
+    );
     await expect(cardTitle(page, "Original title")).toBeVisible();
     await expect(cardTitle(page, "Offline title")).toHaveCount(0);
   } finally {

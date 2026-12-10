@@ -32,14 +32,49 @@
 	#   servers { trusted_proxies static 172.18.0.0/16 }
 }
 
+(janosik_gateway) {
+	root * /etc/janosik-errors
+	map "{http.request.orig_uri}|{http.request.header.Accept-Language}" {janosik_gateway_file} {
+		"~[?&]lng=ru(&|[|])" /gateway-ru.html
+		"~[?&]lng=en(&|[|])" /gateway.html
+		"~(?i)[|]ru([-;,]|$)" /gateway-ru.html
+		default /gateway.html
+	}
+	map {http.request.orig_uri} {janosik_gateway_frame_ancestors} {
+		~^/app/s/ *
+		default 'self'
+	}
+	rewrite * {janosik_gateway_file}
+	header {
+		Cache-Control "no-store"
+		+Vary Accept-Language
+		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-vkmUrwpVmbXBYKkbVjODsdJXX1rDN9UJjg7YZhyG3kM='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Robots-Tag "noindex, nofollow"
+	}
+	file_server
+}
+
 :8080 {
 	# Compress site/app assets. The API negotiates gzip/Brotli itself for
 	# large board reads and streams SSE; excluding /api/ keeps both semantics,
 	# and avoids any compression wrapper around event-stream frames.
 	@static not path /api/*
 	encode @static gzip
+	@appDocument {
+		method GET HEAD
+		not path /api /api/* /_astro/* /_janosik/* /app/assets/*
+		header Accept *text/html*
+	}
 
 	route {
+		handle /_janosik/gateway.css {
+			root * /etc/janosik-errors
+			rewrite * /gateway.css
+			header X-Content-Type-Options nosniff
+			file_server
+		}
 		# SSE has its own upstream block: no buffering and a 3600 s read/write
 		# timeout, far above the 60 s PAT / 25 s human keep-alive. Ordinary API
 		# requests use the 90 s block below.
@@ -115,6 +150,24 @@
 				keepalive 30s
 				keepalive_idle_conns 64
 			}
+			@gatewayStatus status 500 502 503 504
+			handle_response @gatewayStatus {
+				handle @appDocument {
+					error "" {rp.status_code}
+				}
+				handle {
+					copy_response
+				}
+			}
+		}
+	}
+
+	handle_errors 500 502 503 504 {
+		handle @appDocument {
+			import janosik_gateway
+		}
+		handle {
+			respond "" {err.status_code}
 		}
 	}
 }

@@ -25,18 +25,23 @@ export function useShortcutsHotkey(openShortcuts: () => void) {
       )
         return;
       const overlay = findOpenOverlay();
-      const outlet = overlay?.parentElement;
+      const search = document.querySelector<HTMLElement>(
+        '[data-testid="search-workspace-panel"]:not([aria-hidden="true"])',
+      );
+      const outlet = search?.parentElement;
       if (
+        search &&
         outlet &&
-        overlay?.dataset.testid === "search-workspace-panel" &&
-        !new URLSearchParams(window.location.search).has(WORKSPACE_SEARCH)
+        (!overlay || overlay === search) &&
+        (search.hidden ||
+          !new URLSearchParams(window.location.search).has(WORKSPACE_SEARCH))
       ) {
-        // The URL has closed the search, but React has not removed its
-        // focused input yet. Open help once the route transition commits.
+        // Search can hide before its route commits. Opening another panel
+        // before that commit would bind it to the outgoing route key.
         event.preventDefault();
         afterClose?.disconnect();
         afterClose = new MutationObserver(() => {
-          if (overlay.isConnected) return;
+          if (search.isConnected) return;
           afterClose?.disconnect();
           if (!findOpenOverlay()) openRef.current();
         });

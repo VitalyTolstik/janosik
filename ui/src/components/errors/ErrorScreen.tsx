@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
+import { reloadAfterRecovery } from "@/pwa/register-sw";
 import { APP_BASE } from "@/utils/app-path";
 
 export function ErrorScreen({
@@ -77,10 +78,7 @@ export function ErrorScreen({
                 : "Reload this page. If the problem persists, open your boards."}
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5">
-              <Button
-                className="min-h-11"
-                onClick={() => window.location.reload()}
-              >
+              <Button className="min-h-11" onClick={reloadAfterRecovery}>
                 <RotateCcw className="size-4" aria-hidden="true" />
                 {russian ? "Обновить страницу" : "Reload page"}
               </Button>

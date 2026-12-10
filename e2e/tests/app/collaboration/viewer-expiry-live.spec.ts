@@ -1,6 +1,5 @@
 import { test, expect } from "@/fixtures/collaboration.js";
 import { expectPresence } from "@/helpers/collaboration.js";
-import { notification } from "@/helpers/history.js";
 import { appUrl } from "@/helpers/urls.js";
 
 test.describe.configure({ timeout: 90_000 });
@@ -21,11 +20,10 @@ test("a VIEWER whose deadline passes loses the open board without a reload", asy
   await expectPresence(partnerBrowser.page, 2, 25_000);
 
   await expect(
-    notification(
-      partnerBrowser.page,
-      "You no longer have access to this board",
-    ),
-  ).toBeVisible({ timeout: 45_000 });
+    partnerBrowser.page.getByTestId("board-recovery-notice"),
+  ).toContainText("You no longer have access to this board", {
+    timeout: 45_000,
+  });
   await expect(partnerBrowser.page).not.toHaveURL(
     new RegExp(`/board/${board.id}`),
   );

@@ -203,6 +203,10 @@ interface BoardStateValue {
    * background hydration finished (or gave up).
    */
   pendingBoardCount: number;
+  partialBoardList?: boolean;
+  reconnecting?: boolean;
+  recoveryNotice?: "access" | "deleted" | "offline" | "uncertain" | null;
+  dismissRecoveryNotice?: () => void;
   /**
    * The active board's read-model pages are not fully loaded (a page request
    * failed after retries). Counts still come from the summary; the views are
@@ -213,10 +217,10 @@ interface BoardStateValue {
   dataIssue: DataIssue | null;
   /**
    * Server-mode load status: `loading` while the boards are being fetched
-   * (the shell shows a splash), `error` when they could not be fetched at
-   * all (offline boot, server down) — always `ready` in local mode.
+   * (the shell shows a skeleton), `maintenance` during maintenance mode,
+   * and `error` for other failed loads. Always `ready` in local mode.
    */
-  syncStatus: "loading" | "ready" | "error";
+  syncStatus: "loading" | "ready" | "error" | "maintenance";
 }
 
 /**
@@ -543,6 +547,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     serverMode ? "loading" : "ready",
   );
   const [pendingBoardCount, setPendingBoardCount] = useState(0);
+  const [partialBoardList, setPartialBoardList] = useState(false);
+  const [disconnectedBoardId, setDisconnectedBoardId] = useState<string | null>(
+    null,
+  );
+  const [recoveryNotice, setRecoveryNotice] =
+    useState<BoardStateValue["recoveryNotice"]>(null);
+  const dismissRecoveryNotice = useCallback(() => setRecoveryNotice(null), []);
   const [homeRedirectPaused, setHomeRedirectPaused] = useState(false);
   const [readModelPartialBoards, setReadModelPartialBoards] = useState<
     ReadonlySet<string>
@@ -1214,7 +1225,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     (failure: SendFailure) => {
       switch (failure.kind) {
         case "offline":
-          toast.error(t("sync.offline"));
+          setRecoveryNotice("offline");
           break;
         case "wip": {
           const board = getActiveBoard();
@@ -1299,12 +1310,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       // A reverted command needs its own echo replayed. If newer local
       // edits prevented rollback, the snapshot reorders them safely.
       if (reverted) sync.forgetOwnCommand(boardId, commandId);
-      toast.error(t("sync.uncertain"));
+      setRecoveryNotice("uncertain");
       realtimeRef.current?.settled(boardId);
       refetchWantedRef.current.add(boardId);
       drainRefetchRef.current(boardId);
     },
-    [sync, toast, t],
+    [sync],
   );
 
   /**
@@ -1678,7 +1689,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           aliveRef.current &&
           hydrationGenRef.current === gen
         ) {
-          toast.error(t("sync.loadFailed"));
+          setPartialBoardList(true);
         }
         if (
           !aliveRef.current ||
@@ -1722,7 +1733,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [apply, fetchBoardForHydration, live, startReadModelHydration, t, toast],
+    [apply, fetchBoardForHydration, live, startReadModelHydration],
   );
 
   const runHydration = useCallback(async (): Promise<void> => {
@@ -1732,6 +1743,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     // rows counting forever; this generation owns the counter from here.
     setPendingBoardCount(0);
     const summaries = await api.listBoards();
+    if (aliveRef.current && hydrationGenRef.current === gen)
+      setPartialBoardList(false);
     const nextRoles: Record<string, BoardRole> = {};
     for (const summary of summaries) nextRoles[summary.id] = summary.role;
 
@@ -1982,8 +1995,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       .then(() => {
         if (!cancelled && aliveRef.current) setSyncStatus("ready");
       })
-      .catch(() => {
-        if (!cancelled && aliveRef.current) setSyncStatus("error");
+      .catch((error: unknown) => {
+        if (cancelled || !aliveRef.current) return;
+        setSyncStatus(
+          error instanceof ApiError && error.maintenance
+            ? "maintenance"
+            : "error",
+        );
       });
     return () => {
       cancelled = true;
@@ -2235,9 +2253,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       if (reason === "left") {
         toast.success(t("board.members.leftToast"));
       } else {
-        toast.error(
-          t(reason === "deleted" ? "board.deleted" : "board.accessRevoked"),
-        );
+        setRecoveryNotice(reason === "deleted" ? "deleted" : "access");
       }
       return true;
     },
@@ -2464,6 +2480,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           realtimeHandlersRef.current.onMembershipChange(id, userId, change),
         onAccessRevoked: (id) =>
           realtimeHandlersRef.current.onAccessRevoked(id),
+        onConnectionStatus: (id, connected) => {
+          if (id === activeIdRef.current)
+            setDisconnectedBoardId(connected ? null : id);
+        },
         onBoardGone: (id) => realtimeHandlersRef.current.onBoardGone(id),
         onActivity: (event) => {
           live.activity.publish(event);
@@ -3258,6 +3278,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       archiveBatch,
       boards: state,
       pendingBoardCount,
+      partialBoardList,
+      reconnecting: board !== undefined && disconnectedBoardId === board.id,
+      recoveryNotice,
+      dismissRecoveryNotice,
       readModelPartial:
         board?.id !== undefined && readModelPartialBoards.has(board.id),
       dataIssue,
@@ -3267,6 +3291,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       board,
       state,
       pendingBoardCount,
+      partialBoardList,
+      disconnectedBoardId,
+      recoveryNotice,
+      dismissRecoveryNotice,
       readModelPartialBoards,
       dataIssue,
       syncStatus,

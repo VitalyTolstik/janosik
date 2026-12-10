@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AuthUserDto } from "@janosik/shared";
-import { ApiClient, ApiError } from "@/api/client";
+import { ApiClient, ApiError, type RefreshFailureReason } from "@/api/client";
 
 const user: AuthUserDto = {
   id: "u-1",
@@ -338,7 +338,7 @@ describe("ApiClient", () => {
     const cases: Array<{
       name: string;
       response: () => Promise<Response>;
-      reason: "anonymous" | "offline" | "server";
+      reason: RefreshFailureReason;
     }> = [
       {
         name: "transport failure",
@@ -360,7 +360,7 @@ describe("ApiClient", () => {
       {
         name: "rate limited",
         response: async () => json({ message: "too many" }, 429),
-        reason: "server",
+        reason: "rateLimited",
       },
       {
         name: "no session",
@@ -556,6 +556,24 @@ describe("ApiClient", () => {
     await expect(client.me()).rejects.toBeInstanceOf(ApiError);
     expect(onAuthLost).toHaveBeenCalledTimes(1);
     expect(client.getAccessToken()).toBeNull();
+  });
+
+  it("keeps a temporary refresh outage separate from an expired session", async () => {
+    const lost = vi.fn();
+    const client = new ApiClient({
+      baseUrl: "/api/v1",
+      fetchImpl: async (input) => {
+        if (pathOf(input).endsWith("/auth/login"))
+          return json({ accessToken: "access-1", user });
+        if (pathOf(input).endsWith("/auth/refresh"))
+          return json({ code: "rate_limited" }, 429);
+        return json({}, 401);
+      },
+    });
+    client.onAuthLost = lost;
+    await client.login("admin@example.com", "password123");
+    await expect(client.me()).rejects.toMatchObject({ status: 429 });
+    expect(lost).not.toHaveBeenCalled();
   });
 
   it("turns a transport failure into an offline error", async () => {

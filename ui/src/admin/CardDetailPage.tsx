@@ -241,7 +241,7 @@ export function CardDetailPage() {
   const hour12 = useHour12();
   const location = useLocation();
   const [detail, setDetail] = useState<AdminCardDetailDto | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -266,7 +266,7 @@ export function CardDetailPage() {
       : null;
 
   const load = () => {
-    setError(false);
+    setError(null);
     setReloadKey((key) => key + 1);
   };
 
@@ -277,8 +277,8 @@ export function CardDetailPage() {
       .then((page) => {
         if (active) setDetail(page);
       })
-      .catch(() => {
-        if (active) setError(true);
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof ApiError ? cause.status : 500);
       });
     return () => {
       active = false;
@@ -338,10 +338,10 @@ export function CardDetailPage() {
     });
   };
 
-  if (error) {
+  if (error !== null) {
     return (
       <div className="p-4">
-        <ErrorState onRetry={load} />
+        <ErrorState onRetry={load} status={error} />
       </div>
     );
   }

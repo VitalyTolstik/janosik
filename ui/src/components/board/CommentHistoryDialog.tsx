@@ -10,6 +10,7 @@ import type {
 
 import { api, ApiError } from "@/api/client";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,7 +36,7 @@ const CAUSE_KEYS = {
   system: "comment.history.cause.system",
 } satisfies Record<CommentRevisionCause, MessageKey>;
 
-type Status = "loading" | "ready" | "error";
+type Status = "loading" | "ready" | "error" | "gone";
 
 interface CommentHistoryDialogProps {
   open: boolean;
@@ -123,6 +124,7 @@ export function CommentHistoryDialog({
   // Open/close generation: a recheck from an earlier opening must not clear a
   // newly opened history even if its privacy response arrives late.
   const sessionRef = useRef(0);
+  const hasLoadedHistory = useRef(false);
   // Transient controls (Refresh, retry, Show older) unmount when their state
   // lands. Move focus to the dialog first so it never falls to <body>, then
   // return it to the still-mounted Show older button on an intermediate page
@@ -170,6 +172,23 @@ export function CommentHistoryDialog({
     focusOlderRef.current = false;
     focusEndRef.current = false;
   }, []);
+
+  const markGone = useCallback(
+    (deletedWhileOpen = false) => {
+      keepFocusOutOfUnmountingContent();
+      seqRef.current += 1;
+      reset();
+      // Keep the stale deep link actionable. For a live deletion or a
+      // history that was already open, return to the card as usual.
+      if (embedded && !deletedWhileOpen && !hasLoadedHistory.current) {
+        statusRef.current = "gone";
+        setStatus("gone");
+      } else {
+        onOpenChange(false);
+      }
+    },
+    [embedded, keepFocusOutOfUnmountingContent, onOpenChange, reset],
+  );
 
   /**
    * Drop every loaded revision after an erase/gap and invalidate any first or
@@ -223,6 +242,7 @@ export function CommentHistoryDialog({
           scopeCardId,
         );
         if (seq !== seqRef.current) return;
+        hasLoadedHistory.current = true;
         itemsRef.current = page.items;
         setItems(page.items);
         setNextCursor(page.nextCursor);
@@ -236,26 +256,19 @@ export function CommentHistoryDialog({
         if (isGone(error)) {
           // The comment or the caller's access disappeared: never keep a
           // previously loaded body on screen after the server refuses it.
-          seqRef.current += 1;
-          reset();
-          onOpenChange(false);
+          markGone();
           return;
         }
         statusRef.current = "error";
         setStatus("error");
       }
     },
-    [
-      commentId,
-      keepFocusOutOfUnmountingContent,
-      onOpenChange,
-      reset,
-      scopeCardId,
-    ],
+    [commentId, keepFocusOutOfUnmountingContent, markGone, scopeCardId],
   );
 
   useEffect(() => {
     sessionRef.current += 1;
+    hasLoadedHistory.current = false;
   }, [commentId, open]);
 
   // Opening starts a fresh first page; closing invalidates any response that
@@ -344,9 +357,7 @@ export function CommentHistoryDialog({
     } catch (error) {
       if (seq !== seqRef.current) return;
       if (isGone(error)) {
-        seqRef.current += 1;
-        reset();
-        onOpenChange(false);
+        markGone();
         return;
       }
       setOlderError(true);
@@ -360,8 +371,7 @@ export function CommentHistoryDialog({
     loadFirst,
     loadingOlder,
     nextCursor,
-    onOpenChange,
-    reset,
+    markGone,
   ]);
 
   useEffect(() => {
@@ -437,12 +447,10 @@ export function CommentHistoryDialog({
       if (session !== sessionRef.current) return;
       if (seq !== seqRef.current) return;
       if (isGone(error)) {
-        seqRef.current += 1;
-        reset();
-        onOpenChange(false);
+        markGone();
       }
     }
-  }, [clearHistory, commentId, scopeCardId, loadFirst, onOpenChange, reset]);
+  }, [clearHistory, commentId, scopeCardId, loadFirst, markGone]);
 
   useEffect(() => {
     if (!open) return;
@@ -476,12 +484,10 @@ export function CommentHistoryDialog({
         return;
       }
       if (event.kind === "comment_deleted") {
-        seqRef.current += 1;
-        reset();
-        onOpenChange(false);
+        markGone(true);
       }
     });
-  }, [activity, boardId, cardId, commentId, onOpenChange, open, reset]);
+  }, [activity, boardId, cardId, commentId, markGone, open]);
 
   const banner =
     reason === null
@@ -550,6 +556,13 @@ export function CommentHistoryDialog({
               ))}
             </div>
           </SkeletonRegion>
+        ) : status === "gone" ? (
+          <RecoveryNotice
+            kind="missing"
+            testId="comment-history-gone"
+            title={t("recovery.historyGone")}
+            detail={t("recovery.historyGoneHint")}
+          />
         ) : status === "error" ? (
           <div
             role="alert"
