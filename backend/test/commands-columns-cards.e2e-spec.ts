@@ -1870,6 +1870,22 @@ describe("Commands API (e2e)", () => {
         `orphan:${boardId}`,
       );
 
+      const search = `/api/v1/boards/${boardId}/search/cards`;
+      const visibleArchive = await server()
+        .get(search)
+        .set(auth(adminToken))
+        .query({ includeArchived: 1, issueKey: archived?.issueKey })
+        .expect(200);
+      expect(visibleArchive.body.results).toMatchObject([
+        { id: "card-oc1", column: "(archived)", archived: true },
+      ]);
+      const activeOnly = await server()
+        .get(search)
+        .set(auth(adminToken))
+        .query({ q: "Archived survivor" })
+        .expect(200);
+      expect(activeOnly.body.results).toEqual([]);
+
       // Purgeable (the point of the repoint): no card of any state
       // references the deleted column any more, so once its retention
       // window passes, the sweep's exact condition takes it.

@@ -42,10 +42,18 @@ export async function searchBoardCardFaces(
   } = options;
   return prisma.$transaction(
     async (tx) => {
+      const active: Prisma.CardWhereInput = {
+        archivedAt: null,
+        column: { boardId, deletedAt: null },
+      };
+      // Archived cards may live in the soft-deleted orphan column after
+      // their original column is deleted.
+      const archive: Prisma.CardWhereInput = {
+        archivedAt: { not: null },
+        column: { boardId },
+      };
       const where: Prisma.CardWhereInput = {
         deletedAt: null,
-        column: { boardId, deletedAt: null },
-        ...(includeArchived ? {} : { archivedAt: null }),
         ...(labelId !== undefined
           ? { labels: { some: { labelId, label: { deletedAt: null } } } }
           : {}),
@@ -65,6 +73,9 @@ export async function searchBoardCardFaces(
           ? await tx.card.findFirst({
               where: {
                 ...where,
+                ...(includeArchived
+                  ? { AND: [{ OR: [active, archive] }] }
+                  : active),
                 ...(key !== undefined
                   ? { issueKey: key.toUpperCase() }
                   : { id: cardId ?? query }),
@@ -127,12 +138,14 @@ export async function searchBoardCardFaces(
                   },
                 ],
               } satisfies Prisma.CardWhereInput);
-        for (const archived of includeArchived ? [false, true] : [false]) {
+        for (const partition of includeArchived
+          ? [active, archive]
+          : [active]) {
           rows.push(
             ...(await tx.card.findMany({
               where: {
                 ...where,
-                archivedAt: archived ? { not: null } : null,
+                ...partition,
                 ...(exact ? { id: { not: exact.id } } : {}),
                 ...(match ? { AND: [match] } : {}),
               },
