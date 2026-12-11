@@ -123,6 +123,23 @@ export function parseRetryAfter(value: string | null): number | undefined {
   return Math.max(0, Math.ceil((at - Date.now()) / 1_000));
 }
 
+/** The API may have committed the write before its response was lost. */
+export class UnknownWriteOutcomeError extends Error {
+  constructor(
+    cause: unknown,
+    readonly idempotencyKey?: string,
+  ) {
+    super(
+      "The Janosik write may have succeeded. Read back the affected board, card, or operation before retrying." +
+        (idempotencyKey
+          ? ` If you repeat it, keep the same arguments and idempotencyKey "${idempotencyKey}".`
+          : " Use the original command or plan identifier if supported. Otherwise verify which changes are missing before sending a new write."),
+      { cause },
+    );
+    this.name = "UnknownWriteOutcomeError";
+  }
+}
+
 /** A local file could not be saved by the MCP server. */
 export class FilesystemWriteError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -364,6 +381,18 @@ export function errorStructuredContent(
       code: "no_change",
       retryable: false,
       message: `${error.actionType} changed nothing`,
+    };
+  }
+  if (error instanceof UnknownWriteOutcomeError) {
+    return {
+      ok: false,
+      code: "unknown_write_outcome",
+      retryable: false,
+      message: error.message,
+      ...(error.idempotencyKey ? { idempotencyKey: error.idempotencyKey } : {}),
+      ...(error.cause instanceof ApiError
+        ? { status: error.cause.status }
+        : {}),
     };
   }
   if (error instanceof FilesystemWriteError) {

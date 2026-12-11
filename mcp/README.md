@@ -327,12 +327,12 @@ rate_limited`) up to four attempts, adding jitter on top of `Retry-After`;
 a pause is never shorter than the server asked for unless it is at least eight
 seconds, where it uses 7.4 s plus up to 600 ms of jitter (each pause is thus
 ≤8 s), before returning the error; a command retry keeps its `commandId`.
-Retry only `retryable: true`
-failures that still come back (`rate_limited`, `request_timeout`,
-`board_write_timeout`, `service_unavailable`, `idempotency_in_progress`);
-retry `service_unavailable` only with the same `commandId` or REST
-`Idempotency-Key`, because a `502`/`504` can follow an unkeyed write. A
-`version_conflict` on a targeted action carries the actual entity `versions`;
+When a write may have succeeded but its response was lost, MCP returns
+`unknown_write_outcome` with `retryable: false`. Read the affected resource
+before making another change. If it is safe to repeat that operation, reuse the
+same arguments and the original `idempotencyKey` or supported `commandId`.
+MCP includes the REST key in the error even when it generated the key for you.
+A `version_conflict` on a targeted action carries the actual entity `versions`;
 the MCP server refreshes only that card and retries (up to three times).
 Re-read the board only for a tool invoked with an explicit `expectedVersion`,
 and stop on `approval_required`.

@@ -71,6 +71,26 @@ disabled group or MCP read-only mode.
 Report the specific limitation rather than repeatedly retrying an unchanged
 request.
 
+## Recover after a lost write response
+
+A write can succeed before MCP loses its response. Save the original arguments,
+key and any returned resource ID. On reconnect (including a new chat or agent
+session), establish the board context again and read the actual result.
+
+- For a card, read the card and the relevant comments, activity or approvals.
+  Compare the title, checklist items, evidence and column with the intended
+  sequence. Continue from the first missing step after confirming its
+  prerequisites, permissions and current version.
+- Read the current epic and its current children before repeating a change
+  in epic status. If the intended status is already present, report it.
+- Reuse the same arguments and original `idempotencyKey`, `commandId` or
+  plan and approval where the tool supports replay. A REST key in the error
+  is the original key, even if MCP generated it. Keep the same board and
+  authorized actor; approvals that require the original session still do.
+- Without a usable key, reconcile through the tools that read the affected
+  resource. If the existing write is still uncertain, continue independent
+  work and report what must be verified before sending another write.
+
 ## Structure, cards and labels
 
 - Create/rename boards with their focused tools. Archive old boards for cleanup.

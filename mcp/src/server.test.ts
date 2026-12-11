@@ -2829,6 +2829,106 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it.each([undefined, "original-comment-key"])(
+    "reports a lost comment response and exposes the original replay key (%s)",
+    async (idempotencyKey) => {
+      const byKey = new Map<string, { id: string; text: string }>();
+      const keys: string[] = [];
+      let loseResponse = true;
+      const fetch = vi.fn((_input: string, init?: RequestInit) => {
+        if (init?.method !== "POST") {
+          return Promise.resolve(
+            respond({
+              items: [...byKey.values()],
+              nextCursor: null,
+            }),
+          );
+        }
+        const key = (init.headers as Record<string, string>)[
+          "Idempotency-Key"
+        ]!;
+        keys.push(key);
+        if (!byKey.has(key)) {
+          byKey.set(key, { id: "comment-1", text: "Result saved" });
+        }
+        if (loseResponse) return Promise.reject(new TypeError("fetch failed"));
+        return Promise.resolve(respond(byKey.get(key), 201));
+      });
+      vi.stubGlobal("fetch", fetch);
+      const original = await connect();
+      const name = "janosik_add_comment";
+      const comment = { cardId: "k1", text: "Result saved" };
+      const lost = await original.callTool({
+        name,
+        arguments: {
+          ...comment,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        },
+      });
+      await original.close();
+      expect(lost.isError).toBe(true);
+      expect(lost.structuredContent).toMatchObject({
+        code: "unknown_write_outcome",
+        retryable: false,
+        idempotencyKey: keys[0],
+      });
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(firstText(lost)).toMatch(/read back/i);
+      expect(byKey.size).toBe(1);
+
+      loseResponse = false;
+      const reconnected = await connect();
+      const observed = await reconnected.callTool({
+        name: "janosik_list_comments",
+        arguments: { cardId: "k1", response_format: "json" },
+      });
+      expect(observed.structuredContent).toMatchObject({
+        comments: [{ id: "comment-1", text: "Result saved" }],
+      });
+      const replay = await reconnected.callTool({
+        name,
+        arguments: { ...comment, idempotencyKey: keys[0] },
+      });
+      expect(replay.structuredContent).toMatchObject({
+        ok: true,
+        resourceId: "comment-1",
+      });
+      expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+      expect(byKey.size).toBe(1);
+      await reconnected.close();
+    },
+  );
+
+  it("retains the write key after a gateway timeout and leaves read errors retryable", async () => {
+    const fetch = vi.fn((_input: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Promise.resolve(respond({ message: "Gateway timeout" }, 504))
+        : Promise.reject(new TypeError("fetch failed")),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect();
+    const write = await client.callTool({
+      name: "janosik_create_board",
+      arguments: { title: "Test", idempotencyKey: "create-board-key" },
+    });
+    expect(write.structuredContent).toMatchObject({
+      code: "unknown_write_outcome",
+      status: 504,
+      retryable: false,
+      idempotencyKey: "create-board-key",
+    });
+    const read = await client.callTool({
+      name: "janosik_list_boards",
+      arguments: {},
+    });
+    expect(read.structuredContent).toMatchObject({
+      code: "network_error",
+      retryable: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await client.close();
+  });
+
   it("finds a card by a checklist item", async () => {
     const client = await connect();
     const result = await client.callTool({

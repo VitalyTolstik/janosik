@@ -82,6 +82,7 @@ import {
 import {
   ApiError,
   NoChangeError,
+  UnknownWriteOutcomeError,
   RATE_LIMIT_MAX_ATTEMPTS,
   isRateLimited,
   isTransientNetworkError,
@@ -185,6 +186,8 @@ export interface DownloadedFile {
 
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
+  /** A POST that only computes a preview. */
+  readOnly?: boolean;
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   /** Send `body` as `multipart/form-data` (used by attachment upload). */
@@ -282,12 +285,14 @@ export class JanosikClient {
           : 1;
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
+    let unknownOutcome: UnknownWriteOutcomeError | undefined;
     for (;;) {
       options.signal?.throwIfAborted();
       try {
         return await this.send<T>(path, options);
       } catch (error) {
         options.signal?.throwIfAborted();
+        if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
         if (
           options.rateLimitRetry !== false &&
           isRateLimited(error) &&
@@ -301,15 +306,15 @@ export class JanosikClient {
           );
           continue;
         }
+        const cause =
+          error instanceof UnknownWriteOutcomeError ? error.cause : error;
         const retryable =
-          isTransientNetworkError(error) ||
-          // A gateway timeout/response loss after the write reached the
-          // server: safe only because the same Idempotency-Key is resent.
-          (keyedWrite &&
-            error instanceof ApiError &&
-            (error.status === 502 || error.status === 504));
+          isTransientNetworkError(cause) ||
+          (keyedWrite && isAmbiguousGatewayError(cause));
         networkAttempt += 1;
-        if (networkAttempt >= networkAttempts || !retryable) throw error;
+        if (networkAttempt >= networkAttempts || !retryable) {
+          throw unknownOutcome ?? error;
+        }
       }
     }
   }
@@ -372,32 +377,52 @@ export class JanosikClient {
     const requestTimeout = AbortSignal.timeout(
       timeoutMs ?? (form || raw ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
     );
-    const response = await fetch(url, {
-      method,
-      headers,
-      body: payload,
-      signal:
-        options.signal === undefined
-          ? requestTimeout
-          : AbortSignal.any([options.signal, requestTimeout]),
-    });
+    const isWrite = method !== "GET" && !options.readOnly;
+    const idempotencyKey = headers["Idempotency-Key"];
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers,
+        body: payload,
+        signal:
+          options.signal === undefined
+            ? requestTimeout
+            : AbortSignal.any([options.signal, requestTimeout]),
+      });
+    } catch (error) {
+      if (isWrite && isTransientNetworkError(error)) {
+        throw new UnknownWriteOutcomeError(error, idempotencyKey);
+      }
+      throw error;
+    }
 
     if (!response.ok) {
-      throw new ApiError(
+      const error = new ApiError(
         response.status,
         await readBody(response),
         parseRetryAfter(response.headers.get("retry-after")),
         response.headers.get(CARD_INTENT_API_HEADER) === "1",
       );
+      if (
+        isWrite &&
+        (isAmbiguousGatewayError(error) ||
+          (error.body as { code?: string } | null)?.code ===
+            "idempotency_in_progress")
+      ) {
+        throw new UnknownWriteOutcomeError(error, idempotencyKey);
+      }
+      throw error;
     }
-    if (raw) {
-      return response as unknown as T;
+    if (raw) return response as unknown as T;
+    if (response.status === 204) return undefined as T;
+    try {
+      const text = await response.text();
+      return (text ? JSON.parse(text) : undefined) as T;
+    } catch (error) {
+      if (isWrite) throw new UnknownWriteOutcomeError(error, idempotencyKey);
+      throw error;
     }
-    if (response.status === 204) {
-      return undefined as T;
-    }
-    const text = await response.text();
-    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   // --- Command log -------------------------------------------------------
@@ -553,6 +578,7 @@ export class JanosikClient {
     const headers = idempotencyHeaders(idempotencyKey);
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
+    let unknownOutcome: UnknownWriteOutcomeError | undefined;
     for (;;) {
       try {
         return await this.send<T>(path, {
@@ -562,6 +588,7 @@ export class JanosikClient {
           ...(headers !== undefined ? { headers } : {}),
         });
       } catch (error) {
+        if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
         // TASK-200.3: a 429 / queued 503 rejected the command before it was
         // applied, so the same body (and its `commandId`) can be resent.
         if (
@@ -572,11 +599,13 @@ export class JanosikClient {
           await pause(rateLimitDelayMs(error, rateLimitAttempt));
           continue;
         }
+        const cause =
+          error instanceof UnknownWriteOutcomeError ? error.cause : error;
         if (
-          !isTransientNetworkError(error) ||
+          !isTransientNetworkError(cause) ||
           networkAttempt >= COMMAND_RETRIES
         ) {
-          throw error;
+          throw unknownOutcome ?? error;
         }
         networkAttempt += 1;
         // Back off a little: a busy board needs a moment to drain.
@@ -1177,7 +1206,7 @@ export class JanosikClient {
   previewRunRevert(boardId: string, runId: string): Promise<RevertPreviewDto> {
     return this.request(
       apiPath`/boards/${boardId}/runs/${runId}/revert/preview`,
-      { method: "POST", body: {} },
+      { method: "POST", readOnly: true, body: {} },
     );
   }
 
@@ -1191,6 +1220,7 @@ export class JanosikClient {
   planChanges(boardId: string, body: PlanRequest): Promise<PlanPreviewDto> {
     return this.request(apiPath`/boards/${boardId}/plans`, {
       method: "POST",
+      readOnly: true,
       body,
     });
   }
@@ -1217,6 +1247,12 @@ export class JanosikClient {
   whoami(): Promise<AuthMeResponseDto> {
     return this.request("/auth/me");
   }
+}
+
+function isAmbiguousGatewayError(error: unknown): boolean {
+  return (
+    error instanceof ApiError && (error.status === 502 || error.status === 504)
+  );
 }
 
 /**

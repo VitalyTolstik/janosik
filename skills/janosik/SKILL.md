@@ -153,6 +153,11 @@ traffic — work it like this:
    done-column move even with an approval (`scope_denied` precedes the
    gate); use a reviewer key or have a human move the card.
 
+If a write returns `unknown_write_outcome`, re-read the affected card, board,
+or approval before repeating it. Use the original key and the same arguments
+when the tool supports safe replay. For a partially recorded task, follow
+[the recovery steps](references/operations.md#recover-after-a-lost-write-response).
+
 ## Establish the task workflow
 
 When executing or managing tasks, read
