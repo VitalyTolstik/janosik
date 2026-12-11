@@ -26,6 +26,7 @@ import type {
   BoardAction,
   BoardAggregate,
   BoardCardDetailDto,
+  BoardEpicDetailDto,
   BoardCardDetailsDto,
   BoardCardPageDto,
   BoardCardLookupHit,
@@ -68,6 +69,7 @@ import type {
   RunListQuery,
   UpdateMemberRequest,
   UpdateShareRequest,
+  WorkspaceSearchResult,
 } from "@janosik/shared";
 import type {
   Board,
@@ -204,6 +206,8 @@ interface RequestOptions {
   form?: FormData;
   /** Return the raw response instead of parsed JSON (used by download). */
   raw?: boolean;
+  /** Recovery verifies the requested session through its own route. */
+  skipAgentSession?: boolean;
   /** Caller cancellation, including an optional end-to-end wait deadline. */
   signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
@@ -370,7 +374,9 @@ export class JanosikClient {
       }
     }
     const agentSessionId =
-      boardId === null ? undefined : this.agentSessions.get(boardId);
+      boardId === null || options.skipAgentSession
+        ? undefined
+        : this.agentSessions.get(boardId);
     if (agentSessionId !== undefined) {
       headers["X-Agent-Session"] = agentSessionId;
     }
@@ -783,6 +789,21 @@ export class JanosikClient {
       if (isMissingReadRoute(error)) return undefined;
       throw error;
     }
+  }
+
+  getBoardEpicDetail(
+    boardId: string,
+    epicId: string,
+  ): Promise<BoardEpicDetailDto> {
+    return this.request(apiPath`/boards/${boardId}/epics/${epicId}`, {
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  searchWorkspaceReferences(query: string): Promise<WorkspaceSearchResult> {
+    return this.request("/boards/search", {
+      query: { q: query, references: 1 },
+    });
   }
 
   getBoardCardDetail(
@@ -1219,6 +1240,48 @@ export class JanosikClient {
       apiPath`/boards/${boardId}/agent-sessions/${sessionId}/heartbeat`,
       { method: "POST", body },
     );
+  }
+
+  /** Verify ownership with a heartbeat before adopting a known open session. */
+  async reattachSession(
+    boardId: string,
+    sessionId: string,
+  ): Promise<AgentSessionDto> {
+    const previous = this.agentSessions.get(boardId);
+    const session = await this.request<AgentSessionDto>(
+      apiPath`/boards/${boardId}/agent-sessions/${sessionId}/heartbeat`,
+      { method: "POST", body: {}, skipAgentSession: true },
+    );
+    if (session.id !== sessionId || session.boardId !== boardId) {
+      throw new Error("The API returned a different session identity.");
+    }
+    if (session.paused) {
+      throw new ApiError(403, {
+        code: "agent_paused",
+        message: "The agent session is paused.",
+        retryable: false,
+        pauseScope: session.pauseScope,
+        sessionId,
+      });
+    }
+    if (
+      session.endedAt !== null ||
+      !["active", "idle", "waiting_approval"].includes(session.status)
+    ) {
+      throw new ApiError(403, {
+        code: "agent_session_closed",
+        message: "The agent session is closed.",
+        sessionId,
+      });
+    }
+    const current = this.agentSessions.get(boardId);
+    if (current !== previous && current !== sessionId) {
+      throw new Error(
+        "This connection attached another session while the request was in flight. Inspect the active session before retrying.",
+      );
+    }
+    this.agentSessions.set(boardId, sessionId);
+    return session;
   }
 
   /** End a session; a successful end detaches it from that board. */

@@ -289,6 +289,13 @@ and `templateUtcOffsetMinutes` to match the app's copy and calendar.
 retention. For an eligible restore, open **Board menu → Data & backups →
 Recently deleted → Restore**.
 
+**Epic links and reconnects.** Read an epic with `janosik_get_epic` using
+its link, short key or board and ID. Provide the board when the key is
+ambiguous. Read its cards with paged `janosik_get_board` and the epic ID.
+After a lost connection, call `janosik_reattach_session` with the original
+session ID and same API key. Check the current card, claim and approvals
+before sending another write.
+
 ### Common flows
 
 Tool arguments are ordinary JSON; your client displays the result as text plus

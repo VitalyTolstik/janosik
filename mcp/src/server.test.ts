@@ -1814,7 +1814,7 @@ describe("janosik MCP server", () => {
     // removed the invitation and profile tools (session-only routes);
     // TASK-166.7 added three read-only run tools; TASK-166.8 added the
     // plan/apply pair.
-    expect(names.length).toBe(91);
+    expect(names.length).toBe(93);
     expect(names).toContain("janosik_list_boards");
     expect(names).toContain("janosik_create_card");
     expect(names).toEqual(
@@ -2519,6 +2519,148 @@ describe("janosik MCP server", () => {
       (call) => call.path === "/boards/b1/commands/batch",
     );
     expect(after?.headers?.["X-Agent-Session"]).toBeUndefined();
+    await client.close();
+  });
+
+  it("reattaches the original session after reconnect and does not adopt a paused or foreign session", async () => {
+    const name = "janosik_reattach_session";
+    const original = await connect();
+    const started = await original.callTool({
+      name: "janosik_start_session",
+      arguments: { boardId: "b1", idempotencyKey: "original-session-key" },
+    });
+    expect(started.structuredContent).toMatchObject({ resourceId: "sess-b1" });
+    await original.close();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const current = new URL(input).pathname;
+      if (current.endsWith("/foreign/heartbeat"))
+        return respond({ code: "agent_session_invalid" }, 403);
+      const response = await originalFetch(input, init);
+      if (!current.endsWith("/paused/heartbeat")) return response;
+      return respond({
+        ...((await response.json()) as Record<string, unknown>),
+        paused: true,
+        pauseScope: "session",
+      });
+    });
+    const client = await connect();
+    const restored = await client.callTool({
+      name,
+      arguments: { boardId: "b1", sessionId: "sess-b1" },
+    });
+    expect(restored.structuredContent).toMatchObject({ resourceId: "sess-b1" });
+    const paused = await client.callTool({
+      name,
+      arguments: { boardId: "b1", sessionId: "paused" },
+    });
+    expect(paused.structuredContent).toMatchObject({ code: "agent_paused" });
+    const foreign = await client.callTool({
+      name,
+      arguments: { boardId: "b1", sessionId: "foreign" },
+    });
+    expect(foreign.structuredContent).toMatchObject({
+      code: "agent_session_invalid",
+    });
+    const update = await client.callTool({
+      name: "janosik_create_card",
+      arguments: { boardId: "b1", columnId: "col1", title: "Work continues" },
+    });
+    expect(update.isError).toBeFalsy();
+    const writes = calls.filter(
+      (entry) => entry.path === "/boards/b1/commands/batch",
+    );
+    expect(writes[0]?.headers?.["X-Agent-Session"]).toBe("sess-b1");
+    expect(
+      calls.filter((entry) => entry.path === "/boards/b1/agent-sessions"),
+    ).toHaveLength(1);
+    expect(
+      calls.find((entry) => entry.path.endsWith("/paused/heartbeat"))
+        ?.headers?.["X-Agent-Session"],
+    ).toBeUndefined();
+    await client.close();
+  });
+
+  it("reads a scoped epic by ID or short link and reports ambiguous keys across boards", async () => {
+    const originalFetch = globalThis.fetch;
+    boardEpics = [
+      {
+        id: "epic-1",
+        title: "Release",
+        description: "Full epic description",
+        issueNumber: 8,
+        status: "active",
+        color: "rose",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname === "/api/v1/boards/search") {
+        expect(url.searchParams.get("references")).toBe("1");
+        return respond({
+          referenceMatches: [
+            {
+              kind: "epic",
+              id: "epic-1",
+              issueNumber: 8,
+              title: "Release",
+              boardId: "b1",
+              boardTitle: "Alpha",
+            },
+            {
+              kind: "epic",
+              id: "epic-2",
+              issueNumber: 8,
+              title: "Other",
+              boardId: "b2",
+              boardTitle: "Beta",
+            },
+          ],
+        });
+      }
+      if (url.pathname === "/api/v1/boards/b1/epics/epic-1") {
+        return respond({
+          boardId: "b1",
+          epic: boardEpics[0],
+          progress: { total: 3, open: 1, done: 2 },
+          seq: 12,
+          atSeq: 12,
+          aggregateRevision: 15,
+        });
+      }
+      return originalFetch(input, init);
+    });
+    const client = await connect();
+    const name = "janosik_get_epic";
+    for (const arguments_ of [
+      { boardId: "b1", epicId: "epic-1" },
+      { boardId: "b1", epicKey: "ep-8" },
+      { link: "https://janosik.example/app/board/b1?epicKey=EP-8" },
+      { link: "/app/board/b1?epic=epic-1" },
+    ]) {
+      const result = await client.callTool({ name, arguments: arguments_ });
+      expect(result.structuredContent).toMatchObject({
+        boardId: "b1",
+        epic: { id: "epic-1", description: "Full epic description" },
+        progress: { total: 3, done: 2 },
+        seq: 12,
+        aggregateRevision: 15,
+        issueKey: "EP-8",
+        epicPath: "/board/b1?epicKey=EP-8",
+      });
+    }
+    const ambiguous = await client.callTool({
+      name,
+      arguments: { epicKey: "EP-8" },
+    });
+    expect(ambiguous.structuredContent).toMatchObject({
+      code: "ambiguous_epic_key",
+      matches: [{ boardId: "b1" }, { boardId: "b2" }],
+    });
+    expect(calls.every((entry) => entry.path !== "/boards/b1")).toBe(true);
     await client.close();
   });
 

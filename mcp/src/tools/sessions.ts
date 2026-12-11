@@ -269,6 +269,30 @@ export function registerSessionTools(server: McpServer, client: JanosikClient) {
 
   defineTool(
     server,
+    "janosik_reattach_session",
+    {
+      title: "Reattach your open agent session",
+      description:
+        "After reconnecting, verify ownership of one known open session with the same API key, then attach it to this MCP connection. A pause still requires an authorized human. Read the current card, claim and approvals before resuming writes.",
+      inputSchema: {
+        boardId: boardIdSchema,
+        sessionId: idSchema.describe("The original session ID."),
+        response_format: responseFormatSchema,
+      },
+      annotations: WRITE,
+    },
+    async ({ boardId, sessionId, response_format }) => {
+      const session = await client.reattachSession(boardId, sessionId);
+      return respond(
+        response_format,
+        { session, ok: true, resourceId: session.id },
+        renderSession(session),
+      );
+    },
+  );
+
+  defineTool(
+    server,
     "janosik_end_session",
     {
       title: "End an agent session",

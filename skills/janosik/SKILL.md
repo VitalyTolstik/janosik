@@ -220,16 +220,20 @@ same MCP connection for later writes. It attaches the session for that board.
 Read-only work needs no session. For a new board on a server that requires
 sessions, have the user create or import it in the browser, then start there.
 
-Keep the returned session ID. Call `janosik_heartbeat` about once a minute and
-at task changes or when returning from a wait. Set `currentCardId` and a short
-`summary`, and use `waiting_approval` while waiting for a human decision. An
-open session becomes stale after five minutes. Use a heartbeat on
-`agent_session_stale` and start on the intended board for
-`agent_session_required`. A closed session needs a new start only if work is
-still authorized. After an uncertain start, retry with the same
-`idempotencyKey` and arguments. For `agent_paused` or a revoked token, report
-the blocker and wait for the operator. Starting another session cannot
-substitute for resolving a pause.
+Keep the returned session ID and the original start arguments and key. Call
+`janosik_heartbeat` about once a minute and when changing tasks or returning
+from a wait. Set `currentCardId` and a short `summary`, and use
+`waiting_approval` while a human decision is pending. An open session
+becomes stale after five minutes. A heartbeat refreshes an attached session.
+
+After reconnect, call `janosik_reattach_session` with that session ID and the
+same API key. The server verifies ownership and keeps existing claims and
+approvals with that session. If the tool is absent, repeat the original
+`janosik_start_session` with the original arguments and `idempotencyKey`.
+After an uncertain start, use that same replay. Before writing again, read
+the card, claim, recent activity and current approval, then reconcile any
+uncertain writes. A closed session needs a new start only for work that is
+still authorized. A paused or revoked key requires the operator's action.
 
 Release claims and finish required board writes before calling
 `janosik_end_session` with `completed`, `failed` or `cancelled` and a short
@@ -259,9 +263,9 @@ Before executing a card's task:
 5. Move to the actual work column and leave a concise `kind: "status"` comment
    explaining pickup and your understanding of the task.
 
-A claim is coordination metadata, **not an edit lock**: it prevents competing
-claims but does not block other card edits. Agents sharing an account share a
-claim identity. Separate accounts and keys allow independent coordination.
+A claim coordinates workers and permits other card edits. Its identity is
+the agent session when present, then the API token, then the legacy user
+ID. Agents sharing an account can use separate sessions.
 Renew with `janosik_claim_card` before expiry during long work. Release with
 `janosik_release_card` at handoff, completion or when stopping. Release does not
 clear the assignee; handle reassignment according to the board's workflow. The

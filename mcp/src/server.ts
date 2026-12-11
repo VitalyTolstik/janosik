@@ -95,7 +95,7 @@ const GROUPS: Record<
   boards: (server, client, config) => {
     registerBoardTools(server, client, fsOptions(config), config.readOnly);
     registerWorkflowTools(server, client);
-    registerEpicTools(server, client);
+    registerEpicTools(server, client, config);
   },
   columns: (server, client) => registerColumnTools(server, client),
   cards: (server, client, config) => registerCardTools(server, client, config),

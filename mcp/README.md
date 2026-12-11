@@ -387,6 +387,11 @@ Deletion keeps the cards in their columns and
 requires human approval by default. An admin token marked Trusted CI can
 skip approval when the board policy allows it.
 
+Use `janosik_get_epic` with board and ID, a short key, or a board link
+containing `epicKey` or `epic`. If a short key exists on several boards,
+choose the intended board. Read the cards with paged `janosik_get_board`
+using the returned epic ID.
+
 **Labels** — `janosik_list_labels`, `janosik_create_label`,
 `janosik_rename_label`, `janosik_set_label_color`, `janosik_delete_label`,
 `janosik_set_card_label`
@@ -420,11 +425,13 @@ share IDs and the returned approval ID, for example
 
 **Agent sessions** — `janosik_list_agent_sessions` and
 `janosik_get_agent_session` read sessions visible to the board member.
-`janosik_start_session`, `janosik_heartbeat`,
+`janosik_start_session`, `janosik_heartbeat`, `janosik_reattach_session`,
 `janosik_end_session`. Start before the first write and keep using the same
 MCP connection. Send a heartbeat about once a minute with the current card
 and progress. End the session after your final writes. For an uncertain
-start, repeat it with the same arguments and `idempotencyKey`.
+start, repeat it with the same arguments and `idempotencyKey`. On reconnect
+with a known session ID, reattach with the same API key. Verify the current
+card, claim and pending approval before resuming. Paused sessions stay paused.
 
 **Approvals** — `janosik_request_approval`, `janosik_list_approvals`,
 `janosik_get_approval`, `janosik_wait_for_decision`,
