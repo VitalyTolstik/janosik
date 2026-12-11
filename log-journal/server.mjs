@@ -31,7 +31,8 @@ export function createJournalServer(
 ) {
   let readers = 0;
   let rejected = 0;
-  const faults = new Set(proxyHost ? ["proxy_starting"] : []);
+  const hasProxy = proxyHost || (proxyPort !== undefined && !authorize);
+  const faults = new Set(hasProxy ? ["proxy_starting"] : []);
   function noteFault(operation, failed) {
     if (failed === faults.has(operation)) return;
     if (failed) faults.add(operation);
@@ -213,7 +214,27 @@ export function createJournalServer(
     },
   );
   server.maxConnections = 32;
-  function listenForProxy(host) {
+  let closeProxy;
+  async function listenForProxy(host) {
+    const bindings = [];
+    const closers = [];
+    let ready = false;
+    closeProxy = () => {
+      ready = false;
+      for (const close of closers) close();
+      closeProxy = undefined;
+    };
+    function bind(listener, start) {
+      bindings.push(
+        new Promise((resolve, reject) => {
+          listener.on("error", (error) => {
+            reject(error);
+            if (ready) proxyUnavailable();
+          });
+          start(resolve);
+        }),
+      );
+    }
     if (proxyHttpPort !== undefined) {
       const ingress = createServer(
         { headersTimeout: 2500, requestTimeout: 2500 },
@@ -233,23 +254,11 @@ export function createJournalServer(
         },
       );
       ingress.maxConnections = 16;
-      faults.add("proxy_http_starting");
-      ingress.on("error", () => {
-        faults.delete("proxy_http_starting");
-        noteFault("proxy_http_listener", true);
-      });
-      ingress.on("listening", () => faults.delete("proxy_http_starting"));
-      ingress.listen(proxyHttpPort, host);
-      server.on("close", () => ingress.close());
+      closers.push(() => ingress.close());
+      bind(ingress, (ready) => ingress.listen(proxyHttpPort, host, ready));
     }
     if (proxyPort !== undefined) {
       const socket = createSocket("udp4");
-      faults.add("proxy_udp_starting");
-      socket.on("error", () => {
-        faults.delete("proxy_udp_starting");
-        noteFault("proxy_listener", true);
-      });
-      socket.on("listening", () => faults.delete("proxy_udp_starting"));
       socket.on("message", (packet) => {
         if (packet.length > 1024) return;
         let event;
@@ -272,37 +281,50 @@ export function createJournalServer(
           rejected++;
         }
       });
-      socket.bind(proxyPort, host);
-      server.on("close", () => socket.close());
+      closers.push(() => {
+        try {
+          socket.close();
+        } catch (error) {
+          if (error.code !== "ERR_SOCKET_DGRAM_NOT_RUNNING") throw error;
+        }
+      });
+      bind(socket, (ready) => socket.bind(proxyPort, host, ready));
     }
+    await Promise.all(bindings);
+    ready = !closed;
   }
 
   let closed = false;
   let proxyRetry;
+  function proxyUnavailable() {
+    closeProxy?.();
+    if (closed) return;
+    faults.delete("proxy_starting");
+    noteFault("proxy_address", true);
+    proxyRetry = setTimeout(() => void resolveProxy(), 2000);
+    proxyRetry.unref();
+  }
+
   async function resolveProxy() {
     try {
-      const host = await resolveProxyHost(proxyHost);
+      const host = proxyHost ? await resolveProxyHost(proxyHost) : "0.0.0.0";
       if (closed) return;
-      listenForProxy(host);
+      await listenForProxy(host);
+      if (closed) return;
       faults.delete("proxy_starting");
       noteFault("proxy_address", false);
     } catch {
-      if (closed) return;
-      faults.delete("proxy_starting");
-      noteFault("proxy_address", true);
-      proxyRetry = setTimeout(() => void resolveProxy(), 2000);
-      proxyRetry.unref();
+      proxyUnavailable();
     }
   }
 
-  if (proxyHost) {
+  if (hasProxy) {
     server.on("close", () => {
       closed = true;
       clearTimeout(proxyRetry);
+      closeProxy?.();
     });
     void resolveProxy();
-  } else if (proxyPort !== undefined && !authorize) {
-    listenForProxy("0.0.0.0");
   }
   server.on("close", () => store.close());
   return server;

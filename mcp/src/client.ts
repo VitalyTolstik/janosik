@@ -350,6 +350,21 @@ export class JanosikClient {
    *   write; command bodies additionally keep their `commandId`.
    */
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    options.signal?.throwIfAborted();
+    const resource = /^\/(cards|comments|attachments)\/([^/?]+)/.exec(path);
+    const route = {
+      boardId:
+        resource &&
+        options.diagnosticScope === undefined &&
+        this.agentSessions.size > 0
+          ? await this.resolveResourceBoard(
+              resource[1],
+              resource[2],
+              options.signal,
+            )
+          : boardIdOfPath(path),
+      isResource: resource !== null,
+    };
     const keyedWrite =
       options.headers?.["Idempotency-Key"] !== undefined &&
       (options.method ?? "GET") !== "GET";
@@ -365,7 +380,7 @@ export class JanosikClient {
     for (;;) {
       options.signal?.throwIfAborted();
       try {
-        return await this.send<T>(path, options);
+        return await this.send<T>(path, options, route);
       } catch (error) {
         options.signal?.throwIfAborted();
         if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
@@ -395,7 +410,49 @@ export class JanosikClient {
     }
   }
 
-  private async send<T>(path: string, options: RequestOptions): Promise<T> {
+  private async resolveResourceBoard(
+    kind: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const tracker = toolRequestContext.getStore();
+    let response: { headers: Headers; status: number } | undefined;
+    const context = await this.request<{ boardId: string }>(
+      `/${kind}/${id}/board-context`,
+      {
+        signal,
+        diagnosticScope: this.connectionScope,
+        onDiagnosticResponse: (headers, status) => {
+          response = { headers, status };
+        },
+      },
+    ).catch((error: unknown) => {
+      tracker?.routeTo(this.connectionScope);
+      if (response)
+        tracker?.upstreamResponse(
+          response.headers,
+          response.status,
+          this.connectionScope,
+        );
+      throw error;
+    });
+    if (typeof context?.boardId !== "string" || context.boardId === "") {
+      tracker?.routeTo(this.connectionScope);
+      throw new Error(
+        "The server did not resolve the resource's board context",
+      );
+    }
+    return context.boardId;
+  }
+
+  private async send<T>(
+    path: string,
+    options: RequestOptions,
+    { boardId, isResource } = {
+      boardId: boardIdOfPath(path),
+      isResource: false,
+    },
+  ): Promise<T> {
     const {
       method = "GET",
       body,
@@ -415,46 +472,6 @@ export class JanosikClient {
     };
     if (approvalId !== undefined) headers["X-Approval-Id"] = approvalId;
     const tracker = toolRequestContext.getStore();
-    let boardId = boardIdOfPath(path);
-    // Card/comment/attachment IDs do not encode their board. Resolve it via
-    // the server's access guard whenever sessions exist; never guess from a
-    // different open board or silently drop a session on lookup failure.
-    const resource = /^\/(cards|comments|attachments)\/([^/?]+)/.exec(path);
-    if (
-      boardId === null &&
-      resource &&
-      options.diagnosticScope === undefined &&
-      this.agentSessions.size > 0
-    ) {
-      const [, kind, id] = resource;
-      let response: { headers: Headers; status: number } | undefined;
-      const context = await this.request<{ boardId: string }>(
-        `/${kind}/${id}/board-context`,
-        {
-          signal: options.signal,
-          diagnosticScope: this.connectionScope,
-          onDiagnosticResponse: (headers, status) => {
-            response = { headers, status };
-          },
-        },
-      ).catch((error: unknown) => {
-        tracker?.routeTo(this.connectionScope);
-        if (response)
-          tracker?.upstreamResponse(
-            response.headers,
-            response.status,
-            this.connectionScope,
-          );
-        throw error;
-      });
-      if (typeof context?.boardId !== "string" || context.boardId === "") {
-        tracker?.routeTo(this.connectionScope);
-        throw new Error(
-          "The server did not resolve the resource's board context",
-        );
-      }
-      boardId = context.boardId;
-    }
     const agentSessionId =
       boardId === null || options.skipAgentSession
         ? undefined
@@ -467,7 +484,7 @@ export class JanosikClient {
       (boardId !== null && agentSessionId !== undefined
         ? this.journalScopes.get(boardId)
         : undefined) ??
-      (resource || boardId !== null ? this.connectionScope : undefined) ??
+      (isResource || boardId !== null ? this.connectionScope : undefined) ??
       tracker?.defaultScope ??
       this.diagnosticScope();
     if (!options.onDiagnosticResponse) tracker?.routeTo(scope);

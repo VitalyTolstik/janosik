@@ -514,3 +514,50 @@ test("proxy listeners recover after a temporary name resolution failure", async 
   assert.equal(await health(), 200);
   assert.equal(attempts, 2);
 });
+
+test("an all-browser segment keeps the same event time bounds across restart", (t) => {
+  const directory = withDirectory(t);
+  const now = 1760000000000;
+  let store = new JournalStore(directory, { now: () => now });
+  store.append([
+    entry("offline", { source: "browser", occurredAt: now - 7_200_000 }),
+    entry("ahead", { source: "browser", occurredAt: now + 60_000 }),
+  ]);
+  assert.equal(store.list({}).storage.oldestAt, now - 7_200_000);
+  assert.equal(store.list({}).storage.latestAt, now + 60_000);
+  const expected = store.list({}).storage;
+  store.close();
+  store = new JournalStore(directory, { now: () => now });
+  t.after(() => store.close());
+  assert.deepEqual(store.list({}).storage, expected);
+});
+
+test("proxy listeners recover when the first resolved address cannot bind", async (t) => {
+  let attempts = 0;
+  let attemptFinished;
+  const retried = new Promise((resolve) => {
+    attemptFinished = resolve;
+  });
+  const server = createJournalServer(new JournalStore(withDirectory(t)), {
+    proxyHost: "journal-proxy-ingress",
+    proxyHttpPort: 0,
+    proxyPort: 0,
+    resolveProxyHost: async () => {
+      if (++attempts === 1) return "192.0.2.1";
+      attemptFinished();
+      return "127.0.0.1";
+    },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = "http://127.0.0.1:" + server.address().port + "/health";
+  const health = async () => {
+    const response = await fetch(url);
+    await response.body.cancel();
+    return response.status;
+  };
+  assert.equal(await health(), 503);
+  await retried;
+  assert.equal(await health(), 200);
+  assert.equal(attempts, 2);
+});

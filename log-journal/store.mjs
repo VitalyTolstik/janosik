@@ -225,20 +225,32 @@ class Segment {
       const browserBounds = this.db
         .prepare(
           `
-        SELECT MIN(json_extract(record, '$.occurredAt')) AS first,
-               MAX(json_extract(record, '$.occurredAt')) AS last
+        SELECT MIN(COALESCE(json_extract(record, '$.occurredAt'), time)) AS first,
+               MAX(COALESCE(json_extract(record, '$.occurredAt'), time)) AS last
         FROM entries WHERE source = 'browser'
       `,
         )
         .get();
-      this.firstEventAt =
-        this.firstAt === null
-          ? null
-          : Math.min(this.firstAt, browserBounds.first ?? Infinity);
-      this.lastEventAt =
-        this.lastAt === null
-          ? null
-          : Math.max(this.lastAt, browserBounds.last ?? -Infinity);
+      const firstOther = this.db
+        .prepare(
+          "SELECT time FROM entries WHERE source <> 'browser' ORDER BY id LIMIT 1",
+        )
+        .get()?.time;
+      const lastOther = this.db
+        .prepare(
+          "SELECT time FROM entries WHERE source <> 'browser' ORDER BY id DESC LIMIT 1",
+        )
+        .get()?.time;
+      const firstEventAt = Math.min(
+        firstOther ?? Infinity,
+        browserBounds.first ?? Infinity,
+      );
+      const lastEventAt = Math.max(
+        lastOther ?? -Infinity,
+        browserBounds.last ?? -Infinity,
+      );
+      this.firstEventAt = Number.isFinite(firstEventAt) ? firstEventAt : null;
+      this.lastEventAt = Number.isFinite(lastEventAt) ? lastEventAt : null;
       this.insert = this.db.prepare(
         "INSERT INTO entries(time, level, source, request_id, upstream_id, record) VALUES (?, ?, ?, ?, ?, ?)",
       );

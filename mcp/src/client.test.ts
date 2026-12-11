@@ -893,11 +893,16 @@ it("retains the first accepted proof when two reattach calls adopt the same sess
 
 it("attributes resource reads to their board when another board is selected", async () => {
   let timeout = false;
+  let contextAttempts = 0;
   const request = stubFetch(({ url, init }) => {
     const path = new URL(url).pathname;
     if (path.endsWith("/agent-sessions"))
       return json({ id: path.includes("/alpha/") ? "s1" : "s2" });
-    if (path.endsWith("/board-context")) return json({ boardId: "alpha" });
+    if (path.endsWith("/board-context")) {
+      if (++contextAttempts === 1)
+        throw new DOMException("Test context timeout", "TimeoutError");
+      return json({ boardId: "alpha" });
+    }
     if (path.endsWith("/content")) return new Response("file");
     if (timeout) throw new DOMException("Test timeout", "TimeoutError");
     return json({ comments: [] });
@@ -921,6 +926,7 @@ it("attributes resource reads to their board when another board is selected", as
   });
   // The selected board differs from the resource board. Nested board-context
   // requests must not appear in the upstream list or mix the tool's owner.
+  expect(contextAttempts).toBe(3);
   expect(upstreams).toHaveLength(2);
   expect(upstreams[0]).toBe(upstreams[1]);
   expect(tracker.owner).toBe(upstreams[0]);
