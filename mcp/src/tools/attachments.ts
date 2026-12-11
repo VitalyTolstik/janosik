@@ -18,6 +18,7 @@ import { z } from "zod";
 import type { JanosikClient } from "../client.js";
 import { respond, textOnly } from "../format.js";
 import {
+  preflightSandboxedWrite,
   readSandboxedFile,
   writeSandboxedFile,
   type FsOptions,
@@ -174,6 +175,7 @@ export function registerAttachmentTools(
       annotations: WRITE,
     },
     async ({ attachmentId, outputPath }) => {
+      await preflightSandboxedWrite(outputPath, options);
       const file = await client.downloadAttachment(attachmentId);
       const resolved = await writeSandboxedFile(
         outputPath,

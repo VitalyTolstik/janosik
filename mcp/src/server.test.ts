@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -2164,6 +2167,68 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("checks attachment write permission before contacting the API", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_download_attachment",
+      arguments: { attachmentId: "file-1", outputPath: "out.bin" },
+    });
+    expect(result.structuredContent).toMatchObject({
+      code: "filesystem_error",
+    });
+    expect(firstText(result)).toMatch(/JANOSIK_MCP_ALLOW_FS/);
+    expect(calls).toEqual([]);
+    await client.close();
+  });
+
+  const attachmentWriteModes = [false];
+  if (process.platform === "linux" && ["x64", "arm64"].includes(process.arch)) {
+    attachmentWriteModes.push(true);
+  }
+
+  it.each(attachmentWriteModes)(
+    "fetches the attachment only for a new file (confined: %s)",
+    async (confined) => {
+      const root = await mkdtemp(path.join(tmpdir(), "janosik-attachment-"));
+      const fetch = vi.fn(() =>
+        Promise.resolve(new Response("test attachment")),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const client = await connect({
+        allowFs: true,
+        fsRoot: confined ? root : null,
+      });
+      try {
+        const name = "out.txt";
+        const outputPath = confined ? name : path.join(root, name);
+        const args = { attachmentId: "file-1", outputPath };
+        const tool = "janosik_download_attachment";
+        const written = await client.callTool({ name: tool, arguments: args });
+        expect(written.isError).toBeFalsy();
+        expect(await readFile(path.join(root, name), "utf8")).toBe(
+          "test attachment",
+        );
+
+        const sameTarget = await client.callTool({
+          name: tool,
+          arguments: args,
+        });
+        expect(firstText(sameTarget)).toMatch(/already exists/);
+        if (confined) {
+          const outside = await client.callTool({
+            name: tool,
+            arguments: { ...args, outputPath: "../outside.txt" },
+          });
+          expect(firstText(outside)).toMatch(/outside the allowed root/);
+        }
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        await client.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("registers only read-only tools in read-only mode", async () => {
     const client = await connect({ readOnly: true });
     const { tools } = await client.listTools();
@@ -2181,6 +2246,9 @@ describe("janosik MCP server", () => {
     });
     expect(fileResult.isError).toBe(true);
     expect(firstText(fileResult)).toMatch(/read-only mode/);
+    expect(tools.map((tool) => tool.name)).not.toContain(
+      "janosik_download_attachment",
+    );
     await client.close();
   });
 
