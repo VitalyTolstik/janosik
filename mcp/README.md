@@ -388,7 +388,9 @@ skip approval when the board policy allows it.
 **Links** — `janosik_add_card_link`, `janosik_remove_card_link`
 
 **Comments** — `janosik_list_comments`, `janosik_add_comment`,
-`janosik_delete_comment`
+`janosik_delete_comment`, `janosik_list_comment_revisions`. The latter reads
+the authorized edit history. Pass `cardId` to verify the parent, and follow
+`next_cursor`. An oversized revision can be saved using `outputPath`.
 
 **Members** (opt-in: `members`) — `janosik_list_members`, `janosik_invite_member`,
 `janosik_update_member`, `janosik_remove_member`
@@ -405,7 +407,9 @@ share IDs and the returned approval ID, for example
 **Attachments** — `janosik_list_attachments`, `janosik_upload_attachment`,
 `janosik_download_attachment`, `janosik_delete_attachment`
 
-**Agent sessions** — `janosik_start_session`, `janosik_heartbeat`,
+**Agent sessions** — `janosik_list_agent_sessions` and
+`janosik_get_agent_session` read sessions visible to the board member.
+`janosik_start_session`, `janosik_heartbeat`,
 `janosik_end_session`. Start before the first write and keep using the same
 MCP connection. Send a heartbeat about once a minute with the current card
 and progress. End the session after your final writes. For an uncertain

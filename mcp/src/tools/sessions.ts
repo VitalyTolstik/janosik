@@ -9,11 +9,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import type { AgentSessionDto } from "@janosik/shared";
+import { privateCardPath, type AgentSessionDto } from "@janosik/shared";
 import type { JanosikClient } from "../client.js";
-import { formatTimestamp, respond } from "../format.js";
-import { idempotencyKeySchema, responseFormatSchema } from "../schemas.js";
-import { WRITE, defineTool } from "./helpers.js";
+import { fitsResponse, formatTimestamp, respond } from "../format.js";
+import {
+  boardIdSchema,
+  idSchema,
+  idempotencyKeySchema,
+  responseFormatSchema,
+} from "../schemas.js";
+import { READ, WRITE, defineTool } from "./helpers.js";
 
 function renderSession(session: AgentSessionDto): string {
   return [
@@ -32,10 +37,137 @@ function renderSession(session: AgentSessionDto): string {
           `- ended: ${formatTimestamp(session.endedAt)} (${session.endReason ?? "ended"})`,
         ]
       : []),
+    ...(session.cardTitle != null && session.currentCardId !== null
+      ? [
+          `- card: ${session.cardIssueKey ?? session.currentCardId} · ${session.cardTitle}`,
+        ]
+      : []),
   ].join("\n");
 }
 
 export function registerSessionTools(server: McpServer, client: JanosikClient) {
+  defineTool(
+    server,
+    "janosik_list_agent_sessions",
+    {
+      title: "List board agent sessions",
+      description:
+        "Read a bounded list of sessions visible to the board member, newest first. Includes session status, heartbeat freshness and pause state.",
+      inputSchema: {
+        boardId: boardIdSchema,
+        activeOnly: z
+          .boolean()
+          .default(false)
+          .describe("Show open sessions, including stale or paused ones."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(20)
+          .describe("Maximum sessions to display."),
+        response_format: responseFormatSchema,
+      },
+      annotations: READ,
+    },
+    async ({ boardId, activeOnly, limit, response_format }) => {
+      const rows = await client.listAgentSessions(
+        boardId,
+        activeOnly,
+        limit + 1,
+      );
+      const summaries = rows.slice(0, limit).map((session) => ({
+        id: session.id,
+        userId: session.userId,
+        boardId: session.boardId,
+        name: session.name,
+        status: session.status,
+        stale: session.stale,
+        paused: session.paused,
+        pauseScope: session.pauseScope,
+        startedAt: session.startedAt,
+        lastHeartbeatAt: session.lastHeartbeatAt,
+        currentCardId: session.currentCardId,
+        cardIssueKey: session.cardIssueKey,
+        ...(session.cardTitle != null && session.currentCardId !== null
+          ? {
+              cardTitle: session.cardTitle,
+              cardPath: privateCardPath(
+                boardId,
+                session.currentCardId,
+                session.cardIssueKey,
+              ),
+            }
+          : {}),
+      }));
+      let size = summaries.length;
+      for (;;) {
+        const sessions = summaries.slice(0, size);
+        const has_more = rows.length > size;
+        const payload = { sessions, count: size, limit, has_more };
+        const markdown = [
+          `# Agent sessions (${size} shown)`,
+          ...sessions.map(
+            (session) =>
+              `- ${session.name ?? session.id} · \`${session.id}\` · ${session.status}` +
+              (session.stale ? " · stale" : "") +
+              (session.paused
+                ? ` · paused (${session.pauseScope ?? "unknown"})`
+                : "") +
+              ` · heartbeat ${formatTimestamp(session.lastHeartbeatAt)}` +
+              (session.cardTitle
+                ? ` · ${session.cardIssueKey ?? session.currentCardId} ${session.cardTitle}`
+                : ""),
+          ),
+          ...(has_more
+            ? [
+                "",
+                "More sessions exist. Use activeOnly to narrow the list, or read a known session by ID.",
+              ]
+            : []),
+        ].join("\n");
+        if (fitsResponse(payload, markdown) || size <= 1) {
+          return respond(response_format, payload, markdown);
+        }
+        size = Math.floor(size / 2);
+      }
+    },
+  );
+
+  defineTool(
+    server,
+    "janosik_get_agent_session",
+    {
+      title: "Read an agent session",
+      description:
+        "Read one visible session on a board. This does not attach it or renew its heartbeat.",
+      inputSchema: {
+        boardId: boardIdSchema,
+        sessionId: idSchema.describe(
+          "Session id from janosik_list_agent_sessions.",
+        ),
+        response_format: responseFormatSchema,
+      },
+      annotations: READ,
+    },
+    async ({ boardId, sessionId, response_format }) => {
+      const session = await client.getAgentSession(boardId, sessionId);
+      const cardPath =
+        session.cardTitle != null && session.currentCardId !== null
+          ? privateCardPath(
+              boardId,
+              session.currentCardId,
+              session.cardIssueKey,
+            )
+          : null;
+      return respond(
+        response_format,
+        { session, cardPath },
+        renderSession(session),
+      );
+    },
+  );
+
   defineTool(
     server,
     "janosik_start_session",

@@ -5,11 +5,11 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { LIMITS } from "@janosik/shared";
+import { LIMITS, type CommentRevisionDto } from "@janosik/shared";
 import { z } from "zod";
 
 import type { JanosikClient } from "../client.js";
-import { textOnly } from "../format.js";
+import { code, formatTimestamp, textOnly } from "../format.js";
 import { renderComments } from "../render.js";
 import {
   cardIdSchema,
@@ -28,6 +28,28 @@ import {
   documentAnnotations,
   type DocumentOutputOptions,
 } from "./helpers.js";
+
+function renderRevisions(
+  revisions: CommentRevisionDto[],
+  nextCursor: string | null,
+  metadata?: Record<string, unknown>,
+) {
+  return [
+    `# Comment revisions (${revisions.length})`,
+    ...(metadata?.historyIncomplete === true
+      ? [
+          `History is incomplete (${String(metadata.historyIncompleteReason ?? "unknown")}).`,
+        ]
+      : []),
+    ...revisions.map(
+      (revision) =>
+        `## Revision ${revision.revisionNumber} · ${code(revision.id)}\n` +
+        `${formatTimestamp(revision.createdAt)} · ${revision.editorName ?? "Unknown editor"} · ${revision.cause} (${revision.actorType})\n\n` +
+        `**Before**\n\n${revision.beforeText}\n\n**After**\n\n${revision.afterText}`,
+    ),
+    ...(nextCursor ? [`_more: next_cursor = ${code(nextCursor)}_`] : []),
+  ].join("\n\n");
+}
 
 export function registerCommentTools(
   server: McpServer,
@@ -60,6 +82,62 @@ export function registerCommentTools(
         fetchPage: (pageLimit) =>
           client.listComments(cardId, cursor, pageLimit, kind),
         render: renderComments,
+        output,
+        format: response_format,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(outputPath !== undefined ? { outputPath } : {}),
+      });
+    },
+  );
+
+  defineTool(
+    server,
+    "janosik_list_comment_revisions",
+    {
+      title: "Read a comment's edit history",
+      description:
+        "Read authorized comment revisions, newest first. For a known card, pass cardId to verify the comment belongs to it. Follow the returned next_cursor.",
+      inputSchema: {
+        commentId: idSchema.describe(
+          "Comment id returned by the card comment list.",
+        ),
+        cardId: cardIdSchema
+          .optional()
+          .describe("Expected card id for the comment."),
+        ...pageSchema.shape,
+        outputPath: documentOutputPathSchema,
+        response_format: responseFormatSchema,
+      },
+      annotations: documentAnnotations(output),
+    },
+    async ({
+      commentId,
+      cardId,
+      cursor,
+      limit,
+      outputPath,
+      response_format,
+    }) => {
+      return readFeedPage({
+        field: "revisions",
+        fetchPage: async (pageLimit) => {
+          const {
+            items,
+            nextCursor,
+            historyIncomplete,
+            historyIncompleteReason,
+          } = await client.listCommentRevisions(commentId, {
+            ...(cardId !== undefined ? { cardId } : {}),
+            ...(cursor !== undefined ? { cursor } : {}),
+            ...(pageLimit !== undefined ? { limit: pageLimit } : {}),
+          });
+          return {
+            items,
+            nextCursor,
+            metadata: { historyIncomplete, historyIncompleteReason },
+          };
+        },
+        render: renderRevisions,
         output,
         format: response_format,
         ...(limit !== undefined ? { limit } : {}),

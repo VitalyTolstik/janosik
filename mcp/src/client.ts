@@ -47,6 +47,7 @@ import type {
   CommentDto,
   CommentKind,
   CommentPage,
+  CommentRevisionPage,
   CommandBatchRequest,
   CommandBatchResponse,
   CommandRequest,
@@ -999,6 +1000,19 @@ export class JanosikClient {
     });
   }
 
+  listCommentRevisions(
+    commentId: string,
+    options: { cardId?: string; cursor?: string; limit?: number } = {},
+  ): Promise<CommentRevisionPage> {
+    const { cardId, cursor, limit } = options;
+    return this.request(
+      cardId !== undefined
+        ? apiPath`/cards/${cardId}/comments/${commentId}/revisions`
+        : apiPath`/comments/${commentId}/revisions`,
+      { query: { cursor, limit } },
+    );
+  }
+
   addComment(
     cardId: string,
     text: string,
@@ -1144,6 +1158,25 @@ export class JanosikClient {
   }
 
   // --- Agent sessions (TASK-166.1) --------------------------------------
+
+  listAgentSessions(
+    boardId: string,
+    activeOnly: boolean,
+    limit: number,
+  ): Promise<AgentSessionDto[]> {
+    return this.request(apiPath`/boards/${boardId}/agent-sessions`, {
+      query: { ...(activeOnly ? { active: 1 } : {}), limit },
+    });
+  }
+
+  getAgentSession(
+    boardId: string,
+    sessionId: string,
+  ): Promise<AgentSessionDto> {
+    return this.request(
+      apiPath`/boards/${boardId}/agent-sessions/${sessionId}`,
+    );
+  }
 
   /** Start a session and attach it to later requests for this board only. */
   async startSession(

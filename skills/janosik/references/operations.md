@@ -98,6 +98,13 @@ that page with its original input cursor, `limit: 1` and `outputPath` when local
 file output is available. The returned `next_cursor` continues after that
 item. If you cannot open the full item, mention that limit in your findings.
 
+For edit history, call `janosik_list_comment_revisions` with the comment ID
+and known card ID. Follow `next_cursor`; respect the server's
+`historyIncomplete` flag when reporting what happened. When a board user asks
+which agent is working, use `janosik_list_agent_sessions` and then
+`janosik_get_agent_session` if needed. Read status, stale heartbeat and pause
+separately. Observation leaves the session and its claim unchanged.
+
 ## Resolve an existing card
 
 Use a supplied Janosik card link as the `query` to `janosik_search_cards`.

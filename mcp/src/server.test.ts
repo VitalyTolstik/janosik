@@ -1813,7 +1813,7 @@ describe("janosik MCP server", () => {
     // removed the invitation and profile tools (session-only routes);
     // TASK-166.7 added three read-only run tools; TASK-166.8 added the
     // plan/apply pair.
-    expect(names.length).toBe(87);
+    expect(names.length).toBe(90);
     expect(names).toContain("janosik_list_boards");
     expect(names).toContain("janosik_create_card");
     expect(names).toEqual(
@@ -2423,6 +2423,146 @@ describe("janosik MCP server", () => {
       (call) => call.path === "/boards/b1/commands/batch",
     );
     expect(after?.headers?.["X-Agent-Session"]).toBeUndefined();
+    await client.close();
+  });
+
+  it("observes sessions in read-only mode without attaching them", async () => {
+    const requested: URL[] = [];
+    vi.stubGlobal("fetch", (raw: string, init?: RequestInit) => {
+      const url = new URL(raw);
+      requested.push(url);
+      expect(init?.method).toBe("GET");
+      expect(
+        (init?.headers as Record<string, string>)["X-Agent-Session"],
+      ).toBeUndefined();
+      const session = {
+        id: "observe-1",
+        userId: "u2",
+        apiTokenId: "token-record-id",
+        boardId: "b1",
+        name: "Observer sample",
+        status: "waiting_approval",
+        stale: true,
+        paused: true,
+        pauseScope: "board",
+        lastHeartbeatAt: 1,
+        startedAt: 1,
+        currentCardId: "k1",
+        cardTitle: "First",
+        cardIssueKey: "JC-010",
+      };
+      return Promise.resolve(
+        respond(
+          url.pathname.endsWith("/observe-1")
+            ? session
+            : [session, { ...session, id: "observe-2" }],
+        ),
+      );
+    });
+    const client = await connect({
+      readOnly: true,
+      toolsets: new Set(["sessions"]),
+    });
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "janosik_get_agent_session",
+      "janosik_list_agent_sessions",
+    ]);
+    const list = await client.callTool({
+      name: "janosik_list_agent_sessions",
+      arguments: { boardId: "b1", limit: 1, activeOnly: true },
+    });
+    expect(list.structuredContent).toMatchObject({
+      sessions: [
+        {
+          id: "observe-1",
+          stale: true,
+          paused: true,
+          status: "waiting_approval",
+        },
+      ],
+      count: 1,
+      has_more: true,
+    });
+    expect(requested[0]?.searchParams.get("limit")).toBe("2");
+    expect(requested[0]?.searchParams.get("active")).toBe("1");
+    const detail = await client.callTool({
+      name: "janosik_get_agent_session",
+      arguments: { boardId: "b1", sessionId: "observe-1" },
+    });
+    expect(detail.structuredContent).toMatchObject({
+      session: { id: "observe-1", currentCardId: "k1" },
+      cardPath: "/board/b1?cardKey=JC-010",
+    });
+    await client.close();
+  });
+
+  it("reads comment revisions through the scoped route and retains its cursor and history markers", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", (raw: string) => {
+      const url = new URL(raw);
+      urls.push(url);
+      if (url.pathname.includes("/wrong-card/"))
+        return Promise.resolve(respond({ code: "not_found" }, 404));
+      const first = !url.searchParams.has("cursor");
+      return Promise.resolve(
+        respond({
+          items: [
+            {
+              id: first ? "rev-2" : "rev-1",
+              revisionNumber: first ? 2 : 1,
+              createdAt: 20,
+              cause: "edit",
+              actorType: "human",
+              editorName: "Owner",
+              beforeText: "before",
+              afterText: "after",
+            },
+          ],
+          nextCursor: first ? "next-revision" : null,
+          historyIncomplete: true,
+          historyIncompleteReason: "legacy_cutover",
+        }),
+      );
+    });
+    const client = await connect({
+      readOnly: true,
+      toolsets: new Set(["comments"]),
+    });
+    const name = "janosik_list_comment_revisions";
+    const args = { cardId: "k1", commentId: "comment-1", limit: 1 };
+    const first = await client.callTool({ name, arguments: args });
+    expect(first.structuredContent).toMatchObject({
+      revisions: [
+        {
+          id: "rev-2",
+          beforeText: "before",
+          afterText: "after",
+          cause: "edit",
+        },
+      ],
+      next_cursor: "next-revision",
+      historyIncomplete: true,
+      historyIncompleteReason: "legacy_cutover",
+    });
+    expect(firstText(first)).toContain("Owner");
+    expect(urls[0]?.pathname).toBe(
+      "/api/v1/cards/k1/comments/comment-1/revisions",
+    );
+    const last = await client.callTool({
+      name,
+      arguments: { ...args, cursor: "next-revision" },
+    });
+    expect(last.structuredContent).toMatchObject({
+      revisions: [{ id: "rev-1" }],
+      next_cursor: null,
+    });
+    const denied = await client.callTool({
+      name,
+      arguments: { ...args, cardId: "wrong-card" },
+    });
+    expect(denied.structuredContent).toMatchObject({ status: 404 });
+    expect(urls).toHaveLength(3);
     await client.close();
   });
 

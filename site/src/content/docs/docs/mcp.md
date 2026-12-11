@@ -277,6 +277,11 @@ so it can be smaller than the `limit` you requested when the budget shrinks a
 page. Without `limit` and `cursor` the tool keeps the original full-board
 response.
 
+**Session and comment history.** Use `janosik_list_agent_sessions` and
+`janosik_get_agent_session` to inspect visible sessions, including stale
+heartbeats and pauses. Use `janosik_list_comment_revisions` for the
+authorized edit history. Pass the known `cardId` and follow `next_cursor`.
+
 ### Common flows
 
 Tool arguments are ordinary JSON; your client displays the result as text plus

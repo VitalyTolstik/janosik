@@ -4,6 +4,7 @@ import { respondDocument, type DocumentOutputOptions } from "./helpers.js";
 interface FeedPage<Item> {
   items: Item[];
   nextCursor: string | null;
+  metadata?: Record<string, unknown>;
 }
 
 export async function readFeedPage<Item extends { id: string }>({
@@ -17,24 +18,28 @@ export async function readFeedPage<Item extends { id: string }>({
 }: {
   field: string;
   fetchPage: (limit?: number) => Promise<FeedPage<Item>>;
-  render: (items: Item[], nextCursor: string | null) => string;
+  render: (
+    items: Item[],
+    nextCursor: string | null,
+    metadata?: Record<string, unknown>,
+  ) => string;
   format: ResponseFormat;
   limit?: number;
   outputPath?: string;
   output: DocumentOutputOptions;
 }) {
   for (;;) {
-    const { items, nextCursor } = await fetchPage(limit);
-    const page = { [field]: items, next_cursor: nextCursor };
+    const { items, nextCursor, metadata } = await fetchPage(limit);
+    const page = { ...metadata, [field]: items, next_cursor: nextCursor };
     if (outputPath !== undefined) {
       return respondDocument(
         output,
         { outputPath, response_format: format },
         page,
-        () => render(items, nextCursor),
+        () => render(items, nextCursor, metadata),
       );
     }
-    const markdown = render(items, nextCursor);
+    const markdown = render(items, nextCursor, metadata);
     if (fitsResponse(page, markdown)) return respond(format, page, markdown);
 
     if (items.length <= 1) {
@@ -44,6 +49,7 @@ export async function readFeedPage<Item extends { id: string }>({
       return respond(
         format,
         {
+          ...metadata,
           [field]: id === undefined ? [] : [{ id }],
           next_cursor: nextCursor,
           omitted_item_id: id ?? null,
