@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { KanbanSquare, Paperclip } from "lucide-react";
 
 import type {
@@ -11,19 +11,23 @@ import type {
   CommentDto,
   PublicBoardMemberDto,
 } from "@janosik/shared";
-import { LABEL_COLOR_CHIP, LIMITS, commentPlainExcerpt } from "@janosik/shared";
+import { LABEL_COLOR_CHIP, commentPlainExcerpt } from "@janosik/shared";
 import { DueBadge } from "@/components/board/DueBadge";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
 import { ChunkBoundary } from "@/components/ChunkBoundary";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { emojify } from "@/utils/emoji";
 import { userAvatarColor, userInitials, userLabel } from "@/utils/avatar";
 import {
   PublicAttachmentsSkeleton,
   PublicCommentsSkeleton,
 } from "@/share/PublicBoardSkeleton";
-import { preparePublicMarkdown } from "@/share/public-markdown";
+import {
+  preparePublicCommentMarkdown,
+  preparePublicMarkdown,
+} from "@/share/public-markdown";
 import {
   fetchPublicAttachments,
   fetchPublicComments,
@@ -369,31 +373,49 @@ function PublicAttachments({
 
 function PublicCommentBody({
   text,
+  ariaLabel,
   token,
   includeAttachments,
   memberIds,
 }: {
   text: string;
+  ariaLabel: string;
   token: string;
   includeAttachments: boolean;
   memberIds: ReadonlySet<string>;
 }) {
-  const { t } = useI18n();
   const markdown = useMemo(
     () =>
-      preparePublicMarkdown(text.slice(0, LIMITS.comment), {
+      preparePublicCommentMarkdown(text, {
         token,
         includeAttachments,
         memberIds,
-        autolink: true,
       }),
     [text, token, includeAttachments, memberIds],
   );
   if (markdown.trim() === "") return null;
+
+  // A single paragraph of ordinary prose needs no Lexical instance. Keep
+  // anything with Markdown syntax (including line breaks) in the rich viewer.
+  const plain = emojify(markdown);
+  if (
+    !/[\\`*_~[\]<>&|\n\r\t]/.test(plain) &&
+    !/^ {0,3}(?:[#>-]|\+ |\d+[.)] |::)/.test(plain) &&
+    !plain.startsWith("    ")
+  ) {
+    return (
+      <p
+        data-testid="public-comment-text"
+        className="mb-[0.45rem] wrap-anywhere text-ui-body leading-[1.55]"
+      >
+        {plain}
+      </p>
+    );
+  }
   return (
     <PublicMarkdown
       markdown={markdown}
-      ariaLabel={t("activity.comments")}
+      ariaLabel={ariaLabel}
       testId="public-comment-text"
     />
   );
@@ -411,6 +433,7 @@ function PublicComments({
   includeAttachments: boolean;
 }) {
   const { t } = useI18n();
+  const headingId = useId();
   const [items, setItems] = useState<CommentDto[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -484,9 +507,11 @@ function PublicComments({
   }
   if (items.length === 0) return null;
   return (
-    <div className="space-y-2">
+    <section className="space-y-2" aria-labelledby={headingId}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-ui-body font-medium">{t("activity.comments")}</p>
+        <h3 id={headingId} className="text-ui-body font-medium">
+          {t("activity.comments")}
+        </h3>
         <span
           className="text-ui-meta text-muted-foreground"
           data-testid="public-comments-count"
@@ -495,7 +520,7 @@ function PublicComments({
         </span>
       </div>
       <ul className="space-y-2" data-testid="public-comments">
-        {items.map((comment) => {
+        {items.map((comment, index) => {
           const author = members.find(
             (member) => member.userId === comment.authorId,
           );
@@ -510,6 +535,9 @@ function PublicComments({
                 </p>
                 <PublicCommentBody
                   text={comment.text}
+                  ariaLabel={t("share.public.commentBody", {
+                    index: index + 1,
+                  })}
                   token={token}
                   includeAttachments={includeAttachments}
                   memberIds={memberIds}
@@ -539,6 +567,6 @@ function PublicComments({
           </button>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }

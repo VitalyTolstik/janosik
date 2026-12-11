@@ -177,9 +177,43 @@ describe("PublicCardDialog", () => {
     renderDialog(board(), { includeComments: true });
 
     const list = await screen.findByTestId("public-comments");
-    await waitForMarkdown(list);
     expect(within(list).getByText("Hi @Ann!")).toBeVisible();
+    expect(within(list).queryByRole("link")).toBeNull();
     expect(within(list).queryByText(/janosik\.invalid/)).toBeNull();
+  });
+
+  it("renders prose with emoji and keeps formatted comments rich", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        commentPage(
+          [
+            { ...comment(1), text: "Thanks :thumbsup:" },
+            {
+              ...comment(2),
+              text: "**Important** — see https://example.test/docs.",
+            },
+          ],
+          null,
+        ),
+      ),
+    );
+    renderDialog(board(), { includeComments: true });
+
+    const list = await screen.findByTestId("public-comments");
+    const plain = within(list).getByText("Thanks 👍");
+    expect(plain).toHaveAttribute("data-testid", "public-comment-text");
+    const link = await within(list).findByRole("link", {
+      name: "https://example.test/docs",
+    });
+    expect(link).toHaveAttribute("href", "https://example.test/docs");
+    expect(
+      within(list).getByText("Important").closest("strong"),
+    ).not.toBeNull();
+    expect(
+      within(list).getByRole("textbox", { name: "Comment 2" }),
+    ).toHaveAttribute("aria-readonly", "true");
+    expect(within(list).queryByLabelText("Comments")).toBeNull();
   });
 
   it("opens the read-only profile from a description mention", async () => {
@@ -356,7 +390,11 @@ describe("PublicCardDialog", () => {
     renderDialog(board(), { includeComments: true });
 
     const list = await screen.findByTestId("public-comments");
+    const section = screen.getByRole("region", { name: "Comments" });
+    expect(within(section).getByRole("list")).toBe(list);
     expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+    expect(within(list).getAllByTestId("public-comment-text")).toHaveLength(50);
+    expect(list.querySelector(".janosik-md-content")).toBeNull();
     expect(screen.getByTestId("public-comments-count")).toHaveTextContent(
       "50 shown",
     );

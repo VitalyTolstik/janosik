@@ -1,3 +1,5 @@
+import { markdownCodeLookup } from "@/utils/markdown-code";
+
 /** A piece of a plain-text comment: either literal text or a URL to link. */
 export interface TextSegment {
   type: "text" | "link";
@@ -22,30 +24,21 @@ const MD_LINK_PATTERN =
  */
 export function autolinkMarkdown(markdown: string): string {
   if (!/https?:\/\//.test(markdown)) return markdown;
-  const pieces: Array<{ chunk: string; link: boolean }> = [];
-  let cursor = 0;
-  for (const match of markdown.matchAll(MD_LINK_PATTERN)) {
-    const start = match.index ?? 0;
-    if (start > cursor) {
-      pieces.push({ chunk: markdown.slice(cursor, start), link: false });
-    }
-    pieces.push({ chunk: match[0], link: true });
-    cursor = start + match[0].length;
-  }
-  if (cursor < markdown.length) {
-    pieces.push({ chunk: markdown.slice(cursor), link: false });
-  }
-  return pieces
-    .map(({ chunk, link }) =>
-      link || !/https?:\/\//.test(chunk)
-        ? chunk
-        : chunk.replace(URL_PATTERN, (url) => {
-            const trailing = TRAILING.exec(url)?.[0] ?? "";
-            const bare = url.slice(0, url.length - trailing.length);
-            return bare === "" ? url : `[${bare}](${bare})${trailing}`;
-          }),
-    )
-    .join("");
+  const inCode = markdownCodeLookup(markdown);
+  const links = markdown.matchAll(MD_LINK_PATTERN);
+  let link = links.next().value;
+  return markdown.replace(
+    /https?:\/\/[^\s<>"'`()[\]]+/g,
+    (url, offset: number) => {
+      while (link && (link.index ?? 0) + link[0].length <= offset) {
+        link = links.next().value;
+      }
+      if (inCode(offset) || (link && (link.index ?? 0) <= offset)) return url;
+      const trailing = TRAILING.exec(url)?.[0] ?? "";
+      const bare = url.slice(0, url.length - trailing.length);
+      return bare === "" ? url : `[${bare}](${bare})${trailing}`;
+    },
+  );
 }
 
 /**

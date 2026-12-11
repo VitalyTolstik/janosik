@@ -40,10 +40,11 @@ import { MediaDirectiveProvider } from "@/components/editor/MediaDirective";
 import { JanosikLinkEditorContext } from "@/components/editor/janosik-link-context";
 import { useToolbarScrollHint } from "@/components/editor/useToolbarScrollHint";
 
-/** Imperative editor surface exposed to the card dialog (paste embedding). */
+/** Imperative operations used by the card and admin forms. */
 export interface DescriptionEditorHandle {
   /** Insert markdown at the current cursor position. */
   insertMarkdown: (markdown: string) => void;
+  focus: () => void;
 }
 
 interface DescriptionEditorProps {
@@ -146,6 +147,7 @@ export const DescriptionEditor = forwardRef<
       insertMarkdown: (markdown: string) => {
         methodsRef.current?.insertMarkdown(markdown);
       },
+      focus: () => methodsRef.current?.focus(),
     }),
     [],
   );

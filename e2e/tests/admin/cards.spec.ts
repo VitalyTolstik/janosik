@@ -167,10 +167,14 @@ test("C5: a master edits the description and opens the correlated audit row", as
   ).toContainText(
     "You are acting as the board owner; this change appears as the owner in the board history.",
   );
-  await dialog
+  const input = dialog
     .getByTestId("admin-card-description-input")
-    .locator('[contenteditable="true"]')
-    .fill(nextDescription);
+    .locator('[contenteditable="true"]');
+  await expect(input).toBeVisible();
+  await dialog.getByTestId("admin-card-description-submit").focus();
+  await dialog.locator("label").filter({ hasText: "Description" }).click();
+  await expect(input).toBeFocused();
+  await input.fill(nextDescription);
   await dialog.getByTestId("admin-card-description-submit").click();
   await expect(page.getByTestId("admin-card-detail-description")).toContainText(
     nextDescription,

@@ -1,4 +1,10 @@
-import type { ComponentType } from "react";
+import {
+  forwardRef,
+  useImperativeHandle,
+  useRef,
+  type ComponentType,
+} from "react";
+import type { DescriptionEditorHandle } from "@/components/editor/DescriptionEditor";
 
 export interface DescriptionEditorMockProps {
   value: string;
@@ -21,11 +27,32 @@ export interface DescriptionEditorMockProps {
  */
 export function createDescriptionEditorMock(
   Actual: ComponentType<DescriptionEditorMockProps>,
-): ComponentType<DescriptionEditorMockProps> {
-  function MockDescriptionEditor(props: DescriptionEditorMockProps) {
+) {
+  const MockDescriptionEditor = forwardRef<
+    DescriptionEditorHandle,
+    DescriptionEditorMockProps
+  >(function MockDescriptionEditor(props, ref) {
+    const input = useRef<HTMLTextAreaElement>(null);
+    useImperativeHandle(
+      ref,
+      () => ({
+        focus: () => input.current?.focus(),
+        insertMarkdown: (markdown) => {
+          if (input.current === null) return;
+          const { selectionStart, selectionEnd } = input.current;
+          props.onChange?.(
+            props.value.slice(0, selectionStart) +
+              markdown +
+              props.value.slice(selectionEnd),
+          );
+        },
+      }),
+      [props],
+    );
     if (props.readOnly) return <Actual {...props} />;
     return (
       <textarea
+        ref={input}
         aria-label={props.ariaLabel ?? "editable markdown"}
         data-testid={props.testId}
         value={props.value}
@@ -34,7 +61,7 @@ export function createDescriptionEditorMock(
         onChange={(event) => props.onChange?.(event.target.value)}
       />
     );
-  }
+  });
   MockDescriptionEditor.displayName = "MockDescriptionEditor";
   return MockDescriptionEditor;
 }

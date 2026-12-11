@@ -1970,6 +1970,7 @@
   "share.public.commentsLoadError": "Couldn't load older comments.",
   "share.public.commentsLoadMore": "Load older comments",
   "share.public.commentsLoading": "Loading…",
+  "share.public.commentBody": "Comment {{index}}",
   "share.public.commentsShown": "{{count}} shown",
   "share.public.description": "A Janosik board shared as a read-only link.",
   "share.public.error.body": "We couldn't load this board. Give it another go.",

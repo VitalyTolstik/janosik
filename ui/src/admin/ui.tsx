@@ -826,6 +826,7 @@ export function Toggle({
 export function Field({
   label,
   htmlFor,
+  onLabelClick,
   labelAction,
   error,
   hint,
@@ -834,6 +835,7 @@ export function Field({
 }: {
   label?: ReactNode;
   htmlFor?: string;
+  onLabelClick?: () => void;
   /** Optional control next to the label, outside the `<label>` element. */
   labelAction?: ReactNode;
   /** Localised message, or `null`/`undefined` when the field is valid. */
@@ -849,6 +851,7 @@ export function Field({
           {label ? (
             <label
               htmlFor={htmlFor}
+              onClick={onLabelClick}
               className="min-w-0 flex-1 text-muted-foreground"
             >
               {label}

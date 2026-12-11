@@ -567,10 +567,22 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
       within(dialog).getByTestId("admin-card-description-owner-notice"),
     ).toHaveTextContent(adminMessage("admin.common.actingAsOwner", "en"));
     // The editor chunk is lazy: the dialog paints before MDXEditor resolves.
-    const input = await within(dialog).findByTestId(
-      "admin-card-description-input",
-    );
+    const input = await within(dialog).findByRole("textbox", {
+      name: adminMessage("admin.cards.description.label", "en"),
+    });
     expect(input).toHaveValue("Old support note");
+    expect(
+      within(dialog).getByTestId("admin-card-description-input"),
+    ).toContainElement(input);
+    input.blur();
+    expect(input).not.toHaveFocus();
+    await userEvent.click(
+      within(dialog).getByText(
+        adminMessage("admin.cards.description.label", "en"),
+        { selector: "label" },
+      ),
+    );
+    expect(input).toHaveFocus();
 
     fireEvent.change(input, { target: { value: "Updated by support" } });
     fireEvent.click(
@@ -654,7 +666,9 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
     fireEvent.click(await screen.findByTestId("admin-card-edit-description"));
     const dialog = await screen.findByTestId("admin-card-description-dialog");
     fireEvent.change(
-      await within(dialog).findByTestId("admin-card-description-input"),
+      await within(dialog).findByRole("textbox", {
+        name: adminMessage("admin.cards.description.label", "en"),
+      }),
       { target: { value: "Will not save" } },
     );
     fireEvent.click(
@@ -714,9 +728,9 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
     });
     fireEvent.click(await screen.findByTestId("admin-card-edit-description"));
     const dialog = await screen.findByTestId("admin-card-description-dialog");
-    const input = await within(dialog).findByTestId(
-      "admin-card-description-input",
-    );
+    const input = await within(dialog).findByRole("textbox", {
+      name: adminMessage("admin.cards.description.label", "en"),
+    });
     expect(input).toHaveValue("Old support note");
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.click(

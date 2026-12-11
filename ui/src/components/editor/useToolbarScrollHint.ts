@@ -34,6 +34,7 @@ export function useToolbarScrollHint(
       toolbar?.removeEventListener("scroll", update);
       resizeObserver?.disconnect();
       resizeObserver = null;
+      toolbar = null;
     };
     const attach = (element: HTMLElement) => {
       detach();
@@ -47,11 +48,15 @@ export function useToolbarScrollHint(
     };
 
     const findToolbar = () => {
-      if (toolbar !== null && toolbar.isConnected) return;
+      if (toolbar !== null && wrapper.contains(toolbar)) {
+        update();
+        return;
+      }
       const element = wrapper.querySelector<HTMLElement>(
         ".janosik-mdx-toolbar",
       );
-      if (element !== null && element !== toolbar) attach(element);
+      if (element === null) detach();
+      else attach(element);
     };
     findToolbar();
     const mutation = new MutationObserver(findToolbar);
