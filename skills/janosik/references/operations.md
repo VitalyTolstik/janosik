@@ -105,7 +105,8 @@ ID or key and title in the message so the user can find the object if needed.
 | --- | --- | --- |
 | Board ADMIN approving a plan | `/board/<board-id>?agents=inbox&approval=<approval-id>` → **Inbox / Запросы** → **Approve / Одобрить** → **Approve plan / Одобрить план** | That request is approved and the original plan can be applied |
 | Board ADMIN resuming a board or session | `/board/<board-id>?agents=live` → **Live / Активность** → **Resume agents / Возобновить агентов** for the board or **Resume / Возобновить** on the named session | The pause scope clears and the current session can continue |
-| Key owner resuming or replacing a key | `/board/<board-id>?account=tokens` → **API keys / API-ключи** → **Resume / Возобновить**, or **Create key / Создать ключ** if replacement is needed | The host can read the intended board; the intended write is in scope |
+| Key owner resuming a key | `/board/<board-id>?account=tokens` → **API keys / API-ключи** → **Resume / Возобновить** for that key, or **Resume all / Возобновить всех** for the account-wide pause | The reported pause scope clears |
+| Key owner setting up a replacement | `/board/<board-id>?account=tokens&accountView=token-create` → **Create key / Создать ключ**. Set it in the MCP host and restart the connection | MCP can read the board and the intended write is in scope |
 | Invitee accepting or declining | `/inbox?tab=invitations` → **Access / Доступ** → **Accept / Принять** or **Decline / Отклонить** on the named board | On acceptance, `janosik_list_members` shows the accepted member when available |
 
 For example: “Администратор доски, откройте [запрос на перенос JC-42] и
@@ -117,7 +118,10 @@ observe the outcome.
 For a human reviewer, use a `kind: "handoff"` comment with the exact revision,
 checks and review focus. When the user authorizes notifying an identified
 active board member, verify their member ID and use
-`[@Name](https://janosik.invalid/mention/<userId>)` in the comment.
+`[@Name](https://janosik.invalid/mention/<userId>)` in the comment. Copy the
+canonical card link into the handoff and reuse the same idempotency key and
+content if its write needs replay. An Inbox mention follows Janosik's
+notification rules. Email depends on the recipient's settings.
 If you cannot verify the recipient or send through the agreed channel, report
 where the note is available without claiming delivery.
 
@@ -231,8 +235,13 @@ from the user's desktop or coding workspace.
 File access is disabled by default. The operator enables
 `JANOSIK_MCP_ALLOW_FS=1` and can confine access with
 `JANOSIK_MCP_FS_ROOT=/path/to/sandbox`; setting the root alone does not enable it.
-Relative paths resolve against that root when configured. Symlink escapes and
-existing output files are refused. Choose a new destination instead of deleting
+Relative paths resolve against the MCP process's working directory unless a
+root is configured. A confined root requires Linux x64 or arm64, a kernel
+with `openat2`, a mounted `/proc`, and `python3` on PATH. Confined writes
+also need `O_TMPFILE` and hard-link support on the target filesystem. MCP
+read-only mode disallows local writes. A container needs access to the intended
+mounted directory. See [filesystem tools](../../../mcp/README.md#filesystem-tools).
+Symlink escapes and existing output files are refused. Choose a new destination instead of deleting
 an existing file to get past this refusal. Respect attachment size/type limits;
 if MIME inference fails, inspect the file and schema rather than inventing a type.
 

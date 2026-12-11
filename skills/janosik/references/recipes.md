@@ -58,6 +58,8 @@ execution; a simple edit or status report does not require the full lifecycle.
    task state, respecting another user's live claim and existing assignment.
 4. On success, post what you verified and explicit acceptance of the current
    revision with `kind: "evidence"`, then move to Done as designated reviewer.
+   Verify the final column. If this may be the last child, check whether the
+   [epic can be completed](workflow.md#finish-or-reopen-the-epic).
 5. On failure, post actionable findings and return the card to an allowed
    work state. If the return edge checks all items, add new open items after
    the move. See [returning a card](workflow.md#reviewer-accept-or-return).

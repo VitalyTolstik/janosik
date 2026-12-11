@@ -81,7 +81,9 @@ Resolve a specific epic with `janosik_get_epic`, then page through
 `janosik_get_board` with its `epicId`. This includes the epic's cards across
 columns. The board-wide ready queue is not an epic selector. Check dependencies,
 assignment and claims before choosing the next card. Re-read existing cards
-before resuming a partial creation.
+before resuming a partial creation and fill in missing work on the existing
+card. Check links in both directions before changing a relation. Janosik
+allows one relation per pair.
 
 ### Finish or reopen the epic
 
@@ -290,6 +292,9 @@ user's authorization, use an existing Aborted equivalent. If none exists,
 suggest creating it and moving the canceled cards there in one request. Once
 authorized, the agent performs the available MCP writes.
 
+> Предлагаю отменить [ключ и ссылка на карточку]: [причина]. Создать
+> колонку Aborted и перенести туда карточку?
+
 Re-read columns before creating the lane. Creation appends, so if the board
 uses the last column as Done, use `janosik_move_column` with the current
 zero-based position of the original Done column to put Aborted before it.
@@ -299,5 +304,6 @@ verify the new column and release the lease.
 
 Inspect outgoing `blocks` links and affected cards. Moving a source to Aborted
 does not satisfy that dependency. Explain which cards are still blocked.
-Retain, replace or remove a link only when the decision is authorized. Never
-count a canceled card as delivered.
+Retain, replace or remove a link only when the decision is authorized. If
+you change a link, record why and check readiness again. Never count a
+canceled card as delivered.
