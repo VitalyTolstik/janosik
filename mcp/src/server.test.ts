@@ -324,6 +324,7 @@ function timeoutResponse(waitMs: number): Promise<Response> {
 }
 
 interface FakeReadCard {
+  issueKey?: string;
   id: string;
   title: string;
   epicId?: string;
@@ -451,6 +452,7 @@ function readModelCard(card: FakeReadCard, columnId: string) {
   return {
     id: card.id,
     title: card.title,
+    ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
     columnId,
     position: 0,
     version: 1,
@@ -5173,6 +5175,52 @@ describe("janosik_get_board pagination", () => {
     );
     await client.close();
   });
+
+  it.each(["full", "summary"])(
+    "renders the same short card keys with and without pagination (%s)",
+    async (detail) => {
+      const fixture = board();
+      cardOverrides.k1 = {
+        ...fixture.cards.k1,
+        title: "Work",
+        issueKey: "JC-001",
+      };
+      cardOverrides.k2 = {
+        ...fixture.cards.k2,
+        title: "jc-002: Already named",
+        issueKey: "JC-002",
+      };
+      cardOverrides.k9 = {
+        ...fixture.cards.k9,
+        title: "Archived work",
+        issueKey: "JC-009",
+      };
+      const client = await connect();
+      const args = { boardId: "b1", detail, include_archived: true };
+      const name = "janosik_get_board";
+      for (const paging of [{}, { limit: 10 }]) {
+        const output = await client.callTool({
+          name,
+          arguments: { ...args, ...paging },
+        });
+        expect(output.isError).toBeFalsy();
+        const text = firstText(output);
+        expect(text).toContain("JC-001 Work");
+        expect(text).toContain("jc-002: Already named");
+        expect(text).not.toContain("JC-002 jc-002");
+        expect(text).toContain("JC-009 Archived work");
+        expect(text).toContain("`k9`");
+      }
+      const json = await client.callTool({
+        name,
+        arguments: { ...args, response_format: "json" },
+      });
+      expect(json.structuredContent).toMatchObject({
+        board: { cards: { k1: { title: "Work", issueKey: "JC-001" } } },
+      });
+      await client.close();
+    },
+  );
 
   it("keeps the original full-board contract without limit or cursor", async () => {
     const client = await connect();
