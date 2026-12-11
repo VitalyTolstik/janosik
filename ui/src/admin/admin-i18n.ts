@@ -535,7 +535,8 @@ const en = {
   "admin.journal.code.boardTimeout": "Board read timed out",
   "admin.journal.code.unavailable": "Service unavailable",
   "admin.journal.code.internalError": "Server error",
-  "admin.journal.subtitle": "Trace support codes through API and MCP events.",
+  "admin.journal.subtitle":
+    "Trace support codes through API, MCP, browser, and proxy events.",
   "admin.journal.supportCode": "Support code",
   "admin.journal.pasteCode": "Paste a support code",
   "admin.journal.search": "Search",
@@ -2393,7 +2394,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.journal.code.boardTimeout": "Истекло время чтения доски",
   "admin.journal.code.unavailable": "Сервис недоступен",
   "admin.journal.code.internalError": "Ошибка сервера",
-  "admin.journal.subtitle": "Диагностика событий API и MCP по кодам поддержки.",
+  "admin.journal.subtitle":
+    "Диагностика событий API, MCP, браузера и прокси по кодам поддержки.",
   "admin.journal.supportCode": "Код для поддержки",
   "admin.journal.pasteCode": "Вставьте код для поддержки",
   "admin.journal.search": "Найти",

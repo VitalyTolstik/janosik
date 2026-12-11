@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -7,12 +9,23 @@ import {
   Query,
   UseGuards,
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import type { JournalPage } from "@janosik/shared";
 import { JournalService } from "@/common/journal.service";
 import { AdminService } from "./admin.service";
 import type { AdminPrincipal } from "./admin.types";
 import { CurrentAdmin } from "./current-admin.decorator";
 import { AdminJwtAuthGuard } from "./admin-jwt-auth.guard";
+
+function isRetentionSize(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= 1000 &&
+    value % 100 === 0
+  );
+}
 
 @UseGuards(AdminJwtAuthGuard)
 @Controller("admin/observability/logs")
@@ -27,18 +40,51 @@ export class AdminJournalController {
   async updateRetention(
     @Body("segmentMiB") segmentMiB: unknown,
     @Body("expectedSegmentMiB") expectedSegmentMiB: unknown,
+    @Body("operationId") requestedId: unknown,
     @CurrentAdmin() owner: AdminPrincipal,
   ): Promise<{ ok: true }> {
     this.admin.assertOwner(owner);
-    const result = await this.journal.updateRetention(
+    const operationId = requestedId === undefined ? randomUUID() : requestedId;
+    if (
+      !isRetentionSize(segmentMiB) ||
+      !isRetentionSize(expectedSegmentMiB) ||
+      typeof operationId !== "string" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(operationId)
+    )
+      throw new BadRequestException("Invalid journal retention");
+    const state = await this.admin.beginJournalRetentionAudit(
+      owner,
+      operationId,
       segmentMiB,
       expectedSegmentMiB,
     );
-    await this.admin.audit(owner, "ops.settings_changed", "journal", null, {
-      journalSegmentMiB: segmentMiB,
-      previousJournalSegmentMiB: expectedSegmentMiB,
-    });
-    return result;
+    if (state === "applied") return { ok: true };
+    if (state === "conflict")
+      throw new ConflictException("Journal retention changed");
+    try {
+      await this.journal.updateRetention(
+        segmentMiB,
+        expectedSegmentMiB,
+        operationId,
+      );
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        await this.admin.finishJournalRetentionAudit(
+          operationId,
+          segmentMiB,
+          expectedSegmentMiB,
+          "conflict",
+        );
+      }
+      throw error;
+    }
+    await this.admin.finishJournalRetentionAudit(
+      operationId,
+      segmentMiB,
+      expectedSegmentMiB,
+      "applied",
+    );
+    return { ok: true };
   }
 
   @Get()

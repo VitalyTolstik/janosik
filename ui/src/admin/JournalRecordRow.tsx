@@ -175,6 +175,7 @@ export function JournalRecordRow({
   const codeKey = record.code && RESULT_LABELS.get(record.code);
   const result = codeKey ? t(codeKey) : record.code;
   const status = record.status;
+  const occurredAt = record.occurredAt ?? record.time;
   const source =
     record.source === "browser" || record.source === "proxy"
       ? t(`admin.journal.source.${record.source}`)
@@ -194,11 +195,18 @@ export function JournalRecordRow({
 
   async function copyDiagnostics() {
     const values = [
-      new Date(record.time).toISOString(),
-      record.source.toUpperCase(),
+      new Date(occurredAt).toISOString(),
+      source,
+      t(`admin.journal.level.${record.level}`),
       event === record.event ? record.event : `${event} (${record.event})`,
       status === undefined ? null : `HTTP ${status}`,
       record.code,
+      record.release
+        ? `${t("admin.journal.release")}: ${record.release}`
+        : null,
+      record.dropped === undefined
+        ? null
+        : `${t("admin.journal.dropped")}: ${record.dropped}`,
       record.durationMs === undefined ? null : `${record.durationMs} ms`,
       ...IDENTIFIERS.map(([key]) =>
         record[key] ? `${key}: ${record[key]}` : null,
@@ -215,7 +223,7 @@ export function JournalRecordRow({
           <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:col-auto lg:row-auto">
             <time
               className="text-ui-meta text-muted-foreground tabular-nums"
-              dateTime={new Date(record.time).toISOString()}
+              dateTime={new Date(occurredAt).toISOString()}
             >
               {date}
             </time>
@@ -413,7 +421,7 @@ export function JournalRecordRow({
               variant="outline"
               type="button"
               disabled={busy}
-              onClick={() => onNearby(record.time)}
+              onClick={() => onNearby(occurredAt)}
             >
               <Clock aria-hidden />
               {t("admin.journal.nearby")}

@@ -344,7 +344,8 @@ describe("Board events SSE (e2e)", () => {
             if (payload === "ping") continue;
             const frame = JSON.parse(payload) as SseFrame;
             if (frame.type === "keepalive") continue;
-            if (frame.type === type) frames.push(frame);
+            if (frame.type === type && frames.length < count)
+              frames.push(frame);
             else pending.push(frame);
           }
         }

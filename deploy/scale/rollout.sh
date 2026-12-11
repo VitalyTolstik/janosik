@@ -59,7 +59,7 @@ echo "janosik: pulling the API/proxy images"
 "${compose[@]}" pull
 
 echo "janosik: starting the log journal"
-if ! "${compose[@]}" up -d --no-deps log-journal; then
+if ! "${compose[@]}" up -d --wait --wait-timeout 15 --no-deps log-journal; then
   echo "janosik: log journal unavailable; the API rollout will continue" >&2
 fi
 

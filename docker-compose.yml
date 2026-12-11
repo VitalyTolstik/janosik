@@ -38,6 +38,9 @@ services:
     environment:
       NODE_ENV: production
       JANOSIK_JOURNAL_URL: http://log-journal:4318
+      JANOSIK_JOURNAL_WRITE_TOKEN_FILE: /data/journal-auth/write/token
+      JANOSIK_JOURNAL_READ_TOKEN_FILE: /data/journal-auth/read/token
+      JANOSIK_JOURNAL_MANAGE_TOKEN_FILE: /data/journal-auth/manage/token
       PORT: "3000"
       # One origin for the site, the app and the API: the image serves all
       # three. The marketing site owns `/`, the app lives under `/app/`.
@@ -138,6 +141,9 @@ services:
       - "${APP_BIND_ADDRESS:-0.0.0.0}:${PORT:-3000}:3000"
     volumes:
       - janosik-uploads:/data/uploads
+      - janosik-journal-write:/data/journal-auth/write:ro
+      - janosik-journal-read:/data/journal-auth/read:ro
+      - janosik-journal-manage:/data/journal-auth/manage:ro
     # The image ships the same probe; declared here too so `docker compose ps`
     # shows the app's health alongside postgres/redis. It checks the API
     # readiness probe and the site root (the baked marketing site).
@@ -178,7 +184,10 @@ services:
     # sessions.
     mem_limit: ${JANOSIK_MCP_MEM_LIMIT:-2048m}
     cpus: ${JANOSIK_MCP_CPUS:-2.0}
+    volumes:
+      - janosik-journal-mcp:/data/journal-auth/mcp:ro
     environment:
+      JANOSIK_JOURNAL_MCP_TOKEN_FILE: /data/journal-auth/mcp/token
       JANOSIK_URL: http://app:3000
       JANOSIK_JOURNAL_URL: http://log-journal:4318
       JANOSIK_APP_BASE: /app
@@ -248,8 +257,16 @@ services:
     cpus: 0.5
     environment:
       NODE_OPTIONS: --max-old-space-size=64
+      JANOSIK_JOURNAL_WRITE_TOKEN_FILE: /data/journal-auth/write/token
+      JANOSIK_JOURNAL_MCP_TOKEN_FILE: /data/journal-auth/mcp/token
+      JANOSIK_JOURNAL_READ_TOKEN_FILE: /data/journal-auth/read/token
+      JANOSIK_JOURNAL_MANAGE_TOKEN_FILE: /data/journal-auth/manage/token
     volumes:
       - janosik-journal:/data/journal
+      - janosik-journal-write:/data/journal-auth/write
+      - janosik-journal-mcp:/data/journal-auth/mcp
+      - janosik-journal-read:/data/journal-auth/read
+      - janosik-journal-manage:/data/journal-auth/manage
     healthcheck:
       test:
         [
@@ -307,6 +324,10 @@ networks:
 
 volumes:
   janosik-journal:
+  janosik-journal-write:
+  janosik-journal-mcp:
+  janosik-journal-read:
+  janosik-journal-manage:
   janosik-pgdata:
   janosik-redisdata:
   janosik-uploads:

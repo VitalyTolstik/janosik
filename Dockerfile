@@ -95,10 +95,15 @@ COPY --from=backend-build /app/backend/scripts ./backend/scripts
 COPY --from=ui-build /app/ui/dist ./public
 COPY --from=site-build /app/site/dist ./site
 COPY deploy/errors ./deploy/errors
-COPY log-journal/store.mjs log-journal/server.mjs log-journal/boot.mjs log-journal/proxy.mjs ./log-journal/
+COPY log-journal/auth.mjs log-journal/store.mjs log-journal/server.mjs log-journal/boot.mjs log-journal/proxy.mjs ./log-journal/
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh \
   && mkdir -p /data/uploads /data/journal \
+  && install -d -o node -g node -m 0700 /data/journal \
+      /data/journal-auth/write /data/journal-auth/mcp \
+      /data/journal-auth/read /data/journal-auth/manage \
+  && touch /data/journal-auth/write/.keep /data/journal-auth/mcp/.keep \
+      /data/journal-auth/read/.keep /data/journal-auth/manage/.keep \
   && chown node:node /data/uploads /data/journal
 
 # Serve the built frontends from the API process; store blobs on a volume.

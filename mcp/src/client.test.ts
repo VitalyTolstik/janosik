@@ -889,3 +889,35 @@ it("retains the first accepted proof when two reattach calls adopt the same sess
   await next;
   expect(client.diagnosticScope().proof).toBe(proof);
 });
+
+it("attributes resource reads to their board when another board is selected", async () => {
+  const request = stubFetch(({ url, init }) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/agent-sessions"))
+      return json({ id: path.includes("/alpha/") ? "s1" : "s2" });
+    if (path.endsWith("/board-context")) return json({ boardId: "alpha" });
+    if (path.endsWith("/content")) return new Response("file");
+    return json({ comments: [] });
+  });
+  const client = new JanosikClient("http://api.test", "jnk_token");
+  const connection = client.diagnosticScope().proof;
+  await client.startSession("alpha");
+  const alpha = client.diagnosticScope().proof;
+  await client.startSession("beta");
+  const beta = client.diagnosticScope().proof;
+
+  await client.listComments("card");
+  await client.downloadAttachment("attachment");
+  for (const [suffix, expected] of [
+    ["/cards/card/board-context", connection],
+    ["/attachments/attachment/board-context", connection],
+    ["/cards/card/comments", alpha],
+    ["/attachments/attachment/content", alpha],
+  ] as const) {
+    const call = request.calls.find(({ url }) => url.endsWith(suffix));
+    expect(
+      (call?.init.headers as Record<string, string>)[JOURNAL_SESSION_HEADER],
+    ).toBe(expected);
+    expect(expected).not.toBe(beta);
+  }
+});

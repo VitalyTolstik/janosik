@@ -13,6 +13,7 @@ import {
   supportRequestId,
 } from "@janosik/shared";
 import { realpathSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,7 +49,17 @@ export async function main(
   }
 
   const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
-  const journal = new JournalTransport(endpoint, "mcp");
+  let token: string | undefined;
+  const journal = new JournalTransport(
+    endpoint,
+    "mcp",
+    async (): Promise<Record<string, string>> => {
+      const file = env.JANOSIK_JOURNAL_MCP_TOKEN_FILE;
+      if (!file) return {};
+      token ??= (await readFile(file, "utf8")).trim();
+      return { Authorization: `Bearer ${token}` };
+    },
+  );
   const logger = createLogger({
     level: loaded.config.logLevel,
     onEntry: endpoint

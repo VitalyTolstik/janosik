@@ -1,5 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { INestApplication } from "@nestjs/common";
+import {
+  ServiceUnavailableException,
+  type INestApplication,
+} from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { hash } from "argon2";
 import request from "supertest";
@@ -12,6 +15,7 @@ import { wipeAll } from "./support/wipe";
 
 describe("Diagnostic journal HTTP contracts", () => {
   const updateRetention = jest.fn().mockResolvedValue({ ok: true });
+  const recordBrowserLoss = jest.fn().mockResolvedValue(true);
   const listOwn = jest.fn();
   const push = jest.fn();
   const recordBrowser = jest.fn();
@@ -33,7 +37,13 @@ describe("Diagnostic journal HTTP contracts", () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(JournalService)
-      .useValue({ updateRetention, listOwn, push, recordBrowser })
+      .useValue({
+        updateRetention,
+        listOwn,
+        push,
+        recordBrowser,
+        recordBrowserLoss,
+      })
       .compile();
     app = moduleRef.createNestApplication();
     setupApp(app);
@@ -114,7 +124,32 @@ describe("Diagnostic journal HTTP contracts", () => {
       .set(bearer(admin))
       .send({ segmentMiB: 200, expectedSegmentMiB: 100 })
       .expect(200);
-    expect(updateRetention).toHaveBeenCalledWith(200, 100);
+    expect(updateRetention).toHaveBeenCalledWith(200, 100, expect.any(String));
+  });
+
+  it("keeps a durable audit intent when the collector reply is lost", async () => {
+    const operationId = randomUUID();
+    const url = "/api/v1/admin/observability/logs/retention";
+    const apply = () =>
+      server().put(url).set(bearer(admin)).send({
+        segmentMiB: 200,
+        expectedSegmentMiB: 100,
+        operationId,
+      });
+    const check = () =>
+      prisma.adminAuditLog.findUniqueOrThrow({ where: { id: operationId } });
+
+    updateRetention.mockImplementationOnce(async () => {
+      expect((await check()).details).toMatchObject({ status: "pending" });
+      throw new ServiceUnavailableException("Journal unavailable");
+    });
+    await apply().expect(503);
+    expect((await check()).details).toMatchObject({ status: "pending" });
+    await apply().expect(200);
+    expect((await check()).details).toMatchObject({ status: "applied" });
+    const count = updateRetention.mock.calls.length;
+    await apply().expect(200);
+    expect(updateRetention).toHaveBeenCalledTimes(count);
   });
 
   it("requires a fresh owner grant and isolates two connections sharing a key", async () => {
@@ -175,6 +210,23 @@ describe("Diagnostic journal HTTP contracts", () => {
       .set(bearer(pat))
       .set(JOURNAL_SESSION_HEADER, first)
       .expect(403);
+  });
+
+  it("attributes a scope refusal for a valid key", async () => {
+    const res = await server()
+      .post("/api/v1/boards/import")
+      .set(bearer(pat))
+      .set(JOURNAL_SESSION_HEADER, first)
+      .send({})
+      .expect(403);
+    const code = res.headers["x-request-id"];
+    const event = push.mock.calls.find(
+      ([entry]) => entry.requestId === code,
+    )?.[0];
+    expect(event).toMatchObject({
+      owner: expect.stringMatching(/^[a-f0-9]{64}$/),
+      status: 403,
+    });
   });
 
   it("accepts only safe fields in a browser incident", async () => {

@@ -673,10 +673,8 @@ export class DemoService implements OnModuleDestroy {
       if (!result.pending) {
         await this.prisma.demoRun.delete({ where: { id: runId } });
       }
-    } catch (error) {
-      this.logger.warn(
-        `Demo rollback failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    } catch {
+      this.logger.warn({ event: "demo_rollback_failed" });
     }
   }
 

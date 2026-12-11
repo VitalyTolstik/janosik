@@ -618,8 +618,8 @@ wrong.
 ```bash
 # Stop the single app first (named volumes survive), then start the proxy.
 docker compose down
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait --no-deps log-journal
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps log-journal
 ```
 
 The resulting topology is:
@@ -896,8 +896,8 @@ Rollback to the **single-container install**:
 
 ```bash
 $COMPOSE down                    # keeps the named volumes
+docker compose up -d --wait --no-deps log-journal
 docker compose up -d --wait app  # the base stack publishes app on PORT again
-docker compose up -d --no-deps log-journal
 ```
 
 If a release is bad, set `JANOSIK_TAG=<previous version>` in `.env`. Run

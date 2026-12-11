@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  chmodSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -35,7 +37,21 @@ const SOURCES = new Set(["api", "mcp", "browser", "proxy"]);
 const LEVELS = new Set(["debug", "info", "warn", "error"]);
 
 function isIdentifier(value) {
-  return typeof value === "string" && ID.test(value) && !/^jnk_/i.test(value);
+  return (
+    typeof value === "string" &&
+    ID.test(value) &&
+    !/(?:jnk_|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.)/i.test(value)
+  );
+}
+
+function commandReference(value) {
+  if (!isIdentifier(value)) return undefined;
+  if (
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value) ||
+    /^cmd:[a-f0-9]{40}$/.test(value)
+  )
+    return value;
+  return "cmd:" + createHash("sha256").update(value).digest("hex").slice(0, 40);
 }
 
 function codeField(value) {
@@ -70,9 +86,11 @@ export function sanitizeRecord(input, receivedAt) {
   ) {
     record.release = input.release;
   }
-  for (const key of ["requestId", "upstreamRequestId", "commandId", "runId"]) {
+  for (const key of ["requestId", "upstreamRequestId", "runId"]) {
     if (isIdentifier(input[key])) record[key] = input[key];
   }
+  const commandId = commandReference(input.commandId);
+  if (commandId) record.commandId = commandId;
   if (
     Number.isInteger(input.status) &&
     input.status >= 100 &&
@@ -82,6 +100,14 @@ export function sanitizeRecord(input, receivedAt) {
   }
   if (Number.isSafeInteger(input.durationMs) && input.durationMs >= 0) {
     record.durationMs = input.durationMs;
+  }
+  if (
+    input.source === "browser" &&
+    Number.isSafeInteger(input.occurredAt) &&
+    input.occurredAt >= receivedAt - 24 * 60 * 60 * 1000 &&
+    input.occurredAt <= receivedAt + 5 * 60 * 1000
+  ) {
+    record.occurredAt = input.occurredAt;
   }
   if (input.event === LOSS_EVENT) {
     if (
@@ -161,6 +187,7 @@ class Segment {
     this.path = join(directory, this.name);
     this.db = new DatabaseSync(this.path);
     try {
+      chmodSync(this.path, 0o600);
       this.db.exec(`PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;
         PRAGMA temp_store=MEMORY; PRAGMA cache_size=-512;
         PRAGMA max_page_count=${Math.floor(maxBytes / PAGE_BYTES)};`);
@@ -286,7 +313,12 @@ class Segment {
       .prepare(sql)
       .all(...bindings, limit)
       .map((row) => {
-        const { owner: _owner, ...record } = JSON.parse(row.record);
+        const stored = JSON.parse(row.record);
+        const {
+          owner: _owner,
+          lossKey: _lossKey,
+          ...record
+        } = sanitizeRecord(stored, stored.time) ?? {};
         return { id: `${this.number}:${row.id}`, ...record };
       });
   }
@@ -320,14 +352,18 @@ export class JournalStore {
     this.maxFiles = maxFiles;
     this.now = now;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
+    chmodSync(directory, 0o700);
     this.retentionPath = join(directory, "retention.json");
+    this.retentionOperations = {};
     try {
-      const { segmentMiB } = JSON.parse(
+      chmodSync(this.retentionPath, 0o600);
+      const { segmentMiB, operations } = JSON.parse(
         readFileSync(this.retentionPath, "utf8"),
       );
       if (!isRetentionSize(segmentMiB))
         throw new Error("Invalid journal retention");
       this.maxBytes = segmentMiB * MIB;
+      this.retentionOperations = operations ?? {};
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -353,18 +389,54 @@ export class JournalStore {
     for (const segment of this.segments) segment.db.close();
   }
 
-  setRetention(segmentMiB) {
+  applyRetention({ segmentMiB, expectedSegmentMiB, operationId }) {
+    const previous = operationId && this.retentionOperations[operationId];
+    if (previous) {
+      if (
+        previous.segmentMiB !== segmentMiB ||
+        previous.expectedSegmentMiB !== expectedSegmentMiB
+      )
+        return false;
+      if (previous.status === "conflict") return false;
+      this.prune();
+      return true;
+    }
+    if (this.maxBytes !== expectedSegmentMiB * MIB) {
+      if (operationId) {
+        this.writeRetention(this.maxBytes / MIB, {
+          ...this.retentionOperations,
+          [operationId]: { segmentMiB, expectedSegmentMiB, status: "conflict" },
+        });
+      }
+      return false;
+    }
+    this.setRetention(segmentMiB, operationId, expectedSegmentMiB);
+    return true;
+  }
+
+  setRetention(segmentMiB, operationId, expectedSegmentMiB) {
     if (!isRetentionSize(segmentMiB))
       throw new Error("Invalid journal retention");
+    const operations = operationId
+      ? {
+          ...this.retentionOperations,
+          [operationId]: { segmentMiB, expectedSegmentMiB },
+        }
+      : this.retentionOperations;
+    this.writeRetention(segmentMiB, operations);
+    this.maxBytes = segmentMiB * MIB;
+    this.active?.db.exec(`PRAGMA max_page_count=${this.maxBytes / PAGE_BYTES}`);
+    this.prune();
+  }
+
+  writeRetention(segmentMiB, operations) {
     const temporary = this.retentionPath + ".tmp";
-    writeFileSync(temporary, JSON.stringify({ segmentMiB }), {
+    writeFileSync(temporary, JSON.stringify({ segmentMiB, operations }), {
       mode: 0o600,
       flush: true,
     });
     renameSync(temporary, this.retentionPath);
-    this.maxBytes = segmentMiB * MIB;
-    this.active?.db.exec(`PRAGMA max_page_count=${this.maxBytes / PAGE_BYTES}`);
-    this.prune();
+    this.retentionOperations = operations;
   }
 
   prune() {

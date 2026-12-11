@@ -4,10 +4,11 @@
 # stack on its own. Compose merges it after `docker-compose.yml`:
 #
 #   # 3 replicas behind the bundled nginx proxy (default):
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait --no-deps log-journal
 #   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
-#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps log-journal
 #
 #   # Caddy instead of nginx (same volume mounts; pick the image):
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait --no-deps log-journal
 #   JANOSIK_PROXY_IMAGE=caddy:2-alpine \
 #     docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
 #
@@ -58,6 +59,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       MIGRATE_ONLY: "true"
       JANOSIK_JOURNAL_URL: http://log-journal:4318
+      JANOSIK_JOURNAL_WRITE_TOKEN_FILE: /data/journal-auth/write/token
+    volumes:
+      - janosik-journal-write:/data/journal-auth/write:ro
     # The job exits after `prisma migrate deploy` and the entrypoint's
     # concurrent-index pass; it needs no uploads volume, no Redis and no API
     # port.

@@ -134,6 +134,21 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
       Reflect.getMetadata(FRESH_API_TOKEN, context.getHandler()) === true;
     const { user, tokenId, tokenName, identity, scope } =
       await this.apiTokens.authenticate(raw, { fresh });
+    const journalSession = request.headers[JOURNAL_SESSION_HEADER];
+    const journalOwner =
+      typeof journalSession === "string" &&
+      /^[A-Za-z0-9_-]{43}$/.test(journalSession)
+        ? createHmac("sha256", raw).update(journalSession).digest("hex")
+        : undefined;
+    request.user = user;
+    request.auth = {
+      via: "pat",
+      apiTokenId: tokenId,
+      apiTokenName: tokenName,
+      tokenIdentity: identity,
+      journalOwner,
+      tokenScope: scope,
+    };
     // Per-token budget first, so an abusive token is counted even when the
     // request is then refused on scope grounds (TASK-157). TASK-166.10: the
     // same count now carries the headers and a precise Retry-After, so a
@@ -174,21 +189,6 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
     ) {
       assertPatScopeAllows(request.method, scope);
     }
-    const journalSession = request.headers[JOURNAL_SESSION_HEADER];
-    const journalOwner =
-      typeof journalSession === "string" &&
-      /^[A-Za-z0-9_-]{43}$/.test(journalSession)
-        ? createHmac("sha256", raw).update(journalSession).digest("hex")
-        : undefined;
-    request.user = user;
-    request.auth = {
-      via: "pat",
-      apiTokenId: tokenId,
-      apiTokenName: tokenName,
-      tokenIdentity: identity,
-      journalOwner,
-      tokenScope: scope,
-    };
     return true;
   }
 }

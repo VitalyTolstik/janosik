@@ -13,6 +13,11 @@ import {
   type OwnJournalResult,
 } from "@janosik/shared";
 import { env } from "@/config/env";
+import { journalCredentials } from "./journal-credentials";
+
+const writeHeaders = journalCredentials("WRITE");
+const readHeaders = journalCredentials("READ");
+const manageHeaders = journalCredentials("MANAGE");
 
 @Injectable()
 export class JournalService
@@ -22,10 +27,11 @@ export class JournalService
   private readonly browser = new JournalTransport(
     journalEndpoint(env.JANOSIK_JOURNAL_URL),
     "browser",
+    writeHeaders,
   );
 
   constructor() {
-    super(journalEndpoint(env.JANOSIK_JOURNAL_URL), "api");
+    super(journalEndpoint(env.JANOSIK_JOURNAL_URL), "api", writeHeaders);
   }
 
   async onApplicationShutdown(): Promise<void> {
@@ -43,29 +49,54 @@ export class JournalService
     this.browser.push(entry);
   }
 
+  async recordBrowserLoss(lossId: string, dropped: number): Promise<boolean> {
+    const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
+    if (!endpoint) return false;
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(await writeHeaders()),
+        },
+        body: JSON.stringify([
+          {
+            source: "browser",
+            event: "journal.dropped",
+            level: "warn",
+            lossId,
+            dropped,
+          },
+        ]),
+        signal: AbortSignal.timeout(1500),
+        redirect: "error",
+      });
+      const result = response.ok
+        ? ((await response.json()) as { accepted?: number } | null)
+        : null;
+      await response.body?.cancel().catch(() => undefined);
+      return result?.accepted === 1;
+    } catch {
+      return false;
+    }
+  }
+
   async updateRetention(
-    segmentMiB: unknown,
-    expectedSegmentMiB: unknown,
+    segmentMiB: number,
+    expectedSegmentMiB: number,
+    operationId: string,
   ): Promise<{ ok: true }> {
-    if (
-      ![segmentMiB, expectedSegmentMiB].every(
-        (size) =>
-          typeof size === "number" &&
-          Number.isInteger(size) &&
-          size >= 100 &&
-          size <= 1000 &&
-          size % 100 === 0,
-      )
-    )
-      throw new BadRequestException("Invalid journal retention");
     const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
     if (!endpoint) throw new ServiceUnavailableException("Journal unavailable");
     let response: Response;
     try {
       response = await fetch(new URL("/retention", endpoint), {
         method: "PUT",
-        body: JSON.stringify({ segmentMiB, expectedSegmentMiB }),
-        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ segmentMiB, expectedSegmentMiB, operationId }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(await manageHeaders()),
+        },
         signal: AbortSignal.timeout(2000),
         redirect: "error",
       });
@@ -112,6 +143,7 @@ export class JournalService
     let response: Response;
     try {
       response = await fetch(url, {
+        headers: await readHeaders(),
         signal: AbortSignal.timeout(2000),
         redirect: "error",
       });

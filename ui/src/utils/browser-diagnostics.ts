@@ -16,9 +16,32 @@ const MAX_PENDING = 16;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const eventNames = new Set<string>(BROWSER_JOURNAL_EVENTS);
 const recent = new Map<BrowserJournalEvent, { id: string; at: number }>();
-const pending = import.meta.env.PROD ? restorePending() : [];
+type DropReport = { lossId: string; dropped: number };
+
+const restored = import.meta.env.PROD ? restorePending() : undefined;
+const pending = restored?.incidents ?? [];
+let dropped = restored?.dropped ?? 0;
+let report = restored?.report;
 let inFlight = false;
+let sendingIncident: Incident | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function readCount(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1
+    ? Math.min(value, 10_000)
+    : 0;
+}
+
+function readReport(value: unknown): DropReport | undefined {
+  if (!value || typeof value !== "object") return;
+  const { lossId, dropped } = value as Partial<DropReport>;
+  if (
+    typeof lossId === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(lossId) &&
+    readCount(dropped) === dropped
+  )
+    return { lossId, dropped };
+}
 
 function validIncident(value: unknown): value is Incident {
   if (typeof value !== "object" || value === null) return false;
@@ -32,37 +55,54 @@ function validIncident(value: unknown): value is Incident {
     typeof queuedAt === "number" &&
     Number.isSafeInteger(queuedAt) &&
     queuedAt <= now &&
-    now - queuedAt <= MAX_AGE_MS &&
     typeof release === "string" &&
     /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(release)
   );
 }
 
-function restorePending(): Incident[] {
+function restorePending() {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw || raw.length > 4096) return [];
+    if (!raw || raw.length > 4096) return;
     const stored: unknown = JSON.parse(raw);
-    return Array.isArray(stored)
-      ? stored
-          .filter(validIncident)
-          .slice(-MAX_PENDING)
-          .map(({ requestId, event, release, queuedAt }) => ({
-            requestId,
-            event,
-            release,
-            queuedAt,
-          }))
-      : [];
+    const state = Array.isArray(stored) ? { incidents: stored } : stored;
+    if (!state || typeof state !== "object") return;
+    const { incidents, dropped, report } = state as Record<string, unknown>;
+    return {
+      incidents: Array.isArray(incidents)
+        ? incidents.filter(validIncident).slice(-MAX_PENDING)
+        : [],
+      dropped: readCount(dropped),
+      report: readReport(report),
+    };
   } catch {
-    return [];
+    return;
   }
+}
+
+function expirePending(now: number): void {
+  for (let index = pending.length - 1; index >= 0; index--) {
+    if (
+      pending[index] !== sendingIncident &&
+      now - pending[index].queuedAt > MAX_AGE_MS
+    ) {
+      pending.splice(index, 1);
+      markDropped();
+    }
+  }
+}
+
+function markDropped(): void {
+  dropped = Math.min(dropped + 1, 10_000);
 }
 
 function persistPending(): void {
   try {
-    if (pending.length)
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
+    if (pending.length || dropped || report)
+      sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ incidents: pending, dropped, report }),
+      );
     else sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // Continue in memory when the browser blocks storage.
@@ -99,7 +139,11 @@ export function recordBrowserIncident(
   if (!id) return undefined;
   const requestId = `web_${id}`;
   recent.set(event, { id: requestId, at: now });
-  if (pending.length === MAX_PENDING) pending.shift();
+  expirePending(now);
+  if (pending.length === MAX_PENDING) {
+    pending.splice(pending[0] === sendingIncident ? 1 : 0, 1);
+    markDropped();
+  }
   pending.push({ requestId, event, release: version, queuedAt: now });
   persistPending();
   void flushBrowserIncidents();
@@ -107,10 +151,31 @@ export function recordBrowserIncident(
 }
 
 async function flushBrowserIncidents(): Promise<void> {
-  const next = pending[0];
-  if (!next || inFlight || !navigator.onLine || retryTimer !== undefined)
-    return;
+  if (inFlight) return;
+  expirePending(Date.now());
+  persistPending();
+  if (!navigator.onLine || retryTimer !== undefined) return;
+  if (!report && dropped) {
+    const lossId = newBrowserId();
+    if (lossId) {
+      report = { lossId, dropped };
+      dropped = 0;
+      persistPending();
+    }
+  }
+  const sendingReport = report;
+  const next = sendingReport ? undefined : pending[0];
+  const payload = sendingReport
+    ? { event: "journal.dropped", ...sendingReport }
+    : next && {
+        requestId: next.requestId,
+        event: next.event,
+        release: next.release,
+        occurredAt: next.queuedAt,
+      };
+  if (!payload) return;
   inFlight = true;
+  sendingIncident = next;
   let retry: boolean;
   try {
     const response = await fetch("/api/v1/browser-diagnostics", {
@@ -118,11 +183,7 @@ async function flushBrowserIncidents(): Promise<void> {
       credentials: "omit",
       referrerPolicy: "no-referrer",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        requestId: next.requestId,
-        event: next.event,
-        release: next.release,
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(2500),
     });
     retry = response.status >= 500 || response.status === 429;
@@ -130,18 +191,18 @@ async function flushBrowserIncidents(): Promise<void> {
     retry = true;
   } finally {
     inFlight = false;
+    sendingIncident = undefined;
   }
-  if (retry && pending.includes(next)) {
+  if (retry && (sendingReport || (next && pending.includes(next)))) {
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       void flushBrowserIncidents();
     }, 60_000);
     return;
   }
-  if (pending[0] === next) {
-    pending.shift();
-    persistPending();
-  }
+  if (sendingReport) report = undefined;
+  else if (next && pending[0] === next) pending.shift();
+  persistPending();
   void flushBrowserIncidents();
 }
 

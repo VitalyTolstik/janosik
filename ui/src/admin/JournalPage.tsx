@@ -630,7 +630,7 @@ export function JournalPage({
               <JournalRecordRow
                 key={record.id}
                 record={record}
-                date={date(record.time)}
+                date={date(record.occurredAt ?? record.time)}
                 activeCode={criteria.code}
                 onNearby={showNearby}
                 onFind={(code) => {

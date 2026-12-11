@@ -1857,14 +1857,9 @@ export class MaintenanceService {
           cutoff,
         );
         if (deleted) removed += 1;
-      } catch (error) {
-        // One broken account must not abort the whole sweep; it is retried
-        // on the next run and the failure is visible in the log.
-        this.logger.error(
-          `Account deletion sweep failed for ${userId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      } catch {
+        // The next sweep retries the account.
+        this.logger.error({ event: "account_deletion_sweep_failed" });
       }
     }
     return removed;
@@ -1915,12 +1910,8 @@ export class MaintenanceService {
           cutoff,
         );
         if (deleted) removed += 1;
-      } catch (error) {
-        this.logger.error(
-          `Unverified-account sweep failed for ${candidate.id}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      } catch {
+        this.logger.error({ event: "unverified_account_sweep_failed" });
       }
     }
     return removed;

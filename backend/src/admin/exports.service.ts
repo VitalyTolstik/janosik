@@ -167,7 +167,6 @@ export class ExportsService {
           });
           throw error;
         }
-        this.logger.warn(`Inline export failed: ${String(error)}`);
       }
     } else {
       await this.enqueue(created.id, userId);

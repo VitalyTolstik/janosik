@@ -534,12 +534,8 @@ export class EventsController implements OnModuleDestroy {
         if (pause !== null) return { allowed: true, pause };
       }
       await sequencer.verifyCaughtUp();
-    } catch (error) {
-      this.logger.warn(
-        `Stream check for board ${boardId} failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      this.logger.warn({ event: "board_stream_access_check_failed" });
     }
     return { allowed: true, pause: null };
   }

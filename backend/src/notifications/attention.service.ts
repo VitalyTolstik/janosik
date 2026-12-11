@@ -210,8 +210,8 @@ export class AttentionService {
           expiresAt: row.expiresAt.getTime(),
         },
       });
-    } catch (error) {
-      this.warn("approval requested", error);
+    } catch {
+      this.warn("approval requested");
     }
   }
 
@@ -253,8 +253,8 @@ export class AttentionService {
           action: row.actionType,
         },
       });
-    } catch (error) {
-      this.warn("approval decided", error);
+    } catch {
+      this.warn("approval decided");
     }
   }
 
@@ -291,8 +291,8 @@ export class AttentionService {
           action: row.actionType,
         },
       });
-    } catch (error) {
-      this.warn("approval cancelled", error);
+    } catch {
+      this.warn("approval cancelled");
     }
   }
 
@@ -330,8 +330,8 @@ export class AttentionService {
           ...(row.runId !== null ? { runId: row.runId } : {}),
         },
       });
-    } catch (error) {
-      this.warn("approval consumed", error);
+    } catch {
+      this.warn("approval consumed");
     }
   }
 
@@ -366,8 +366,8 @@ export class AttentionService {
           action: row.actionType,
         },
       });
-    } catch (error) {
-      this.warn("approval expired", error);
+    } catch {
+      this.warn("approval expired");
     }
   }
 
@@ -417,8 +417,8 @@ export class AttentionService {
           agentName: input.agentName,
         },
       });
-    } catch (error) {
-      this.warn("agent blocker", error);
+    } catch {
+      this.warn("agent blocker");
     }
   }
 
@@ -533,8 +533,8 @@ export class AttentionService {
           staleIds,
         );
       }
-    } catch (error) {
-      this.warn("comment mention", error);
+    } catch {
+      this.warn("comment mention");
     }
   }
 
@@ -565,7 +565,7 @@ export class AttentionService {
     } catch (error) {
       // Fail closed: an unreadable dedup store must not become a duplicate
       // letter. The write already committed, so this only skips the fan-out.
-      this.warn("comment attention lookup", error);
+      this.warn("comment attention lookup");
       return true;
     }
   }
@@ -698,8 +698,8 @@ export class AttentionService {
           },
         });
       }
-    } catch (error) {
-      this.warn("card assigned", error);
+    } catch {
+      this.warn("card assigned");
     }
   }
 
@@ -738,8 +738,8 @@ export class AttentionService {
           leaseUntil: input.leaseUntil.getTime(),
         },
       });
-    } catch (error) {
-      this.warn("claim expired", error);
+    } catch {
+      this.warn("claim expired");
     }
   }
 
@@ -779,8 +779,8 @@ export class AttentionService {
           ...(input.boardId ? { boardId: input.boardId } : {}),
         },
       });
-    } catch (error) {
-      this.warn("quota exceeded", error);
+    } catch {
+      this.warn("quota exceeded");
     }
   }
 
@@ -814,8 +814,8 @@ export class AttentionService {
           ...(input.reason !== undefined ? { reason: input.reason } : {}),
         },
       });
-    } catch (error) {
-      this.warn("token revoked", error);
+    } catch {
+      this.warn("token revoked");
     }
   }
 
@@ -970,8 +970,8 @@ export class AttentionService {
             id,
             unreadCount: await this.globalUnreadCount(userId),
           });
-        } catch (error) {
-          this.warn("read event", error);
+        } catch {
+          this.warn("read event");
         }
       }
     }
@@ -1274,7 +1274,7 @@ export class AttentionService {
           const message = await this.templates
             .attentionEmail(input.type, input.emailVars(locale), locale)
             .catch((error: unknown) => {
-              this.warn(`attention template ${input.type}`, error);
+              this.warn(`attention template ${input.type}`);
               return letter;
             });
           createdRow = await this.prisma.$transaction(async (tx) => {
@@ -1299,7 +1299,7 @@ export class AttentionService {
         ) {
           continue;
         }
-        this.warn(`attention ${input.type}`, error);
+        this.warn(`attention ${input.type}`);
         continue;
       }
       if (createdRow === null) continue;
@@ -1313,7 +1313,7 @@ export class AttentionService {
         } catch (error) {
           // The row is committed; a failed context read must not suppress the
           // stream frame or the queued letter. The next list fetch resolves it.
-          this.warn("notification stream context", error);
+          this.warn("notification stream context");
         }
       }
       const createdDto = toAttentionDto(createdRow, streamContext);
@@ -1402,12 +1402,8 @@ export class AttentionService {
     });
   }
 
-  private warn(scope: string, error: unknown): void {
-    this.logger.warn(
-      `${scope} attention failed (ignored): ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+  private warn(scope: string): void {
+    this.logger.warn({ event: "attention_delivery_failed", scope });
   }
 }
 

@@ -25,7 +25,9 @@ export interface JournalEntry {
   code?: string;
   status?: number;
   durationMs?: number;
+  occurredAt?: number;
   dropped?: number;
+  lossId?: string;
   owner?: string;
   release?: string;
 }
@@ -77,7 +79,7 @@ export interface JournalQuery {
 export function supportRequestId(value: unknown): string | undefined {
   return typeof value === "string" &&
     /^[A-Za-z0-9._:-]{1,128}$/.test(value) &&
-    !/^jnk_/i.test(value)
+    !/(?:jnk_|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.)/i.test(value)
     ? value
     : undefined;
 }
@@ -117,6 +119,7 @@ export class JournalTransport {
   constructor(
     private readonly endpoint: URL | undefined,
     private readonly source: JournalSource,
+    private readonly auth?: () => Promise<Record<string, string>>,
   ) {}
 
   push(entry: Omit<JournalEntry, "source">): void {
@@ -176,7 +179,10 @@ export class JournalTransport {
       try {
         const response = await fetch(this.endpoint!, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(await this.auth?.()),
+          },
           redirect: "error",
           body: JSON.stringify(batch),
           signal: AbortSignal.timeout(TIMEOUT_MS),

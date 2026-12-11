@@ -3,9 +3,39 @@ import { ChevronDown, Database } from "lucide-react";
 import type { JournalPage } from "@janosik/shared";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { createId } from "@/utils/id";
 import { adminApi } from "./admin-client";
 import { useAdminT } from "./admin-i18n";
 import { Badge, Panel } from "./ui";
+
+type RetentionOperation = { id: string; picked: number; expected: number };
+const operationKey = "janosik-journal-retention-operation";
+
+function readOperation(): RetentionOperation | undefined {
+  try {
+    const raw = sessionStorage.getItem(operationKey);
+    if (!raw) return;
+    const value = JSON.parse(raw);
+    if (
+      typeof value?.id === "string" &&
+      Number.isInteger(value.picked) &&
+      Number.isInteger(value.expected)
+    )
+      return value;
+  } catch {
+    // The operation can still be retried while this page stays open.
+  }
+}
+
+function persistOperation(operation?: RetentionOperation): void {
+  try {
+    if (operation)
+      sessionStorage.setItem(operationKey, JSON.stringify(operation));
+    else sessionStorage.removeItem(operationKey);
+  } catch {
+    // Browsers can disable tab storage.
+  }
+}
 
 export function JournalStorage({
   storage,
@@ -30,20 +60,40 @@ export function JournalStorage({
   const budget = `${bytes(storage.usedBytes)} / ${bytes(storage.maxBytes)}`;
 
   const storedMiB = storage.maxBytes / storage.maxFiles / 1_048_576;
-  const [draftLimit, setDraftLimit] = useState<number>();
+  const [operation, setOperation] = useState(readOperation);
+  const [draftLimit, setDraftLimit] = useState(() => operation?.picked);
   const picked = draftLimit ?? storedMiB;
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<"saved" | "saveError">();
+
+  function remember(next?: RetentionOperation) {
+    persistOperation(next);
+    setOperation(next);
+  }
 
   async function saveLimit() {
     setPending(true);
     setResult(undefined);
     try {
-      await adminApi.updateJournalRetention(picked, storedMiB);
+      const retry =
+        operation?.picked === picked
+          ? operation
+          : { id: createId(), picked, expected: storedMiB };
+      remember(retry);
+      await adminApi.updateJournalRetention(
+        retry.picked,
+        retry.expected,
+        retry.id,
+      );
+      remember();
       setResult("saved");
       onSaved();
-    } catch {
+    } catch (error) {
       setResult("saveError");
+      if (error instanceof Error && "status" in error && error.status === 409) {
+        remember();
+        onSaved();
+      }
     } finally {
       setPending(false);
     }
@@ -93,6 +143,7 @@ export function JournalStorage({
                     disabled={pending}
                     value={picked}
                     onChange={(event) => {
+                      remember();
                       setDraftLimit(Number(event.target.value));
                       setResult(undefined);
                     }}
@@ -111,7 +162,7 @@ export function JournalStorage({
                   size="sm"
                   className="h-10"
                   type="button"
-                  disabled={pending || picked === storedMiB}
+                  disabled={pending || (!operation && picked === storedMiB)}
                   onClick={() => void saveLimit()}
                 >
                   {t("admin.journal.retention.save")}

@@ -306,19 +306,27 @@ export class JanosikClient {
     this.selectedJournalScope = scope;
   }
 
-  findOwnLogs(
+  async findOwnLogs(
     requestId: string,
     signal: AbortSignal,
     boardId?: string,
   ): Promise<OwnJournalResult> {
-    const diagnosticScope =
-      boardId === undefined ? undefined : this.journalScopes.get(boardId);
-    if (boardId !== undefined && !diagnosticScope)
-      return Promise.resolve({ records: [] });
-    return this.request(
-      `/agent-diagnostics/logs?${new URLSearchParams({ requestId })}`,
-      { signal, diagnosticScope },
-    );
+    const scope =
+      boardId === undefined
+        ? this.diagnosticScope()
+        : this.journalScopes.get(boardId);
+    if (!scope) return { records: [] };
+    const path = `/agent-diagnostics/logs?${new URLSearchParams({ requestId })}`;
+    const read = (diagnosticScope: DiagnosticScope) =>
+      this.request<OwnJournalResult>(path, { signal, diagnosticScope });
+    const result = await read(scope);
+    if (
+      boardId === undefined &&
+      scope !== this.connectionScope &&
+      result.records.length === 0
+    )
+      return read(this.connectionScope);
+    return result;
   }
 
   /** The session attached to requests for `boardId`, if any. */
@@ -408,22 +416,24 @@ export class JanosikClient {
     // Card/comment/attachment IDs do not encode their board. Resolve it via
     // the server's access guard whenever sessions exist; never guess from a
     // different open board or silently drop a session on lookup failure.
-    if (boardId === null && method !== "GET" && this.agentSessions.size > 0) {
-      const match =
-        /^\/(cards|comments|attachments)\/([^/]+)(?:\/comments|\/attachments)?$/.exec(
-          path,
+    const resource = /^\/(cards|comments|attachments)\/([^/?]+)/.exec(path);
+    if (
+      boardId === null &&
+      resource &&
+      options.diagnosticScope === undefined &&
+      this.agentSessions.size > 0
+    ) {
+      const [, kind, id] = resource;
+      const context = await this.request<{ boardId: string }>(
+        `/${kind}/${id}/board-context`,
+        { signal: options.signal, diagnosticScope: this.connectionScope },
+      );
+      if (typeof context.boardId !== "string" || context.boardId === "") {
+        throw new Error(
+          "The server did not resolve the resource's board context",
         );
-      if (match) {
-        const context = await this.request<{ boardId: string }>(
-          `/${match[1]}/${match[2]}/board-context`,
-        );
-        if (typeof context.boardId !== "string" || context.boardId === "") {
-          throw new Error(
-            "The server did not resolve the resource's board context",
-          );
-        }
-        boardId = context.boardId;
       }
+      boardId = context.boardId;
     }
     const agentSessionId =
       boardId === null || options.skipAgentSession
@@ -438,6 +448,7 @@ export class JanosikClient {
       (boardId !== null && agentSessionId !== undefined
         ? this.journalScopes.get(boardId)
         : undefined) ??
+      (resource || boardId !== null ? this.connectionScope : undefined) ??
       tracker?.defaultScope ??
       this.diagnosticScope();
     headers[JOURNAL_SESSION_HEADER] = scope.proof;

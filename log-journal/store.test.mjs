@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +10,7 @@ import {
   JournalStore,
   parseQuery,
 } from "./store.mjs";
+import { createJournalAuthorization } from "./auth.mjs";
 import { createJournalServer } from "./server.mjs";
 
 function withDirectory(t) {
@@ -343,4 +345,128 @@ test("retries of one browser incident do not duplicate the journal record", (t) 
   assert.equal(store.append([incident, incident]), 2);
   assert.equal(store.append([incident]), 1);
   assert.equal(store.list({ requestId: "web_same" }).records.length, 1);
+});
+
+test("collector credentials separate publishing, reading and retention", async (t) => {
+  const directory = withDirectory(t);
+  const credentials = Object.fromEntries(
+    ["write", "mcp", "read", "manage"].map((role) => [
+      role,
+      join(directory, role),
+    ]),
+  );
+  const authorize = createJournalAuthorization(credentials);
+  const headers = (role) => ({
+    Authorization: "Bearer " + readFileSync(credentials[role], "utf8"),
+    "Content-Type": "application/json",
+  });
+  const server = createJournalServer(new JournalStore(directory), {
+    authorize,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = "http://127.0.0.1:" + server.address().port;
+  const post = (role, record) =>
+    fetch(url + "/records", {
+      method: "POST",
+      headers: headers(role),
+      body: JSON.stringify([record]),
+    });
+  const manage = (role) =>
+    fetch(url + "/retention", {
+      method: "PUT",
+      headers: headers(role),
+      body: JSON.stringify({ segmentMiB: 200, expectedSegmentMiB: 100 }),
+    });
+  assert.equal((await post("write", entry("test-api"))).status, 200);
+  assert.equal(
+    (await post("mcp", entry("test-mcp", { source: "mcp" }))).status,
+    200,
+  );
+  assert.equal((await post("mcp", entry("test-api"))).status, 400);
+  assert.equal((await post("read", entry("test-api"))).status, 403);
+  assert.equal(
+    (await fetch(url + "/records", { headers: headers("write") })).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(url + "/records", { headers: headers("read") })).status,
+    200,
+  );
+  assert.equal((await manage("read")).status, 403);
+  assert.equal((await manage("manage")).status, 200);
+});
+
+test("retention replays the original outcome across restart and intervening changes", (t) => {
+  const directory = withDirectory(t);
+  const applied = {
+    segmentMiB: 300,
+    expectedSegmentMiB: 100,
+    operationId: randomUUID(),
+  };
+  const rejected = {
+    segmentMiB: 200,
+    expectedSegmentMiB: 100,
+    operationId: randomUUID(),
+  };
+  const store = new JournalStore(directory);
+  assert.equal(store.applyRetention(applied), true);
+  assert.equal(store.applyRetention(rejected), false);
+  assert.equal(
+    store.applyRetention({
+      segmentMiB: 100,
+      expectedSegmentMiB: 300,
+      operationId: randomUUID(),
+    }),
+    true,
+  );
+  store.close();
+
+  const reopened = new JournalStore(directory);
+  t.after(() => reopened.close());
+  assert.equal(reopened.applyRetention(applied), true);
+  assert.equal(reopened.applyRetention(rejected), false);
+  assert.equal(reopened.maxBytes, DEFAULT_SEGMENT_BYTES);
+});
+
+test("browser occurrence time survives delay and loss reports are idempotent", (t) => {
+  const now = 1760000000000;
+  const store = new JournalStore(withDirectory(t), { now: () => now });
+  t.after(() => store.close());
+  const loss = {
+    source: "browser",
+    event: "journal.dropped",
+    level: "warn",
+    dropped: 2,
+    lossId: randomUUID(),
+  };
+  store.append([
+    entry("web-first", { source: "browser", occurredAt: now - 7_200_000 }),
+    entry("web-invalid-time", {
+      source: "browser",
+      occurredAt: now + 86_400_000,
+    }),
+    entry("command-ref", { commandId: "test-external-reference" }),
+    entry("redacted-ref", { commandId: "test-jnk_SYNTHETIC" }),
+    loss,
+    loss,
+  ]);
+  assert.equal(
+    store.list({ requestId: "web-first" }).records[0].occurredAt,
+    now - 7_200_000,
+  );
+  assert.equal(store.list({ requestId: "web-first" }).records[0].time, now);
+  assert.equal(
+    store.list({ requestId: "web-invalid-time" }).records[0].occurredAt,
+    undefined,
+  );
+  assert.equal(store.list({}).transportDropped.browser, 2);
+  assert.match(
+    store.list({ requestId: "command-ref" }).records[0].commandId,
+    /^cmd:[a-f0-9]{40}$/,
+  );
+  assert.equal(
+    store.list({ requestId: "redacted-ref" }).records[0].commandId,
+    undefined,
+  );
 });

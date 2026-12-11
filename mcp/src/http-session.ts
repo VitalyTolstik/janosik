@@ -154,7 +154,6 @@ export class SessionManager {
         this.sessions.set(sessionId, session);
         this.pending.delete(session);
         this.logger.info("session_opened", {
-          sessionId,
           sessions: this.sessions.size,
         });
       },
@@ -238,7 +237,6 @@ export class SessionManager {
     if (session.closed) return;
     session.closed = true;
     this.logger.info("session_closed", {
-      sessionId: session.id ?? undefined,
       reason,
       ageMs: this.now() - session.createdAt,
     });

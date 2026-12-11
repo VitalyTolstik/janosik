@@ -18,7 +18,10 @@ The journal defaults to ten SQLite files with 100 MiB per file. An instance
 owner can change the per-file limit to 100–1,000 MiB in 100 MiB steps. A lower
 total budget may evict whole segments starting with the oldest. An already
 large segment stops growing after the limit is lowered and remains readable
-until retention evicts it. The limit persists with the journal volume.
+until retention evicts it. The limit persists with the journal volume. The API
+records the owner's intent before applying a change. Retrying the same save
+after an interrupted response recovers the original outcome without applying
+the change again.
 
 Personal keys have no log read capability by default. A key owner can enable
 **Read own diagnostic logs** in the API-key editor. The MCP connection retains a
@@ -28,14 +31,18 @@ code lookup is available, with up to 50 records and no instance statistics.
 Instance administrators can look up browser and former-connection codes in the
 admin journal.
 
-The collector and its proxy ingress use a private Compose network. API, browser
-and MCP publishers use bounded queues or retries. Caddy uses best-effort UDP
+The collector and its proxy ingress use a private Compose network. The stock
+stack generates separate credentials for API and migration publishing, MCP
+publishing, journal reads, and retention changes. App and MCP containers mount
+only their respective credentials read-only. API, browser and MCP publishers
+use bounded queues or retries. The proxy ingress only accepts gateway incidents. Caddy uses best-effort UDP
 for gateway diagnostics and keeps a local structured copy. Nginx keeps a local
 structured copy and mirrors its error responses to the collector with a short
 deadline. If the collector is unavailable, check the bounded container logs
 for startup, gateway and collector events. Browser diagnostics wait for the tab
-to regain connectivity and survive a reload for up to 24 hours. The browser does not send page URLs, credentials, or
-error text and traces. For the shipped Caddy configuration use the supported
+to regain connectivity for up to 24 hours, including across reloads. The
+journal preserves the incident's reported time and counts known queue losses.
+Page URLs, credentials, error text and stack traces stay out of these reports. For the shipped Caddy configuration use the supported
 `caddy:2-alpine` image.
 
 Run the actual-size SQLite rotation check with

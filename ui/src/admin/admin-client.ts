@@ -938,10 +938,11 @@ export class AdminApiClient {
   updateJournalRetention(
     segmentMiB: number,
     expectedSegmentMiB: number,
+    operationId: string,
   ): Promise<{ ok: true }> {
     return this.request("/admin/observability/logs/retention", {
       method: "PUT",
-      body: { segmentMiB, expectedSegmentMiB },
+      body: { segmentMiB, expectedSegmentMiB, operationId },
     });
   }
 

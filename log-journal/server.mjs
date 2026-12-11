@@ -1,5 +1,6 @@
 import { createSocket } from "node:dgram";
 import { proxyRecord } from "./proxy.mjs";
+import { createJournalAuthorization } from "./auth.mjs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { isRetentionSize, JournalStore, parseQuery } from "./store.mjs";
@@ -16,7 +17,7 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export function createJournalServer(store, { proxyPort } = {}) {
+export function createJournalServer(store, { proxyPort, authorize } = {}) {
   let readers = 0;
   let rejected = 0;
   const faults = new Set();
@@ -42,9 +43,33 @@ export function createJournalServer(store, { proxyPort } = {}) {
         json(res, 400, { code: "invalid_journal_url" });
         return;
       }
+      const isRead = req.method === "GET" && url.pathname === "/records";
+      const isWrite = req.method === "POST" && url.pathname === "/records";
+      const isManage = req.method === "PUT" && url.pathname === "/retention";
+      const publisher =
+        isWrite && authorize
+          ? authorize(req, "write")
+            ? "write"
+            : authorize(req, "mcp")
+              ? "mcp"
+              : undefined
+          : undefined;
+      if (
+        authorize &&
+        ((isRead && !authorize(req, "read")) ||
+          (isWrite && !publisher) ||
+          (isManage && !authorize(req, "manage")))
+      ) {
+        json(res, 403, { code: "journal_access_denied" });
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/health") {
         json(res, faults.size ? 503 : 200, { ok: faults.size === 0 });
-      } else if (req.method === "GET" && url.pathname === "/proxy-gateway") {
+      } else if (
+        req.method === "GET" &&
+        url.pathname === "/proxy-gateway" &&
+        (!authorize || proxyPort !== undefined)
+      ) {
         const record = proxyRecord({
           requestId: url.searchParams.get("id"),
           status: Number(url.searchParams.get("status")),
@@ -120,17 +145,21 @@ export function createJournalServer(store, { proxyPort } = {}) {
           if (url.pathname === "/retention") {
             if (
               !isRetentionSize(records?.segmentMiB) ||
-              !isRetentionSize(records.expectedSegmentMiB)
+              !isRetentionSize(records.expectedSegmentMiB) ||
+              (records.operationId !== undefined &&
+                (typeof records.operationId !== "string" ||
+                  !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
+                    records.operationId,
+                  )))
             ) {
               json(res, 400, { code: "invalid_journal_retention" });
               return;
             }
-            if (store.maxBytes !== records.expectedSegmentMiB * 1024 ** 2) {
-              json(res, 409, { code: "journal_retention_changed" });
-              return;
-            }
             try {
-              store.setRetention(records.segmentMiB);
+              if (!store.applyRetention(records)) {
+                json(res, 409, { code: "journal_retention_changed" });
+                return;
+              }
               noteFault("retention", false);
               json(res, 200, { ok: true });
             } catch {
@@ -142,7 +171,13 @@ export function createJournalServer(store, { proxyPort } = {}) {
           if (
             !Array.isArray(records) ||
             records.length > MAX_BATCH ||
-            records.length === 0
+            records.length === 0 ||
+            (publisher === "mcp" &&
+              records.some((item) => item?.source !== "mcp")) ||
+            (publisher === "write" &&
+              records.some(
+                (item) => item?.source !== "api" && item?.source !== "browser",
+              ))
           ) {
             json(res, 400, { code: "invalid_journal_batch" });
             return;
@@ -202,7 +237,16 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   let store;
+  let authorize;
   try {
+    const files = Object.fromEntries(
+      ["write", "mcp", "read", "manage"].map((role) => [
+        role,
+        process.env[`JANOSIK_JOURNAL_${role.toUpperCase()}_TOKEN_FILE`],
+      ]),
+    );
+    if (Object.values(files).some(Boolean))
+      authorize = createJournalAuthorization(files);
     store = new JournalStore(
       process.env.JANOSIK_JOURNAL_DIR ?? "/data/journal",
     );
@@ -213,6 +257,7 @@ if (
     process.exit(1);
   }
   const server = createJournalServer(store, {
+    authorize,
     proxyPort: process.env.JANOSIK_JOURNAL_PROXY_PORT
       ? Number(process.env.JANOSIK_JOURNAL_PROXY_PORT)
       : undefined,

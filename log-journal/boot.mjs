@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
 const codes = new Set([
@@ -34,10 +35,15 @@ console.log(JSON.stringify(record));
 try {
   if (process.env.JANOSIK_JOURNAL_URL) {
     const url = new URL("/records", process.env.JANOSIK_JOURNAL_URL);
+    const file = process.env.JANOSIK_JOURNAL_WRITE_TOKEN_FILE;
+    const token = file ? (await readFile(file, "utf8")).trim() : undefined;
     const response = await fetch(url, {
       method: "POST",
       body: JSON.stringify([record]),
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       redirect: "error",
       signal: AbortSignal.timeout(700),
     });

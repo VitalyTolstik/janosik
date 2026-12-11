@@ -6,6 +6,7 @@ import {
   HttpCode,
   Post,
   Req,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Request } from "express";
 import { Throttle } from "@nestjs/throttler";
@@ -21,19 +22,34 @@ export class BrowserDiagnosticsController {
   @Post()
   @HttpCode(204)
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
-  report(
+  async report(
     @Headers("sec-fetch-site") site: string | undefined,
     @Req() request: Request,
     @Body() body: Record<string, unknown> | undefined,
-  ): void {
+  ): Promise<void> {
     const origin = request.get("origin");
     const sameOrigin =
       site === "same-origin" ||
       (site === undefined &&
         origin === `${request.protocol}://${request.get("host")}`);
+    if (!sameOrigin || !body)
+      throw new BadRequestException("Invalid browser diagnostic");
+    if (body.event === "journal.dropped") {
+      if (
+        typeof body.lossId !== "string" ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(body.lossId) ||
+        typeof body.dropped !== "number" ||
+        !Number.isSafeInteger(body.dropped) ||
+        body.dropped < 1 ||
+        body.dropped > 10_000
+      ) {
+        throw new BadRequestException("Invalid browser diagnostic");
+      }
+      if (!(await this.journal.recordBrowserLoss(body.lossId, body.dropped)))
+        throw new ServiceUnavailableException("Journal unavailable");
+      return;
+    }
     if (
-      !sameOrigin ||
-      !body ||
       typeof body.requestId !== "string" ||
       !/^web_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
         body.requestId,
@@ -45,10 +61,19 @@ export class BrowserDiagnosticsController {
     ) {
       throw new BadRequestException("Invalid browser diagnostic");
     }
+    const now = Date.now();
+    const occurredAt =
+      typeof body.occurredAt === "number" &&
+      Number.isSafeInteger(body.occurredAt) &&
+      body.occurredAt >= now - 24 * 60 * 60 * 1000 &&
+      body.occurredAt <= now + 5 * 60 * 1000
+        ? body.occurredAt
+        : undefined;
     this.journal.recordBrowser({
       event: body.event,
       requestId: body.requestId,
       release: body.release,
+      ...(occurredAt === undefined ? {} : { occurredAt }),
       level:
         body.event === "browser.react" || body.event === "browser.route"
           ? "error"
