@@ -730,8 +730,8 @@ describe("ObservabilityPage", () => {
           name: t("admin.observability.title"),
         }),
       ).toBeNull();
+      expect(await screen.findByText("3.1.4")).toBeVisible();
       expect(screen.getByText(ru("admin.observability.version"))).toBeVisible();
-      expect(screen.getByText("3.1.4")).toBeVisible();
       expect(screen.getByText(ru("admin.observability.started"))).toBeVisible();
       expect(
         screen.getByText(formatDate(startedAt, "ru", false)),
