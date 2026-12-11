@@ -119,14 +119,18 @@ export function defineTool<S extends z.ZodRawShape>(
   server: McpServer,
   name: string,
   config: ToolConfig<S>,
-  handler: (args: z.infer<z.ZodObject<S>>) => Promise<ToolResult>,
+  handler: (
+    args: z.infer<z.ZodObject<S>>,
+    signal: AbortSignal,
+  ) => Promise<ToolResult>,
 ): void {
   if (readOnlyServers.has(server) && !config.annotations.readOnlyHint) return;
   const wrapped = async (
     args: z.infer<z.ZodObject<S>>,
+    { signal }: { signal: AbortSignal },
   ): Promise<ToolResult> => {
     try {
-      return await handler(args);
+      return await handler(args, signal);
     } catch (error) {
       return errorResult(describeError(error), errorStructuredContent(error));
     }

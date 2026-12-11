@@ -4,6 +4,7 @@
  * date / cover, and search. Every write is one or more command-log actions.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -1579,30 +1580,81 @@ export function registerCardTools(
       },
       annotations: READ,
     },
-    async ({ boardId, timeoutMs, pollMs, response_format }) => {
+    async ({ boardId, timeoutMs, pollMs, response_format }, callerSignal) => {
       const deadline = Date.now() + timeoutMs;
+      // Zero means one snapshot, with a bounded HTTP budget even on an older server.
+      const deadlineSignal = AbortSignal.timeout(
+        timeoutMs || READY_SNAPSHOT_MIN_TIMEOUT_MS,
+      );
+      const signal = AbortSignal.any([callerSignal, deadlineSignal]);
       let since: number | undefined;
       try {
-        if (boardId !== undefined) {
-          let first = true;
-          for (;;) {
-            // `timeoutMs: 0` still performs one initial snapshot; after that
-            // the deadline is re-checked before every request and sleep.
-            if (!first && Date.now() >= deadline) break;
-            const remaining = deadline - Date.now();
-            const ready = await readyWithRetry(
-              client,
-              boardId,
-              {
-                limit: 1,
-                waitMs: remaining > 0 ? readyHoldMs(remaining) : 0,
-                ...(since !== undefined ? { since } : {}),
-              },
-              deadline,
-            );
-            first = false;
-            if (ready !== undefined) {
-              since = ready.seq;
+        try {
+          if (boardId !== undefined) {
+            let first = true;
+            for (;;) {
+              // `timeoutMs: 0` still performs one initial snapshot; after that
+              // the deadline is re-checked before every request and sleep.
+              if (!first && Date.now() >= deadline) break;
+              const remaining = deadline - Date.now();
+              const ready = await readyWithRetry(
+                client,
+                boardId,
+                {
+                  limit: 1,
+                  waitMs: remaining > 0 ? readyHoldMs(remaining) : 0,
+                  ...(since !== undefined ? { since } : {}),
+                },
+                deadline,
+                signal,
+              );
+              first = false;
+              if (ready !== undefined) {
+                since = ready.seq;
+                const result = ready.cards[0];
+                if (result !== undefined) {
+                  return respond(
+                    response_format,
+                    { card: waitResult(result) },
+                    `# Work available\n\n- ${result.title} — ${result.boardTitle} › ${result.columnTitle} — \`${result.id}\``,
+                  );
+                }
+                const left = deadline - Date.now();
+                if (left <= 0) break;
+                // An archived board still ends with `null` at the caller's
+                // deadline, preserving the pre-TASK-200.2 contract.
+                await sleep(
+                  Math.min(
+                    ready.archived
+                      ? crossBoardPollMs(pollMs)
+                      : readyChangePauseMs(),
+                    left,
+                  ),
+                  undefined,
+                  { signal },
+                );
+                if (Date.now() >= deadline) break;
+                continue;
+              }
+              // `204`: the server consumed its hold. Loop only if the caller
+              // still has time; never issue a request after the deadline.
+              const left = deadline - Date.now();
+              if (left <= 0) break;
+              await sleep(Math.min(readyChangePauseMs(), left), undefined, {
+                signal,
+              });
+              if (Date.now() >= deadline) break;
+            }
+          } else {
+            let first = true;
+            for (;;) {
+              if (!first && Date.now() >= deadline) break;
+              const ready = await crossBoardReadyWithRetry(
+                client,
+                deadline,
+                signal,
+              );
+              first = false;
               const result = ready.cards[0];
               if (result !== undefined) {
                 return respond(
@@ -1611,58 +1663,31 @@ export function registerCardTools(
                   `# Work available\n\n- ${result.title} — ${result.boardTitle} › ${result.columnTitle} — \`${result.id}\``,
                 );
               }
-              const left = deadline - Date.now();
-              if (left <= 0) break;
-              // An archived board still ends with `null` at the caller's
-              // deadline, preserving the pre-TASK-200.2 contract.
+              const remaining = deadline - Date.now();
+              if (remaining <= 0) break;
               await sleep(
-                Math.min(
-                  ready.archived
-                    ? crossBoardPollMs(pollMs)
-                    : readyChangePauseMs(),
-                  left,
-                ),
+                Math.min(crossBoardPollMs(pollMs), remaining),
+                undefined,
+                { signal },
               );
               if (Date.now() >= deadline) break;
-              continue;
             }
-            // `204`: the server consumed its hold. Loop only if the caller
-            // still has time; never issue a request after the deadline.
-            const left = deadline - Date.now();
-            if (left <= 0) break;
-            await sleep(Math.min(readyChangePauseMs(), left));
-            if (Date.now() >= deadline) break;
           }
-        } else {
-          let first = true;
-          for (;;) {
-            if (!first && Date.now() >= deadline) break;
-            const ready = await crossBoardReadyWithRetry(client, deadline);
-            first = false;
-            const result = ready.cards[0];
-            if (result !== undefined) {
-              return respond(
-                response_format,
-                { card: waitResult(result) },
-                `# Work available\n\n- ${result.title} — ${result.boardTitle} › ${result.columnTitle} — \`${result.id}\``,
-              );
-            }
-            const remaining = deadline - Date.now();
-            if (remaining <= 0) break;
-            await sleep(Math.min(crossBoardPollMs(pollMs), remaining));
-            if (Date.now() >= deadline) break;
-          }
+        } catch (error) {
+          if (!missingReadyEndpoint(error)) throw error;
+          // Older server: preserve the original full-board loop. It is the
+          // documented compatibility path, not the normal idle path.
+          return await legacyWaitForWork(client, {
+            deadline,
+            pollMs,
+            signal,
+            response_format,
+            ...(boardId !== undefined ? { boardId } : {}),
+          });
         }
       } catch (error) {
-        if (!missingReadyEndpoint(error)) throw error;
-        // Older server: preserve the original full-board loop. It is the
-        // documented compatibility path, not the normal idle path.
-        return legacyWaitForWork(client, {
-          deadline,
-          pollMs,
-          response_format,
-          ...(boardId !== undefined ? { boardId } : {}),
-        });
+        callerSignal.throwIfAborted();
+        if (!deadlineSignal.aborted) throw error;
       }
       return respond(
         response_format,
@@ -1754,6 +1779,7 @@ function retryableReadyError(error: unknown): boolean {
 async function readyCallWithRetry<T>(
   call: () => Promise<T>,
   deadline: number,
+  signal: AbortSignal,
 ): Promise<T> {
   let attempt = 0;
   for (;;) {
@@ -1773,7 +1799,7 @@ async function readyCallWithRetry<T>(
       const remaining = deadline - Date.now();
       if (remaining <= 0 || delay >= remaining) throw error;
       attempt += 1;
-      await sleep(delay);
+      await sleep(delay, undefined, { signal });
       if (Date.now() >= deadline) throw error;
     }
   }
@@ -1785,33 +1811,46 @@ function readyWithRetry(
   boardId: string,
   initial: ReadyWorkQuery,
   deadline: number,
+  signal: AbortSignal,
 ) {
-  return readyCallWithRetry(() => {
-    const left = Math.max(0, deadline - Date.now());
-    const waitCap =
-      left > READY_HOLD_WAIT_MARGIN_MS ? left - READY_HOLD_WAIT_MARGIN_MS : 0;
-    const waitMs =
-      initial.waitMs !== undefined && initial.waitMs > 0
-        ? Math.min(initial.waitMs, waitCap)
-        : 0;
-    return client.getBoardReady(boardId, {
-      ...initial,
-      waitMs,
-      timeoutMs: waitMs > 0 ? Math.max(1, left) : snapshotHttpTimeout(deadline),
-    });
-  }, deadline);
+  return readyCallWithRetry(
+    () => {
+      const left = Math.max(0, deadline - Date.now());
+      const waitCap =
+        left > READY_HOLD_WAIT_MARGIN_MS ? left - READY_HOLD_WAIT_MARGIN_MS : 0;
+      const waitMs =
+        initial.waitMs !== undefined && initial.waitMs > 0
+          ? Math.min(initial.waitMs, waitCap)
+          : 0;
+      return client.getBoardReady(boardId, {
+        ...initial,
+        waitMs,
+        signal,
+        timeoutMs:
+          waitMs > 0 ? Math.max(1, left) : snapshotHttpTimeout(deadline),
+      });
+    },
+    deadline,
+    signal,
+  );
 }
 
 /** One cross-board snapshot with the same deadline-aware retry policy. */
-function crossBoardReadyWithRetry(client: JanosikClient, deadline: number) {
+function crossBoardReadyWithRetry(
+  client: JanosikClient,
+  deadline: number,
+  signal: AbortSignal,
+) {
   return readyCallWithRetry(
     () =>
       client.listReadyWork(1, {
+        signal,
         retry: false,
         rateLimitRetry: false,
         timeoutMs: snapshotHttpTimeout(deadline),
       }),
     deadline,
+    signal,
   );
 }
 
@@ -1851,13 +1890,19 @@ async function legacyWaitForWork(
     boardId?: string;
     deadline: number;
     pollMs: number;
+    signal: AbortSignal;
     response_format: "markdown" | "json";
   },
 ) {
-  for (;;) {
+  const { signal } = options;
+  const request =
+    options.deadline <= Date.now()
+      ? { signal, retry: false, rateLimitRetry: false }
+      : { signal };
+  do {
     const boards = options.boardId
-      ? [await client.getBoard(options.boardId)]
-      : await loadBoards(client);
+      ? [await client.getBoard(options.boardId, request)]
+      : await loadBoards(client, request);
     const [first] = readyCards(boards, Date.now());
     if (first) {
       const result = {
@@ -1875,15 +1920,14 @@ async function legacyWaitForWork(
       );
     }
     const remaining = options.deadline - Date.now();
-    if (remaining <= 0) {
-      return respond(
-        options.response_format,
-        { card: null },
-        "No card became ready before the timeout.",
-      );
-    }
-    await sleep(Math.min(options.pollMs, remaining));
-  }
+    if (remaining <= 0) break;
+    await sleep(Math.min(options.pollMs, remaining), undefined, { signal });
+  } while (Date.now() < options.deadline);
+  return respond(
+    options.response_format,
+    { card: null },
+    "No card became ready before the timeout.",
+  );
 }
 
 /** Cards ready to pick up, in priority order (TASK-157, E15). */
@@ -1921,22 +1965,21 @@ function priorityRank(priority: Card["priority"]): number {
   return index === -1 ? CARD_PRIORITIES.length : index;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /**
  * Fetch every board the caller can access, a few at a time so a cross-board
  * search does not burst the instance's rate limit.
  */
-async function loadBoards(client: JanosikClient): Promise<Board[]> {
-  const summaries = await client.listBoards();
+async function loadBoards(
+  client: JanosikClient,
+  request?: Parameters<JanosikClient["listBoards"]>[0],
+): Promise<Board[]> {
+  const summaries = await client.listBoards(request);
   const boards: Board[] = [];
   for (let i = 0; i < summaries.length; i += SEARCH_CONCURRENCY) {
     const batch = summaries.slice(i, i + SEARCH_CONCURRENCY);
     boards.push(
       ...(await Promise.all(
-        batch.map((summary) => client.getBoard(summary.id)),
+        batch.map((summary) => client.getBoard(summary.id, request)),
       )),
     );
   }

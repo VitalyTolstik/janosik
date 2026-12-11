@@ -17,7 +17,10 @@ import {
 import { isIP, type AddressInfo } from "node:net";
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CancelledNotificationSchema,
+  isInitializeRequest,
+} from "@modelcontextprotocol/sdk/types.js";
 
 import type { Config } from "./config.js";
 import { parseRetryAfter } from "./errors.js";
@@ -958,6 +961,16 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           await toolRequestContext.run(tracker, async () => {
             try {
               await session.transport.handleRequest(req, res, body);
+              if (res.statusCode === 202) {
+                const cancellation =
+                  CancelledNotificationSchema.safeParse(body);
+                const requestId = cancellation.data?.params.requestId;
+                if (requestId !== undefined) {
+                  // The SDK aborts the tool and suppresses its reply. Close
+                  // that request's POST stream so its admission slot can drain.
+                  session.transport.closeSSEStream(requestId);
+                }
+              }
             } finally {
               // A disconnected client can resolve handleRequest while tool
               // handlers still retain their arguments. Keep the body slot and

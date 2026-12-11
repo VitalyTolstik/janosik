@@ -13,7 +13,7 @@ import vm from "node:vm";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_TOOLSETS } from "./config.js";
 import type { GatewayConfig } from "./http-config.js";
@@ -49,6 +49,7 @@ interface Upstream {
   ready: boolean;
   readyCalls: number;
   readyDelayMs: number;
+  onReadyWorkClose?: () => void;
   authCalls: number;
   throttledOnce: Set<string>;
   close(): Promise<void>;
@@ -107,6 +108,10 @@ async function startUpstream(): Promise<Upstream> {
       } else {
         respond();
       }
+      return;
+    }
+    if (path === "/api/v1/boards/hold/ready" && req.method === "GET") {
+      res.once("close", () => state.onReadyWorkClose?.());
       return;
     }
     if (path === "/api/v1/auth/me" && req.method === "GET") {
@@ -1123,6 +1128,54 @@ describe("MCP Streamable HTTP gateway", () => {
       sessionId,
     );
     expect(recovered.status).toBe(200);
+  });
+
+  it("releases the Streamable HTTP slot on cancellation of a ready wait", async () => {
+    const upstream = await startUpstream();
+    cleanup.push(() => upstream.close());
+    let upstreamClosed = false;
+    upstream.onReadyWorkClose = () => {
+      upstreamClosed = true;
+    };
+    const running = await startGateway(upstream, {
+      maxConcurrentBodyReadsPerToken: 2,
+    });
+    const sessionId = await initialize(running, ALPHA);
+    const pending = rpc(
+      running,
+      ALPHA,
+      {
+        jsonrpc: "2.0",
+        id: 44,
+        method: "tools/call",
+        params: {
+          name: "janosik_wait_for_work",
+          arguments: { boardId: "hold", timeoutMs: 30_000 },
+        },
+      },
+      sessionId,
+    );
+    await vi.waitFor(() =>
+      expect(
+        upstream.calls.some(
+          (call) => call.path === "/api/v1/boards/hold/ready",
+        ),
+      ).toBe(true),
+    );
+    const cancellation = await rpc(
+      running,
+      ALPHA,
+      {
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 44, reason: "Test cancelled the wait" },
+      },
+      sessionId,
+    );
+    expect(cancellation.status).toBe(202);
+    await vi.waitFor(() => expect(upstreamClosed).toBe(true));
+    expect((await pending).events).toEqual([]);
+    await waitForBodyReads(running, (stats) => stats.session.active === 0);
   });
 
   it("drains an active slow tool call before closing", async () => {

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 /**
  * HTTP client for a Janosik instance. Two transports under one roof:
  *
@@ -190,6 +191,8 @@ interface RequestOptions {
   form?: FormData;
   /** Return the raw response instead of parsed JSON (used by download). */
   raw?: boolean;
+  /** Caller cancellation, including an optional end-to-end wait deadline. */
+  signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
   timeoutMs?: number;
   /** Disable the one-shot network retry (a long-poll has its own deadline). */
@@ -205,6 +208,11 @@ interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+type ReadRequestOptions = Pick<
+  RequestOptions,
+  "signal" | "retry" | "rateLimitRetry" | "timeoutMs"
+>;
+
 function buildQuery(query?: Record<string, string | number | undefined>) {
   if (!query) return "";
   const params = new URLSearchParams();
@@ -217,6 +225,7 @@ function buildQuery(query?: Record<string, string | number | undefined>) {
 
 /** Optional bounds for one ready/work long-poll request. */
 export interface ReadyWorkQuery {
+  signal?: AbortSignal;
   /** Cards to return, 1–100 (default 30). */
   limit?: number;
   /** Server-side hold in ms, 0–60 000; 0 is a snapshot. */
@@ -274,16 +283,22 @@ export class JanosikClient {
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
     for (;;) {
+      options.signal?.throwIfAborted();
       try {
         return await this.send<T>(path, options);
       } catch (error) {
+        options.signal?.throwIfAborted();
         if (
           options.rateLimitRetry !== false &&
           isRateLimited(error) &&
           rateLimitAttempt < RATE_LIMIT_MAX_ATTEMPTS - 1
         ) {
           rateLimitAttempt += 1;
-          await pause(rateLimitDelayMs(error, rateLimitAttempt));
+          await sleep(
+            rateLimitDelayMs(error, rateLimitAttempt),
+            undefined,
+            options.signal ? { signal: options.signal } : undefined,
+          );
           continue;
         }
         const retryable =
@@ -354,14 +369,17 @@ export class JanosikClient {
 
     // A hung instance must not hang the tool call (and the agent) forever.
     // Blob transfers (upload, download) get a longer budget than JSON calls.
-    const signal = AbortSignal.timeout(
+    const requestTimeout = AbortSignal.timeout(
       timeoutMs ?? (form || raw ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
     );
     const response = await fetch(url, {
       method,
       headers,
       body: payload,
-      signal,
+      signal:
+        options.signal === undefined
+          ? requestTimeout
+          : AbortSignal.any([options.signal, requestTimeout]),
     });
 
     if (!response.ok) {
@@ -640,8 +658,8 @@ export class JanosikClient {
 
   // --- Boards ------------------------------------------------------------
 
-  listBoards(): Promise<BoardSummary[]> {
-    return this.request("/boards");
+  listBoards(options?: ReadRequestOptions): Promise<BoardSummary[]> {
+    return this.request("/boards", options);
   }
 
   createBoard(
@@ -668,8 +686,8 @@ export class JanosikClient {
     });
   }
 
-  getBoard(id: string): Promise<BoardAggregate> {
-    return this.request(apiPath`/boards/${id}`);
+  getBoard(id: string, options?: ReadRequestOptions): Promise<BoardAggregate> {
+    return this.request(apiPath`/boards/${id}`, options);
   }
 
   /** The board plus the command `seq` it reflects (`X-Board-Seq`). */
@@ -773,6 +791,7 @@ export class JanosikClient {
           ...(options.since !== undefined ? { since: options.since } : {}),
         },
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(options.signal !== undefined ? { signal: options.signal } : {}),
         ...(callerDeadline ? { retry: false, rateLimitRetry: false } : {}),
       },
     );
@@ -786,25 +805,15 @@ export class JanosikClient {
    */
   listReadyWork(
     limit: number = READY_WORK_LIMIT_DEFAULT,
-    options: {
-      retry?: boolean;
-      rateLimitRetry?: boolean;
-      timeoutMs?: number;
-    } = {},
+    options: ReadRequestOptions = {},
   ): Promise<BoardsReadyDto> {
     const bounded = Math.min(
       Math.max(1, Math.trunc(limit)),
       READY_WORK_LIMIT_MAX,
     );
     return this.request<BoardsReadyDto>("/boards/ready", {
+      ...options,
       query: { limit: bounded },
-      ...(options.retry !== undefined ? { retry: options.retry } : {}),
-      ...(options.rateLimitRetry !== undefined
-        ? { rateLimitRetry: options.rateLimitRetry }
-        : {}),
-      ...(options.timeoutMs !== undefined
-        ? { timeoutMs: options.timeoutMs }
-        : {}),
     });
   }
 
@@ -1107,8 +1116,12 @@ export class JanosikClient {
   getApproval(
     boardId: string,
     approvalId: string,
+    options?: ReadRequestOptions,
   ): Promise<ApprovalRequestDto> {
-    return this.request(apiPath`/boards/${boardId}/approvals/${approvalId}`);
+    return this.request(
+      apiPath`/boards/${boardId}/approvals/${approvalId}`,
+      options,
+    );
   }
 
   cancelApproval(

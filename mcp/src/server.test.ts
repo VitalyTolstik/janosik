@@ -3318,6 +3318,118 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("returns known pending status at the one-second approval deadline", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_wait_for_decision",
+      arguments: { boardId: "b1", approvalId: "apr-1", timeoutSeconds: 1 },
+    });
+    expect(result.structuredContent).toMatchObject({
+      approval: { id: "apr-1", status: "pending" },
+      waited: false,
+    });
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b1/approvals/apr-1",
+    ]);
+    await client.close();
+  });
+
+  it.each(["markdown", "json"])(
+    "preserves a terminal decision for an oversized plan in %s",
+    async (response_format) => {
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          respond({
+            id: "apr-1",
+            boardId: "b1",
+            status: "approved",
+            summary: "Apply the plan",
+            planHash: "a".repeat(64),
+            plan: {
+              commands: [
+                {
+                  commandId: "cmd-1",
+                  action: {
+                    type: "UPDATE_CARD",
+                    description: "x".repeat(26_000),
+                  },
+                },
+              ],
+            },
+          }),
+        ),
+      );
+      const client = await connect();
+      const result = await client.callTool({
+        name: "janosik_wait_for_decision",
+        arguments: { boardId: "b1", approvalId: "apr-1", response_format },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        approval: { id: "apr-1", status: "approved", planHash: "a".repeat(64) },
+        waited: true,
+        truncated: true,
+      });
+      expect(firstText(result)).toContain("apr-1");
+      expect(firstText(result)).toContain("approved");
+      expect(firstText(result)).toContain("a".repeat(64));
+      expect(firstText(result).length).toBeLessThan(25_000);
+      await client.close();
+    },
+  );
+
+  it("aborts a slow work request at the end-to-end deadline", async () => {
+    const fetch = vi.fn(
+      (_input: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          );
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_wait_for_work",
+      arguments: { boardId: "b1", timeoutMs: 50 },
+    });
+    expect(result.structuredContent).toEqual({ card: null });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await client.close();
+  });
+
+  it("stops a slow approval request on MCP client cancellation", async () => {
+    let upstreamAborted = false;
+    const fetch = vi.fn(
+      (_input: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            upstreamAborted = true;
+            reject(init.signal?.reason);
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect();
+    const cancellation = new AbortController();
+    const pending = client.callTool(
+      {
+        name: "janosik_wait_for_decision",
+        arguments: { boardId: "b1", approvalId: "apr-1" },
+      },
+      undefined,
+      { signal: cancellation.signal },
+    );
+    const rejected = expect(pending).rejects.toThrow();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    cancellation.abort();
+    await rejected;
+    await vi.waitFor(() => expect(upstreamAborted).toBe(true));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await client.close();
+  });
+
   it("cancels a pending approval", async () => {
     const client = await connect();
     const result = await client.callTool({

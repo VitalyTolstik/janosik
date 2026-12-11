@@ -7,11 +7,13 @@
  * agent must never approve its own plan (ADR D13).
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import type { ApprovalRequestDto } from "@janosik/shared";
 import type { JanosikClient } from "../client.js";
+import { CHARACTER_LIMIT } from "../constants.js";
 import { bullets, code, formatTimestamp, respond } from "../format.js";
 import { documentOutputPathSchema, responseFormatSchema } from "../schemas.js";
 import {
@@ -96,9 +98,6 @@ function renderApprovals(approvals: ApprovalRequestDto[]): string {
     ),
   ].join("\n");
 }
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 export function registerApprovalTools(
   server: McpServer,
@@ -244,24 +243,62 @@ export function registerApprovalTools(
       },
       annotations: READ,
     },
-    async ({ boardId, approvalId, timeoutSeconds, response_format }) => {
-      const deadline = Date.now() + (timeoutSeconds ?? 60) * 1000;
-      let approval = await client.getApproval(boardId, approvalId);
-      while (
-        approval.status === "pending" &&
-        Date.now() < deadline &&
-        approval.expiresAt > Date.now()
-      ) {
-        await sleep(2000);
-        approval = await client.getApproval(boardId, approvalId);
+    async (
+      { boardId, approvalId, timeoutSeconds, response_format },
+      callerSignal,
+    ) => {
+      const timeoutMs = (timeoutSeconds ?? 60) * 1000;
+      const deadline = Date.now() + timeoutMs;
+      const deadlineSignal = AbortSignal.timeout(timeoutMs);
+      const signal = AbortSignal.any([callerSignal, deadlineSignal]);
+      let approval = await client.getApproval(boardId, approvalId, { signal });
+      try {
+        while (approval.status === "pending") {
+          const left = Math.min(deadline, approval.expiresAt) - Date.now();
+          if (left <= 0) break;
+          await sleep(Math.min(2000, left), undefined, { signal });
+          if (Date.now() >= Math.min(deadline, approval.expiresAt)) break;
+          approval = await client.getApproval(boardId, approvalId, { signal });
+        }
+      } catch (error) {
+        callerSignal.throwIfAborted();
+        if (!deadlineSignal.aborted) throw error;
       }
+      const waited = approval.status !== "pending";
+      const pendingHint = waited
+        ? ""
+        : "\n\nStill pending at last check. Call janosik_wait_for_decision again; do not apply the plan.";
+      const payload = { approval, waited };
+      const markdown = renderApproval(approval) + pendingHint;
+      if (
+        JSON.stringify(payload, null, 2).length <= CHARACTER_LIMIT &&
+        markdown.length <= CHARACTER_LIMIT
+      ) {
+        return respond(response_format, payload, markdown);
+      }
+
+      const {
+        id,
+        boardId: approvalBoardId,
+        status,
+        planHash,
+        expiresAt,
+        runId,
+      } = approval;
+      const compactApproval = {
+        id,
+        boardId: approvalBoardId,
+        status,
+        planHash,
+        expiresAt,
+        runId,
+      };
       return respond(
         response_format,
-        { approval, waited: approval.status !== "pending" },
-        renderApproval(approval) +
-          (approval.status === "pending"
-            ? "\n\nStill pending. Call janosik_wait_for_decision again; do not apply the plan."
-            : ""),
+        { approval: compactApproval, waited, truncated: true },
+        `# Approval ${code(id)}\n- status: **${status}**\n- planHash: ${code(planHash)}` +
+          "\n\nThe full plan exceeds the response limit. Use janosik_get_approval to inspect it." +
+          pendingHint,
       );
     },
   );
