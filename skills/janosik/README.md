@@ -1,7 +1,7 @@
 # Skill: `janosik`
 
-A behaviour playbook for AI agents working a [Janosik](../../README.md) board
-through the [`@janosik/mcp`](../../mcp) MCP server. The MCP tools are the agent's
+A behaviour playbook for AI agents working a [Janosik](https://github.com/VitalyTolstik/janosik) board
+through the [`@janosik/mcp`](https://github.com/VitalyTolstik/janosik/tree/main/mcp) MCP server. The MCP tools are the agent's
 _hands_ on the board; this skill is its _manners_ — how to claim a card before
 working it, when to comment, how to fill a card so it stands on its own, how the
 columns flow, when a many-subtask request becomes an epic, and what to do when a
@@ -41,7 +41,7 @@ clients so relative references resolve.
 ## Prerequisite: the MCP server
 
 The skill only tells the agent _how_ to behave; the agent still needs the tools.
-Configure `@janosik/mcp` in the same harness (see [the MCP README](../../mcp/README.md)):
+Configure `@janosik/mcp` in the same harness (see [the MCP README](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md)):
 
 ```json
 {

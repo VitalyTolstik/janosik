@@ -745,10 +745,10 @@ export class JanosikClient {
     return this.request(apiPath`/boards/${id}`, options);
   }
 
-  /** The board plus the command `seq` it reflects (`X-Board-Seq`). */
+  /** The snapshot, its command sequence and its opaque read validator. */
   async getBoardWithSeq(
     id: string,
-  ): Promise<{ board: BoardAggregate; seq: number }> {
+  ): Promise<{ board: BoardAggregate; seq: number; etag: string | null }> {
     const response = await this.request<Response>(apiPath`/boards/${id}`, {
       raw: true,
     });
@@ -762,7 +762,7 @@ export class JanosikClient {
           "Upgrade the Janosik server.",
       );
     }
-    return { board, seq };
+    return { board, seq, etag: response.headers.get("etag") };
   }
 
   /**

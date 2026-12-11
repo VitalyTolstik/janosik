@@ -240,7 +240,7 @@ root is configured. A confined root requires Linux x64 or arm64, a kernel
 with `openat2`, a mounted `/proc`, and `python3` on PATH. Confined writes
 also need `O_TMPFILE` and hard-link support on the target filesystem. MCP
 read-only mode disallows local writes. A container needs access to the intended
-mounted directory. See [filesystem tools](../../../mcp/README.md#filesystem-tools).
+mounted directory. See [filesystem tools](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#filesystem-tools).
 Symlink escapes and existing output files are refused. Choose a new destination instead of deleting
 an existing file to get past this refusal. Respect attachment size/type limits;
 if MIME inference fails, inspect the file and schema rather than inventing a type.

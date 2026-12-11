@@ -1291,7 +1291,11 @@ async function localPage(
   pageLimit: number,
   responseFormat: ResponseFormat,
 ): Promise<ToolResult> {
-  const { board: full, seq } = await client.getBoardWithSeq(request.boardId);
+  const {
+    board: full,
+    seq,
+    etag,
+  } = await client.getBoardWithSeq(request.boardId);
   if (
     request.epicId !== undefined &&
     !full.epics?.some((epic) => epic.id === request.epicId)
@@ -1315,8 +1319,8 @@ async function localPage(
   }
 
   const flat = flattenLocalBoard(sliced);
-  // Very old aggregate servers only expose the command sequence. Also pin
-  // ordering so an out-of-band archive cleanup cannot shift the local offset.
+  // Pin the full response validator when the server supplies it. Older
+  // servers still pin order and location to detect shifts in local offsets.
   const orderHash = createHash("sha256")
     .update(
       JSON.stringify(
@@ -1327,10 +1331,12 @@ async function localPage(
         ]),
       ),
     )
+    .update(etag ?? "")
     .digest("base64url");
   const revision = { seq, orderHash };
   checkCursorRevision(cursor, revision);
-  const consistency = scanConsistency(cursor, revision);
+  const consistency =
+    etag && cursor?.u !== true ? "revision" : scanConsistency(cursor, revision);
   const total = flat.length;
   const offset = cursor?.k === "local" ? cursor.o : 0;
   const blocked = blockedIds(full);

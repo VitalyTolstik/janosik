@@ -40,6 +40,7 @@ function respond(
 let boardSeq: number;
 let boardCardOrder: string[];
 let boardRevision: number;
+let aggregateEtag: string | null;
 let changeRevisionOnCardPage: boolean;
 let issuedCardNumber: number;
 let staleWrites: number;
@@ -829,6 +830,7 @@ async function fakeApi(
       200,
       {
         "X-Board-Seq": String(boardSeq),
+        ...(aggregateEtag ? { ETag: aggregateEtag } : {}),
       },
     );
   }
@@ -1498,6 +1500,7 @@ beforeEach(() => {
   boardSeq = 3;
   boardCardOrder = ["k1", "k2", "k3", "k4"];
   boardRevision = 1;
+  aggregateEtag = null;
   changeRevisionOnCardPage = false;
   issuedCardNumber = 0;
   staleWrites = 0;
@@ -5738,6 +5741,20 @@ describe("janosik_get_board pagination", () => {
     expect(calls.some((call) => call.path === "/boards/b1/summary")).toBe(
       false,
     );
+    aggregateEtag = 'W/"revision-a"';
+    const args = { boardId: "b1", epicId: "epic-1", limit: 1 };
+    const first = await client.callTool({
+      name: "janosik_get_board",
+      arguments: args,
+    });
+    expect(docOf(first).page.scan_consistency).toBe("revision");
+    aggregateEtag = 'W/"revision-b"';
+    const changed = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { ...args, cursor: docOf(first).page.next_cursor },
+    });
+    expect(changed.isError).toBe(true);
+    expect(changed.structuredContent).toMatchObject({ code: "board_changed" });
     await client.close();
   });
 
