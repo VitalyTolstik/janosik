@@ -29,3 +29,4 @@ export * from "./admin";
 export * from "./announcements";
 export * from "./mentions";
 export * from "./private-links";
+export * from "./log-journal";

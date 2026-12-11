@@ -590,11 +590,13 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const requestId = randomUUID();
+    res.setHeader("X-Request-Id", requestId);
     const started = Date.now();
     const method = req.method ?? "GET";
     const path = pathnameOf(req.url);
     let logSessionId: string | null = null;
     let logLevel: "debug" | "info" | "warn" = "info";
+    let logCode: string | undefined;
 
     try {
       if (path === null) {
@@ -998,7 +1000,16 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           );
         }
         if (method === "POST") {
-          const tracker = new ToolTracker();
+          const tracker = new ToolTracker((headers, status) => {
+            const upstreamRequestId = headers.get("x-request-id");
+            if (!upstreamRequestId) return;
+            logger.info(tracker.toolName ?? "upstream_response", {
+              requestId,
+              upstreamRequestId,
+              runId: headers.get("x-run-id") ?? undefined,
+              status,
+            });
+          });
           await toolRequestContext.run(tracker, async () => {
             try {
               await session.transport.handleRequest(req, res, body);
@@ -1045,6 +1056,8 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         return;
       }
       const status = error instanceof GatewayHttpError ? error.status : 500;
+      logCode =
+        error instanceof GatewayHttpError ? error.code : "internal_error";
       if (!(error instanceof GatewayHttpError)) {
         logger.error("request_failed", {
           requestId,
@@ -1085,6 +1098,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         method,
         path: path ?? undefined,
         status: res.statusCode,
+        code: logCode,
         durationMs: Date.now() - started,
         sessionId: logSessionId ?? undefined,
         clientIp: clientAddress(req, config.trustProxyHops),

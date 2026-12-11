@@ -100,7 +100,7 @@ export interface RealtimeOptions {
   /** The stream dropped (or stopped): the heartbeat pauses with it. */
   onDisconnected?: (boardId: string) => void;
   /** The stream was refused for good (401/403/404/410): the caller reacts. */
-  onFatal?: (boardId: string, status: number) => void;
+  onFatal?: (boardId: string, status: number, error: ApiError) => void;
   /**
    * The server refused this tab's presence id (`409 client_id_taken`, e.g. a
    * duplicated link): the caller must mint a new one. The stream is retried
@@ -227,7 +227,7 @@ export class BoardRealtime {
         }
         if (error instanceof ApiError && isFatal(error.status)) {
           this.boardId = null;
-          this.options.onFatal?.(boardId, error.status);
+          this.options.onFatal?.(boardId, error.status, error);
           return;
         }
       } finally {

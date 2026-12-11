@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { ScrollText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import type { AdminObservabilityDto } from "@janosik/shared";
 import { adminApi } from "./admin-client";
@@ -100,6 +102,14 @@ export function ObservabilityPage() {
       <PageHeader
         title={t("admin.observability.title")}
         subtitle={t("admin.observability.subtitle")}
+        actions={
+          <Button asChild size="sm" variant="outline">
+            <Link to="?tab=observability&view=logs">
+              <ScrollText aria-hidden />
+              {t("admin.journal.title")}
+            </Link>
+          </Button>
+        }
       />
 
       <Panel className="p-4">

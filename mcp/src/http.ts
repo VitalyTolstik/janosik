@@ -7,6 +7,11 @@
  * The stdio entry point (`dist/index.js`) is unchanged for desktop clients.
  */
 
+import {
+  journalEndpoint,
+  JournalTransport,
+  supportRequestId,
+} from "@janosik/shared";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +47,29 @@ export async function main(
     throw error;
   }
 
-  const logger = createLogger({ level: loaded.config.logLevel });
+  const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
+  const journal = new JournalTransport(endpoint, "mcp");
+  const logger = createLogger({
+    level: loaded.config.logLevel,
+    onEntry: endpoint
+      ? (level, event, fields) => {
+          journal.push({
+            level,
+            event,
+            requestId: supportRequestId(fields.requestId),
+            upstreamRequestId: supportRequestId(fields.upstreamRequestId),
+            runId: supportRequestId(fields.runId),
+            code: typeof fields.code === "string" ? fields.code : undefined,
+            status:
+              typeof fields.status === "number" ? fields.status : undefined,
+            durationMs:
+              typeof fields.durationMs === "number"
+                ? fields.durationMs
+                : undefined,
+          });
+        }
+      : undefined,
+  });
   if (loaded.ignoredSharedToken) {
     logger.warn("shared_token_env_ignored", {
       variable: "JANOSIK_TOKEN",
@@ -67,6 +94,7 @@ export async function main(
     logger.info("shutdown_signal", { signal });
     void gateway
       .close(signal)
+      .then(() => journal.flush())
       .then(() => process.exit(0))
       .catch((error: unknown) => {
         logger.error("shutdown_failed", {

@@ -112,6 +112,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Log journal tests
+        if: needs.ci-scope.outputs.docs_only != 'true'
+        run: node --test log-journal/store.test.mjs
+
       - name: Shared tests (with coverage gate)
         if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run test:coverage -w shared

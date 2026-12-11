@@ -1,4 +1,8 @@
 import {
+  failureDiagnostics,
+  type FailureDiagnostics,
+} from "@/utils/failure-diagnostics";
+import {
   createContext,
   startTransition,
   useCallback,
@@ -221,6 +225,7 @@ interface BoardStateValue {
    * and `error` for other failed loads. Always `ready` in local mode.
    */
   syncStatus: "loading" | "ready" | "error" | "maintenance";
+  syncFailure?: FailureDiagnostics;
 }
 
 /**
@@ -546,6 +551,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<BoardStateValue["syncStatus"]>(
     serverMode ? "loading" : "ready",
   );
+  const [syncFailure, setSyncFailure] = useState<FailureDiagnostics>();
   const [pendingBoardCount, setPendingBoardCount] = useState(0);
   const [partialBoardList, setPartialBoardList] = useState(false);
   const [disconnectedBoardId, setDisconnectedBoardId] = useState<string | null>(
@@ -2000,6 +2006,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         if (cancelled || !aliveRef.current) return;
+        setSyncFailure(failureDiagnostics(error));
         setSyncStatus(
           error instanceof ApiError && error.maintenance
             ? "maintenance"
@@ -3287,6 +3294,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         board?.id !== undefined && readModelPartialBoards.has(board.id),
       dataIssue,
       syncStatus,
+      syncFailure,
     }),
     [
       board,
@@ -3299,6 +3307,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       readModelPartialBoards,
       dataIssue,
       syncStatus,
+      syncFailure,
       archiveBatch,
     ],
   );

@@ -20,6 +20,11 @@ const SecurityPage = lazy(() =>
     default: module.SecurityPage,
   })),
 );
+const JournalPage = lazy(() =>
+  import("../JournalPage").then(({ JournalPage }) => ({
+    default: JournalPage,
+  })),
+);
 const DemoPage = lazy(() =>
   import("../DemoPage").then((module) => ({ default: module.DemoPage })),
 );
@@ -67,7 +72,11 @@ export function SettingsHubPage() {
         ) : tab === "traffic" ? (
           <TrafficSettingsPage />
         ) : tab === "observability" ? (
-          <ObservabilityPage />
+          params.get("view") === "logs" ? (
+            <JournalPage />
+          ) : (
+            <ObservabilityPage />
+          )
         ) : tab === "demo" ? (
           <DemoPage />
         ) : (

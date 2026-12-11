@@ -1,3 +1,4 @@
+import { supportRequestId } from "@janosik/shared";
 import type {
   ActivityFeedPage,
   ApiErrorEnvelope,
@@ -119,6 +120,7 @@ export class ApiError extends Error {
      * (TASK-86).
      */
     readonly clientSide = false,
+    private readonly responseRequestId?: string | null,
   ) {
     super(message ?? ApiError.describe(status, body));
     this.name = "ApiError";
@@ -167,7 +169,10 @@ export class ApiError extends Error {
   /** TASK-166.4: correlation id shared with `X-Request-Id` and the server log. */
   get requestId(): string | undefined {
     const body = this.body as { requestId?: unknown } | null;
-    return typeof body?.requestId === "string" ? body.requestId : undefined;
+    return (
+      supportRequestId(this.responseRequestId) ??
+      supportRequestId(body?.requestId)
+    );
   }
 
   /** TASK-166.4: the server's current version on a conflict, when supplied. */
@@ -317,6 +322,7 @@ export class ApiClient {
   private accessToken: string | null = null;
   private refreshPromise: Promise<AuthResponseDto | null> | null = null;
   private refreshFailure: RefreshFailureReason | null = null;
+  private refreshRequestId?: string;
   /**
    * Bumped whenever a session is established or dropped (login/register/
    * logout/clear). A refresh that started before the bump is stale and must
@@ -951,14 +957,24 @@ export class ApiClient {
     return this.refreshFailure;
   }
 
+  getRefreshRequestId(): string | undefined {
+    return this.refreshRequestId;
+  }
+
   getTransientRefreshError(): ApiError | null {
     switch (this.refreshFailure) {
       case "offline":
         return new ApiError(0, null);
       case "server":
-        return new ApiError(503, null);
+        return new ApiError(503, null, undefined, false, this.refreshRequestId);
       case "rateLimited":
-        return new ApiError(429, { code: "rate_limited" });
+        return new ApiError(
+          429,
+          { code: "rate_limited" },
+          undefined,
+          false,
+          this.refreshRequestId,
+        );
       default:
         return null;
     }
@@ -982,6 +998,7 @@ export class ApiClient {
 
   private async runRefresh(): Promise<AuthResponseDto | null> {
     this.refreshFailure = null;
+    this.refreshRequestId = undefined;
     // A view-as tab must never rotate into the master session (TASK-85).
     if (this.impersonating) return null;
     // A failed offline logout leaves the server cookie alive; do not let a
@@ -1005,6 +1022,7 @@ export class ApiClient {
       if (epoch !== this.sessionEpoch) return null;
       this.accessToken = null;
       if (error instanceof ApiError) {
+        this.refreshRequestId = error.requestId;
         this.refreshFailure = error.offline
           ? "offline"
           : error.status === 429
@@ -1849,7 +1867,14 @@ export class ApiClient {
           this.onAuthLost?.();
         }
       }
-      if (!response.ok) throw new ApiError(response.status, null);
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          null,
+          undefined,
+          false,
+          response.headers.get("x-request-id"),
+        );
       return response;
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -1939,17 +1964,36 @@ export class ApiClient {
     try {
       text = await response.text();
     } catch {
-      throw new ApiError(0, null);
+      throw new ApiError(
+        0,
+        null,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
     }
     let parsed: unknown = undefined;
     if (text !== "") {
       try {
         parsed = JSON.parse(text) as unknown;
       } catch {
-        throw new ApiError(response.status, null, "Invalid JSON from the API");
+        throw new ApiError(
+          response.status,
+          null,
+          "Invalid JSON from the API",
+          false,
+          response.headers.get("x-request-id"),
+        );
       }
     }
-    if (!response.ok) throw new ApiError(response.status, parsed);
+    if (!response.ok)
+      throw new ApiError(
+        response.status,
+        parsed,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
     return { data: parsed as T, headers: response.headers };
   }
 }

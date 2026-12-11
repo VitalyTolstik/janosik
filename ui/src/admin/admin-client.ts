@@ -48,6 +48,8 @@ import type {
   AdminFeatureFlagDto,
   AdminImpersonationDto,
   AdminObservabilityDto,
+  JournalPage,
+  JournalQuery,
   AdminOpsSettingsDto,
   AdminPromoteUserResponse,
   AdminResendVerificationResponse,
@@ -925,6 +927,14 @@ export class AdminApiClient {
 
   // -------------------------------------------- observability (TASK-64)
 
+  getJournal(query: JournalQuery): Promise<JournalPage> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) params.set(key, value);
+    }
+    return this.request<JournalPage>("/admin/observability/logs?" + params);
+  }
+
   getObservability(): Promise<AdminObservabilityDto> {
     return this.request<AdminObservabilityDto>("/admin/observability");
   }
@@ -1042,10 +1052,23 @@ export class AdminApiClient {
       try {
         parsed = JSON.parse(text) as unknown;
       } catch {
-        throw new ApiError(response.status, null, "Invalid JSON from the API");
+        throw new ApiError(
+          response.status,
+          null,
+          "Invalid JSON from the API",
+          false,
+          response.headers.get("x-request-id"),
+        );
       }
     }
-    if (!response.ok) throw new ApiError(response.status, parsed);
+    if (!response.ok)
+      throw new ApiError(
+        response.status,
+        parsed,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
     return parsed as T;
   }
 }

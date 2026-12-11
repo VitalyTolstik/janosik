@@ -5,6 +5,7 @@ import {
   type NestModule,
 } from "@nestjs/common";
 import { RequestLogMiddleware } from "./request-log.middleware";
+import { JournalService } from "./journal.service";
 import { RequestLogService } from "./request-log";
 import { TrafficMiddleware } from "./traffic.middleware";
 import { TrafficService } from "./traffic.service";
@@ -21,8 +22,13 @@ import { TrafficService } from "./traffic.service";
  */
 @Global()
 @Module({
-  providers: [TrafficService, RequestLogService, RequestLogMiddleware],
-  exports: [TrafficService, RequestLogService],
+  providers: [
+    JournalService,
+    TrafficService,
+    RequestLogService,
+    RequestLogMiddleware,
+  ],
+  exports: [JournalService, TrafficService, RequestLogService],
 })
 export class TrafficModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

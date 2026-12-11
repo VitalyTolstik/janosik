@@ -456,8 +456,21 @@ the desired release. If the release changes Compose, also download its matching
 
 ### Logs
 
+Open **Master panel → Settings → Observability → Logs** for recent API and MCP
+events, retained file sizes, and searches by an exact support code. A support
+code comes from the failed API response. Exact searches include all retained
+records regardless of the period filter.
+
+The Compose stack runs `log-journal` in a separate process on a private
+network. Its persistent `janosik-journal` volume holds up to **10 files of
+100 MiB each**, including the active file. On rotation, only the oldest file
+is removed. Event indexes are stored in the same files. The size limit applies
+to retained files and excludes transient SQLite transaction data.
+
 ```bash
-docker compose logs -f app        # follow
+docker compose ps log-journal
+docker compose restart log-journal  # if the admin journal reports an outage
+docker compose logs -f app          # container output
 docker compose logs --tail=200 app
 ```
 

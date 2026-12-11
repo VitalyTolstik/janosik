@@ -97,6 +97,7 @@ test(
     const config = composeConfig(baseArgs, { PORT: "3000" });
     assert.deepEqual(Object.keys(config.services).sort(), [
       "app",
+      "log-journal",
       "postgres",
       "redis",
     ]);
@@ -115,11 +116,37 @@ test(
 );
 
 test(
+  "log journal is private, persistent and independent of API startup",
+  { skip: !docker },
+  () => {
+    const config = composeConfig([...baseArgs, "--profile", "mcp"]);
+    const journal = config.services["log-journal"];
+    assert.equal((journal.ports ?? []).length, 0);
+    assert.equal(config.networks.journal.internal, true);
+    assert.deepEqual(Object.keys(journal.networks), ["journal"]);
+    assert.deepEqual(Object.keys(config.services.app.networks).sort(), [
+      "default",
+      "journal",
+    ]);
+    assert.deepEqual(Object.keys(config.services.mcp.networks).sort(), [
+      "default",
+      "journal",
+    ]);
+    assert.equal(config.services.app.depends_on["log-journal"], undefined);
+    assert.equal(journal.volumes[0].source, "janosik-journal");
+    assert.equal(journal.volumes[0].target, "/data/journal");
+    assert.equal(journal.read_only, true);
+    assert.equal(journal.user, "node");
+    assert.equal(journal.logging.driver, "local");
+  },
+);
+
+test(
   "API_REPLICAS does not affect the base single-container stack",
   { skip: !docker },
   () => {
     const config = composeConfig(baseArgs, { API_REPLICAS: "4" });
-    assert.equal(Object.keys(config.services).length, 3);
+    assert.equal(Object.keys(config.services).length, 4);
     assert.equal(config.services.app.deploy, undefined);
     assert.equal(config.services.app.ports[0].published, "3000");
   },
@@ -135,6 +162,7 @@ test(
     });
     assert.deepEqual(Object.keys(config.services).sort(), [
       "app",
+      "log-journal",
       "migrate",
       "postgres",
       "proxy",

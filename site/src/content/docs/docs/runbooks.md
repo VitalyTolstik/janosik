@@ -114,6 +114,21 @@ configuration, then verify readiness, board data and files before reopening
 traffic. Writes made after the backup are lost: communicate the recovery point
 and keep the failed deployment's data separately if needed for investigation.
 
+## Service logs
+
+Open **Master panel → Settings → Observability → Logs**. Paste the support
+code from the error screen to find its API request and related MCP entries
+across the retained journal. Use the storage panel to see file sizes, the
+available period and the last rotation.
+
+Compose runs the collector as `log-journal` on a private network. The
+`janosik-journal` volume keeps **10 files of up to 100 MiB**, including the
+active file. When the next file is created, the oldest one is removed. If
+the collector is unavailable, the app continues serving requests and reports
+delivery losses. Check `docker compose ps log-journal` and restart the
+collector with `docker compose restart log-journal`. Console output is
+available through `docker compose logs app`.
+
 ## Upgrade
 
 Migrations run automatically when the app container starts. For the first

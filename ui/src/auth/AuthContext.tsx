@@ -57,6 +57,7 @@ export interface AuthValue {
   user: AuthUserDto | null;
   /** Set only while `status === "unavailable"`. */
   bootError?: BootError | null;
+  bootRequestId?: string;
   sessionExpired?: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (
@@ -124,6 +125,7 @@ export function AuthProvider({
   );
   const [user, setUser] = useState<AuthUserDto | null>(null);
   const [bootError, setBootError] = useState<BootError | null>(null);
+  const [bootRequestId, setBootRequestId] = useState<string>();
   const [sessionExpired, setSessionExpired] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
   const bootTimerRef = useRef<number | null>(null);
@@ -166,6 +168,7 @@ export function AuthProvider({
       const failure = api.getRefreshFailure();
       if (failure && failure !== "anonymous") {
         setBootError(failure);
+        setBootRequestId(api.getRefreshRequestId());
         setStatus("unavailable");
         return;
       }
@@ -198,6 +201,7 @@ export function AuthProvider({
       bootTimerRef.current = null;
       if (cancelled) return;
       setBootError("timeout");
+      setBootRequestId(undefined);
       setStatus("unavailable");
     }, bootTimeoutMs);
 
@@ -393,6 +397,7 @@ export function AuthProvider({
       status,
       user,
       bootError,
+      bootRequestId,
       sessionExpired,
       login,
       register,
@@ -406,6 +411,7 @@ export function AuthProvider({
       status,
       user,
       bootError,
+      bootRequestId,
       sessionExpired,
       login,
       register,

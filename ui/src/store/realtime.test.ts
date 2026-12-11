@@ -159,7 +159,8 @@ describe("BoardRealtime", () => {
   });
 
   it("does not reconnect after a fatal answer", async () => {
-    const open = vi.fn().mockRejectedValue(new ApiError(403, null));
+    const failure = new ApiError(403, { requestId: "request-403" });
+    const open = vi.fn().mockRejectedValue(failure);
     const onFatal = vi.fn();
     const realtime = new BoardRealtime({
       open,
@@ -173,7 +174,7 @@ describe("BoardRealtime", () => {
     await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(open).toHaveBeenCalledTimes(1);
-    expect(onFatal).toHaveBeenCalledWith("b-1", 403);
+    expect(onFatal).toHaveBeenCalledWith("b-1", 403, failure);
     realtime.stop();
   });
 

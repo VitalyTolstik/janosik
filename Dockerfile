@@ -95,10 +95,11 @@ COPY --from=backend-build /app/backend/scripts ./backend/scripts
 COPY --from=ui-build /app/ui/dist ./public
 COPY --from=site-build /app/site/dist ./site
 COPY deploy/errors ./deploy/errors
+COPY log-journal/store.mjs log-journal/server.mjs ./log-journal/
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh \
-  && mkdir -p /data/uploads \
-  && chown node:node /data/uploads
+  && mkdir -p /data/uploads /data/journal \
+  && chown node:node /data/uploads /data/journal
 
 # Serve the built frontends from the API process; store blobs on a volume.
 ENV STATIC_DIR=/app/public

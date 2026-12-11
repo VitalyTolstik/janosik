@@ -1,14 +1,17 @@
 import { RotateCcw, Wrench } from "lucide-react";
 
 import { ServiceFallback } from "@/components/errors/ServiceFallback";
+import type { FailureDiagnostics } from "@/utils/failure-diagnostics";
 import { useI18n } from "@/i18n";
 
 export function WorkspaceUnavailable({
   reason,
   onRetry,
+  failure = { kind: "api" },
 }: {
   reason: "maintenance" | "boards";
   onRetry: () => void;
+  failure?: FailureDiagnostics;
 }) {
   const { t } = useI18n();
   const maintenance = reason === "maintenance";
@@ -21,6 +24,7 @@ export function WorkspaceUnavailable({
       testId={maintenance ? "maintenance-screen" : "boards-unavailable"}
       retryTestId="sync-retry"
       onRetry={onRetry}
+      failure={failure}
       illustration={
         <div className="service-fallback-board-art" aria-hidden="true">
           <div className="service-fallback-board-outline" />

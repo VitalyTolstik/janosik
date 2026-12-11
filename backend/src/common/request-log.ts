@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
+import { JournalService } from "./journal.service";
 import { env } from "@/config/env";
 import type {
   BackpressureKind,
@@ -28,6 +29,9 @@ export interface RequestLogEntry {
   runId?: string;
   approvalId?: string;
   operation?: OperationKind;
+  commandId?: string;
+  action?: string;
+  code?: string;
   /** A held ready/work poll; its duration is not user-facing latency. */
   longPoll?: boolean;
   rateLimit?: {
@@ -48,6 +52,22 @@ export interface LoggedRequest extends Request, RateLimitedRequest {
   agentSession?: AgentSessionContext;
   boardMembership?: { boardId?: string };
   user?: { id?: string };
+}
+
+const responseDiagnostics = new WeakMap<
+  Response,
+  { commandId?: string; action?: string; code?: string }
+>();
+
+export function markRequestLog(
+  response: Response | undefined,
+  fields: { commandId?: string; action?: string; code?: string },
+): void {
+  if (response)
+    responseDiagnostics.set(response, {
+      ...responseDiagnostics.get(response),
+      ...fields,
+    });
 }
 
 const MAX_RECENT = 200;
@@ -159,6 +179,7 @@ export function buildRequestLogEntry(
     status: response.statusCode,
     durationMs: Math.max(0, at - startedAt),
     actorType,
+    ...responseDiagnostics.get(response),
   };
   if (userId !== undefined) entry.actorId = userId;
   if (boardId !== undefined) entry.boardId = boardId;
@@ -206,7 +227,10 @@ export class RequestLogService {
   private readonly logger = new Logger("HttpRequest");
   private readonly recent: RequestLogEntry[] = [];
 
-  constructor(private readonly traffic: TrafficService) {}
+  constructor(
+    private readonly traffic: TrafficService,
+    private readonly journal?: JournalService,
+  ) {}
 
   record(entry: RequestLogEntry): void {
     this.recent.push(entry);
@@ -235,7 +259,34 @@ export class RequestLogService {
       ...(entry.operation !== undefined ? { operation: entry.operation } : {}),
     });
     if (env.NODE_ENV !== "test") {
-      this.logger.log(toRequestLogLine(entry));
+      this.logger.log(
+        env.NODE_ENV === "production" ? entry : toRequestLogLine(entry),
+      );
+    }
+    if (
+      entry.path !== "/api/v1/admin/observability/logs" &&
+      !(entry.status < 400 && entry.path.startsWith("/api/v1/health"))
+    ) {
+      this.journal?.push({
+        level:
+          entry.backpressure || entry.rateLimited
+            ? "warn"
+            : entry.status >= 500
+              ? "error"
+              : entry.status >= 400
+                ? "warn"
+                : "info",
+        event:
+          entry.action ??
+          entry.operation ??
+          "http." + entry.method.toLowerCase(),
+        requestId: entry.requestId,
+        commandId: entry.commandId,
+        runId: entry.runId,
+        code: entry.code,
+        status: entry.status,
+        durationMs: entry.durationMs,
+      });
     }
   }
 

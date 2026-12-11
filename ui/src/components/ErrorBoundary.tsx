@@ -2,6 +2,10 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  failureDiagnostics,
+  type FailureDiagnostics,
+} from "@/utils/failure-diagnostics";
 import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import type { BoardState } from "@janosik/shared";
@@ -60,6 +64,7 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   failed: boolean;
   confirmingReset: boolean;
+  failure?: FailureDiagnostics;
 }
 
 export class ErrorBoundary extends Component<
@@ -68,8 +73,8 @@ export class ErrorBoundary extends Component<
 > {
   state: ErrorBoundaryState = { failed: false, confirmingReset: false };
 
-  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): Partial<ErrorBoundaryState> {
+    return { failed: true, failure: failureDiagnostics(error) };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -103,6 +108,7 @@ export class ErrorBoundary extends Component<
       return (
         <ErrorFallback
           confirmingReset={this.state.confirmingReset}
+          failure={this.state.failure}
           onConfirmingResetChange={(confirmingReset) =>
             this.setState({ confirmingReset })
           }
@@ -181,9 +187,11 @@ function resetAppData(): void {
 function ErrorFallback({
   confirmingReset,
   onConfirmingResetChange,
+  failure,
 }: {
   confirmingReset: boolean;
   onConfirmingResetChange: (confirming: boolean) => void;
+  failure?: FailureDiagnostics;
 }) {
   const handleReset = () => {
     downloadDataBeforeReset();
@@ -193,6 +201,7 @@ function ErrorFallback({
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   return (
     <ErrorScreen
+      failure={failure}
       recovery={
         <Button
           variant="ghost"

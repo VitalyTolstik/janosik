@@ -97,8 +97,14 @@ function LegacyRedirect({ to, tab }: { to: string; tab?: string }) {
 function AdminGate() {
   const t = useAdminT();
   const { t: translate } = useI18n();
-  const { status, recovering, recoveryFailed, retryRefresh, signIn } =
-    useAdminAuth();
+  const {
+    status,
+    recovering,
+    recoveryFailed,
+    recoveryFailure,
+    retryRefresh,
+    signIn,
+  } = useAdminAuth();
 
   if (status === "boot") {
     if (recoveryFailed !== null) {
@@ -119,6 +125,7 @@ function AdminGate() {
                 : "admin.boot.failed.unavailable",
             )}
             onRetry={retryRefresh}
+            failure={recoveryFailure}
             secondaryAction={
               <Button
                 className="h-11 w-full rounded-xl sm:w-auto"

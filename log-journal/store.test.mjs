@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  DEFAULT_SEGMENT_BYTES,
+  DEFAULT_SEGMENT_COUNT,
+  JournalStore,
+  parseQuery,
+} from "./store.mjs";
+import { createJournalServer } from "./server.mjs";
+
+function withDirectory(t) {
+  const directory = mkdtempSync(join(tmpdir(), "janosik-journal-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+const entry = (requestId, others = {}) => ({
+  source: "api",
+  level: "warn",
+  event: "move_card",
+  code: "version_conflict",
+  requestId,
+  status: 409,
+  durationMs: 42,
+  ...others,
+});
+
+test("collector accepts bounded, sanitized JSON and exact cross-source lookup", async (t) => {
+  let clock = 100;
+  const store = new JournalStore(withDirectory(t), { now: () => clock });
+  const server = createJournalServer(store);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/records`;
+  const send = async (payload) => {
+    const response = await fetch(url, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(
+    await send([
+      entry("req-old", {
+        headers: { authorization: "Bearer secret" },
+        message: "raw-error",
+      }),
+      entry("jnk_secret", { source: "mcp", upstreamRequestId: "req-old" }),
+      entry("reject", { event: "Bearer secret" }),
+    ]),
+    { accepted: 2 },
+  );
+  clock = 200;
+  for (let i = 0; i < 2; i++) {
+    await send(Array.from({ length: 32 }, (_, j) => entry(`req-${i}-${j}`)));
+  }
+  const picked = await (
+    await fetch(url + "?requestId=req-old&since=150&level=info")
+  ).json();
+  assert.equal(picked.records.length, 2);
+  assert.equal(picked.records[0].requestId, undefined);
+  assert.equal(picked.records[1].requestId, "req-old");
+  assert.doesNotMatch(JSON.stringify(picked), /secret|raw-error/);
+  const recent = await (await fetch(url + "?since=150")).json();
+  assert.equal(recent.records.length, 50);
+  assert.ok(recent.nextCursor);
+  const older = await (
+    await fetch(url + "?since=150&cursor=" + recent.nextCursor)
+  ).json();
+  assert.equal(older.records.length, 14);
+  assert.equal(older.nextCursor, null);
+  assert.equal(
+    new Set([...recent.records, ...older.records].map((row) => row.id)).size,
+    64,
+  );
+  assert.equal((await fetch(url + "?cursor=bad")).status, 400);
+});
+
+function verifyRotation(t, fullSize) {
+  const directory = withDirectory(t);
+  const maxBytes = fullSize ? DEFAULT_SEGMENT_BYTES : 96 * 1024;
+  let clock = 200;
+  let store = new JournalStore(directory, { maxBytes, now: () => ++clock });
+  let line = 0;
+  t.after(() => store.close());
+
+  function fillThenRotate(name) {
+    const active = store.active;
+    if (fullSize) {
+      // Occupy real SQLite pages to exercise the exact 100 MiB file limit
+      // without manufacturing millions of events. Every rotation still
+      // happens via regular appends under SQLite's configured page limit.
+      active.db.exec("CREATE TABLE rotation_fixture (padding BLOB)");
+      const pages = active.db.prepare("PRAGMA page_count").get().page_count;
+      const available = maxBytes - (pages + 96) * 4096;
+      active.db
+        .prepare("INSERT INTO rotation_fixture VALUES (zeroblob(?))")
+        .run(available);
+    }
+    while (store.active.number === active.number) {
+      assert.ok(line < 30000, "expected a real file rotation");
+      store.append(
+        Array.from({ length: 24 }, () =>
+          entry(name, {
+            commandId: `cmd-${++line}-` + "x".repeat(90),
+            runId: "run-" + "y".repeat(110),
+          }),
+        ),
+      );
+    }
+  }
+
+  store.append([entry("very-first")]);
+  for (let i = 2; i <= DEFAULT_SEGMENT_COUNT; i++)
+    fillThenRotate(`segment-${i}`);
+  const query = parseQuery(new URLSearchParams());
+  const before = store.list(query);
+  assert.equal(before.storage.files.length, 10);
+  assert.ok(
+    before.storage.files.some(
+      (file) => file.name === "journal-0000000001.sqlite",
+    ),
+  );
+  const fileSizes = before.storage.files.map(
+    (file) => statSync(join(directory, file.name)).size,
+  );
+  assert.ok(fileSizes.every((size) => size <= maxBytes));
+  assert.equal(
+    before.storage.usedBytes,
+    fileSizes.reduce((sum, size) => sum + size, 0),
+  );
+  const oldest = before.storage.oldestAt;
+  const firstInSecondFile = store.list(
+    parseQuery(new URLSearchParams("requestId=segment-2")),
+  );
+  assert.ok(firstInSecondFile.records.some((row) => row.id.startsWith("2:")));
+  fillThenRotate("newest");
+  const after = store.list(query);
+  assert.equal(after.storage.files.length, 10);
+  assert.deepEqual(
+    after.storage.files.slice(1).map((file) => file.name),
+    before.storage.files.slice(0, -1).map((file) => file.name),
+  );
+  assert.ok(after.storage.oldestAt > oldest);
+  assert.equal(after.storage.files[0].name, "journal-0000000011.sqlite");
+  assert.equal(
+    store.list(parseQuery(new URLSearchParams("requestId=very-first"))).records
+      .length,
+    0,
+  );
+  assert.ok(
+    store.list(parseQuery(new URLSearchParams("requestId=segment-2"))).records
+      .length > 0,
+  );
+  store.close();
+  store = new JournalStore(directory, { maxBytes, now: () => ++clock });
+  assert.deepEqual(store.list(query), after);
+  if (fullSize) {
+    assert.equal(maxBytes, 104_857_600);
+    assert.ok(after.storage.usedBytes >= 9 * maxBytes * 0.99);
+    console.log(
+      `Verified 10 × ${maxBytes} bytes, ${after.storage.usedBytes} retained; only segment 1 evicted.`,
+    );
+  }
+}
+
+test("rotation keeps the newest ten files and survives restart", (t) =>
+  verifyRotation(t, false));
+test(
+  "production rotation uses the actual 100 MiB × 10 limit",
+  {
+    skip: process.env.JANOSIK_TEST_FULL_JOURNAL !== "1",
+  },
+  (t) => verifyRotation(t, true),
+);

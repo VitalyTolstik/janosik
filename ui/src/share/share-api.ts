@@ -30,10 +30,24 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     try {
       parsed = JSON.parse(text) as unknown;
     } catch {
-      if (response.ok) throw new ApiError(response.status, null, "Bad JSON");
+      if (response.ok)
+        throw new ApiError(
+          response.status,
+          null,
+          "Bad JSON",
+          false,
+          response.headers.get("x-request-id"),
+        );
     }
   }
-  if (!response.ok) throw new ApiError(response.status, parsed);
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      parsed,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
   return parsed as T;
 }
 
@@ -66,7 +80,13 @@ export async function openPublicEvents(
     throw new ApiError(0, null);
   });
   if (!response.ok || response.body === null) {
-    throw new ApiError(response.status, null);
+    throw new ApiError(
+      response.status,
+      null,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
   }
   return response.body;
 }

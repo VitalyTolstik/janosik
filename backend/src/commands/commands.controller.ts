@@ -32,6 +32,7 @@ import {
   normalizeIdempotencyKey,
 } from "@/common/idempotency.service";
 import { MembershipGuard } from "@/common/membership.guard";
+import { markRequestLog } from "@/common/request-log";
 import { env } from "@/config/env";
 import { sseHardLimitBytes } from "@/realtime/sse-frames";
 import { CommandsService } from "./commands.service";
@@ -72,6 +73,13 @@ export class CommandsController {
     @Headers("idempotency-key") rawKey?: string,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CommandResponse> {
+    markRequestLog(res, {
+      commandId: dto.commandId,
+      action:
+        typeof dto.action.type === "string"
+          ? dto.action.type.toLowerCase()
+          : undefined,
+    });
     const apply = async (): Promise<CommandResponse> => {
       const response = await this.commands.apply(id, user.id, dto, {
         actorType: actorTypeOf(principal),
@@ -140,6 +148,14 @@ export class CommandsController {
     @Body() dto: CreateCommandBatchDto,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CommandBatchResponse> {
+    const single = dto.commands.length === 1 ? dto.commands[0] : undefined;
+    markRequestLog(res, {
+      commandId: single?.commandId,
+      action:
+        typeof single?.action.type === "string"
+          ? single.action.type.toLowerCase()
+          : "commands.batch",
+    });
     const results = await this.commands.applyBatch(id, user.id, dto.commands, {
       actorType: actorTypeOf(principal),
       actorRole: membership.role,

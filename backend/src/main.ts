@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { Logger } from "@nestjs/common";
+import { ConsoleLogger, Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { demoResetBoot, env } from "@/config/env";
@@ -13,6 +13,8 @@ import { prepareRuntimeSite } from "@/common/runtime-site";
 import { appBasePrefix } from "@/common/ui-base";
 
 async function bootstrap(): Promise<void> {
+  const logger = new ConsoleLogger({ json: env.NODE_ENV === "production" });
+  Logger.overrideLogger(logger);
   // TASK-38a: refuse a production boot that would silently break cookies.
   assertBootSecurity((message) => Logger.warn(message, "Bootstrap"));
   // TASK-200.12: one Node process is a complete install. Replicas need the
@@ -26,7 +28,9 @@ async function bootstrap(): Promise<void> {
       "Bootstrap",
     );
   }
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger,
+  });
   await assertAllBoardPrefixesReserved(app.get(PrismaService));
   const siteDir = prepareRuntimeSite(env.SITE_DIR, env.PUBLIC_ORIGIN);
   setupApp(app, { siteDir });
@@ -40,7 +44,7 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
   if (demoResetBoot) await app.listen(env.PORT, "127.0.0.1");
   else await app.listen(env.PORT);
-  console.log(`janosik API listening on http://localhost:${env.PORT}`);
+  Logger.log(`Janosik API listening on port ${env.PORT}`, "Bootstrap");
 }
 
 void bootstrap();

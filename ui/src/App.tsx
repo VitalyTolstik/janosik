@@ -42,7 +42,11 @@ import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { ErrorScreen } from "@/components/errors/ErrorScreen";
+import {
+  failureDiagnostics,
+  type FailureDiagnostics,
+} from "@/utils/failure-diagnostics";
+import { RouteErrorScreen } from "@/components/errors/ErrorScreen";
 import { WorkspaceUnavailable } from "@/components/errors/WorkspaceUnavailable";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { Button } from "@/components/ui/button";
@@ -403,7 +407,7 @@ function BoardKeyRoute({
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState<FailureDiagnostics>();
   const [attempt, setAttempt] = useState(0);
   const usesCardApi = target === "card" && isApiEnabled();
   const localId =
@@ -453,7 +457,7 @@ function BoardKeyRoute({
           ) {
             finish(undefined);
           } else {
-            setUnavailable(true);
+            setUnavailable(failureDiagnostics(error));
           }
         },
       );
@@ -479,8 +483,9 @@ function BoardKeyRoute({
   return unavailable ? (
     <WorkspaceUnavailable
       reason="boards"
+      failure={unavailable}
       onRetry={() => {
-        setUnavailable(false);
+        setUnavailable(undefined);
         setAttempt((previous) => previous + 1);
       }}
     />
@@ -561,7 +566,7 @@ function BoardNotices() {
  * empty board list (TASK-29).
  */
 function BoardShell() {
-  const { syncStatus } = useBoard();
+  const { syncStatus, syncFailure } = useBoard();
 
   if (syncStatus === "loading") {
     return (
@@ -578,6 +583,7 @@ function BoardShell() {
         <BoardNotices />
         <WorkspaceUnavailable
           reason={syncStatus === "maintenance" ? "maintenance" : "boards"}
+          failure={syncFailure}
           onRetry={() => window.location.reload()}
         />
       </>
@@ -788,7 +794,7 @@ function GlobalWorkspacePanel({
  * from the signup email is presented.
  */
 function AppGate() {
-  const { status, user, bootError } = useAuth();
+  const { status, user, bootError, bootRequestId } = useAuth();
   const location = useLocation();
   // Read the returning-profile hint once per app mount; a full reload is the
   // only way back to `boot`, so it cannot change while this gate is mounted.
@@ -853,6 +859,7 @@ function AppGate() {
       ) : (
         <BootUnavailable
           reason={bootError ?? "server"}
+          requestId={bootRequestId}
           onRetry={() => window.location.reload()}
         />
       )}
@@ -894,7 +901,7 @@ export function createAppRouter() {
     [
       {
         path: "*",
-        errorElement: <ErrorScreen />,
+        errorElement: <RouteErrorScreen />,
         element: (
           <UpdateAvailabilityProvider>
             <Suspense fallback={<RouteSplash />}>

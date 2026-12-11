@@ -1,6 +1,17 @@
 import { AlertCircle, ArrowLeft, RotateCcw } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { useRouteError } from "react-router-dom";
+import {
+  failureDiagnostics,
+  type FailureDiagnostics,
+} from "@/utils/failure-diagnostics";
+import { SupportDiagnostics } from "./SupportDiagnostics";
+
+export function RouteErrorScreen() {
+  return <ErrorScreen failure={failureDiagnostics(useRouteError())} />;
+}
+
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { reloadAfterRecovery } from "@/pwa/register-sw";
@@ -9,9 +20,11 @@ import { APP_BASE } from "@/utils/app-path";
 export function ErrorScreen({
   recovery,
   confirmation,
+  failure = { kind: "browser" },
 }: {
   recovery?: ReactNode;
   confirmation?: ReactNode;
+  failure?: FailureDiagnostics;
 }) {
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -89,6 +102,7 @@ export function ErrorScreen({
                 </a>
               </Button>
             </div>
+            <SupportDiagnostics failure={failure} />
             {recovery}
           </>
         )}

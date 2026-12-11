@@ -63,6 +63,11 @@ if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
   "${compose[@]}" run --rm migrate
 fi
 
+echo "janosik: starting the log journal"
+if ! "${compose[@]}" up -d --no-deps log-journal; then
+  echo "janosik: log journal unavailable; the API rollout will continue" >&2
+fi
+
 echo "janosik: re-creating the API replicas (${replicas:-overlay default}), waiting for health"
 echo "janosik: note: plain Compose replaces the service as a unit; a short API gap is possible" >&2
 "${compose[@]}" up -d --no-deps app --wait

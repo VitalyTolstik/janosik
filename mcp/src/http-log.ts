@@ -26,6 +26,7 @@ export interface LoggerOptions {
   /** Defaults to stderr; stdout is kept free for protocol/tooling. */
   stream?: { write(chunk: string): unknown };
   now?: () => Date;
+  onEntry?: (level: LogLevel, event: string, fields: LogFields) => void;
 }
 
 const LEVEL_RANK: Record<LogLevel, number> = {
@@ -88,6 +89,7 @@ export function createLogger(options: LoggerOptions = {}): Logger {
       ...(fields ? (sanitize(fields) as Record<string, unknown>) : {}),
     };
     stream.write(`${JSON.stringify(line)}\n`);
+    options.onEntry?.(level, event, fields ?? {});
   };
 
   return {

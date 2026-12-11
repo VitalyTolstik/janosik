@@ -13,6 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
  * accepts alongside a session JWT (TASK-36.1).
  */
 
+import { toolRequestContext } from "./http-tool-lifecycle.js";
 import type {
   ActivityFeedPage,
   AgentRunDto,
@@ -412,6 +413,10 @@ export class JanosikClient {
       }
       throw error;
     }
+
+    toolRequestContext
+      .getStore()
+      ?.upstreamResponse?.(response.headers, response.status);
 
     if (!response.ok) {
       const error = new ApiError(

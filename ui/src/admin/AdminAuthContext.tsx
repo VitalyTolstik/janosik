@@ -9,6 +9,10 @@ import {
 } from "react";
 
 import type { AdminAuthResponseDto, AdminUserDto } from "@janosik/shared";
+import {
+  failureDiagnostics,
+  type FailureDiagnostics,
+} from "@/utils/failure-diagnostics";
 import { ApiError } from "@/api/client";
 import { adminApi, withAdminRequestTimeout } from "./admin-client";
 
@@ -34,6 +38,7 @@ export interface AdminAuthValue {
   recovering: AdminAuthRecovery | null;
   /** Automatic retries are exhausted; the user can retry or sign in. */
   recoveryFailed: AdminAuthRecovery | null;
+  recoveryFailure?: FailureDiagnostics;
   retryRefresh: () => void;
   signIn: () => void;
   login: (email: string, password: string, totpCode?: string) => Promise<void>;
@@ -48,6 +53,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [recovering, setRecovering] = useState<AdminAuthRecovery | null>(null);
   const [recoveryFailed, setRecoveryFailed] =
     useState<AdminAuthRecovery | null>(null);
+  const [recoveryFailure, setRecoveryFailure] = useState<FailureDiagnostics>();
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   useEffect(() => {
@@ -90,6 +96,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         if (attempt >= MAX_BOOT_REFRESH_ATTEMPTS - 1) {
           setRecovering(null);
           setRecoveryFailed(kind);
+          setRecoveryFailure(failureDiagnostics(error));
           return;
         }
         setRecovering(kind);
@@ -151,6 +158,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       admin,
       recovering,
       recoveryFailed,
+      recoveryFailure,
       retryRefresh,
       signIn,
       login,
@@ -161,6 +169,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       admin,
       recovering,
       recoveryFailed,
+      recoveryFailure,
       retryRefresh,
       signIn,
       login,

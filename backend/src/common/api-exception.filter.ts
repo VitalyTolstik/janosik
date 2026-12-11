@@ -9,6 +9,7 @@ import {
 import type { Request, Response } from "express";
 import { oauthReturnUrl } from "@/oauth/oauth-return";
 import { translateException } from "./api-error";
+import { markRequestLog } from "./request-log";
 import { currentRequestId } from "./request-context";
 import { markBackpressure, TrafficService } from "./traffic.service";
 
@@ -44,6 +45,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
     const requestId = currentRequestId() ?? "";
     const { status, body } = translateException(exception, requestId);
+    markRequestLog(response, { code: body.code });
     // TASK-166.10: the legacy gauge now sees every 429, including the new
     // per-token/session/board buckets (they are HttpExceptions, not
     // ThrottlerExceptions).

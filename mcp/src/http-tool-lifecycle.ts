@@ -17,6 +17,12 @@ export class ToolTracker {
   private active = 0;
   private readonly idleWaiters = new Set<() => void>();
 
+  toolName: string | undefined;
+
+  constructor(
+    readonly upstreamResponse?: (headers: Headers, status: number) => void,
+  ) {}
+
   start(): void {
     this.active += 1;
   }
@@ -57,12 +63,15 @@ export function installToolTracking(server: McpServer): void {
       { handler?: (...args: unknown[]) => unknown }
     >;
   };
-  for (const tool of Object.values(runtime._registeredTools ?? {})) {
+  for (const [toolName, tool] of Object.entries(
+    runtime._registeredTools ?? {},
+  )) {
     const original = tool.handler;
     if (typeof original !== "function") continue;
     tool.handler = async (...args: unknown[]) => {
       const tracker = toolRequestContext.getStore();
       if (tracker === undefined) return original(...args);
+      tracker.toolName = toolName;
       tracker.start();
       try {
         return await original(...args);
