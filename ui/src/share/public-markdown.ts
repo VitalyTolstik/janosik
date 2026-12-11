@@ -1,7 +1,12 @@
-import { mentionIdFromHref, parseCommentMentions } from "@janosik/shared";
+import {
+  LIMITS,
+  mentionIdFromHref,
+  parseCommentMentions,
+} from "@janosik/shared";
 
 import { attachmentIdFromUrl } from "@/utils/embedAttachments";
 import { autolinkMarkdown } from "@/utils/linkify";
+import { markdownCodeLookup, markdownCodeRanges } from "@/utils/markdown-code";
 import { publicAttachmentUrl } from "@/share/share-api";
 
 /**
@@ -24,60 +29,93 @@ import { publicAttachmentUrl } from "@/share/share-api";
  * every non-http(s)/mailto/tel URL before it reaches an anchor.
  */
 
-/**
- * Any URL that ends in an attachment blob path: an absolute URL or a
- * same-origin path. Both alternatives are bounded, so a long markdown body
- * without attachment URLs cannot trigger pathological backtracking.
- */
-const ATTACHMENT_URL =
-  /https?:\/\/[^\s)"'<>]+|\/[A-Za-z0-9._~!$&'*+,;=:@%/-]*\/attachments\/[A-Za-z0-9-]+\/content/g;
+/** Scan full URL candidates once, then inspect each for the attachment path. */
+const URL_CANDIDATE =
+  /https?:\/\/[^\s)"'<>`]+|\/[A-Za-z0-9._~!$&'*+,;=:@%/-]*/g;
 
-/** `![alt](url "title")` and `[label](url "title")` in one pass. */
-const IMAGE_OR_LINK = /(!?)\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-
-/** `::video{src="…"}` / `::audio{src="…"}` leaf directives. */
-const MEDIA_DIRECTIVE = /::(?:video|audio)\{[^}]*\}/g;
+/** Images, Markdown links and audio/video directives rendered by the viewer. */
+const EMBED =
+  /(::(?:video|audio)\{[^}]*\})|(!?)\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
 /** A well-formed mention markdown token (the family used by `mentionMarkdown`). */
 const MENTION_TOKEN =
   /\[@?([^\]\n]+)\]\((https:\/\/janosik\.invalid\/mention\/[^)\s]*)\)/gi;
+
+function mapAttachmentUrls(
+  markdown: string,
+  replace: (attachmentId: string) => string,
+): string {
+  if (!markdown.includes("/attachments/")) return markdown;
+
+  const inCode = markdownCodeLookup(markdown);
+  return markdown.replace(URL_CANDIDATE, (url, offset: number) => {
+    if (inCode(offset)) return url;
+    const id = attachmentIdFromUrl(url);
+    if (id === null) return url;
+
+    // Absolute matches include their URL suffix. Keep text after the path
+    // of relative matches, as the original attachment syntax does.
+    if (!url.startsWith("/")) return replace(id);
+    const path = `/attachments/${id}/content`;
+    return replace(id) + url.slice(url.indexOf(path) + path.length);
+  });
+}
 
 /** Rewrite every stored attachment URL to its public token URL. */
 export function rewritePublicAttachments(
   markdown: string,
   token: string,
 ): string {
-  return markdown.replace(ATTACHMENT_URL, (match) => {
-    const id = attachmentIdFromUrl(match);
-    return id === null ? match : publicAttachmentUrl(token, id);
-  });
+  return mapAttachmentUrls(markdown, (id) => publicAttachmentUrl(token, id));
 }
 
-/**
- * Remove attachment embeds from a body when the share exposes no attachments.
+/** Clean up gaps left by removed embeds while preserving literal code. */
+function tidyMarkdown(markdown: string): string {
+  const clean = (text: string) =>
+    text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const { start, end } of markdownCodeRanges(markdown)) {
+    const gap = clean(markdown.slice(cursor, start));
+    parts.push(
+      cursor === 0 ? gap.trimStart() : gap,
+      markdown.slice(start, end),
+    );
+    cursor = end;
+  }
+  const last = clean(markdown.slice(cursor));
+  parts.push(cursor === 0 ? last.trim() : last.trimEnd());
+  return parts.join("");
+}
+
+/** Remove attachment embeds from a body when the share exposes no attachments.
  * Images disappear; attachment links keep their visible label; video/audio
  * players disappear; a bare leftover URL is dropped.
  */
 export function stripAttachmentEmbeds(markdown: string): string {
-  const withoutDirectives = markdown.replace(MEDIA_DIRECTIVE, (block) => {
-    const src = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(block);
-    const url = src?.[1] ?? src?.[2];
-    return url !== undefined && attachmentIdFromUrl(url) !== null ? "" : block;
-  });
-  const withoutLinks = withoutDirectives.replace(
-    IMAGE_OR_LINK,
-    (match, bang: string, label: string, href: string) => {
+  if (!markdown.includes("/attachments/")) return markdown;
+
+  const inCode = markdownCodeLookup(markdown);
+  const withoutEmbeds = markdown.replace(
+    EMBED,
+    (
+      match,
+      directive: string | undefined,
+      bang: string | undefined,
+      label: string | undefined,
+      href: string | undefined,
+      offset: number,
+    ) => {
+      if (inCode(offset)) return match;
+      if (directive !== undefined) {
+        const src = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(directive);
+        return attachmentIdFromUrl(src?.[1] ?? src?.[2]) === null ? match : "";
+      }
       if (attachmentIdFromUrl(href) === null) return match;
-      return bang === "!" ? "" : label;
+      return bang === "!" ? "" : (label ?? "");
     },
   );
-  return withoutLinks
-    .replace(ATTACHMENT_URL, (url) =>
-      attachmentIdFromUrl(url) === null ? url : "",
-    )
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return tidyMarkdown(mapAttachmentUrls(withoutEmbeds, () => ""));
 }
 
 /**
@@ -88,6 +126,8 @@ export function pruneUnknownMentions(
   markdown: string,
   memberIds: ReadonlySet<string>,
 ): string {
+  if (!/janosik\.invalid\/mention\//i.test(markdown)) return markdown;
+
   // `parseCommentMentions` already skips code spans/fences, so its indexes
   // distinguish a live token from the same syntax shown as an example.
   const liveTokens = new Set(
@@ -127,4 +167,32 @@ export function preparePublicMarkdown(
     : stripAttachmentEmbeds(markdown);
   const withMentions = pruneUnknownMentions(withAttachments, memberIds);
   return autolink ? autolinkMarkdown(withMentions) : withMentions;
+}
+
+/** Bound oversized legacy source without cutting a generated Markdown link. */
+export function preparePublicCommentMarkdown(
+  text: string,
+  options: Pick<
+    PublicMarkdownOptions,
+    "token" | "includeAttachments" | "memberIds"
+  >,
+): string {
+  const limit = LIMITS.comment;
+  let source = text;
+  if (text.length > limit) {
+    // Strings are bounded in UTF-16 units at write time. Keep a surrogate
+    // pair whole when the legacy cutoff falls between its halves.
+    const safeSlice = (value: string, end: number) =>
+      value.slice(0, end).replace(/[\uD800-\uDBFF]$/, "");
+    source = safeSlice(text, limit);
+    for (const match of text.matchAll(MENTION_TOKEN)) {
+      const start = match.index ?? 0;
+      if (start >= limit) break;
+      if (start + match[0].length > limit) {
+        source = safeSlice(text.slice(0, start) + `@${match[1]}`, limit);
+        break;
+      }
+    }
+  }
+  return preparePublicMarkdown(source, { ...options, autolink: true });
 }

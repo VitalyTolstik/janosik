@@ -56,6 +56,26 @@ describe("autolinkMarkdown", () => {
     );
   });
 
+  it("leaves URLs in literal Markdown code while linking adjacent prose", () => {
+    const body = [
+      "Use ``https://example.test/docs`` here.",
+      "",
+      "> ~~~",
+      "> https://example.test/quoted",
+      "> ~~~",
+      "",
+      "1. Sample",
+      "",
+      "   ~~~",
+      "   https://example.test/nested",
+      "   ~~~",
+    ].join("\n");
+    const outside = "https://example.test/live";
+    expect(autolinkMarkdown(`${body}\n\nSee ${outside}.`)).toBe(
+      `${body}\n\nSee [${outside}](${outside}).`,
+    );
+  });
+
   it("returns markdown without urls untouched", () => {
     expect(autolinkMarkdown("plain **bold** text")).toBe("plain **bold** text");
   });

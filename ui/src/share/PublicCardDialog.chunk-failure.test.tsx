@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 
 import type { Board } from "@janosik/shared";
 import { UserProfileProvider } from "@/components/board/UserProfileDialog";
@@ -14,11 +14,16 @@ import { PublicCardDialog } from "./PublicCardDialog";
  * the card readable on the plain-text fallback (`commentPlainExcerpt`), and
  * that fallback shows labels/text — never raw `##`/`**`/attachment syntax.
  */
-vi.mock("@/components/editor/DescriptionEditor", () => ({
-  DescriptionEditor: () => {
-    throw new Error("chunk failed");
-  },
+const chunk = vi.hoisted(() => ({
+  reject: undefined as ((error: Error) => void) | undefined,
 }));
+vi.mock(
+  "@/components/editor/DescriptionEditor",
+  () =>
+    new Promise<never>((_resolve, reject) => {
+      chunk.reject = reject;
+    }),
+);
 
 function board(description: string): Board {
   return {
@@ -66,11 +71,24 @@ function renderDialog(cardBoard: Board) {
 }
 
 describe("PublicCardDialog markdown chunk failure", () => {
-  it("keeps the card readable on the plain-text fallback", () => {
+  it("keeps the card readable after the lazy import rejects", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     renderDialog(
       board(
         "## Plan\n\n**Ship** it, [the docs](https://example.test) and ![a screenshot](https://example.test/pic.png).",
+      ),
+    );
+
+    await waitFor(() => expect(chunk.reject).toBeTypeOf("function"));
+    const failure = new Error("MDX chunk could not load");
+    await act(async () => chunk.reject?.(failure));
+    await waitFor(() =>
+      expect(errorSpy).toHaveBeenCalledWith(
+        "Lazy chunk failed:",
+        expect.objectContaining({
+          cause: expect.objectContaining({ message: failure.message }),
+        }),
+        expect.any(String),
       ),
     );
 

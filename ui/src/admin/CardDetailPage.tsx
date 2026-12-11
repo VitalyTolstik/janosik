@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { DescriptionEditorHandle } from "@/components/editor/DescriptionEditor";
 import { Textarea } from "@/components/ui/textarea";
 import { ChunkBoundary as CardFieldsChunkBoundary } from "@/components/ChunkBoundary";
 import {
@@ -252,6 +253,8 @@ export function CardDetailPage() {
 
   const [reloadKey, setReloadKey] = useState(0);
   const [dismissedAnchor, setDismissedAnchor] = useState<string | null>(null);
+  const descriptionInputId = useId();
+  const descriptionEditor = useRef<DescriptionEditorHandle | null>(null);
   const scrolledAnchor = useRef<string | null>(null);
   const [searchParams] = useSearchParams();
   const requestedBack = readReturnTo(searchParams);
@@ -1194,43 +1197,47 @@ export function CardDetailPage() {
             <OwnerAttributionNotice testId="admin-card-description-owner-notice" />
             <Field
               label={t("admin.cards.description.label")}
+              htmlFor={descriptionInputId}
+              onLabelClick={() => descriptionEditor.current?.focus()}
               counter={
                 <CharCount value={descriptionDraft} max={LIMITS.description} />
               }
             >
-              <CardFieldsChunkBoundary
-                fallback={
-                  <Textarea
-                    aria-label={t("admin.cards.description.label")}
-                    value={descriptionDraft}
-                    maxLength={LIMITS.description}
-                    rows={6}
-                    onChange={(event) =>
-                      setDescriptionDraft(event.target.value)
-                    }
-                  />
-                }
-              >
-                <Suspense
+              <div data-testid="admin-card-description-input">
+                <CardFieldsChunkBoundary
                   fallback={
-                    <div
-                      aria-hidden
-                      className="h-[230px] animate-pulse rounded-md bg-muted"
+                    <Textarea
+                      id={descriptionInputId}
+                      value={descriptionDraft}
+                      maxLength={LIMITS.description}
+                      rows={6}
+                      onChange={(event) =>
+                        setDescriptionDraft(event.target.value)
+                      }
                     />
                   }
                 >
-                  <DescriptionEditor
-                    // The dialog body unmounts on close; keying by card makes
-                    // the initial markdown read explicit across card changes.
-                    key={card.id}
-                    value={descriptionDraft}
-                    onChange={setDescriptionDraft}
-                    maxLength={LIMITS.description}
-                    ariaLabel={t("admin.cards.description.label")}
-                    testId="admin-card-description-input"
-                  />
-                </Suspense>
-              </CardFieldsChunkBoundary>
+                  <Suspense
+                    fallback={
+                      <div
+                        aria-hidden
+                        className="h-[230px] animate-pulse rounded-md bg-muted"
+                      />
+                    }
+                  >
+                    <DescriptionEditor
+                      // The dialog body unmounts on close; keying by card makes
+                      // the initial markdown read explicit across card changes.
+                      key={card.id}
+                      ref={descriptionEditor}
+                      value={descriptionDraft}
+                      onChange={setDescriptionDraft}
+                      maxLength={LIMITS.description}
+                      ariaLabel={t("admin.cards.description.label")}
+                    />
+                  </Suspense>
+                </CardFieldsChunkBoundary>
+              </div>
             </Field>
             {descriptionError !== null ? (
               <p
