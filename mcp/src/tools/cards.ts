@@ -1772,12 +1772,6 @@ const READY_SNAPSHOT_MAX_TIMEOUT_MS = 30_000;
 /** Leave room for the server to answer before the caller deadline. */
 const READY_HOLD_WAIT_MARGIN_MS = 250;
 
-function snapshotHttpTimeout(deadline: number): number {
-  const left = deadline - Date.now();
-  if (left <= 0) return READY_SNAPSHOT_MIN_TIMEOUT_MS;
-  return Math.max(1, Math.min(left, READY_SNAPSHOT_MAX_TIMEOUT_MS));
-}
-
 /**
  * A long-poll whose HTTP budget expired is not a transient socket failure:
  * retrying it would exceed the tool's deadline. `isTransientNetworkError`
@@ -1850,8 +1844,9 @@ function readyWithRetry(
         ...initial,
         waitMs,
         signal,
-        timeoutMs:
-          waitMs > 0 ? Math.max(1, left) : snapshotHttpTimeout(deadline),
+        // The signal owns the tool deadline. Keep the independent HTTP
+        // budget fixed for snapshots or use the client's hold plus grace.
+        ...(waitMs === 0 ? { timeoutMs: READY_SNAPSHOT_MAX_TIMEOUT_MS } : {}),
       });
     },
     deadline,
@@ -1871,7 +1866,7 @@ function crossBoardReadyWithRetry(
         signal,
         retry: false,
         rateLimitRetry: false,
-        timeoutMs: snapshotHttpTimeout(deadline),
+        timeoutMs: READY_SNAPSHOT_MAX_TIMEOUT_MS,
       }),
     deadline,
     signal,

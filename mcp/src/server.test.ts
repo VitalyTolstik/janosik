@@ -4495,26 +4495,45 @@ describe("janosik MCP server", () => {
     },
   );
 
-  it("aborts a slow work request at the end-to-end deadline", async () => {
-    const fetch = vi.fn(
-      (_input: string, init?: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason),
-          );
-        }),
-    );
-    vi.stubGlobal("fetch", fetch);
-    const client = await connect();
-    const result = await client.callTool({
-      name: "janosik_wait_for_work",
-      arguments: { boardId: "b1", timeoutMs: 50 },
-    });
-    expect(result.structuredContent).toEqual({ card: null });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-    await client.close();
-  });
+  it.each([{ boardId: "b1" }, {}])(
+    "aborts a slow work snapshot at the tool deadline (%j)",
+    async (scope) => {
+      const fetch = vi.fn(
+        (_input: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            );
+          }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const client = await connect();
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      const timeout = AbortSignal.timeout;
+      const timer = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementationOnce((ms) => {
+          // Simulate time passing while starting the snapshot. A second timer
+          // based on this clock would expire before the tool's deadline timer.
+          clock.mockReturnValue(start + 49);
+          return timeout.call(AbortSignal, ms);
+        });
+      try {
+        const result = await client.callTool({
+          name: "janosik_wait_for_work",
+          arguments: { ...scope, timeoutMs: 50 },
+        });
+        expect(result.structuredContent).toEqual({ card: null });
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      } finally {
+        timer.mockRestore();
+        clock.mockRestore();
+        await client.close();
+      }
+    },
+  );
 
   it("stops a slow approval request on MCP client cancellation", async () => {
     let upstreamAborted = false;
