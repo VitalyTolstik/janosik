@@ -523,11 +523,16 @@ with `janosik_get_card`. If that response also exceeds the budget, pass
 `outputPath` to save the complete JSON on a write-enabled MCP server with
 `JANOSIK_MCP_ALLOW_FS=1`.
 
-**Fallbacks.** `epicId` reads and servers without the board read model fall back
-to a local page over the board aggregate: `read_model` is then `"local"` and the
-cursor is an offset. That path is stable on a quiet board but, like any offset
-cursor, can shift under concurrent edits; the server path (`read_model: "v1"`)
-is keyset-based and does not shift.
+**Consistency.** New cursors pin the command sequence and the read model's
+content revision. If the board changes between pages or while a page is
+assembled, MCP returns `board_changed`. Discard the prior pages and restart
+without a cursor. An active cursor from an older MCP can continue with
+`page.scan_consistency: "unverified"`; restart the scan before using it as a
+complete list.
+
+**Fallbacks.** `epicId` reads and servers without the board read model page over
+the aggregate (`read_model: "local"`). These cursors check the sequence and the
+ordered card IDs and locations (`page.scan_consistency: "sequence"`).
 
 **Markdown pages** carry the same traversal in less space: the column overview,
 the page's cards grouped by column (an `Archived` section for archived cards)

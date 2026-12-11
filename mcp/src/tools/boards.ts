@@ -139,7 +139,7 @@ export function registerBoardTools(
           .describe(
             "Opaque cursor from a previous page's `page.next_cursor`. Reuse it " +
               "with the same boardId, columnId, epicId and include_archived; " +
-              "changing detail or limit is allowed.",
+              "changing detail or limit is allowed. Restart without a cursor if the board changes.",
           ),
         response_format: responseFormatSchema,
       },

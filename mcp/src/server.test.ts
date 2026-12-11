@@ -37,6 +37,9 @@ function respond(
 
 /** Mutable fake state: the board's seq and how many 409s to answer first. */
 let boardSeq: number;
+let boardCardOrder: string[];
+let boardRevision: number;
+let changeRevisionOnCardPage: boolean;
 let issuedCardNumber: number;
 let staleWrites: number;
 let rejectDueDateWrite: boolean;
@@ -76,7 +79,7 @@ function board(cards: Record<string, unknown> = {}) {
       {
         id: "col1",
         title: "Todo",
-        cardIds: ["k1", "k2", "k3", "k4"],
+        cardIds: boardCardOrder,
         wipLimit: todoWipLimit,
         createdAt: 1,
       },
@@ -549,7 +552,7 @@ function readModelSummary(snapshot: FakeReadBoard, limit: number) {
     firstPageLimit: limit,
     seq: boardSeq,
     atSeq: boardSeq,
-    aggregateRevision: 1,
+    aggregateRevision: boardRevision,
     readModel: 1,
   };
 }
@@ -583,7 +586,7 @@ function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
           incomingLinks: [],
           seq: boardSeq,
           atSeq: boardSeq,
-          aggregateRevision: 1,
+          aggregateRevision: boardRevision,
         },
       ];
     });
@@ -592,7 +595,7 @@ function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
       cards,
       seq: boardSeq,
       atSeq: boardSeq,
-      aggregateRevision: 1,
+      aggregateRevision: boardRevision,
     };
   }
 
@@ -635,7 +638,7 @@ function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
     total: slice.total,
     seq: boardSeq,
     atSeq: boardSeq,
-    aggregateRevision: 1,
+    aggregateRevision: boardRevision,
   };
 }
 
@@ -842,6 +845,7 @@ async function fakeApi(
   }
   const cardsPageMatch = /^\/boards\/([^/]+)\/cards$/.exec(path);
   if (cardsPageMatch && method === "GET") {
+    if (changeRevisionOnCardPage) boardRevision += 1;
     if (readModelMissing) return respond({ message: "not found" }, 404);
     const snapshot = readModelBoard(cardsPageMatch[1]!);
     if (snapshot === null) return respond({ message: "not found" }, 404);
@@ -1404,6 +1408,9 @@ async function connect(overrides: Partial<Config> = {}) {
 beforeEach(() => {
   calls = [];
   boardSeq = 3;
+  boardCardOrder = ["k1", "k2", "k3", "k4"];
+  boardRevision = 1;
+  changeRevisionOnCardPage = false;
   issuedCardNumber = 0;
   staleWrites = 0;
   rejectDueDateWrite = false;
@@ -4444,6 +4451,7 @@ describe("janosik_get_board pagination", () => {
         includeArchived: boolean;
       };
       reduced_card_ids: string[];
+      scan_consistency: string;
       omitted_metadata?: { labels: number; epics: number; workflow: boolean };
     };
     seq: number;
@@ -4774,6 +4782,9 @@ describe("janosik_get_board pagination", () => {
     const active = await read(legacy("active"));
     expect(active.isError).toBeFalsy();
     expect(docOf(active).cards.map((card) => card.id)).toEqual(["k2"]);
+    expect(docOf(active).page.scan_consistency).toBe("unverified");
+    const continued = await read(docOf(active).page.next_cursor!);
+    expect(docOf(continued).page.scan_consistency).toBe("unverified");
     const archive = await read(legacy("archived"));
     expect(archive.isError).toBe(true);
     expect(archive.structuredContent).toMatchObject({ code: "invalid_cursor" });
@@ -4911,6 +4922,93 @@ describe("janosik_get_board pagination", () => {
     for (const call of detailCalls) {
       expect((call.query?.ids ?? "").split(",").length).toBeLessThanOrEqual(50);
     }
+    await client.close();
+  });
+
+  it.each([
+    {
+      local: false,
+      description: "reordered cards",
+      edit: () => {
+        boardCardOrder.reverse();
+        boardSeq += 1;
+      },
+    },
+    {
+      local: false,
+      description: "archived card",
+      edit: () => {
+        cardOverrides.k2 = {
+          id: "k2",
+          title: "Archived",
+          labelIds: [],
+          archivedFromColumnId: "col1",
+          archivedAt: 999,
+        };
+        boardRevision += 1;
+      },
+    },
+    {
+      local: true,
+      description: "reordered cards",
+      edit: () => {
+        boardCardOrder.reverse();
+        boardSeq += 1;
+      },
+    },
+    {
+      local: true,
+      description: "removed card with the same sequence",
+      edit: () => {
+        boardCardOrder.splice(1, 1);
+      },
+    },
+  ])(
+    "rejects a mixed scan after $description (local: $local)",
+    async ({ local, edit }) => {
+      readModelMissing = local;
+      const client = await connect();
+      const read = (cursor?: string | null) =>
+        client.callTool({
+          name: "janosik_get_board",
+          arguments: {
+            boardId: "b1",
+            detail: "summary",
+            limit: 1,
+            ...(cursor ? { cursor } : {}),
+          },
+        });
+      const first = await read();
+      expect(first.isError).toBeFalsy();
+      const firstPage = docOf(first).page;
+      expect(firstPage.next_cursor).toBeTruthy();
+      expect(firstPage.scan_consistency).toBe(local ? "sequence" : "revision");
+      edit();
+      const changed = await read(firstPage.next_cursor);
+      expect(changed.isError).toBe(true);
+      expect(changed.structuredContent).toMatchObject({
+        code: "board_changed",
+        retryable: false,
+      });
+      expect(firstText(changed)).toMatch(/restart without a cursor/i);
+      const restarted = await read();
+      expect(restarted.isError).toBeFalsy();
+      await client.close();
+    },
+  );
+
+  it("refuses a page if the cards and summary were read from different revisions", async () => {
+    changeRevisionOnCardPage = true;
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", detail: "summary", limit: 1 },
+    });
+    expect(result.structuredContent).toMatchObject({
+      code: "board_changed",
+      expectedRevision: 1,
+      aggregateRevision: 2,
+    });
     await client.close();
   });
 

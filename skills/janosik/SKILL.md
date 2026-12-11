@@ -102,8 +102,12 @@ the original full-board response.
    whole-board overview (each column's `count`), `cards` is this page, and
    `page` carries `count`, `total`, `has_more` and `next_cursor`.
 2. **Traverse.** Call again with `cursor: page.next_cursor` and the same scope
-   until `next_cursor` is `null`. Pages run column by column, then card by
-   card, then the archive, so a full walk visits every card exactly once.
+   until `next_cursor` is `null`. A stable scan visits every card once, in
+   column order followed by the archive. If MCP returns `board_changed`,
+   discard the previous pages and restart without a cursor. When a legacy
+   cursor returns `page.scan_consistency: "unverified"`, start a fresh scan
+   before relying on completeness. If the board keeps changing, report
+   which reads you could verify.
 3. **Keep the scope fixed for the whole walk.** The cursor is bound to the
    board plus `columnId` / `epicId` / `include_archived`. Changing `detail` or
    `limit` mid-walk is fine; changing those scope filters under an old cursor is

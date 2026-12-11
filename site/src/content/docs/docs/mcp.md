@@ -260,8 +260,10 @@ A typical run:
 **Large boards.** A paged read (`limit` 1–100, or a `cursor`) returns
 `{ board, cards, page }` instead of the full board. Follow `page.next_cursor`
 until it is `null`: pages follow column order, then the archive when
-`include_archived` is set, every card appears exactly once, and every page fits
-the 25,000-character tool budget. The cursor belongs to the board and the
+`include_archived` is set. Each page fits the 25,000-character budget.
+A stable scan visits every card once. On `board_changed`, discard the pages
+already read and restart without a cursor. Restart an old cursor marked
+`page.scan_consistency: "unverified"` before relying on the complete list. The cursor belongs to the board and the
 `columnId`/`epicId`/`include_archived` scope; changing `detail` or `limit`
 between pages is allowed. If one full card cannot fit a page it is returned as
 a summary and listed in `page.reduced_card_ids`. Read it with
