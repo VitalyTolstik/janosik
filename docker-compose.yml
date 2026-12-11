@@ -233,6 +233,8 @@ services:
       retries: 3
       start_period: 30s
 
+  # Start and monitor the collector separately from API readiness
+  # (use up --wait app, or up --wait proxy with the scale overlay).
   log-journal:
     image: ${JANOSIK_IMAGE:-ghcr.io/vitalytolstik/janosik}:${JANOSIK_TAG:-latest}
     entrypoint: ["node", "/app/log-journal/server.mjs"]

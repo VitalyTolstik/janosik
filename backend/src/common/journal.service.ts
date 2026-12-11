@@ -51,10 +51,7 @@ export class JournalService
       throw new ServiceUnavailableException("Journal unavailable");
     }
     try {
-      return {
-        ...((await response.json()) as JournalPage),
-        transportDropped: this.dropped,
-      };
+      return (await response.json()) as JournalPage;
     } catch {
       throw new ServiceUnavailableException("Journal unavailable");
     }

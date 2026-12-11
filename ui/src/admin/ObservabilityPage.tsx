@@ -52,6 +52,27 @@ function formatBytes(bytes: number): string {
  */
 export function ObservabilityPage() {
   const t = useAdminT();
+  return (
+    <div className="w-full max-w-4xl space-y-4 p-4">
+      <PageHeader
+        title={t("admin.observability.title")}
+        subtitle={t("admin.observability.subtitle")}
+        actions={
+          <Button asChild size="sm" variant="outline">
+            <Link to="?tab=observability&view=logs">
+              <ScrollText aria-hidden />
+              {t("admin.journal.title")}
+            </Link>
+          </Button>
+        }
+      />
+      <ObservabilitySummary />
+    </div>
+  );
+}
+
+function ObservabilitySummary() {
+  const t = useAdminT();
   const { lang } = useI18n();
   const hour12 = useHour12();
   const { theme } = useTheme();
@@ -98,20 +119,7 @@ export function ObservabilityPage() {
     data.commentHistory.available ? value : "—";
 
   return (
-    <div className="w-full max-w-4xl space-y-4 p-4">
-      <PageHeader
-        title={t("admin.observability.title")}
-        subtitle={t("admin.observability.subtitle")}
-        actions={
-          <Button asChild size="sm" variant="outline">
-            <Link to="?tab=observability&view=logs">
-              <ScrollText aria-hidden />
-              {t("admin.journal.title")}
-            </Link>
-          </Button>
-        }
-      />
-
+    <>
       <Panel className="p-4">
         <div className="grid grid-cols-2 gap-3 text-ui-body sm:grid-cols-4">
           <Field
@@ -418,7 +426,7 @@ export function ObservabilityPage() {
           {t("admin.announcements.title")}
         </Link>
       </Panel>
-    </div>
+    </>
   );
 }
 

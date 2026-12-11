@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import { supportRequestId } from "@janosik/shared";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/utils/clipboard";
 import type { FailureDiagnostics } from "@/utils/failure-diagnostics";
 import { version } from "../../../package.json";
 
@@ -75,12 +76,8 @@ export function SupportDiagnostics({
               type="button"
               variant="outline"
               onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(requestId);
-                  setResult({ id: requestId, ok: true });
-                } catch {
-                  setResult({ id: requestId, ok: false });
-                }
+                const ok = await copyText(requestId);
+                setResult({ id: requestId, ok });
               }}
             >
               {copied ? <Check aria-hidden /> : <Copy aria-hidden />}

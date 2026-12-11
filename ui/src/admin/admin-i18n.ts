@@ -518,6 +518,8 @@ const en = {
   "admin.journal.empty": "No records match these filters.",
   "admin.journal.apiRecordsMissing":
     "The API could not send some records to the log ({count}).",
+  "admin.journal.mcpRecordsMissing":
+    "MCP could not send some records to the log ({count}).",
   "admin.journal.recordsRejected":
     "The log service could not accept some records ({count}).",
   "admin.journal.more": "Load older records",
@@ -2220,6 +2222,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.journal.empty": "По выбранным фильтрам записей нет.",
   "admin.journal.apiRecordsMissing":
     "Часть записей API не попала в журнал ({count}).",
+  "admin.journal.mcpRecordsMissing":
+    "Часть записей MCP не попала в журнал ({count}).",
   "admin.journal.recordsRejected":
     "Сервис логов отклонил часть записей ({count}).",
   "admin.journal.more": "Загрузить предыдущие записи",

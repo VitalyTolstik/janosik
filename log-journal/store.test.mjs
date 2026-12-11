@@ -80,6 +80,37 @@ test("collector accepts bounded, sanitized JSON and exact cross-source lookup", 
   assert.equal((await fetch(url + "?cursor=bad")).status, 400);
 });
 
+test("exact lookups include retained loss totals across producers and restarts", (t) => {
+  const directory = withDirectory(t);
+  let store = new JournalStore(directory);
+  t.after(() => store.close());
+  const marker = {
+    source: "mcp",
+    level: "warn",
+    event: "journal.dropped",
+    dropped: 3,
+    lossId: "16acb176-7055-434c-8498-58dd2cf5d2b8",
+  };
+  assert.equal(store.append([marker, marker]), 2);
+  assert.equal(
+    store.append([{ ...marker, source: "api", dropped: 2, lossId: undefined }]),
+    1,
+  );
+  store.close();
+
+  store = new JournalStore(directory);
+  assert.equal(store.append([marker]), 1);
+  const exact = store.list({ requestId: "unknown" });
+  assert.deepEqual(exact.records, []);
+  assert.deepEqual(exact.transportDropped, { api: 2, mcp: 3 });
+  const retained = store.list({});
+  assert.equal(retained.records.length, 2);
+  assert.doesNotMatch(
+    JSON.stringify(retained.records),
+    /lossKey|lossId|16acb176/,
+  );
+});
+
 function verifyRotation(t, fullSize) {
   const directory = withDirectory(t);
   const maxBytes = fullSize ? DEFAULT_SEGMENT_BYTES : 96 * 1024;

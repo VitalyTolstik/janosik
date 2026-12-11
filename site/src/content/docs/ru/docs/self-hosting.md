@@ -242,7 +242,8 @@ Overlay и файлы `deploy/scale/` входят в исходники рел�
 ```bash
 # Сначала остановите одиночный app; именованные тома сохраняются.
 docker compose down
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps log-journal
 ```
 
 Топология:
@@ -270,7 +271,7 @@ alias `app`, интерфейс и сайт уже в каждом образе,
 
 ```bash
 JANOSIK_PROXY_IMAGE=caddy:2-alpine \
-  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
 ```
 
 Caddy по умолчанию работает по HTTP на `PORT`. Чтобы завершать TLS в Caddy,
@@ -393,7 +394,7 @@ curl -fsS http://localhost:3000/api/v1/health/ready
 Откат к **одной реплике за тем же прокси**:
 
 ```bash
-$COMPOSE up -d --scale app=1 --wait
+$COMPOSE up -d --scale app=1 --wait proxy
 $COMPOSE exec -T proxy nginx -s reload
 ```
 
@@ -401,12 +402,18 @@ $COMPOSE exec -T proxy nginx -s reload
 
 ```bash
 $COMPOSE down
-docker compose up -d --wait
+docker compose up -d --wait app
+docker compose up -d --no-deps log-journal
 ```
 
-При плохом образе задайте `JANOSIK_TAG` с предыдущей версией и повторите
-`pull` + `up -d --wait`. Миграции выполняются только вперёд; для отката схемы
-восстановите подходящую резервную копию.
+Для отката укажите предыдущую версию в `JANOSIK_TAG`. Для базового стека
+выполните `docker compose pull app` и `docker compose up -d --wait app`. Для
+стека с масштабированием выполните `$COMPOSE pull app migrate` и
+`$COMPOSE up -d --wait proxy`. Если в старом образе сборщика ещё нет,
+остановите его командой `docker compose stop log-journal` и сохраните том.
+Для образов со сборщиком запустите его отдельно командой
+`docker compose up -d --no-deps log-journal`. Если нужно откатить схему БД,
+восстановите соответствующий бэкап.
 
 **Ограничение нескольких хостов.** Реплики используют локальный Docker-том
 `janosik-uploads`. Для реплик на разных хостах нужна общая POSIX-файловая

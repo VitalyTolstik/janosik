@@ -238,7 +238,8 @@ breaks client-IP rate limits.
 ```bash
 # Stop the single app first; named volumes survive.
 docker compose down
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps log-journal
 ```
 
 The topology is:
@@ -265,7 +266,7 @@ Use Caddy instead of nginx by changing the image (both configs are mounted):
 
 ```bash
 JANOSIK_PROXY_IMAGE=caddy:2-alpine \
-  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
 ```
 
 Caddy is plain HTTP on `PORT` by default. To terminate TLS in Caddy, replace
@@ -388,7 +389,7 @@ the same sequence and never forces `--scale` down from a stale shell value.
 Roll back to **one replica behind the same proxy**:
 
 ```bash
-$COMPOSE up -d --scale app=1 --wait
+$COMPOSE up -d --scale app=1 --wait proxy
 $COMPOSE exec -T proxy nginx -s reload
 ```
 
@@ -396,12 +397,17 @@ Roll back to the **single-container install** (volumes survive):
 
 ```bash
 $COMPOSE down
-docker compose up -d --wait
+docker compose up -d --wait app
+docker compose up -d --no-deps log-journal
 ```
 
-For a bad image, set `JANOSIK_TAG` to the previous version and repeat
-`pull` + `up -d --wait`. Migrations are forward-only; restore the matching
-backup if you need to roll the schema back.
+For a rollback, set `JANOSIK_TAG` to the previous version. For the base stack,
+run `docker compose pull app` and `docker compose up -d --wait app`. For the scale
+overlay, run `$COMPOSE pull app migrate` and `$COMPOSE up -d --wait proxy`. If the
+older image predates the collector, stop it with `docker compose stop log-journal`
+and retain its volume. For supported images, restart it separately with
+`docker compose up -d --no-deps log-journal`. Restore the matching backup if the
+database schema also needs a rollback.
 
 **Multi-host limit.** The replicas share the local `janosik-uploads` Docker
 volume. Replicas on different hosts need a shared POSIX filesystem for uploads

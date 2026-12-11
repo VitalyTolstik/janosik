@@ -64,7 +64,11 @@ fi
 mv "$compose_tmp" docker-compose.yml
 mv "$env_tmp" .env
 echo "Starting Janosik. The first download may take a few minutes..."
-docker compose up -d --wait --wait-timeout 240
+docker compose up -d --wait --wait-timeout 240 app
+if docker compose config --services | grep -Fxq log-journal; then
+  docker compose up -d --no-deps log-journal ||
+    echo "Janosik is running. Check the log service with: docker compose ps log-journal" >&2
+fi
 echo "Janosik is ready: http://localhost:$install_port/app/"
 echo "Create the first account (one-time bootstrap without SMTP)."
 echo "Then disable open registration and ALLOW_BOOTSTRAP_USER for a shared installation."

@@ -13,7 +13,11 @@ import {
 } from "@nestjs/common";
 import type { Response } from "express";
 import { type BoardMember, Role } from "@prisma/client";
-import type { CommandBatchResponse, CommandResponse } from "@janosik/shared";
+import {
+  isBoardActionType,
+  type CommandBatchResponse,
+  type CommandResponse,
+} from "@janosik/shared";
 import type { AuthUser } from "@/auth/auth.types";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import {
@@ -39,6 +43,12 @@ import { CommandsService } from "./commands.service";
 import { CreateCommandBatchDto } from "./dto/create-command-batch.dto";
 import { CreateCommandDto } from "./dto/create-command.dto";
 import { parseSince } from "./parse-since";
+
+function commandLogAction(type: unknown, fallback: string): string {
+  return typeof type === "string" && isBoardActionType(type)
+    ? type.toLowerCase()
+    : fallback;
+}
 
 /** Response header of a delta that must not be trusted (B-3). */
 export const DELTA_RESYNC_HEADER = "X-Delta-Resync";
@@ -75,10 +85,7 @@ export class CommandsController {
   ): Promise<CommandResponse> {
     markRequestLog(res, {
       commandId: dto.commandId,
-      action:
-        typeof dto.action.type === "string"
-          ? dto.action.type.toLowerCase()
-          : undefined,
+      action: commandLogAction(dto.action.type, "commands.create"),
     });
     const apply = async (): Promise<CommandResponse> => {
       const response = await this.commands.apply(id, user.id, dto, {
@@ -151,10 +158,7 @@ export class CommandsController {
     const single = dto.commands.length === 1 ? dto.commands[0] : undefined;
     markRequestLog(res, {
       commandId: single?.commandId,
-      action:
-        typeof single?.action.type === "string"
-          ? single.action.type.toLowerCase()
-          : "commands.batch",
+      action: commandLogAction(single?.action.type, "commands.batch"),
     });
     const results = await this.commands.applyBatch(id, user.id, dto.commands, {
       actorType: actorTypeOf(principal),

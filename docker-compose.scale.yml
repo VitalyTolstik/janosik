@@ -4,11 +4,12 @@
 # stack on its own. Compose merges it after `docker-compose.yml`:
 #
 #   # 3 replicas behind the bundled nginx proxy (default):
-#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps log-journal
 #
 #   # Caddy instead of nginx (same volume mounts; pick the image):
 #   JANOSIK_PROXY_IMAGE=caddy:2-alpine \
-#     docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+#     docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
 #
 #   # one replica behind the proxy (cheap rollback, keeps the topology):
 #   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d \

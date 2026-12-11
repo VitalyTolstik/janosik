@@ -33,7 +33,7 @@ export interface JournalPage {
   records: JournalRecord[];
   nextCursor: string | null;
   rejected: number;
-  transportDropped?: number;
+  transportDropped?: Record<JournalSource, number>;
   storage: {
     files: JournalFile[];
     usedBytes: number;
@@ -89,48 +89,67 @@ export class JournalTransport {
   private draining = false;
   private retryAt = 0;
   private pendingLoss = 0;
-  private loss = 0;
+  private lossReport?: { id: string; count: number };
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private closing = false;
 
   constructor(
     private readonly endpoint: URL | undefined,
     private readonly source: JournalSource,
   ) {}
 
-  get dropped(): number {
-    return this.loss;
-  }
-
   push(entry: Omit<JournalEntry, "source">): void {
-    if (!this.endpoint) return;
+    if (!this.endpoint || this.closing) return;
     if (Date.now() < this.retryAt || this.queue.length >= QUEUE_LIMIT) {
-      this.drop(1);
+      this.pendingLoss++;
+      this.scheduleDrain();
       return;
     }
     this.queue.push({ ...entry, source: this.source });
-    if (this.draining) return;
+    this.scheduleDrain();
+  }
+
+  async flush(): Promise<void> {
+    this.closing = true;
+    clearTimeout(this.retryTimer);
+    await this.drainFlight;
+  }
+
+  private scheduleDrain(): void {
+    if (this.closing || this.draining || this.retryTimer) return;
+    const delay = this.retryAt - Date.now();
+    if (delay > 0) {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined;
+        this.scheduleDrain();
+      }, delay);
+      this.retryTimer.unref();
+      return;
+    }
     this.draining = true;
     this.drainFlight = Promise.resolve().then(() => this.drain());
   }
 
-  async flush(): Promise<void> {
-    await this.drainFlight;
-  }
-
-  private drop(count: number): void {
-    this.pendingLoss += count;
-    this.loss += count;
-  }
-
   private async drain(): Promise<void> {
-    while (this.queue.length > 0) {
-      const lost = this.pendingLoss;
-      const batch = this.queue.splice(0, BATCH_LIMIT - (lost > 0 ? 1 : 0));
-      if (lost > 0) {
+    while (this.queue.length > 0 || this.pendingLoss > 0) {
+      // Keep the same report across retries, including when a collector
+      // commits the batch but the response is lost.
+      if (this.pendingLoss > 0 && !this.lossReport) {
+        this.lossReport = { id: crypto.randomUUID(), count: this.pendingLoss };
+      }
+      const report = this.lossReport;
+      const batch: (JournalEntry & { lossId?: string })[] = this.queue.splice(
+        0,
+        BATCH_LIMIT - (report ? 1 : 0),
+      );
+      const entries = batch.length;
+      if (report) {
         batch.unshift({
           source: this.source,
           event: "journal.dropped",
           level: "warn",
-          dropped: lost,
+          dropped: report.count,
+          lossId: report.id,
         });
       }
       try {
@@ -146,11 +165,17 @@ export class JournalTransport {
           throw new Error("Journal batch refused");
         }
         await response.arrayBuffer();
-        this.pendingLoss -= lost;
+        if (report) {
+          this.pendingLoss -= report.count;
+          this.lossReport = undefined;
+        }
       } catch {
         this.retryAt = Date.now() + BACKOFF_MS;
-        this.drop(batch.length - (lost > 0 ? 1 : 0) + this.queue.length);
+        this.pendingLoss += entries + this.queue.length;
         this.queue.length = 0;
+        this.draining = false;
+        this.scheduleDrain();
+        return;
       }
     }
     this.draining = false;

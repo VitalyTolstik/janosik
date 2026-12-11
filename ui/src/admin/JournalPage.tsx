@@ -24,6 +24,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { useHour12, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { copyText } from "@/utils/clipboard";
 import { adminApi } from "./admin-client";
 import { useAdminT } from "./admin-i18n";
 import { Badge, PageHeader, Panel } from "./ui";
@@ -62,8 +63,9 @@ export function JournalPage() {
     const current = ++generation.current;
     setBusy(true);
     setProblem(null);
-    if (!cursor)
-      activeQuery.current = filter.code
+    const query: JournalQuery = cursor
+      ? { ...activeQuery.current, cursor }
+      : filter.code
         ? { requestId: filter.code }
         : {
             since: filter.period
@@ -72,10 +74,10 @@ export function JournalPage() {
             level: (filter.level || undefined) as JournalLevel | undefined,
             source: (filter.source || undefined) as JournalSource | undefined,
           };
-    const query = { ...activeQuery.current, cursor };
     try {
       const result = await adminApi.getJournal(query);
       if (current !== generation.current) return;
+      if (!cursor) activeQuery.current = query;
       setPage((previous) =>
         cursor && previous
           ? { ...result, records: [...previous.records, ...result.records] }
@@ -83,7 +85,6 @@ export function JournalPage() {
       );
     } catch (error) {
       if (current !== generation.current) return;
-      setPage(undefined);
       setProblem(
         error instanceof Error && "status" in error && error.status === 400
           ? "invalid"
@@ -121,7 +122,8 @@ export function JournalPage() {
   const date = (timestamp: number | null) =>
     timestamp === null ? "—" : formatter.format(timestamp);
   const retained = page?.storage;
-  const missingApiRecords = page?.transportDropped ?? 0;
+  const missingApiRecords = page?.transportDropped?.api ?? 0;
+  const missingMcpRecords = page?.transportDropped?.mcp ?? 0;
   const rejectedRecords = page?.rejected ?? 0;
   const emptyLabel = criteria.code
     ? t("admin.journal.notFound")
@@ -308,7 +310,9 @@ export function JournalPage() {
             )}
           </p>
         ) : null}
-        {missingApiRecords > 0 || rejectedRecords > 0 ? (
+        {missingApiRecords > 0 ||
+        missingMcpRecords > 0 ||
+        rejectedRecords > 0 ? (
           <div
             role="status"
             className="space-y-1 border-b border-border p-3 text-ui-meta text-(--chip-warning)"
@@ -317,6 +321,13 @@ export function JournalPage() {
               <p>
                 {t("admin.journal.apiRecordsMissing", {
                   count: missingApiRecords,
+                })}
+              </p>
+            ) : null}
+            {missingMcpRecords > 0 ? (
+              <p>
+                {t("admin.journal.mcpRecordsMissing", {
+                  count: missingMcpRecords,
                 })}
               </p>
             ) : null}
@@ -463,12 +474,8 @@ function JournalRow({ record, date }: { record: JournalRecord; date: string }) {
                   type="button"
                   variant="ghost"
                   onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(value);
-                      setCopyResult({ field: key, success: true });
-                    } catch {
-                      setCopyResult({ field: key, success: false });
-                    }
+                    const success = await copyText(value);
+                    setCopyResult({ field: key, success });
                   }}
                 >
                   <Copy aria-hidden />

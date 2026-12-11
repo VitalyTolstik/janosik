@@ -32,6 +32,6 @@ import { TrafficService } from "./traffic.service";
 })
 export class TrafficModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(TrafficMiddleware, RequestLogMiddleware).forRoutes("*");
+    consumer.apply(TrafficMiddleware).forRoutes("*");
   }
 }

@@ -12,13 +12,14 @@ HTTPS, day-2 operations (upgrades, backups) and troubleshooting.
 
 ## What you get
 
-`docker compose up -d` starts three containers by default. A fourth, the
-optional MCP gateway in the table, is enabled with `--profile mcp`:
+`docker compose up -d` starts four containers by default. The optional MCP
+gateway is enabled with `--profile mcp`:
 
 | Service | Image | Role |
 | --- | --- | --- |
 | `app` | `ghcr.io/vitalytolstik/janosik` | The whole application: NestJS API under `/api/v1`, the built SPA, the master panel at `/app/admin`, background jobs. Serves on port `3000`. |
 | `mcp` (profile `mcp`) | `ghcr.io/vitalytolstik/janosik-mcp` | Shared MCP Streamable HTTP gateway for many agents. Serves `/mcp` on port `8080`, plus `/health` and `/ready`. |
+| `log-journal` | `ghcr.io/vitalytolstik/janosik` | Private collector for API and MCP logs. |
 | `postgres` | `postgres:16-alpine` | The database (boards, users, command log, audit). |
 | `redis` | `redis:7-alpine` | Job queues (mail, video transcoding, maintenance, exports). |
 
@@ -617,7 +618,8 @@ wrong.
 ```bash
 # Stop the single app first (named volumes survive), then start the proxy.
 docker compose down
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps log-journal
 ```
 
 The resulting topology is:
@@ -651,7 +653,7 @@ mounted; each image reads its own):
 
 ```bash
 JANOSIK_PROXY_IMAGE=caddy:2-alpine \
-  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
 ```
 
 Caddy is plain HTTP on `PORT` by default (put an external TLS proxy in front).
@@ -886,7 +888,7 @@ Rollback to **one replica behind the same proxy** (keeps the topology and any
 TLS/domain wiring; the quickest safe step):
 
 ```bash
-$COMPOSE up -d --scale app=1 --wait
+$COMPOSE up -d --scale app=1 --wait proxy
 $COMPOSE exec -T proxy nginx -s reload
 ```
 
@@ -894,13 +896,18 @@ Rollback to the **single-container install**:
 
 ```bash
 $COMPOSE down                    # keeps the named volumes
-docker compose up -d --wait      # the base stack publishes app on PORT again
+docker compose up -d --wait app  # the base stack publishes app on PORT again
+docker compose up -d --no-deps log-journal
 ```
 
-If a release is bad, set `JANOSIK_TAG=<previous version>` in `.env`, then
-`pull` and `up -d --wait` on either topology. Database migrations are forward
-only; restore the matching backup if a schema rollback is required (see the
-runbook).
+If a release is bad, set `JANOSIK_TAG=<previous version>` in `.env`. Run
+`docker compose pull app` and `docker compose up -d --wait app` for the base
+stack. With the scale overlay, run `$COMPOSE pull app migrate` and
+`$COMPOSE up -d --wait proxy`. If the target image predates the log collector,
+stop it with `docker compose stop log-journal` and keep its volume. For supported
+tags, restart the collector separately with `docker compose up -d --no-deps log-journal`.
+Database migrations are forward only. Restore the matching backup if the rollback
+also requires a schema rollback.
 
 #### Multi-host limits
 

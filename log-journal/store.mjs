@@ -9,6 +9,8 @@ const FILE_PATTERN = /^journal-(\d{10})\.sqlite$/;
 const LIMIT = 50;
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const CODE = /^[a-z][a-z0-9_.-]{0,63}$/;
+const LOSS_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const LOSS_EVENT = "journal.dropped";
 const SOURCES = new Set(["api", "mcp"]);
 const LEVELS = new Set(["debug", "info", "warn", "error"]);
 
@@ -51,8 +53,24 @@ export function sanitizeRecord(input, receivedAt) {
   if (Number.isSafeInteger(input.durationMs) && input.durationMs >= 0) {
     record.durationMs = input.durationMs;
   }
-  if (Number.isSafeInteger(input.dropped) && input.dropped > 0) {
-    record.dropped = input.dropped;
+  if (input.event === LOSS_EVENT) {
+    if (
+      input.level !== "warn" ||
+      !Number.isSafeInteger(input.dropped) ||
+      input.dropped < 1
+    )
+      return null;
+    // Keep loss markers independent of request lookup.
+    return {
+      time: receivedAt,
+      source: input.source,
+      level: input.level,
+      event: LOSS_EVENT,
+      dropped: input.dropped,
+      ...(typeof input.lossId === "string" && LOSS_ID.test(input.lossId)
+        ? { lossKey: "!journal:" + input.lossId }
+        : {}),
+    };
   }
   return record;
 }
@@ -122,6 +140,26 @@ class Segment {
       this.insert = this.db.prepare(
         "INSERT INTO entries(time, level, source, request_id, upstream_id, record) VALUES (?, ?, ?, ?, ?, ?)",
       );
+      this.losses = { api: 0, mcp: 0 };
+      this.hasLoss = this.db.prepare(
+        "SELECT 1 FROM entries WHERE request_id = ?",
+      );
+      // Older segments already have the markers, but no report keys. Read
+      // their counts once on open without writing to potentially full files.
+      const reports = this.db
+        .prepare(
+          `
+        SELECT source, TOTAL(json_extract(record, '$.dropped')) AS dropped
+        FROM entries
+        WHERE level = 'warn'
+          AND (request_id IS NULL OR request_id GLOB '!journal:*')
+          AND upstream_id IS NULL
+          AND json_extract(record, '$.event') = ?
+        GROUP BY source
+      `,
+        )
+        .all(LOSS_EVENT);
+      for (const { source, dropped } of reports) this.losses[source] = dropped;
       this.size = statSync(this.path).size;
     } catch (error) {
       this.db.close();
@@ -132,12 +170,12 @@ class Segment {
   append(records) {
     this.db.exec("BEGIN");
     try {
-      for (const record of records) {
+      for (const { lossKey, ...record } of records) {
         this.insert.run(
           record.time,
           record.level,
           record.source,
-          record.requestId ?? null,
+          lossKey ?? record.requestId ?? null,
           record.upstreamRequestId ?? null,
           JSON.stringify(record),
         );
@@ -147,6 +185,8 @@ class Segment {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
       throw error;
     }
+    for (const record of records)
+      this.losses[record.source] += record.dropped ?? 0;
     this.firstAt ??= records[0].time;
     this.lastAt = records.at(-1).time;
     this.size = statSync(this.path).size;
@@ -252,15 +292,26 @@ export class JournalStore {
 
   append(input) {
     const receivedAt = Math.max(this.now(), this.active?.lastAt ?? 0);
-    const records = input
+    const accepted = input
       .map((item) => sanitizeRecord(item, receivedAt))
       .filter(Boolean);
-    if (!records.length) return 0;
+    const lossKeys = new Set();
+    const records = accepted.filter(({ lossKey }) => {
+      if (!lossKey) return true;
+      if (
+        lossKeys.has(lossKey) ||
+        this.segments.some((segment) => segment.hasLoss.get(lossKey))
+      )
+        return false;
+      lossKeys.add(lossKey);
+      return true;
+    });
+    if (!records.length) return accepted.length;
     const active = this.active;
     if (active) {
       try {
         active.append(records);
-        return records.length;
+        return accepted.length;
       } catch (error) {
         if (error.errcode !== 13) throw error; // SQLITE_FULL
       }
@@ -279,7 +330,7 @@ export class JournalStore {
     }
     this.segments.push(fresh);
     this.prune();
-    return records.length;
+    return accepted.length;
   }
 
   list(query) {
@@ -312,6 +363,13 @@ export class JournalStore {
     return {
       records,
       nextCursor: more ? records.at(-1).id : null,
+      transportDropped: this.segments.reduce(
+        (totals, segment) => ({
+          api: totals.api + segment.losses.api,
+          mcp: totals.mcp + segment.losses.mcp,
+        }),
+        { api: 0, mcp: 0 },
+      ),
       storage: {
         files,
         usedBytes: files.reduce((total, file) => total + file.bytes, 0),

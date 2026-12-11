@@ -10,7 +10,7 @@ import {
 /**
  * TASK-166.10: emit one structured entry when an API response finishes.
  *
- * Registered after `TrafficMiddleware` and before the router. The `finish`
+ * Registered in the HTTP setup before body parsing. The `finish`
  * listener runs after guards, handlers and the exception filter, so the entry
  * has the final status and the attribution (`auth`, `agentSession`,
  * `boardMembership`) those layers recorded. It never reads the body, headers
