@@ -1243,7 +1243,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 
   /** Toast for a command the server refused or the network dropped. */
   const showFailure = useCallback(
-    (failure: SendFailure) => {
+    (failure: SendFailure, actionType?: BoardAction["type"]) => {
       switch (failure.kind) {
         case "offline":
           setRecoveryNotice("offline");
@@ -1267,7 +1267,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "version":
-          toast.error(t("sync.foreignEdit"));
+          if (actionType === "MOVE_CARD") {
+            toast.error(t("sync.moveVersionConflict"), {
+              title: t("sync.moveVersionConflictTitle"),
+              supportCode: failure.requestId,
+              key: "card-move-version-conflict",
+            });
+          } else {
+            toast.error(t("sync.foreignEdit"));
+          }
           break;
         case "restore_target_missing":
           toast.error(t("sync.restoreTargetMissing"));
@@ -2698,7 +2706,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             opts?.silentFailure !== true &&
             outcome.failure.kind !== "skipped"
           ) {
-            showFailure(outcome.failure);
+            showFailure(outcome.failure, scoped.type);
           }
           realtimeRef.current?.settled(boardId);
           drainRefetch(boardId);

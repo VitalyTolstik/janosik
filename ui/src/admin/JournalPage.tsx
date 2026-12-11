@@ -121,7 +121,8 @@ export function JournalPage() {
   const date = (timestamp: number | null) =>
     timestamp === null ? "—" : formatter.format(timestamp);
   const retained = page?.storage;
-  const losses = (page?.rejected ?? 0) > 0 || (page?.transportDropped ?? 0) > 0;
+  const missingApiRecords = page?.transportDropped ?? 0;
+  const rejectedRecords = page?.rejected ?? 0;
   const emptyLabel = criteria.code
     ? t("admin.journal.notFound")
     : t("admin.journal.empty");
@@ -307,16 +308,24 @@ export function JournalPage() {
             )}
           </p>
         ) : null}
-        {losses ? (
-          <p
+        {missingApiRecords > 0 || rejectedRecords > 0 ? (
+          <div
             role="status"
-            className="border-b border-border p-3 text-ui-meta text-(--chip-warning)"
+            className="space-y-1 border-b border-border p-3 text-ui-meta text-(--chip-warning)"
           >
-            {t("admin.journal.loss", {
-              transport: page?.transportDropped ?? 0,
-              rejected: page?.rejected ?? 0,
-            })}
-          </p>
+            {missingApiRecords > 0 ? (
+              <p>
+                {t("admin.journal.apiRecordsMissing", {
+                  count: missingApiRecords,
+                })}
+              </p>
+            ) : null}
+            {rejectedRecords > 0 ? (
+              <p>
+                {t("admin.journal.recordsRejected", { count: rejectedRecords })}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {page?.records.length === 0 ? (
           <p className="p-4 text-ui-body text-muted-foreground">
@@ -361,17 +370,15 @@ function JournalRow({ record, date }: { record: JournalRecord; date: string }) {
     field: string;
     success: boolean;
   }>();
-  const event =
+  const move =
     record.event === "move_card" ||
     record.event === "card.move" ||
-    record.event === "janosik_move_card"
-      ? t("admin.journal.move")
-      : record.event;
-  const result =
-    record.code === "version_conflict"
-      ? t("admin.journal.versionConflict")
-      : record.code ||
-        (record.status === undefined ? "—" : String(record.status));
+    record.event === "janosik_move_card";
+  const event = move ? t("admin.journal.move") : record.event;
+  const versionConflict = record.code === "version_conflict";
+  const result = versionConflict
+    ? t("admin.journal.versionConflict")
+    : (record.code ?? record.status ?? "—");
   return (
     <li>
       <details className="group">
@@ -397,7 +404,12 @@ function JournalRow({ record, date }: { record: JournalRecord; date: string }) {
             {t(`admin.journal.level.${record.level}`)}
           </Badge>
           <span className="min-w-0 break-words">{event}</span>
-          <span className="col-span-2 row-start-3 min-w-0 break-words font-mono text-ui-meta text-muted-foreground sm:col-span-1 sm:row-auto">
+          <span
+            className={cn(
+              "col-span-2 row-start-3 min-w-0 break-words text-ui-meta text-muted-foreground sm:col-span-1 sm:row-auto",
+              !versionConflict && "font-mono",
+            )}
+          >
             {result}
           </span>
           <ChevronDown
@@ -406,6 +418,15 @@ function JournalRow({ record, date }: { record: JournalRecord; date: string }) {
           />
         </summary>
         <div className="space-y-2 bg-background/60 px-4 pb-4 pt-2 text-ui-meta">
+          {versionConflict ? (
+            <p className="max-w-prose text-ui-body">
+              {t(
+                move
+                  ? "admin.journal.moveConflictExplanation"
+                  : "admin.journal.conflictExplanation",
+              )}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-3 text-muted-foreground">
             {record.code ? (
               <span>

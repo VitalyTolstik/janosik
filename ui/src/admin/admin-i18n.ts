@@ -516,11 +516,17 @@ const en = {
     "The log service is unavailable. Try refreshing.",
   "admin.journal.notFound": "The code was not found in the retained logs.",
   "admin.journal.empty": "No records match these filters.",
-  "admin.journal.loss":
-    "Some events could not be saved. API delivery failures: {transport}. Service rejections: {rejected}.",
+  "admin.journal.apiRecordsMissing":
+    "The API could not send some records to the log ({count}).",
+  "admin.journal.recordsRejected":
+    "The log service could not accept some records ({count}).",
   "admin.journal.more": "Load older records",
   "admin.journal.move": "Move card",
-  "admin.journal.versionConflict": "Version conflict",
+  "admin.journal.versionConflict": "Outdated version",
+  "admin.journal.moveConflictExplanation":
+    "The server rejected the move because the board had changed. Refresh the board and retry the move.",
+  "admin.journal.conflictExplanation":
+    "The server rejected the change because the request used an outdated version.",
   "admin.journal.result": "Result",
   "admin.journal.duration": "Duration",
   "admin.journal.dropped": "Dropped events",
@@ -2212,11 +2218,17 @@ const ru: Record<AdminMessageKey, string> = {
     "Сервис логов недоступен. Попробуйте обновить журнал.",
   "admin.journal.notFound": "Код не найден в сохранённых логах.",
   "admin.journal.empty": "По выбранным фильтрам записей нет.",
-  "admin.journal.loss":
-    "Некоторые события не удалось сохранить. Потери доставки API: {transport}. Отказы сервиса: {rejected}.",
+  "admin.journal.apiRecordsMissing":
+    "Часть записей API не попала в журнал ({count}).",
+  "admin.journal.recordsRejected":
+    "Сервис логов отклонил часть записей ({count}).",
   "admin.journal.more": "Загрузить предыдущие записи",
   "admin.journal.move": "Перенос карточки",
-  "admin.journal.versionConflict": "Конфликт версии",
+  "admin.journal.versionConflict": "Устаревшая версия",
+  "admin.journal.moveConflictExplanation":
+    "Сервер отклонил перенос, потому что доска уже изменилась. Обновите доску и повторите перенос.",
+  "admin.journal.conflictExplanation":
+    "Сервер отклонил изменение, потому что запрос содержал устаревшую версию.",
   "admin.journal.result": "Результат",
   "admin.journal.duration": "Длительность",
   "admin.journal.dropped": "Потеряно событий",

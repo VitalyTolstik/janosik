@@ -28,7 +28,7 @@ export type SendFailure =
   | { kind: "skipped" }
   /** `columnId` lets the toast name the destination and its limit. */
   | { kind: "wip"; columnId?: string }
-  | { kind: "version" }
+  | { kind: "version"; requestId?: string }
   | { kind: "restore_target_missing" }
   /** The move is forbidden by the board workflow; carries the reason. */
   | { kind: "workflow"; details: WorkflowConflictDetails }
@@ -415,7 +415,10 @@ export function classify(error: unknown): SendFailure {
         ...(typeof columnId === "string" ? { columnId } : {}),
       };
     }
-    if (error.conflict === "version") return { kind: "version" };
+    if (error.conflict === "version" || error.code === "version_conflict") {
+      const requestId = error.requestId;
+      return { kind: "version", ...(requestId ? { requestId } : {}) };
+    }
     if (error.conflict === "workflow") {
       const details = (error.body as { workflow?: WorkflowConflictDetails })
         .workflow;
