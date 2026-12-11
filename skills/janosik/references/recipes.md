@@ -39,9 +39,9 @@ execution; a simple edit or status report does not require the full lifecycle.
    `kind: "status"`.
 4. Execute and verify meaningful steps, tick their checklist items and report
    progress or changed assumptions. Send heartbeats and renew the lease before expiry.
-5. Post actual verification results with `kind: "evidence"`. Move to Review,
-   post `kind: "handoff"` naming the reviewer and checks
-   for the reviewer and release your lease. Handle the assignee according to
+5. Post actual verification results with `kind: "evidence"`, then a
+   `kind: "handoff"` naming the reviewer and checks. Move to Review and
+   release your lease. Handle the assignee according to
    board convention. End the session when you finish your board work.
 6. The designated reviewer accepts the identified revision and moves it to Done.
    They may explicitly delegate applying that accepted state to the executor.
@@ -58,15 +58,18 @@ execution; a simple edit or status report does not require the full lifecycle.
    task state, respecting another user's live claim and existing assignment.
 4. On success, post what you verified and explicit acceptance of the current
    revision with `kind: "evidence"`, then move to Done as designated reviewer.
-5. On failure, post actionable findings, add remaining fix items, and return
-   the card to an appropriate work state. Release your lease at handoff.
+5. On failure, post actionable findings and return the card to an allowed
+   work state. If the return edge checks all items, add new open items after
+   the move. See [returning a card](workflow.md#reviewer-accept-or-return).
+   Release your lease at handoff.
 
 ## Report a defect
 
 1. Record reproduction, expected/actual results, environment and evidence with
    `kind: "blocker"` when it prevents completing this task.
-2. For an in-scope failure, add or update the fix checklist item and move back
-   to Bugs, In Progress (fixing now) or Backlog (needs scheduling).
+2. For an in-scope failure, move back to Bugs, In Progress (fixing now) or
+   Backlog (needs scheduling) and record the open fix item. Use the same
+   checklist order as for returning a review.
 3. For an independent defect, create a separate card with reproduction, a
    built-in checklist and a contract. Link it once: `relates_to` for context, or source bug → target
    dependent card with `blocks` when it truly prevents completion. Do not create

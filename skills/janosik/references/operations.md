@@ -3,13 +3,22 @@
 Read only the sections relevant to the user's request. Tool schemas determine
 exact parameters and limits; do not infer missing tools from this guide.
 
-### First contact
+## First contact
 
-A key is created only in a browser session: **Account → API keys**
-(`?account=tokens`) — MCP cannot mint, list or rotate keys. When the tools are
-missing or the first call returns `401`, do not guess ids or ask for the key in a
-card/comment; give the user the short guide from `SKILL.md` and wait for
-"ready". Choose the preset for the requested operation.
+Try the configured MCP connection first. If the client has no Janosik tools,
+check its MCP server entry, whether the process started and whether the skill
+folder is installed. Use [the install guide](../README.md) for this client.
+A selected toolset or read-only server can omit an individual tool even when
+the connection works. Ask the operator to enable only the needed group or write
+access when it is within the user's scope.
+
+On `401`, have the operator check the configured origin, whether the key is
+still valid and whether the host was restarted after a configuration change.
+Create a key only if the work needs one and no valid configured key can be
+used. For `403`, report the actual role, key scope or session boundary. For
+example, a board-bound key reaching a different board needs the intended board's
+access, while a paused session needs an authorized resume. Neither is solved by
+blindly restarting or broadening access.
 
 | Operation | Preset | Why |
 | --- | --- | --- |
@@ -19,8 +28,8 @@ card/comment; give the user the short guide from `SKILL.md` and wait for
 | board/member administration | `admin` | only when the task needs it |
 
 Scope the key to the board when the work is board-specific, keep it short-lived,
-and put the value in `JANOSIK_TOKEN` in the MCP host environment. Never paste the
-key into card content, comments, reports or a PR.
+and put the value in `JANOSIK_TOKEN` in the MCP host environment. Enter the key only
+in the MCP host configuration and keep it out of chat and board content.
 
 ## Connect and manage API keys
 
@@ -53,23 +62,64 @@ no-op with a warning. `JANOSIK_MCP_READONLY=1` exposes only read tools.
 Enabled tools do not expand the user's requested scope or the key's preset.
 
 When an API-key operation emits activity, it is attributed as `actorType: "agent"`.
-Reads do not create activity entries. Separate accounts make users and claims
-independently attributable; a separate key alone does not give a separate claim
-identity. A board-scoped key cannot create or import other boards.
+Reads do not create activity entries. Claims identify the session, then the
+key, then the legacy user. An assignee is still a user. A board-scoped key
+cannot create or import other boards.
 
-If connection fails: 401 calls for checking the configured credential/expiry;
-403 can indicate board role, key preset/read-only restrictions, a board-scoped
-key aimed at another board, or a session-only route. Destructive tools answer
-409 `approval_required` without a trusted-CI key. That response carries the
-created `approvalId`, `planHash` and `expiresAt`; use
-`janosik_get_approval`/`janosik_wait_for_decision`, let a human board ADMIN
-decide in **Agent control → Inbox** on the board, then repeat the identical
-call with its `approvalId`.
-`janosik_cancel_approval` withdraws your own pending request. Never self-approve
-or change the plan between request and apply. A missing tool can indicate a
-disabled group or MCP read-only mode.
-Report the specific limitation rather than repeatedly retrying an unchanged
-request.
+## Approval-gated writes
+
+A `409 approval_required` already contains the created `approvalId`,
+`planHash` and `expiresAt`. Reuse it with `janosik_get_approval` and
+`janosik_wait_for_decision` (up to 60 seconds per call). If you lost its ID,
+list approvals and match the original session, exact action and plan hash.
+Use `janosik_request_approval` for an explicitly prepared plan that has no
+pending request. Do not retry the original unapproved write to check status.
+
+Have a signed-in board ADMIN decide in the app. A designated task reviewer
+accepts the work or requests fixes. A separate board ADMIN decision can
+authorize a gated command. The actor applying it still needs the applicable
+key preset, board role and allowed workflow edge. Done moves can require the
+Reviewer preset even if an ADMIN has approved the plan.
+
+While waiting, heartbeat with `waiting_approval` and follow the user's timing.
+Finish other work only when it will leave the pinned versions intact. When
+approved, use the same command inputs, including the original command ID if
+supported, and add `approvalId`. For a prepared plan, use its exact commands
+and hash with `janosik_apply_plan`. A raw REST equivalent sends
+`X-Approval-Id` as a header. Verify the result. If the plan changed or the
+request was rejected or expired, re-read and request a new decision only when
+the revised or renewed operation is still authorized. Withdraw your own
+pending request with `janosik_cancel_approval` if it is no longer needed.
+
+The board policy and key still apply. `trustedCi` is an explicit exception to
+the default gate, and `destructive: "deny"` also blocks a trusted CI key.
+
+## Human handoffs
+
+Send one short message naming who needs to act, the board/card/request, the
+actual link, which control to click and what you will verify next. Use the
+configured app origin and base path (such as `/app`) for these paths. Keep the
+ID or key and title in the message so the user can find the object if needed.
+
+| Who needs to act | Where and what to click | What you verify |
+| --- | --- | --- |
+| Board ADMIN approving a plan | `/board/<board-id>?agents=inbox&approval=<approval-id>` → **Inbox / Запросы** → **Approve / Одобрить** → **Approve plan / Одобрить план** | That request is approved and the original plan can be applied |
+| Board ADMIN resuming a board or session | `/board/<board-id>?agents=live` → **Live / Активность** → **Resume agents / Возобновить агентов** for the board or **Resume / Возобновить** on the named session | The pause scope clears and the current session can continue |
+| Key owner resuming or replacing a key | `/board/<board-id>?account=tokens` → **API keys / API-ключи** → **Resume / Возобновить**, or **Create key / Создать ключ** if replacement is needed | The host can read the intended board; the intended write is in scope |
+| Invitee accepting or declining | `/inbox?tab=invitations` → **Access / Доступ** → **Accept / Принять** or **Decline / Отклонить** on the named board | On acceptance, `janosik_list_members` shows the accepted member when available |
+
+For example: “Администратор доски, откройте [запрос на перенос JC-42] и
+нажмите **Одобрить → Одобрить план**. После этого я перенесу карточку и
+проверю колонку.” Use the real deep link in the message. Keep the interaction
+in the relevant product surface. A chat reply is unnecessary when MCP can
+observe the outcome.
+
+For a human reviewer, use a `kind: "handoff"` comment with the exact revision,
+checks and review focus. When the user authorizes notifying an identified
+active board member, verify their member ID and use
+`[@Name](https://janosik.invalid/mention/<userId>)` in the comment.
+If you cannot verify the recipient or send through the agreed channel, report
+where the note is available without claiming delivery.
 
 ## Recover after a lost write response
 
@@ -199,6 +249,7 @@ task-setup steps.
 
 - `members`: list members, invite, change roles or remove access. Read current
   membership and intended role before changing it; backend admin rules apply.
+  An authorized ADMIN can send an invitation with `janosik_invite_member`.
   Inviting, updating or removing a member is destructive and needs approval
   unless the key is trusted CI; a board `destructive: "deny"` policy blocks it.
 - `sessions`: start a board-scoped agent session, heartbeat it and end it. A
@@ -208,8 +259,8 @@ task-setup steps.
   heartbeat returns `agent_session_stale`. See
   [the session lifecycle](../SKILL.md#start-a-session-before-writing).
 - `account`: `janosik_whoami` identifies the token owner and its scope. Profile
-  writes, invitations, avatar upload, password, email and API keys are not
-  exposed; those routes are session-only.
+  writes, personal invite decisions, avatar upload, password, email and API
+  keys require a browser session.
 - `shares`: an ADMIN can list/create/update/refresh/revoke **public read-only**
   links. A `live` link follows the board; a `snapshot` is frozen and can survive
   deletion of its source board. Refresh recaptures a snapshot; it is not valid
@@ -221,6 +272,6 @@ task-setup steps.
   source board.
 
 MCP does not expose browser-local backup scheduling, undo/redo, realtime
-presence, invitations, profile writes, avatar upload, account security,
+presence, incoming invitation decisions, profile writes, avatar upload, account security,
 API-key management or the master admin panel. Explain these app-only boundaries
 when a request reaches them.

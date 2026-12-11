@@ -461,7 +461,8 @@ so there is no MCP apply tool.
 **Account** (opt-in: `account`) — `janosik_whoami` only. API keys and profile
 writes are managed in the app only: the server refuses those routes to an API
 key, so an agent can never mint itself a new one or change the owner's profile.
-The invitation and profile tools were removed in TASK-166.
+Incoming invitation decisions also need a browser session. An authorized board
+admin can send invitations through the opt-in `janosik_invite_member` tool.
 
 ### Paginating a large board
 
@@ -805,7 +806,8 @@ column, card, label, checklist, link, comment, attachment, agent-session,
 member, share and activity actions. A single `janosik_move_card` covers the UI's
 drag-and-drop card order; internal `RESTORE_*` actions belong to undo/redo.
 The server does not expose API-key management, the master admin panel,
-account security (password and email changes), invitations, profile writes,
+account security (password and email changes), incoming invitation decisions,
+profile writes,
 profile avatar upload, browser-local backup scheduling, undo/redo or realtime
 presence. Those stay in the app.
 
@@ -830,8 +832,9 @@ and unchanged inputs with `approvalId` to the original tool, or pass the
 stored `plan.commands`, `planHash` and `approvalId` to `janosik_apply_plan`.
 New destructive calls generate fresh command IDs. An authorized
 `approval_mismatch` returns the stored plan. Exact applied commands replay
-the original result after the approval is consumed. If the approval expires
-before apply, submit the same plan again for a new decision.
+the original result after the approval is consumed. Reuse an existing pending
+request. If it expires or the plan changes, re-read before creating a new
+request for an operation that is still authorized.
 `janosik_cancel_approval` withdraws the agent's own pending request. A human can also pause the session,
 the board or every key; new writes then answer `403 agent_paused` (with
 `pauseScope`), while reads, heartbeat and end-session stay available. The MCP
