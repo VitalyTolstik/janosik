@@ -49,11 +49,16 @@ function date(value: z.infer<typeof dateSchema>): number {
   return typeof value === "string" ? Date.parse(value) : value;
 }
 
-function epicPath(boardId: string, epicId: string, issueKey?: string) {
+function epicPath(
+  appBase: string,
+  boardId: string,
+  epicId: string,
+  issueKey?: string,
+) {
   const selector = issueKey
     ? `epicKey=${encodeURIComponent(issueKey)}`
     : `epic=${encodeURIComponent(epicId)}`;
-  return `/board/${encodeURIComponent(boardId)}?${selector}`;
+  return `${appBase}/board/${encodeURIComponent(boardId)}?${selector}`;
 }
 
 function missingEpic() {
@@ -71,7 +76,7 @@ function missingEpic() {
 export function registerEpicTools(
   server: McpServer,
   client: JanosikClient,
-  output: DocumentOutputOptions,
+  output: DocumentOutputOptions & { appBase: string },
 ) {
   defineTool(
     server,
@@ -157,6 +162,7 @@ export function registerEpicTools(
             const choices = matches.slice(0, 20).map((match) => ({
               ...match,
               epicPath: epicPath(
+                output.appBase,
                 match.boardId,
                 match.id,
                 formatEpicIssueKey(issueNumber),
@@ -218,7 +224,7 @@ export function registerEpicTools(
         epic.issueNumber === undefined
           ? undefined
           : formatEpicIssueKey(epic.issueNumber);
-      const path = epicPath(boardId, epic.id, issueKey);
+      const path = epicPath(output.appBase, boardId, epic.id, issueKey);
       return respondDocument(
         output,
         args,

@@ -162,7 +162,7 @@ async function dodBlock(
 export function registerCardTools(
   server: McpServer,
   client: JanosikClient,
-  output: DocumentOutputOptions,
+  output: DocumentOutputOptions & { appBase: string },
 ) {
   defineTool(
     server,
@@ -377,7 +377,8 @@ export function registerCardTools(
         }
       }
       if (!card) return cardNotFound(cardId, boardId);
-      const cardPath = privateCardPath(boardId, cardId, card.issueKey);
+      const cardPath =
+        output.appBase + privateCardPath(boardId, cardId, card.issueKey);
       return respondDocument(
         output,
         args,
@@ -1461,7 +1462,9 @@ export function registerCardTools(
       const selected = [...preferred, ...hits].slice(0, options.limit);
       const results = selected.map((entry) => ({
         ...entry,
-        cardPath: privateCardPath(entry.boardId, entry.id, entry.issueKey),
+        cardPath:
+          output.appBase +
+          privateCardPath(entry.boardId, entry.id, entry.issueKey),
       }));
       let size = results.length;
       for (;;) {

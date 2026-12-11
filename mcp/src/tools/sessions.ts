@@ -45,7 +45,11 @@ function renderSession(session: AgentSessionDto): string {
   ].join("\n");
 }
 
-export function registerSessionTools(server: McpServer, client: JanosikClient) {
+export function registerSessionTools(
+  server: McpServer,
+  client: JanosikClient,
+  appBase: string,
+) {
   defineTool(
     server,
     "janosik_list_agent_sessions",
@@ -92,11 +96,13 @@ export function registerSessionTools(server: McpServer, client: JanosikClient) {
         ...(session.cardTitle != null && session.currentCardId !== null
           ? {
               cardTitle: session.cardTitle,
-              cardPath: privateCardPath(
-                boardId,
-                session.currentCardId,
-                session.cardIssueKey,
-              ),
+              cardPath:
+                appBase +
+                privateCardPath(
+                  boardId,
+                  session.currentCardId,
+                  session.cardIssueKey,
+                ),
             }
           : {}),
       }));
@@ -154,7 +160,8 @@ export function registerSessionTools(server: McpServer, client: JanosikClient) {
       const session = await client.getAgentSession(boardId, sessionId);
       const cardPath =
         session.cardTitle != null && session.currentCardId !== null
-          ? privateCardPath(
+          ? appBase +
+            privateCardPath(
               boardId,
               session.currentCardId,
               session.cardIssueKey,

@@ -1683,7 +1683,7 @@ describe("janosik MCP server", () => {
       card: { issueKey: "JC-007" },
       columnId: "col1",
       columnTitle: "Todo",
-      cardPath: "/board/b1?cardKey=JC-007",
+      cardPath: "/app/board/b1?cardKey=JC-007",
     });
     expect(firstText(targeted)).toContain("JC-007");
     const denied = await client.callTool({
@@ -2633,7 +2633,7 @@ describe("janosik MCP server", () => {
       }
       return originalFetch(input, init);
     });
-    const client = await connect();
+    const client = await connect({ appBase: "/app" });
     const name = "janosik_get_epic";
     for (const arguments_ of [
       { boardId: "b1", epicId: "epic-1" },
@@ -2649,7 +2649,7 @@ describe("janosik MCP server", () => {
         seq: 12,
         aggregateRevision: 15,
         issueKey: "EP-8",
-        epicPath: "/board/b1?epicKey=EP-8",
+        epicPath: "/app/board/b1?epicKey=EP-8",
       });
     }
     const ambiguous = await client.callTool({
@@ -2698,6 +2698,7 @@ describe("janosik MCP server", () => {
       );
     });
     const client = await connect({
+      appBase: "/app",
       readOnly: true,
       toolsets: new Set(["sessions"]),
     });
@@ -2730,7 +2731,7 @@ describe("janosik MCP server", () => {
     });
     expect(detail.structuredContent).toMatchObject({
       session: { id: "observe-1", currentCardId: "k1" },
-      cardPath: "/board/b1?cardKey=JC-010",
+      cardPath: "/app/board/b1?cardKey=JC-010",
     });
     await client.close();
   });

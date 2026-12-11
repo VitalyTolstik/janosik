@@ -47,9 +47,9 @@ import { DESTRUCTIVE, READ, WRITE, defineTool } from "./helpers.js";
 export function registerBoardTools(
   server: McpServer,
   client: JanosikClient,
-  fsOptions: FsOptions,
-  readOnly = false,
+  fsOptions: FsOptions & { readOnly: boolean; appBase: string },
 ) {
+  const { readOnly } = fsOptions;
   defineTool(
     server,
     "janosik_list_boards",
@@ -249,7 +249,7 @@ export function registerBoardTools(
     },
     async ({ boardId, limit, response_format }) => {
       const result = await client.listDeletedBoardItems(boardId);
-      const boardPath = `/board/${encodeURIComponent(boardId)}`;
+      const boardPath = `${fsOptions.appBase}/board/${encodeURIComponent(boardId)}`;
       let size = Math.min(limit, result.items.length);
       for (;;) {
         const items = result.items.slice(0, size);

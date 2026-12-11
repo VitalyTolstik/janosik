@@ -102,7 +102,7 @@ const GROUPS: Record<
   (server: McpServer, client: JanosikClient, config: Config) => void
 > = {
   boards: (server, client, config) => {
-    registerBoardTools(server, client, fsOptions(config), config.readOnly);
+    registerBoardTools(server, client, config);
     registerWorkflowTools(server, client);
     registerEpicTools(server, client, config);
   },
@@ -117,7 +117,8 @@ const GROUPS: Record<
     registerActivityTools(server, client, config),
   attachments: (server, client, config) =>
     registerAttachmentTools(server, client, fsOptions(config)),
-  sessions: (server, client) => registerSessionTools(server, client),
+  sessions: (server, client, config) =>
+    registerSessionTools(server, client, config.appBase),
   approvals: (server, client, config) =>
     registerApprovalTools(server, client, config),
   plans: (server, client, config) => registerPlanTools(server, client, config),
