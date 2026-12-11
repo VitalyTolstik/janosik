@@ -33,6 +33,8 @@ const CODE = /^[a-z][a-z0-9_.-]{0,63}$/;
 const LOSS_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const OWNER = /^[a-f0-9]{64}$/;
 const LOSS_EVENT = "journal.dropped";
+const MAX_BROWSER_DELAY_MS = 24 * 60 * 60 * 1000;
+const MAX_BROWSER_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const SOURCES = new Set(["api", "mcp", "browser", "proxy"]);
 const LEVELS = new Set(["debug", "info", "warn", "error"]);
 
@@ -56,7 +58,7 @@ function commandReference(value) {
 
 function codeField(value) {
   return (
-    typeof value === "string" && CODE.test(value) && !value.startsWith("jnk_")
+    typeof value === "string" && CODE.test(value) && !value.includes("jnk_")
   );
 }
 
@@ -86,9 +88,16 @@ export function sanitizeRecord(input, receivedAt) {
   ) {
     record.release = input.release;
   }
-  for (const key of ["requestId", "upstreamRequestId", "runId"]) {
+  for (const key of ["requestId", "upstreamRequestId"]) {
     if (isIdentifier(input[key])) record[key] = input[key];
   }
+  if (
+    typeof input.runId === "string" &&
+    /^(?:c[a-z0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{16})$/i.test(
+      input.runId,
+    )
+  )
+    record.runId = input.runId;
   const commandId = commandReference(input.commandId);
   if (commandId) record.commandId = commandId;
   if (
@@ -104,8 +113,8 @@ export function sanitizeRecord(input, receivedAt) {
   if (
     input.source === "browser" &&
     Number.isSafeInteger(input.occurredAt) &&
-    input.occurredAt >= receivedAt - 24 * 60 * 60 * 1000 &&
-    input.occurredAt <= receivedAt + 5 * 60 * 1000
+    input.occurredAt >= receivedAt - MAX_BROWSER_DELAY_MS &&
+    input.occurredAt <= receivedAt + MAX_BROWSER_CLOCK_SKEW_MS
   ) {
     record.occurredAt = input.occurredAt;
   }
@@ -159,6 +168,17 @@ export function parseQuery(params) {
   )
     return null;
   return { requestId, owner, level, source, since, until, cursor };
+}
+
+function receiptBounds({ source, since, until }) {
+  if (source !== undefined && source !== "browser") return { since, until };
+  return {
+    since: since === undefined ? undefined : since - MAX_BROWSER_CLOCK_SKEW_MS,
+    until:
+      until === undefined
+        ? undefined
+        : Math.min(until + MAX_BROWSER_DELAY_MS, Number.MAX_SAFE_INTEGER),
+  };
 }
 
 const SCHEMA = `
@@ -263,7 +283,7 @@ class Segment {
     this.size = statSync(this.path).size;
   }
 
-  query(query, cursorId, limit) {
+  query(query, bounds, cursorId, limit) {
     const where = [];
     const bindings = [];
     if (cursorId !== undefined) {
@@ -278,25 +298,37 @@ class Segment {
         bindings.push(query.owner);
       }
     } else {
-      if (query.since !== undefined) {
+      if (bounds.since !== undefined) {
         const first = this.db
           .prepare(
             "SELECT id FROM entries WHERE time >= ? ORDER BY time, id LIMIT 1",
           )
-          .get(query.since);
+          .get(bounds.since);
         if (!first) return [];
         where.push("id >= ?");
         bindings.push(first.id);
       }
-      if (query.until !== undefined && query.until <= this.lastAt) {
+      if (bounds.until !== undefined && bounds.until <= this.lastAt) {
         const last = this.db
           .prepare(
             "SELECT id FROM entries WHERE time < ? ORDER BY time DESC, id DESC LIMIT 1",
           )
-          .get(query.until);
+          .get(bounds.until);
         if (!last) return [];
         where.push("id <= ?");
         bindings.push(last.id);
+      }
+      if (query.source === undefined || query.source === "browser") {
+        const eventTime =
+          "CASE WHEN source = 'browser' THEN COALESCE(json_extract(record, '$.occurredAt'), time) ELSE time END";
+        if (query.since !== undefined) {
+          where.push(eventTime + " >= ?");
+          bindings.push(query.since);
+        }
+        if (query.until !== undefined) {
+          where.push(eventTime + " < ?");
+          bindings.push(query.until);
+        }
       }
       for (const [column, value] of [
         ["level", query.level],
@@ -512,18 +544,20 @@ export class JournalStore {
 
   list(query) {
     const records = [];
+    const bounds = receiptBounds(query);
     const file = query.cursor ? Number(query.cursor[1]) : Infinity;
     const row = query.cursor ? Number(query.cursor[2]) : undefined;
     for (const segment of this.segments.toReversed()) {
       if (segment.number > file) continue;
       if (segment.lastAt === null) continue;
       if (query.requestId === undefined) {
-        if (query.since > segment.lastAt) break;
-        if (query.until <= segment.firstAt) continue;
+        if (bounds.since > segment.lastAt) break;
+        if (bounds.until <= segment.firstAt) continue;
       }
       records.push(
         ...segment.query(
           query,
+          bounds,
           segment.number === file ? row : undefined,
           LIMIT + 1 - records.length,
         ),

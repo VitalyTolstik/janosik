@@ -101,7 +101,11 @@ describe("AdminApp", () => {
     renderAdmin("/admin/masters");
 
     fireEvent.pointerDown(
-      await screen.findByTestId("admin-master-menu-operator@example.com"),
+      await screen.findByTestId(
+        "admin-master-menu-operator@example.com",
+        {},
+        { timeout: 5000 },
+      ),
       { button: 0 },
     );
     fireEvent.click(

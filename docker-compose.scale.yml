@@ -133,11 +133,16 @@ services:
   # internally so the public host port stays PORT (3000 by default, matching
   # the single-container install and PUBLIC_ORIGIN).
   log-journal:
+    networks:
+      journal: {}
+      journal-proxy:
+        aliases: [journal-proxy-ingress]
     environment:
+      JANOSIK_JOURNAL_PROXY_HOST: journal-proxy-ingress
       JANOSIK_JOURNAL_PROXY_PORT: 5514
 
   proxy:
-    networks: [default, journal]
+    networks: [default, journal-proxy]
     image: ${JANOSIK_PROXY_IMAGE:-nginx:1.27-alpine}
     restart: unless-stopped
     logging: { driver: "local", options: { max-size: "10m", max-file: "3" } }
@@ -174,3 +179,7 @@ services:
           # profile (see the self-hosting sizing table).
           cpus: "${PROXY_CPUS:-0.5}"
           memory: ${PROXY_MEMORY_LIMIT:-512M}
+
+networks:
+  journal-proxy:
+    internal: true

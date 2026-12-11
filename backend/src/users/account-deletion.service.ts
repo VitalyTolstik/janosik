@@ -799,12 +799,8 @@ export class AccountDeletionService {
           details: { exports: exports.length, blobs: blobs.length },
         },
       });
-    } catch (error) {
-      this.logger.warn(
-        `Unable to write account.deleted for ${userId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      this.logger.warn({ event: "account_deletion_audit_failed" });
     }
 
     return {

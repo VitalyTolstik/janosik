@@ -204,6 +204,17 @@ test(
     assert.equal(proxy.ports[0].published, "3000");
     assert.equal(proxy.ports[0].target, 8080);
     assert.equal(proxy.depends_on.app.condition, "service_healthy");
+    assert.deepEqual(Object.keys(proxy.networks).sort(), [
+      "default",
+      "journal-proxy",
+    ]);
+    assert.equal(config.networks["journal-proxy"].internal, true);
+    assert.deepEqual(
+      config.services["log-journal"].networks["journal-proxy"].aliases,
+      ["journal-proxy-ingress"],
+    );
+    assert.equal(app.networks["journal-proxy"], undefined);
+    assert.equal(migrate.networks["journal-proxy"], undefined);
     assert.match(proxy.healthcheck.test.join(" "), /healthz/);
     assert.equal(proxy.ulimits.nofile.soft, 131072);
     assert.equal(proxy.ulimits.nofile.hard, 131072);

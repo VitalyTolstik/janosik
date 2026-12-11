@@ -859,8 +859,10 @@ Manual equivalent:
 ```bash
 COMPOSE="docker compose -f docker-compose.yml -f docker-compose.scale.yml"
 
-# 1. Pull and (if the release changes the schema) run the one-shot job.
+# 1. Pull and start the collector before the one-shot migration job.
 $COMPOSE pull
+$COMPOSE up -d --wait --no-deps log-journal
+# Run when the release changes the schema.
 $COMPOSE run --rm migrate
 
 # 2. Re-create the API service; --wait gates on health. The replica count is

@@ -554,9 +554,11 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
     vi.stubGlobal("fetch", server.fetchImpl);
     renderCard();
 
-    expect(
-      await screen.findByTestId("admin-card-detail-description"),
-    ).toHaveTextContent("Old support note");
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("admin-card-detail-description"),
+      ).toHaveTextContent("Old support note");
+    });
 
     fireEvent.pointerDown(screen.getByTestId("admin-card-detail-actions"), {
       button: 0,

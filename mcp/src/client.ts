@@ -216,6 +216,8 @@ interface RequestOptions {
   /** Recovery verifies the requested session through its own route. */
   skipAgentSession?: boolean;
   diagnosticScope?: DiagnosticScope;
+  /** A nested lookup can report its final refusal without owning the tool on success. */
+  onDiagnosticResponse?: (headers: Headers, status: number) => void;
   /** Caller cancellation, including an optional end-to-end wait deadline. */
   signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
@@ -412,6 +414,7 @@ export class JanosikClient {
       ...extra,
     };
     if (approvalId !== undefined) headers["X-Approval-Id"] = approvalId;
+    const tracker = toolRequestContext.getStore();
     let boardId = boardIdOfPath(path);
     // Card/comment/attachment IDs do not encode their board. Resolve it via
     // the server's access guard whenever sessions exist; never guess from a
@@ -424,10 +427,25 @@ export class JanosikClient {
       this.agentSessions.size > 0
     ) {
       const [, kind, id] = resource;
+      let response: { headers: Headers; status: number } | undefined;
       const context = await this.request<{ boardId: string }>(
         `/${kind}/${id}/board-context`,
-        { signal: options.signal, diagnosticScope: this.connectionScope },
-      );
+        {
+          signal: options.signal,
+          diagnosticScope: this.connectionScope,
+          onDiagnosticResponse: (headers, status) => {
+            response = { headers, status };
+          },
+        },
+      ).catch((error: unknown) => {
+        if (response)
+          tracker?.upstreamResponse(
+            response.headers,
+            response.status,
+            this.connectionScope,
+          );
+        throw error;
+      });
       if (typeof context.boardId !== "string" || context.boardId === "") {
         throw new Error(
           "The server did not resolve the resource's board context",
@@ -442,7 +460,6 @@ export class JanosikClient {
     if (agentSessionId !== undefined) {
       headers["X-Agent-Session"] = agentSessionId;
     }
-    const tracker = toolRequestContext.getStore();
     const scope =
       options.diagnosticScope ??
       (boardId !== null && agentSessionId !== undefined
@@ -486,7 +503,9 @@ export class JanosikClient {
       throw error;
     }
 
-    tracker?.upstreamResponse(response.headers, response.status, scope);
+    if (options.onDiagnosticResponse)
+      options.onDiagnosticResponse(response.headers, response.status);
+    else tracker?.upstreamResponse(response.headers, response.status, scope);
 
     if (!response.ok) {
       const error = new ApiError(

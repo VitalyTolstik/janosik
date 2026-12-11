@@ -115,10 +115,8 @@ export async function publishAgentHeartbeat(
         at: now.getTime(),
       });
     }
-  } catch (error) {
-    logger.warn(
-      `agent session ${sessionId}: heartbeat publication failed (${String(error)})`,
-    );
+  } catch {
+    logger.warn({ event: "agent_heartbeat_publication_failed" });
   }
 }
 

@@ -932,10 +932,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
       session = found;
       if (!sessionMatchesToken(session, token)) {
         logLevel = "warn";
-        logger.warn("session_token_mismatch", {
-          requestId,
-          sessionId: session.id ?? undefined,
-        });
+        logger.warn("session_token_mismatch", { requestId });
         throw new GatewayHttpError(
           403,
           "token_mismatch",

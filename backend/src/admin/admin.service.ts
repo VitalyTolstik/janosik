@@ -542,10 +542,8 @@ export class AdminService {
       if (updated.emailVerifiedAt === null) {
         await this.auth
           .resendEmailVerification(userId, "en")
-          .catch((error: unknown) =>
-            this.logger.warn(
-              `Verification email for ${emailChanged} failed: ${String(error)}`,
-            ),
+          .catch(() =>
+            this.logger.warn({ event: "verification_email_failed" }),
           );
       }
       const notice = emailChangedNoticeEmail(emailChanged, "en");

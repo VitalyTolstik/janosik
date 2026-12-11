@@ -56,7 +56,12 @@ export async function main(
     async (): Promise<Record<string, string>> => {
       const file = env.JANOSIK_JOURNAL_MCP_TOKEN_FILE;
       if (!file) return {};
-      token ??= (await readFile(file, "utf8")).trim();
+      if (!token) {
+        const current = (await readFile(file, "utf8")).trim();
+        if (!/^[a-f0-9]{64}$/.test(current))
+          throw new Error("Missing journal credential");
+        token = current;
+      }
       return { Authorization: `Bearer ${token}` };
     },
   );

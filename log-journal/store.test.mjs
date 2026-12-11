@@ -456,6 +456,18 @@ test("browser occurrence time survives delay and loss reports are idempotent", (
     now - 7_200_000,
   );
   assert.equal(store.list({ requestId: "web-first" }).records[0].time, now);
+  assert.deepEqual(
+    store
+      .list({ since: now - 7_200_000, until: now - 7_199_999 })
+      .records.map((record) => record.requestId),
+    ["web-first"],
+  );
+  assert.equal(
+    store
+      .list({ since: now, until: now + 1 })
+      .records.some((record) => record.requestId === "web-first"),
+    false,
+  );
   assert.equal(
     store.list({ requestId: "web-invalid-time" }).records[0].occurredAt,
     undefined,

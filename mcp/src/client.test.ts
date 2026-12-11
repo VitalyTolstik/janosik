@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { JOURNAL_SESSION_HEADER, type Board } from "@janosik/shared";
 
 import { JanosikClient, apiPath } from "./client.js";
+import { ToolTracker, toolRequestContext } from "./http-tool-lifecycle.js";
 import {
   ApiError,
   NoChangeError,
@@ -902,12 +903,27 @@ it("attributes resource reads to their board when another board is selected", as
   const client = new JanosikClient("http://api.test", "jnk_token");
   const connection = client.diagnosticScope().proof;
   await client.startSession("alpha");
-  const alpha = client.diagnosticScope().proof;
+  const alphaScope = client.diagnosticScope();
+  const alpha = alphaScope.proof;
   await client.startSession("beta");
   const beta = client.diagnosticScope().proof;
 
-  await client.listComments("card");
-  await client.downloadAttachment("attachment");
+  const upstreams: string[] = [];
+  const tracker = new ToolTracker((_headers, _status, owner) =>
+    upstreams.push(owner),
+  );
+  tracker.defaultScope = client.diagnosticScope();
+  await toolRequestContext.run(tracker, async () => {
+    await client.listComments("card");
+    await client.downloadAttachment("attachment");
+  });
+  // The selected board differs from the resource board. Nested board-context
+  // requests must not appear in the upstream list or mix the tool's owner.
+  expect(upstreams).toHaveLength(2);
+  expect(upstreams[0]).toBe(upstreams[1]);
+  expect(tracker.owner).toBe(upstreams[0]);
+  expect(tracker.owner).toBe(alphaScope.owner);
+  expect(tracker.owner).not.toBe(tracker.defaultScope.owner);
   for (const [suffix, expected] of [
     ["/cards/card/board-context", connection],
     ["/attachments/attachment/board-context", connection],

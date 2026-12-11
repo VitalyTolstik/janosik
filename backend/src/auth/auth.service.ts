@@ -444,15 +444,17 @@ export class AuthService {
     if (stored.revokedAt) {
       const revokedAgo = Date.now() - stored.revokedAt.getTime();
       if (revokedAgo <= REFRESH_REUSE_GRACE_MS) {
-        this.logger.log(
-          `Refresh token race for user ${stored.userId} (revoked ${Math.round(revokedAgo / 1000)}s ago) — rejecting without session revocation`,
-        );
+        this.logger.log({
+          event: "refresh_token_race",
+          revokedAgoMs: revokedAgo,
+        });
         throw new UnauthorizedException("Refresh token race detected");
       }
       await this.revokeAllSessions(stored.userId);
-      this.logger.warn(
-        `Refresh token reuse detected for user ${stored.userId}: all sessions revoked`,
-      );
+      this.logger.warn({
+        event: "refresh_token_reused",
+        sessionsRevoked: true,
+      });
       throw new UnauthorizedException("Refresh token reuse detected");
     }
     if (stored.expiresAt.getTime() <= Date.now()) {

@@ -35,13 +35,15 @@ The collector and its proxy ingress use a private Compose network. The stock
 stack generates separate credentials for API and migration publishing, MCP
 publishing, journal reads, and retention changes. App and MCP containers mount
 only their respective credentials read-only. API, browser and MCP publishers
-use bounded queues or retries. The proxy ingress only accepts gateway incidents. Caddy uses best-effort UDP
+use bounded queues or retries. The proxy ingress only accepts gateway incidents
+and listens on its own internal network. Caddy uses best-effort UDP
 for gateway diagnostics and keeps a local structured copy. Nginx keeps a local
 structured copy and mirrors its error responses to the collector with a short
 deadline. If the collector is unavailable, check the bounded container logs
 for startup, gateway and collector events. Browser diagnostics wait for the tab
 to regain connectivity for up to 24 hours, including across reloads. The
-journal preserves the incident's reported time and counts known queue losses.
+journal filters by the incident's reported time and counts known queue losses.
+Pagination follows arrival order so a delayed incident does not reorder pages.
 Page URLs, credentials, error text and stack traces stay out of these reports. For the shipped Caddy configuration use the supported
 `caddy:2-alpine` image.
 

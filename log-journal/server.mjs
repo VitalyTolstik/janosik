@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { lookup } from "node:dns/promises";
 import { proxyRecord } from "./proxy.mjs";
 import { createJournalAuthorization } from "./auth.mjs";
 import { createServer } from "node:http";
@@ -17,7 +18,10 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export function createJournalServer(store, { proxyPort, authorize } = {}) {
+export function createJournalServer(
+  store,
+  { proxyPort, proxyHost, proxyHttpPort, authorize } = {},
+) {
   let readers = 0;
   let rejected = 0;
   const faults = new Set();
@@ -32,6 +36,26 @@ export function createJournalServer(store, { proxyPort, authorize } = {}) {
         operation,
       }),
     );
+  }
+  function recordGateway(url, res) {
+    const record = proxyRecord({
+      requestId: url.searchParams.get("id"),
+      status: Number(url.searchParams.get("status")),
+      asset: url.searchParams.get("asset") === "1",
+    });
+    if (!record) {
+      json(res, 400, { code: "invalid_proxy_event" });
+      return;
+    }
+    try {
+      store.append([record]);
+      noteFault("write", false);
+      json(res, 200, { ok: true });
+    } catch {
+      noteFault("write", true);
+      rejected++;
+      json(res, 503, { code: "journal_unavailable" });
+    }
   }
   const server = createServer(
     { headersTimeout: 2500, requestTimeout: 2500 },
@@ -66,28 +90,11 @@ export function createJournalServer(store, { proxyPort, authorize } = {}) {
       if (req.method === "GET" && url.pathname === "/health") {
         json(res, faults.size ? 503 : 200, { ok: faults.size === 0 });
       } else if (
+        !authorize &&
         req.method === "GET" &&
-        url.pathname === "/proxy-gateway" &&
-        (!authorize || proxyPort !== undefined)
+        url.pathname === "/proxy-gateway"
       ) {
-        const record = proxyRecord({
-          requestId: url.searchParams.get("id"),
-          status: Number(url.searchParams.get("status")),
-          asset: url.searchParams.get("asset") === "1",
-        });
-        if (!record) {
-          json(res, 400, { code: "invalid_proxy_event" });
-          return;
-        }
-        try {
-          store.append([record]);
-          noteFault("write", false);
-          json(res, 200, { ok: true });
-        } catch {
-          noteFault("write", true);
-          rejected++;
-          json(res, 503, { code: "journal_unavailable" });
-        }
+        recordGateway(url, res);
       } else if (req.method === "GET" && url.pathname === "/records") {
         const query = parseQuery(url.searchParams);
         if (!query) {
@@ -199,7 +206,30 @@ export function createJournalServer(store, { proxyPort, authorize } = {}) {
     },
   );
   server.maxConnections = 32;
-  if (proxyPort !== undefined) {
+  if (proxyHost && proxyHttpPort !== undefined) {
+    const ingress = createServer(
+      { headersTimeout: 2500, requestTimeout: 2500 },
+      (req, res) => {
+        let url;
+        try {
+          url = new URL(req.url ?? "/", "http://localhost");
+        } catch {
+          json(res, 400, { code: "invalid_journal_url" });
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/proxy-gateway") {
+          recordGateway(url, res);
+        } else {
+          json(res, 404, { code: "not_found" });
+        }
+      },
+    );
+    ingress.maxConnections = 16;
+    ingress.on("error", () => noteFault("proxy_http_listener", true));
+    ingress.listen(proxyHttpPort, proxyHost);
+    server.on("close", () => ingress.close());
+  }
+  if (proxyPort !== undefined && (proxyHost || !authorize)) {
     const socket = createSocket("udp4");
     socket.on("error", () => noteFault("proxy_listener", true));
     socket.on("listening", () => noteFault("proxy_listener", false));
@@ -225,7 +255,7 @@ export function createJournalServer(store, { proxyPort, authorize } = {}) {
         rejected++;
       }
     });
-    socket.bind(proxyPort, "0.0.0.0");
+    socket.bind(proxyPort, proxyHost ?? "0.0.0.0");
     server.on("close", () => socket.close());
   }
   server.on("close", () => store.close());
@@ -256,8 +286,24 @@ if (
     );
     process.exit(1);
   }
+  const proxyAlias = process.env.JANOSIK_JOURNAL_PROXY_HOST;
+  let proxyHost;
+  if (proxyAlias) {
+    try {
+      proxyHost = (await lookup(proxyAlias, { family: 4 })).address;
+    } catch {
+      console.error(
+        JSON.stringify({
+          event: "journal_health",
+          code: "journal_proxy_address_unavailable",
+        }),
+      );
+    }
+  }
   const server = createJournalServer(store, {
     authorize,
+    proxyHost,
+    proxyHttpPort: proxyHost ? 4319 : undefined,
     proxyPort: process.env.JANOSIK_JOURNAL_PROXY_PORT
       ? Number(process.env.JANOSIK_JOURNAL_PROXY_PORT)
       : undefined,
