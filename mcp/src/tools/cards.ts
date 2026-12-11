@@ -351,12 +351,28 @@ export function registerCardTools(
     },
     async (args) => {
       const { boardId, cardId } = args;
-      const board = await client.getBoard(boardId);
-      const card = Object.hasOwn(board.cards, cardId)
-        ? board.cards[cardId]
-        : undefined;
+      const view = await client.getBoardCardView(boardId, cardId);
+      let card: Card | undefined;
+      let context: Parameters<typeof renderCard>[1];
+      let column: { id: string; title: string } | undefined;
+      if (view === undefined) {
+        const board = await client.getBoard(boardId);
+        card = Object.hasOwn(board.cards, cardId)
+          ? board.cards[cardId]
+          : undefined;
+        context = board;
+        column = findCardLocation(board, cardId)?.column;
+      } else {
+        card = view.detail?.card;
+        context = view.summary;
+        const currentColumnId = view.detail?.columnId;
+        if (currentColumnId !== undefined && card?.archivedAt === undefined) {
+          column = view.summary.columns.find(
+            (entry) => entry.id === currentColumnId,
+          );
+        }
+      }
       if (!card) return cardNotFound(cardId, boardId);
-      const location = findCardLocation(board, cardId);
       const cardPath = privateCardPath(boardId, cardId, card.issueKey);
       return respondDocument(
         output,
@@ -364,11 +380,13 @@ export function registerCardTools(
         {
           card,
           cardPath,
-          columnId: location?.column.id ?? null,
-          columnTitle: location?.column.title ?? null,
+          columnId: column?.id ?? null,
+          columnTitle: column?.title ?? null,
         },
         () =>
-          renderCard(card, board) + "\n\nApp path: " + JSON.stringify(cardPath),
+          renderCard(card, context) +
+          "\n\nApp path: " +
+          JSON.stringify(cardPath),
       );
     },
   );

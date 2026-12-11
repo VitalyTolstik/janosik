@@ -833,7 +833,10 @@ async function fakeApi(
   }
   const summaryMatch = /^\/boards\/([^/]+)\/summary$/.exec(path);
   if (summaryMatch && method === "GET") {
-    if (readModelMissing) return respond({ message: "not found" }, 404);
+    if (summaryMatch[1] === "denied")
+      return respond({ code: "forbidden" }, 403);
+    if (readModelMissing)
+      return respond({ message: `Cannot GET /api/v1${path}` }, 404);
     const snapshot = readModelBoard(summaryMatch[1]!);
     if (snapshot === null) return respond({ message: "not found" }, 404);
     return respond(
@@ -854,6 +857,19 @@ async function fakeApi(
       return respond({ message: "bad page request", code: "not_found" }, 404);
     }
     return respond(page);
+  }
+  const detailMatch = /^\/boards\/([^/]+)\/cards\/([^/]+)$/.exec(path);
+  if (detailMatch && method === "GET") {
+    const snapshot = readModelBoard(detailMatch[1]!);
+    if (!snapshot) return respond({ code: "not_found" }, 404);
+    const page = readModelPage(
+      snapshot,
+      new URLSearchParams({ ids: detailMatch[2]! }),
+    );
+    const detail = page?.cards[0];
+    return detail
+      ? respond(detail)
+      : respond({ code: "not_found", message: "Card not found" }, 404);
   }
   const contextMatch = /^\/boards\/b1\/cards\/([^/]+)\/context$/.exec(path);
   if (contextMatch && method === "GET") {
@@ -1559,6 +1575,71 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("reads a card over targeted routes without downloading a heavy board", async () => {
+    const client = await connect();
+    const card = await client.callTool({
+      name: "janosik_get_card",
+      arguments: { boardId: "b4", cardId: "h5", response_format: "json" },
+    });
+    expect(card.isError).toBeFalsy();
+    const archived = await client.callTool({
+      name: "janosik_get_card",
+      arguments: { boardId: "b1", cardId: "k9", response_format: "json" },
+    });
+    expect(archived.structuredContent).toMatchObject({
+      card: { id: "k9", archivedAt: expect.any(Number) },
+      columnId: null,
+      columnTitle: null,
+    });
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b4/summary",
+      "/boards/b4/cards/h5",
+      "/boards/b1/summary",
+      "/boards/b1/cards/k9",
+    ]);
+    await client.close();
+  });
+
+  it("falls back only for a missing read route and preserves the card key and path", async () => {
+    const client = await connect({ appBase: "/app" });
+    cardOverrides.k1 = { ...board().cards.k1, issueKey: "JC-007" };
+    const tool = "janosik_get_card";
+    const args = { boardId: "b1", cardId: "k1" };
+    const targeted = await client.callTool({ name: tool, arguments: args });
+    expect(targeted.structuredContent).toMatchObject({
+      card: { issueKey: "JC-007" },
+      columnId: "col1",
+      columnTitle: "Todo",
+      cardPath: "/board/b1?cardKey=JC-007",
+    });
+    expect(firstText(targeted)).toContain("JC-007");
+    const denied = await client.callTool({
+      name: tool,
+      arguments: { ...args, boardId: "denied" },
+    });
+    expect(denied.structuredContent).toMatchObject({ status: 403 });
+    const missing = await client.callTool({
+      name: tool,
+      arguments: { ...args, cardId: "missing" },
+    });
+    expect(missing.structuredContent).toMatchObject({ code: "not_found" });
+    expect(
+      calls.some(
+        (entry) =>
+          entry.path === "/boards/b1" || entry.path === "/boards/denied",
+      ),
+    ).toBe(false);
+
+    readModelMissing = true;
+    const fallback = await client.callTool({ name: tool, arguments: args });
+    expect(fallback.structuredContent).toEqual(targeted.structuredContent);
+    expect(calls.slice(-2).map((entry) => entry.path)).toEqual([
+      "/boards/b1/summary",
+      "/boards/b1",
+    ]);
+    await client.close();
+  });
+
   it("writes epic CRUD and card membership over the command transport", async () => {
     const client = await connect();
     const created = await client.callTool({
@@ -2101,6 +2182,25 @@ describe("janosik MCP server", () => {
       },
     });
     expect(firstText(result)).toContain("Todo → Done");
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b1/summary",
+      "/boards/b1/cards/k1",
+    ]);
+    const overview = await client.callTool({
+      name: "janosik_get_workflow",
+      arguments: { boardId: "b1" },
+    });
+    expect(overview.structuredContent).toMatchObject({
+      enabled: true,
+      card: null,
+    });
+    expect(calls.at(-1)?.path).toBe("/boards/b1/summary");
+    readModelMissing = true;
+    const fallback = await client.callTool({
+      name: "janosik_get_workflow",
+      arguments: { boardId: "b1", cardId: "k1" },
+    });
+    expect(fallback.structuredContent).toEqual(result.structuredContent);
     await client.close();
   });
 

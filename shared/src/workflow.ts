@@ -308,7 +308,9 @@ export function evaluateTransition(
 }
 
 /** Configured start column, falling back to the board's first column. */
-export function workflowInitialColumnId(board: Board): string | undefined {
+export function workflowInitialColumnId(
+  board: Pick<Board, "workflow"> & { columns: readonly { id: string }[] },
+): string | undefined {
   const configured = board.workflow?.initialColumnId;
   if (configured && board.columns.some((column) => column.id === configured)) {
     return configured;

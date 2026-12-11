@@ -25,6 +25,7 @@ import type {
   AuthMeResponseDto,
   BoardAction,
   BoardAggregate,
+  BoardCardDetailDto,
   BoardCardDetailsDto,
   BoardCardPageDto,
   BoardCardSearchResult,
@@ -84,6 +85,7 @@ import {
   NoChangeError,
   UnknownWriteOutcomeError,
   RATE_LIMIT_MAX_ATTEMPTS,
+  isMissingReadRoute,
   isRateLimited,
   isTransientNetworkError,
   parseRetryAfter,
@@ -751,6 +753,60 @@ export class JanosikClient {
     return this.request(apiPath`/boards/${boardId}/summary`, {
       ...(limit !== undefined ? { query: { limit } } : {}),
       headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  async getBoardSummaryOrLegacy(
+    boardId: string,
+  ): Promise<BoardReadSummaryDto | undefined> {
+    try {
+      return await this.getBoardSummary(boardId, 1);
+    } catch (error) {
+      if (isMissingReadRoute(error)) return undefined;
+      throw error;
+    }
+  }
+
+  getBoardCardDetail(
+    boardId: string,
+    cardId: string,
+  ): Promise<BoardCardDetailDto> {
+    return this.request(apiPath`/boards/${boardId}/cards/${cardId}`, {
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  async getBoardCardView(
+    boardId: string,
+    cardId: string,
+  ): Promise<
+    | { summary: BoardReadSummaryDto; detail: BoardCardDetailDto | null }
+    | undefined
+  > {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const summary = await this.getBoardSummaryOrLegacy(boardId);
+      if (!summary) return undefined;
+      let detail: BoardCardDetailDto;
+      try {
+        detail = await this.getBoardCardDetail(boardId, cardId);
+      } catch (error) {
+        if (isMissingReadRoute(error)) return undefined;
+        if (error instanceof ApiError && error.status === 404)
+          return { summary, detail: null };
+        throw error;
+      }
+      if (
+        summary.seq === detail.seq &&
+        summary.aggregateRevision === detail.aggregateRevision
+      ) {
+        return { summary, detail };
+      }
+    }
+    throw new ApiError(409, {
+      code: "board_changed",
+      retryable: true,
+      message:
+        "The board changed while reading this card and its metadata. Retry the targeted read.",
     });
   }
 

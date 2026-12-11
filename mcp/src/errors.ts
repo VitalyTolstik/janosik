@@ -140,6 +140,19 @@ export class UnknownWriteOutcomeError extends Error {
   }
 }
 
+/** Absence of the route itself, distinct from a missing or forbidden entity. */
+export function isMissingReadRoute(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  const body = asRecord(error.body);
+  return (
+    error.status === 405 ||
+    (error.status === 404 &&
+      (body.code === "route_not_found" ||
+        (typeof body.message === "string" &&
+          /^Cannot GET \/(?:api\/v1\/)?boards(?:\/|$)/.test(body.message))))
+  );
+}
+
 /** A local file could not be saved by the MCP server. */
 export class FilesystemWriteError extends Error {
   constructor(message: string, options?: ErrorOptions) {
