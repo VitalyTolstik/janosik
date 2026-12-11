@@ -1,3 +1,6 @@
+import { Optional } from "@nestjs/common";
+import { JournalService } from "@/common/journal.service";
+import { runQueuedJob } from "@/ops/queue-journal";
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import type { Job } from "bullmq";
 import {
@@ -12,15 +15,25 @@ import {
  */
 @Processor(EXPORTS_QUEUE)
 export class ExportsProcessor extends WorkerHost {
-  constructor(private readonly exports: ExportsService) {
+  constructor(
+    private readonly exports: ExportsService,
+    @Optional() private readonly journal?: JournalService,
+  ) {
     super();
   }
 
   async process(job: Job<ExportsJob>): Promise<unknown> {
-    await this.exports.build(job.data.exportId, {
-      attemptsMade: job.attemptsMade,
-      attempts: job.opts.attempts ?? 1,
-    });
+    await runQueuedJob(
+      this.journal,
+      EXPORTS_QUEUE,
+      job,
+      () =>
+        this.exports.build(job.data.exportId, {
+          attemptsMade: job.attemptsMade,
+          attempts: job.opts.attempts ?? 1,
+        }),
+      (outcome) => outcome,
+    );
     return { exportId: job.data.exportId };
   }
 }

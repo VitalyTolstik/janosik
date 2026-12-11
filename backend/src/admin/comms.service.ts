@@ -1,3 +1,4 @@
+import { currentRequestId } from "@/common/request-context";
 import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
@@ -1116,13 +1117,19 @@ export class CommsService {
     tx: Prisma.TransactionClient,
     letters: Prisma.NotificationMailCreateManyInput[],
   ): Promise<void> {
+    const requestId = currentRequestId();
     for (
       let offset = 0;
       offset < letters.length;
       offset += MAIL_INSERT_BATCH_SIZE
     ) {
       await tx.notificationMail.createMany({
-        data: letters.slice(offset, offset + MAIL_INSERT_BATCH_SIZE),
+        data: letters
+          .slice(offset, offset + MAIL_INSERT_BATCH_SIZE)
+          .map((letter) => ({
+            ...letter,
+            ...(requestId ? { requestId } : {}),
+          })),
         skipDuplicates: true,
       });
     }

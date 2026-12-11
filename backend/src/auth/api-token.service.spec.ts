@@ -89,6 +89,7 @@ const makeToken = (overrides: Partial<ApiToken> = {}): ApiToken => ({
   readOnly: false,
   rateLimitPerMinute: null,
   scopePreset: "worker",
+  journalRead: false,
   trustedCi: false,
   individualPausedAt: null,
   individualPausedBy: null,

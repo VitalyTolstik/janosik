@@ -6,11 +6,10 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { ConfigError, USAGE, loadConfig } from "./config.js";
+import { createLogger } from "./http-log.js";
 import { createServer } from "./server.js";
 
-function log(message: string): void {
-  process.stderr.write(`janosik-mcp: ${message}\n`);
-}
+const logger = createLogger();
 
 async function main(): Promise<void> {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -23,22 +22,24 @@ async function main(): Promise<void> {
     config = loadConfig();
   } catch (error) {
     if (error instanceof ConfigError) {
-      log(error.message);
+      logger.error("configuration_invalid", {
+        hint: "Check JANOSIK_URL, JANOSIK_TOKEN and enabled toolsets. Run with --help for options.",
+      });
       process.exit(1);
     }
     throw error;
   }
 
-  const server = createServer(config);
+  const server = createServer(config, { logger });
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  log(`connected to ${config.url}`);
+  logger.info("stdio_started");
 
   // Close cleanly when the client (or a shell) stops us, so the transport
   // releases stdin/stdout instead of being killed mid-frame.
   const shutdown = (signal: NodeJS.Signals): void => {
     void server.close().finally(() => {
-      log(`stopped (${signal})`);
+      logger.info("stdio_stopped", { signal });
       process.exit(0);
     });
   };
@@ -46,14 +47,9 @@ async function main(): Promise<void> {
   process.on("SIGTERM", shutdown);
 }
 
-process.on("unhandledRejection", (reason) => {
-  log(
-    `unhandled rejection: ${reason instanceof Error ? reason.message : reason}`,
-  );
-});
+process.on("unhandledRejection", () => logger.error("unhandled_rejection"));
 
-main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  log(`failed: ${message}`);
+main().catch(() => {
+  logger.error("stdio_start_failed");
   process.exit(1);
 });

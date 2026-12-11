@@ -458,11 +458,20 @@ PAT command or a plan apply for audit and rollback. The preview is a dry run
 with conflicts; applying a revert is a human board-ADMIN action in the browser,
 so there is no MCP apply tool.
 
-**Account** (opt-in: `account`) — `janosik_whoami` only. API keys and profile
-writes are managed in the app only: the server refuses those routes to an API
-key, so an agent can never mint itself a new one or change the owner's profile.
-Incoming invitation decisions also need a browser session. An authorized board
-admin can send invitations through the opt-in `janosik_invite_member` tool.
+**Account** (opt-in: `account`)
+
+| Tool | Purpose |
+| --- | --- |
+| `janosik_whoami` | Read token identity, scope and pause state. |
+| `janosik_find_own_logs` | Look up a support code from this MCP connection, with up to 50 entries. The key owner can enable **Read own diagnostic logs** in the API-key editor. |
+
+The journal result contains no instance-wide counters or records from other
+connections. Use the same connection while diagnosing a call. Pass an optional `boardId` to look up events in another active board session belonging to this connection. The HTTP
+gateway provides a support code in `X-Request-Id` and the tool result metadata
+`janosik/requestId`. Stdio writes structured diagnostics to stderr and keeps
+stdout for MCP messages. In stdio, `janosik/requestId` is the latest
+upstream support code when available. `janosik/localRequestId` identifies
+the terminal entry in local stderr even when the API was unreachable.
 
 ### Paginating a large board
 

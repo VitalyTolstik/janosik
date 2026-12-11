@@ -284,3 +284,25 @@ MCP does not expose browser-local backup scheduling, undo/redo, realtime
 presence, incoming invitation decisions, profile writes, avatar upload, account security,
 API-key management or the master admin panel. Explain these app-only boundaries
 when a request reaches them.
+
+## Find a failed operation by support code
+
+If the user supplies a support code or an MCP result includes
+`_meta["janosik/requestId"]`, use `janosik_find_own_logs` when available. It
+looks up only events from the current MCP connection and returns up to 50.
+Keep the same connection and work session while diagnosing. Look up the code
+before ending the session or adopting a different one. If another board is
+selected, pass the boardId of the active session that made the original call.
+A new MCP connection
+cannot read the previous connection's events, even when both use the same key. In stdio,
+`janosik/requestId` points to the API response. If the call never reached
+the API, use `janosik/localRequestId` to find the event in the MCP client's
+local stderr logs.
+
+For `journal_access_denied`, tell the key owner exactly where to click:
+**Account → API keys → Edit → Read own diagnostic logs → Save**. Explain that
+this lets the agent look up the event from its own connection by support
+code. Retry the same code after they enable it. If the event belongs to a
+browser, a different connection, or the toolset is unavailable, give the
+instance administrator the support code and ask them to use
+**Admin → Settings → Observability → Logs**. Do not ask for a broader key.

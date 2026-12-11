@@ -7,6 +7,7 @@ import { assertBootSecurity } from "@/config/security";
 import { AppModule } from "@/app.module";
 import { assertAllBoardPrefixesReserved } from "@/cards/board-prefix-reservation";
 import { setupApp } from "@/common/app-setup";
+import { JournalService } from "@/common/journal.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { serveFrontends } from "@/common/serve-frontends";
 import { prepareRuntimeSite } from "@/common/runtime-site";
@@ -30,6 +31,7 @@ async function bootstrap(): Promise<void> {
   }
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger,
+    abortOnError: false,
   });
   await assertAllBoardPrefixesReserved(app.get(PrismaService));
   const siteDir = prepareRuntimeSite(env.SITE_DIR, env.PUBLIC_ORIGIN);
@@ -45,6 +47,25 @@ async function bootstrap(): Promise<void> {
   if (demoResetBoot) await app.listen(env.PORT, "127.0.0.1");
   else await app.listen(env.PORT);
   Logger.log(`Janosik API listening on port ${env.PORT}`, "Bootstrap");
+  app.get(JournalService).push({
+    event: "runtime.api",
+    level: "info",
+    code: "api_started",
+    release: process.env.GIT_COMMIT,
+    runId: process.env.JANOSIK_BOOT_ID,
+  });
 }
 
-void bootstrap();
+void bootstrap().catch((error: unknown) => {
+  if (env.NODE_ENV !== "production") console.error(error);
+  else
+    console.error(
+      JSON.stringify({
+        event: "runtime.api",
+        code: "api_start_failed",
+        release: process.env.GIT_COMMIT,
+        runId: process.env.JANOSIK_BOOT_ID,
+      }),
+    );
+  process.exit(1);
+});

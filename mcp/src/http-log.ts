@@ -81,15 +81,16 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   const now = options.now ?? (() => new Date());
 
   const write = (level: LogLevel, event: string, fields?: LogFields): void => {
+    options.onEntry?.(level, event, fields ?? {});
     if (LEVEL_RANK[level] < threshold) return;
+    const { journalOwner: _owner, ...visible } = fields ?? {};
     const line = {
       time: now().toISOString(),
       level,
       event,
-      ...(fields ? (sanitize(fields) as Record<string, unknown>) : {}),
+      ...(sanitize(visible) as Record<string, unknown>),
     };
     stream.write(`${JSON.stringify(line)}\n`);
-    options.onEntry?.(level, event, fields ?? {});
   };
 
   return {

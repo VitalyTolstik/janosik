@@ -2,6 +2,7 @@ import { Inject, Injectable, type OnApplicationShutdown } from "@nestjs/common";
 import { ThrottlerStorageService } from "@nestjs/throttler";
 import Redis from "ioredis";
 import { env } from "@/config/env";
+import { JournalService } from "./journal.service";
 import { RedisThrottlerStorage } from "./redis-throttler-storage";
 
 /** DI token for the shared storage, so the lifecycle hook can close it. */
@@ -50,7 +51,10 @@ export class SharedThrottlerShutdown implements OnApplicationShutdown {
   constructor(
     @Inject(SHARED_THROTTLER_STORAGE)
     private readonly storage: RedisThrottlerStorage,
-  ) {}
+    journal: JournalService,
+  ) {
+    storage.attachJournal(journal);
+  }
 
   async onApplicationShutdown(): Promise<void> {
     await this.storage.close();

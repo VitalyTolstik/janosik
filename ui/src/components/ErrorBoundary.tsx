@@ -1,11 +1,13 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { Button } from "@/components/ui/button";
 import {
   failureDiagnostics,
   type FailureDiagnostics,
 } from "@/utils/failure-diagnostics";
+import { SupportDiagnostics } from "@/components/errors/SupportDiagnostics";
 import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import type { BoardState } from "@janosik/shared";
@@ -80,6 +82,11 @@ export class ErrorBoundary extends Component<
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (import.meta.env.DEV)
       console.error("Janosik crashed:", error, info.componentStack);
+    const failure = this.state.failure;
+    if (failure?.kind === "browser" && !failure.requestId) {
+      const requestId = recordBrowserIncident("browser.react");
+      if (requestId) this.setState({ failure: { ...failure, requestId } });
+    }
     this.props.onError?.();
   }
 
@@ -94,6 +101,7 @@ export class ErrorBoundary extends Component<
       if (this.props.compact === true) {
         return (
           <CompactFallback
+            failure={this.state.failure}
             onReset={
               this.props.onReset === undefined
                 ? undefined
@@ -120,7 +128,13 @@ export class ErrorBoundary extends Component<
 }
 
 /** Small, self-contained fallback for a section/dialog subtree. */
-function CompactFallback({ onReset }: { onReset?: () => void }) {
+function CompactFallback({
+  onReset,
+  failure,
+}: {
+  onReset?: () => void;
+  failure?: FailureDiagnostics;
+}) {
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   return (
     <RecoveryNotice
@@ -149,7 +163,9 @@ function CompactFallback({ onReset }: { onReset?: () => void }) {
           </Button>
         </>
       }
-    />
+    >
+      {failure?.requestId ? <SupportDiagnostics failure={failure} /> : null}
+    </RecoveryNotice>
   );
 }
 

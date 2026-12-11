@@ -1,3 +1,9 @@
+import { JournalService } from "@/common/journal.service";
+import {
+  persistedJobTrace,
+  recordJob,
+  type JobTrace,
+} from "@/ops/queue-journal";
 import {
   Injectable,
   Logger,
@@ -22,6 +28,7 @@ import { invitationMailId } from "./notification-mail-id";
 export { notificationMailId } from "./notification-mail-id";
 
 export interface NotificationMailJob {
+  trace?: JobTrace;
   deliveryId: string;
 }
 
@@ -61,6 +68,7 @@ export class NotificationDeliveryService
     @Optional()
     @InjectQueue(QUEUE_NAMES.broadcast)
     private readonly broadcastQueue?: Queue<NotificationMailJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   onModuleInit(): void {
@@ -134,7 +142,8 @@ export class NotificationDeliveryService
 
   async deliver(id: string): Promise<void> {
     if (!this.mailer.enabled && env.NODE_ENV !== "test") return;
-    await this.prisma.$transaction(
+    const started = Date.now();
+    const recorded = await this.prisma.$transaction(
       async (tx) => {
         // Account deletion locks the user before deleting their outbox rows.
         // Use the same lock order and hold eligibility stable through SMTP.
@@ -155,6 +164,13 @@ export class NotificationDeliveryService
         FOR UPDATE SKIP LOCKED
       `;
         if (!row) return;
+        const queue =
+          row.kind === "broadcast" ? QUEUE_NAMES.broadcast : QUEUE_NAMES.mail;
+        const trace = {
+          ...persistedJobTrace(queue, row.id),
+          ...(row.requestId ? { requestId: row.requestId } : {}),
+        };
+        recordJob(this.journal, queue, trace, "job_started");
 
         const eligible =
           row.kind === "broadcast"
@@ -165,7 +181,7 @@ export class NotificationDeliveryService
         // same identity can deliver. Only an actual SMTP-accepted row dedupes.
         if (row.kind === "invitation" && !eligible) {
           await tx.notificationMail.delete({ where: { id } });
-          return;
+          return { queue, trace, code: "job_skipped" as const };
         }
         let failedAttempts = row.attempts;
         let terminalFailure = false;
@@ -175,19 +191,20 @@ export class NotificationDeliveryService
               row.message as unknown as SentEmail,
               `<${id}@janosik>`,
             );
-            if (!accepted) return;
+            if (!accepted)
+              return { queue, trace, code: "job_skipped" as const };
           } catch (error) {
             failedAttempts += 1;
             const code = smtpReplyCode(error);
             terminalFailure =
               (code !== undefined && code >= 500 && code < 600) ||
               failedAttempts >= MAX_NOTIFICATION_ATTEMPTS;
-            const reason =
-              code ?? (error instanceof Error ? error.name : "unknown error");
             if (terminalFailure) {
-              this.logger.error(
-                `Notification ${id} (${row.kind}) delivery stopped after ${failedAttempts} attempt(s): ${reason}`,
-              );
+              this.logger.error({
+                event: "notification_delivery_failed",
+                attempts: failedAttempts,
+                status: code,
+              });
             } else {
               const delay = Math.min(
                 MAX_RETRY_DELAY_MS,
@@ -200,10 +217,12 @@ export class NotificationDeliveryService
                   nextAttemptAt: new Date(Date.now() + delay),
                 },
               });
-              this.logger.warn(
-                `Notification ${id} (${row.kind}) delivery failed on attempt ${failedAttempts}: ${reason}`,
-              );
-              return;
+              this.logger.warn({
+                event: "notification_delivery_retry",
+                attempts: failedAttempts,
+                status: code,
+              });
+              return { queue, trace, code: "job_retry" as const };
             }
           }
         }
@@ -213,7 +232,7 @@ export class NotificationDeliveryService
         // letter; only an accepted row may dedupe.
         if (row.kind === "invitation" && terminalFailure) {
           await tx.notificationMail.delete({ where: { id } });
-          return;
+          return { queue, trace, code: "job_failed" as const };
         }
         const finishedAt = new Date();
         const delivered = eligible && !terminalFailure;
@@ -243,12 +262,30 @@ export class NotificationDeliveryService
               : {}),
             message: Prisma.DbNull,
             userId: null,
+            requestId: null,
             boardIds: [],
           },
         });
+        return {
+          queue,
+          trace,
+          code: terminalFailure
+            ? ("job_failed" as const)
+            : delivered
+              ? ("job_completed" as const)
+              : ("job_skipped" as const),
+        };
       },
       { timeout: 45_000 },
     );
+    if (recorded)
+      recordJob(
+        this.journal,
+        recorded.queue,
+        recorded.trace,
+        recorded.code,
+        Date.now() - started,
+      );
   }
 
   private async eligible(

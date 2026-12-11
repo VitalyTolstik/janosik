@@ -17,6 +17,7 @@ import type { AuthUser } from "@/auth/auth.types";
 import { CurrentUser } from "@/auth/current-user.decorator";
 import { JwtAuthGuard } from "@/auth/jwt-auth.guard";
 import { StreamAccessService } from "@/commands/stream-access.service";
+import { markRequestLog } from "@/common/request-log";
 import { env } from "@/config/env";
 import { KeepAliveScheduler } from "@/realtime/keep-alive";
 import { RealtimeService } from "@/realtime/realtime.service";
@@ -67,6 +68,7 @@ export class UserEventsController implements OnModuleDestroy {
     // tab still counts against the global and per-user SSE ceilings.
     const admission = this.realtime.reserveUserSubscriber(user.id);
     if (!admission.ok) {
+      markRequestLog(res, { code: "stream_capacity", journalLevel: "warn" });
       res.setHeader("Retry-After", "5");
       throw new ServiceUnavailableException({
         message: `Too many live streams (${admission.reason} limit ${admission.limit})`,
@@ -90,6 +92,8 @@ export class UserEventsController implements OnModuleDestroy {
       frames: this.frames,
       maxBufferBytes: env.SSE_MAX_BUFFER_BYTES,
       slowCloseMs: env.SSE_SLOW_CLOSE_MS,
+      onSlowConsumer: () =>
+        markRequestLog(res, { code: "slow_consumer", journalLevel: "warn" }),
       onClose: () => owner.subscription?.unsubscribe(),
     });
     let subscribing = true;
@@ -106,11 +110,10 @@ export class UserEventsController implements OnModuleDestroy {
             syncError = error;
             return;
           }
-          this.logger.warn(
-            `Personal stream for ${user.id} failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+          markRequestLog(res, {
+            code: "transfer_failed",
+            journalLevel: "error",
+          });
           connection.end();
         },
         complete: () => connection.end(),
@@ -118,11 +121,7 @@ export class UserEventsController implements OnModuleDestroy {
     } catch (error) {
       subscribing = false;
       if (connection.responseStarted || res.headersSent) {
-        this.logger.warn(
-          `Personal stream setup for ${user.id} failed after headers: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
         connection.end();
         releaseTracking();
         return;
@@ -188,14 +187,9 @@ export class UserEventsController implements OnModuleDestroy {
           let allowed = true;
           try {
             allowed = await this.access.userStreamAllowed(user.id, principal);
-          } catch (error) {
-            // A transient database error keeps the stream open; the next
-            // tick retries instead of disconnecting a healthy reader.
-            this.logger.warn(
-              `Personal stream check for ${user.id} failed: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            );
+          } catch {
+            // A transient database error keeps the stream open for the next tick.
+            this.logger.warn({ event: "inbox_stream_access_check_failed" });
           }
           if (!allowed) subscriber.complete();
         },

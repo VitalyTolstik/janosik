@@ -116,8 +116,17 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE_VERSION)
       .then((cache) => cache.addAll([APP_SHELL_URL, ...PRECACHE_ASSETS]))
-      .catch(() => {
-        /* first run offline — runtime caching still applies */
+      .catch(async () => {
+        // Runtime caching still applies after a failed precache.
+        const clients = await self.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        for (const client of clients) {
+          if (new URL(client.url).pathname.startsWith(BASE)) {
+            client.postMessage({ type: "JANOSIK_PRECACHE_FAILED" });
+          }
+        }
       }),
     // No unconditional `skipWaiting` (TASK-151, C5): a deploy used to take
     // over open tabs at once, and an old tab asking for its lazy chunk got

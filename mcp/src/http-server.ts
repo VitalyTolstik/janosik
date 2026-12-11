@@ -594,7 +594,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     const started = Date.now();
     const method = req.method ?? "GET";
     const path = pathnameOf(req.url);
-    let logSessionId: string | null = null;
     let logLevel: "debug" | "info" | "warn" = "info";
     let logCode: string | undefined;
 
@@ -907,13 +906,11 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
               { "Retry-After": RETRY_AFTER_SHUTDOWN },
             );
           }
-          logSessionId = session.id;
           manager.begin(session);
           try {
             await session.transport.handleRequest(req, res, body);
           } finally {
             manager.end(session);
-            logSessionId = session.id;
             if (session.id === null) {
               await manager.close(session, "initialize_failed");
             }
@@ -933,7 +930,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         );
       }
       session = found;
-      logSessionId = session.id;
       if (!sessionMatchesToken(session, token)) {
         logLevel = "warn";
         logger.warn("session_token_mismatch", {
@@ -1000,16 +996,21 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           );
         }
         if (method === "POST") {
-          const tracker = new ToolTracker((headers, status) => {
-            const upstreamRequestId = headers.get("x-request-id");
-            if (!upstreamRequestId) return;
-            logger.info(tracker.toolName ?? "upstream_response", {
-              requestId,
-              upstreamRequestId,
-              runId: headers.get("x-run-id") ?? undefined,
-              status,
-            });
-          });
+          const tracker = new ToolTracker(
+            (headers, status, owner) => {
+              const upstreamRequestId = headers.get("x-request-id");
+              if (!upstreamRequestId) return;
+              logger.info(tracker.toolName ?? "upstream_response", {
+                requestId,
+                upstreamRequestId,
+                journalOwner: owner,
+                runId: headers.get("x-run-id") ?? undefined,
+                status,
+              });
+            },
+            requestId,
+            logger,
+          );
           await toolRequestContext.run(tracker, async () => {
             try {
               await session.transport.handleRequest(req, res, body);
@@ -1061,9 +1062,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
       if (!(error instanceof GatewayHttpError)) {
         logger.error("request_failed", {
           requestId,
-          method,
-          path: path ?? undefined,
-          error: error instanceof Error ? error.message : String(error),
+          code: "internal_error",
         });
       }
       if (res.headersSent) {
@@ -1095,22 +1094,23 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
       }
       logger[logLevel]("http_request", {
         requestId,
-        method,
-        path: path ?? undefined,
+        method: MCP_METHODS.has(method) ? method : "other",
+        route:
+          path === config.path
+            ? "mcp"
+            : path === "/health" || path === "/ready"
+              ? "health"
+              : "other",
         status: res.statusCode,
         code: logCode,
         durationMs: Date.now() - started,
-        sessionId: logSessionId ?? undefined,
-        clientIp: clientAddress(req, config.trustProxyHops),
       });
     }
   }
 
   const server = createHttpServer((req, res) => {
-    void handle(req, res).catch((error: unknown) => {
-      logger.error("request_handler_crashed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+    void handle(req, res).catch(() => {
+      logger.error("request_handler_crashed", { code: "internal_error" });
       if (!res.headersSent) {
         sendJson(res, 500, {
           error: "internal_error",
@@ -1124,8 +1124,8 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
   server.requestTimeout = config.requestTimeoutMs;
   server.headersTimeout = config.headersTimeoutMs;
   server.keepAliveTimeout = Math.max(config.headersTimeoutMs, 65_000);
-  server.on("error", (error) => {
-    logger.error("server_error", { error: error.message });
+  server.on("error", () => {
+    logger.error("server_error", { code: "server_failed" });
   });
   server.on("clientError", (_error, socket) => {
     if (socket.writable) {

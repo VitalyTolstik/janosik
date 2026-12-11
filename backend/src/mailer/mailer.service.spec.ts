@@ -32,8 +32,9 @@ describe("MailerService production logging", () => {
     });
 
     expect(log).toHaveBeenCalledTimes(1);
-    const line = String(log.mock.calls[0]?.[0] ?? "");
-    expect(line).toContain("victim@example.com");
+    const line = JSON.stringify(log.mock.calls[0]?.[0]);
+    expect(line).toContain("mail_suppressed");
+    expect(line).not.toContain("victim@example.com");
     expect(line).not.toContain("123456");
     // The in-memory outbox still carries the full message (dev/e2e probe).
     expect(service.outbox[0]?.text).toContain("123456");

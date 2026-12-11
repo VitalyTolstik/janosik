@@ -73,7 +73,7 @@ export function SettingsHubPage() {
           <TrafficSettingsPage />
         ) : tab === "observability" ? (
           params.get("view") === "logs" ? (
-            <JournalPage />
+            <JournalPage canChangeRetention={isOwner} />
           ) : (
             <ObservabilityPage />
           )

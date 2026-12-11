@@ -1,3 +1,5 @@
+import { JournalService } from "@/common/journal.service";
+import { persistedJobTrace, runJob } from "./queue-journal";
 import { Injectable, Optional } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
@@ -20,11 +22,21 @@ export class BroadcastQueueService {
     @Optional()
     @InjectQueue(BROADCAST_QUEUE)
     private readonly queue?: Queue,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
-  async deliver(job: BroadcastJob): Promise<{ sent: number }> {
-    const sent = await this.mailer.send(job);
-    return { sent: sent ? 1 : 0 };
+  async deliver(job: BroadcastJob, id?: string): Promise<{ sent: number }> {
+    return runJob(
+      this.journal,
+      BROADCAST_QUEUE,
+      persistedJobTrace(BROADCAST_QUEUE, id),
+      async () => {
+        const sent = await this.mailer.send(job);
+        return { sent: sent ? 1 : 0 };
+      },
+      false,
+      (result) => (result.sent ? "job_completed" : "job_skipped"),
+    );
   }
 
   async stats(): Promise<QueueStats> {

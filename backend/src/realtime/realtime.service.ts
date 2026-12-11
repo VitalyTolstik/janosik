@@ -13,6 +13,7 @@ import type {
   CommandSseEvent,
   UserSseEvent,
 } from "@janosik/shared";
+import { JournalService } from "@/common/journal.service";
 import { env } from "@/config/env";
 import { quitRedis } from "@/common/redis-shutdown";
 import type { SlowSseConsumer } from "./sse-frames";
@@ -60,7 +61,7 @@ export interface RealtimeRedisClient {
   subscribe(channel: string): Promise<unknown>;
   unsubscribe(channel: string): Promise<unknown>;
   on(
-    event: "message",
+    event: "message" | "ready" | "close" | "reconnecting",
     listener: (channel: string, payload: string) => void,
   ): unknown;
   quit(): Promise<unknown>;
@@ -138,11 +139,15 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
    *  from `?since=` on reconnect. */
   private slowDrops = 0;
   private lastSlowLogAt = Number.NEGATIVE_INFINITY;
+  private remotePublishFailed = false;
+  private closing = false;
+  private readonly redisLinksDown = new Set<"publisher" | "subscriber">();
 
   constructor(
     // Optional so Nest does not try to resolve the plain options object as a
     // provider; production always uses the env default, tests inject a fake.
     @Optional() private readonly options: RealtimeServiceOptions = {},
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   private get redisUrl(): string {
@@ -161,6 +166,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     try {
       this.publisher = this.createRedis(this.redisUrl);
       this.subscriber = this.createRedis(this.redisUrl);
+      this.monitorRedisLink(this.publisher, "publisher");
+      this.monitorRedisLink(this.subscriber, "subscriber");
       this.subscriber.on("message", (channel: string, payload: string) => {
         if (channel === CHANNEL_INVALIDATE) {
           this.receiveInvalidation(payload);
@@ -200,26 +207,17 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       // TTL, not by correctness.
       void this.subscriber
         .subscribe(CHANNEL_INVALIDATE)
-        .catch((error: unknown) =>
-          this.logger.warn(
-            `Realtime cache-invalidation channel unavailable: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          ),
-        );
+        .catch(() => this.noteRedisTransition("runtime.redis_subscribe", true));
       this.logger.log("Realtime fan-out via Redis pub/sub");
-    } catch (error) {
-      this.logger.warn(
-        `Redis realtime fan-out unavailable: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      this.noteRemotePublish(true);
       this.publisher = null;
       this.subscriber = null;
     }
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.closing = true;
     if (this.monitor !== null) {
       clearInterval(this.monitor);
       this.monitor = null;
@@ -290,13 +288,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         CHANNEL_USER_PREFIX + userId,
         JSON.stringify({ origin: this.nodeId, event }),
       )
-      .catch((error: unknown) => {
-        this.logger.warn(
-          `Personal event publish failed (${event.type}): ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      });
+      .then(
+        () => this.noteRemotePublish(false),
+        () => this.noteRemotePublish(true),
+      );
   }
 
   onInvalidation(listener: CacheInvalidationListener): () => void {
@@ -321,14 +316,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
           event,
         }),
       )
-      .catch((error: unknown) => {
-        // TTL is the backstop; one failed publication must not fail a write.
-        this.logger.warn(
-          `Cache invalidation publish failed (${event.kind}): ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      });
+      .then(
+        () => this.noteRemotePublish(false),
+        () => this.noteRemotePublish(true),
+      );
   }
 
   /** Run a remote invalidation received from another node. */
@@ -398,22 +389,53 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     if (this.publisher === null) return;
     try {
       await this.publisher.publish(CHANNEL_PREFIX + boardId, payload);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      this.noteRemotePublish(false);
+    } catch {
       if (attempt >= PUBLISH_ATTEMPTS) {
-        this.logger.error(
-          `Redis publish for board ${boardId} failed after ${attempt} attempts: ${reason} — remote streams will catch up from the log`,
-        );
+        this.noteRemotePublish(true);
         return;
       }
-      this.logger.warn(
-        `Redis publish for board ${boardId} failed (attempt ${attempt}/${PUBLISH_ATTEMPTS}): ${reason}`,
-      );
       await new Promise((resolve) =>
         setTimeout(resolve, PUBLISH_RETRY_MS * attempt),
       );
       await this.publishRemote(boardId, payload, attempt + 1);
     }
+  }
+
+  private monitorRedisLink(
+    client: RealtimeRedisClient,
+    link: "publisher" | "subscriber",
+  ): void {
+    const update = (down: boolean) => {
+      if (this.closing) return;
+      const wasDown = this.redisLinksDown.size > 0;
+      if (down) this.redisLinksDown.add(link);
+      else this.redisLinksDown.delete(link);
+      const isDown = this.redisLinksDown.size > 0;
+      if (wasDown !== isDown) {
+        this.noteRedisTransition("runtime.redis_connection", isDown);
+      }
+    };
+    client.on("close", () => update(true));
+    client.on("reconnecting", () => update(true));
+    client.on("ready", () => update(false));
+  }
+
+  private noteRemotePublish(failed: boolean): void {
+    if (this.remotePublishFailed === failed) return;
+    this.remotePublishFailed = failed;
+    this.noteRedisTransition("runtime.redis_realtime", failed);
+  }
+
+  private noteRedisTransition(eventName: string, failed: boolean): void {
+    const event = {
+      event: eventName,
+      code: failed ? "dependency_unavailable" : "dependency_recovered",
+      release: process.env.GIT_COMMIT,
+      runId: process.env.JANOSIK_BOOT_ID,
+    };
+    this.logger[failed ? "warn" : "log"](event);
+    this.journal?.push({ ...event, level: failed ? "warn" : "info" });
   }
 
   /**

@@ -261,10 +261,10 @@ describe("TemplatePickerDialog", () => {
     );
     const picker = await screen.findByTestId("template-picker");
     const name = within(picker).getByLabelText("Board name");
-    await userEvent.clear(name);
-    await userEvent.type(name, "My launch");
+    fireEvent.change(name, { target: { value: "My launch" } });
+    expect(name).toHaveValue("My launch");
 
-    fireEvent.keyDown(picker, { ctrlKey: true, key: "Enter" });
+    fireEvent.keyDown(name, { ctrlKey: true, key: "Enter" });
 
     expect(await screen.findByText("Board created")).toBeVisible();
     expect(createBoard).toHaveBeenCalledWith(

@@ -53,10 +53,21 @@ export async function main(
     level: loaded.config.logLevel,
     onEntry: endpoint
       ? (level, event, fields) => {
+          if (
+            event === "http_request" &&
+            fields.route === "health" &&
+            typeof fields.status === "number" &&
+            fields.status < 400
+          )
+            return;
           journal.push({
             level,
             event,
             requestId: supportRequestId(fields.requestId),
+            owner:
+              typeof fields.journalOwner === "string"
+                ? fields.journalOwner
+                : undefined,
             upstreamRequestId: supportRequestId(fields.upstreamRequestId),
             runId: supportRequestId(fields.runId),
             code: typeof fields.code === "string" ? fields.code : undefined,
@@ -96,19 +107,15 @@ export async function main(
       .close(signal)
       .then(() => journal.flush())
       .then(() => process.exit(0))
-      .catch((error: unknown) => {
-        logger.error("shutdown_failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
+      .catch(() => {
+        logger.error("shutdown_failed", { code: "shutdown_failed" });
         process.exit(1);
       });
   };
   process.on("SIGINT", () => shutdown("SIGINT", logger));
   process.on("SIGTERM", () => shutdown("SIGTERM", logger));
-  process.on("unhandledRejection", (reason) => {
-    logger.error("unhandled_rejection", {
-      error: reason instanceof Error ? reason.message : String(reason),
-    });
+  process.on("unhandledRejection", () => {
+    logger.error("unhandled_rejection", { code: "internal_error" });
   });
   return gateway;
 }

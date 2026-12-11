@@ -77,6 +77,7 @@ export function TokenEditForm({
   const [scopePreset, setScopePreset] = useState<ScopePreset>(
     token.scopePreset,
   );
+  const [journalRead, setJournalRead] = useState(token.journalRead === true);
   const [trustedCi, setTrustedCi] = useState(
     token.trustedCi && !token.readOnly && token.scopePreset !== "observer",
   );
@@ -122,6 +123,9 @@ export function TokenEditForm({
         boardId: boardId === "" ? null : boardId,
         scopePreset,
         trustedCi,
+        ...(journalRead !== (token.journalRead === true)
+          ? { journalRead }
+          : {}),
         readOnly,
         rateLimitPerMinute:
           rate !== null && Number.isInteger(rate) ? rate : null,
@@ -274,6 +278,30 @@ export function TokenEditForm({
         >
           {t("account.tokens.readOnlyLabel")}
         </label>
+      </div>
+
+      <div className="flex items-start gap-2">
+        <Checkbox
+          id="token-edit-journal-read"
+          aria-describedby="token-edit-journal-hint"
+          checked={journalRead}
+          onCheckedChange={setJournalRead}
+          className="mt-0.5"
+        />
+        <div className="space-y-0.5">
+          <label
+            htmlFor="token-edit-journal-read"
+            className="cursor-pointer text-ui-body"
+          >
+            {t("account.tokens.journalReadLabel")}
+          </label>
+          <p
+            id="token-edit-journal-hint"
+            className="text-ui-meta text-muted-foreground"
+          >
+            {t("account.tokens.journalReadHint")}
+          </p>
+        </div>
       </div>
 
       <div className="space-y-1.5">

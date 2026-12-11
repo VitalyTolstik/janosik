@@ -49,15 +49,11 @@ export class EmailSettingsService implements OnModuleInit {
     if (row.passwordEnc === null && row.provider !== "mailpit") return;
     try {
       this.mailer.reconfigure(this.toConfig(row), row.from);
-      this.logger.log(
-        `Saved mail settings applied: ${row.provider} (${row.host}:${row.port})`,
-      );
-    } catch (cause) {
+      this.logger.log({ event: "smtp_settings_applied" });
+    } catch {
       // A stale encrypted password must not brick the boot — log and fall
       // back to the env bootstrap / log mode.
-      this.logger.error(
-        `Saved mail settings could not be applied: ${String(cause)}`,
-      );
+      this.logger.error({ event: "smtp_settings_failed" });
     }
   }
 

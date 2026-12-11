@@ -176,11 +176,8 @@ export class SessionManager {
     transport.onclose = () => {
       if (session !== null) this.detach(session, "transport_closed");
     };
-    transport.onerror = (error: Error) => {
-      this.logger.warn("session_transport_error", {
-        sessionId: session?.id ?? undefined,
-        error: error.message,
-      });
+    transport.onerror = () => {
+      this.logger.warn("session_transport_error", { code: "transport_failed" });
     };
 
     try {

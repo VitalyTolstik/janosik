@@ -1817,7 +1817,8 @@ describe("janosik MCP server", () => {
     // removed the invitation and profile tools (session-only routes);
     // TASK-166.7 added three read-only run tools; TASK-166.8 added the
     // plan/apply pair.
-    expect(names.length).toBe(93);
+    expect(names.length).toBe(94);
+    expect(names).toContain("janosik_find_own_logs");
     expect(names).toContain("janosik_list_boards");
     expect(names).toContain("janosik_create_card");
     expect(names).toEqual(

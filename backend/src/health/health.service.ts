@@ -2,11 +2,13 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
   type OnModuleDestroy,
 } from "@nestjs/common";
 import Redis from "ioredis";
 import { env } from "@/config/env";
 import { quitRedis } from "@/common/redis-shutdown";
+import { JournalService } from "@/common/journal.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 
 export interface HealthReport {
@@ -57,7 +59,10 @@ export class HealthService implements OnModuleDestroy {
   private cached: { report: HealthReport; at: number } | null = null;
   private inflight: Promise<HealthReport> | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly journal?: JournalService,
+  ) {}
 
   private redisClient(): Redis {
     if (!this.client) {
@@ -113,6 +118,24 @@ export class HealthService implements OnModuleDestroy {
     if (this.inflight === null) {
       this.inflight = this.probe()
         .then((report) => {
+          for (const dependency of ["db", "redis"] as const) {
+            const previous = this.cached?.report[dependency];
+            if (
+              previous !== report[dependency] &&
+              (report[dependency] === "down" || previous === "down")
+            ) {
+              this.journal?.push({
+                event: `runtime.${dependency}`,
+                level: report[dependency] === "down" ? "warn" : "info",
+                code:
+                  report[dependency] === "down"
+                    ? "dependency_unavailable"
+                    : "dependency_recovered",
+                release: process.env.GIT_COMMIT,
+                runId: process.env.JANOSIK_BOOT_ID,
+              });
+            }
+          }
           this.cached = { report, at: Date.now() };
           return report;
         })
@@ -129,7 +152,8 @@ export class HealthService implements OnModuleDestroy {
     try {
       await this.prisma.ping();
     } catch (error) {
-      this.prisma.logError("health: db ping failed", error);
+      if (this.cached?.report.db !== "down")
+        this.prisma.logError("health: db ping failed", error);
       return { status: "error", db: "down", redis };
     }
     if (redis === "down") {

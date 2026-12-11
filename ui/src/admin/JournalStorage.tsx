@@ -1,15 +1,22 @@
+import { useState } from "react";
 import { ChevronDown, Database } from "lucide-react";
 import type { JournalPage } from "@janosik/shared";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { adminApi } from "./admin-client";
 import { useAdminT } from "./admin-i18n";
 import { Badge, Panel } from "./ui";
 
 export function JournalStorage({
   storage,
   date,
+  onSaved,
+  canChangeRetention,
 }: {
   storage: JournalPage["storage"];
   date: (value: number | null) => string;
+  onSaved: () => void;
+  canChangeRetention: boolean;
 }) {
   const t = useAdminT();
   const { lang } = useI18n();
@@ -21,6 +28,26 @@ export function JournalStorage({
         ? t("admin.journal.kib", { value: number.format(value / 1_024) })
         : t("admin.journal.bytes", { value: number.format(value) });
   const budget = `${bytes(storage.usedBytes)} / ${bytes(storage.maxBytes)}`;
+
+  const storedMiB = storage.maxBytes / storage.maxFiles / 1_048_576;
+  const [draftLimit, setDraftLimit] = useState<number>();
+  const picked = draftLimit ?? storedMiB;
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<"saved" | "saveError">();
+
+  async function saveLimit() {
+    setPending(true);
+    setResult(undefined);
+    try {
+      await adminApi.updateJournalRetention(picked, storedMiB);
+      setResult("saved");
+      onSaved();
+    } catch {
+      setResult("saveError");
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <Panel>
@@ -56,6 +83,58 @@ export function JournalStorage({
           />
         </summary>
         <div className="space-y-3 border-t border-border p-3 sm:px-4">
+          {canChangeRetention ? (
+            <div className="space-y-2 rounded-md border border-border p-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="grid gap-1 text-ui-meta font-medium">
+                  {t("admin.journal.retention.fileLimit")}
+                  <select
+                    className="h-10 rounded-md border border-input bg-background px-2 text-ui-body"
+                    disabled={pending}
+                    value={picked}
+                    onChange={(event) => {
+                      setDraftLimit(Number(event.target.value));
+                      setResult(undefined);
+                    }}
+                  >
+                    {Array.from(
+                      { length: 10 },
+                      (_, index) => (index + 1) * 100,
+                    ).map((size) => (
+                      <option key={size} value={size}>
+                        {bytes(size * 1_048_576)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  size="sm"
+                  className="h-10"
+                  type="button"
+                  disabled={pending || picked === storedMiB}
+                  onClick={() => void saveLimit()}
+                >
+                  {t("admin.journal.retention.save")}
+                </Button>
+              </div>
+              <p className="text-ui-meta text-muted-foreground">
+                {t("admin.journal.retention.budget", {
+                  count: storage.maxFiles,
+                  value: bytes(picked * storage.maxFiles * 1_048_576),
+                })}
+              </p>
+              {picked < storedMiB ? (
+                <p className="text-ui-meta text-(--chip-warning)">
+                  {t("admin.journal.retention.shrink")}
+                </p>
+              ) : null}
+              {result ? (
+                <p role="status" className="text-ui-meta text-muted-foreground">
+                  {t(`admin.journal.retention.${result}`)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <dl className="grid gap-3 text-ui-meta sm:grid-cols-2">
             <div>
               <dt className="text-muted-foreground">

@@ -36,6 +36,7 @@ export interface AuthPrincipal {
   via: "jwt" | "pat";
   /** `ApiToken.id` of the presenting token — set only when `via === "pat"`. */
   apiTokenId?: string;
+  journalOwner?: string;
   /** `ApiToken.name` snapshot for attribution (TASK-166). */
   apiTokenName?: string;
   /** Non-secret identity of the presenting PAT (TASK-166). */

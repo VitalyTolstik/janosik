@@ -20,6 +20,8 @@
  * waiting worker on every focus, so a dismissed banner kept coming back;
  * only a *different* waiting worker (a newer deploy) is news again.
  */
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
+
 export const UPDATE_EVENT = "janosik:update-available";
 
 /**
@@ -55,6 +57,10 @@ export function registerServiceWorker(): void {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return;
   }
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data?.type === "JANOSIK_PRECACHE_FAILED")
+      recordBrowserIncident("browser.pwa_precache");
+  });
   const announce = (): void => {
     window.dispatchEvent(new CustomEvent(UPDATE_EVENT));
   };
@@ -77,6 +83,7 @@ export function registerServiceWorker(): void {
   // apply — an offline idle prefetch, for example — and a "new version"
   // banner would only be misleading.
   window.addEventListener("vite:preloadError", () => {
+    recordBrowserIncident("browser.chunk");
     // Let an active lazy route reject into its error boundary even when
     // there is no registration or newer worker to apply.
     // An emergency, not a routine announcement: the running bundle just
@@ -128,7 +135,7 @@ export function registerServiceWorker(): void {
           .update()
           .then(() => checkWaiting())
           .catch(() => {
-            /* offline — the next focus retries */
+            recordBrowserIncident("browser.pwa_update");
           });
       };
       window.addEventListener("focus", refresh);
@@ -137,7 +144,7 @@ export function registerServiceWorker(): void {
       });
     })
     .catch(() => {
-      /* registration failures (e.g. insecure context) must not break the app */
+      recordBrowserIncident("browser.pwa_registration");
     });
 }
 

@@ -1,17 +1,37 @@
-import { mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export const DEFAULT_SEGMENT_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_SEGMENT_COUNT = 10;
+const MAX_CONFIGURED_SEGMENT_MIB = 1000;
+const MIB = 1024 * 1024;
+
+export function isRetentionSize(value) {
+  return (
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= MAX_CONFIGURED_SEGMENT_MIB &&
+    value % 100 === 0
+  );
+}
 const PAGE_BYTES = 4096;
 const FILE_PATTERN = /^journal-(\d{10})\.sqlite$/;
 const LIMIT = 50;
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const CODE = /^[a-z][a-z0-9_.-]{0,63}$/;
 const LOSS_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const OWNER = /^[a-f0-9]{64}$/;
 const LOSS_EVENT = "journal.dropped";
-const SOURCES = new Set(["api", "mcp"]);
+const SOURCES = new Set(["api", "mcp", "browser", "proxy"]);
 const LEVELS = new Set(["debug", "info", "warn", "error"]);
 
 function isIdentifier(value) {
@@ -39,7 +59,17 @@ export function sanitizeRecord(input, receivedAt) {
     level: input.level,
     event: input.event,
   };
+  if (typeof input.owner === "string" && OWNER.test(input.owner))
+    record.owner = input.owner;
   if (codeField(input.code)) record.code = input.code;
+  if (
+    typeof input.release === "string" &&
+    /^(?:[a-f0-9]{7,40}|\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[a-zA-Z0-9.-]{1,24})?)$/.test(
+      input.release,
+    )
+  ) {
+    record.release = input.release;
+  }
   for (const key of ["requestId", "upstreamRequestId", "commandId", "runId"]) {
     if (isIdentifier(input[key])) record[key] = input[key];
   }
@@ -77,10 +107,15 @@ export function sanitizeRecord(input, receivedAt) {
 
 export function parseQuery(params) {
   const requestId = params.get("requestId") || undefined;
+  const owner = params.get("owner") ?? undefined;
   const level = params.get("level") || undefined;
   const source = params.get("source") || undefined;
-  const sinceValue = params.get("since") || undefined;
-  const since = sinceValue === undefined ? undefined : Number(sinceValue);
+  const sinceValue = params.get("since");
+  const untilValue = params.get("until");
+  const parseTime = (value) =>
+    value === null ? undefined : /^\d+$/.test(value) ? Number(value) : NaN;
+  const since = parseTime(sinceValue);
+  const until = parseTime(untilValue);
   const cursorValue = params.get("cursor") || undefined;
   const cursor =
     cursorValue === undefined
@@ -88,13 +123,16 @@ export function parseQuery(params) {
       : /^(\d{1,10}):(\d{1,10})$/.exec(cursorValue);
   if (
     (requestId !== undefined && !isIdentifier(requestId)) ||
+    (owner !== undefined && (!OWNER.test(owner) || !requestId)) ||
     (level !== undefined && !LEVELS.has(level)) ||
     (source !== undefined && !SOURCES.has(source)) ||
-    (since !== undefined && (!Number.isSafeInteger(since) || since < 0)) ||
+    (since !== undefined && !Number.isSafeInteger(since)) ||
+    (until !== undefined && !Number.isSafeInteger(until)) ||
+    (since !== undefined && until !== undefined && since >= until) ||
     cursor === null
   )
     return null;
-  return { requestId, level, source, since, cursor };
+  return { requestId, owner, level, source, since, until, cursor };
 }
 
 const SCHEMA = `
@@ -141,6 +179,9 @@ class Segment {
         "INSERT INTO entries(time, level, source, request_id, upstream_id, record) VALUES (?, ?, ?, ?, ?, ?)",
       );
       this.losses = { api: 0, mcp: 0 };
+      this.hasBrowserIncident = this.db.prepare(
+        "SELECT 1 FROM entries WHERE request_id = ? AND source = 'browser'",
+      );
       this.hasLoss = this.db.prepare(
         "SELECT 1 FROM entries WHERE request_id = ?",
       );
@@ -186,7 +227,10 @@ class Segment {
       throw error;
     }
     for (const record of records)
-      this.losses[record.source] += record.dropped ?? 0;
+      if (record.dropped) {
+        this.losses[record.source] =
+          (this.losses[record.source] ?? 0) + record.dropped;
+      }
     this.firstAt ??= records[0].time;
     this.lastAt = records.at(-1).time;
     this.size = statSync(this.path).size;
@@ -202,6 +246,10 @@ class Segment {
     if (query.requestId !== undefined) {
       where.push("(request_id = ? OR upstream_id = ?)");
       bindings.push(query.requestId, query.requestId);
+      if (query.owner !== undefined) {
+        where.push("json_extract(record, '$.owner') = ?");
+        bindings.push(query.owner);
+      }
     } else {
       if (query.since !== undefined) {
         const first = this.db
@@ -212,6 +260,16 @@ class Segment {
         if (!first) return [];
         where.push("id >= ?");
         bindings.push(first.id);
+      }
+      if (query.until !== undefined && query.until <= this.lastAt) {
+        const last = this.db
+          .prepare(
+            "SELECT id FROM entries WHERE time < ? ORDER BY time DESC, id DESC LIMIT 1",
+          )
+          .get(query.until);
+        if (!last) return [];
+        where.push("id <= ?");
+        bindings.push(last.id);
       }
       for (const [column, value] of [
         ["level", query.level],
@@ -227,15 +285,15 @@ class Segment {
     return this.db
       .prepare(sql)
       .all(...bindings, limit)
-      .map((row) => ({
-        id: `${this.number}:${row.id}`,
-        ...JSON.parse(row.record),
-      }));
+      .map((row) => {
+        const { owner: _owner, ...record } = JSON.parse(row.record);
+        return { id: `${this.number}:${row.id}`, ...record };
+      });
   }
 
   remove() {
-    this.db.close();
     unlinkSync(this.path);
+    this.db.close();
   }
 }
 
@@ -262,13 +320,24 @@ export class JournalStore {
     this.maxFiles = maxFiles;
     this.now = now;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
+    this.retentionPath = join(directory, "retention.json");
+    try {
+      const { segmentMiB } = JSON.parse(
+        readFileSync(this.retentionPath, "utf8"),
+      );
+      if (!isRetentionSize(segmentMiB))
+        throw new Error("Invalid journal retention");
+      this.maxBytes = segmentMiB * MIB;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
     const files = readdirSync(directory)
       .map((name) => FILE_PATTERN.exec(name))
       .filter(Boolean)
       .map((match) => Number(match[1]))
       .sort((a, b) => a - b);
     this.segments = files.map(
-      (number) => new Segment(directory, number, maxBytes, now()),
+      (number) => new Segment(directory, number, this.maxBytes, now()),
     );
     // A crash before a new segment's first commit must not evict real history.
     if (this.active && this.active.firstAt === null)
@@ -284,9 +353,33 @@ export class JournalStore {
     for (const segment of this.segments) segment.db.close();
   }
 
+  setRetention(segmentMiB) {
+    if (!isRetentionSize(segmentMiB))
+      throw new Error("Invalid journal retention");
+    const temporary = this.retentionPath + ".tmp";
+    writeFileSync(temporary, JSON.stringify({ segmentMiB }), {
+      mode: 0o600,
+      flush: true,
+    });
+    renameSync(temporary, this.retentionPath);
+    this.maxBytes = segmentMiB * MIB;
+    this.active?.db.exec(`PRAGMA max_page_count=${this.maxBytes / PAGE_BYTES}`);
+    this.prune();
+  }
+
   prune() {
-    while (this.segments.length > this.maxFiles) {
-      this.segments.shift().remove();
+    let bytes = this.segments.reduce(
+      (total, segment) => total + segment.size,
+      0,
+    );
+    while (
+      this.segments.length > this.maxFiles ||
+      (this.segments.length > 1 && bytes > this.maxBytes * this.maxFiles)
+    ) {
+      const oldest = this.segments[0];
+      oldest.remove();
+      this.segments.shift();
+      bytes -= oldest.size;
     }
   }
 
@@ -296,7 +389,18 @@ export class JournalStore {
       .map((item) => sanitizeRecord(item, receivedAt))
       .filter(Boolean);
     const lossKeys = new Set();
-    const records = accepted.filter(({ lossKey }) => {
+    const browserIds = new Set();
+    const records = accepted.filter(({ lossKey, source, requestId }) => {
+      if (source === "browser" && requestId) {
+        if (
+          browserIds.has(requestId) ||
+          this.segments.some((segment) =>
+            segment.hasBrowserIncident.get(requestId),
+          )
+        )
+          return false;
+        browserIds.add(requestId);
+      }
       if (!lossKey) return true;
       if (
         lossKeys.has(lossKey) ||
@@ -308,9 +412,10 @@ export class JournalStore {
     });
     if (!records.length) return accepted.length;
     const active = this.active;
-    if (active) {
+    if (active && active.size < this.maxBytes) {
       try {
         active.append(records);
+        this.prune();
         return accepted.length;
       } catch (error) {
         if (error.errcode !== 13) throw error; // SQLITE_FULL
@@ -340,7 +445,10 @@ export class JournalStore {
     for (const segment of this.segments.toReversed()) {
       if (segment.number > file) continue;
       if (segment.lastAt === null) continue;
-      if (query.requestId === undefined && query.since > segment.lastAt) break;
+      if (query.requestId === undefined) {
+        if (query.since > segment.lastAt) break;
+        if (query.until <= segment.firstAt) continue;
+      }
       records.push(
         ...segment.query(
           query,
@@ -352,6 +460,9 @@ export class JournalStore {
     }
     const more = records.length > LIMIT;
     if (more) records.pop();
+    if (query.owner !== undefined) {
+      return { records: records.map(({ id: _id, ...record }) => record) };
+    }
     const files = this.segments.toReversed().map((segment) => ({
       name: segment.name,
       bytes: segment.size,
@@ -364,10 +475,12 @@ export class JournalStore {
       records,
       nextCursor: more ? records.at(-1).id : null,
       transportDropped: this.segments.reduce(
-        (totals, segment) => ({
-          api: totals.api + segment.losses.api,
-          mcp: totals.mcp + segment.losses.mcp,
-        }),
+        (totals, segment) => {
+          for (const [source, count] of Object.entries(segment.losses)) {
+            totals[source] = (totals[source] ?? 0) + count;
+          }
+          return totals;
+        },
         { api: 0, mcp: 0 },
       ),
       storage: {

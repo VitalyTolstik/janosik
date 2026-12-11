@@ -6,6 +6,8 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
+import { installToolTracking } from "./http-tool-lifecycle.js";
+import type { Logger } from "./http-log.js";
 import { JanosikClient } from "./client.js";
 import { TOOLSETS, type Config, type Toolset } from "./config.js";
 import { SERVER_NAME } from "./constants.js";
@@ -33,6 +35,7 @@ import { readVersion } from "./version.js";
 export interface CreateServerOptions {
   /** Where the personal key comes from; only the instruction text differs. */
   transport?: "stdio" | "http";
+  logger?: Logger;
 }
 
 function instructions(config: Config, options: CreateServerOptions): string {
@@ -149,5 +152,7 @@ export function createServer(
     if (config.toolsets.has(toolset)) GROUPS[toolset](server, client, config);
   }
 
+  if (options.transport === "http" || options.logger)
+    installToolTracking(server, options.logger, () => client.diagnosticScope());
   return server;
 }

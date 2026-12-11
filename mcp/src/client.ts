@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from "node:crypto";
+import { JOURNAL_SESSION_HEADER } from "@janosik/shared";
 import { setTimeout as sleep } from "node:timers/promises";
 /**
  * HTTP client for a Janosik instance. Two transports under one roof:
@@ -13,7 +15,10 @@ import { setTimeout as sleep } from "node:timers/promises";
  * accepts alongside a session JWT (TASK-36.1).
  */
 
-import { toolRequestContext } from "./http-tool-lifecycle.js";
+import {
+  toolRequestContext,
+  type DiagnosticScope,
+} from "./http-tool-lifecycle.js";
 import type {
   ActivityFeedPage,
   AgentRunDto,
@@ -24,6 +29,7 @@ import type {
   ApprovalRequestDto,
   AttachmentDto,
   AuthMeResponseDto,
+  OwnJournalResult,
   BoardAction,
   BoardAggregate,
   BoardCardDetailDto,
@@ -209,6 +215,7 @@ interface RequestOptions {
   raw?: boolean;
   /** Recovery verifies the requested session through its own route. */
   skipAgentSession?: boolean;
+  diagnosticScope?: DiagnosticScope;
   /** Caller cancellation, including an optional end-to-end wait deadline. */
   signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
@@ -265,10 +272,54 @@ export class JanosikClient {
    */
   private readonly agentSessions = new Map<string, string>();
 
+  private readonly journalScopes = new Map<string, DiagnosticScope>();
+  private readonly connectionScope: DiagnosticScope;
+  private selectedJournalScope: DiagnosticScope;
+
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
-  ) {}
+  ) {
+    this.connectionScope = this.newDiagnosticScope();
+    this.selectedJournalScope = this.connectionScope;
+  }
+
+  private newDiagnosticScope(): DiagnosticScope {
+    const proof = randomBytes(32).toString("base64url");
+    return {
+      proof,
+      owner: createHmac("sha256", this.token).update(proof).digest("hex"),
+    };
+  }
+
+  diagnosticScope(): DiagnosticScope {
+    return this.selectedJournalScope;
+  }
+
+  private adoptSession(
+    boardId: string,
+    sessionId: string,
+    scope: DiagnosticScope,
+  ): void {
+    this.agentSessions.set(boardId, sessionId);
+    this.journalScopes.set(boardId, scope);
+    this.selectedJournalScope = scope;
+  }
+
+  findOwnLogs(
+    requestId: string,
+    signal: AbortSignal,
+    boardId?: string,
+  ): Promise<OwnJournalResult> {
+    const diagnosticScope =
+      boardId === undefined ? undefined : this.journalScopes.get(boardId);
+    if (boardId !== undefined && !diagnosticScope)
+      return Promise.resolve({ records: [] });
+    return this.request(
+      `/agent-diagnostics/logs?${new URLSearchParams({ requestId })}`,
+      { signal, diagnosticScope },
+    );
+  }
 
   /** The session attached to requests for `boardId`, if any. */
   agentSessionFor(boardId: string): string | null {
@@ -381,6 +432,15 @@ export class JanosikClient {
     if (agentSessionId !== undefined) {
       headers["X-Agent-Session"] = agentSessionId;
     }
+    const tracker = toolRequestContext.getStore();
+    const scope =
+      options.diagnosticScope ??
+      (boardId !== null && agentSessionId !== undefined
+        ? this.journalScopes.get(boardId)
+        : undefined) ??
+      tracker?.defaultScope ??
+      this.diagnosticScope();
+    headers[JOURNAL_SESSION_HEADER] = scope.proof;
     let payload: string | FormData | undefined;
     if (form) {
       payload = form;
@@ -402,6 +462,7 @@ export class JanosikClient {
         method,
         headers,
         body: payload,
+        redirect: "error",
         signal:
           options.signal === undefined
             ? requestTimeout
@@ -414,9 +475,7 @@ export class JanosikClient {
       throw error;
     }
 
-    toolRequestContext
-      .getStore()
-      ?.upstreamResponse?.(response.headers, response.status);
+    tracker?.upstreamResponse(response.headers, response.status, scope);
 
     if (!response.ok) {
       const error = new ApiError(
@@ -1230,9 +1289,18 @@ export class JanosikClient {
     const headers = idempotencyHeaders(idempotencyKey);
     const session = await this.request<AgentSessionDto>(
       apiPath`/boards/${boardId}/agent-sessions`,
-      { method: "POST", body, ...(headers !== undefined ? { headers } : {}) },
+      {
+        method: "POST",
+        body,
+        ...(headers !== undefined ? { headers } : {}),
+      },
     );
-    this.agentSessions.set(boardId, session.id);
+    const scope =
+      (this.agentSessions.get(boardId) === session.id &&
+        this.journalScopes.get(boardId)) ||
+      this.newDiagnosticScope();
+    this.adoptSession(boardId, session.id, scope);
+    toolRequestContext.getStore()?.setTerminalScope(scope);
     return session;
   }
 
@@ -1285,7 +1353,11 @@ export class JanosikClient {
         "This connection attached another session while the request was in flight. Inspect the active session before retrying.",
       );
     }
-    this.agentSessions.set(boardId, sessionId);
+    const diagnosticScope =
+      (current === sessionId ? this.journalScopes.get(boardId) : undefined) ??
+      this.newDiagnosticScope();
+    this.adoptSession(boardId, sessionId, diagnosticScope);
+    toolRequestContext.getStore()?.setTerminalScope(diagnosticScope);
     return session;
   }
 
@@ -1301,6 +1373,10 @@ export class JanosikClient {
     );
     if (this.agentSessions.get(boardId) === session.id) {
       this.agentSessions.delete(boardId);
+      if (this.selectedJournalScope === this.journalScopes.get(boardId)) {
+        this.selectedJournalScope = this.connectionScope;
+      }
+      this.journalScopes.delete(boardId);
     }
     return session;
   }

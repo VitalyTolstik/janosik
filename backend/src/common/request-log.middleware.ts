@@ -22,7 +22,7 @@ export class RequestLogMiddleware implements NestMiddleware {
 
   use(request: Request, response: Response, next: NextFunction): void {
     const startedAt = Date.now();
-    response.on("finish", () => {
+    const record = (disconnected: boolean) => {
       try {
         const path = sanitizeRequestPath(
           request.originalUrl ?? request.url ?? "",
@@ -36,11 +36,16 @@ export class RequestLogMiddleware implements NestMiddleware {
             response,
             startedAt,
             Date.now(),
+            disconnected,
           ),
         );
       } catch {
         // Observability must never break the response path.
       }
+    };
+    response.once("finish", () => record(false));
+    response.once("close", () => {
+      if (!response.writableFinished) record(true);
     });
     next();
   }

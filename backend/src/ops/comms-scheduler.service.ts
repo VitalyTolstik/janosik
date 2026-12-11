@@ -1,3 +1,5 @@
+import { JournalService } from "@/common/journal.service";
+import { persistedJobTrace, runJob } from "./queue-journal";
 import { randomUUID } from "node:crypto";
 import {
   Injectable,
@@ -74,6 +76,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
     @Optional()
     @InjectQueue(COMMS_QUEUE)
     private readonly queue?: Queue<CommsJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   get usingRedis(): boolean {
@@ -144,8 +147,8 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
             arm(remaining - MAX_TIMER_MS);
             return;
           }
-          void this.run(kind).catch((error: unknown) => {
-            this.logger.warn(`Comms ${kind} tick failed: ${String(error)}`);
+          void this.run(kind).catch(() => {
+            this.logger.warn({ event: "comms_tick_failed", kind });
           });
           arm(interval);
         },
@@ -162,13 +165,22 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
     kind: CommsJobKind,
     runId: string = randomUUID(),
   ): Promise<{ sent: number }> {
-    const sent =
-      kind === "digest"
-        ? await this.sendDigests(runId)
-        : await this.sendReminders();
-    if (sent > 0) void this.delivery.kick();
-    this.logger.log(`comms ${kind}: ${sent} letter(s) queued`);
-    return { sent };
+    return runJob(
+      this.journal,
+      COMMS_QUEUE,
+      persistedJobTrace(COMMS_QUEUE, runId),
+      async () => {
+        const sent =
+          kind === "digest"
+            ? await this.sendDigests(runId)
+            : await this.sendReminders();
+        if (sent > 0) void this.delivery.kick();
+        this.logger.log(`comms ${kind}: ${sent} letter(s) queued`);
+        return { sent };
+      },
+      false,
+      (result) => (result.sent ? "job_completed" : "job_skipped"),
+    );
   }
 
   /** Per-board summary of activity and undigested attention since the window. */

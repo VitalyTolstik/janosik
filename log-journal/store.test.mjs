@@ -208,3 +208,139 @@ test(
   },
   (t) => verifyRotation(t, true),
 );
+
+test("time windows include the start and exclude the end across pagination", (t) => {
+  let time = 10;
+  const store = new JournalStore(withDirectory(t), { now: () => time });
+  t.after(() => store.close());
+  store.append([entry("before")]);
+  time = 20;
+  store.append(Array.from({ length: 60 }, () => entry("inside")));
+  time = 30;
+  store.append([entry("end")]);
+  const query = parseQuery(new URLSearchParams("since=20&until=30"));
+  const first = store.list(query);
+  assert.equal(first.records.length, 50);
+  assert.ok(first.records.every((record) => record.time === 20));
+  time = 40;
+  store.append([entry("after")]);
+  const next = store.list(
+    parseQuery(
+      new URLSearchParams("since=20&until=30&cursor=" + first.nextCursor),
+    ),
+  );
+  assert.equal(next.records.length, 10);
+  assert.ok(next.records.every((record) => record.time === 20));
+  assert.equal(store.list({ ...query, requestId: "end" }).records.length, 1);
+  assert.equal(parseQuery(new URLSearchParams("since=30&until=20")), null);
+});
+
+test("scoped exact lookup returns only connection records without global metadata", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const first = "a".repeat(64);
+  const second = "b".repeat(64);
+  store.append([
+    entry("same", { owner: first, code: "first" }),
+    entry("same", { owner: second, code: "second" }),
+    entry("same"),
+    entry("foreign", { owner: second, code: "second" }),
+  ]);
+  assert.equal(store.list({ requestId: "same" }).records.length, 3);
+  assert.ok(
+    store
+      .list({ requestId: "same" })
+      .records.every((record) => !("owner" in record)),
+  );
+  const found = store.list({ requestId: "same", owner: first });
+  assert.deepEqual(Object.keys(found), ["records"]);
+  assert.deepEqual(
+    found.records.map((r) => r.code),
+    ["first"],
+  );
+  assert.equal("id" in found.records[0], false);
+  assert.deepEqual(
+    store.list({ requestId: "foreign", owner: first }),
+    store.list({ requestId: "unknown", owner: first }),
+  );
+});
+
+test("retention changes SQLite limit without restart and persists", async (t) => {
+  const directory = withDirectory(t);
+  let store = new JournalStore(directory);
+  store.append([entry("keep")]);
+  assert.throws(() => store.setRetention(123));
+  store.setRetention(300);
+  assert.equal(
+    store.active.db.prepare("PRAGMA max_page_count").get().max_page_count,
+    300 * 256,
+  );
+  assert.equal(store.list({}).storage.maxBytes, 300 * 1024 ** 2 * 10);
+  store.close();
+  store = new JournalStore(directory);
+  t.after(() => store.close());
+  assert.equal(store.list({}).storage.maxBytes, 300 * 1024 ** 2 * 10);
+  store.setRetention(100);
+  assert.equal(
+    store.active.db.prepare("PRAGMA max_page_count").get().max_page_count,
+    100 * 256,
+  );
+  assert.equal(store.list({ requestId: "keep" }).records.length, 1);
+});
+
+test("the private proxy ingress records a status and rejects unknown shapes", async (t) => {
+  const store = new JournalStore(withDirectory(t));
+  const server = createJournalServer(store);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const requestId = "f".repeat(32);
+  assert.equal(
+    (await fetch(`${origin}/proxy-gateway?id=external&status=502`)).status,
+    400,
+  );
+  assert.equal(
+    (
+      await fetch(
+        `${origin}/proxy-gateway?id=${requestId}&status=504&path=private&referrer=secret`,
+      )
+    ).status,
+    200,
+  );
+  const page = await (
+    await fetch(`${origin}/records?requestId=${requestId}`)
+  ).json();
+  assert.equal(page.records.length, 1);
+  assert.equal(page.records[0].code, "gateway_timeout");
+  assert.doesNotMatch(JSON.stringify(page.records), /private|secret/);
+});
+
+test("a stale retention editor cannot overwrite the current budget", async (t) => {
+  const store = new JournalStore(withDirectory(t));
+  const server = createJournalServer(store);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/retention`;
+  const save = (segmentMiB, expectedSegmentMiB) =>
+    fetch(url, {
+      method: "PUT",
+      body: JSON.stringify({ segmentMiB, expectedSegmentMiB }),
+    });
+  assert.equal((await save(300, 100)).status, 200);
+  assert.equal((await save(200, 100)).status, 409);
+  assert.equal(store.list({}).storage.maxBytes, 300 * 1024 ** 2 * 10);
+});
+
+test("retries of one browser incident do not duplicate the journal record", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const incident = {
+    source: "browser",
+    level: "warn",
+    event: "browser.chunk",
+    requestId: "web_same",
+  };
+  assert.equal(store.append([incident, incident]), 2);
+  assert.equal(store.append([incident]), 1);
+  assert.equal(store.list({ requestId: "web_same" }).records.length, 1);
+});

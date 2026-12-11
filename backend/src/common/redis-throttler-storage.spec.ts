@@ -44,6 +44,37 @@ describe("RedisThrottlerStorage (B-8)", () => {
     fallback.onApplicationShutdown();
   });
 
+  it("publishes only outage and recovery transitions to the journal", async () => {
+    const redis = {
+      eval: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("private diagnostic detail"))
+        .mockRejectedValueOnce(new Error("still down"))
+        .mockResolvedValue([1, 2000, 0, 0]),
+    };
+    const storage = new RedisThrottlerStorage(
+      redis,
+      new ThrottlerStorageService(),
+    );
+    const push = jest.fn();
+    storage.attachJournal({ push } as never);
+    try {
+      for (let i = 0; i < 4; i++)
+        await storage.increment("request", 1000, 10, 1000, "default");
+      expect(
+        push.mock.calls.map(([event]) => [event.event, event.code]),
+      ).toEqual([
+        ["runtime.redis_throttle", "dependency_unavailable"],
+        ["runtime.redis_throttle", "dependency_recovered"],
+      ]);
+      expect(JSON.stringify(push.mock.calls)).not.toContain(
+        "private diagnostic detail",
+      );
+    } finally {
+      await storage.close();
+    }
+  });
+
   it("counts two replicas against one Redis window", async () => {
     // Minimal shared backend: enough of the Lua contract to prove that both
     // adapters address the same keys and therefore share a limit.

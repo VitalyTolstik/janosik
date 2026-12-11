@@ -7,6 +7,7 @@ import { env } from "@/config/env";
 import { RealtimeModule } from "@/realtime/realtime.module";
 import { StorageService } from "@/attachments/storage.service";
 import { AccountDataService } from "./account-data.service";
+import { AgentDiagnosticsController } from "./agent-diagnostics.controller";
 import { UsersController } from "./users.controller";
 import { UsersService } from "./users.service";
 
@@ -23,7 +24,7 @@ import { UsersService } from "./users.service";
     }),
     RealtimeModule,
   ],
-  controllers: [UsersController],
+  controllers: [UsersController, AgentDiagnosticsController],
   providers: [UsersService, AccountDataService, StorageService],
 })
 export class UsersModule {}

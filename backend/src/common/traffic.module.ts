@@ -5,6 +5,7 @@ import {
   type NestModule,
 } from "@nestjs/common";
 import { RequestLogMiddleware } from "./request-log.middleware";
+import { BrowserDiagnosticsController } from "./browser-diagnostics.controller";
 import { JournalService } from "./journal.service";
 import { RequestLogService } from "./request-log";
 import { TrafficMiddleware } from "./traffic.middleware";
@@ -22,6 +23,7 @@ import { TrafficService } from "./traffic.service";
  */
 @Global()
 @Module({
+  controllers: [BrowserDiagnosticsController],
   providers: [
     JournalService,
     TrafficService,

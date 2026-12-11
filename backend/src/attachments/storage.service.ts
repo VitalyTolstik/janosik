@@ -11,6 +11,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { markRequestLog } from "@/common/request-log";
 import { env } from "@/config/env";
 
 /**
@@ -272,8 +273,13 @@ export class StorageService {
       await this.sendRange(absPath, res, String(rangeHeader));
       return;
     }
+    const file = this.open(absPath);
+    file.once("error", () => {
+      if (!res.destroyed)
+        markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
+    });
     try {
-      await pipeline(this.open(absPath), res);
+      await pipeline(file, res);
     } catch (err) {
       if (!res.destroyed) throw err;
     }
@@ -323,8 +329,13 @@ export class StorageService {
     res.statusCode = 206;
     res.setHeader?.("Content-Range", `bytes ${start}-${end}/${size}`);
     res.setHeader?.("Content-Length", end - start + 1);
+    const file = createReadStream(absPath, { start, end });
+    file.once("error", () => {
+      if (!res.destroyed)
+        markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
+    });
     try {
-      await pipeline(createReadStream(absPath, { start, end }), res);
+      await pipeline(file, res);
     } catch (err) {
       if (!res.destroyed) throw err;
     }

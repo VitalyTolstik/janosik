@@ -1,3 +1,4 @@
+import { currentRequestId } from "@/common/request-context";
 import {
   BadRequestException,
   ForbiddenException,
@@ -1282,6 +1283,7 @@ export class AttentionService {
               data: {
                 id: attentionMailId,
                 kind: "attention",
+                requestId: currentRequestId(),
                 userId: recipient.id,
                 boardIds: input.boardId === null ? [] : [input.boardId],
                 message: { to: recipient.email, ...message },

@@ -41,7 +41,7 @@ it("finds related API records independently of the browse filters and restores t
   render(
     <I18nProvider>
       <MemoryRouter>
-        <JournalPage />
+        <JournalPage canChangeRetention />
       </MemoryRouter>
     </I18nProvider>,
   );
@@ -86,7 +86,7 @@ it("rejects malformed or oversized support codes locally without dropping the vi
   render(
     <I18nProvider>
       <MemoryRouter>
-        <JournalPage />
+        <JournalPage canChangeRetention />
       </MemoryRouter>
     </I18nProvider>,
   );
@@ -99,4 +99,43 @@ it("rejects malformed or oversized support codes locally without dropping the vi
   );
   expect(screen.getByText("HTTP 409")).toBeVisible();
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("copies a single safe diagnostic and searches a bounded time window with the same cursor", async () => {
+  const request = vi
+    .spyOn(adminApi, "getJournal")
+    .mockResolvedValue({ ...page, nextCursor: "0008:6" });
+  const user = userEvent.setup();
+  render(
+    <I18nProvider>
+      <MemoryRouter>
+        <JournalPage canChangeRetention />
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+  await user.click(await screen.findByText("Move card"));
+  await user.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+  expect(await navigator.clipboard.readText()).toContain("HTTP 409");
+  expect(await navigator.clipboard.readText()).toContain(
+    "upstreamRequestId: api-request",
+  );
+  expect(await navigator.clipboard.readText()).not.toContain("0008:6");
+  await user.click(
+    screen.getByRole("button", { name: "Events around this time" }),
+  );
+  const time = page.records[0].time;
+  await screen.findByText("HTTP 409");
+  expect(screen.getByRole("combobox", { name: "Period" })).toHaveValue(
+    "custom",
+  );
+  const bounds = {
+    since: String(time - 300_000),
+    until: String(time + 300_000),
+  };
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining(bounds));
+  request.mockResolvedValueOnce({ ...page, records: [] });
+  await user.click(screen.getByRole("button", { name: "Load older records" }));
+  expect(request).toHaveBeenLastCalledWith(
+    expect.objectContaining({ ...bounds, cursor: "0008:6" }),
+  );
 });

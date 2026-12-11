@@ -55,9 +55,13 @@ export class PrismaService
       if (env.SLOW_QUERY_MS > 0 && event.duration >= env.SLOW_QUERY_MS) {
         const requestId = currentRequestId();
         this.logger.warn(
-          `slow query ${event.duration} ms${
-            requestId !== undefined ? ` [request ${requestId}]` : ""
-          }: ${event.query.slice(0, 300)}`,
+          env.NODE_ENV === "production"
+            ? {
+                event: "database_slow_query",
+                durationMs: event.duration,
+                requestId,
+              }
+            : `slow query ${event.duration} ms${requestId ? ` [request ${requestId}]` : ""}: ${event.query.slice(0, 300)}`,
         );
       }
     });
@@ -77,6 +81,13 @@ export class PrismaService
   }
 
   logError(message: string, error: unknown): void {
-    this.logger.error(message, error instanceof Error ? error.stack : error);
+    if (env.NODE_ENV === "production") {
+      this.logger.error({
+        event: "database_operation_failed",
+        requestId: currentRequestId(),
+      });
+    } else {
+      this.logger.error(message, error instanceof Error ? error.stack : error);
+    }
   }
 }

@@ -50,12 +50,14 @@ services:
     # build switch so the migration job runs the same code as the replicas.
     # build: .
     restart: "no"
+    networks: [default, journal]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       MIGRATE_ONLY: "true"
+      JANOSIK_JOURNAL_URL: http://log-journal:4318
     # The job exits after `prisma migrate deploy` and the entrypoint's
     # concurrent-index pass; it needs no uploads volume, no Redis and no API
     # port.
@@ -126,9 +128,15 @@ services:
   # are mounted, and each image reads its own. The proxy listens on 8080
   # internally so the public host port stays PORT (3000 by default, matching
   # the single-container install and PUBLIC_ORIGIN).
+  log-journal:
+    environment:
+      JANOSIK_JOURNAL_PROXY_PORT: 5514
+
   proxy:
+    networks: [default, journal]
     image: ${JANOSIK_PROXY_IMAGE:-nginx:1.27-alpine}
     restart: unless-stopped
+    logging: { driver: "local", options: { max-size: "10m", max-file: "3" } }
     depends_on:
       app:
         condition: service_healthy

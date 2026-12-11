@@ -1,3 +1,4 @@
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { supportRequestId } from "@janosik/shared";
 import type {
   ActivityFeedPage,
@@ -107,6 +108,8 @@ const KEEPALIVE_MAX_BYTES = 32 * 1024;
 
 /** Error thrown for any non-2xx answer, a transport failure, or bad JSON. */
 export class ApiError extends Error {
+  private readonly localRequestId?: string;
+
   constructor(
     /** HTTP status, or `0` when the request never reached the server. */
     readonly status: number,
@@ -124,6 +127,9 @@ export class ApiError extends Error {
   ) {
     super(message ?? ApiError.describe(status, body));
     this.name = "ApiError";
+    if (this.offline && !this.requestId) {
+      this.localRequestId = recordBrowserIncident("browser.network");
+    }
   }
 
   /** True when the request failed before any HTTP answer (offline). */
@@ -171,7 +177,8 @@ export class ApiError extends Error {
     const body = this.body as { requestId?: unknown } | null;
     return (
       supportRequestId(this.responseRequestId) ??
-      supportRequestId(body?.requestId)
+      supportRequestId(body?.requestId) ??
+      this.localRequestId
     );
   }
 

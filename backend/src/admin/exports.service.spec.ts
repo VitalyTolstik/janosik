@@ -93,7 +93,7 @@ describe("ExportsService retry (TASK-148)", () => {
 
     await expect(
       service.build("exp-1", { attemptsMade: 0, attempts: 3 }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("job_failed");
     expect(prisma.dataExport.update).toHaveBeenCalledWith({
       where: { id: "exp-1" },
       data: { status: "failed", error: "too large" },

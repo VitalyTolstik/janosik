@@ -151,7 +151,7 @@ export class MaintenanceService {
           // needs moving) must not stop retention/token cleanup that follows.
           const message =
             error instanceof Error ? error.message : String(error);
-          this.logger.error(`maintenance ${name} failed: ${message}`);
+          this.logger.error({ event: "maintenance_stage_failed", stage: name });
           results.push({
             job: name,
             removed: 0,
@@ -164,9 +164,11 @@ export class MaintenanceService {
     const outcome = await this.dispatch(job);
     const removed = typeof outcome === "number" ? outcome : outcome.removed;
     const detail = typeof outcome === "number" ? undefined : outcome.detail;
-    this.logger.log(
-      `maintenance ${job}: removed ${removed}${detail ? ` (${detail})` : ""}`,
-    );
+    this.logger.log({
+      event: "maintenance_stage_completed",
+      stage: job,
+      removed,
+    });
     return [{ job, removed, ...(detail !== undefined ? { detail } : {}) }];
   }
 

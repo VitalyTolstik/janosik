@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
+  JOURNAL_SOURCES,
   supportRequestId,
   type JournalLevel,
   type JournalPage as Page,
@@ -32,14 +33,38 @@ import { JournalStorage } from "./JournalStorage";
 import { PageHeader, Panel } from "./ui";
 
 const LEVELS = ["debug", "info", "warn", "error"] as const;
-const SOURCES = ["api", "mcp"] as const;
 const controlClass =
   "mt-1 h-10 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-ui-body text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+type TimeRange = { since: string; until: string };
+
+function localDateTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  return new Date(timestamp - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 23)
+    .replace(/\.000$/, "")
+    .replace(/(\.\d*?[1-9])0+$/, "$1")
+    .replace(/:00$/, "");
+}
+
+function readLocalTime(value: string, previous: string | undefined): number {
+  // A repeated local time during a clock change may describe two instants.
+  // Keep the originally selected instant when applying an unchanged field.
+  if (previous !== undefined && localDateTime(Number(previous)) === value) {
+    return Number(previous);
+  }
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) && localDateTime(timestamp) === value
+    ? timestamp
+    : NaN;
+}
 
 type Filters = {
   period: string;
   level: JournalLevel | "";
   source: JournalSource | "";
+  range?: TimeRange;
 };
 type Criteria = { code: string; filters: Filters };
 
@@ -48,11 +73,19 @@ const DEFAULT_CRITERIA: Criteria = {
   filters: { period: "60", level: "", source: "" },
 };
 
-export function JournalPage() {
+export function JournalPage({
+  canChangeRetention,
+}: {
+  canChangeRetention: boolean;
+}) {
   const t = useAdminT();
   const { lang } = useI18n();
   const hour12 = useHour12();
   const [draftCode, setDraftCode] = useState("");
+  const [customPeriod, setCustomPeriod] = useState(false);
+  const [rangeDraft, setRangeDraft] = useState({ since: "", until: "" });
+  const [invalidRange, setInvalidRange] = useState(false);
+  const [nearby, setNearby] = useState(false);
   const [criteria, setCriteria] = useState(DEFAULT_CRITERIA);
   const [page, setPage] = useState<Page>();
   const [busy, setBusy] = useState(true);
@@ -61,6 +94,7 @@ export function JournalPage() {
   const recordsHeading = useRef<HTMLHeadingElement>(null);
   const generation = useRef(0);
   const activeQuery = useRef<JournalQuery>({});
+  const activeCriteria = useRef(DEFAULT_CRITERIA);
 
   const load = useCallback(
     async ({ code, filters }: Criteria, cursor?: string) => {
@@ -72,9 +106,12 @@ export function JournalPage() {
         : code
           ? { requestId: code }
           : {
-              since: filters.period
-                ? String(Date.now() - Number(filters.period) * 60_000)
-                : undefined,
+              since:
+                filters.range?.since ??
+                (filters.period
+                  ? String(Date.now() - Number(filters.period) * 60_000)
+                  : undefined),
+              until: filters.range?.until,
               level: filters.level || undefined,
               source: filters.source || undefined,
             };
@@ -117,6 +154,7 @@ export function JournalPage() {
   }, [load]);
 
   function apply(next: Criteria) {
+    activeCriteria.current = next;
     setCriteria(next);
     setPage(undefined);
     void load(next);
@@ -134,6 +172,52 @@ export function JournalPage() {
     findCode(draftCode.trim());
   }
 
+  function submitRange(event: FormEvent) {
+    event.preventDefault();
+    const since = readLocalTime(
+      rangeDraft.since,
+      criteria.filters.range?.since,
+    );
+    const until = readLocalTime(
+      rangeDraft.until,
+      criteria.filters.range?.until,
+    );
+    if (
+      !Number.isSafeInteger(since) ||
+      since < 0 ||
+      !Number.isSafeInteger(until) ||
+      since >= until
+    ) {
+      setInvalidRange(true);
+      return;
+    }
+    setInvalidRange(false);
+    setNearby(false);
+    updateFilters({
+      ...criteria.filters,
+      period: "custom",
+      range: { since: String(since), until: String(until) },
+    });
+  }
+
+  function showNearby(time: number) {
+    const since = Math.max(0, time - 300_000);
+    const until = time + 300_000;
+    setRangeDraft({ since: localDateTime(since), until: localDateTime(until) });
+    setCustomPeriod(true);
+    setInvalidRange(false);
+    setNearby(true);
+    setDraftCode("");
+    setInvalidCode(false);
+    updateFilters({
+      period: "custom",
+      level: "",
+      source: "",
+      range: { since: String(since), until: String(until) },
+    });
+    recordsHeading.current?.focus();
+  }
+
   function updateFilters(filters: Filters) {
     apply({ code: "", filters });
   }
@@ -149,7 +233,8 @@ export function JournalPage() {
   const apiLost = page?.transportDropped?.api ?? 0;
   const mcpLost = page?.transportDropped?.mcp ?? 0;
   const rejected = page?.rejected ?? 0;
-  const hasLoss = apiLost > 0 || mcpLost > 0 || rejected > 0;
+  const browserLost = page?.transportDropped?.browser ?? 0;
+  const hasLoss = apiLost > 0 || mcpLost > 0 || browserLost > 0 || rejected > 0;
 
   return (
     <div
@@ -170,6 +255,7 @@ export function JournalPage() {
       />
       <Panel className="p-3 sm:p-4">
         <form
+          noValidate
           className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
           onSubmit={submit}
         >
@@ -226,7 +312,12 @@ export function JournalPage() {
         </form>
       </Panel>
       {page?.storage ? (
-        <JournalStorage storage={page.storage} date={date} />
+        <JournalStorage
+          storage={page.storage}
+          canChangeRetention={canChangeRetention}
+          date={date}
+          onSaved={() => void load(activeCriteria.current)}
+        />
       ) : null}
       <Panel className="min-w-0" aria-labelledby="journal-records-title">
         <div className="space-y-3 border-b border-border p-3 sm:p-4">
@@ -296,18 +387,28 @@ export function JournalPage() {
                 {t("admin.journal.period")}
                 <select
                   className={controlClass}
-                  value={criteria.filters.period}
-                  onChange={(event) =>
-                    updateFilters({
-                      ...criteria.filters,
-                      period: event.target.value,
-                    })
-                  }
+                  value={customPeriod ? "custom" : criteria.filters.period}
+                  onChange={(event) => {
+                    const period = event.target.value;
+                    setCustomPeriod(period === "custom");
+                    setInvalidRange(false);
+                    if (period !== "custom") {
+                      setNearby(false);
+                      updateFilters({
+                        ...criteria.filters,
+                        period,
+                        range: undefined,
+                      });
+                    }
+                  }}
                 >
                   <option value="15">{t("admin.journal.last15")}</option>
                   <option value="60">{t("admin.journal.lastHour")}</option>
                   <option value="1440">{t("admin.journal.lastDay")}</option>
                   <option value="">{t("admin.journal.retained")}</option>
+                  <option value="custom">
+                    {t("admin.journal.customPeriod")}
+                  </option>
                 </select>
               </label>
               <label className="min-w-0 text-ui-meta font-medium">
@@ -343,15 +444,70 @@ export function JournalPage() {
                   }
                 >
                   <option value="">{t("admin.journal.allSources")}</option>
-                  {SOURCES.map((source) => (
+                  {JOURNAL_SOURCES.map((source) => (
                     <option key={source} value={source}>
-                      {source.toUpperCase()}
+                      {source === "browser" || source === "proxy"
+                        ? t(`admin.journal.source.${source}`)
+                        : source.toUpperCase()}
                     </option>
                   ))}
                 </select>
               </label>
             </fieldset>
           )}
+          {!criteria.code && customPeriod ? (
+            <form noValidate onSubmit={submitRange} className="space-y-2">
+              <fieldset
+                disabled={busy}
+                className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+              >
+                {(["since", "until"] as const).map((field) => (
+                  <label
+                    key={field}
+                    className="min-w-0 text-ui-meta font-medium"
+                  >
+                    {t(`admin.journal.range.${field}`)}
+                    <input
+                      type="datetime-local"
+                      step={0.001}
+                      required
+                      aria-invalid={invalidRange || undefined}
+                      aria-describedby="journal-range-zone"
+                      className={controlClass}
+                      value={rangeDraft[field]}
+                      onChange={(event) => {
+                        setRangeDraft({
+                          ...rangeDraft,
+                          [field]: event.target.value,
+                        });
+                        setInvalidRange(false);
+                      }}
+                    />
+                  </label>
+                ))}
+                <Button type="submit" className="h-10">
+                  {t("admin.journal.range.apply")}
+                </Button>
+              </fieldset>
+              <p
+                id="journal-range-zone"
+                className="text-ui-meta text-muted-foreground"
+              >
+                {t("admin.journal.range.zone", {
+                  zone: formatter.resolvedOptions().timeZone,
+                })}
+                {nearby ? ` · ${t("admin.journal.range.nearbyHint")}` : ""}
+              </p>
+              {invalidRange ? (
+                <p
+                  role="alert"
+                  className="text-ui-meta text-(--agent-tone-danger)"
+                >
+                  {t("admin.journal.range.invalid")}
+                </p>
+              ) : null}
+            </form>
+          ) : null}
         </div>
         {hasLoss ? (
           <div
@@ -377,6 +533,13 @@ export function JournalPage() {
                 <p>
                   {t("admin.journal.mcpRecordsMissing", {
                     count: number.format(mcpLost),
+                  })}
+                </p>
+              ) : null}
+              {browserLost > 0 ? (
+                <p>
+                  {t("admin.journal.browserRecordsMissing", {
+                    count: number.format(browserLost),
                   })}
                 </p>
               ) : null}
@@ -469,6 +632,7 @@ export function JournalPage() {
                 record={record}
                 date={date(record.time)}
                 activeCode={criteria.code}
+                onNearby={showNearby}
                 onFind={(code) => {
                   findCode(code);
                   recordsHeading.current?.focus();

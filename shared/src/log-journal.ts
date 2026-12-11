@@ -1,5 +1,18 @@
-export type JournalSource = "api" | "mcp";
+export const JOURNAL_SOURCES = ["api", "mcp", "browser", "proxy"] as const;
+export type JournalSource = (typeof JOURNAL_SOURCES)[number];
+export const BROWSER_JOURNAL_EVENTS = [
+  "browser.react",
+  "browser.route",
+  "browser.chunk",
+  "browser.network",
+  "browser.pwa_registration",
+  "browser.pwa_update",
+  "browser.pwa_precache",
+] as const;
+export type BrowserJournalEvent = (typeof BROWSER_JOURNAL_EVENTS)[number];
 export type JournalLevel = "debug" | "info" | "warn" | "error";
+
+export const JOURNAL_SESSION_HEADER = "x-janosik-journal-session";
 
 export interface JournalEntry {
   source: JournalSource;
@@ -13,11 +26,18 @@ export interface JournalEntry {
   status?: number;
   durationMs?: number;
   dropped?: number;
+  owner?: string;
+  release?: string;
 }
 
 export interface JournalRecord extends JournalEntry {
   id: string;
   time: number;
+}
+
+export type OwnJournalRecord = Omit<JournalRecord, "id" | "owner">;
+export interface OwnJournalResult {
+  records: OwnJournalRecord[];
 }
 
 export interface JournalFile {
@@ -33,7 +53,7 @@ export interface JournalPage {
   records: JournalRecord[];
   nextCursor: string | null;
   rejected: number;
-  transportDropped?: Record<JournalSource, number>;
+  transportDropped?: Partial<Record<JournalSource, number>>;
   storage: {
     files: JournalFile[];
     usedBytes: number;
@@ -50,6 +70,7 @@ export interface JournalQuery {
   level?: JournalLevel;
   source?: JournalSource;
   since?: string;
+  until?: string;
   cursor?: string;
 }
 

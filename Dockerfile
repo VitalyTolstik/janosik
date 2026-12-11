@@ -95,7 +95,7 @@ COPY --from=backend-build /app/backend/scripts ./backend/scripts
 COPY --from=ui-build /app/ui/dist ./public
 COPY --from=site-build /app/site/dist ./site
 COPY deploy/errors ./deploy/errors
-COPY log-journal/store.mjs log-journal/server.mjs ./log-journal/
+COPY log-journal/store.mjs log-journal/server.mjs log-journal/boot.mjs log-journal/proxy.mjs ./log-journal/
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh \
   && mkdir -p /data/uploads /data/journal \

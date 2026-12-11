@@ -935,6 +935,16 @@ export class AdminApiClient {
     return this.request<JournalPage>("/admin/observability/logs?" + params);
   }
 
+  updateJournalRetention(
+    segmentMiB: number,
+    expectedSegmentMiB: number,
+  ): Promise<{ ok: true }> {
+    return this.request("/admin/observability/logs/retention", {
+      method: "PUT",
+      body: { segmentMiB, expectedSegmentMiB },
+    });
+  }
+
   getObservability(): Promise<AdminObservabilityDto> {
     return this.request<AdminObservabilityDto>("/admin/observability");
   }

@@ -465,6 +465,52 @@ describe("Public share comment SSE (TASK-185.6, e2e)", () => {
     }
   });
 
+  it.each(["member", "public"] as const)(
+    "isolates catch-up frames when the %s reader caches first",
+    async (first) => {
+      const { boardId } = await newBoard("frames-" + first);
+      const share = await createShare(boardId, { mode: "live" });
+      const path = `/api/v1/share/${share.token}`;
+      const initial = await server().get(path).expect(200);
+      const since = initial.body.seq as number;
+      await command(boardId, {
+        type: "RENAME_BOARD",
+        title: "Two projections",
+      });
+      const open = {
+        member: () =>
+          openStream(
+            `/api/v1/boards/${boardId}/events?presence=0&since=${since}`,
+            owner.token,
+          ),
+        public: () => openStream(`${path}/events?since=${since}`),
+      };
+      const read = async (side: keyof typeof open) => {
+        const stream = open[side]();
+        try {
+          return await stream.waitFor(
+            (frame) => frame.type === "command" && Number(frame.seq) > since,
+          );
+        } finally {
+          stream.close();
+        }
+      };
+      const other = first === "member" ? "public" : "member";
+      const one = await read(first);
+      const two = await read(other);
+      const member = first === "member" ? one : two;
+      const external = first === "public" ? one : two;
+      expect(member.seq).toBe(external.seq);
+      expect(member).toHaveProperty("commandId");
+      expect(Object.keys(external).sort()).toEqual([
+        "action",
+        "seq",
+        "touches",
+        "type",
+      ]);
+    },
+  );
+
   it("projects command catch-up and answers an unknown baseline with resync", async () => {
     const { boardId } = await newBoard("catchup");
     const share = await createShare(boardId, { mode: "live" });

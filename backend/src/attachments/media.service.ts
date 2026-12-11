@@ -1,3 +1,11 @@
+import { JournalService } from "@/common/journal.service";
+import {
+  jobTrace,
+  recordJob,
+  runJob,
+  type JobTrace,
+  type JobOutcome,
+} from "@/ops/queue-journal";
 import { spawn } from "node:child_process";
 import { rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -43,6 +51,7 @@ export const MEDIA_JOB = "derive";
 
 export interface MediaJob extends AttributedJob {
   attachmentId: string;
+  trace?: JobTrace;
 }
 
 /** Thumbnail for an image — one frame, capped at 320px wide. */
@@ -90,6 +99,7 @@ export class MediaService implements OnModuleInit {
     @Optional()
     @InjectQueue(MEDIA_QUEUE)
     private readonly queue?: Queue<MediaJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   get usingRedis(): boolean {
@@ -109,14 +119,15 @@ export class MediaService implements OnModuleInit {
           this.logger.log(`Re-queued ${rows.length} media derive job(s)`);
         }
       })
-      .catch((error: unknown) => {
-        this.logger.error(`Boot recovery failed: ${String(error)}`);
+      .catch(() => {
+        this.logger.error({ event: "media_boot_recovery_failed" });
       });
   }
 
   /** Queue one attachment for derivative generation; safe to call twice. */
   enqueue(attachmentId: string, source?: JobAttribution): void {
     const attribution = jobAttribution(source);
+    const trace = jobTrace();
     logQueueJob(MEDIA_QUEUE, MEDIA_JOB, attribution);
     if (this.queue) {
       void this.queue
@@ -124,30 +135,38 @@ export class MediaService implements OnModuleInit {
           MEDIA_JOB,
           {
             attachmentId,
+            trace,
             ...(attribution !== undefined ? { attribution } : {}),
           },
           { ...DEFAULT_JOB_OPTIONS, jobId: attachmentId },
         )
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `BullMQ enqueue failed, falling back to in-process: ${
-              error instanceof Error ? error.message : "unknown"
-            }`,
-          );
-          this.enqueueInProcess(attachmentId);
+        .then(() => recordJob(this.journal, MEDIA_QUEUE, trace, "job_queued"))
+        .catch(() => {
+          this.logger.warn({ event: "media_queue_fallback" });
+          this.enqueueInProcess(attachmentId, trace);
         });
       return;
     }
-    this.enqueueInProcess(attachmentId);
+    this.enqueueInProcess(attachmentId, trace);
   }
 
-  private enqueueInProcess(attachmentId: string): void {
+  private enqueueInProcess(attachmentId: string, trace: JobTrace): void {
     if (this.queued.has(attachmentId)) return;
     this.queued.add(attachmentId);
+    recordJob(this.journal, MEDIA_QUEUE, trace, "job_queued");
     this.chain = this.chain
-      .then(() => this.process(attachmentId))
-      .catch((error: unknown) => {
-        this.logger.error(`Derive of ${attachmentId} failed: ${String(error)}`);
+      .then(async () => {
+        await runJob(
+          this.journal,
+          MEDIA_QUEUE,
+          trace,
+          () => this.process(attachmentId),
+          false,
+          (outcome) => outcome,
+        );
+      })
+      .catch(() => {
+        this.logger.error({ event: "media_job_failed" });
       })
       .finally(() => this.queued.delete(attachmentId));
   }
@@ -162,7 +181,7 @@ export class MediaService implements OnModuleInit {
   async process(
     attachmentId: string,
     retry?: { attemptsMade: number; attempts: number },
-  ): Promise<void> {
+  ): Promise<JobOutcome> {
     const row = await this.prisma.attachment.findFirst({
       where: { id: attachmentId, deletedAt: null },
       select: {
@@ -176,7 +195,7 @@ export class MediaService implements OnModuleInit {
         posterName: true,
       },
     });
-    if (!row) return;
+    if (!row) return "job_skipped";
 
     const isImage = row.mimeType.startsWith("image/");
 
@@ -193,7 +212,7 @@ export class MediaService implements OnModuleInit {
       if (existing) {
         try {
           await stat(this.storage.attachmentPath(existing));
-          return;
+          return "job_skipped";
         } catch {
           // The derivative went missing — regenerate it below.
         }
@@ -205,7 +224,7 @@ export class MediaService implements OnModuleInit {
         where: { id: row.id, deletedAt: null },
         data: { derivativeStatus: "none" },
       });
-      return;
+      return "job_skipped";
     }
 
     const original = this.storage.attachmentPath(row.storedName);
@@ -236,10 +255,11 @@ export class MediaService implements OnModuleInit {
         for (const name of created) {
           await rm(this.storage.attachmentPath(name), { force: true });
         }
-        return;
+        return "job_skipped";
       }
       this.processed += 1;
       this.publish(row);
+      return "job_completed";
     } catch (error) {
       const willRetry =
         retry !== undefined && retry.attemptsMade + 1 < retry.attempts;
@@ -250,11 +270,11 @@ export class MediaService implements OnModuleInit {
         });
         this.failed += 1;
       }
-      this.logger.warn(
-        `Derive of ${row.id} failed (attempt ${(retry?.attemptsMade ?? 0) + 1}${
-          retry ? `/${retry.attempts}` : ""
-        }): ${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.logger.warn({
+        event: "media_attempt_failed",
+        attempt: (retry?.attemptsMade ?? 0) + 1,
+        willRetry,
+      });
       throw error;
     }
   }

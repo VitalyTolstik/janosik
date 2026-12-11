@@ -276,9 +276,7 @@ export class OAuthService {
           oauthIdentities: { create: { provider } },
         },
       });
-      this.logger.log(
-        `OAuth login (${provider}) created account ${created.id}`,
-      );
+      this.logger.log({ event: "oauth_account_created" });
       return this.authService.startSession(created, "oauth");
     } catch (error) {
       if (
@@ -328,7 +326,7 @@ export class OAuthService {
       create: { userId: user.id, provider },
       update: {},
     });
-    this.logger.log(`OAuth login (${provider}) linked into account ${user.id}`);
+    this.logger.log({ event: "oauth_account_linked" });
     return this.authService.startSession(user, "oauth");
   }
 
@@ -374,9 +372,7 @@ export class OAuthService {
     // The old credentials were wiped and every PAT revoked atomically; drop
     // cached resolutions before the OAuth response can be used.
     this.hotPathCache.invalidatePat();
-    this.logger.warn(
-      `OAuth claimed unverified account ${userId}: password cleared, sessions and API tokens revoked`,
-    );
+    this.logger.warn({ event: "oauth_unverified_account_claimed" });
     await this.securityAudit.record({
       userId,
       actorId: userId,

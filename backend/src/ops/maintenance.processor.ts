@@ -1,7 +1,11 @@
+import { Optional } from "@nestjs/common";
+import { JournalService } from "@/common/journal.service";
+import { runQueuedJob } from "./queue-journal";
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import type { Job } from "bullmq";
 import {
   MAINTENANCE_QUEUE,
+  maintenanceOutcome,
   MaintenanceQueueService,
   type MaintenanceJob,
 } from "./maintenance-queue.service";
@@ -13,12 +17,20 @@ import {
  */
 @Processor(MAINTENANCE_QUEUE)
 export class MaintenanceProcessor extends WorkerHost {
-  constructor(private readonly maintenance: MaintenanceQueueService) {
+  constructor(
+    private readonly maintenance: MaintenanceQueueService,
+    @Optional() private readonly journal?: JournalService,
+  ) {
     super();
   }
 
   async process(job: Job<MaintenanceJob>): Promise<unknown> {
-    const results = await this.maintenance.process(job.data.job);
-    return results;
+    return runQueuedJob(
+      this.journal,
+      MAINTENANCE_QUEUE,
+      job,
+      () => this.maintenance.process(job.data.job),
+      maintenanceOutcome,
+    );
   }
 }

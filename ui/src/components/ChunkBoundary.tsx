@@ -1,3 +1,4 @@
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 /**
@@ -20,7 +21,9 @@ export class ChunkBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("Lazy chunk failed:", error, info.componentStack);
+    if (import.meta.env.DEV)
+      console.error("Lazy chunk failed:", error, info.componentStack);
+    recordBrowserIncident("browser.chunk");
   }
 
   render() {

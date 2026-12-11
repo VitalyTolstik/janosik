@@ -1,3 +1,5 @@
+import { JournalService } from "@/common/journal.service";
+import { jobTrace, recordJob, runJob, type JobTrace } from "./queue-journal";
 import {
   Injectable,
   Logger,
@@ -40,8 +42,15 @@ export const MAINTENANCE_SCHEDULER_ID = "maintenance-all";
 /** Default cadence when nothing is configured: once an hour. */
 const DEFAULT_INTERVAL_MINUTES = 60;
 
+export function maintenanceOutcome(results: MaintenanceRunResult[]) {
+  return results.some((result) => result.detail?.startsWith("failed:"))
+    ? ("job_partial_failure" as const)
+    : ("job_completed" as const);
+}
+
 export interface MaintenanceJob {
   job: MaintenanceJobName;
+  trace?: JobTrace;
 }
 
 @Injectable()
@@ -58,6 +67,7 @@ export class MaintenanceQueueService implements OnModuleInit, OnModuleDestroy {
     @Optional()
     @InjectQueue(MAINTENANCE_QUEUE)
     private readonly queue?: Queue<MaintenanceJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   get usingRedis(): boolean {
@@ -79,15 +89,32 @@ export class MaintenanceQueueService implements OnModuleInit, OnModuleDestroy {
     results: MaintenanceRunResult[];
   }> {
     if (this.queue) {
-      await this.queue.add(MAINTENANCE_JOB, { job }, DEFAULT_JOB_OPTIONS);
+      const trace = jobTrace();
+      await this.queue.add(
+        MAINTENANCE_JOB,
+        { job, trace },
+        DEFAULT_JOB_OPTIONS,
+      );
+      recordJob(this.journal, MAINTENANCE_QUEUE, trace, "job_queued");
       return { queued: true, results: [] };
     }
-    return { queued: false, results: await this.maintenance.run(job) };
+    return { queued: false, results: await this.runInline(job) };
   }
 
   /** Executes a job (worker entry point + inline fallback). */
   async process(job: MaintenanceJobName): Promise<MaintenanceRunResult[]> {
     return this.maintenance.run(job);
+  }
+
+  private runInline(job: MaintenanceJobName): Promise<MaintenanceRunResult[]> {
+    return runJob(
+      this.journal,
+      MAINTENANCE_QUEUE,
+      jobTrace(),
+      () => this.process(job),
+      false,
+      maintenanceOutcome,
+    );
   }
 
   refreshSchedule(): void {
@@ -121,7 +148,7 @@ export class MaintenanceQueueService implements OnModuleInit, OnModuleDestroy {
     this.timer = undefined;
     if (interval <= 0) return;
     const handle = setInterval(() => {
-      void this.maintenance.run("all").catch(() => undefined);
+      void this.runInline("all").catch(() => undefined);
     }, interval);
     handle.unref();
     this.timer = { interval, handle };

@@ -7,6 +7,7 @@ import {
   type ExceptionFilter,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { env } from "@/config/env";
 import { oauthReturnUrl } from "@/oauth/oauth-return";
 import { translateException } from "./api-error";
 import { markRequestLog } from "./request-log";
@@ -41,11 +42,18 @@ export class ApiExceptionFilter implements ExceptionFilter {
       .getRequest<Request & { rateLimited?: boolean }>();
     // A stream (SSE/blob) may already be committed; rewriting it would throw
     // and hide the original failure.
-    if (response.headersSent) return;
+    if (response.headersSent) {
+      markRequestLog(response, {
+        code: "transfer_failed",
+        journalLevel: "error",
+      });
+      if (!response.writableEnded) response.destroy();
+      return;
+    }
 
     const requestId = currentRequestId() ?? "";
     const { status, body } = translateException(exception, requestId);
-    markRequestLog(response, { code: body.code });
+    markRequestLog(response, { code: body.code }, true);
     // TASK-166.10: the legacy gauge now sees every 429, including the new
     // per-token/session/board buckets (they are HttpExceptions, not
     // ThrottlerExceptions).
@@ -77,7 +85,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
       const detail =
         exception instanceof Error ? exception.stack : String(exception);
       this.logger.error(
-        `request ${requestId || "unknown"} failed with ${status}: ${detail}`,
+        env.NODE_ENV === "production"
+          ? { event: "request_failed", requestId, status, code: body.code }
+          : `request ${requestId || "unknown"} failed with ${status}: ${detail}`,
       );
     }
     // A throttler/guard may already have written the real `Retry-After`
@@ -91,6 +101,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ? /^\/api\/v1\/auth\/oauth\/[^/]+\/(start|callback)$/.exec(request.path)
         : null;
     if (oauthNavigation) {
+      markRequestLog(response, {
+        journalLevel: status >= 500 ? "error" : "warn",
+      });
       const target = oauthReturnUrl(
         oauthNavigation[1] === "start" ? request.query.returnTo : undefined,
       );

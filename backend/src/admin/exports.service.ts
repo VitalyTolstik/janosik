@@ -1,3 +1,11 @@
+import { JournalService } from "@/common/journal.service";
+import {
+  jobTrace,
+  recordJob,
+  runJob,
+  type JobTrace,
+  type JobOutcome,
+} from "@/ops/queue-journal";
 import { randomUUID } from "node:crypto";
 import { stat, writeFile } from "node:fs/promises";
 
@@ -48,6 +56,7 @@ const SMALL_THRESHOLD = 1_000;
 
 export interface ExportsJob extends AttributedJob {
   exportId: string;
+  trace?: JobTrace;
 }
 
 /** TASK-166.6: the bundle ceiling is enforced before the file is written. */
@@ -65,7 +74,7 @@ export function assertExportBundleSize(bytes: number): void {
 @Injectable()
 export class ExportsService {
   private readonly logger = new Logger(ExportsService.name);
-  private readonly pending: string[] = [];
+  private readonly pending: { exportId: string; trace: JobTrace }[] = [];
   private draining = false;
   /** One in-process build/download request at a time per account. */
   private readonly inFlight = new Set<string>();
@@ -77,6 +86,7 @@ export class ExportsService {
     @Optional()
     @InjectQueue(EXPORTS_QUEUE)
     private readonly queue?: Queue<ExportsJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   get usingRedis(): boolean {
@@ -208,6 +218,7 @@ export class ExportsService {
   }
 
   private async enqueue(exportId: string, userId: string): Promise<void> {
+    const trace = jobTrace();
     const attribution = jobAttribution({
       actorType: "human",
       actorId: userId,
@@ -216,20 +227,22 @@ export class ExportsService {
       try {
         await this.queue.add(
           EXPORTS_JOB,
-          { exportId, ...(attribution !== undefined ? { attribution } : {}) },
+          {
+            exportId,
+            trace,
+            ...(attribution !== undefined ? { attribution } : {}),
+          },
           DEFAULT_JOB_OPTIONS,
         );
         logQueueJob(EXPORTS_QUEUE, EXPORTS_JOB, attribution);
+        recordJob(this.journal, EXPORTS_QUEUE, trace, "job_queued");
         return;
-      } catch (error) {
-        this.logger.warn(
-          `BullMQ enqueue failed, building inline: ${
-            error instanceof Error ? error.message : "unknown"
-          }`,
-        );
+      } catch {
+        this.logger.warn({ event: "export_queue_fallback" });
       }
     }
-    this.pending.push(exportId);
+    this.pending.push({ exportId, trace });
+    recordJob(this.journal, EXPORTS_QUEUE, trace, "job_queued");
     await this.drain();
   }
 
@@ -245,18 +258,18 @@ export class ExportsService {
   async build(
     exportId: string,
     retry?: { attemptsMade: number; attempts: number },
-  ): Promise<void> {
+  ): Promise<JobOutcome> {
     return this.buildOnce(exportId, retry);
   }
 
   private async buildOnce(
     exportId: string,
     retry?: { attemptsMade: number; attempts: number },
-  ): Promise<void> {
+  ): Promise<JobOutcome> {
     const row = await this.prisma.dataExport.findUnique({
       where: { id: exportId },
     });
-    if (!row || row.status !== "pending") return;
+    if (!row || row.status !== "pending") return "job_skipped";
     let uncommittedPath: string | undefined;
     try {
       const bundle = await this.admin.buildUserBundle(row.userId);
@@ -281,14 +294,11 @@ export class ExportsService {
       });
       uncommittedPath = undefined;
       await this.cleanupOtherReady(row.userId, exportId, row.createdAt).catch(
-        (error) => {
-          this.logger.warn(
-            `Could not remove old ready exports for ${row.userId}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+        () => {
+          this.logger.warn({ event: "export_cleanup_failed" });
         },
       );
+      return "job_completed";
     } catch (error) {
       if (uncommittedPath)
         await this.storage.remove(uncommittedPath).catch(() => undefined);
@@ -306,14 +316,15 @@ export class ExportsService {
           },
         });
       }
-      this.logger.warn(
-        `Export ${exportId} failed (attempt ${(retry?.attemptsMade ?? 0) + 1}${
-          retry ? `/${retry.attempts}` : ""
-        }): ${String(error)}`,
-      );
+      this.logger.warn({
+        event: "export_attempt_failed",
+        attempt: (retry?.attemptsMade ?? 0) + 1,
+        willRetry,
+        code: nonRetryable ? "payload_too_large" : "export_failed",
+      });
       // A queued oversized bundle is a terminal `failed` row, not a BullMQ
       // retry. The inline path still throws so the HTTP request gets 413.
-      if (nonRetryable && retry !== undefined) return;
+      if (nonRetryable && retry !== undefined) return "job_failed";
       throw error;
     }
   }
@@ -387,11 +398,18 @@ export class ExportsService {
     this.draining = true;
     try {
       while (this.pending.length > 0) {
-        const exportId = this.pending.shift();
-        if (exportId) {
+        const pending = this.pending.shift();
+        if (pending) {
           // `build` rethrows so BullMQ can retry; the in-process queue has no
           // retry, so the row is already settled on `failed` — just drain on.
-          await this.build(exportId).catch(() => undefined);
+          await runJob(
+            this.journal,
+            EXPORTS_QUEUE,
+            pending.trace,
+            () => this.build(pending.exportId),
+            false,
+            (outcome) => outcome,
+          ).catch(() => undefined);
         }
       }
     } finally {

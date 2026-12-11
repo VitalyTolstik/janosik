@@ -58,14 +58,14 @@ compose=(docker compose -f docker-compose.yml -f docker-compose.scale.yml)
 echo "janosik: pulling the API/proxy images"
 "${compose[@]}" pull
 
-if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
-  echo "janosik: applying migrations once (one-shot job)"
-  "${compose[@]}" run --rm migrate
-fi
-
 echo "janosik: starting the log journal"
 if ! "${compose[@]}" up -d --no-deps log-journal; then
   echo "janosik: log journal unavailable; the API rollout will continue" >&2
+fi
+
+if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
+  echo "janosik: applying migrations once (one-shot job)"
+  "${compose[@]}" run --rm migrate
 fi
 
 echo "janosik: re-creating the API replicas (${replicas:-overlay default}), waiting for health"

@@ -21,8 +21,8 @@ export class ReconcileLoop {
   run(): Promise<void> {
     if (this.stopped) return Promise.resolve();
     this.running ??= this.reconcile()
-      .catch((error: unknown) => {
-        this.logger.warn(`Reconciliation failed: ${String(error)}`);
+      .catch(() => {
+        this.logger.warn({ event: "reconciliation_failed" });
       })
       .finally(() => {
         this.running = undefined;

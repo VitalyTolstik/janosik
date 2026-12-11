@@ -1927,6 +1927,7 @@ export interface UserTokenDto {
   scopePreset: ScopePreset;
   /** TASK-166 trusted-CI escape hatch (explicit, never a preset). */
   trustedCi: boolean;
+  journalRead?: boolean;
   /** Unix ms of an individual pause; `null` when not individually paused. */
   individualPausedAt: number | null;
   individualPausedBy: string | null;
@@ -1949,6 +1950,7 @@ export interface ApiTokenIdentityDto {
   name: string;
   scopePreset: ScopePreset;
   trustedCi: boolean;
+  journalRead?: boolean;
   effectiveTokenScope: ScopePreset;
   boardId: string | null;
   readOnly: boolean;
@@ -1995,6 +1997,7 @@ export interface UpdateUserTokenRequest {
   readOnly?: boolean;
   scopePreset?: ScopePreset;
   trustedCi?: boolean;
+  journalRead?: boolean;
 }
 
 /* ------------------------------------------------------------------ *

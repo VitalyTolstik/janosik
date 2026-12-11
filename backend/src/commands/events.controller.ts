@@ -10,6 +10,7 @@ import {
   UseGuards,
   type OnModuleDestroy,
 } from "@nestjs/common";
+import { markRequestLog } from "@/common/request-log";
 import type { Response } from "express";
 import { randomUUID } from "node:crypto";
 import { Observable, type Subscription } from "rxjs";
@@ -178,6 +179,11 @@ export class EventsController implements OnModuleDestroy {
     // per-user and per-board ceiling instead of an unbounded memory draw.
     const admission = this.realtime.reserveSubscriber(id, user?.id ?? null);
     if (!admission.ok) {
+      markRequestLog(res, {
+        action: "boards.events",
+        code: "stream_capacity",
+        journalLevel: "warn",
+      });
       res.setHeader("Retry-After", "5");
       throw new ServiceUnavailableException({
         message: `Too many live streams (${admission.reason} limit ${admission.limit})`,
@@ -216,7 +222,10 @@ export class EventsController implements OnModuleDestroy {
       frames: this.frames,
       maxBufferBytes: env.SSE_MAX_BUFFER_BYTES,
       slowCloseMs: env.SSE_SLOW_CLOSE_MS,
-      onSlowConsumer: (info) => this.realtime.noteSlowSubscriber(boardId, info),
+      onSlowConsumer: (info) => {
+        markRequestLog(res, { code: "slow_consumer", journalLevel: "warn" });
+        this.realtime.noteSlowSubscriber(boardId, info);
+      },
       onClose: () => owner.subscription?.unsubscribe(),
     });
     // `stream()` calls `onOpen` only after its synchronous setup (presence
@@ -245,11 +254,10 @@ export class EventsController implements OnModuleDestroy {
             syncError = error;
             return;
           }
-          this.logger.warn(
-            `Stream for board ${boardId} failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+          markRequestLog(res, {
+            code: "transfer_failed",
+            journalLevel: "error",
+          });
           connection.end();
         },
         complete: () => connection.end(),
@@ -257,11 +265,7 @@ export class EventsController implements OnModuleDestroy {
     } catch (error) {
       subscribing = false;
       if (connection.responseStarted || res.headersSent) {
-        this.logger.warn(
-          `Stream setup for board ${boardId} failed after headers: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
         connection.end();
         releaseTracking();
         return;
