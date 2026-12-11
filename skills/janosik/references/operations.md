@@ -98,6 +98,18 @@ that page with its original input cursor, `limit: 1` and `outputPath` when local
 file output is available. The returned `next_cursor` continues after that
 item. If you cannot open the full item, mention that limit in your findings.
 
+## Resolve an existing card
+
+Use a supplied Janosik card link as the `query` to `janosik_search_cards`.
+This works with `?cardKey=` or `?card=`, including an app installed under
+`/app`. The board in the link fixes the scope. Verify that the link refers to
+the instance this MCP connection represents. For a short key or ID, search
+within the project board when it is known and check exact matches before
+using a title match. Use `include_archived: true` to look for an archived card
+by key or title. If there are multiple credible matches, show the card keys
+and their direct links. Resolve access errors before deciding a card is
+missing or creating another one.
+
 ## Structure, cards and labels
 
 - Create/rename boards with their focused tools. Archive old boards for cleanup.

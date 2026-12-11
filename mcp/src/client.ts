@@ -28,6 +28,8 @@ import type {
   BoardCardDetailDto,
   BoardCardDetailsDto,
   BoardCardPageDto,
+  BoardCardLookupHit,
+  BoardCardLookupQuery,
   BoardCardSearchResult,
   BoardEnvelope,
   BoardReadSummaryDto,
@@ -902,6 +904,21 @@ export class JanosikClient {
     });
   }
 
+  searchCardFaces(
+    boardId: string,
+    options: BoardCardLookupQuery,
+  ): Promise<{ results: BoardCardLookupHit[] }> {
+    const { query, includeArchived, includeDescription, ...filters } = options;
+    return this.request(apiPath`/boards/${boardId}/search/cards`, {
+      query: {
+        ...filters,
+        q: query,
+        includeArchived: includeArchived ? 1 : 0,
+        includeDescription: includeDescription ? 1 : 0,
+      },
+    });
+  }
+
   /**
    * Card ids on a board whose title, description, a checklist item or a
    * comment contains `query` (TASK-157, D11) — the only way to reach comment
@@ -912,7 +929,7 @@ export class JanosikClient {
     query: string,
   ): Promise<BoardCardSearchResult> {
     return this.request(apiPath`/boards/${boardId}/search`, {
-      query: { q: query },
+      query: { q: query, includeMatches: 0 },
     });
   }
 

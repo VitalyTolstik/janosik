@@ -11,6 +11,7 @@ import type {
   Board,
   BoardAgentPolicyStateDto,
   BoardAggregate,
+  BoardCardLookupQuery,
   BoardCardSearchResult,
   BoardImportPreviewDto,
   BoardSearchMatch,
@@ -68,6 +69,7 @@ import {
 import { NotificationDeliveryService } from "@/mailer/notification-delivery.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { toBoardSummary, toMemberDto } from "./board-aggregate";
+import { searchBoardCardFaces } from "./board-card-search";
 import { BoardAggregateLoader } from "./board-aggregate-loader";
 import {
   assertBoardExportSize,
@@ -626,6 +628,14 @@ export class BoardsService {
    * limit (TASK-177.13 review). Scoped to the board the guard already
    * resolved.
    */
+  searchCardFaces(boardId: string, options: BoardCardLookupQuery) {
+    const query = normalizeSearchQuery(options.query ?? "");
+    return searchBoardCardFaces(this.prisma, boardId, {
+      ...options,
+      ...(query !== null ? { query } : { query: undefined }),
+    });
+  }
+
   async searchCards(
     boardId: string,
     q: string,

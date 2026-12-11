@@ -36,6 +36,7 @@ describe("Card issue keys (e2e)", () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let token: string;
+  let outsiderToken: string;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -47,7 +48,7 @@ describe("Card issue keys (e2e)", () => {
     prisma = app.get(PrismaService);
     await wipe(prisma);
     token = await register(OWNER_EMAIL, "Owner");
-    await register(OUTSIDER_EMAIL, "Outsider");
+    outsiderToken = await register(OUTSIDER_EMAIL, "Outsider");
   });
 
   afterAll(async () => {
@@ -114,6 +115,98 @@ describe("Card issue keys (e2e)", () => {
   ): Promise<void> {
     await command(boardId, { type: "ADD_COLUMN", newColumnId, title });
   }
+
+  it("bounds card search on a thousand-card board and prioritizes the short key", async () => {
+    const board = await createBoard("Bounded Agents Search");
+    const columnId = "bounded-search-col";
+    await addColumn(board.id, columnId);
+    await command(board.id, {
+      type: "ADD_CARD",
+      columnId,
+      newCardId: "search-other",
+      title: "Another card",
+    });
+    const target = await command(board.id, {
+      type: "ADD_CARD",
+      columnId,
+      newCardId: "search-target",
+      title: "Key match",
+    });
+    const key = target.issueKeys!["search-target"]!;
+    const content = "Large description ".repeat(110).trim();
+    await prisma.card.createMany({
+      data: Array.from({ length: 1_000 }, (_, position) => ({
+        id: `agent-search-${position}`,
+        columnId,
+        position: position + 2,
+        title: `Text match ${position}`,
+        description: `${key} ${content}`,
+      })),
+    });
+    await command(board.id, {
+      type: "UPDATE_CARD",
+      cardId: "search-target",
+      description: content,
+    });
+    await server()
+      .post("/api/v1/cards/search-other/comments")
+      .set(auth())
+      .send({ text: "comment-only-result" })
+      .expect(201);
+
+    const url = `/api/v1/boards/${board.id}/search/cards`;
+    const found = await server()
+      .get(url)
+      .set(auth())
+      .query({
+        q: key.toLowerCase(),
+        limit: 1,
+        includeDescription: 1,
+        priority: "medium",
+      })
+      .expect(200);
+    expect(found.body).toMatchObject({
+      results: [
+        {
+          id: "search-target",
+          issueKey: key,
+          descriptionChars: content.length,
+        },
+      ],
+    });
+    expect(found.body.results).toHaveLength(1);
+    expect(found.body.results[0].description).toHaveLength(281);
+    expect(Buffer.byteLength(found.text)).toBeLessThan(1_500);
+    const comment = await server()
+      .get(url)
+      .set(auth())
+      .query({ q: "comment-only-result", limit: 1 })
+      .expect(200);
+    expect(comment.body.results).toMatchObject([{ id: "search-other" }]);
+    expect(comment.body.results[0]).not.toHaveProperty("description");
+
+    await command(board.id, { type: "ARCHIVE_CARD", cardId: "search-target" });
+    const excluded = await server()
+      .get(url)
+      .set(auth())
+      .query({ issueKey: key })
+      .expect(200);
+    expect(excluded.body.results).toEqual([]);
+    const archived = await server()
+      .get(url)
+      .set(auth())
+      .query({ issueKey: key, includeArchived: 1 })
+      .expect(200);
+    expect(archived.body.results).toMatchObject([
+      { id: "search-target", archived: true },
+    ]);
+    const denied = await server()
+      .get(url)
+      .set("Authorization", `Bearer ${outsiderToken}`)
+      .query({ issueKey: key })
+      .expect(403);
+    expect(denied.text).not.toContain("Key match");
+  });
 
   it("normalises the board title, issues JB-001 and keeps the prefix on rename", async () => {
     const board = await createBoard("Janosik board");

@@ -1351,6 +1351,33 @@ export interface BoardCardSearchResult {
   matchesTruncated: boolean;
 }
 
+/** Bounded card faces for an MCP search. No documents or match snippets. */
+export interface BoardCardLookupQuery {
+  query?: string;
+  cardId?: string;
+  issueKey?: string;
+  labelId?: string;
+  priority?: CardPriority;
+  assigneeId?: string;
+  includeArchived: boolean;
+  includeDescription: boolean;
+  limit: number;
+}
+
+export interface BoardCardLookupHit {
+  id: string;
+  issueKey?: string;
+  title: string;
+  boardId: string;
+  boardTitle: string;
+  column: string;
+  priority: CardPriority;
+  assigneeId: string | null;
+  dueDate: number | null;
+  archived: boolean;
+  description?: string | null;
+  descriptionChars?: number;
+}
 interface WorkspaceSearchMatchBase {
   boardId: string;
   boardTitle: string;

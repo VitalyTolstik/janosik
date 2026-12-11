@@ -21,12 +21,14 @@ import {
   READY_WORK_HOLD_MAX_MS,
   READY_WORK_HOLD_MIN_MS,
   type Board,
+  type BoardCardLookupQuery,
   type Card,
   type CardContextDto,
   type ReadyCardDto,
   workflowDoneColumnIds,
   workflowInitialColumnId,
 } from "@janosik/shared";
+import { linkTarget, parseBoardReference } from "../board-reference.js";
 import type {
   BatchCommandItem,
   JanosikClient,
@@ -35,6 +37,7 @@ import type {
 import {
   ApiError,
   RATE_LIMIT_MAX_ATTEMPTS,
+  isMissingReadRoute,
   isRateLimited,
   isTransientNetworkError,
   isVersionConflict,
@@ -45,6 +48,7 @@ import {
   batchCommandFields,
   commandFields,
   errorResult,
+  fitsResponse,
   respond,
   textOnly,
 } from "../format.js";
@@ -1386,109 +1390,107 @@ export function registerCardTools(
       annotations: READ,
     },
     async (args) => {
-      const boards = args.boardId
-        ? [await client.getBoard(args.boardId)]
-        : await loadBoards(client);
-      const needle = args.query?.trim().toLowerCase();
-      // Comment text is not in the board aggregate, so a query also asks the
-      // server which cards match (TASK-157, D11). Best-effort: an older
-      // instance without the search route falls back to title/description/
-      // checklist matching below.
-      const serverText =
-        needle && args.query
-          ? await loadTextMatches(client, boards, args.query.trim())
-          : new Map<string, Set<string>>();
-      const matches: Array<{ board: Board; card: Card; column: string }> = [];
-      const matchesFilters = (card: Card, boardId: string): boolean =>
-        !(args.labelId && !card.labelIds.includes(args.labelId)) &&
-        !(args.priority && (card.priority ?? "medium") !== args.priority) &&
-        !(args.assigneeId && card.assigneeId !== args.assigneeId) &&
-        (!needle || matchesText(card, boardId, needle, serverText));
-
-      // Reserve the first slot for an exact key before text matches can fill
-      // the result limit. Keep the existing board/column order for the rest.
-      let exactCardId: string | undefined;
-      if (needle) {
-        for (const board of boards) {
-          const card = Object.values(board.cards).find(
-            (entry) => entry.issueKey?.toLowerCase() === needle,
-          );
-          if (!card || !matchesFilters(card, board.id)) continue;
-          const column =
-            card.archivedAt === undefined
-              ? board.columns.find((entry) => entry.cardIds.includes(card.id))
-                  ?.title
-              : args.include_archived
-                ? "(archived)"
-                : undefined;
-          if (!column) continue;
-          matches.push({ board, card, column });
-          exactCardId = card.id;
-          break;
-        }
+      const reference = parseBoardReference(args.query);
+      const target = reference
+        ? linkTarget(reference.params, "card", "cardKey")
+        : undefined;
+      if (reference && !target)
+        return errorResult("This link does not identify a card.");
+      if (reference && args.boardId && args.boardId !== reference.boardId) {
+        return errorResult(
+          "The link names a different board from boardId. Use the same board for both.",
+        );
       }
-
-      // A labelled break stops the whole scan once `limit` is reached.
-      search: for (const board of boards) {
-        if (matches.length >= args.limit) break;
-        for (const column of board.columns) {
-          for (const cardId of column.cardIds) {
-            const card = board.cards[cardId];
-            if (
-              !card ||
-              card.id === exactCardId ||
-              !matchesFilters(card, board.id)
-            )
-              continue;
-            matches.push({ board, card, column: column.title });
-            if (matches.length >= args.limit) break search;
-          }
-        }
-        // Archiving takes a card out of its column, so archived cards are
-        // only reachable through the card map.
-        if (args.include_archived) {
-          for (const card of Object.values(board.cards)) {
-            if (
-              card.archivedAt === undefined ||
-              card.id === exactCardId ||
-              !matchesFilters(card, board.id)
-            ) {
-              continue;
-            }
-            matches.push({ board, card, column: "(archived)" });
-            if (matches.length >= args.limit) break search;
-          }
-        }
-      }
-
-      const results = matches.map(({ board, card, column }) => ({
-        id: card.id,
-        ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
-        title: card.title,
-        boardId: board.id,
-        boardTitle: board.title,
-        column,
-        priority: card.priority ?? "medium",
-        assigneeId: card.assigneeId ?? null,
-        dueDate: card.dueDate ?? null,
-        archived: card.archivedAt !== undefined,
-        ...(args.detail === "full"
-          ? {
-              description: descriptionSnippet(card.description),
-              descriptionChars: card.description?.length ?? 0,
-            }
+      const boardId = reference?.boardId ?? args.boardId;
+      const boardIds = boardId
+        ? [boardId]
+        : (await client.listBoards()).map(({ id }) => id);
+      const query =
+        target === undefined ? args.query?.trim() || undefined : undefined;
+      const options: BoardCardLookupQuery = {
+        ...(query !== undefined ? { query } : {}),
+        ...(target?.issueKey !== undefined
+          ? { issueKey: target.issueKey }
           : {}),
+        ...(target?.id !== undefined ? { cardId: target.id } : {}),
+        ...(args.labelId !== undefined ? { labelId: args.labelId } : {}),
+        ...(args.priority !== undefined ? { priority: args.priority } : {}),
+        ...(args.assigneeId !== undefined
+          ? { assigneeId: args.assigneeId }
+          : {}),
+        includeArchived: args.include_archived || target !== undefined,
+        includeDescription: args.detail === "full",
+        limit: target !== undefined ? 1 : args.limit,
+      };
+
+      const hits: Awaited<ReturnType<typeof legacySearchBoard>> = [];
+      const preferred: typeof hits = [];
+      const needle = query?.toLowerCase();
+      for (
+        let index = 0;
+        index < boardIds.length;
+        index += SEARCH_CONCURRENCY
+      ) {
+        const batch = boardIds.slice(index, index + SEARCH_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async (id) => {
+            try {
+              return (await client.searchCardFaces(id, options)).results;
+            } catch (error) {
+              if (!isMissingReadRoute(error)) throw error;
+              return legacySearchBoard(client, id, options);
+            }
+          }),
+        );
+        for (const result of results.flat()) {
+          if (
+            needle !== undefined &&
+            (result.issueKey?.toLowerCase() === needle || result.id === query)
+          ) {
+            if (preferred.length < options.limit) preferred.push(result);
+          } else if (hits.length < options.limit) {
+            hits.push(result);
+          }
+        }
+        if (
+          preferred.length >= options.limit ||
+          (!needle && hits.length >= options.limit)
+        )
+          break;
+      }
+      const selected = [...preferred, ...hits].slice(0, options.limit);
+      const results = selected.map((entry) => ({
+        ...entry,
+        cardPath: privateCardPath(entry.boardId, entry.id, entry.issueKey),
       }));
-      const markdown =
-        results.length === 0
-          ? "No cards matched."
-          : `# ${results.length} card(s)\n\n${results
-              .map(
-                (card) =>
-                  `- ${card.issueKey !== undefined ? `${card.issueKey} ` : ""}${card.title} — ${card.boardTitle} › ${card.column} — \`${card.id}\``,
-              )
-              .join("\n")}`;
-      return respond(args.response_format, { results }, markdown);
+      let size = results.length;
+      for (;;) {
+        const page = results.slice(0, size);
+        const truncated = size < results.length;
+        const markdown =
+          page.length === 0
+            ? "No cards matched."
+            : `# ${page.length} card(s)\n\n${page
+                .map(
+                  (card) =>
+                    `- ${card.issueKey !== undefined ? `${card.issueKey} ` : ""}${card.title} — ${card.boardTitle} › ${card.column} — \`${card.id}\``,
+                )
+                .join("\n")}`;
+        const payload = truncated
+          ? { results: page, truncated: true }
+          : { results: page };
+        if (fitsResponse(payload, markdown) || size <= 1) {
+          return respond(
+            args.response_format,
+            payload,
+            markdown +
+              (truncated
+                ? "\n\nSome matches exceed the response limit. Narrow the query or filters."
+                : ""),
+          );
+        }
+        size = Math.floor(size / 2);
+      }
     },
   );
 
@@ -2008,52 +2010,96 @@ async function loadBoards(
 /** Boards read in parallel by a cross-board search. */
 const SEARCH_CONCURRENCY = 4;
 
-/** Whether a card's title, description or a checklist item contains `needle`. */
-function matchesText(
-  card: Card,
-  boardId: string,
-  needle: string,
-  serverText: Map<string, Set<string>>,
-): boolean {
-  if (card.issueKey?.toLowerCase() === needle) return true;
-  if (card.title.toLowerCase().includes(needle)) return true;
-  if (card.description?.toLowerCase().includes(needle)) return true;
-  if (
-    card.checklists?.some((list) =>
-      list.items.some((item) => item.text.toLowerCase().includes(needle)),
-    )
-  ) {
-    return true;
-  }
-  return serverText.get(boardId)?.has(card.id) ?? false;
-}
-
-/**
- * Ask each board which of its cards match `query` (title, description,
- * checklist item or comment). Boards are queried a few at a time; a board
- * whose search route is unavailable (an older instance) is skipped, leaving
- * the client-side match to stand in.
- */
-async function loadTextMatches(
+/** Older servers can still return their board and optionally a list of matching IDs. */
+async function legacySearchBoard(
   client: JanosikClient,
-  boards: Board[],
-  query: string,
-): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  for (let i = 0; i < boards.length; i += SEARCH_CONCURRENCY) {
-    const batch = boards.slice(i, i + SEARCH_CONCURRENCY);
-    await Promise.all(
-      batch.map(async (board) => {
-        try {
-          const result = await client.searchBoardCards(board.id, query);
-          out.set(board.id, new Set(result.cardIds));
-        } catch (error) {
-          // Only a missing route means this is an older instance. Auth,
-          // permission and rate-limit failures must not hide matching cards.
-          if (!(error instanceof ApiError && error.status === 404)) throw error;
-        }
-      }),
-    );
+  boardId: string,
+  options: BoardCardLookupQuery,
+) {
+  const board = await client.getBoard(boardId);
+  const {
+    query,
+    issueKey,
+    cardId,
+    labelId,
+    priority,
+    assigneeId,
+    includeArchived,
+    includeDescription,
+    limit,
+  } = options;
+  const needle = query?.toLowerCase();
+  let serverText = new Set<string>();
+  if (query !== undefined) {
+    try {
+      serverText = new Set(
+        (await client.searchBoardCards(boardId, query)).cardIds,
+      );
+    } catch (error) {
+      if (!isMissingReadRoute(error)) throw error;
+    }
   }
-  return out;
+
+  const cards = [
+    ...board.columns.flatMap((column) =>
+      column.cardIds.flatMap((id) => {
+        const card = board.cards[id];
+        return card?.archivedAt === undefined && card
+          ? [{ card, column: column.title }]
+          : [];
+      }),
+    ),
+    ...(includeArchived
+      ? Object.values(board.cards)
+          .filter((card) => card.archivedAt !== undefined)
+          .map((card) => ({ card, column: "(archived)" }))
+      : []),
+  ];
+  const exact = (card: Card) =>
+    (cardId !== undefined && card.id === cardId) ||
+    (issueKey !== undefined &&
+      card.issueKey?.toLowerCase() === issueKey.toLowerCase()) ||
+    (query !== undefined &&
+      (card.id === query || card.issueKey?.toLowerCase() === needle));
+  const filtered = cards.filter(
+    ({ card }) =>
+      (labelId === undefined || card.labelIds.includes(labelId)) &&
+      (priority === undefined ||
+        (card.priority ?? DEFAULT_CARD_PRIORITY) === priority) &&
+      (assigneeId === undefined || card.assigneeId === assigneeId) &&
+      (cardId !== undefined || issueKey !== undefined
+        ? exact(card)
+        : needle === undefined ||
+          exact(card) ||
+          serverText.has(card.id) ||
+          card.title.toLowerCase().includes(needle) ||
+          card.description?.toLowerCase().includes(needle) ||
+          card.checklists?.some((checklist) =>
+            checklist.items.some((item) =>
+              item.text.toLowerCase().includes(needle),
+            ),
+          )),
+  );
+  filtered.sort(
+    ({ card: left }, { card: right }) =>
+      Number(exact(right)) - Number(exact(left)),
+  );
+  return filtered.slice(0, limit).map(({ card, column }) => ({
+    id: card.id,
+    ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
+    title: card.title,
+    boardId,
+    boardTitle: board.title,
+    column,
+    priority: card.priority ?? DEFAULT_CARD_PRIORITY,
+    assigneeId: card.assigneeId ?? null,
+    dueDate: card.dueDate ?? null,
+    archived: card.archivedAt !== undefined,
+    ...(includeDescription
+      ? {
+          description: descriptionSnippet(card.description),
+          descriptionChars: card.description?.length ?? 0,
+        }
+      : {}),
+  }));
 }

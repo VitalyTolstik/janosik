@@ -46,6 +46,7 @@ let rejectDueDateWrite: boolean;
 let commandPayload: string;
 let cardOverrides: Record<string, unknown>;
 let searchFailure: number | null;
+let legacySearchOnly: boolean;
 let archivedBoard: boolean;
 let boardWorkflow: unknown;
 let boardEpics: unknown[];
@@ -335,7 +336,7 @@ interface FakeReadCard {
   leaseUntil?: number;
   dueDate?: number;
   description?: string;
-  checklists?: Array<{ items: Array<{ done: boolean }> }>;
+  checklists?: Array<{ items: Array<{ done: boolean; text?: string }> }>;
   links?: Array<{ type: string }>;
   archivedAt?: number;
   archivedFromColumnId?: string;
@@ -1385,6 +1386,74 @@ async function fakeApi(
       201,
     );
   }
+  const lookup = /^\/boards\/([^/]+)\/search\/cards$/.exec(path);
+  if (lookup && method === "GET") {
+    if (legacySearchOnly)
+      return respond({ message: `Cannot GET /api/v1${path}` }, 404);
+    if (searchFailure !== null)
+      return respond({ message: "search failed" }, searchFailure);
+    const boardId = lookup[1]!;
+    if (boardId === "denied") return respond({ code: "forbidden" }, 403);
+    const snapshot = readModelBoard(boardId);
+    if (!snapshot) return respond({ code: "not_found" }, 404);
+    const query = searchParams.get("q")?.toLowerCase();
+    const cardId = searchParams.get("cardId");
+    const key = searchParams.get("issueKey")?.toLowerCase();
+    const label = searchParams.get("labelId");
+    const priority = searchParams.get("priority");
+    const assignee = searchParams.get("assigneeId");
+    const includeArchived = searchParams.get("includeArchived") === "1";
+    const includeDescription = searchParams.get("includeDescription") === "1";
+    const limit = Number(searchParams.get("limit"));
+    const exact = (card: FakeReadCard) =>
+      query !== undefined &&
+      (card.id === query || card.issueKey?.toLowerCase() === query);
+    const cards = Object.values(snapshot.cards)
+      .filter(
+        (card) =>
+          (includeArchived || card.archivedAt === undefined) &&
+          (label === null || card.labelIds?.includes(label)) &&
+          (priority === null || (card.priority ?? "medium") === priority) &&
+          (assignee === null || card.assigneeId === assignee) &&
+          (cardId === null || card.id === cardId) &&
+          (key === undefined || card.issueKey?.toLowerCase() === key) &&
+          (query === undefined ||
+            exact(card) ||
+            card.title.toLowerCase().includes(query) ||
+            card.description?.toLowerCase().includes(query) ||
+            card.checklists?.some((checklist) =>
+              checklist.items.some((item) =>
+                item.text?.toLowerCase().includes(query),
+              ),
+            ) ||
+            (query === "incomment" && card.id === "k1")),
+      )
+      .sort((a, b) => Number(exact(b)) - Number(exact(a)));
+    return respond({
+      results: cards.slice(0, limit).map((card) => ({
+        id: card.id,
+        ...(card.issueKey ? { issueKey: card.issueKey } : {}),
+        title: card.title,
+        boardId,
+        boardTitle: snapshot.title,
+        column:
+          card.archivedAt !== undefined
+            ? "(archived)"
+            : snapshot.columns.find((entry) => entry.cardIds.includes(card.id))
+                ?.title,
+        priority: card.priority ?? "medium",
+        assigneeId: card.assigneeId ?? null,
+        dueDate: card.dueDate ?? null,
+        archived: card.archivedAt !== undefined,
+        ...(includeDescription
+          ? {
+              description: card.description?.slice(0, 280) ?? null,
+              descriptionChars: card.description?.length ?? 0,
+            }
+          : {}),
+      })),
+    });
+  }
   const searchMatch = /^\/boards\/([^/]+)\/search$/.exec(path);
   if (searchMatch && method === "GET") {
     if (searchFailure !== null)
@@ -1435,6 +1504,7 @@ beforeEach(() => {
   commandPayload = "";
   cardOverrides = {};
   searchFailure = null;
+  legacySearchOnly = false;
   archivedBoard = false;
   boardWorkflow = null;
   boardEpics = [];
@@ -3192,6 +3262,122 @@ describe("janosik MCP server", () => {
       arguments: { boardId: "b1", query: "incomment" },
     });
     expect(result.structuredContent).toMatchObject({ results: [{ id: "k1" }] });
+    await client.close();
+  });
+
+  it("searches one board with a server-side limit and puts the exact key first", async () => {
+    const current = board();
+    cardOverrides.k1 = { ...current.cards.k1, title: "Text contains JC-313" };
+    cardOverrides.k2 = {
+      ...current.cards.k2,
+      issueKey: "JC-313",
+      labelIds: ["label-1"],
+      assigneeId: "u2",
+      priority: "low",
+    };
+    const client = await connect();
+    const name = "janosik_search_cards";
+    const result = await client.callTool({
+      name,
+      arguments: {
+        boardId: "b1",
+        query: "jc-313",
+        limit: 1,
+        labelId: "label-1",
+        assigneeId: "u2",
+        priority: "low",
+      },
+    });
+    expect(result.structuredContent).toMatchObject({
+      results: [
+        { id: "k2", issueKey: "JC-313", cardPath: "/board/b1?cardKey=JC-313" },
+      ],
+    });
+    expect(calls).toMatchObject([
+      {
+        path: "/boards/b1/search/cards",
+        query: {
+          q: "jc-313",
+          limit: "1",
+          labelId: "label-1",
+          assigneeId: "u2",
+          priority: "low",
+        },
+      },
+    ]);
+    await client.close();
+  });
+
+  it("resolves card links by ID or key on the named board, including archived cards", async () => {
+    cardOverrides.k9 = { ...board().cards.k9, issueKey: "JC-009" };
+    const client = await connect();
+    const name = "janosik_search_cards";
+    for (const reference of ["cardKey=jc-009", "card=k9"]) {
+      const result = await client.callTool({
+        name,
+        arguments: {
+          query: `https://janosik.example/app/board/b1?${reference}`,
+        },
+      });
+      expect(result.structuredContent).toMatchObject({
+        results: [{ id: "k9", boardId: "b1", archived: true }],
+      });
+    }
+    const inaccessible = await client.callTool({
+      name,
+      arguments: { query: "/app/board/denied?card=k9" },
+    });
+    expect(inaccessible.structuredContent).toMatchObject({ status: 403 });
+    const conflict = await client.callTool({
+      name,
+      arguments: { boardId: "b2", query: "/app/board/b1?card=k9" },
+    });
+    expect(conflict.isError).toBe(true);
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b1/search/cards",
+      "/boards/b1/search/cards",
+      "/boards/denied/search/cards",
+    ]);
+    await client.close();
+  });
+
+  it("combines bounded search across boards and uses IDs-only on an older API", async () => {
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const response = await originalFetch(input, init);
+      if (new URL(input).pathname !== "/api/v1/boards") return response;
+      const boards = (await response.json()) as Array<{ id: string }>;
+      return respond([...boards, { id: "b2" }]);
+    });
+    const client = await connect();
+    const name = "janosik_search_cards";
+    const across = await client.callTool({
+      name,
+      arguments: { query: "incomment", limit: 1 },
+    });
+    expect(across.structuredContent).toMatchObject({ results: [{ id: "k1" }] });
+    expect(
+      calls.some((entry) => entry.path === "/boards/b2/search/cards"),
+    ).toBe(true);
+    expect(
+      calls.every(
+        (entry) =>
+          entry.path === "/boards" || entry.path.endsWith("/search/cards"),
+      ),
+    ).toBe(true);
+    calls.length = 0;
+    legacySearchOnly = true;
+    const fallback = await client.callTool({
+      name,
+      arguments: { boardId: "b1", query: "incomment" },
+    });
+    expect(fallback.structuredContent).toMatchObject({
+      results: [{ id: "k1" }],
+    });
+    expect(calls.at(-1)).toMatchObject({
+      path: "/boards/b1/search",
+      query: { q: "incomment", includeMatches: "0" },
+    });
     await client.close();
   });
 

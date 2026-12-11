@@ -38,6 +38,7 @@ import type {
   WorkspaceSearchResult,
 } from "@janosik/shared";
 import {
+  CARD_PRIORITIES,
   BOARD_CARD_DETAIL_BATCH_MAX,
   BOARD_CARD_PAGE_LIMIT_DEFAULT,
   BOARD_CARD_PAGE_LIMIT_MAX,
@@ -936,6 +937,51 @@ export class BoardsController {
     @Query("includeMatches") matches?: unknown,
   ): Promise<BoardCardSearchResult> {
     return this.boards.searchCards(id, searchQuery(q), includeMatches(matches));
+  }
+
+  @UseGuards(MembershipGuard)
+  @Get(":id/search/cards")
+  @Header("Cache-Control", "private, no-store")
+  async searchCardFaces(
+    @Param("id") id: string,
+    @Query("q") q?: unknown,
+    @Query("cardId") cardIdRaw?: unknown,
+    @Query("issueKey") issueKeyRaw?: unknown,
+    @Query("labelId") labelIdRaw?: unknown,
+    @Query("priority") priorityRaw?: unknown,
+    @Query("assigneeId") assigneeIdRaw?: unknown,
+    @Query("includeArchived") archivedRaw?: unknown,
+    @Query("includeDescription") descriptionRaw?: unknown,
+    @Query("limit") limitRaw?: unknown,
+  ) {
+    const query = searchQuery(q);
+    const cardId = stringQuery("cardId", cardIdRaw);
+    const issueKey = stringQuery("issueKey", issueKeyRaw);
+    if (
+      (cardId !== undefined && issueKey !== undefined) ||
+      (query.trim() !== "" && (cardId !== undefined || issueKey !== undefined))
+    ) {
+      throw new BadRequestException("Pass q, cardId or issueKey.");
+    }
+    const requestedPriority = stringQuery("priority", priorityRaw);
+    const priority = CARD_PRIORITIES.find(
+      (value) => value === requestedPriority,
+    );
+    if (priorityRaw !== undefined && priority === undefined) {
+      throw new BadRequestException("Unknown card priority.");
+    }
+    const results = await this.boards.searchCardFaces(id, {
+      query,
+      cardId,
+      issueKey,
+      labelId: stringQuery("labelId", labelIdRaw),
+      priority,
+      assigneeId: stringQuery("assigneeId", assigneeIdRaw),
+      includeArchived: parseBoolean("includeArchived", archivedRaw),
+      includeDescription: parseBoolean("includeDescription", descriptionRaw),
+      limit: intQuery("limit", limitRaw, { min: 1, max: 100, fallback: 30 }),
+    });
+    return { results };
   }
 
   /**
