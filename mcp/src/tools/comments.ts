@@ -9,19 +9,31 @@ import { LIMITS } from "@janosik/shared";
 import { z } from "zod";
 
 import type { JanosikClient } from "../client.js";
-import { respond, textOnly } from "../format.js";
+import { textOnly } from "../format.js";
 import { renderComments } from "../render.js";
 import {
   cardIdSchema,
   commentKindSchema,
+  documentOutputPathSchema,
   idempotencyKeySchema,
   pageSchema,
   responseFormatSchema,
   idSchema,
 } from "../schemas.js";
-import { DESTRUCTIVE, READ, WRITE, defineTool } from "./helpers.js";
+import { readFeedPage } from "./feed.js";
+import {
+  DESTRUCTIVE,
+  WRITE,
+  defineTool,
+  documentAnnotations,
+  type DocumentOutputOptions,
+} from "./helpers.js";
 
-export function registerCommentTools(server: McpServer, client: JanosikClient) {
+export function registerCommentTools(
+  server: McpServer,
+  client: JanosikClient,
+  output: DocumentOutputOptions,
+) {
   defineTool(
     server,
     "janosik_list_comments",
@@ -37,17 +49,22 @@ export function registerCommentTools(server: McpServer, client: JanosikClient) {
         kind: commentKindSchema
           .optional()
           .describe("Only comments of this kind (default: every kind)."),
+        outputPath: documentOutputPathSchema,
         response_format: responseFormatSchema,
       },
-      annotations: READ,
+      annotations: documentAnnotations(output),
     },
-    async ({ cardId, cursor, limit, kind, response_format }) => {
-      const page = await client.listComments(cardId, cursor, limit, kind);
-      return respond(
-        response_format,
-        { comments: page.items, next_cursor: page.nextCursor },
-        renderComments(page.items, page.nextCursor),
-      );
+    async ({ cardId, cursor, limit, kind, outputPath, response_format }) => {
+      return readFeedPage({
+        field: "comments",
+        fetchPage: (pageLimit) =>
+          client.listComments(cardId, cursor, pageLimit, kind),
+        render: renderComments,
+        output,
+        format: response_format,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(outputPath !== undefined ? { outputPath } : {}),
+      });
     },
   );
 

@@ -2929,6 +2929,143 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it.each([
+    {
+      tool: "janosik_list_comments",
+      scope: { cardId: "k1", kind: "evidence" },
+      field: "comments",
+      format: "markdown",
+    },
+    {
+      tool: "janosik_list_comments",
+      scope: { cardId: "k1", kind: "evidence" },
+      field: "comments",
+      format: "json",
+    },
+    {
+      tool: "janosik_card_activity",
+      scope: { cardId: "k1" },
+      field: "activity",
+      format: "markdown",
+    },
+    {
+      tool: "janosik_board_activity",
+      scope: { boardId: "b1" },
+      field: "activity",
+      format: "json",
+    },
+  ])(
+    "returns whole items and the continuation for $tool ($format)",
+    async ({ tool, scope, field, format }) => {
+      const rows = Array.from({ length: 5 }, (_, index) => {
+        const id = `item-${index}`;
+        const text = "text ".repeat(1_990);
+        return field === "comments"
+          ? {
+              id,
+              createdAt: 20 - index,
+              authorId: "u1",
+              kind: "evidence",
+              text,
+            }
+          : {
+              id,
+              at: 20 - index,
+              actorId: "u1",
+              type: "UPDATE_CARD",
+              detail: text,
+            };
+      });
+      const requested: URL[] = [];
+      vi.stubGlobal("fetch", (raw: string) => {
+        const url = new URL(raw);
+        requested.push(url);
+        const offset = Number(url.searchParams.get("cursor") ?? 0);
+        const length = Number(url.searchParams.get("limit") ?? 20);
+        const items = rows.slice(offset, offset + length);
+        const next = offset + items.length;
+        return Promise.resolve(
+          respond({
+            items,
+            nextCursor: next < rows.length ? String(next) : null,
+          }),
+        );
+      });
+      const client = await connect();
+      let cursor: string | null = null;
+      const retrieved: unknown[] = [];
+      do {
+        const page = await client.callTool({
+          name: tool,
+          arguments: {
+            ...scope,
+            limit: 5,
+            ...(cursor ? { cursor } : {}),
+            response_format: format,
+          },
+        });
+        expect(page.isError).toBeFalsy();
+        expect(firstText(page).length).toBeLessThanOrEqual(25_000);
+        const result = page.structuredContent as Record<string, unknown> & {
+          next_cursor: string | null;
+        };
+        retrieved.push(...(result[field] as unknown[]));
+        cursor = result.next_cursor;
+        if (cursor && format === "markdown")
+          expect(firstText(page)).toContain("next_cursor");
+      } while (cursor && retrieved.length < rows.length);
+      expect(retrieved).toEqual(rows);
+      expect(cursor).toBeNull();
+      if (field === "comments") {
+        expect(
+          requested.every((url) => url.searchParams.get("kind") === "evidence"),
+        ).toBe(true);
+      }
+      await client.close();
+    },
+  );
+
+  it("preserves the position and full export of one oversized activity entry", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "janosik-activity-"));
+    const outputPath = path.join(root, "activity.json");
+    const text = "value ".repeat(5_000);
+    const entry = {
+      id: "oversized",
+      at: 13,
+      actorId: "u1",
+      type: "UPDATE_CARD",
+      changes: [{ field: "description", from: "", to: text }],
+    };
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(respond({ items: [entry], nextCursor: "server-cursor" })),
+    );
+    const client = await connect({ allowFs: true });
+    const name = "janosik_card_activity";
+    const args = { cardId: "k1", limit: 1 };
+    try {
+      const page = await client.callTool({ name, arguments: args });
+      expect(page.structuredContent).toEqual({
+        activity: [{ id: "oversized" }],
+        next_cursor: "server-cursor",
+        omitted_item_id: "oversized",
+        truncated: true,
+      });
+      expect(firstText(page)).toContain("server-cursor");
+      const saved = await client.callTool({
+        name,
+        arguments: { ...args, outputPath },
+      });
+      expect(saved.structuredContent).toMatchObject({ ok: true, outputPath });
+      expect(JSON.parse(await readFile(outputPath, "utf8"))).toEqual({
+        activity: [entry],
+        next_cursor: "server-cursor",
+      });
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("finds a card by a checklist item", async () => {
     const client = await connect();
     const result = await client.callTool({

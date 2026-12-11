@@ -91,6 +91,13 @@ session), establish the board context again and read the actual result.
   resource. If the existing write is still uncertain, continue independent
   work and report what must be verified before sending another write.
 
+For long comments or activity, keep the same card or board and the same
+filter throughout the read. Follow the returned `next_cursor`, even when the
+page holds fewer items than requested. If `omitted_item_id` is present, repeat
+that page with its original input cursor, `limit: 1` and `outputPath` when local
+file output is available. The returned `next_cursor` continues after that
+item. If you cannot open the full item, mention that limit in your findings.
+
 ## Structure, cards and labels
 
 - Create/rename boards with their focused tools. Archive old boards for cleanup.

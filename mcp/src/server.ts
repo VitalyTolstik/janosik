@@ -102,8 +102,10 @@ const GROUPS: Record<
   labels: (server, client) => registerLabelTools(server, client),
   checklists: (server, client) => registerChecklistTools(server, client),
   links: (server, client) => registerLinkTools(server, client),
-  comments: (server, client) => registerCommentTools(server, client),
-  activity: (server, client) => registerActivityTools(server, client),
+  comments: (server, client, config) =>
+    registerCommentTools(server, client, config),
+  activity: (server, client, config) =>
+    registerActivityTools(server, client, config),
   attachments: (server, client, config) =>
     registerAttachmentTools(server, client, fsOptions(config)),
   sessions: (server, client) => registerSessionTools(server, client),
