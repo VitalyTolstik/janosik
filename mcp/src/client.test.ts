@@ -894,7 +894,7 @@ it("retains the first accepted proof when two reattach calls adopt the same sess
 it("attributes resource reads to their board when another board is selected", async () => {
   let timeout = false;
   let contextAttempts = 0;
-  const request = stubFetch(({ url, init }) => {
+  const request = stubFetch(({ url }) => {
     const path = new URL(url).pathname;
     if (path.endsWith("/agent-sessions"))
       return json({ id: path.includes("/alpha/") ? "s1" : "s2" });

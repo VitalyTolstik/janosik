@@ -562,7 +562,7 @@ export class AttentionService {
         },
       });
       return count > 0;
-    } catch (error) {
+    } catch {
       // Fail closed: an unreadable dedup store must not become a duplicate
       // letter. The write already committed, so this only skips the fan-out.
       this.warn("comment attention lookup");
@@ -1273,7 +1273,7 @@ export class AttentionService {
         } else {
           const message = await this.templates
             .attentionEmail(input.type, input.emailVars(locale), locale)
-            .catch((error: unknown) => {
+            .catch(() => {
               this.warn(`attention template ${input.type}`);
               return letter;
             });
@@ -1310,7 +1310,7 @@ export class AttentionService {
           streamContext = (await this.notificationContext([createdRow])).get(
             createdRow.id,
           );
-        } catch (error) {
+        } catch {
           // The row is committed; a failed context read must not suppress the
           // stream frame or the queued letter. The next list fetch resolves it.
           this.warn("notification stream context");
