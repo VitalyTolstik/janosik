@@ -39,6 +39,7 @@ function respond(
 let boardSeq: number;
 let issuedCardNumber: number;
 let staleWrites: number;
+let rejectDueDateWrite: boolean;
 let commandPayload: string;
 let cardOverrides: Record<string, unknown>;
 let searchFailure: number | null;
@@ -1265,8 +1266,6 @@ async function fakeApi(
       case "SET_CHECKLIST_ITEM_DONE":
         // The reducer found nothing to change: no versions.
         return respond({ seq: ++boardSeq, versions: {} });
-      case "SET_CARD_DUE_DATE":
-        return respond({ message: "boom" }, 500);
       default:
         return respond({ seq: ++boardSeq, versions: { "board:b1": 2 } });
     }
@@ -1310,14 +1309,15 @@ async function fakeApi(
           );
         }
       }
+      if (rejectDueDateWrite && command.action.type === "SET_CARD_DUE_DATE") {
+        return respond({ message: "boom" }, 500);
+      }
       switch (command.action.type) {
         case "RENAME_BOARD":
           return respond({ conflict: "wip" }, 409);
         case "SET_CHECKLIST_ITEM_DONE":
           results.push({ seq: ++boardSeq, versions: {} });
           break;
-        case "SET_CARD_DUE_DATE":
-          return respond({ message: "boom" }, 500);
         default: {
           const createdIds = [
             ...(command.action.newCardId !== undefined
@@ -1406,6 +1406,7 @@ beforeEach(() => {
   boardSeq = 3;
   issuedCardNumber = 0;
   staleWrites = 0;
+  rejectDueDateWrite = false;
   commandPayload = "";
   cardOverrides = {};
   searchFailure = null;
@@ -1891,6 +1892,79 @@ describe("janosik MCP server", () => {
     expect(
       refreshCalls.map((entry) => entry.headers?.["X-Approval-Id"]),
     ).toEqual([undefined, "apr-1", "apr-1"]);
+    await client.close();
+  });
+
+  it.each([
+    "2026-02-30",
+    "2025-02-29",
+    "2026-02-30T12:00:00Z",
+    "2026-03-03T09:00:00",
+    "03/03/2026",
+    "2026-03-03T09:00:00+02:60",
+  ])(
+    "rejects the invalid due date %s before either card write",
+    async (dueDate) => {
+      const client = await connect();
+      const create = await client.callTool({
+        name: "janosik_create_card",
+        arguments: { boardId: "b1", columnId: "col1", title: "Test", dueDate },
+      });
+      const set = await client.callTool({
+        name: "janosik_set_card_due_date",
+        arguments: { boardId: "b1", cardId: "k1", dueDate },
+      });
+      for (const result of [create, set]) {
+        expect(result.isError).toBe(true);
+        expect(firstText(result)).toMatch(/invalid due date/i);
+      }
+      expect(calls).toEqual([]);
+      await client.close();
+    },
+  );
+
+  it("uses UTC for date-only values, honours offsets, and clears with null", async () => {
+    const client = await connect();
+    const create = await client.callTool({
+      name: "janosik_create_card",
+      arguments: {
+        boardId: "b1",
+        columnId: "col1",
+        title: "Test",
+        dueDate: "2024-02-29",
+      },
+    });
+    expect(create.isError, firstText(create)).toBeFalsy();
+    const set = await client.callTool({
+      name: "janosik_set_card_due_date",
+      arguments: {
+        boardId: "b1",
+        cardId: "k1",
+        dueDate: "2024-02-29T02:30+02:30",
+      },
+    });
+    expect(set.isError).toBeFalsy();
+    const clear = await client.callTool({
+      name: "janosik_set_card_due_date",
+      arguments: { boardId: "b1", cardId: "k1", dueDate: null },
+    });
+    expect(clear.isError).toBeFalsy();
+    const midnight = Date.UTC(2024, 1, 29);
+    const writes = calls.filter((entry) => entry.method === "POST");
+    expect(writes).toHaveLength(3);
+    expect(writes[0]?.body).toMatchObject({
+      commands: expect.arrayContaining([
+        expect.objectContaining({
+          action: expect.objectContaining({ dueDate: midnight }),
+        }),
+      ]),
+    });
+    expect(writes[1]?.body).toMatchObject({
+      action: { type: "SET_CARD_DUE_DATE", dueDate: midnight },
+    });
+    expect((writes[2]?.body as { action: object }).action).not.toHaveProperty(
+      "dueDate",
+    );
     await client.close();
   });
 
@@ -2412,6 +2486,7 @@ describe("janosik MCP server", () => {
   });
 
   it("reports a failed batch without claiming the card exists", async () => {
+    rejectDueDateWrite = true;
     const client = await connect();
     const result = await client.callTool({
       name: "janosik_create_card",

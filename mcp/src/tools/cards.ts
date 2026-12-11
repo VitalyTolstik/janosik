@@ -77,19 +77,23 @@ import {
   type DocumentOutputOptions,
 } from "./helpers.js";
 
-/** Parse a due date into Unix ms, or `undefined` to clear it. */
-function parseDueDate(
-  value: string | number | null | undefined,
-): number | undefined {
+const DATE_ONLY = z.string().date();
+const ISO_CLOCK_WITH_ZONE =
+  /^T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/i;
+const DUE_DATE_FORMAT =
+  "Use YYYY-MM-DD (midnight UTC) or ISO-8601 date-time with a zone, e.g. 2026-11-01T09:00:00Z.";
+
+function parseDueDate(value: string | null | undefined): number | undefined {
   if (value === null || value === undefined) return undefined;
-  if (typeof value === "number") return value;
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) {
-    throw new Error(
-      `Invalid due date "${value}". Use an ISO-8601 string, e.g. 2026-11-01T09:00:00Z.`,
-    );
+  const date = value.slice(0, 10);
+  const time = value.slice(10);
+  if (
+    !DATE_ONLY.safeParse(date).success ||
+    (time !== "" && !ISO_CLOCK_WITH_ZONE.test(time))
+  ) {
+    throw new Error(`Invalid due date. ${DUE_DATE_FORMAT}`);
   }
-  return ms;
+  return Date.parse(time === "" ? `${date}T00:00:00Z` : value);
 }
 
 /** Characters of a card description shown by `search_cards` in full mode. */
@@ -184,10 +188,7 @@ export function registerCardTools(
         assigneeId: idSchema
           .optional()
           .describe("Assignee user id (see janosik_list_members)."),
-        dueDate: z
-          .string()
-          .optional()
-          .describe("Due date, ISO-8601 (e.g. 2026-11-01T09:00:00Z)."),
+        dueDate: z.string().optional().describe(DUE_DATE_FORMAT),
         epicId: idSchema
           .nullable()
           .optional()
@@ -1148,7 +1149,7 @@ export function registerCardTools(
         dueDate: z
           .string()
           .nullable()
-          .describe("ISO-8601 date/time, or null to clear the due date."),
+          .describe(`${DUE_DATE_FORMAT} Pass null to clear the due date.`),
         expectedVersion: expectedVersionSchema,
       },
       annotations: WRITE,
