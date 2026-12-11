@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -137,6 +138,7 @@ export function DashboardPage() {
   const [metrics, setMetrics] = useState<AdminMetricsDto | null>(null);
   const [recent, setRecent] = useState<AdminAuditRowDto[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
 
   const load = useCallback(() => {
     setState("loading");
@@ -146,7 +148,10 @@ export function DashboardPage() {
         setRecent(audit.items);
         setState("ready");
       })
-      .catch(() => setState("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setState("error");
+      });
   }, []);
 
   useEffect(() => {
@@ -155,7 +160,7 @@ export function DashboardPage() {
 
   if (state === "loading") return <DashboardSkeleton />;
   if (state === "error" || metrics === null)
-    return <ErrorState onRetry={load} />;
+    return <ErrorState requestId={loadRequestId} onRetry={load} />;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">

@@ -591,7 +591,15 @@ export class ApiClient {
     const response = await this.requestRaw(
       `/users/me/export/${encodeURIComponent(exportId)}/download`,
     );
-    return response.blob();
+    return response.blob().catch(() => {
+      throw new ApiError(
+        0,
+        null,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
+    });
   }
 
   /** TASK-166: OAuth-only accounts request a one-time email code first. */
@@ -1633,7 +1641,15 @@ export class ApiClient {
     const response = await this.requestRaw(
       `/attachments/${encodeURIComponent(attachmentId)}/content`,
     );
-    return response.blob();
+    return response.blob().catch(() => {
+      throw new ApiError(
+        0,
+        null,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
+    });
   }
 
   /**

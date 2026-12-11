@@ -1,7 +1,9 @@
 import { Injectable, type NestMiddleware } from "@nestjs/common";
 import type { NextFunction, Request, Response } from "express";
+import { REQUEST_ID_HEADER } from "./request-context";
 import {
   buildRequestLogEntry,
+  isFrontendRecovery,
   RequestLogService,
   sanitizeRequestPath,
   type LoggedRequest,
@@ -24,11 +26,23 @@ export class RequestLogMiddleware implements NestMiddleware {
     const startedAt = Date.now();
     const record = (disconnected: boolean) => {
       try {
+        if (isFrontendRecovery(response)) {
+          this.logs.record({
+            event: "request",
+            action: "frontend.gateway",
+            code: "service_unavailable",
+            requestId: response.get(REQUEST_ID_HEADER) ?? "",
+            path: "/_janosik/gateway",
+            method: request.method,
+            status: 503,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            actorType: "anonymous",
+          });
+          return;
+        }
         const path = sanitizeRequestPath(
           request.originalUrl ?? request.url ?? "",
         );
-        // Static assets and the SPA shell are not API operations; keep the
-        // log focused and its ring useful.
         if (!path.startsWith("/api/")) return;
         this.logs.record(
           buildRequestLogEntry(

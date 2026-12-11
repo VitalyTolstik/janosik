@@ -31,6 +31,7 @@ export type PolicySaveErrorKind =
 export interface PolicySaveError {
   kind: PolicySaveErrorKind;
   version?: number;
+  requestId?: string;
 }
 
 export type PolicySaveOutcome = "saved" | "conflict" | "error" | "invalid";
@@ -88,15 +89,16 @@ function isVersionConflict(error: unknown): boolean {
 }
 
 function errorOf(error: unknown): PolicySaveError {
+  const requestId = error instanceof ApiError ? error.requestId : undefined;
   if (error instanceof ApiError) {
-    if (error.offline) return { kind: "offline" };
-    if (error.code === "pat_forbidden") return { kind: "pat" };
+    if (error.offline) return { kind: "offline", requestId };
+    if (error.code === "pat_forbidden") return { kind: "pat", requestId };
     if (error.code === "scope_denied" || error.status === 403) {
-      return { kind: "forbidden" };
+      return { kind: "forbidden", requestId };
     }
-    if (isVersionConflict(error)) return { kind: "conflict" };
+    if (isVersionConflict(error)) return { kind: "conflict", requestId };
   }
-  return { kind: "generic" };
+  return { kind: "generic", requestId };
 }
 
 /**
@@ -349,7 +351,7 @@ export function usePolicyDraft({
         });
 
         if (merged.conflicts.length > 0 || retriesLeft <= 0) {
-          setError({ kind: "conflict", version: fetched.version });
+          setError({ ...errorOf(saveError), version: fetched.version });
           return "conflict";
         }
         if (merged.localFields.length === 0) {

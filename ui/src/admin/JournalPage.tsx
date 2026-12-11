@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   useCallback,
   useEffect,
@@ -89,7 +91,10 @@ export function JournalPage({
   const [criteria, setCriteria] = useState(DEFAULT_CRITERIA);
   const [page, setPage] = useState<Page>();
   const [busy, setBusy] = useState(true);
-  const [unavailable, setUnavailable] = useState<{ cursor?: string }>();
+  const [unavailable, setUnavailable] = useState<{
+    cursor?: string;
+    requestId?: string;
+  }>();
   const [invalidCode, setInvalidCode] = useState(false);
   const recordsHeading = useRef<HTMLHeadingElement>(null);
   const generation = useRef(0);
@@ -134,7 +139,10 @@ export function JournalPage({
         ) {
           setInvalidCode(true);
         } else {
-          setUnavailable({ cursor });
+          setUnavailable({
+            cursor,
+            requestId: failureRequestId(error),
+          });
         }
       } finally {
         if (current === generation.current) setBusy(false);
@@ -572,11 +580,18 @@ export function JournalPage({
                 className="mt-0.5 size-4 shrink-0 text-(--agent-tone-danger)"
                 aria-hidden
               />
-              <div>
+              <div className="min-w-0 space-y-2">
                 <p>{t("admin.journal.unavailable")}</p>
                 {page ? (
                   <p className="text-ui-meta text-muted-foreground">
                     {t("admin.journal.previousResults")}
+                  </p>
+                ) : null}
+                <SupportCode requestId={unavailable.requestId} />
+                {unavailable.requestId &&
+                !unavailable.requestId.startsWith("web_") ? (
+                  <p className="text-ui-meta text-muted-foreground">
+                    {t("admin.journal.errorCodeSource")}
                   </p>
                 ) : null}
               </div>

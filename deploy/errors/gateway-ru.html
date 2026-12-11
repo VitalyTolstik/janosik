@@ -9,7 +9,24 @@
         var theme = new URLSearchParams(location.search).get("theme");
         if (theme === "dark" || theme === "light")
           document.documentElement.dataset.theme = theme;
-        document.addEventListener("click", function (event) {
+        document.addEventListener("click", async function (event) {
+          var copy = event.target.closest("button.copy");
+          if (copy) {
+            var code = document.getElementById("support-code");
+            var status = document.getElementById("copy-status");
+            try {
+              await navigator.clipboard.writeText(code.textContent);
+              status.textContent = copy.dataset.done;
+            } catch {
+              var range = document.createRange();
+              var selection = window.getSelection();
+              range.selectNodeContents(code);
+              selection.removeAllRanges();
+              selection.addRange(range);
+              status.textContent = copy.dataset.manual;
+            }
+            return;
+          }
           if (
             event.target.closest("a.retry") &&
             event.button === 0 &&
@@ -43,6 +60,21 @@
           <a class="retry" href=""
             ><span aria-hidden="true">↻</span> Повторить</a
           >
+          <div class="support">
+            <div>
+              <span>Код для поддержки</span>
+              <code id="support-code">{{placeholder "http.request.uuid"}}</code>
+            </div>
+            <button
+              type="button"
+              class="copy"
+              data-done="Скопировано"
+              data-manual="Выделите и скопируйте код вручную."
+            >
+              Скопировать
+            </button>
+            <span id="copy-status" role="status"></span>
+          </div>
         </div>
       </section>
     </main>

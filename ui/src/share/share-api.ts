@@ -21,10 +21,23 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     headers: { Accept: "application/json" },
     credentials: "omit",
     ...(signal ? { signal } : {}),
-  }).catch(() => {
+  }).catch((error: unknown) => {
+    if (signal?.aborted) throw error;
     throw new ApiError(0, null);
   });
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError(
+      response.ok ? 0 : response.status,
+      null,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
+  }
   let parsed: unknown = null;
   if (text !== "") {
     try {
@@ -76,7 +89,8 @@ export async function openPublicEvents(
       credentials: "omit",
       signal,
     },
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    if (signal.aborted) throw error;
     throw new ApiError(0, null);
   });
   if (!response.ok || response.body === null) {

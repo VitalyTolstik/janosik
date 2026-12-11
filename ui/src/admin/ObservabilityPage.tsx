@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import { ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,7 @@ function ObservabilitySummary() {
   const standalone = useStandalone();
   const online = useOnline();
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [data, setData] = useState<AdminObservabilityDto | null>(null);
 
   // The fetch itself never sets the phase synchronously, so the mount effect
@@ -92,7 +94,10 @@ function ObservabilitySummary() {
         setData(snapshot);
         setPhase("ready");
       })
-      .catch(() => setPhase("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setPhase("error");
+      });
   }, []);
 
   // TASK-94: a retry must re-fetch, not just flip the phase back to loading
@@ -111,7 +116,7 @@ function ObservabilitySummary() {
       <SettingsSkeleton testId="admin-observability-skeleton" panels={3} wide />
     );
   if (phase === "error" || !data) {
-    return <ErrorState onRetry={load} />;
+    return <ErrorState requestId={loadRequestId} onRetry={load} />;
   }
 
   // A failed/timed-out aggregate must not look like a healthy zero.

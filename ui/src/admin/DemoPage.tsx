@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Copy, ExternalLink, PlayCircle, Trash2 } from "lucide-react";
@@ -35,6 +36,7 @@ export function DemoPage() {
   const isOwner = admin?.role === "OWNER";
 
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [demo, setDemo] = useState<AdminDemoStatusDto | null>(null);
   const [agents, setAgents] = useState("20");
   const [cards, setCards] = useState("20");
@@ -58,7 +60,10 @@ export function DemoPage() {
         setDemo(value);
         setPhase("ready");
       })
-      .catch(() => setPhase("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setPhase("error");
+      });
   }, []);
 
   useEffect(() => {
@@ -169,7 +174,8 @@ export function DemoPage() {
 
   if (phase === "loading")
     return <SettingsSkeleton testId="admin-demo-skeleton" panels={2} />;
-  if (phase === "error") return <ErrorState onRetry={retry} />;
+  if (phase === "error")
+    return <ErrorState requestId={loadRequestId} onRetry={retry} />;
 
   const running = demo?.running ?? false;
   const cleanupPending = demo?.cleanupPending ?? false;

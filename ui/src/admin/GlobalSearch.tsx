@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -238,6 +240,7 @@ function GlobalSearchPanel({
   const [response, setResponse] = useState<{
     generation: number;
     results: AdminGlobalSearchDto | null;
+    requestId?: string;
   } | null>(null);
   const [recent] = useState(readRecentPaths);
   const [cursor, setActive] = useState(0);
@@ -267,8 +270,13 @@ function GlobalSearchPanel({
           setResponse({ generation, results });
           setActive(0);
         },
-        () => {
-          if (!signal.aborted) setResponse({ generation, results: null });
+        (error: unknown) => {
+          if (!signal.aborted)
+            setResponse({
+              generation,
+              results: null,
+              requestId: failureRequestId(error),
+            });
         },
       );
     }, 200);
@@ -464,6 +472,7 @@ function GlobalSearchPanel({
             <p className="text-ui-label text-(--agent-tone-danger)">
               {t("admin.palette.error")}
             </p>
+            <SupportCode requestId={current.requestId} />
             <button
               type="button"
               className="text-ui-meta text-(--agent-tone-primary) underline-offset-2 hover:underline"

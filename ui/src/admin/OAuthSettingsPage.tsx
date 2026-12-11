@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import type { AdminOAuthProviderDto } from "@janosik/shared";
 import { OAUTH_PROVIDER_IDS } from "@janosik/shared";
@@ -46,6 +47,7 @@ export function OAuthSettingsPage() {
   const isOwner = admin?.role === "OWNER";
 
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [providers, setProviders] = useState<AdminOAuthProviderDto[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -60,7 +62,8 @@ export function OAuthSettingsPage() {
         );
         setPhase("ready");
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
         setPhase("error");
       });
   }, []);
@@ -116,7 +119,8 @@ export function OAuthSettingsPage() {
 
   if (phase === "loading")
     return <SettingsSkeleton testId="admin-oauth-skeleton" panels={2} />;
-  if (phase === "error") return <ErrorState onRetry={retry} />;
+  if (phase === "error")
+    return <ErrorState requestId={loadRequestId} onRetry={retry} />;
 
   return (
     <div className="w-full max-w-3xl space-y-4 p-4">

@@ -432,11 +432,9 @@ function ToastSupportCode({ code }: { code: string }) {
         )}
         {t(copied ? "toast.supportCodeCopied" : "toast.copySupportCode")}
       </button>
-      {copied === false ? (
-        <code className="mt-1 block select-all break-all text-ui-micro">
-          {code}
-        </code>
-      ) : null}
+      <code className="mt-1 block select-all break-all text-ui-micro">
+        {code}
+      </code>
     </div>
   );
 }

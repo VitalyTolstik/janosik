@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Play, Square } from "lucide-react";
 
@@ -138,19 +139,19 @@ export function AgentActionDialog({
       );
       onClose();
     } catch (error) {
-      if (error instanceof ApiError) {
-        if (error.status === 403) {
-          toast.error(t("agents.toast.forbidden"));
-        } else if (error.status === 409) {
-          toast.error(t("agents.toast.closed"));
-        } else if (error.status === 0) {
-          toast.error(t("agents.toast.offline"));
-        } else {
-          toast.error(t("agents.toast.failed"));
-        }
-      } else {
-        toast.error(t("agents.toast.failed"));
-      }
+      const status = error instanceof ApiError ? error.status : undefined;
+      const message = t(
+        status === 403
+          ? "agents.toast.forbidden"
+          : status === 409
+            ? "agents.toast.closed"
+            : status === 0
+              ? "agents.toast.offline"
+              : "agents.toast.failed",
+      );
+      const requestId = failureRequestId(error);
+      if (requestId) toast.error(message, { supportCode: requestId });
+      else toast.error(message);
     } finally {
       setBusy(false);
     }

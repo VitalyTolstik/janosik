@@ -42,9 +42,9 @@ describe("admin primitives", () => {
 
   it("renders a retryable error with a support reference", () => {
     const onRetry = vi.fn();
-    renderPrimitive(<ErrorState onRetry={onRetry} reference="users:now" />);
-    expect(screen.getByTestId("admin-error-reference")).toHaveTextContent(
-      "users:now",
+    renderPrimitive(<ErrorState onRetry={onRetry} requestId="request-503" />);
+    expect(screen.getByTestId("support-request-id")).toHaveTextContent(
+      "request-503",
     );
     fireEvent.click(screen.getByTestId("admin-error-retry"));
     expect(onRetry).toHaveBeenCalled();

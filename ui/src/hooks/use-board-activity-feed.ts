@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { ActivityFeedPage, ActivitySseEvent } from "@janosik/shared";
 
@@ -17,6 +18,7 @@ type Snapshot = {
   page: FeedPage | null;
   size: number;
   error: boolean;
+  requestId?: string;
   deleted: ReadonlyMap<string, number>;
 };
 const INITIAL: Snapshot = {
@@ -247,9 +249,22 @@ class ActivityFeed {
       .then((result) => {
         const page = this.reconcilePage(result, generation);
         this.observedDeletionVersion = this.deletionVersion;
-        this.publish({ ...this.snapshot, page, size, error: false });
+        this.publish({
+          ...this.snapshot,
+          page,
+          size,
+          error: false,
+          requestId: undefined,
+        });
       })
-      .catch(() => this.publish({ ...this.snapshot, size, error: true }))
+      .catch((error: unknown) =>
+        this.publish({
+          ...this.snapshot,
+          size,
+          error: true,
+          requestId: failureRequestId(error),
+        }),
+      )
       .finally(() => {
         this.inFlight = false;
         if (this.idle) this.pruneIdleScopes();

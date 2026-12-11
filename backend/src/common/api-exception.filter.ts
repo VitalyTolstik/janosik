@@ -111,7 +111,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
         "authError",
         status === 429 ? "oauth_busy" : "oauth_failed",
       );
+      target.searchParams.delete("authRequestId");
+      if (requestId) target.searchParams.set("authRequestId", requestId);
       response.setHeader("Cache-Control", "no-store");
+      response.setHeader("Referrer-Policy", "no-referrer");
       if (parsedHeader === undefined && body.retryAfter !== undefined)
         response.setHeader("Retry-After", String(body.retryAfter));
       response.redirect(303, target.href);

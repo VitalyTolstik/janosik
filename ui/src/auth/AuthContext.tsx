@@ -1,4 +1,8 @@
 import {
+  missingServiceCode,
+  timeoutDiagnostics,
+} from "@/utils/failure-diagnostics";
+import {
   createContext,
   useCallback,
   useContext,
@@ -152,6 +156,7 @@ export function AuthProvider({
      * says the server actually refused it; transport/5xx failures keep a
      * clear offline state instead of pretending the user signed out.
      */
+    let timedOut = false;
     const settleBoot = (session: AuthResponseDto | null): void => {
       if (cancelled) return;
       clearBootTimer();
@@ -167,8 +172,12 @@ export function AuthProvider({
       if (api.getAccessToken() !== null) return;
       const failure = api.getRefreshFailure();
       if (failure && failure !== "anonymous") {
+        if (timedOut) return;
         setBootError(failure);
-        setBootRequestId(api.getRefreshRequestId());
+        setBootRequestId(
+          api.getRefreshRequestId() ??
+            (failure === "server" ? missingServiceCode() : undefined),
+        );
         setStatus("unavailable");
         return;
       }
@@ -200,8 +209,9 @@ export function AuthProvider({
     bootTimerRef.current = window.setTimeout(() => {
       bootTimerRef.current = null;
       if (cancelled) return;
+      timedOut = true;
       setBootError("timeout");
-      setBootRequestId(undefined);
+      setBootRequestId(timeoutDiagnostics().requestId);
       setStatus("unavailable");
     }, bootTimeoutMs);
 

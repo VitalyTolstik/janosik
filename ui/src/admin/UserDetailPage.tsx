@@ -266,7 +266,10 @@ export function UserDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const backTo = readReturnTo(searchParams) ?? "/admin/users";
   const [detail, setDetail] = useState<AdminUserDetailDto | null>(null);
-  const [error, setError] = useState<number | null>(null);
+  const [error, setError] = useState<{
+    status: number;
+    requestId?: string;
+  } | null>(null);
   const [tab, setTabState] = useState<TabKey>(() => {
     const requested = searchParams.get("tab");
     return isTabKey(requested) ? requested : "overview";
@@ -337,7 +340,12 @@ export function UserDetailPage() {
         if (active) setDetail(page);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof ApiError ? cause.status : 500);
+        if (active)
+          setError(
+            cause instanceof ApiError
+              ? { status: cause.status, requestId: cause.requestId }
+              : { status: 500 },
+          );
       });
     return () => {
       active = false;
@@ -347,7 +355,11 @@ export function UserDetailPage() {
   if (error !== null) {
     return (
       <div className="p-4">
-        <ErrorState onRetry={load} status={error} />
+        <ErrorState
+          onRetry={load}
+          status={error.status}
+          requestId={error.requestId}
+        />
       </div>
     );
   }
@@ -364,11 +376,14 @@ export function UserDetailPage() {
       toast.success(label);
       reload();
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 403) {
-        toast.error(t("admin.common.forbidden"));
-      } else {
-        toast.error(t("admin.common.actionFailed"));
-      }
+      const message = t(
+        cause instanceof ApiError && cause.status === 403
+          ? "admin.common.forbidden"
+          : "admin.common.actionFailed",
+      );
+      const requestId = cause instanceof ApiError ? cause.requestId : undefined;
+      if (requestId) toast.error(message, { supportCode: requestId });
+      else toast.error(message);
     }
   };
 

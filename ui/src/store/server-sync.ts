@@ -23,18 +23,19 @@ import { ApiError } from "@/api/client";
  */
 
 /** Why a command did not land on the server. */
-export type SendFailure =
+export type SendFailure = { requestId?: string } & (
   | { kind: "offline" }
   | { kind: "skipped" }
   /** `columnId` lets the toast name the destination and its limit. */
   | { kind: "wip"; columnId?: string }
-  | { kind: "version"; requestId?: string }
+  | { kind: "version" }
   | { kind: "restore_target_missing" }
   /** The move is forbidden by the board workflow; carries the reason. */
   | { kind: "workflow"; details: WorkflowConflictDetails }
   /** `503 board_write_timeout` — the board was too busy; nothing was saved. */
   | { kind: "busy" }
-  | { kind: "rejected"; status: number; field?: string };
+  | { kind: "rejected"; status: number; field?: string }
+);
 
 export type SendOutcome =
   | {
@@ -305,12 +306,16 @@ export class ServerSync {
         : {}),
     };
     let uncertain = false;
+    let lastRequestId: string | undefined;
     for (let attempt = 0; ; attempt += 1) {
       // Check again after the queue or a failed attempt. If a request was
       // already sent, going offline does not resolve its outcome.
       if (globalThis.navigator?.onLine === false) {
         return this.recordFailure(
-          { kind: "offline" },
+          {
+            kind: "offline",
+            ...(lastRequestId ? { requestId: lastRequestId } : {}),
+          },
           uncertain ? request.commandId : undefined,
         );
       }
@@ -336,6 +341,8 @@ export class ServerSync {
             : {}),
         };
       } catch (error) {
+        if (error instanceof ApiError)
+          lastRequestId = error.requestId ?? lastRequestId;
         uncertain ||= commandResponseLost(error);
         // The same key and payload replays the persisted result if the
         // first request committed. Keep the board FIFO blocked until then.
@@ -343,7 +350,10 @@ export class ServerSync {
           continue;
         }
         return this.recordFailure(
-          classify(error),
+          {
+            ...classify(error),
+            ...(lastRequestId ? { requestId: lastRequestId } : {}),
+          },
           uncertain ? request.commandId : undefined,
         );
       }

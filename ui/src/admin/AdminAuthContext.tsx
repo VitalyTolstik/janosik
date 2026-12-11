@@ -10,11 +10,16 @@ import {
 
 import type { AdminAuthResponseDto, AdminUserDto } from "@janosik/shared";
 import {
-  failureDiagnostics,
+  timeoutDiagnostics,
+  unavailableDiagnostics,
   type FailureDiagnostics,
 } from "@/utils/failure-diagnostics";
 import { ApiError } from "@/api/client";
-import { adminApi, withAdminRequestTimeout } from "./admin-client";
+import {
+  adminApi,
+  AdminRequestTimeoutError,
+  withAdminRequestTimeout,
+} from "./admin-client";
 
 /**
  * Master-session state (TASK-36). The same boot dance as the user contour —
@@ -93,10 +98,14 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
           error instanceof ApiError && error.status === 429
             ? "rateLimited"
             : "unavailable";
+        const failure =
+          error instanceof AdminRequestTimeoutError
+            ? timeoutDiagnostics()
+            : unavailableDiagnostics(error);
         if (attempt >= MAX_BOOT_REFRESH_ATTEMPTS - 1) {
           setRecovering(null);
           setRecoveryFailed(kind);
-          setRecoveryFailure(failureDiagnostics(error));
+          setRecoveryFailure(failure);
           return;
         }
         setRecovering(kind);

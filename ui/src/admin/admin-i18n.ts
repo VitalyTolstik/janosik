@@ -566,6 +566,7 @@ const en = {
   "admin.journal.loading": "Loading the journal…",
   "admin.journal.invalid": "Enter a valid support code.",
   "admin.journal.unavailable": "The log service is unavailable.",
+  "admin.journal.errorCodeSource": "Find this code in the API server logs.",
   "admin.journal.notFound": "The code was not found in the retained logs.",
   "admin.journal.empty": "No records match these filters.",
   "admin.journal.apiRecordsMissing":
@@ -641,6 +642,11 @@ const en = {
   "admin.journal.event.browser.route": "Browser route failure",
   "admin.journal.event.browser.chunk": "App resources failed to load",
   "admin.journal.event.browser.network": "Connection lost",
+  "admin.journal.event.browser.timeout": "Request timed out",
+  "admin.journal.event.browser.unavailable": "Service unavailable",
+  "admin.journal.event.browser.localStorage":
+    "Browser data could not be loaded or saved",
+  "admin.journal.event.browser.startup": "App failed to start",
   "admin.journal.event.browser.pwa_registration": "Service worker registration",
   "admin.journal.event.browser.pwa_update": "App update",
   "admin.journal.event.browser.pwa_precache": "Offline files failed to cache",
@@ -855,6 +861,8 @@ const en = {
   "admin.login.lockedBody":
     "Too many failed attempts. Try again in a few minutes or ask an owner to unlock the account.",
   "admin.login.offline": "No connection to the server",
+  "admin.login.unavailable":
+    "The sign-in service is temporarily unavailable. Try again shortly.",
   "admin.login.offlineBody":
     "Check your network connection and try again. Your session was not created.",
   "admin.login.back": "Back to the app",
@@ -921,8 +929,7 @@ const en = {
     "Showing the page around the row linked from search.",
   "admin.common.anchorMissing": "The linked row is not available in this view.",
   "admin.common.refresh": "Refresh",
-  "admin.common.errorHint":
-    "The request failed before the panel could render it. Retry, or check the server logs with the reference below.",
+  "admin.common.errorHint": "The request failed. Try again.",
   "admin.common.errorReference": "Reference",
   "admin.common.emptyFiltered": "No rows match this search or filter.",
   "admin.common.clearFilters": "Clear filters",
@@ -2427,6 +2434,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.journal.loading": "Загружаем журнал…",
   "admin.journal.invalid": "Проверьте код для поддержки.",
   "admin.journal.unavailable": "Сервис логов недоступен.",
+  "admin.journal.errorCodeSource":
+    "Этот код можно найти в серверных логах API.",
   "admin.journal.notFound": "Код не найден в сохранённых логах.",
   "admin.journal.empty": "По выбранным фильтрам записей нет.",
   "admin.journal.apiRecordsMissing":
@@ -2502,6 +2511,11 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.journal.event.browser.route": "Сбой открытия экрана",
   "admin.journal.event.browser.chunk": "Сбой загрузки ресурсов приложения",
   "admin.journal.event.browser.network": "Потеря соединения",
+  "admin.journal.event.browser.timeout": "Истекло время ожидания",
+  "admin.journal.event.browser.unavailable": "Сервис недоступен",
+  "admin.journal.event.browser.localStorage":
+    "Не удалось загрузить или сохранить данные браузера",
+  "admin.journal.event.browser.startup": "Приложение не запустилось",
   "admin.journal.event.browser.pwa_registration": "Регистрация сервис-воркера",
   "admin.journal.event.browser.pwa_update": "Обновление приложения",
   "admin.journal.event.browser.pwa_precache": "Сбой подготовки офлайн-файлов",
@@ -2718,6 +2732,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.login.lockedBody":
     "Слишком много неудачных попыток. Повторите через несколько минут или попросите владельца разблокировать аккаунт.",
   "admin.login.offline": "Нет соединения с сервером",
+  "admin.login.unavailable": "Вход временно недоступен. Попробуйте чуть позже.",
   "admin.login.offlineBody":
     "Проверьте сеть и повторите попытку. Сеанс не был создан.",
   "admin.login.back": "Вернуться в приложение",
@@ -2785,8 +2800,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.common.anchorMissing":
     "Связанная запись недоступна в этом представлении.",
   "admin.common.refresh": "Обновить",
-  "admin.common.errorHint":
-    "Запрос завершился ошибкой до отрисовки панели. Повторите попытку или проверьте логи сервера по номеру ниже.",
+  "admin.common.errorHint": "Запрос завершился ошибкой. Повторите попытку.",
   "admin.common.errorReference": "Номер",
   "admin.common.emptyFiltered": "Нет строк по этому запросу или фильтру.",
   "admin.common.clearFilters": "Сбросить фильтры",

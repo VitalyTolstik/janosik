@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -46,6 +48,7 @@ export function CreateUserButton({ reload }: { reload: () => void }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState<string>();
   const [temporary, setTemporary] = useState<{
     email: string;
     password: string;
@@ -73,6 +76,7 @@ export function CreateUserButton({ reload }: { reload: () => void }) {
     setDisplayName("");
     setPassword("");
     setError(null);
+    setRequestId(undefined);
     setTemporary(null);
     setCopied(false);
   };
@@ -83,6 +87,7 @@ export function CreateUserButton({ reload }: { reload: () => void }) {
     const request = ++requestRef.current;
     setBusy(true);
     setError(null);
+    setRequestId(undefined);
     try {
       const response = await withAdminRequestTimeout((signal) =>
         adminApi.createUser(
@@ -110,6 +115,7 @@ export function CreateUserButton({ reload }: { reload: () => void }) {
       }
     } catch (cause) {
       if (requestRef.current !== request) return;
+      setRequestId(failureRequestId(cause));
       if (cause instanceof AdminRequestTimeoutError) {
         setError(t("admin.users.create.timeout"));
       } else if (cause instanceof ApiError && cause.status === 409) {
@@ -249,12 +255,15 @@ export function CreateUserButton({ reload }: { reload: () => void }) {
                 />
               </Field>
               {error ? (
-                <p
-                  role="alert"
-                  className="text-ui-label text-(--agent-tone-danger)"
-                >
-                  {error}
-                </p>
+                <div className="space-y-2">
+                  <p
+                    role="alert"
+                    className="text-ui-label text-(--agent-tone-danger)"
+                  >
+                    {error}
+                  </p>
+                  <SupportCode requestId={requestId} />
+                </div>
               ) : null}
               <DialogFooter className="gap-2">
                 <Button

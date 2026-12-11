@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AdminFeatureFlagDto,
@@ -34,6 +36,7 @@ export function OpsPage() {
   const { admin } = useAdminAuth();
   const isOwner = admin?.role === "OWNER";
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [flags, setFlags] = useState<AdminFeatureFlagDto[]>([]);
   const [ops, setOps] = useState<AdminOpsSettingsDto | null>(null);
   const [retention, setRetention] = useState<AdminRetentionDto | null>(null);
@@ -53,6 +56,7 @@ export function OpsPage() {
   >("idle");
   // Only the latest retention-count request may write state; a slow answer
   // for an older draft window must not overwrite the current one.
+  const [retentionRequestId, setRetentionRequestId] = useState<string>();
   const retentionRequest = useRef(0);
   const lastRetentionRequestDays = useRef<number | null>(null);
   const savedRetentionDays = useRef<number | null>(null);
@@ -70,14 +74,16 @@ export function OpsPage() {
       const request = ++retentionRequest.current;
       if (days !== undefined) lastRetentionRequestDays.current = days;
       setRetentionState("loading");
+      setRetentionRequestId(undefined);
       try {
         const next = await adminApi.getRetention(days);
         if (retentionRequest.current !== request) return false;
         setRetention(next);
         setRetentionState("ready");
         return true;
-      } catch {
+      } catch (error) {
         if (retentionRequest.current !== request) return false;
+        setRetentionRequestId(failureRequestId(error));
         setRetentionState("error");
         return false;
       }
@@ -125,7 +131,8 @@ export function OpsPage() {
           effectiveDraft <= 3_650;
         if (validDraft) await fetchRetention(effectiveDraft);
         setPhase("ready");
-      } catch {
+      } catch (error) {
+        setLoadRequestId(failureRequestId(error));
         setPhase("error");
       }
     },
@@ -300,6 +307,7 @@ export function OpsPage() {
   if (phase === "error") {
     return (
       <ErrorState
+        requestId={loadRequestId}
         onRetry={() => {
           setPhase("loading");
           void load();
@@ -530,6 +538,7 @@ export function OpsPage() {
                   >
                     {t("admin.ops.retention.loadError")}
                   </p>
+                  <SupportCode requestId={retentionRequestId} />
                   <Button
                     size="sm"
                     variant="outline"

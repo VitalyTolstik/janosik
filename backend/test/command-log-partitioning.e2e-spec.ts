@@ -549,7 +549,10 @@ describe("TASK-200.11 command log partitions (e2e)", () => {
     });
     const service = new MaintenanceService(
       prisma as never,
-      { remove: async () => undefined } as never,
+      {
+        attachmentPath: (name: string) => name,
+        remove: async () => undefined,
+      } as never,
       { retentionDays: async () => 30 } as never,
       {} as never,
       {} as never,

@@ -1,3 +1,4 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
@@ -11,10 +12,15 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
  * instead of taking the app down.
  */
 export class ChunkBoundary extends Component<
-  { children: ReactNode; fallback: ReactNode },
-  { failed: boolean }
+  {
+    children: ReactNode;
+    fallback: ReactNode;
+    logContext?: string;
+    onFailure?: (requestId?: string) => void;
+  },
+  { failed: boolean; requestId?: string }
 > {
-  state = { failed: false };
+  state: { failed: boolean; requestId?: string } = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
@@ -22,11 +28,30 @@ export class ChunkBoundary extends Component<
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (import.meta.env.DEV)
-      console.error("Lazy chunk failed:", error, info.componentStack);
-    recordBrowserIncident("browser.chunk");
+      console.error(
+        this.props.logContext ?? "Lazy chunk failed:",
+        error,
+        info.componentStack,
+      );
+    const requestId = recordBrowserIncident("browser.chunk", {
+      cause: error,
+      deduplicate: false,
+    });
+    if (this.props.onFailure) this.props.onFailure(requestId);
+    else this.setState({ requestId });
   }
 
   render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return (
+      <>
+        {this.props.fallback}
+        {this.state.requestId ? (
+          <div className="p-2">
+            <SupportCode requestId={this.state.requestId} />
+          </div>
+        ) : null}
+      </>
+    );
   }
 }

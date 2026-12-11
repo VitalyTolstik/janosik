@@ -196,19 +196,10 @@ export class AdminApiClient {
   }
 
   /** Download an attachment blob for support analysis (admin guard). */
-  async downloadAttachment(attachmentId: string): Promise<Blob> {
-    const base = this.options.baseUrl ?? apiBaseUrl();
-    const headers: Record<string, string> = {};
-    if (this.accessToken !== null) {
-      headers.Authorization = `Bearer ${this.accessToken}`;
-    }
-    const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(
-      `${base}/admin/attachments/${encodeURIComponent(attachmentId)}/download`,
-      { headers, credentials: "include" },
+  downloadAttachment(attachmentId: string): Promise<Blob> {
+    return this.downloadBlob(
+      `/admin/attachments/${encodeURIComponent(attachmentId)}/download`,
     );
-    if (!response.ok) throw new ApiError(response.status, null);
-    return response.blob();
   }
 
   refreshSession(
@@ -901,19 +892,30 @@ export class AdminApiClient {
   }
 
   /** Download a ready export artifact (admin guard, so a blob fetch). */
-  async downloadExport(id: string): Promise<Blob> {
+  downloadExport(id: string): Promise<Blob> {
+    return this.downloadBlob(
+      `/admin/exports/${encodeURIComponent(id)}/download`,
+    );
+  }
+
+  private async downloadBlob(path: string): Promise<Blob> {
     const base = this.options.baseUrl ?? apiBaseUrl();
     const headers: Record<string, string> = {};
-    if (this.accessToken !== null) {
+    if (this.accessToken !== null)
       headers.Authorization = `Bearer ${this.accessToken}`;
-    }
     const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(
-      `${base}/admin/exports/${encodeURIComponent(id)}/download`,
-      { headers, credentials: "include" },
-    );
-    if (!response.ok) throw new ApiError(response.status, null);
-    return response.blob();
+    const response = await fetchImpl(`${base}${path}`, {
+      headers,
+      credentials: "include",
+    }).catch(() => {
+      throw new ApiError(0, null);
+    });
+    const requestId = response.headers.get("x-request-id");
+    if (!response.ok)
+      throw new ApiError(response.status, null, undefined, false, requestId);
+    return response.blob().catch(() => {
+      throw new ApiError(0, null, undefined, false, requestId);
+    });
   }
 
   // ------------------------------------------------ queues (TASK-73)
@@ -1053,11 +1055,24 @@ export class AdminApiClient {
         keepalive: init.keepalive === true,
         signal: init.signal,
       });
-    } catch {
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
       throw new ApiError(0, null);
     }
 
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      throw new ApiError(
+        response.ok ? 0 : response.status,
+        null,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
+    }
     let parsed: unknown = undefined;
     if (text !== "") {
       try {

@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import { CircleAlert, CircleCheck, ExternalLink } from "lucide-react";
 import type {
@@ -131,6 +132,7 @@ export function EmailSettingsPage() {
   const isOwner = admin?.role === "OWNER";
 
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [settings, setSettings] = useState<AdminEmailSettingsDto | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -148,7 +150,8 @@ export function EmailSettingsPage() {
         setDraft(toDraft(dto));
         setPhase("ready");
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
         setPhase("error");
       });
   }, []);
@@ -212,7 +215,9 @@ export function EmailSettingsPage() {
         cause instanceof ApiError && cause.messageText
           ? cause.messageText
           : t("admin.common.error");
-      toast.error(message);
+      const requestId = failureRequestId(cause);
+      if (requestId) toast.error(message, { supportCode: requestId });
+      else toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -232,7 +237,9 @@ export function EmailSettingsPage() {
         cause instanceof ApiError && cause.messageText
           ? cause.messageText
           : t("admin.common.error");
-      toast.error(message);
+      const requestId = failureRequestId(cause);
+      if (requestId) toast.error(message, { supportCode: requestId });
+      else toast.error(message);
     } finally {
       setTesting(false);
     }
@@ -241,7 +248,7 @@ export function EmailSettingsPage() {
   if (phase === "loading")
     return <SettingsSkeleton testId="admin-email-skeleton" panels={3} />;
   if (phase === "error" || settings === null || draft === null) {
-    return <ErrorState onRetry={retry} />;
+    return <ErrorState requestId={loadRequestId} onRetry={retry} />;
   }
 
   const preset = [...EMAIL_SMTP_PRESETS, ...EMAIL_SMTP_TEST_PRESETS].find(

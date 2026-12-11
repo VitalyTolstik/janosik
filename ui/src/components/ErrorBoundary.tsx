@@ -60,7 +60,7 @@ interface ErrorBoundaryProps {
    * Called once after the boundary catches. Owners use it to close a route
    * whose fallback would otherwise render inside an inert mobile page.
    */
-  onError?: () => void;
+  onError?: (failure?: FailureDiagnostics) => void;
 }
 
 interface ErrorBoundaryState {
@@ -82,12 +82,18 @@ export class ErrorBoundary extends Component<
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (import.meta.env.DEV)
       console.error("Janosik crashed:", error, info.componentStack);
-    const failure = this.state.failure;
+    let failure = this.state.failure;
     if (failure?.kind === "browser" && !failure.requestId) {
-      const requestId = recordBrowserIncident("browser.react");
-      if (requestId) this.setState({ failure: { ...failure, requestId } });
+      const requestId = recordBrowserIncident("browser.react", {
+        cause: error,
+        deduplicate: false,
+      });
+      if (requestId) {
+        failure = { ...failure, requestId };
+        this.setState({ failure });
+      }
     }
-    this.props.onError?.();
+    this.props.onError?.(failure);
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {

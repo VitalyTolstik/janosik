@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useState } from "react";
 import { type BoardSummary, type UserTokenDto } from "@janosik/shared";
 
@@ -28,6 +30,7 @@ export function TokenEditView({
   const [result, setResult] = useState<{
     id: string;
     attempt: number;
+    requestId?: string;
     data: { token: UserTokenDto | null; boards: BoardSummary[] } | null;
   } | null>(null);
 
@@ -46,8 +49,14 @@ export function TokenEditView({
           },
         });
       })
-      .catch(() => {
-        if (alive) setResult({ id: tokenId, attempt, data: null });
+      .catch((cause: unknown) => {
+        if (alive)
+          setResult({
+            id: tokenId,
+            attempt,
+            data: null,
+            requestId: failureRequestId(cause),
+          });
       });
     return () => {
       alive = false;
@@ -88,7 +97,9 @@ export function TokenEditView({
               </Button>
             </>
           }
-        />
+        >
+          <SupportCode requestId={result.requestId} />
+        </RecoveryNotice>
       </section>
     );
   }

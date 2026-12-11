@@ -35,18 +35,58 @@ const COPY = {
   },
 };
 
+function supportCopy() {
+  return document.documentElement.lang.toLowerCase().startsWith("ru")
+    ? COPY.ru
+    : COPY.en;
+}
+
+export function SupportCode({ requestId: value }: { requestId?: string }) {
+  const requestId = supportRequestId(value);
+  const [result, setResult] = useState<{ id: string; ok: boolean }>();
+  const copied = result?.id === requestId && result?.ok;
+  const t = supportCopy();
+  if (!requestId) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-start text-ui-label text-foreground">
+      <div className="min-w-0">
+        <p className="font-medium text-muted-foreground">{t.support}</p>
+        <code
+          className="mt-1 block select-all break-all font-mono text-[11px] sm:text-ui-label"
+          data-testid="support-request-id"
+        >
+          {requestId}
+        </code>
+      </div>
+      <Button
+        size="sm"
+        type="button"
+        variant="outline"
+        onClick={async () => {
+          const ok = await copyText(requestId);
+          setResult({ id: requestId, ok });
+        }}
+      >
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+        {copied ? t.copied : t.copy}
+      </Button>
+      {result?.id === requestId && !result.ok ? (
+        <p role="status" className="w-full text-muted-foreground">
+          {t.failed}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** The fallback can render before the language, auth or workspace providers. */
 export function SupportDiagnostics({
   failure,
 }: {
   failure: FailureDiagnostics;
 }) {
-  const t = document.documentElement.lang.toLowerCase().startsWith("ru")
-    ? COPY.ru
-    : COPY.en;
+  const t = supportCopy();
   const requestId = supportRequestId(failure.requestId);
-  const [result, setResult] = useState<{ id: string; ok: boolean }>();
-  const copied = result?.id === requestId && result?.ok;
   return (
     <details
       className="group mt-5 border-t border-border pt-3 text-start"
@@ -61,34 +101,7 @@ export function SupportDiagnostics({
       </summary>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/70 p-3 text-ui-label">
         {requestId ? (
-          <>
-            <div className="min-w-0">
-              <p className="font-medium text-muted-foreground">{t.support}</p>
-              <code
-                className="mt-1 block select-all break-all font-mono text-[11px] sm:text-ui-label"
-                data-testid="support-request-id"
-              >
-                {requestId}
-              </code>
-            </div>
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={async () => {
-                const ok = await copyText(requestId);
-                setResult({ id: requestId, ok });
-              }}
-            >
-              {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-              {copied ? t.copied : t.copy}
-            </Button>
-            {result?.id === requestId && !result.ok ? (
-              <p role="status" className="w-full text-muted-foreground">
-                {t.failed}
-              </p>
-            ) : null}
-          </>
+          <SupportCode requestId={requestId} />
         ) : (
           <>
             <p>{t[failure.kind]}</p>

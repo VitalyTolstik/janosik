@@ -52,3 +52,45 @@ it("reports expired and evicted incidents while delivering retained occurrence t
   });
   await vi.waitFor(() => expect(sessionStorage.getItem(storageKey)).toBeNull());
 });
+
+it("shares an incident across boundaries for the same error and separates independent crashes", async () => {
+  vi.resetModules();
+  vi.stubEnv("PROD", true);
+  let online = false;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  const post = vi.fn(
+    async (_url: string, _init: RequestInit) =>
+      new Response(null, { status: 204 }),
+  );
+  vi.stubGlobal("fetch", post);
+  const { recordBrowserIncident } = await import("./browser-diagnostics");
+  const cardError = new Error("card");
+  const attachmentError = new Error("attachment");
+  const card = recordBrowserIncident("browser.react", { cause: cardError });
+  const attachment = recordBrowserIncident("browser.react", {
+    cause: attachmentError,
+  });
+  const primitive = recordBrowserIncident("browser.react", {
+    cause: "unexpected",
+    deduplicate: false,
+  });
+  expect(card).toMatch(/^web_/);
+  expect(attachment).toMatch(/^web_/);
+  expect(attachment).not.toBe(card);
+  expect(primitive).toMatch(/^web_/);
+  expect(primitive).not.toBe(attachment);
+  expect(recordBrowserIncident("browser.react", { cause: cardError })).toBe(
+    card,
+  );
+  online = true;
+  window.dispatchEvent(new Event("online"));
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+  expect(
+    post.mock.calls.map(
+      ([, request]) => JSON.parse(String(request.body)).requestId,
+    ),
+  ).toEqual([card, attachment, primitive]);
+  await vi.waitFor(() =>
+    expect(sessionStorage.getItem("janosik-browser-diagnostics")).toBeNull(),
+  );
+});

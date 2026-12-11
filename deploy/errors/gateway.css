@@ -239,3 +239,51 @@ p {
 :root[data-theme="dark"] {
   color-scheme: dark;
 }
+
+.support {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1rem;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.support:has(code:empty) {
+  display: none;
+}
+
+.support > div {
+  min-width: 0;
+}
+
+.support code {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--ink);
+  font-size: clamp(0.72rem, 2.8vw, 0.875rem);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.copy {
+  min-height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  padding: 0.25rem 0.75rem;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+#copy-status {
+  flex-basis: 100%;
+}
+
+#copy-status:empty {
+  display: none;
+}

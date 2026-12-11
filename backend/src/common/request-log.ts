@@ -80,6 +80,10 @@ export function markRequestLog(
     });
 }
 
+export function isFrontendRecovery(response: object): boolean {
+  return responseDiagnostics.get(response)?.action === "frontend.gateway";
+}
+
 const MAX_RECENT = 200;
 const SHARE_TOKEN_PATH = /(\/share\/)[^/?#]+/;
 const BOARD_PATH = /^\/api\/v1\/(?:admin\/)?boards\/([^/]+?)(?:\/|$)/;
@@ -259,29 +263,33 @@ export class RequestLogService {
   record(entry: RequestLogEntry): void {
     this.recent.push(entry);
     if (this.recent.length > MAX_RECENT) this.recent.shift();
-    this.traffic.recordCompleted({
-      at: Date.now(),
-      status: entry.status,
-      durationMs: entry.durationMs,
-      actorType: entry.actorType,
-      write: WRITE_METHODS.has(entry.method),
-      ...(entry.longPoll === true ? { longPoll: true } : {}),
-      ...(entry.rateLimit !== undefined
-        ? {
-            rateLimit: {
-              scope: entry.rateLimit.scope,
-              limit: entry.rateLimit.limit,
-              remaining: entry.rateLimit.remaining,
-              resetAt: entry.rateLimit.resetAt,
-            },
-          }
-        : {}),
-      ...(entry.rateLimited === true ? { rateLimited: true } : {}),
-      ...(entry.backpressure !== undefined
-        ? { backpressure: entry.backpressure }
-        : {}),
-      ...(entry.operation !== undefined ? { operation: entry.operation } : {}),
-    });
+    if (entry.action !== "frontend.gateway") {
+      this.traffic.recordCompleted({
+        at: Date.now(),
+        status: entry.status,
+        durationMs: entry.durationMs,
+        actorType: entry.actorType,
+        write: WRITE_METHODS.has(entry.method),
+        ...(entry.longPoll === true ? { longPoll: true } : {}),
+        ...(entry.rateLimit !== undefined
+          ? {
+              rateLimit: {
+                scope: entry.rateLimit.scope,
+                limit: entry.rateLimit.limit,
+                remaining: entry.rateLimit.remaining,
+                resetAt: entry.rateLimit.resetAt,
+              },
+            }
+          : {}),
+        ...(entry.rateLimited === true ? { rateLimited: true } : {}),
+        ...(entry.backpressure !== undefined
+          ? { backpressure: entry.backpressure }
+          : {}),
+        ...(entry.operation !== undefined
+          ? { operation: entry.operation }
+          : {}),
+      });
+    }
     const event =
       entry.action ??
       entry.operation ??

@@ -31,7 +31,7 @@ export function useAgentSessionEvents(
   boardIds: readonly string[],
   onEvent: AgentEventHandler | undefined,
   enabled = true,
-  onAccessLost?: (boardId: string) => void,
+  onAccessLost?: (boardId: string, status?: number, requestId?: string) => void,
 ): void {
   const { agentControl } = useBoardLive();
   const handlerRef = useRef(onEvent);
@@ -80,7 +80,11 @@ async function followAgents(
   ) => AsyncGenerator<BoardSseEvent>,
   handlerRef: { current: AgentEventHandler | undefined },
   onApproval: (event: ApprovalSseEvent) => void,
-  accessLostRef: { current: ((boardId: string) => void) | undefined },
+  accessLostRef: {
+    current:
+      | ((boardId: string, status?: number, requestId?: string) => void)
+      | undefined;
+  },
 ): Promise<void> {
   let attempt = 0;
   while (!signal.aborted) {
@@ -104,7 +108,11 @@ async function followAgents(
       }
       // Revoke cached rows as soon as the server confirms lost access.
       if (response.status === 403 || response.status === 404) {
-        accessLostRef.current?.(boardId);
+        accessLostRef.current?.(
+          boardId,
+          response.status,
+          response.headers.get("x-request-id") ?? undefined,
+        );
         return;
       }
       if (!response.ok || response.body === null) {

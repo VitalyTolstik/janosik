@@ -82,8 +82,11 @@ export function registerServiceWorker(): void {
   // applying the waiting update. Without a waiting worker there is nothing to
   // apply — an offline idle prefetch, for example — and a "new version"
   // banner would only be misleading.
-  window.addEventListener("vite:preloadError", () => {
-    recordBrowserIncident("browser.chunk");
+  window.addEventListener("vite:preloadError", (event) => {
+    const cause = (event as Event & { payload?: unknown }).payload;
+    recordBrowserIncident("browser.chunk", {
+      cause: cause instanceof Error ? cause : undefined,
+    });
     // Let an active lazy route reject into its error boundary even when
     // there is no registration or newer worker to apply.
     // An emergency, not a routine announcement: the running bundle just

@@ -8,6 +8,8 @@ import { AppModule } from "@/app.module";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { serveFrontends } from "@/common/serve-frontends";
+import { RequestLogService } from "@/common/request-log";
+import { TrafficService } from "@/common/traffic.service";
 
 /**
  * Single-container delivery (TASK-38b, TASK-123): the API serves the
@@ -90,6 +92,34 @@ describe("Static frontends serving (e2e)", () => {
   it("falls back to the app shell for client-side deep links", async () => {
     const res = await server().get("/app/board/abc?card=xyz").expect(200);
     expect(res.text).toContain("Janosik app");
+  });
+
+  it("correlates the recovery document with its response and logs", async () => {
+    const index = path.join(appDir, "index.html");
+    const traffic = app.get(TrafficService);
+    const at = Date.now();
+    const before = traffic.snapshot(at).telemetry;
+    rmSync(index);
+    try {
+      const res = await server().get("/app/s/private-link?lng=ru").expect(503);
+      const requestId = res.headers["x-request-id"];
+      expect(requestId).toBeTruthy();
+      expect(res.text).toContain('<html lang="ru">');
+      expect(res.text).toContain(
+        '<code id="support-code">' + requestId + "</code>",
+      );
+      expect(res.text).not.toContain("http.request.uuid");
+      expect(app.get(RequestLogService).recentEntries()).toContainEqual(
+        expect.objectContaining({
+          requestId,
+          status: 503,
+          path: "/_janosik/gateway",
+        }),
+      );
+      expect(traffic.snapshot(at).telemetry).toEqual(before);
+    } finally {
+      writeFileSync(index, "<!doctype html><title>Janosik app</title>");
+    }
   });
 
   it("serves the app's hashed assets as immutable", async () => {

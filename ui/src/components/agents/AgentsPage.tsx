@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { AgentFailureCodes } from "./AgentFailureCodes";
 import {
   useCallback,
   useEffect,
@@ -1658,6 +1660,11 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                   <RefreshCw className="h-[13px] w-[13px]" aria-hidden />
                   {t("agents.retry")}
                 </button>
+                <SupportCode requestId={state.requestId} />
+                <AgentFailureCodes
+                  boards={state.boards}
+                  codes={state.failureCodes}
+                />
               </div>
             )}
           {section === "attention" &&
@@ -1669,6 +1676,10 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
               role="alert"
             >
               <span>{t("agentControl.approvals.loadError")}</span>
+              <SupportCode requestId={approvalQueue.requestId} />
+              {pending.requestId !== approvalQueue.requestId ? (
+                <SupportCode requestId={pending.requestId} />
+              ) : null}
               <button
                 type="button"
                 onClick={reloadApprovals}
@@ -1716,6 +1727,15 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 <RefreshCw className="h-[13px] w-[13px]" aria-hidden />
                 {t("agents.retry")}
               </button>
+              <SupportCode requestId={state.requestId} />
+              <AgentFailureCodes
+                boards={state.boards}
+                codes={state.failureCodes}
+              />
+              <AgentFailureCodes
+                boards={state.boards}
+                codes={runs.failureCodes}
+              />
             </div>
           ) : null}
           <div
@@ -1752,7 +1772,18 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 }
               />
             ) : state.error && state.rows.length === 0 ? (
-              <LoadError onRetry={state.reload} />
+              <LoadError
+                onRetry={state.reload}
+                diagnostic={
+                  <>
+                    <SupportCode requestId={state.requestId} />
+                    <AgentFailureCodes
+                      boards={state.boards}
+                      codes={state.failureCodes}
+                    />
+                  </>
+                }
+              />
             ) : missingScope ? (
               <EmptyState
                 testId="agents-missing-scope"
@@ -1775,14 +1806,20 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                   title={t("agents.runs.loadError")}
                   body={t("agents.runs.stale")}
                   action={
-                    <Button
-                      variant="outline"
-                      onClick={runs.reload}
-                      className={`${SMALL_OUTLINE_CLASS} max-md:h-11 max-md:min-h-11`}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                      {t("agents.retry")}
-                    </Button>
+                    <div className="space-y-2">
+                      <AgentFailureCodes
+                        boards={state.boards}
+                        codes={runs.failureCodes}
+                      />
+                      <Button
+                        variant="outline"
+                        onClick={runs.reload}
+                        className={`${SMALL_OUTLINE_CLASS} max-md:h-11 max-md:min-h-11`}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                        {t("agents.retry")}
+                      </Button>
+                    </div>
                   }
                 />
               ) : runs.rows.length === 0 ? (
@@ -1872,7 +1909,18 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
             ) : section === "attention" ? (
               <>
                 {state.rows.length === 0 && state.error ? (
-                  <LoadError onRetry={state.reload} />
+                  <LoadError
+                    onRetry={state.reload}
+                    diagnostic={
+                      <>
+                        <SupportCode requestId={state.requestId} />
+                        <AgentFailureCodes
+                          boards={state.boards}
+                          codes={state.failureCodes}
+                        />
+                      </>
+                    }
+                  />
                 ) : (
                   <>
                     {!isAttentionAdmin ? (
@@ -1938,7 +1986,18 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
             ) : (
               <>
                 {state.rows.length === 0 && state.error ? (
-                  <LoadError onRetry={state.reload} />
+                  <LoadError
+                    onRetry={state.reload}
+                    diagnostic={
+                      <>
+                        <SupportCode requestId={state.requestId} />
+                        <AgentFailureCodes
+                          boards={state.boards}
+                          codes={state.failureCodes}
+                        />
+                      </>
+                    }
+                  />
                 ) : state.rows.length === 0 ? (
                   <SessionsEmpty onOpenTokens={openTokens} lang={lang} />
                 ) : sessionGroups.length === 0 ? (
@@ -2440,7 +2499,13 @@ function AllClear({ onViewSessions }: { onViewSessions: () => void }) {
   );
 }
 
-function LoadError({ onRetry }: { onRetry: () => void }) {
+function LoadError({
+  onRetry,
+  diagnostic,
+}: {
+  onRetry: () => void;
+  diagnostic: React.ReactNode;
+}) {
   const { t } = useI18n();
   return (
     <EmptyState
@@ -2449,15 +2514,18 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
       title={t("agents.error.title")}
       body={t("agents.error.stale")}
       action={
-        <Button
-          variant="outline"
-          onClick={onRetry}
-          data-testid="agents-load-error-retry"
-          className={`${SMALL_OUTLINE_CLASS} max-md:h-11 max-md:min-h-11`}
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-          {t("agents.retry")}
-        </Button>
+        <div className="space-y-2">
+          {diagnostic}
+          <Button
+            variant="outline"
+            onClick={onRetry}
+            data-testid="agents-load-error-retry"
+            className={`${SMALL_OUTLINE_CLASS} max-md:h-11 max-md:min-h-11`}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+            {t("agents.retry")}
+          </Button>
+        </div>
       }
     />
   );

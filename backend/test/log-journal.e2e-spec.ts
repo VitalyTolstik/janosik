@@ -19,6 +19,7 @@ describe("Diagnostic journal HTTP contracts", () => {
   const listOwn = jest.fn();
   const push = jest.fn();
   const recordBrowser = jest.fn();
+  const writeBrowserRecord = jest.fn();
   let app: INestApplication;
   let prisma: PrismaService;
   let admin: string;
@@ -43,6 +44,7 @@ describe("Diagnostic journal HTTP contracts", () => {
         push,
         recordBrowser,
         recordBrowserLoss,
+        writeBrowserRecord,
       })
       .compile();
     app = moduleRef.createNestApplication();
@@ -268,5 +270,23 @@ describe("Diagnostic journal HTTP contracts", () => {
       .send(body)
       .expect(204);
     expect(recordBrowser).toHaveBeenCalledTimes(2);
+  });
+  it("only acknowledges an early startup incident after the collector accepts it", async () => {
+    const event = { requestId, event: "browser.startup", release: "0.3.0" };
+    writeBrowserRecord.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await server()
+      .post("/api/v1/browser-diagnostics")
+      .set("Sec-Fetch-Site", "same-origin")
+      .send(event)
+      .expect(503);
+    await server()
+      .post("/api/v1/browser-diagnostics")
+      .set("Sec-Fetch-Site", "same-origin")
+      .send(event)
+      .expect(204);
+    expect(writeBrowserRecord).toHaveBeenLastCalledWith({
+      ...event,
+      level: "warn",
+    });
   });
 });

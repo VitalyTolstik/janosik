@@ -382,7 +382,13 @@ describe("CardComments", () => {
       const handler: FetchHandler = async (input, init) => {
         if (unavailable && String(input).includes(`/${cardId}/comments`)) {
           await gate;
-          return Response.json({ message: "Card unavailable" }, { status });
+          return Response.json(
+            { message: "Card unavailable" },
+            {
+              status,
+              headers: { "X-Request-Id": "request-comments-unavailable" },
+            },
+          );
         }
         return server.handle(input, init);
       };
@@ -398,6 +404,10 @@ describe("CardComments", () => {
 
       await act(async () => answer());
       expect(await screen.findByText("Could not load comments")).toBeVisible();
+      expect(screen.getByTestId("support-request-id")).toHaveTextContent(
+        "request-comments-unavailable",
+      );
+      expect(screen.queryByTestId("comment-empty")).not.toBeInTheDocument();
       expect(screen.queryByTestId("comment-input")).not.toBeInTheDocument();
     },
   );

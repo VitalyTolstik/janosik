@@ -1,3 +1,7 @@
+import {
+  failureDiagnostics,
+  failureRequestId,
+} from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentsOverviewApprovalsResponse } from "@janosik/shared";
 import { ApiError, isApiEnabled } from "@/api/client";
@@ -15,6 +19,8 @@ interface QueueSnapshot {
   decided?: AgentsOverviewApprovalsResponse;
   pendingError: boolean;
   decidedError: boolean;
+  pendingRequestId?: string;
+  decidedRequestId?: string;
   loadingMore?: QueueStatus;
 }
 
@@ -61,6 +67,14 @@ export function useBoardApprovalQueue(
     ]);
     if (request !== generation.current) return;
     refreshing.current = false;
+    const pendingRequestId =
+      pending.status === "rejected"
+        ? failureDiagnostics(pending.reason).requestId
+        : undefined;
+    const decidedRequestId =
+      decided.status === "rejected"
+        ? failureDiagnostics(decided.reason).requestId
+        : undefined;
     // A role change invalidates both pages even when another request raced
     // with it and still returned a snapshot taken with the old membership.
     if (
@@ -68,7 +82,13 @@ export function useBoardApprovalQueue(
         (result) => result.status === "rejected" && accessLost(result.reason),
       )
     ) {
-      publish({ boardId, pendingError: true, decidedError: true });
+      publish({
+        boardId,
+        pendingError: true,
+        decidedError: true,
+        pendingRequestId,
+        decidedRequestId,
+      });
       return;
     }
     publish({
@@ -79,6 +99,8 @@ export function useBoardApprovalQueue(
         decided.status === "fulfilled" ? decided.value : previous?.decided,
       pendingError: pending.status === "rejected",
       decidedError: decided.status === "rejected",
+      pendingRequestId,
+      decidedRequestId,
     });
   }, [active, boardId, publish]);
 
@@ -131,14 +153,29 @@ export function useBoardApprovalQueue(
         ...current,
         [status]: next,
         [`${status}Error`]: false,
+        [status === "pending" ? "pendingRequestId" : "decidedRequestId"]:
+          undefined,
         loadingMore: undefined,
       });
     } catch (error) {
       if (request !== generation.current) return;
+      const requestIdField =
+        status === "pending" ? "pendingRequestId" : "decidedRequestId";
+      const requestId = failureRequestId(error);
       publish(
         accessLost(error)
-          ? { boardId, pendingError: true, decidedError: true }
-          : { ...current, [`${status}Error`]: true, loadingMore: undefined },
+          ? {
+              boardId,
+              pendingError: true,
+              decidedError: true,
+              [requestIdField]: requestId,
+            }
+          : {
+              ...current,
+              [`${status}Error`]: true,
+              [requestIdField]: requestId,
+              loadingMore: undefined,
+            },
       );
     }
   };

@@ -1,3 +1,4 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   createBrowserRouter,
@@ -426,7 +427,7 @@ function BoardKeyRoute({
 
   useEffect(() => {
     let cancelled = false;
-    const finish = (id: string | undefined) => {
+    const finish = (id: string | undefined, requestId?: string) => {
       if (cancelled) return;
       const params = new URLSearchParams(location.search);
       params.delete(target === "card" ? CARD_KEY_PARAM : EPIC_KEY_PARAM);
@@ -434,7 +435,11 @@ function BoardKeyRoute({
         params.set(target === "card" ? "card" : EPIC_DETAIL_PARAM, id);
       } else {
         if (target === "card") clearCardScreen(params);
-        toast.error(t(target === "card" ? "card.notFound" : "epic.notFound"));
+        const message = t(
+          target === "card" ? "card.notFound" : "epic.notFound",
+        );
+        if (requestId) toast.error(message, { supportCode: requestId });
+        else toast.error(message);
       }
       navigate(
         {
@@ -455,7 +460,7 @@ function BoardKeyRoute({
             error instanceof ApiError &&
             (error.status === 403 || error.status === 404)
           ) {
-            finish(undefined);
+            finish(undefined, error.requestId);
           } else {
             setUnavailable(failureDiagnostics(error));
           }
@@ -501,7 +506,12 @@ function BoardKeyRoute({
  */
 function BoardNotices() {
   const { t } = useI18n();
-  const { recoveryNotice, reconnecting, dismissRecoveryNotice } = useBoard();
+  const {
+    recoveryNotice,
+    recoveryRequestId,
+    reconnecting,
+    dismissRecoveryNotice,
+  } = useBoard();
   const title =
     recoveryNotice === "access"
       ? t("board.accessRevoked")
@@ -547,7 +557,9 @@ function BoardNotices() {
                 </Button>
               ) : undefined
             }
-          />
+          >
+            <SupportCode requestId={recoveryRequestId} />
+          </RecoveryNotice>
         ) : null}
         <UpdatePrompt variant="inline" />
       </NoticeStack>
@@ -793,6 +805,42 @@ function GlobalWorkspacePanel({
  * sees the verification gate instead of the boards (TASK-53) until the code
  * from the signup email is presented.
  */
+function AuthenticatedOAuthNotice() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("authError")) return;
+    const authError = params.get("authError");
+    if (authError === "oauth_failed" || authError === "oauth_busy") {
+      toast.error(
+        t(
+          authError === "oauth_busy"
+            ? "recovery.oauthBusy"
+            : "auth.oauthFailed",
+        ),
+        {
+          key: "oauth-failure",
+          supportCode: params.get("authRequestId") ?? undefined,
+        },
+      );
+    }
+    params.delete("authError");
+    params.delete("authRequestId");
+    void navigate(
+      {
+        pathname: location.pathname,
+        search: params.toString(),
+        hash: location.hash,
+      },
+      { replace: true, state: location.state },
+    );
+  }, [location, navigate, t, toast]);
+  return null;
+}
+
 function AppGate() {
   const { status, user, bootError, bootRequestId } = useAuth();
   const location = useLocation();
@@ -827,6 +875,7 @@ function AppGate() {
     return (
       <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
         <BoardProvider>
+          <AuthenticatedOAuthNotice />
           <BoardShell />
         </BoardProvider>
       </div>

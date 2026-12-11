@@ -49,7 +49,18 @@ export class JournalService
     this.browser.push(entry);
   }
 
-  async recordBrowserLoss(lossId: string, dropped: number): Promise<boolean> {
+  recordBrowserLoss(lossId: string, dropped: number): Promise<boolean> {
+    return this.writeBrowserRecord({
+      event: "journal.dropped",
+      level: "warn",
+      lossId,
+      dropped,
+    });
+  }
+
+  async writeBrowserRecord(
+    entry: Omit<JournalEntry, "source">,
+  ): Promise<boolean> {
     const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
     if (!endpoint) return false;
     try {
@@ -59,15 +70,7 @@ export class JournalService
           "Content-Type": "application/json",
           ...(await writeHeaders()),
         },
-        body: JSON.stringify([
-          {
-            source: "browser",
-            event: "journal.dropped",
-            level: "warn",
-            lossId,
-            dropped,
-          },
-        ]),
+        body: JSON.stringify([{ ...entry, source: "browser" }]),
         signal: AbortSignal.timeout(1500),
         redirect: "error",
       });

@@ -1,5 +1,6 @@
 import {
   failureDiagnostics,
+  failureRequestId,
   type FailureDiagnostics,
 } from "@/utils/failure-diagnostics";
 import {
@@ -209,6 +210,7 @@ interface BoardStateValue {
   pendingBoardCount: number;
   partialBoardList?: boolean;
   reconnecting?: boolean;
+  recoveryRequestId?: string;
   recoveryNotice?: "access" | "deleted" | "offline" | "uncertain" | null;
   dismissRecoveryNotice?: () => void;
   /**
@@ -278,8 +280,16 @@ export interface AddBoardOptions {
  * replaced, so `useBoardActions()` consumers never re-render because of it
  * and its members are safe `useCallback`/`useMemo` dependencies.
  */
+interface DispatchOptions {
+  silentFailure?: boolean;
+  onFailure?: (failure: SendFailure) => void;
+}
+
 interface BoardActionsValue {
-  dispatch: (action: BoardAction) => void | Promise<boolean>;
+  dispatch: (
+    action: BoardAction,
+    options?: DispatchOptions,
+  ) => void | Promise<boolean>;
   dispatchEpicCreation: (
     create: Extract<BoardAction, { type: "ADD_EPIC" }> & { boardId: string },
     cardIds: readonly string[],
@@ -289,7 +299,11 @@ interface BoardActionsValue {
    * TASK-200.9: load one card's full detail (description/checklists/links)
    * on demand. Resolves `null` for a card that no longer exists.
    */
-  loadCardDetail: (boardId: string, cardId: string) => Promise<Card | null>;
+  loadCardDetail: (
+    boardId: string,
+    cardId: string,
+    options?: { reportNotFound?: boolean },
+  ) => Promise<Card | null>;
   /** Load full preimages for a bounded set (chunks of 50). */
   loadCardDetails: (
     boardId: string,
@@ -554,12 +568,17 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [syncFailure, setSyncFailure] = useState<FailureDiagnostics>();
   const [pendingBoardCount, setPendingBoardCount] = useState(0);
   const [partialBoardList, setPartialBoardList] = useState(false);
-  const [disconnectedBoardId, setDisconnectedBoardId] = useState<string | null>(
-    null,
-  );
+  const [disconnection, setDisconnection] = useState<{
+    boardId: string;
+    requestId?: string;
+  }>();
   const [recoveryNotice, setRecoveryNotice] =
     useState<BoardStateValue["recoveryNotice"]>(null);
-  const dismissRecoveryNotice = useCallback(() => setRecoveryNotice(null), []);
+  const [noticeRequestId, setNoticeRequestId] = useState<string>();
+  const dismissRecoveryNotice = useCallback(() => {
+    setRecoveryNotice(null);
+    setNoticeRequestId(undefined);
+  }, []);
   const [homeRedirectPaused, setHomeRedirectPaused] = useState(false);
   const [readModelPartialBoards, setReadModelPartialBoards] = useState<
     ReadonlySet<string>
@@ -1138,7 +1157,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 
   /** Load a card's full detail (description/checklists/links) on demand. */
   const loadCardDetail = useCallback(
-    (boardId: string, cardId: string): Promise<Card | null> => {
+    (
+      boardId: string,
+      cardId: string,
+      options?: { reportNotFound?: boolean },
+    ): Promise<Card | null> => {
       const existing = cardById(
         stateRef.current.find((board) => board.id === boardId)?.cards,
         cardId,
@@ -1148,8 +1171,16 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         return Promise.resolve(existing ?? null);
       }
       const key = `${boardId}:${cardId}`;
+      const withNotFoundPolicy = (request: Promise<Card | null>) =>
+        options?.reportNotFound === true
+          ? request
+          : request.catch((error: unknown) => {
+              if (error instanceof ApiError && error.status === 404)
+                return null;
+              throw error;
+            });
       const running = detailRequestsRef.current.get(key);
-      if (running !== undefined) return running;
+      if (running !== undefined) return withNotFoundPolicy(running);
       const request = (async (): Promise<Card | null> => {
         let lastError: unknown;
         for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1175,9 +1206,6 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             apply({ type: "HYDRATE_CARDS", boardId, cards: [card] });
             return card;
           } catch (error) {
-            // A card deleted by someone else is a miss, not a crash: the
-            // caller (a deep link) reports it like any unknown card.
-            if (error instanceof ApiError && error.status === 404) return null;
             lastError = error;
             const retryable =
               !(error instanceof ApiError) ||
@@ -1195,7 +1223,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         }
       });
       detailRequestsRef.current.set(key, request);
-      return request;
+      return withNotFoundPolicy(request);
     },
     [apply, delay, isCardInScope, serverMode],
   );
@@ -1244,8 +1272,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   /** Toast for a command the server refused or the network dropped. */
   const showFailure = useCallback(
     (failure: SendFailure, actionType?: BoardAction["type"]) => {
+      const support = failure.requestId
+        ? { supportCode: failure.requestId }
+        : undefined;
       switch (failure.kind) {
         case "offline":
+          setNoticeRequestId(failure.requestId);
           setRecoveryNotice("offline");
           break;
         case "wip": {
@@ -1255,7 +1287,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               ? undefined
               : board?.columns.find((entry) => entry.id === failure.columnId);
           if (column === undefined) {
-            toast.error(t("sync.rejected"));
+            toast.error(t("sync.rejected"), support);
             break;
           }
           toast.error(
@@ -1263,6 +1295,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               title: column.title,
               limit: column.wipLimit ?? LIMITS.cardsPerColumn,
             }),
+            support,
           );
           break;
         }
@@ -1274,11 +1307,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               key: "card-move-version-conflict",
             });
           } else {
-            toast.error(t("sync.foreignEdit"));
+            toast.error(t("sync.foreignEdit"), support);
           }
           break;
         case "restore_target_missing":
-          toast.error(t("sync.restoreTargetMissing"));
+          toast.error(t("sync.restoreTargetMissing"), support);
           break;
         case "workflow": {
           const board = getActiveBoard();
@@ -1294,6 +1327,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
                   .map((condition) => conditionLabel(condition, t))
                   .join(t("workflow.conditionSeparator")),
               }),
+              support,
             );
           } else if (details.code === "role_not_allowed") {
             toast.error(
@@ -1304,6 +1338,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
                   details.requiredRoles?.join(" / ") ??
                   t("workflow.roleFallback"),
               }),
+              support,
             );
           } else {
             const allowed = details.allowedToColumnIds
@@ -1320,25 +1355,32 @@ export function BoardProvider({ children }: { children: ReactNode }) {
                   columns: allowed,
                 },
               ),
+              support,
             );
           }
           break;
         }
         case "busy":
-          toast.error(t("sync.busy"));
+          toast.error(t("sync.busy"), support);
           break;
         default:
-          toast.error(t("sync.rejected"));
+          toast.error(t("sync.rejected"), support);
       }
     },
     [toast, t, getActiveBoard],
   );
 
   const reconcileUncertainCommand = useCallback(
-    (boardId: string, commandId: string, reverted = true): void => {
+    (
+      boardId: string,
+      commandId: string,
+      reverted = true,
+      requestId?: string,
+    ): void => {
       // A reverted command needs its own echo replayed. If newer local
       // edits prevented rollback, the snapshot reorders them safely.
       if (reverted) sync.forgetOwnCommand(boardId, commandId);
+      setNoticeRequestId(requestId);
       setRecoveryNotice("uncertain");
       realtimeRef.current?.settled(boardId);
       refetchWantedRef.current.add(boardId);
@@ -2235,6 +2277,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     (
       boardId: string,
       reason: "access" | "deleted" | "left" = "access",
+      requestId?: string,
     ): boolean => {
       // The SSE frame and the DELETE response race. Whichever lands second
       // must be a no-op instead of a duplicate toast/navigation.
@@ -2271,6 +2314,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       if (reason === "left") {
         toast.success(t("board.members.leftToast"));
       } else {
+        setNoticeRequestId(requestId);
         setRecoveryNotice(reason === "deleted" ? "deleted" : "access");
       }
       return true;
@@ -2367,7 +2411,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   const onAccessRevoked = useCallback(
-    (boardId: string) => revokeBoard(boardId),
+    (boardId: string, requestId?: string) =>
+      revokeBoard(boardId, "access", requestId),
     [revokeBoard],
   );
 
@@ -2408,7 +2453,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             error instanceof ApiError &&
             (error.status === 404 || error.status === 410)
           ) {
-            revokeBoard(boardId, "deleted");
+            revokeBoard(boardId, "deleted", error.requestId);
           }
         });
     },
@@ -2496,11 +2541,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         markSynced: (id) => syncedAtRef.current.set(id, Date.now()),
         onMembershipChange: (id, userId, change) =>
           realtimeHandlersRef.current.onMembershipChange(id, userId, change),
-        onAccessRevoked: (id) =>
-          realtimeHandlersRef.current.onAccessRevoked(id),
-        onConnectionStatus: (id, connected) => {
+        onAccessRevoked: (id, requestId) =>
+          realtimeHandlersRef.current.onAccessRevoked(id, requestId),
+        onConnectionStatus: (id, connected, requestId) => {
           if (id === activeIdRef.current)
-            setDisconnectedBoardId(connected ? null : id);
+            setDisconnection(
+              connected ? undefined : { boardId: id, requestId },
+            );
         },
         onBoardGone: (id) => realtimeHandlersRef.current.onBoardGone(id),
         onActivity: (event) => {
@@ -2561,10 +2608,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const runDispatch = useCallback(
     (
       action: BoardAction,
-      opts?: {
-        silentFailure?: boolean;
-        shouldSend?: () => Promise<boolean>;
-      },
+      opts?: DispatchOptions & { shouldSend?: () => Promise<boolean> },
       releasePreimageGate?: (ok: boolean) => void,
     ): void | Promise<boolean> => {
       const boardId =
@@ -2693,11 +2737,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               scheduleRefetch(boardId);
           }
         }
+        opts?.onFailure?.(outcome.failure);
         if (outcome.uncertainCommandId !== undefined) {
           reconcileUncertainCommand(
             boardId,
             outcome.uncertainCommandId,
             reverted,
+            outcome.failure.requestId,
           );
         } else {
           // TASK-177.9: a caller with domain-specific copy suppresses the
@@ -2751,24 +2797,22 @@ export function BoardProvider({ children }: { children: ReactNode }) {
    * every field already, so the check is a cheap no-op there.
    */
   const dispatch = useCallback(
-    (
-      action: BoardAction,
-      opts?: { silentFailure?: boolean },
-    ): void | Promise<boolean> => {
+    (action: BoardAction, opts?: DispatchOptions): void | Promise<boolean> => {
       const boardId =
         (action as { boardId?: string }).boardId ?? activeIdRef.current;
       if (!boardId) return;
       const fail = (error: unknown): false => {
-        if (opts?.silentFailure !== true) {
-          showFailure(
-            error instanceof ApiError && error.offline
-              ? { kind: "offline" }
-              : {
-                  kind: "rejected",
-                  status: error instanceof ApiError ? error.status : 0,
-                },
-          );
-        }
+        const requestId = failureRequestId(error);
+        const failure: SendFailure =
+          error instanceof ApiError && error.offline
+            ? { kind: "offline", requestId }
+            : {
+                kind: "rejected",
+                status: error instanceof ApiError ? error.status : 0,
+                requestId,
+              };
+        opts?.onFailure?.(failure);
+        if (opts?.silentFailure !== true) showFailure(failure);
         return false;
       };
       const finish = async (next: BoardAction): Promise<boolean> => {
@@ -3295,7 +3339,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       boards: state,
       pendingBoardCount,
       partialBoardList,
-      reconnecting: board !== undefined && disconnectedBoardId === board.id,
+      reconnecting: board !== undefined && disconnection?.boardId === board.id,
+      recoveryRequestId: recoveryNotice
+        ? noticeRequestId
+        : disconnection?.boardId === board?.id
+          ? disconnection?.requestId
+          : undefined,
       recoveryNotice,
       dismissRecoveryNotice,
       readModelPartial:
@@ -3309,7 +3358,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       state,
       pendingBoardCount,
       partialBoardList,
-      disconnectedBoardId,
+      disconnection,
+      noticeRequestId,
       recoveryNotice,
       dismissRecoveryNotice,
       readModelPartialBoards,

@@ -1,3 +1,4 @@
+import { currentRequestId } from "@/common/request-context";
 import {
   Body,
   Controller,
@@ -147,13 +148,17 @@ export class OAuthController {
         ...this.refreshCookieOptions(),
         maxAge: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
       });
-      if (target.searchParams.has("authError"))
-        target.searchParams.delete("authError");
+      target.searchParams.delete("authError");
+      target.searchParams.delete("authRequestId");
       markRequestLog(res, { code: "oauth_completed" });
       res.redirect(302, target.href);
     } catch {
       markRequestLog(res, { code: "oauth_failed", journalLevel: "warn" });
       target.searchParams.set("authError", "oauth_failed");
+      target.searchParams.delete("authRequestId");
+      const requestId = currentRequestId();
+      if (requestId) target.searchParams.set("authRequestId", requestId);
+      res.setHeader("Referrer-Policy", "no-referrer");
       res.redirect(302, target.href);
     }
   }

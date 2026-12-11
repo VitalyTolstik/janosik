@@ -16,6 +16,7 @@ const MAX_PENDING = 16;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const eventNames = new Set<string>(BROWSER_JOURNAL_EVENTS);
 const recent = new Map<BrowserJournalEvent, { id: string; at: number }>();
+const causeIds = new WeakMap<object, Map<BrowserJournalEvent, string>>();
 type DropReport = { lossId: string; dropped: number };
 
 const restored = import.meta.env.PROD ? restorePending() : undefined;
@@ -130,15 +131,31 @@ function newBrowserId(): string | undefined {
 
 export function recordBrowserIncident(
   event: BrowserJournalEvent,
+  {
+    deduplicate = true,
+    cause,
+  }: { deduplicate?: boolean; cause?: unknown } = {},
 ): string | undefined {
   if (!import.meta.env.PROD) return undefined;
+  let codes: Map<BrowserJournalEvent, string> | undefined;
+  if (
+    (typeof cause === "object" && cause !== null) ||
+    typeof cause === "function"
+  ) {
+    codes = causeIds.get(cause) ?? new Map();
+    causeIds.set(cause, codes);
+    const existing = codes.get(event);
+    if (existing) return existing;
+  }
   const previous = recent.get(event);
   const now = Date.now();
-  if (previous && now - previous.at < 10_000) return previous.id;
+  if (!codes && deduplicate && previous && now - previous.at < 10_000)
+    return previous.id;
   const id = newBrowserId();
   if (!id) return undefined;
   const requestId = `web_${id}`;
-  recent.set(event, { id: requestId, at: now });
+  if (codes) codes.set(event, requestId);
+  else recent.set(event, { id: requestId, at: now });
   expirePending(now);
   if (pending.length === MAX_PENDING) {
     pending.splice(pending[0] === sendingIncident ? 1 : 0, 1);

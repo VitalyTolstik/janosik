@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Database, Download, ShieldAlert, Trash2 } from "lucide-react";
 
@@ -30,7 +32,9 @@ export function DataPrivacySection() {
   const [sendingCode, setSendingCode] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportRequestId, setExportRequestId] = useState<string>();
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteRequestId, setDeleteRequestId] = useState<string>();
   const exportKey = user ? `janosik:account-export:${user.id}` : null;
   // Bumped whenever a newer export starts; a slow initial lookup must not
   // replace the row the user just requested.
@@ -117,6 +121,7 @@ export function DataPrivacySection() {
     const epoch = ++exportEpoch.current;
     setExporting(true);
     setExportError(null);
+    setExportRequestId(undefined);
     try {
       const row = await api.requestAccountExport();
       if (epoch !== exportEpoch.current) return;
@@ -156,10 +161,15 @@ export function DataPrivacySection() {
             }
           }
           setExportRow(row);
-        } catch {
-          setExportError(exportErrorMessage(cause, t));
+        } catch (statusFailure) {
+          if (epoch !== exportEpoch.current) return;
+          setExportRequestId(failureRequestId(statusFailure));
+          setExportError(exportErrorMessage(statusFailure, t));
         }
-      } else setExportError(exportErrorMessage(cause, t));
+      } else {
+        setExportRequestId(failureRequestId(cause));
+        setExportError(exportErrorMessage(cause, t));
+      }
     } finally {
       setExporting(false);
     }
@@ -169,6 +179,7 @@ export function DataPrivacySection() {
     if (!exportRow) return;
     const attemptedId = exportRow.id;
     setExportError(null);
+    setExportRequestId(undefined);
     try {
       const blob = await api.downloadAccountExport(attemptedId);
       downloadBlob(`janosik-account-${attemptedId}.json`, blob);
@@ -182,6 +193,7 @@ export function DataPrivacySection() {
         );
         return;
       }
+      setExportRequestId(failureRequestId(cause));
       setExportError(t("account.data.downloadFailed"));
     }
   };
@@ -189,6 +201,7 @@ export function DataPrivacySection() {
   const requestCode = async () => {
     setSendingCode(true);
     setDeleteError(null);
+    setDeleteRequestId(undefined);
     try {
       await api.requestAccountDeletionCode({
         oauthProof: await oauthProofToken(),
@@ -196,6 +209,7 @@ export function DataPrivacySection() {
       setCodeSent(true);
       toast.success(t("account.data.codeSent"));
     } catch (cause) {
+      setDeleteRequestId(failureRequestId(cause));
       setDeleteError(requestCodeError(cause, t));
     } finally {
       setSendingCode(false);
@@ -207,6 +221,7 @@ export function DataPrivacySection() {
     if (!canDelete) return;
     setDeleting(true);
     setDeleteError(null);
+    setDeleteRequestId(undefined);
     try {
       await api.deleteAccount({
         confirmEmail: confirmEmail.trim(),
@@ -220,6 +235,7 @@ export function DataPrivacySection() {
       toast.success(t("account.data.deleteScheduled"));
       await logout();
     } catch (cause) {
+      setDeleteRequestId(failureRequestId(cause));
       setDeleteError(
         cause instanceof ApiError && cause.status === 401
           ? emailCodeFlow
@@ -304,13 +320,16 @@ export function DataPrivacySection() {
           </span>
         </div>
         {exportError ? (
-          <p
-            role="alert"
-            data-testid="account-export-error"
-            className="text-ui-label text-(--chip-red)"
-          >
-            {exportError}
-          </p>
+          <div className="space-y-2">
+            <p
+              role="alert"
+              data-testid="account-export-error"
+              className="text-ui-label text-(--chip-red)"
+            >
+              {exportError}
+            </p>
+            <SupportCode requestId={exportRequestId} />
+          </div>
         ) : null}
       </div>
 
@@ -394,13 +413,16 @@ export function DataPrivacySection() {
           </div>
         )}
         {deleteError ? (
-          <p
-            role="alert"
-            data-testid="account-data-error"
-            className="text-ui-label text-(--chip-red)"
-          >
-            {deleteError}
-          </p>
+          <div className="space-y-2">
+            <p
+              role="alert"
+              data-testid="account-data-error"
+              className="text-ui-label text-(--chip-red)"
+            >
+              {deleteError}
+            </p>
+            <SupportCode requestId={deleteRequestId} />
+          </div>
         ) : null}
         <div className="flex justify-end">
           <Button

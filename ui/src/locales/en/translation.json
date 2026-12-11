@@ -1970,6 +1970,7 @@
   "share.public.badgeLive": "Live · read-only",
   "share.public.commentsInitialError": "Couldn't load comments.",
   "share.public.commentsLoadError": "Couldn't load older comments.",
+  "share.public.attachmentsLoadError": "Attachments could not be loaded.",
   "share.public.commentsLoadMore": "Load older comments",
   "share.public.commentsLoading": "Loading…",
   "share.public.commentBody": "Comment {{index}}",

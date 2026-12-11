@@ -128,7 +128,11 @@ export function SharesPage() {
           <EntityListSkeleton columns={7} testId="admin-shares-skeleton" />
         ) : list.error ? (
           <div className="p-4">
-            <ErrorState onRetry={reload} />
+            <ErrorState
+              onRetry={reload}
+              requestId={list.errorRequestId}
+              status={list.errorStatus ?? undefined}
+            />
           </div>
         ) : rows.length === 0 ? (
           list.refreshing ? (

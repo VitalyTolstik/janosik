@@ -1,5 +1,9 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import {
   failureDiagnostics,
+  failureRequestId,
+  timeoutDiagnostics,
+  unavailableDiagnostics,
   type FailureDiagnostics,
 } from "@/utils/failure-diagnostics";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
@@ -80,6 +84,7 @@ function PublicBoardContent({ token }: { token: string }) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [reconnecting, setReconnecting] = useState(false);
+  const [streamRequestId, setStreamRequestId] = useState<string>();
   // A live update or resync can remove the open card. Close its workspace
   // panel as part of the same render so the mobile board stays interactive.
   if (
@@ -131,7 +136,7 @@ function PublicBoardContent({ token }: { token: string }) {
     setStatus("loading");
     const deadline = window.setTimeout(() => {
       controller.abort();
-      setFailure({ kind: "timeout" });
+      setFailure(timeoutDiagnostics());
       setStatus("error");
     }, 10_000);
     fetchPublicBoard(token, controller.signal)
@@ -143,7 +148,7 @@ function PublicBoardContent({ token }: { token: string }) {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setFailure(failureDiagnostics(error));
+        setFailure(unavailableDiagnostics(error));
         setStatus(
           error instanceof ApiError && error.maintenance
             ? "maintenance"
@@ -223,11 +228,17 @@ function PublicBoardContent({ token }: { token: string }) {
         try {
           return await openPublicEvents(token, since, signal);
         } catch (error) {
-          if (!signal.aborted) setReconnecting(true);
+          if (!signal.aborted) {
+            setStreamRequestId(failureRequestId(error));
+            setReconnecting(true);
+          }
           throw error;
         }
       },
-      onConnected: () => setReconnecting(false),
+      onConnected: () => {
+        setReconnecting(false);
+        setStreamRequestId(undefined);
+      },
       onDisconnected: () => {
         if (!controller.signal.aborted) setReconnecting(true);
       },
@@ -337,7 +348,9 @@ function PublicBoardContent({ token }: { token: string }) {
           testId="public-share-reconnecting"
           title={t("recovery.livePaused")}
           detail={t("recovery.liveHint")}
-        />
+        >
+          <SupportCode requestId={streamRequestId} />
+        </RecoveryNotice>
       ) : null}
       <ShareBoardProvider board={board} members={members}>
         <BoardWorkspace

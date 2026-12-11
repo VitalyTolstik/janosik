@@ -58,10 +58,11 @@
 		default 'self'
 	}
 	rewrite * {janosik_gateway_file}
+	templates
 	header {
 		Cache-Control "no-store"
 		+Vary Accept-Language
-		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-vkmUrwpVmbXBYKkbVjODsdJXX1rDN9UJjg7YZhyG3kM='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
+		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-nzZc4K/YMENCuaHpld5JEY/EGG0bADaAlAGOfLvW26Y='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		X-Robots-Tag "noindex, nofollow"

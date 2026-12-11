@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   Archive,
   Check,
@@ -57,12 +59,14 @@ interface StepResult {
   /** False when the card was already in the requested state. */
   changed?: boolean;
   reason?: string;
+  requestId?: string;
 }
 
 interface Failure {
   cardId: string;
   title: string;
   reason?: string;
+  requestId?: string;
 }
 
 interface RunResult {
@@ -417,9 +421,16 @@ export function BulkActionBar() {
   }, [busy, readOnly, requestCancel, selection, visible]);
 
   const runAction = useCallback(
-    async (action: BoardAction): Promise<boolean> => {
-      const outcome = dispatch(action);
-      return outcome === undefined ? true : await outcome;
+    async (action: BoardAction): Promise<StepResult> => {
+      let requestId: string | undefined;
+      const outcome = dispatch(action, {
+        silentFailure: true,
+        onFailure: (failure) => {
+          requestId = failure.requestId;
+        },
+      });
+      const ok = outcome === undefined || (await outcome);
+      return { ok, requestId };
     },
     [dispatch],
   );
@@ -447,14 +458,18 @@ export function BulkActionBar() {
         let result: StepResult;
         try {
           result = await step(cardId, done);
-        } catch {
-          result = { ok: false };
+        } catch (error) {
+          result = {
+            ok: false,
+            requestId: failureRequestId(error),
+          };
         }
         if (!result.ok) {
           cardFailures.push({
             cardId,
             title,
             reason: result.reason ?? t("bulk.rejected"),
+            requestId: result.requestId,
           });
         } else if (result.changed !== false) {
           changed += 1;
@@ -582,7 +597,7 @@ export function BulkActionBar() {
                 : t("limits.maxItems", { limit: LIMITS.cardsPerColumn }),
           };
         }
-        const ok = await runAction({
+        const result = await runAction({
           type: "MOVE_CARD",
           cardId,
           fromColumnId: from.id,
@@ -592,11 +607,11 @@ export function BulkActionBar() {
           activityIds: [createId()],
           at: Date.now(),
         });
-        if (ok) {
+        if (result.ok) {
           free -= 1;
           appendIndex += 1;
         }
-        return { ok, changed: ok };
+        return result;
       });
       report("move", result);
     },
@@ -609,13 +624,13 @@ export function BulkActionBar() {
       if (!board?.cards[cardId]) {
         return { ok: false, reason: t("card.notFound") };
       }
-      const ok = await runAction({
+      const result = await runAction({
         type: "ARCHIVE_CARD",
         cardId,
         activityIds: [createId()],
         at: Date.now(),
       });
-      return { ok, changed: ok };
+      return result;
     });
     report("archive", result, true);
   }, [board?.cards, report, runAction, runBatch, selection.selectedIds, t]);
@@ -626,12 +641,12 @@ export function BulkActionBar() {
       if (!board?.cards[cardId]) {
         return { ok: false, reason: t("card.notFound") };
       }
-      const ok = await runAction({
+      const result = await runAction({
         type: "DELETE_CARD",
         cardId,
         at: Date.now(),
       });
-      return { ok, changed: ok };
+      return result;
     });
     report("delete", result, true);
   }, [board?.cards, report, runAction, runBatch, selection.selectedIds, t]);
@@ -678,7 +693,7 @@ export function BulkActionBar() {
             }),
           };
         }
-        const ok = await runAction({
+        const result = await runAction({
           type: "SET_CARD_LABEL",
           cardId,
           labelId: label.id,
@@ -686,7 +701,7 @@ export function BulkActionBar() {
           activityIds: [createId()],
           at: Date.now(),
         });
-        return { ok, changed: ok };
+        return result;
       });
       report("label", result);
     },
@@ -705,14 +720,14 @@ export function BulkActionBar() {
         if ((card.assigneeId ?? null) === assigneeId) {
           return { ok: true, changed: false };
         }
-        const ok = await runAction({
+        const result = await runAction({
           type: "SET_CARD_ASSIGN",
           cardId,
           assigneeId,
           activityIds: [createId()],
           at: Date.now(),
         });
-        return { ok, changed: ok };
+        return result;
       });
       report(
         "assign",
@@ -733,14 +748,14 @@ export function BulkActionBar() {
         if (!card) return { ok: false, reason: t("card.notFound") };
         if ((card.epicId ?? null) === epicId)
           return { ok: true, changed: false };
-        const ok = await runAction({
+        const result = await runAction({
           type: "SET_CARD_EPIC",
           boardId: board.id,
           cardId,
           epicId,
           at: Date.now(),
         });
-        return { ok, changed: ok };
+        return result;
       },
     );
     report(
@@ -1453,6 +1468,7 @@ export function BulkActionBar() {
                     {failure.reason}
                   </span>
                 ) : null}
+                <SupportCode requestId={failure.requestId} />
               </li>
             ))}
           </ul>
