@@ -206,15 +206,17 @@ export function registerShareTools(
       title: "Refresh a snapshot share",
       description:
         "Re-capture a snapshot share from the board's current content " +
-        "(ADMIN only). The API rejects this for a live link.",
+        "(ADMIN only). The API rejects this for a live link. If approval " +
+        "is required, repeat the refresh with the approved request id.",
       inputSchema: {
         boardId: boardIdSchema,
         shareId: idSchema.describe("Share id."),
+        approvalId: approvalIdSchema,
       },
       annotations: WRITE,
     },
-    async ({ boardId, shareId }) => {
-      await client.refreshShare(boardId, shareId);
+    async ({ boardId, shareId, approvalId }) => {
+      await client.refreshShare(boardId, shareId, approvalId);
       return textOnly(`Refreshed snapshot share ${shareId}.`);
     },
   );

@@ -773,6 +773,23 @@ async function fakeApi(
       201,
     );
   }
+  if (path === "/boards/b1/shares/snapshot-1/refresh" && method === "POST") {
+    if (headers["X-Approval-Id"] !== "apr-1") {
+      return respond(
+        {
+          code: "approval_required",
+          approvalId: "apr-1",
+          action: "share.update",
+        },
+        409,
+      );
+    }
+    if (approvalStatus === "consumed") {
+      return respond({ code: "approval_consumed" }, 409);
+    }
+    approvalStatus = "consumed";
+    return respond({ id: "snapshot-1", mode: "snapshot" }, 201);
+  }
   if (path === "/boards/b1/shares" && method === "POST") {
     return respond(
       {
@@ -1785,6 +1802,32 @@ describe("janosik MCP server", () => {
         expiresAt: expect.any(String),
       }),
     ]);
+    await client.close();
+  });
+
+  it("passes the approval id when repeating a snapshot refresh", async () => {
+    const client = await connect();
+    const name = "janosik_refresh_share";
+    const args = { boardId: "b1", shareId: "snapshot-1" };
+    const first = await client.callTool({ name, arguments: args });
+    expect(first.isError).toBe(true);
+    expect(firstText(first)).toContain("apr-1");
+
+    approvalStatus = "approved";
+    const approvedArgs = { ...args, approvalId: "apr-1" };
+    const applied = await client.callTool({ name, arguments: approvedArgs });
+    expect(applied.isError).toBeFalsy();
+    expect(firstText(applied)).toContain("Refreshed snapshot share snapshot-1");
+
+    const replay = await client.callTool({ name, arguments: approvedArgs });
+    expect(replay.isError).toBe(true);
+    expect(firstText(replay)).toMatch(/consumed|already applied/i);
+    const refreshCalls = calls.filter((entry) =>
+      entry.path.endsWith("/snapshot-1/refresh"),
+    );
+    expect(
+      refreshCalls.map((entry) => entry.headers?.["X-Approval-Id"]),
+    ).toEqual([undefined, "apr-1", "apr-1"]);
     await client.close();
   });
 

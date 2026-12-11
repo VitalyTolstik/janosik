@@ -1010,9 +1010,14 @@ export class JanosikClient {
     });
   }
 
-  refreshShare(boardId: string, shareId: string): Promise<BoardShareDto> {
+  refreshShare(
+    boardId: string,
+    shareId: string,
+    approvalId?: string,
+  ): Promise<BoardShareDto> {
     return this.request(apiPath`/boards/${boardId}/shares/${shareId}/refresh`, {
       method: "POST",
+      ...(approvalId !== undefined ? { approvalId } : {}),
     });
   }
 

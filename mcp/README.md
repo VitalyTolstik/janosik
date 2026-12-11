@@ -395,6 +395,10 @@ skip approval when the board policy allows it.
 
 **Shares** (opt-in: `shares`) — `janosik_list_shares`, `janosik_create_share`,
 `janosik_update_share`, `janosik_refresh_share`, `janosik_revoke_share`
+If refreshing a snapshot returns `approval_required`, wait for the existing
+request to be approved. Repeat `janosik_refresh_share` with the same board and
+share IDs and the returned approval ID, for example
+`{"boardId":"board-1","shareId":"share-1","approvalId":"approval-1"}`.
 
 **Activity** — `janosik_board_activity`, `janosik_card_activity`
 
