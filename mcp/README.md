@@ -342,8 +342,19 @@ tool-call retry returns the first result instead of creating a second one.
 
 **Boards** — `janosik_list_boards`, `janosik_get_board`,
 `janosik_create_board`, `janosik_rename_board`, `janosik_archive_board`,
+`janosik_list_deleted_board_items`,
 `janosik_unarchive_board`, `janosik_delete_board`, `janosik_export_board`,
 `janosik_import_board`, `janosik_get_workflow`
+
+Create an empty board by omitting `template`. The shipped IDs are
+`product-launch`, `sprint`, `personal`, `content-calendar`, `hiring`,
+`bug-tracker` and the legacy `starter`. Pass `templateLocale` (`en` or
+`ru`), `templateDate` (`YYYY-MM-DD`), and `templateUtcOffsetMinutes` for the
+same result as in the app. A successful response includes the board ID.
+
+`janosik_list_deleted_board_items` shows deletion and retention times.
+Restore an eligible item from **Board menu → Data & backups → Recently
+deleted → Restore**. Archive is available through the normal archive tools.
 
 On a large board, pass `limit` or `cursor` to `janosik_get_board` to read one
 page at a time instead of the whole aggregate — see **Paginating a large board**

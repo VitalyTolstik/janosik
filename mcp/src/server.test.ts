@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { BOARD_TEMPLATE_IDS } from "@janosik/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1813,7 +1814,7 @@ describe("janosik MCP server", () => {
     // removed the invitation and profile tools (session-only routes);
     // TASK-166.7 added three read-only run tools; TASK-166.8 added the
     // plan/apply pair.
-    expect(names.length).toBe(90);
+    expect(names.length).toBe(91);
     expect(names).toContain("janosik_list_boards");
     expect(names).toContain("janosik_create_card");
     expect(names).toEqual(
@@ -1888,6 +1889,101 @@ describe("janosik MCP server", () => {
       (entry) => entry.path === "/boards" && entry.method === "POST",
     );
     expect(call?.headers?.["Idempotency-Key"]).toBe("create-board-key");
+    await client.close();
+  });
+
+  it("uses the shipped template IDs, calendar, locale and stable create key", async () => {
+    const client = await connect();
+    for (const template of [...BOARD_TEMPLATE_IDS, "starter"]) {
+      const args = {
+        title: "From example",
+        template,
+        templateLocale: "ru",
+        templateDate: "2024-02-29",
+        templateUtcOffsetMinutes: 840,
+        idempotencyKey: "create-from-template",
+      };
+      const result = await client.callTool({
+        name: "janosik_create_board",
+        arguments: args,
+      });
+      expect(result.structuredContent).toMatchObject({ resourceId: "b-new" });
+      expect(calls.at(-1)).toMatchObject({
+        body: {
+          title: args.title,
+          template,
+          templateLocale: "ru",
+          templateDate: "2024-02-29",
+          templateUtcOffsetMinutes: 840,
+        },
+        headers: { "Idempotency-Key": args.idempotencyKey },
+      });
+    }
+    const before = calls.length;
+    for (const invalid of [
+      { template: "unknown" },
+      { template: "sprint", templateDate: "2026-02-29" },
+      { template: "sprint", templateUtcOffsetMinutes: 841 },
+      { templateLocale: "ru" },
+    ]) {
+      const result = await client.callTool({
+        name: "janosik_create_board",
+        arguments: { title: "Bad example", ...invalid },
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(calls).toHaveLength(before);
+    await client.close();
+  });
+
+  it("reads a bounded recently-deleted list in read-only mode", async () => {
+    const item = {
+      type: "cards",
+      id: "deleted-1",
+      title: "Lost card",
+      deletedAt: 1,
+      purgeAt: 2,
+      columnTitle: "Todo",
+    };
+    const fetch = vi.fn((raw: string) =>
+      Promise.resolve(
+        new URL(raw).pathname.includes("/denied/")
+          ? respond({ code: "forbidden" }, 403)
+          : respond({
+              items: [item, { ...item, id: "deleted-2" }],
+              limit: 100,
+              retentionDays: 30,
+              truncated: false,
+            }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect({ readOnly: true });
+    const name = "janosik_list_deleted_board_items";
+    const result = await client.callTool({
+      name,
+      arguments: { boardId: "b1", limit: 1 },
+    });
+    expect(result.structuredContent).toMatchObject({
+      items: [item],
+      count: 1,
+      retentionDays: 30,
+      truncated: true,
+      boardPath: "/board/b1",
+    });
+    const denied = await client.callTool({
+      name,
+      arguments: { boardId: "denied" },
+    });
+    expect(denied.structuredContent).toMatchObject({ status: 403 });
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      "/api/v1/boards/b1/deleted",
+      "/api/v1/boards/denied/deleted",
+    ]);
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).not.toContain(
+      "janosik_restore_deleted_board_item",
+    );
     await client.close();
   });
 

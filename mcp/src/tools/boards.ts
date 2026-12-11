@@ -4,7 +4,13 @@
  * creating a board and import are REST endpoints.
  */
 
-import { boardEpicProgress, LIMITS } from "@janosik/shared";
+import {
+  boardEpicProgress,
+  BOARD_STARTER_LOCALES,
+  BOARD_TEMPLATE_IDS,
+  isValidTemplateDate,
+  LIMITS,
+} from "@janosik/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -19,6 +25,7 @@ import {
   commandFields,
   errorResult,
   fitsResponse,
+  formatTimestamp,
   respond,
   textOnly,
 } from "../format.js";
@@ -222,29 +229,119 @@ export function registerBoardTools(
 
   defineTool(
     server,
+    "janosik_list_deleted_board_items",
+    {
+      title: "Read a board's recently deleted items",
+      description:
+        "Read retained deleted cards, columns, comments and attachments under the board's current permissions. Includes retention dates and whether more rows exist.",
+      inputSchema: {
+        boardId: boardIdSchema,
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(20)
+          .describe("Maximum items to display."),
+        response_format: responseFormatSchema,
+      },
+      annotations: READ,
+    },
+    async ({ boardId, limit, response_format }) => {
+      const result = await client.listDeletedBoardItems(boardId);
+      const boardPath = `/board/${encodeURIComponent(boardId)}`;
+      let size = Math.min(limit, result.items.length);
+      for (;;) {
+        const items = result.items.slice(0, size);
+        const truncated = result.truncated || size < result.items.length;
+        const payload = {
+          items,
+          count: size,
+          limit,
+          retentionDays: result.retentionDays,
+          truncated,
+          boardPath,
+        };
+        const markdown = [
+          `# Recently deleted (${size} shown)`,
+          `Retention: ${result.retentionDays} days.`,
+          ...items.map(
+            (item) =>
+              `- ${item.type} · ${item.title} · \`${item.id}\` · deleted ${formatTimestamp(item.deletedAt)} · purge eligible ${formatTimestamp(item.purgeAt)}`,
+          ),
+          ...(truncated
+            ? [
+                "",
+                "More deleted items exist. Open Recently deleted on the board to inspect the available list.",
+              ]
+            : []),
+        ].join("\n");
+        if (fitsResponse(payload, markdown) || size <= 1)
+          return respond(response_format, payload, markdown);
+        size = Math.floor(size / 2);
+      }
+    },
+  );
+
+  defineTool(
+    server,
     "janosik_create_board",
     {
       title: "Create a Janosik board",
       description:
-        "Create a new empty board with the given title and return it. The " +
-        "new board has no columns yet — add them with janosik_create_column.",
+        "Create an empty board or a board from a shipped Janosik example. Returns the new board ID. Use the same idempotency key and arguments when retrying.",
       inputSchema: {
         title: z
           .string()
           .min(1)
           .max(LIMITS.boardTitle)
           .describe("Board title."),
+        template: z
+          .enum([...BOARD_TEMPLATE_IDS, "starter"])
+          .optional()
+          .describe("Shipped board template. Omit for an empty board."),
+        templateLocale: z
+          .enum(BOARD_STARTER_LOCALES)
+          .optional()
+          .describe("Template content language, default en."),
+        templateDate: z
+          .string()
+          .refine(isValidTemplateDate, "Use a real date in YYYY-MM-DD format.")
+          .optional()
+          .describe("Local creation date in YYYY-MM-DD."),
+        templateUtcOffsetMinutes: z
+          .number()
+          .int()
+          .min(-840)
+          .max(840)
+          .optional()
+          .describe("Minutes east of UTC at creation, default 0."),
         idempotencyKey: idempotencyKeySchema,
         response_format: responseFormatSchema,
       },
       annotations: WRITE,
     },
-    async ({ title, idempotencyKey, response_format }) => {
-      const board = await client.createBoard(title, idempotencyKey);
+    async ({ title, idempotencyKey, response_format, ...example }) => {
+      if (
+        example.template === undefined &&
+        (example.templateLocale !== undefined ||
+          example.templateDate !== undefined ||
+          example.templateUtcOffsetMinutes !== undefined)
+      ) {
+        return errorResult(
+          "Provide template when setting templateLocale, templateDate or templateUtcOffsetMinutes.",
+        );
+      }
+      const board = await client.createBoard(title, idempotencyKey, example);
+      const receipt = { ok: true, resourceId: board.id, approvalId: null };
+      const full = { ...receipt, board };
+      const markdown = renderBoard(board);
+      if (fitsResponse(full, markdown))
+        return respond(response_format, full, markdown);
       return respond(
         response_format,
-        { board, ok: true, resourceId: board.id, approvalId: null },
-        renderBoard(board),
+        { ...receipt, truncated: true, readTool: "janosik_get_board" },
+        `Created board "${board.title}" (\`${board.id}\`). Use janosik_get_board to read the content.`,
       );
     },
   );

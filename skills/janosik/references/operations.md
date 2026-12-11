@@ -117,11 +117,26 @@ by key or title. If there are multiple credible matches, show the card keys
 and their direct links. Resolve access errors before deciding a card is
 missing or creating another one.
 
+## Recover a deleted board item
+
+Use `janosik_list_deleted_board_items` to confirm the exact item, its type
+and `purgeAt`. An archived card is handled with the archive tools. When a
+card or column in Recently deleted needs restoration, give an authorized
+board member its title and board link and point them to **Board menu →
+Data & backups → Recently deleted → Restore**. In Russian, use **Меню
+доски → Данные и бэкапы → Недавно удалённое → Восстановить**. If the
+dialog asks for a destination column, name the intended column. After the
+item is restored, verify it through the focused card/board read. If
+`truncated` is true, the returned rows do not establish that an item is
+absent from the remaining retention window.
+
 ## Structure, cards and labels
 
 - Create/rename boards with their focused tools. Archive old boards for cleanup.
   Create/import are separate REST operations; inspect state before repeating
-  them after an ambiguous failure.
+  them after an ambiguous failure. To create from an example, use the requested
+  shipped template in `janosik_create_board` and pass the project language and
+  local calendar when known. See [the template reference](templates.md).
 - Create, rename, move, duplicate or sort columns as requested. Column order
   affects discovery and the MCP Done check when the board has no configured workflow.
   `janosik_set_column_wip_limit` changes a column setting; do not infer from the

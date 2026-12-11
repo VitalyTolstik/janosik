@@ -282,6 +282,13 @@ response.
 heartbeats and pauses. Use `janosik_list_comment_revisions` for the
 authorized edit history. Pass the known `cardId` and follow `next_cursor`.
 
+**Board examples and deleted items.** To create from a shipped example use
+`template` on `janosik_create_board`. Set `templateLocale`, `templateDate`
+and `templateUtcOffsetMinutes` to match the app's copy and calendar.
+`janosik_list_deleted_board_items` shows recently deleted items and their
+retention. For an eligible restore, open **Board menu → Data & backups →
+Recently deleted → Restore**.
+
 ### Common flows
 
 Tool arguments are ordinary JSON; your client displays the result as text plus

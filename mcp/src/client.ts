@@ -69,7 +69,12 @@ import type {
   UpdateMemberRequest,
   UpdateShareRequest,
 } from "@janosik/shared";
-import type { Board } from "@janosik/shared";
+import type {
+  Board,
+  BoardStarterLocale,
+  BoardTemplateSelection,
+  DeletedBoardItemsDto,
+} from "@janosik/shared";
 import {
   CARD_INTENT_API_HEADER,
   READY_WORK_LIMIT_DEFAULT,
@@ -696,14 +701,24 @@ export class JanosikClient {
     return this.request("/boards", options);
   }
 
+  listDeletedBoardItems(boardId: string): Promise<DeletedBoardItemsDto> {
+    return this.request(apiPath`/boards/${boardId}/deleted`);
+  }
+
   createBoard(
     title: string,
     idempotencyKey: string = newIdempotencyKey(),
+    example: {
+      template?: BoardTemplateSelection;
+      templateLocale?: BoardStarterLocale;
+      templateDate?: string;
+      templateUtcOffsetMinutes?: number;
+    } = {},
   ): Promise<BoardAggregate> {
     const headers = idempotencyHeaders(idempotencyKey);
     return this.request("/boards", {
       method: "POST",
-      body: { title },
+      body: { title, ...example },
       ...(headers !== undefined ? { headers } : {}),
     });
   }
