@@ -15,7 +15,13 @@ import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
 } from "../constants.js";
-import { commandFields, errorResult, respond, textOnly } from "../format.js";
+import {
+  commandFields,
+  errorResult,
+  fitsResponse,
+  respond,
+  textOnly,
+} from "../format.js";
 import { writeSandboxedFile, type FsOptions } from "../fs-policy.js";
 import { blockedIds, sliceBoard, summarizeBoard } from "../project.js";
 import { renderBoard, renderBoardSummaries } from "../render.js";
@@ -415,17 +421,45 @@ export function registerBoardTools(
         envelope as unknown as Parameters<JanosikClient["importBoards"]>[0],
         idempotencyKey,
       );
+      const receipt = {
+        ok: true,
+        resourceId: boards[0]?.id ?? null,
+        approvalId: null,
+      };
+      const count = boards.length;
+      const full = { ...receipt, boards };
+      const markdown = `Imported ${count} board(s).\n\n${boards
+        .map((board) => `- ${board.title} — \`${board.id}\``)
+        .join("\n")}`;
+      if (fitsResponse(full, markdown)) {
+        return respond(response_format, full, markdown);
+      }
+
+      const boardIds: string[] = [];
+      const compact = {
+        ...receipt,
+        count,
+        boardIds,
+        truncated: true,
+        readTool: "janosik_get_board",
+        listTool: "janosik_list_boards",
+      };
+      // The server can allow unlimited boards. Bound even the ID-only receipt.
+      let length = JSON.stringify(compact, null, 2).length + 4;
+      for (const { id } of boards) {
+        length += JSON.stringify(id).length + 6;
+        if (length > CHARACTER_LIMIT) break;
+        boardIds.push(id);
+      }
+      const omitted =
+        boardIds.length < count
+          ? ` Showing the first ${boardIds.length} board IDs.`
+          : "";
       return respond(
         response_format,
-        {
-          boards,
-          ok: true,
-          resourceId: boards[0]?.id ?? null,
-          approvalId: null,
-        },
-        `Imported ${boards.length} board(s).\n\n${boards
-          .map((board) => `- ${board.title} — \`${board.id}\``)
-          .join("\n")}`,
+        compact,
+        `Imported ${count} board(s).${omitted} Use janosik_list_boards to find the imported boards and janosik_get_board to read them.\n\n` +
+          boardIds.map((id) => `- \`${id}\``).join("\n"),
       );
     },
   );

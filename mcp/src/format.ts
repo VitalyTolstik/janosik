@@ -59,6 +59,17 @@ export function respond(
   };
 }
 
+/** Whether the same payload fits both tool response formats. */
+export function fitsResponse(
+  json: Record<string, unknown>,
+  markdown: string,
+): boolean {
+  return (
+    markdown.length <= CHARACTER_LIMIT &&
+    JSON.stringify(json, null, 2).length <= CHARACTER_LIMIT
+  );
+}
+
 /** Extra fields a mutation may return to an agent (ADR §8.5, TASK-166.4). */
 export interface MutationStructuredContent {
   resourceId?: string | null;

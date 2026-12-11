@@ -1764,6 +1764,66 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it.each(["json", "markdown"])(
+    "acknowledges a large import in %s without losing board IDs",
+    async (response_format) => {
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          respond(
+            [
+              {
+                id: "import-one",
+                title: "One",
+                cards: { first: { description: "x".repeat(26_000) } },
+              },
+              { id: "import-two", title: "Two", cards: {} },
+            ],
+            201,
+          ),
+        ),
+      );
+      const client = await connect();
+      const result = await client.callTool({
+        name: "janosik_import_board",
+        arguments: { envelope: {}, response_format },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        ok: true,
+        resourceId: "import-one",
+        count: 2,
+        boardIds: ["import-one", "import-two"],
+        truncated: true,
+        readTool: "janosik_get_board",
+      });
+      expect(firstText(result)).toContain("import-two");
+      expect(firstText(result)).toContain("janosik_get_board");
+      await client.close();
+    },
+  );
+
+  it("returns a bounded receipt even when the import ID list exceeds the limit", async () => {
+    const boards = Array.from({ length: 1_500 }, (_, index) => ({
+      id: `board-${index}-${"x".repeat(20)}`,
+      title: "Imported",
+    }));
+    vi.stubGlobal("fetch", () => Promise.resolve(respond(boards, 201)));
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_import_board",
+      arguments: { envelope: {}, response_format: "json" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      ok: true,
+      resourceId: boards[0]?.id,
+      count: boards.length,
+      truncated: true,
+    });
+    expect(firstText(result).length).toBeLessThanOrEqual(25_000);
+    await client.close();
+  });
+
   it("forwards an idempotency key when creating a share", async () => {
     const client = await connect();
     const args = {
@@ -3497,6 +3557,80 @@ describe("janosik MCP server", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     await client.close();
   });
+
+  it.each([
+    {
+      tool: "janosik_request_approval",
+      response_format: "json",
+      status: "pending",
+    },
+    {
+      tool: "janosik_request_approval",
+      response_format: "markdown",
+      status: "pending",
+    },
+    {
+      tool: "janosik_cancel_approval",
+      response_format: "json",
+      status: "cancelled",
+    },
+    {
+      tool: "janosik_cancel_approval",
+      response_format: "markdown",
+      status: "cancelled",
+    },
+  ])(
+    "returns a compact $status approval receipt in $response_format",
+    async ({ tool, response_format, status }) => {
+      const plan = {
+        schemaVersion: 1,
+        boardId: "b1",
+        commands: [
+          {
+            commandId: "cmd-1",
+            action: { type: "UPDATE_CARD", description: "x".repeat(26_000) },
+          },
+        ],
+      };
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          respond(
+            {
+              id: "apr-1",
+              boardId: "b1",
+              status,
+              summary: "Apply the plan",
+              planHash: "a".repeat(64),
+              plan,
+            },
+            status === "pending" ? 201 : 200,
+          ),
+        ),
+      );
+      const client = await connect();
+      const result = await client.callTool({
+        name: tool,
+        arguments: {
+          boardId: "b1",
+          response_format,
+          ...(status === "pending"
+            ? { kind: "custom", plan }
+            : { approvalId: "apr-1" }),
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        ok: true,
+        resourceId: "apr-1",
+        approvalId: "apr-1",
+        approval: { id: "apr-1", status, planHash: "a".repeat(64) },
+        truncated: true,
+        readTool: "janosik_get_approval",
+      });
+      expect(firstText(result).length).toBeLessThanOrEqual(25_000);
+      await client.close();
+    },
+  );
 
   it("cancels a pending approval", async () => {
     const client = await connect();

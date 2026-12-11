@@ -13,8 +13,14 @@ import { z } from "zod";
 
 import type { ApprovalRequestDto } from "@janosik/shared";
 import type { JanosikClient } from "../client.js";
-import { CHARACTER_LIMIT } from "../constants.js";
-import { bullets, code, formatTimestamp, respond } from "../format.js";
+import {
+  bullets,
+  code,
+  fitsResponse,
+  formatTimestamp,
+  respond,
+  type ResponseFormat,
+} from "../format.js";
 import { documentOutputPathSchema, responseFormatSchema } from "../schemas.js";
 import {
   READ,
@@ -85,6 +91,32 @@ function renderApproval(approval: ApprovalRequestDto): string {
   ].join("\n");
 }
 
+/** Keep a useful receipt when the full plan is too large for a tool reply. */
+function respondApproval(
+  format: ResponseFormat,
+  approval: ApprovalRequestDto,
+  fields: Record<string, unknown>,
+  hint = "",
+) {
+  const full = { ...fields, approval };
+  const markdown = renderApproval(approval) + hint;
+  if (fitsResponse(full, markdown)) return respond(format, full, markdown);
+
+  const { id, boardId, status, planHash, expiresAt, runId } = approval;
+  return respond(
+    format,
+    {
+      ...fields,
+      approval: { id, boardId, status, planHash, expiresAt, runId },
+      truncated: true,
+      readTool: "janosik_get_approval",
+    },
+    `# Approval ${code(id)}\n- status: **${status}**\n- planHash: ${code(planHash)}` +
+      "\n\nThe full plan exceeds the response limit. Use janosik_get_approval to inspect it." +
+      hint,
+  );
+}
+
 function renderApprovals(approvals: ApprovalRequestDto[]): string {
   if (approvals.length === 0) return "# Approvals\n\n_(none)_";
   return [
@@ -143,7 +175,11 @@ export function registerApprovalTools(
         ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
         plan: plan as never,
       });
-      return respond(response_format, { approval }, renderApproval(approval));
+      return respondApproval(response_format, approval, {
+        ok: true,
+        resourceId: approval.id,
+        approvalId: approval.id,
+      });
     },
   );
 
@@ -268,37 +304,11 @@ export function registerApprovalTools(
       const pendingHint = waited
         ? ""
         : "\n\nStill pending at last check. Call janosik_wait_for_decision again; do not apply the plan.";
-      const payload = { approval, waited };
-      const markdown = renderApproval(approval) + pendingHint;
-      if (
-        JSON.stringify(payload, null, 2).length <= CHARACTER_LIMIT &&
-        markdown.length <= CHARACTER_LIMIT
-      ) {
-        return respond(response_format, payload, markdown);
-      }
-
-      const {
-        id,
-        boardId: approvalBoardId,
-        status,
-        planHash,
-        expiresAt,
-        runId,
-      } = approval;
-      const compactApproval = {
-        id,
-        boardId: approvalBoardId,
-        status,
-        planHash,
-        expiresAt,
-        runId,
-      };
-      return respond(
+      return respondApproval(
         response_format,
-        { approval: compactApproval, waited, truncated: true },
-        `# Approval ${code(id)}\n- status: **${status}**\n- planHash: ${code(planHash)}` +
-          "\n\nThe full plan exceeds the response limit. Use janosik_get_approval to inspect it." +
-          pendingHint,
+        approval,
+        { waited },
+        pendingHint,
       );
     },
   );
@@ -319,7 +329,11 @@ export function registerApprovalTools(
     },
     async ({ boardId, approvalId, response_format }) => {
       const approval = await client.cancelApproval(boardId, approvalId);
-      return respond(response_format, { approval }, renderApproval(approval));
+      return respondApproval(response_format, approval, {
+        ok: true,
+        resourceId: approval.id,
+        approvalId: approval.id,
+      });
     },
   );
 }
