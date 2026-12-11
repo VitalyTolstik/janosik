@@ -1138,7 +1138,8 @@ describe("MCP Streamable HTTP gateway", () => {
       upstreamClosed = true;
     };
     const running = await startGateway(upstream, {
-      maxConcurrentBodyReadsPerToken: 2,
+      maxConcurrentBodyReadsPerToken: 1,
+      maxConcurrentBodyReads: 1,
     });
     const sessionId = await initialize(running, ALPHA);
     const pending = rpc(
@@ -1162,6 +1163,14 @@ describe("MCP Streamable HTTP gateway", () => {
         ),
       ).toBe(true),
     );
+    const busy = await rpc(
+      running,
+      ALPHA,
+      { jsonrpc: "2.0", id: 45, method: "tools/list" },
+      sessionId,
+    );
+    expect(busy.status).toBe(503);
+    expect(busy.json).toMatchObject({ error: "body_busy" });
     const cancellation = await rpc(
       running,
       ALPHA,

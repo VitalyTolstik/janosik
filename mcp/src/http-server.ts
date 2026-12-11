@@ -55,6 +55,8 @@ const RETRY_AFTER_SESSION_LIMIT = "5";
 const RETRY_AFTER_AUTH = "5";
 const RETRY_AFTER_SHUTDOWN = "1";
 const RETRY_AFTER_READY = "5";
+const CANCEL_NOTIFICATION_MAX_BYTES = 4 * 1024;
+const CANCEL_NOTIFICATION_BODY_TIMEOUT_MS = 1_000;
 
 class GatewayHttpError extends Error {
   constructor(
@@ -363,6 +365,9 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     config.maxConcurrentBodyReadsPerToken,
     config.maxConcurrentBodyReads,
   );
+  // An authenticated cancellation arrives as a second POST while its
+  // request still occupies a regular body slot.
+  const cancellationBodyReads = new TenantConcurrencyGate(1, 32);
   const initBodyReads = new TenantConcurrencyGate(
     config.maxConcurrentInitBodyReadsPerIp,
     config.maxConcurrentInitBodyReads,
@@ -476,15 +481,16 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     req: IncomingMessage,
     limit: number,
     scope: "initialize" | "session",
+    deadlineMs = config.bodyReadTimeoutMs,
   ): Promise<unknown> {
     let timedOut = false;
     let timer: NodeJS.Timeout | undefined;
-    if (config.bodyReadTimeoutMs > 0) {
+    if (deadlineMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
         logger.warn("body_read_timeout", { scope });
         req.destroy(new Error("body_read_timeout"));
-      }, config.bodyReadTimeoutMs);
+      }, deadlineMs);
       timer.unref?.();
     }
     try {
@@ -939,16 +945,51 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         );
       }
 
-      const bodySlot =
-        method === "POST"
-          ? acquireBodySlot(bodyReads, `token:${session.tokenHash}`)
-          : undefined;
+      let bodySlot: BodySlot | undefined;
+      let saturation: GatewayHttpError | undefined;
+      if (method === "POST") {
+        const key = `token:${session.tokenHash}`;
+        try {
+          bodySlot = acquireBodySlot(bodyReads, key);
+        } catch (error) {
+          if (
+            !(error instanceof GatewayHttpError) ||
+            error.code !== "body_busy"
+          ) {
+            throw error;
+          }
+          const declared = Number(
+            headerString(req.headers["content-length"]) ?? "0",
+          );
+          if (declared > CANCEL_NOTIFICATION_MAX_BYTES) throw error;
+          saturation = error;
+          bodySlot = acquireBodySlot(cancellationBodyReads, key);
+        }
+      }
       manager.begin(session);
       try {
         const body =
           method === "POST"
-            ? await readBodyWithDeadline(req, config.maxBodyBytes, "session")
+            ? await readBodyWithDeadline(
+                req,
+                saturation
+                  ? Math.min(CANCEL_NOTIFICATION_MAX_BYTES, config.maxBodyBytes)
+                  : config.maxBodyBytes,
+                "session",
+                saturation
+                  ? Math.min(
+                      CANCEL_NOTIFICATION_BODY_TIMEOUT_MS,
+                      config.bodyReadTimeoutMs ||
+                        CANCEL_NOTIFICATION_BODY_TIMEOUT_MS,
+                    )
+                  : config.bodyReadTimeoutMs,
+              )
             : undefined;
+        const cancellation =
+          method === "POST"
+            ? CancelledNotificationSchema.safeParse(body)
+            : undefined;
+        if (saturation && !cancellation?.success) throw saturation;
         if (Array.isArray(body)) {
           throw new GatewayHttpError(
             400,
@@ -962,9 +1003,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
             try {
               await session.transport.handleRequest(req, res, body);
               if (res.statusCode === 202) {
-                const cancellation =
-                  CancelledNotificationSchema.safeParse(body);
-                const requestId = cancellation.data?.params.requestId;
+                const requestId = cancellation?.data?.params.requestId;
                 if (requestId !== undefined) {
                   // The SDK aborts the tool and suppresses its reply. Close
                   // that request's POST stream so its admission slot can drain.
