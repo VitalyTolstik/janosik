@@ -420,7 +420,15 @@ human, session-only action.
 multi-step edit as a dry run (canonical `planHash`, diff, warnings, conflicts),
 then apply exactly those commands and that hash atomically. A destructive plan
 needs a human approval and is then applied once; 100 commands / 50 card creates
-is the per-plan limit.
+is the per-plan limit. Large previews return a `previewId` and `planHash`
+instead of repeating the whole plan. To inspect changes, call
+`janosik_plan_changes` with that ID and `section: "diff"`, `"conflicts"`,
+`"warnings"` or `"commands"`. Continue with `nextOffset`. If a single
+item is too large, join its `itemJson` fragments using `nextItemOffset`
+before moving to the next item. Apply with the same `previewId` and
+`planHash` in the same MCP connection. A reference expires after 10 minutes
+or may be evicted under load. Run the preview again when it is unavailable.
+With local writes enabled, pass a new `outputPath` to save the complete JSON.
 
 **Runs** — `janosik_list_runs`, `janosik_get_run`,
 `janosik_preview_run_revert`. A run groups a PAT batch, a single destructive

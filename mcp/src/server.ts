@@ -109,7 +109,7 @@ const GROUPS: Record<
   sessions: (server, client) => registerSessionTools(server, client),
   approvals: (server, client, config) =>
     registerApprovalTools(server, client, config),
-  plans: (server, client) => registerPlanTools(server, client),
+  plans: (server, client, config) => registerPlanTools(server, client, config),
   runs: (server, client, config) => registerRunTools(server, client, config),
   members: (server, client) => registerMemberTools(server, client),
   shares: (server, client, config) =>

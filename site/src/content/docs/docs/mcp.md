@@ -205,6 +205,13 @@ repeat the same call with `approvalId`. The per-plan limit is 100 commands and
 plans — there is no cross-plan atomicity. An applied plan creates one
 `kind: "plan"` run.
 
+For a large preview, keep the returned `previewId` and `planHash`. Inspect
+`diff`, `conflicts`, `warnings` or `commands` with `janosik_plan_changes`
+using that ID as `previewId` and the section name as `section`. Then apply
+with `previewId` and `planHash` in the same MCP connection. The reference
+lasts up to 10 minutes. If it expires or is evicted, run the preview again.
+When local writes are enabled, `outputPath` saves the complete preview JSON.
+
 Every PAT batch, every single destructive PAT command and every PAT plan apply
 creates one board-scoped **run**. `janosik_list_runs` and `janosik_get_run`
 show what an agent changed, with the token, session, command range and

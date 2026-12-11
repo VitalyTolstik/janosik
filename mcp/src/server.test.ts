@@ -4074,6 +4074,174 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it.each(["json", "markdown"])(
+    "inspects and applies a 100-command preview without resending the plan (%s)",
+    async (response_format) => {
+      const client = await connect();
+      const commands = Array.from({ length: 50 }, (_, index) => [
+        {
+          commandId: `add-${index}`,
+          action: {
+            type: "ADD_CARD",
+            newCardId: `card-${index}`,
+            columnId: "col1",
+            title: `Card ${index}`,
+          },
+        },
+        {
+          commandId: `edit-${index}`,
+          action: {
+            type: "UPDATE_CARD",
+            cardId: `card-${index}`,
+            description: "x".repeat(900),
+          },
+        },
+      ]).flat();
+      const boardId = "b1";
+      const planTool = "janosik_plan_changes";
+      const applyTool = "janosik_apply_plan";
+      const clientRunId = "large-plan-1";
+      const preview = await client.callTool({
+        name: planTool,
+        arguments: { boardId, commands, clientRunId, response_format },
+      });
+      expect(preview.isError).toBeFalsy();
+      expect(preview.structuredContent).toMatchObject({
+        commandCount: 100,
+        cardCreates: 50,
+        canApply: true,
+        truncated: true,
+        sections: { commands: 100, diff: 1, conflicts: 0 },
+        clientRunId,
+      });
+      const { previewId, planHash } = preview.structuredContent as {
+        previewId: string;
+        planHash: string;
+      };
+      expect(firstText(preview).length).toBeLessThan(25_000);
+      const diff = await client.callTool({
+        name: planTool,
+        arguments: { boardId, previewId, section: "diff" },
+      });
+      expect(diff.structuredContent).toMatchObject({
+        items: [
+          {
+            touch: "card:k1",
+            before: { title: "First" },
+            after: { title: "Second" },
+          },
+        ],
+        nextOffset: null,
+      });
+      const retrieved: unknown[] = [];
+      let offset: number | null = 0;
+      do {
+        const batch = await client.callTool({
+          name: planTool,
+          arguments: { boardId, previewId, section: "commands", offset },
+        });
+        expect(batch.isError).toBeFalsy();
+        expect(firstText(batch).length).toBeLessThanOrEqual(25_000);
+        const page = batch.structuredContent as {
+          items: unknown[];
+          nextOffset: number | null;
+        };
+        retrieved.push(...page.items);
+        offset = page.nextOffset;
+      } while (offset !== null && retrieved.length < commands.length);
+      expect(retrieved).toEqual(commands);
+      const mismatched = await client.callTool({
+        name: applyTool,
+        arguments: { boardId, previewId, planHash: "0".repeat(64) },
+      });
+      expect(mismatched.isError).toBe(true);
+      expect(mismatched.structuredContent).toMatchObject({
+        code: "approval_mismatch",
+      });
+
+      const otherConnection = await connect();
+      const foreign = await otherConnection.callTool({
+        name: planTool,
+        arguments: { boardId, previewId, section: "commands" },
+      });
+      expect(foreign.structuredContent).toMatchObject({
+        code: "preview_unavailable",
+      });
+      await otherConnection.close();
+
+      const applied = await client.callTool({
+        name: applyTool,
+        arguments: { boardId, previewId, planHash, approvalId: "apr-1" },
+      });
+      expect(applied.structuredContent).toMatchObject({
+        ok: true,
+        commandCount: 100,
+        planHash,
+      });
+      const writes = calls.filter(
+        (entry) => entry.path === "/boards/b1/plans/apply",
+      );
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.body).toMatchObject({
+        commands,
+        planHash,
+        clientRunId,
+      });
+      expect(writes[0]?.headers?.["X-Approval-Id"]).toBe("apr-1");
+      expect(
+        calls.filter((entry) => entry.path === "/boards/b1/plans"),
+      ).toHaveLength(1);
+      await client.close();
+    },
+  );
+
+  it("returns exact JSON fragments for a single preview command over the budget", async () => {
+    const client = await connect();
+    const name = "janosik_plan_changes";
+    const command = {
+      commandId: "oversized-command",
+      action: {
+        type: "UPDATE_CARD",
+        cardId: "k1",
+        description: '"\\Ж'.repeat(7_000),
+      },
+    };
+    const initial = await client.callTool({
+      name,
+      arguments: { boardId: "b1", commands: [command] },
+    });
+    const { previewId } = initial.structuredContent as { previewId: string };
+    expect(typeof previewId).toBe("string");
+    let itemOffset: number | null = 0;
+    let combined = "";
+    do {
+      const page = await client.callTool({
+        name,
+        arguments: {
+          boardId: "b1",
+          previewId,
+          section: "commands",
+          offset: 0,
+          itemOffset,
+        },
+      });
+      expect(page.isError).toBeFalsy();
+      expect(firstText(page).length).toBeLessThanOrEqual(25_000);
+      const part = page.structuredContent as {
+        itemJson: string;
+        nextItemOffset: number | null;
+      };
+      expect(part.itemJson.length).toBeGreaterThan(0);
+      combined += part.itemJson;
+      itemOffset = part.nextItemOffset;
+    } while (
+      itemOffset !== null &&
+      combined.length <= JSON.stringify(command).length
+    );
+    expect(JSON.parse(combined)).toEqual(command);
+    await client.close();
+  });
+
   it("passes approvalId on a plan apply and keeps the plan hash", async () => {
     const client = await connect();
     const commands = [
