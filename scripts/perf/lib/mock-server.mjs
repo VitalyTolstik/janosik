@@ -230,7 +230,10 @@ export async function startMockServer({
       const result = applyCommand(board, body, user);
       return send(response, result.status, result.body);
     }
-    return send(response, 404, { message: "not found" });
+    return send(response, 404, {
+      code: "route_not_found",
+      message: "The mock does not expose this board route.",
+    });
   }
 
   function applyCommand(board, body, user) {

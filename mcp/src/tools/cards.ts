@@ -4,6 +4,7 @@
  * date / cover, and search. Every write is one or more command-log actions.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -20,12 +21,14 @@ import {
   READY_WORK_HOLD_MAX_MS,
   READY_WORK_HOLD_MIN_MS,
   type Board,
+  type BoardCardLookupQuery,
   type Card,
   type CardContextDto,
   type ReadyCardDto,
   workflowDoneColumnIds,
   workflowInitialColumnId,
 } from "@janosik/shared";
+import { linkTarget, parseBoardReference } from "../board-reference.js";
 import type {
   BatchCommandItem,
   JanosikClient,
@@ -34,6 +37,7 @@ import type {
 import {
   ApiError,
   RATE_LIMIT_MAX_ATTEMPTS,
+  isMissingReadRoute,
   isRateLimited,
   isTransientNetworkError,
   isVersionConflict,
@@ -44,6 +48,7 @@ import {
   batchCommandFields,
   commandFields,
   errorResult,
+  fitsResponse,
   respond,
   textOnly,
 } from "../format.js";
@@ -76,19 +81,23 @@ import {
   type DocumentOutputOptions,
 } from "./helpers.js";
 
-/** Parse a due date into Unix ms, or `undefined` to clear it. */
-function parseDueDate(
-  value: string | number | null | undefined,
-): number | undefined {
+const DATE_ONLY = z.string().date();
+const ISO_CLOCK_WITH_ZONE =
+  /^T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/i;
+const DUE_DATE_FORMAT =
+  "Use YYYY-MM-DD (midnight UTC) or ISO-8601 date-time with a zone, e.g. 2026-11-01T09:00:00Z.";
+
+function parseDueDate(value: string | null | undefined): number | undefined {
   if (value === null || value === undefined) return undefined;
-  if (typeof value === "number") return value;
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) {
-    throw new Error(
-      `Invalid due date "${value}". Use an ISO-8601 string, e.g. 2026-11-01T09:00:00Z.`,
-    );
+  const date = value.slice(0, 10);
+  const time = value.slice(10);
+  if (
+    !DATE_ONLY.safeParse(date).success ||
+    (time !== "" && !ISO_CLOCK_WITH_ZONE.test(time))
+  ) {
+    throw new Error(`Invalid due date. ${DUE_DATE_FORMAT}`);
   }
-  return ms;
+  return Date.parse(time === "" ? `${date}T00:00:00Z` : value);
 }
 
 /** Characters of a card description shown by `search_cards` in full mode. */
@@ -153,7 +162,7 @@ async function dodBlock(
 export function registerCardTools(
   server: McpServer,
   client: JanosikClient,
-  output: DocumentOutputOptions,
+  output: DocumentOutputOptions & { appBase: string },
 ) {
   defineTool(
     server,
@@ -183,10 +192,7 @@ export function registerCardTools(
         assigneeId: idSchema
           .optional()
           .describe("Assignee user id (see janosik_list_members)."),
-        dueDate: z
-          .string()
-          .optional()
-          .describe("Due date, ISO-8601 (e.g. 2026-11-01T09:00:00Z)."),
+        dueDate: z.string().optional().describe(DUE_DATE_FORMAT),
         epicId: idSchema
           .nullable()
           .optional()
@@ -349,24 +355,43 @@ export function registerCardTools(
     },
     async (args) => {
       const { boardId, cardId } = args;
-      const board = await client.getBoard(boardId);
-      const card = Object.hasOwn(board.cards, cardId)
-        ? board.cards[cardId]
-        : undefined;
+      const view = await client.getBoardCardView(boardId, cardId);
+      let card: Card | undefined;
+      let context: Parameters<typeof renderCard>[1];
+      let column: { id: string; title: string } | undefined;
+      if (view === undefined) {
+        const board = await client.getBoard(boardId);
+        card = Object.hasOwn(board.cards, cardId)
+          ? board.cards[cardId]
+          : undefined;
+        context = board;
+        column = findCardLocation(board, cardId)?.column;
+      } else {
+        card = view.detail?.card;
+        context = view.summary;
+        const currentColumnId = view.detail?.columnId;
+        if (currentColumnId !== undefined && card?.archivedAt === undefined) {
+          column = view.summary.columns.find(
+            (entry) => entry.id === currentColumnId,
+          );
+        }
+      }
       if (!card) return cardNotFound(cardId, boardId);
-      const location = findCardLocation(board, cardId);
-      const cardPath = privateCardPath(boardId, cardId, card.issueKey);
+      const cardPath =
+        output.appBase + privateCardPath(boardId, cardId, card.issueKey);
       return respondDocument(
         output,
         args,
         {
           card,
           cardPath,
-          columnId: location?.column.id ?? null,
-          columnTitle: location?.column.title ?? null,
+          columnId: column?.id ?? null,
+          columnTitle: column?.title ?? null,
         },
         () =>
-          renderCard(card, board) + "\n\nApp path: " + JSON.stringify(cardPath),
+          renderCard(card, context) +
+          "\n\nApp path: " +
+          JSON.stringify(cardPath),
       );
     },
   );
@@ -1147,7 +1172,7 @@ export function registerCardTools(
         dueDate: z
           .string()
           .nullable()
-          .describe("ISO-8601 date/time, or null to clear the due date."),
+          .describe(`${DUE_DATE_FORMAT} Pass null to clear the due date.`),
         expectedVersion: expectedVersionSchema,
       },
       annotations: WRITE,
@@ -1366,109 +1391,109 @@ export function registerCardTools(
       annotations: READ,
     },
     async (args) => {
-      const boards = args.boardId
-        ? [await client.getBoard(args.boardId)]
-        : await loadBoards(client);
-      const needle = args.query?.trim().toLowerCase();
-      // Comment text is not in the board aggregate, so a query also asks the
-      // server which cards match (TASK-157, D11). Best-effort: an older
-      // instance without the search route falls back to title/description/
-      // checklist matching below.
-      const serverText =
-        needle && args.query
-          ? await loadTextMatches(client, boards, args.query.trim())
-          : new Map<string, Set<string>>();
-      const matches: Array<{ board: Board; card: Card; column: string }> = [];
-      const matchesFilters = (card: Card, boardId: string): boolean =>
-        !(args.labelId && !card.labelIds.includes(args.labelId)) &&
-        !(args.priority && (card.priority ?? "medium") !== args.priority) &&
-        !(args.assigneeId && card.assigneeId !== args.assigneeId) &&
-        (!needle || matchesText(card, boardId, needle, serverText));
-
-      // Reserve the first slot for an exact key before text matches can fill
-      // the result limit. Keep the existing board/column order for the rest.
-      let exactCardId: string | undefined;
-      if (needle) {
-        for (const board of boards) {
-          const card = Object.values(board.cards).find(
-            (entry) => entry.issueKey?.toLowerCase() === needle,
-          );
-          if (!card || !matchesFilters(card, board.id)) continue;
-          const column =
-            card.archivedAt === undefined
-              ? board.columns.find((entry) => entry.cardIds.includes(card.id))
-                  ?.title
-              : args.include_archived
-                ? "(archived)"
-                : undefined;
-          if (!column) continue;
-          matches.push({ board, card, column });
-          exactCardId = card.id;
-          break;
-        }
+      const reference = parseBoardReference(args.query);
+      const target = reference
+        ? linkTarget(reference.params, "card", "cardKey")
+        : undefined;
+      if (reference && !target)
+        return errorResult("This link does not identify a card.");
+      if (reference && args.boardId && args.boardId !== reference.boardId) {
+        return errorResult(
+          "The link names a different board from boardId. Use the same board for both.",
+        );
       }
-
-      // A labelled break stops the whole scan once `limit` is reached.
-      search: for (const board of boards) {
-        if (matches.length >= args.limit) break;
-        for (const column of board.columns) {
-          for (const cardId of column.cardIds) {
-            const card = board.cards[cardId];
-            if (
-              !card ||
-              card.id === exactCardId ||
-              !matchesFilters(card, board.id)
-            )
-              continue;
-            matches.push({ board, card, column: column.title });
-            if (matches.length >= args.limit) break search;
-          }
-        }
-        // Archiving takes a card out of its column, so archived cards are
-        // only reachable through the card map.
-        if (args.include_archived) {
-          for (const card of Object.values(board.cards)) {
-            if (
-              card.archivedAt === undefined ||
-              card.id === exactCardId ||
-              !matchesFilters(card, board.id)
-            ) {
-              continue;
-            }
-            matches.push({ board, card, column: "(archived)" });
-            if (matches.length >= args.limit) break search;
-          }
-        }
-      }
-
-      const results = matches.map(({ board, card, column }) => ({
-        id: card.id,
-        ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
-        title: card.title,
-        boardId: board.id,
-        boardTitle: board.title,
-        column,
-        priority: card.priority ?? "medium",
-        assigneeId: card.assigneeId ?? null,
-        dueDate: card.dueDate ?? null,
-        archived: card.archivedAt !== undefined,
-        ...(args.detail === "full"
-          ? {
-              description: descriptionSnippet(card.description),
-              descriptionChars: card.description?.length ?? 0,
-            }
+      const boardId = reference?.boardId ?? args.boardId;
+      const boardIds = boardId
+        ? [boardId]
+        : (await client.listBoards()).map(({ id }) => id);
+      const query =
+        target === undefined ? args.query?.trim() || undefined : undefined;
+      const options: BoardCardLookupQuery = {
+        ...(query !== undefined ? { query } : {}),
+        ...(target?.issueKey !== undefined
+          ? { issueKey: target.issueKey }
           : {}),
+        ...(target?.id !== undefined ? { cardId: target.id } : {}),
+        ...(args.labelId !== undefined ? { labelId: args.labelId } : {}),
+        ...(args.priority !== undefined ? { priority: args.priority } : {}),
+        ...(args.assigneeId !== undefined
+          ? { assigneeId: args.assigneeId }
+          : {}),
+        includeArchived: args.include_archived || target !== undefined,
+        includeDescription: args.detail === "full",
+        limit: target !== undefined ? 1 : args.limit,
+      };
+
+      const hits: Awaited<ReturnType<typeof legacySearchBoard>> = [];
+      const preferred: typeof hits = [];
+      const needle = query?.toLowerCase();
+      for (
+        let index = 0;
+        index < boardIds.length;
+        index += SEARCH_CONCURRENCY
+      ) {
+        const batch = boardIds.slice(index, index + SEARCH_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async (id) => {
+            try {
+              return (await client.searchCardFaces(id, options)).results;
+            } catch (error) {
+              if (!isMissingReadRoute(error)) throw error;
+              return legacySearchBoard(client, id, options);
+            }
+          }),
+        );
+        for (const result of results.flat()) {
+          if (
+            needle !== undefined &&
+            (result.issueKey?.toLowerCase() === needle || result.id === query)
+          ) {
+            if (preferred.length < options.limit) preferred.push(result);
+          } else if (hits.length < options.limit) {
+            hits.push(result);
+          }
+        }
+        if (
+          preferred.length >= options.limit ||
+          (!needle && hits.length >= options.limit)
+        )
+          break;
+      }
+      const selected = [...preferred, ...hits].slice(0, options.limit);
+      const results = selected.map((entry) => ({
+        ...entry,
+        cardPath:
+          output.appBase +
+          privateCardPath(entry.boardId, entry.id, entry.issueKey),
       }));
-      const markdown =
-        results.length === 0
-          ? "No cards matched."
-          : `# ${results.length} card(s)\n\n${results
-              .map(
-                (card) =>
-                  `- ${card.issueKey !== undefined ? `${card.issueKey} ` : ""}${card.title} — ${card.boardTitle} › ${card.column} — \`${card.id}\``,
-              )
-              .join("\n")}`;
-      return respond(args.response_format, { results }, markdown);
+      let size = results.length;
+      for (;;) {
+        const page = results.slice(0, size);
+        const truncated = size < results.length;
+        const markdown =
+          page.length === 0
+            ? "No cards matched."
+            : `# ${page.length} card(s)\n\n${page
+                .map(
+                  (card) =>
+                    `- ${card.issueKey !== undefined ? `${card.issueKey} ` : ""}${card.title} — ${card.boardTitle} › ${card.column} — \`${card.id}\``,
+                )
+                .join("\n")}`;
+        const payload = truncated
+          ? { results: page, truncated: true }
+          : { results: page };
+        if (fitsResponse(payload, markdown) || size <= 1) {
+          return respond(
+            args.response_format,
+            payload,
+            markdown +
+              (truncated
+                ? "\n\nSome matches exceed the response limit. Narrow the query or filters."
+                : ""),
+          );
+        }
+        size = Math.floor(size / 2);
+      }
     },
   );
 
@@ -1579,30 +1604,81 @@ export function registerCardTools(
       },
       annotations: READ,
     },
-    async ({ boardId, timeoutMs, pollMs, response_format }) => {
+    async ({ boardId, timeoutMs, pollMs, response_format }, callerSignal) => {
       const deadline = Date.now() + timeoutMs;
+      // Zero means one snapshot, with a bounded HTTP budget even on an older server.
+      const deadlineSignal = AbortSignal.timeout(
+        timeoutMs || READY_SNAPSHOT_MIN_TIMEOUT_MS,
+      );
+      const signal = AbortSignal.any([callerSignal, deadlineSignal]);
       let since: number | undefined;
       try {
-        if (boardId !== undefined) {
-          let first = true;
-          for (;;) {
-            // `timeoutMs: 0` still performs one initial snapshot; after that
-            // the deadline is re-checked before every request and sleep.
-            if (!first && Date.now() >= deadline) break;
-            const remaining = deadline - Date.now();
-            const ready = await readyWithRetry(
-              client,
-              boardId,
-              {
-                limit: 1,
-                waitMs: remaining > 0 ? readyHoldMs(remaining) : 0,
-                ...(since !== undefined ? { since } : {}),
-              },
-              deadline,
-            );
-            first = false;
-            if (ready !== undefined) {
-              since = ready.seq;
+        try {
+          if (boardId !== undefined) {
+            let first = true;
+            for (;;) {
+              // `timeoutMs: 0` still performs one initial snapshot; after that
+              // the deadline is re-checked before every request and sleep.
+              if (!first && Date.now() >= deadline) break;
+              const remaining = deadline - Date.now();
+              const ready = await readyWithRetry(
+                client,
+                boardId,
+                {
+                  limit: 1,
+                  waitMs: remaining > 0 ? readyHoldMs(remaining) : 0,
+                  ...(since !== undefined ? { since } : {}),
+                },
+                deadline,
+                signal,
+              );
+              first = false;
+              if (ready !== undefined) {
+                since = ready.seq;
+                const result = ready.cards[0];
+                if (result !== undefined) {
+                  return respond(
+                    response_format,
+                    { card: waitResult(result) },
+                    `# Work available\n\n- ${result.title} — ${result.boardTitle} › ${result.columnTitle} — \`${result.id}\``,
+                  );
+                }
+                const left = deadline - Date.now();
+                if (left <= 0) break;
+                // An archived board still ends with `null` at the caller's
+                // deadline, preserving the pre-TASK-200.2 contract.
+                await sleep(
+                  Math.min(
+                    ready.archived
+                      ? crossBoardPollMs(pollMs)
+                      : readyChangePauseMs(),
+                    left,
+                  ),
+                  undefined,
+                  { signal },
+                );
+                if (Date.now() >= deadline) break;
+                continue;
+              }
+              // `204`: the server consumed its hold. Loop only if the caller
+              // still has time; never issue a request after the deadline.
+              const left = deadline - Date.now();
+              if (left <= 0) break;
+              await sleep(Math.min(readyChangePauseMs(), left), undefined, {
+                signal,
+              });
+              if (Date.now() >= deadline) break;
+            }
+          } else {
+            let first = true;
+            for (;;) {
+              if (!first && Date.now() >= deadline) break;
+              const ready = await crossBoardReadyWithRetry(
+                client,
+                deadline,
+                signal,
+              );
+              first = false;
               const result = ready.cards[0];
               if (result !== undefined) {
                 return respond(
@@ -1611,58 +1687,31 @@ export function registerCardTools(
                   `# Work available\n\n- ${result.title} — ${result.boardTitle} › ${result.columnTitle} — \`${result.id}\``,
                 );
               }
-              const left = deadline - Date.now();
-              if (left <= 0) break;
-              // An archived board still ends with `null` at the caller's
-              // deadline, preserving the pre-TASK-200.2 contract.
+              const remaining = deadline - Date.now();
+              if (remaining <= 0) break;
               await sleep(
-                Math.min(
-                  ready.archived
-                    ? crossBoardPollMs(pollMs)
-                    : readyChangePauseMs(),
-                  left,
-                ),
+                Math.min(crossBoardPollMs(pollMs), remaining),
+                undefined,
+                { signal },
               );
               if (Date.now() >= deadline) break;
-              continue;
             }
-            // `204`: the server consumed its hold. Loop only if the caller
-            // still has time; never issue a request after the deadline.
-            const left = deadline - Date.now();
-            if (left <= 0) break;
-            await sleep(Math.min(readyChangePauseMs(), left));
-            if (Date.now() >= deadline) break;
           }
-        } else {
-          let first = true;
-          for (;;) {
-            if (!first && Date.now() >= deadline) break;
-            const ready = await crossBoardReadyWithRetry(client, deadline);
-            first = false;
-            const result = ready.cards[0];
-            if (result !== undefined) {
-              return respond(
-                response_format,
-                { card: waitResult(result) },
-                `# Work available\n\n- ${result.title} — ${result.boardTitle} › ${result.columnTitle} — \`${result.id}\``,
-              );
-            }
-            const remaining = deadline - Date.now();
-            if (remaining <= 0) break;
-            await sleep(Math.min(crossBoardPollMs(pollMs), remaining));
-            if (Date.now() >= deadline) break;
-          }
+        } catch (error) {
+          if (!missingReadyEndpoint(error)) throw error;
+          // Older server: preserve the original full-board loop. It is the
+          // documented compatibility path, not the normal idle path.
+          return await legacyWaitForWork(client, {
+            deadline,
+            pollMs,
+            signal,
+            response_format,
+            ...(boardId !== undefined ? { boardId } : {}),
+          });
         }
       } catch (error) {
-        if (!missingReadyEndpoint(error)) throw error;
-        // Older server: preserve the original full-board loop. It is the
-        // documented compatibility path, not the normal idle path.
-        return legacyWaitForWork(client, {
-          deadline,
-          pollMs,
-          response_format,
-          ...(boardId !== undefined ? { boardId } : {}),
-        });
+        callerSignal.throwIfAborted();
+        if (!deadlineSignal.aborted) throw error;
       }
       return respond(
         response_format,
@@ -1723,12 +1772,6 @@ const READY_SNAPSHOT_MAX_TIMEOUT_MS = 30_000;
 /** Leave room for the server to answer before the caller deadline. */
 const READY_HOLD_WAIT_MARGIN_MS = 250;
 
-function snapshotHttpTimeout(deadline: number): number {
-  const left = deadline - Date.now();
-  if (left <= 0) return READY_SNAPSHOT_MIN_TIMEOUT_MS;
-  return Math.max(1, Math.min(left, READY_SNAPSHOT_MAX_TIMEOUT_MS));
-}
-
 /**
  * A long-poll whose HTTP budget expired is not a transient socket failure:
  * retrying it would exceed the tool's deadline. `isTransientNetworkError`
@@ -1754,6 +1797,7 @@ function retryableReadyError(error: unknown): boolean {
 async function readyCallWithRetry<T>(
   call: () => Promise<T>,
   deadline: number,
+  signal: AbortSignal,
 ): Promise<T> {
   let attempt = 0;
   for (;;) {
@@ -1773,7 +1817,7 @@ async function readyCallWithRetry<T>(
       const remaining = deadline - Date.now();
       if (remaining <= 0 || delay >= remaining) throw error;
       attempt += 1;
-      await sleep(delay);
+      await sleep(delay, undefined, { signal });
       if (Date.now() >= deadline) throw error;
     }
   }
@@ -1785,33 +1829,47 @@ function readyWithRetry(
   boardId: string,
   initial: ReadyWorkQuery,
   deadline: number,
+  signal: AbortSignal,
 ) {
-  return readyCallWithRetry(() => {
-    const left = Math.max(0, deadline - Date.now());
-    const waitCap =
-      left > READY_HOLD_WAIT_MARGIN_MS ? left - READY_HOLD_WAIT_MARGIN_MS : 0;
-    const waitMs =
-      initial.waitMs !== undefined && initial.waitMs > 0
-        ? Math.min(initial.waitMs, waitCap)
-        : 0;
-    return client.getBoardReady(boardId, {
-      ...initial,
-      waitMs,
-      timeoutMs: waitMs > 0 ? Math.max(1, left) : snapshotHttpTimeout(deadline),
-    });
-  }, deadline);
+  return readyCallWithRetry(
+    () => {
+      const left = Math.max(0, deadline - Date.now());
+      const waitCap =
+        left > READY_HOLD_WAIT_MARGIN_MS ? left - READY_HOLD_WAIT_MARGIN_MS : 0;
+      const waitMs =
+        initial.waitMs !== undefined && initial.waitMs > 0
+          ? Math.min(initial.waitMs, waitCap)
+          : 0;
+      return client.getBoardReady(boardId, {
+        ...initial,
+        waitMs,
+        signal,
+        // The signal owns the tool deadline. Keep the independent HTTP
+        // budget fixed for snapshots or use the client's hold plus grace.
+        ...(waitMs === 0 ? { timeoutMs: READY_SNAPSHOT_MAX_TIMEOUT_MS } : {}),
+      });
+    },
+    deadline,
+    signal,
+  );
 }
 
 /** One cross-board snapshot with the same deadline-aware retry policy. */
-function crossBoardReadyWithRetry(client: JanosikClient, deadline: number) {
+function crossBoardReadyWithRetry(
+  client: JanosikClient,
+  deadline: number,
+  signal: AbortSignal,
+) {
   return readyCallWithRetry(
     () =>
       client.listReadyWork(1, {
+        signal,
         retry: false,
         rateLimitRetry: false,
-        timeoutMs: snapshotHttpTimeout(deadline),
+        timeoutMs: READY_SNAPSHOT_MAX_TIMEOUT_MS,
       }),
     deadline,
+    signal,
   );
 }
 
@@ -1851,13 +1909,19 @@ async function legacyWaitForWork(
     boardId?: string;
     deadline: number;
     pollMs: number;
+    signal: AbortSignal;
     response_format: "markdown" | "json";
   },
 ) {
-  for (;;) {
+  const { signal } = options;
+  const request =
+    options.deadline <= Date.now()
+      ? { signal, retry: false, rateLimitRetry: false }
+      : { signal };
+  do {
     const boards = options.boardId
-      ? [await client.getBoard(options.boardId)]
-      : await loadBoards(client);
+      ? [await client.getBoard(options.boardId, request)]
+      : await loadBoards(client, request);
     const [first] = readyCards(boards, Date.now());
     if (first) {
       const result = {
@@ -1875,15 +1939,14 @@ async function legacyWaitForWork(
       );
     }
     const remaining = options.deadline - Date.now();
-    if (remaining <= 0) {
-      return respond(
-        options.response_format,
-        { card: null },
-        "No card became ready before the timeout.",
-      );
-    }
-    await sleep(Math.min(options.pollMs, remaining));
-  }
+    if (remaining <= 0) break;
+    await sleep(Math.min(options.pollMs, remaining), undefined, { signal });
+  } while (Date.now() < options.deadline);
+  return respond(
+    options.response_format,
+    { card: null },
+    "No card became ready before the timeout.",
+  );
 }
 
 /** Cards ready to pick up, in priority order (TASK-157, E15). */
@@ -1921,22 +1984,21 @@ function priorityRank(priority: Card["priority"]): number {
   return index === -1 ? CARD_PRIORITIES.length : index;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /**
  * Fetch every board the caller can access, a few at a time so a cross-board
  * search does not burst the instance's rate limit.
  */
-async function loadBoards(client: JanosikClient): Promise<Board[]> {
-  const summaries = await client.listBoards();
+async function loadBoards(
+  client: JanosikClient,
+  request?: Parameters<JanosikClient["listBoards"]>[0],
+): Promise<Board[]> {
+  const summaries = await client.listBoards(request);
   const boards: Board[] = [];
   for (let i = 0; i < summaries.length; i += SEARCH_CONCURRENCY) {
     const batch = summaries.slice(i, i + SEARCH_CONCURRENCY);
     boards.push(
       ...(await Promise.all(
-        batch.map((summary) => client.getBoard(summary.id)),
+        batch.map((summary) => client.getBoard(summary.id, request)),
       )),
     );
   }
@@ -1946,52 +2008,96 @@ async function loadBoards(client: JanosikClient): Promise<Board[]> {
 /** Boards read in parallel by a cross-board search. */
 const SEARCH_CONCURRENCY = 4;
 
-/** Whether a card's title, description or a checklist item contains `needle`. */
-function matchesText(
-  card: Card,
-  boardId: string,
-  needle: string,
-  serverText: Map<string, Set<string>>,
-): boolean {
-  if (card.issueKey?.toLowerCase() === needle) return true;
-  if (card.title.toLowerCase().includes(needle)) return true;
-  if (card.description?.toLowerCase().includes(needle)) return true;
-  if (
-    card.checklists?.some((list) =>
-      list.items.some((item) => item.text.toLowerCase().includes(needle)),
-    )
-  ) {
-    return true;
-  }
-  return serverText.get(boardId)?.has(card.id) ?? false;
-}
-
-/**
- * Ask each board which of its cards match `query` (title, description,
- * checklist item or comment). Boards are queried a few at a time; a board
- * whose search route is unavailable (an older instance) is skipped, leaving
- * the client-side match to stand in.
- */
-async function loadTextMatches(
+/** Older servers can still return their board and optionally a list of matching IDs. */
+async function legacySearchBoard(
   client: JanosikClient,
-  boards: Board[],
-  query: string,
-): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  for (let i = 0; i < boards.length; i += SEARCH_CONCURRENCY) {
-    const batch = boards.slice(i, i + SEARCH_CONCURRENCY);
-    await Promise.all(
-      batch.map(async (board) => {
-        try {
-          const result = await client.searchBoardCards(board.id, query);
-          out.set(board.id, new Set(result.cardIds));
-        } catch (error) {
-          // Only a missing route means this is an older instance. Auth,
-          // permission and rate-limit failures must not hide matching cards.
-          if (!(error instanceof ApiError && error.status === 404)) throw error;
-        }
-      }),
-    );
+  boardId: string,
+  options: BoardCardLookupQuery,
+) {
+  const board = await client.getBoard(boardId);
+  const {
+    query,
+    issueKey,
+    cardId,
+    labelId,
+    priority,
+    assigneeId,
+    includeArchived,
+    includeDescription,
+    limit,
+  } = options;
+  const needle = query?.toLowerCase();
+  let serverText = new Set<string>();
+  if (query !== undefined) {
+    try {
+      serverText = new Set(
+        (await client.searchBoardCards(boardId, query)).cardIds,
+      );
+    } catch (error) {
+      if (!isMissingReadRoute(error)) throw error;
+    }
   }
-  return out;
+
+  const cards = [
+    ...board.columns.flatMap((column) =>
+      column.cardIds.flatMap((id) => {
+        const card = board.cards[id];
+        return card?.archivedAt === undefined && card
+          ? [{ card, column: column.title }]
+          : [];
+      }),
+    ),
+    ...(includeArchived
+      ? Object.values(board.cards)
+          .filter((card) => card.archivedAt !== undefined)
+          .map((card) => ({ card, column: "(archived)" }))
+      : []),
+  ];
+  const exact = (card: Card) =>
+    (cardId !== undefined && card.id === cardId) ||
+    (issueKey !== undefined &&
+      card.issueKey?.toLowerCase() === issueKey.toLowerCase()) ||
+    (query !== undefined &&
+      (card.id === query || card.issueKey?.toLowerCase() === needle));
+  const filtered = cards.filter(
+    ({ card }) =>
+      (labelId === undefined || card.labelIds.includes(labelId)) &&
+      (priority === undefined ||
+        (card.priority ?? DEFAULT_CARD_PRIORITY) === priority) &&
+      (assigneeId === undefined || card.assigneeId === assigneeId) &&
+      (cardId !== undefined || issueKey !== undefined
+        ? exact(card)
+        : needle === undefined ||
+          exact(card) ||
+          serverText.has(card.id) ||
+          card.title.toLowerCase().includes(needle) ||
+          card.description?.toLowerCase().includes(needle) ||
+          card.checklists?.some((checklist) =>
+            checklist.items.some((item) =>
+              item.text.toLowerCase().includes(needle),
+            ),
+          )),
+  );
+  filtered.sort(
+    ({ card: left }, { card: right }) =>
+      Number(exact(right)) - Number(exact(left)),
+  );
+  return filtered.slice(0, limit).map(({ card, column }) => ({
+    id: card.id,
+    ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
+    title: card.title,
+    boardId,
+    boardTitle: board.title,
+    column,
+    priority: card.priority ?? DEFAULT_CARD_PRIORITY,
+    assigneeId: card.assigneeId ?? null,
+    dueDate: card.dueDate ?? null,
+    archived: card.archivedAt !== undefined,
+    ...(includeDescription
+      ? {
+          description: descriptionSnippet(card.description),
+          descriptionChars: card.description?.length ?? 0,
+        }
+      : {}),
+  }));
 }

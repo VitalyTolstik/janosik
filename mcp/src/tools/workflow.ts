@@ -6,9 +6,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import {
-  evaluateTransition,
+  evaluateCardTransition,
   type Board,
   type BoardRole,
+  type Card,
   type WorkflowCondition,
   workflowDoneColumnIds,
   workflowInitialColumnId,
@@ -54,36 +55,72 @@ export function registerWorkflowTools(
       annotations: READ,
     },
     async ({ boardId, cardId, response_format }) => {
-      const { board, seq } = await client.getBoardWithSeq(boardId);
-      if (cardId !== undefined && !Object.hasOwn(board.cards, cardId)) {
-        return errorResult(
-          `Error: card ${cardId} is not on board ${boardId}. Read the board ` +
-            "with janosik_get_board for current ids.",
+      const view =
+        cardId === undefined
+          ? undefined
+          : await client.getBoardCardView(boardId, cardId);
+      const summary =
+        cardId === undefined
+          ? await client.getBoardSummaryOrLegacy(boardId)
+          : view?.summary;
+      if (summary) {
+        if (cardId !== undefined && !view?.detail)
+          return missingCard(boardId, cardId);
+        const card = view?.detail?.card;
+        const columnId =
+          card?.archivedAt === undefined ? view?.detail?.columnId : undefined;
+        const payload = workflowPayload(
+          { workflow: summary.board.workflow, columns: summary.columns },
+          card,
+          columnId,
+          summary.board.role,
+        );
+        return respond(
+          response_format,
+          { ...payload, seq: summary.seq },
+          renderWorkflow(payload),
         );
       }
+
+      const { board, seq } = await client.getBoardWithSeq(boardId);
+      let card: Card | undefined;
       let role: BoardRole | undefined;
+      let columnId: string | undefined;
       if (cardId !== undefined) {
-        // The aggregate does not carry the caller's role; the board summary
-        // does. Only fetched when a per-card check was requested. If the
-        // summary cannot name the role, refusing is safer than evaluating
-        // without the role check and advertising an ADMIN-only edge.
+        card = Object.hasOwn(board.cards, cardId)
+          ? board.cards[cardId]
+          : undefined;
+        if (!card) return missingCard(boardId, cardId);
+        columnId = board.columns.find((column) =>
+          column.cardIds.includes(cardId),
+        )?.id;
         const summaries = await client.listBoards();
-        role = summaries.find((summary) => summary.id === boardId)?.role;
+        role = summaries.find((entry) => entry.id === boardId)?.role;
         if (role === undefined) {
           return errorResult(
-            `Error: could not determine your role on board ${boardId}, so ` +
-              "per-card transitions cannot be evaluated safely. Re-read the " +
-              "board with janosik_get_board and retry.",
+            `Error: could not determine your role on board ${boardId}, so per-card transitions cannot be evaluated safely.`,
           );
         }
       }
-      const payload = workflowPayload(board, cardId, role);
+      const payload = workflowPayload(
+        { workflow: board.workflow, columns: board.columns },
+        card,
+        columnId,
+        role,
+      );
       return respond(
         response_format,
         { ...payload, seq },
         renderWorkflow(payload),
       );
     },
+  );
+}
+
+function missingCard(boardId: string, cardId: string) {
+  return errorResult(
+    `Error: card ${cardId} is not on board ${boardId}. Read the board with janosik_get_board for current ids.`,
+    { ok: false, code: "not_found", retryable: false, resource: "card" },
   );
 }
 
@@ -127,8 +164,16 @@ interface WorkflowPayload {
 }
 
 function workflowPayload(
-  board: Board,
-  cardId: string | undefined,
+  board: {
+    workflow: Board["workflow"];
+    columns: ReadonlyArray<{
+      id: string;
+      title: string;
+      wipLimit?: number | null;
+    }>;
+  },
+  value: Card | undefined,
+  sourceColumnId: string | undefined,
   role: BoardRole | undefined,
 ): WorkflowPayload {
   const workflow = board.workflow;
@@ -140,26 +185,30 @@ function workflowPayload(
       : (board.columns.find((column) => column.id === id)?.title ?? id);
 
   let card: WorkflowPayload["card"] = null;
-  if (cardId !== undefined) {
-    const value = board.cards[cardId];
-    const from = board.columns.find((column) =>
-      column.cardIds.includes(cardId),
-    );
+  if (value !== undefined) {
+    const from = board.columns.find((column) => column.id === sourceColumnId);
     const targets: CardTarget[] = board.columns
       .filter((column) => column.id !== from?.id)
       .map((column) => {
-        const decision = evaluateTransition(board, cardId, column.id, role);
+        const decision =
+          from &&
+          evaluateCardTransition(workflow, value, from.id, column.id, role);
         return {
           columnId: column.id,
           title: column.title,
-          allowed: decision.allowed,
-          code: decision.allowed ? "allowed" : decision.code,
-          failedConditions: decision.allowed ? [] : decision.failedConditions,
+          allowed: decision?.allowed ?? false,
+          code: !decision
+            ? "card_not_found"
+            : decision.allowed
+              ? "allowed"
+              : decision.code,
+          failedConditions:
+            !decision || decision.allowed ? [] : decision.failedConditions,
         };
       });
     card = {
-      id: cardId,
-      title: value?.title ?? cardId,
+      id: value.id,
+      title: value.title,
       columnId: from?.id ?? null,
       columnTitle: from?.title ?? null,
       role: role ?? null,

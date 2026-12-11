@@ -8,7 +8,9 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import {
+  access,
   link,
+  lstat,
   mkdtemp,
   open,
   realpath,
@@ -94,7 +96,7 @@ def read_file(target, maximum):
     finally:
         os.close(fd)
 
-def write_file(target):
+def write_file(target, preflight):
     parent, name = os.path.split(target)
     parent_fd = open_beneath(parent or ".", os.O_PATH | os.O_DIRECTORY)
     try:
@@ -107,6 +109,12 @@ def write_file(target):
                 raise ValueError("Confined file writes require a filesystem with O_TMPFILE support.") from error
             raise
         try:
+            if preflight:
+                try:
+                    os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    return
+                raise FileExistsError(name)
             while True:
                 chunk = sys.stdin.buffer.read(65536)
                 if not chunk:
@@ -126,7 +134,7 @@ try:
     if operation == "read":
         read_file(target, maximum)
     else:
-        write_file(target)
+        write_file(target, operation == "check-write")
 except FileExistsError:
     print("Target already exists. Choose a new file name; existing files are never overwritten.", file=sys.stderr)
     sys.exit(1)
@@ -138,7 +146,7 @@ except Exception as error:
 async function rootedOperation(
   target: string,
   rootPath: string,
-  operation: "read" | "write",
+  operation: "read" | "write" | "check-write",
   maxBytes: number,
   data?: Uint8Array | string,
 ): Promise<{ path: string; data: Buffer }> {
@@ -244,6 +252,38 @@ export async function readSandboxedFile(
   }
 }
 
+const TARGET_EXISTS =
+  "Target already exists. Choose a new file name; existing files are never overwritten.";
+
+/** Reject a known invalid destination before receiving file contents. */
+export async function preflightSandboxedWrite(
+  target: string,
+  options: FsOptions,
+): Promise<void> {
+  try {
+    assertFsEnabled(options);
+    if (options.fsRoot) {
+      await rootedOperation(target, options.fsRoot, "check-write", 0);
+      return;
+    }
+    const resolved = path.resolve(target);
+    const parent = await realpath(path.dirname(resolved));
+    await access(parent, constants.W_OK);
+    try {
+      await lstat(path.join(parent, path.basename(resolved)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    throw new Error(TARGET_EXISTS);
+  } catch (error) {
+    throw new FilesystemWriteError(
+      error instanceof Error ? error.message : String(error),
+      { cause: error },
+    );
+  }
+}
+
 /** Write a new file without overwriting an existing path. */
 export async function writeSandboxedFile(
   target: string,
@@ -275,7 +315,7 @@ export async function writeSandboxedFile(
   } catch (error) {
     const message =
       (error as NodeJS.ErrnoException).code === "EEXIST"
-        ? "Target already exists. Choose a new file name; existing files are never overwritten."
+        ? TARGET_EXISTS
         : error instanceof Error
           ? error.message
           : String(error);

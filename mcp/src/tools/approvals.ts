@@ -7,12 +7,20 @@
  * agent must never approve its own plan (ADR D13).
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import type { ApprovalRequestDto } from "@janosik/shared";
 import type { JanosikClient } from "../client.js";
-import { bullets, code, formatTimestamp, respond } from "../format.js";
+import {
+  bullets,
+  code,
+  fitsResponse,
+  formatTimestamp,
+  respond,
+  type ResponseFormat,
+} from "../format.js";
 import { documentOutputPathSchema, responseFormatSchema } from "../schemas.js";
 import {
   READ,
@@ -83,6 +91,32 @@ function renderApproval(approval: ApprovalRequestDto): string {
   ].join("\n");
 }
 
+/** Keep a useful receipt when the full plan is too large for a tool reply. */
+function respondApproval(
+  format: ResponseFormat,
+  approval: ApprovalRequestDto,
+  fields: Record<string, unknown>,
+  hint = "",
+) {
+  const full = { ...fields, approval };
+  const markdown = renderApproval(approval) + hint;
+  if (fitsResponse(full, markdown)) return respond(format, full, markdown);
+
+  const { id, boardId, status, planHash, expiresAt, runId } = approval;
+  return respond(
+    format,
+    {
+      ...fields,
+      approval: { id, boardId, status, planHash, expiresAt, runId },
+      truncated: true,
+      readTool: "janosik_get_approval",
+    },
+    `# Approval ${code(id)}\n- status: **${status}**\n- planHash: ${code(planHash)}` +
+      "\n\nThe full plan exceeds the response limit. Use janosik_get_approval to inspect it." +
+      hint,
+  );
+}
+
 function renderApprovals(approvals: ApprovalRequestDto[]): string {
   if (approvals.length === 0) return "# Approvals\n\n_(none)_";
   return [
@@ -96,9 +130,6 @@ function renderApprovals(approvals: ApprovalRequestDto[]): string {
     ),
   ].join("\n");
 }
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 export function registerApprovalTools(
   server: McpServer,
@@ -144,7 +175,11 @@ export function registerApprovalTools(
         ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
         plan: plan as never,
       });
-      return respond(response_format, { approval }, renderApproval(approval));
+      return respondApproval(response_format, approval, {
+        ok: true,
+        resourceId: approval.id,
+        approvalId: approval.id,
+      });
     },
   );
 
@@ -244,24 +279,36 @@ export function registerApprovalTools(
       },
       annotations: READ,
     },
-    async ({ boardId, approvalId, timeoutSeconds, response_format }) => {
-      const deadline = Date.now() + (timeoutSeconds ?? 60) * 1000;
-      let approval = await client.getApproval(boardId, approvalId);
-      while (
-        approval.status === "pending" &&
-        Date.now() < deadline &&
-        approval.expiresAt > Date.now()
-      ) {
-        await sleep(2000);
-        approval = await client.getApproval(boardId, approvalId);
+    async (
+      { boardId, approvalId, timeoutSeconds, response_format },
+      callerSignal,
+    ) => {
+      const timeoutMs = (timeoutSeconds ?? 60) * 1000;
+      const deadline = Date.now() + timeoutMs;
+      const deadlineSignal = AbortSignal.timeout(timeoutMs);
+      const signal = AbortSignal.any([callerSignal, deadlineSignal]);
+      let approval = await client.getApproval(boardId, approvalId, { signal });
+      try {
+        while (approval.status === "pending") {
+          const left = Math.min(deadline, approval.expiresAt) - Date.now();
+          if (left <= 0) break;
+          await sleep(Math.min(2000, left), undefined, { signal });
+          if (Date.now() >= Math.min(deadline, approval.expiresAt)) break;
+          approval = await client.getApproval(boardId, approvalId, { signal });
+        }
+      } catch (error) {
+        callerSignal.throwIfAborted();
+        if (!deadlineSignal.aborted) throw error;
       }
-      return respond(
+      const waited = approval.status !== "pending";
+      const pendingHint = waited
+        ? ""
+        : "\n\nStill pending at last check. Call janosik_wait_for_decision again; do not apply the plan.";
+      return respondApproval(
         response_format,
-        { approval, waited: approval.status !== "pending" },
-        renderApproval(approval) +
-          (approval.status === "pending"
-            ? "\n\nStill pending. Call janosik_wait_for_decision again; do not apply the plan."
-            : ""),
+        approval,
+        { waited },
+        pendingHint,
       );
     },
   );
@@ -282,7 +329,11 @@ export function registerApprovalTools(
     },
     async ({ boardId, approvalId, response_format }) => {
       const approval = await client.cancelApproval(boardId, approvalId);
-      return respond(response_format, { approval }, renderApproval(approval));
+      return respondApproval(response_format, approval, {
+        ok: true,
+        resourceId: approval.id,
+        approvalId: approval.id,
+      });
     },
   );
 }

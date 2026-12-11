@@ -690,6 +690,72 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /boards/{boardId}/search/cards:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+    get:
+      tags: [Boards]
+      operationId: searchBoardCardFaces
+      summary: Find cards with a bounded result
+      description: |
+        Searches the specified board. Provide at most one of `q`, `cardId`
+        and `issueKey`. An exact key or ID match precedes text matches. Other
+        matches use board order, with archived matches after active matches.
+        Omit the query and identifiers to browse a limited set of cards.
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive substring in card and related content.
+          schema: { type: string, maxLength: 200 }
+        - name: cardId
+          in: query
+          schema: { type: string }
+        - name: issueKey
+          in: query
+          schema: { type: string }
+        - name: labelId
+          in: query
+          schema: { type: string }
+        - name: assigneeId
+          in: query
+          schema: { type: string }
+        - name: priority
+          in: query
+          schema:
+            $ref: "#/components/schemas/CardPriority"
+        - name: includeArchived
+          in: query
+          description: Include archived cards when `1` or `true`.
+          schema: { type: boolean, default: false }
+        - name: includeDescription
+          in: query
+          description: Include a short description and its original length when `1` or `true`.
+          schema: { type: boolean, default: false }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        "200":
+          description: A bounded list of matching cards.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/PrivateNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: "#/components/schemas/BoardCardLookupHit"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /boards/{boardId}/summary:
     parameters:
       - $ref: "#/components/parameters/BoardId"
@@ -1988,6 +2054,10 @@ paths:
           schema:
             type: string
             enum: ["1", "true"]
+        - name: limit
+          in: query
+          description: Maximum results when supplied. Omit to read all retained sessions.
+          schema: { type: integer, minimum: 1, maximum: 101 }
       responses:
         "200":
           description: Sessions, newest first.
@@ -1997,6 +2067,7 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AgentSession"
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -5824,6 +5895,43 @@ components:
         matchesTruncated:
           type: boolean
           description: Whether `matchesTotal` exceeds the returned `matches`.
+    BoardCardLookupHit:
+      type: object
+      required:
+        [
+          id,
+          title,
+          boardId,
+          boardTitle,
+          column,
+          priority,
+          assigneeId,
+          dueDate,
+          archived,
+        ]
+      properties:
+        id: { type: string }
+        issueKey: { type: string }
+        title: { type: string }
+        boardId: { type: string }
+        boardTitle: { type: string }
+        column:
+          type: string
+          description: Column title, or `(archived)` for archived cards.
+        priority:
+          $ref: "#/components/schemas/CardPriority"
+        assigneeId: { type: [string, "null"] }
+        dueDate:
+          type: [integer, "null"]
+          description: Unix time in milliseconds.
+        archived: { type: boolean }
+        description:
+          type: [string, "null"]
+          description: A bounded excerpt of the card description, if requested.
+        descriptionChars:
+          type: integer
+          minimum: 0
+          description: Original description length, if requested.
     WorkspaceCommentSearchMatch:
       type: object
       required: [matchIn, boardId, boardTitle, cardId, cardTitle, commentId]

@@ -1,7 +1,7 @@
 # Skill: `janosik`
 
-A behaviour playbook for AI agents working a [Janosik](../../README.md) board
-through the [`@janosik/mcp`](../../mcp) MCP server. The MCP tools are the agent's
+A behaviour playbook for AI agents working a [Janosik](https://github.com/VitalyTolstik/janosik) board
+through the [`@janosik/mcp`](https://github.com/VitalyTolstik/janosik/tree/main/mcp) MCP server. The MCP tools are the agent's
 _hands_ on the board; this skill is its _manners_ — how to claim a card before
 working it, when to comment, how to fill a card so it stands on its own, how the
 columns flow, when a many-subtask request becomes an epic, and what to do when a
@@ -21,7 +21,7 @@ harness's skills directory — the name must stay `janosik`.
 | **Claude Code**                  | `~/.claude/skills/janosik/` (personal) or `.claude/skills/janosik/` (project)                                  |
 | **opencode**                     | `~/.config/opencode/skills/janosik/` or `.opencode/skills/janosik/` (it also reads the `.claude/skills/` path) |
 | **Any agent-compatible harness** | `~/.agents/skills/janosik/` or `.agents/skills/janosik/`                                                       |
-| **Codex**                        | `~/.codex/skills/janosik/` (personal); keep the whole folder so relative references work                       |
+| **Codex**                        | `~/.agents/skills/janosik/` (personal) or `.agents/skills/janosik/` (project)                                 |
 
 For example, from a Janosik checkout:
 
@@ -29,18 +29,19 @@ For example, from a Janosik checkout:
 # Claude Code (personal)
 mkdir -p ~/.claude/skills && cp -r skills/janosik ~/.claude/skills/
 
-# opencode (global)
-mkdir -p ~/.config/opencode/skills && cp -r skills/janosik ~/.config/opencode/skills/
+# Codex (personal)
+mkdir -p ~/.agents/skills && cp -r skills/janosik ~/.agents/skills/
 ```
 
 In this repository the skill is already linked for local use at
-`.claude/skills/janosik` → `../../skills/janosik`, so an agent working on Janosik
-picks it up without copying anything.
+`.claude/skills/janosik` → `../../skills/janosik` for clients that read that
+directory. Install the entire folder in the appropriate directory for other
+clients so relative references resolve.
 
 ## Prerequisite: the MCP server
 
 The skill only tells the agent _how_ to behave; the agent still needs the tools.
-Configure `@janosik/mcp` in the same harness (see [the MCP README](../../mcp/README.md)):
+Configure `@janosik/mcp` in the same harness (see [the MCP README](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md)):
 
 ```json
 {
@@ -62,40 +63,23 @@ Create the key in **Account → API keys** using a browser user session, then se
 create or rotate keys. To rotate, create a replacement in the app, update the
 host environment, restart MCP, verify access, then revoke the old key.
 
-Give each agent **its own user account and API key**. When an API-key operation
-emits activity, it is tagged `actorType: "agent"` and carries an **Agent** badge.
-Reads do not create activity entries. Separate accounts identify each agent's
-edits, and revoking its key stops its access. A key may also be **scoped**:
-board-bound (it reaches only its board)
-and/or **read-only** (it cannot write). A read-only agent can orient itself and
-report. A read-only key refuses writes; MCP read-only mode omits write tools
-entirely. Separate keys on one account still share a claim identity.
+Use an independently scoped key where an agent needs different permissions.
+API-key writes that emit activity carry an **Agent** badge. A read-only key
+refuses writes, while MCP read-only mode registers only read tools. Claims use
+a session identity when available. Assignments still belong to user accounts.
 
-## First run: the agent asks for a key
+## First run
 
-The agent cannot create a key. Open **Account → API keys** (`?account=tokens`)
-and choose the preset for the requested work. Use **Observer** for reading or
-reporting, **Worker** for content edits, **Reviewer** for moving cards into Done,
-and **Admin** for authorized board administration. Enable **Read-only** for
-reading or reporting. Put the `jnk_…` value in the MCP host config as
-`JANOSIK_TOKEN`, restart the client, then say "ready".
+With Node.js 22 or newer and MCP configured, ask the agent to read the intended
+board. If it can, setup is done. If it cannot, the skill distinguishes an
+unavailable server, missing tool, invalid credential and restricted access.
+The agent gives the operator the next step for the observed failure. See the
+[connection checks and exact app paths](references/operations.md#first-contact).
 
-For a writer subagent, give it its own Worker key and a paste-ready prompt:
-
-> You are the writer subagent for Janosik board `<board-id>`. Read card
-> `<card-id>` and its comments first. Do only the content work described there.
-> Do not merge, deploy, move the card to Done, or change board settings. Comment
-> progress and evidence on the card; if the card is wrong or blocked, move it
-> back and say why. Report the commit/PR and what you checked.
-
-Read the prompt before launching the subagent; adjust the card id and scope.
-Never put the key in a card, comment or report.
-
-If the board has **Control transitions between columns** enabled, the agent asks
-for an explicit confirmation before moving a card across a rule. You can move the
-card yourself in the browser, or ask a board admin to change the rule in
-**Board settings → Workflow**. Destructive actions are approved in **Agent
-control → Inbox** on the board, not in a chat reply.
+If the board uses controlled transitions, authorize the named move when
+needed. A plan approval uses the board's **Agent control → Inbox** and applies
+to a specific plan. The agent observes the decision and applies it with the
+original inputs.
 
 ## Files
 

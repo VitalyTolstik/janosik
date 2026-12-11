@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -112,8 +113,25 @@ export class AgentSessionsController {
   list(
     @Param("id") boardId: string,
     @Query("active") active?: string,
+    @Query("limit") limitRaw?: unknown,
   ): Promise<AgentSessionDto[]> {
-    return this.sessions.list(boardId, active === "1" || active === "true");
+    const limit = limitRaw === undefined ? undefined : Number(limitRaw);
+    if (
+      limitRaw !== undefined &&
+      (typeof limitRaw !== "string" ||
+        !/^\d+$/.test(limitRaw) ||
+        limit === undefined ||
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        limit > 101)
+    ) {
+      throw new BadRequestException("limit must be an integer from 1 to 101");
+    }
+    return this.sessions.list(
+      boardId,
+      active === "1" || active === "true",
+      limit,
+    );
   }
 
   @Get(":sessionId")

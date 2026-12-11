@@ -1,7 +1,14 @@
-import { EPIC_STATUSES, formatEpicIssueKey, LIMITS } from "@janosik/shared";
+import {
+  boardEpicProgress,
+  EPIC_STATUSES,
+  formatEpicIssueKey,
+  LIMITS,
+  parseEpicIssueKey,
+} from "@janosik/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { linkTarget, parseBoardReference } from "../board-reference.js";
 import type { BatchCommandItem, JanosikClient } from "../client.js";
 import {
   batchCommandFields,
@@ -10,17 +17,25 @@ import {
   respond,
   textOnly,
 } from "../format.js";
-import { NoChangeError } from "../errors.js";
+import { ApiError, isMissingReadRoute, NoChangeError } from "../errors.js";
 import { newId, stableCommandId, stableId } from "../ids.js";
 import {
   approvalIdSchema,
   boardIdSchema,
   commandIdSchema,
+  documentOutputPathSchema,
   expectedVersionSchema,
   idSchema,
   responseFormatSchema,
 } from "../schemas.js";
-import { DESTRUCTIVE, WRITE, defineTool } from "./helpers.js";
+import {
+  DESTRUCTIVE,
+  WRITE,
+  defineTool,
+  documentAnnotations,
+  respondDocument,
+  type DocumentOutputOptions,
+} from "./helpers.js";
 
 const titleSchema = z.string().trim().min(1).max(LIMITS.epicTitle);
 const descriptionSchema = z.string().max(LIMITS.epicDescription);
@@ -34,7 +49,208 @@ function date(value: z.infer<typeof dateSchema>): number {
   return typeof value === "string" ? Date.parse(value) : value;
 }
 
-export function registerEpicTools(server: McpServer, client: JanosikClient) {
+function epicPath(
+  appBase: string,
+  boardId: string,
+  epicId: string,
+  issueKey?: string,
+) {
+  const selector = issueKey
+    ? `epicKey=${encodeURIComponent(issueKey)}`
+    : `epic=${encodeURIComponent(epicId)}`;
+  return `${appBase}/board/${encodeURIComponent(boardId)}?${selector}`;
+}
+
+function missingEpic() {
+  return errorResult(
+    "This epic was not found on the accessible board(s). Check its ID or board link.",
+    {
+      ok: false,
+      code: "not_found",
+      retryable: false,
+      resource: "epic",
+    },
+  );
+}
+
+export function registerEpicTools(
+  server: McpServer,
+  client: JanosikClient,
+  output: DocumentOutputOptions & { appBase: string },
+) {
+  defineTool(
+    server,
+    "janosik_get_epic",
+    {
+      title: "Read a Janosik epic",
+      description:
+        "Read one epic by board and ID, by short key or by an existing board link. Use janosik_get_board with epicId and a page limit to read its cards.",
+      inputSchema: {
+        boardId: boardIdSchema.optional().describe("Scope to a known board."),
+        epicId: idSchema
+          .optional()
+          .describe("Exact epic ID on the specified board."),
+        epicKey: idSchema
+          .optional()
+          .describe(
+            "Short key such as EP-8. Keys can repeat on different boards.",
+          ),
+        link: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Board link with epicKey or epic, including an /app installation.",
+          ),
+        outputPath: documentOutputPathSchema,
+        response_format: responseFormatSchema,
+      },
+      annotations: documentAnnotations(output),
+    },
+    async (args) => {
+      const reference = parseBoardReference(args.link);
+      const target =
+        reference && linkTarget(reference.params, "epic", "epicKey");
+      if (
+        args.link !== undefined &&
+        (!reference ||
+          !target ||
+          args.epicId !== undefined ||
+          args.epicKey !== undefined)
+      ) {
+        return errorResult(
+          "Use either a link that identifies one epic, or the epic ID/short key.",
+        );
+      }
+      if (reference && args.boardId && args.boardId !== reference.boardId) {
+        return errorResult(
+          "The link and boardId must refer to the same board.",
+        );
+      }
+      let boardId = reference?.boardId ?? args.boardId;
+      let epicId = target?.id ?? args.epicId;
+      const key = target?.issueKey ?? args.epicKey;
+      const issueNumber =
+        key === undefined ? undefined : parseEpicIssueKey(key);
+      if (
+        (epicId === undefined) === (key === undefined) ||
+        (key !== undefined && issueNumber === undefined) ||
+        (epicId !== undefined && boardId === undefined)
+      ) {
+        return errorResult(
+          "Pass boardId and epicId, or a valid epicKey (e.g. EP-8), or an epic link.",
+        );
+      }
+      let legacy:
+        Awaited<ReturnType<JanosikClient["getBoardWithSeq"]>> | undefined;
+      if (issueNumber !== undefined) {
+        if (boardId !== undefined) {
+          const summary = await client.getBoardSummaryOrLegacy(boardId);
+          legacy = summary ? undefined : await client.getBoardWithSeq(boardId);
+          const epics = summary?.epics ?? legacy?.board.epics ?? [];
+          epicId = epics.find((epic) => epic.issueNumber === issueNumber)?.id;
+        } else {
+          const { referenceMatches } = await client.searchWorkspaceReferences(
+            formatEpicIssueKey(issueNumber)!,
+          );
+          const matches = (referenceMatches ?? []).filter(
+            (reference) =>
+              reference.kind === "epic" &&
+              reference.issueNumber === issueNumber,
+          );
+          if (matches.length > 1) {
+            const choices = matches.slice(0, 20).map((match) => ({
+              ...match,
+              epicPath: epicPath(
+                output.appBase,
+                match.boardId,
+                match.id,
+                formatEpicIssueKey(issueNumber),
+              ),
+            }));
+            return errorResult(
+              "This epic key exists on several accessible boards. Pass boardId or use a direct link.\n" +
+                choices
+                  .map(
+                    (match) =>
+                      `- ${match.boardTitle} · ${match.title} — ${match.epicPath}`,
+                  )
+                  .join("\n"),
+              {
+                ok: false,
+                code: "ambiguous_epic_key",
+                retryable: false,
+                matches: choices,
+                truncated: choices.length < matches.length,
+              },
+            );
+          }
+          boardId = matches[0]?.boardId;
+          epicId = matches[0]?.id;
+        }
+      }
+      if (!boardId || !epicId) return missingEpic();
+
+      let value;
+      if (!legacy) {
+        try {
+          value = await client.getBoardEpicDetail(boardId, epicId);
+        } catch (error) {
+          if (isMissingReadRoute(error)) {
+            legacy = await client.getBoardWithSeq(boardId);
+          } else if (error instanceof ApiError && error.status === 404) {
+            return missingEpic();
+          } else {
+            throw error;
+          }
+        }
+      }
+      if (legacy) {
+        const epic = legacy.board.epics?.find((entry) => entry.id === epicId);
+        if (!epic) return missingEpic();
+        value = {
+          epic,
+          progress: boardEpicProgress(legacy.board).get(epicId) ?? {
+            total: 0,
+            done: 0,
+            open: 0,
+          },
+          seq: legacy.seq,
+        };
+      }
+      if (!value) return missingEpic();
+      const { epic, progress, seq } = value;
+      const issueKey =
+        epic.issueNumber === undefined
+          ? undefined
+          : formatEpicIssueKey(epic.issueNumber);
+      const path = epicPath(output.appBase, boardId, epic.id, issueKey);
+      return respondDocument(
+        output,
+        args,
+        {
+          boardId,
+          epic,
+          progress,
+          seq,
+          epicPath: path,
+          ...("aggregateRevision" in value
+            ? { aggregateRevision: value.aggregateRevision }
+            : {}),
+          ...(issueKey !== undefined ? { issueKey } : {}),
+        },
+        () =>
+          [
+            `# ${issueKey ? `${issueKey} · ` : ""}${epic.title}`,
+            `- status: ${epic.status} · done: ${progress.done}/${progress.total}`,
+            `- id: \`${epic.id}\` · board: \`${boardId}\` · version: ${seq}`,
+            `- app path: ${path}`,
+            ...(epic.description ? ["", epic.description] : []),
+          ].join("\n"),
+      );
+    },
+  );
+
   defineTool(
     server,
     "janosik_create_epic",

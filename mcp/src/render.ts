@@ -114,6 +114,21 @@ export function renderBoardSummaries(boards: BoardSummary[]): string {
   return `# Boards (${boards.length})\n\n${bullets(lines)}`;
 }
 
+function cardTitleWithKey({
+  issueKey,
+  title,
+}: {
+  issueKey?: string;
+  title: string;
+}): string {
+  if (issueKey === undefined) return title;
+  const text = title.trimStart();
+  const startsWithKey =
+    text.slice(0, issueKey.length).toUpperCase() === issueKey.toUpperCase() &&
+    !/[\p{L}\p{N}]/u.test(text[issueKey.length] ?? "");
+  return startsWithKey ? title : `${issueKey} ${title}`;
+}
+
 /** A full board: columns, their cards, labels and a summary header. */
 export function renderBoard(
   board: Board,
@@ -142,7 +157,7 @@ export function renderBoard(
         const epic =
           card.epicId === undefined ? undefined : epics.get(card.epicId);
         const membership = epic ? ` [epic: ${epicTitle(epic)}]` : "";
-        return `${card.title}${cardBadges(card, labels)}${membership} — ${code(card.id)}`;
+        return `${cardTitleWithKey(card)}${cardBadges(card, labels)}${membership} — ${code(card.id)}`;
       });
     return `## ${column.title}${wip}\n${code(column.id)}\n\n${bullets(cards, "_(empty)_")}`;
   });
@@ -159,7 +174,9 @@ export function renderBoard(
   const archive =
     archived.length > 0
       ? `\n\n## Archived (${archived.length})\n\n${bullets(
-          archived.map((card) => `${card.title} — ${code(card.id)}`),
+          archived.map(
+            (card) => `${cardTitleWithKey(card)} — ${code(card.id)}`,
+          ),
         )}`
       : "";
 
@@ -217,13 +234,9 @@ function pageCardLine(
   labels: Map<string, Label>,
   epics: Map<string, EpicReference>,
 ): string {
-  const key =
-    card.issueKey !== undefined && !card.title.startsWith(card.issueKey)
-      ? `${card.issueKey} `
-      : "";
   const epic = card.epicId === undefined ? undefined : epics.get(card.epicId);
   const membership = epic ? ` [epic: ${epicTitle(epic)}]` : "";
-  return `${key}${card.title}${faceBadges(card, labels)}${membership} — ${code(card.id)}`;
+  return `${cardTitleWithKey(card)}${faceBadges(card, labels)}${membership} — ${code(card.id)}`;
 }
 
 /**

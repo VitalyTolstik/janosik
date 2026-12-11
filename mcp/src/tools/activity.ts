@@ -6,19 +6,25 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import type { JanosikClient } from "../client.js";
-import { respond } from "../format.js";
 import { renderActivity } from "../render.js";
 import {
   boardIdSchema,
   cardIdSchema,
+  documentOutputPathSchema,
   pageSchema,
   responseFormatSchema,
 } from "../schemas.js";
-import { READ, defineTool } from "./helpers.js";
+import { readFeedPage } from "./feed.js";
+import {
+  defineTool,
+  documentAnnotations,
+  type DocumentOutputOptions,
+} from "./helpers.js";
 
 export function registerActivityTools(
   server: McpServer,
   client: JanosikClient,
+  output: DocumentOutputOptions,
 ) {
   defineTool(
     server,
@@ -31,17 +37,22 @@ export function registerActivityTools(
       inputSchema: {
         boardId: boardIdSchema,
         ...pageSchema.shape,
+        outputPath: documentOutputPathSchema,
         response_format: responseFormatSchema,
       },
-      annotations: READ,
+      annotations: documentAnnotations(output),
     },
-    async ({ boardId, cursor, limit, response_format }) => {
-      const page = await client.boardActivity(boardId, cursor, limit);
-      return respond(
-        response_format,
-        { activity: page.items, next_cursor: page.nextCursor },
-        renderActivity(page.items, page.nextCursor),
-      );
+    async ({ boardId, cursor, limit, outputPath, response_format }) => {
+      return readFeedPage({
+        field: "activity",
+        fetchPage: (pageLimit) =>
+          client.boardActivity(boardId, cursor, pageLimit),
+        render: renderActivity,
+        output,
+        format: response_format,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(outputPath !== undefined ? { outputPath } : {}),
+      });
     },
   );
 
@@ -56,17 +67,22 @@ export function registerActivityTools(
       inputSchema: {
         cardId: cardIdSchema,
         ...pageSchema.shape,
+        outputPath: documentOutputPathSchema,
         response_format: responseFormatSchema,
       },
-      annotations: READ,
+      annotations: documentAnnotations(output),
     },
-    async ({ cardId, cursor, limit, response_format }) => {
-      const page = await client.cardActivity(cardId, cursor, limit);
-      return respond(
-        response_format,
-        { activity: page.items, next_cursor: page.nextCursor },
-        renderActivity(page.items, page.nextCursor),
-      );
+    async ({ cardId, cursor, limit, outputPath, response_format }) => {
+      return readFeedPage({
+        field: "activity",
+        fetchPage: (pageLimit) =>
+          client.cardActivity(cardId, cursor, pageLimit),
+        render: renderActivity,
+        output,
+        format: response_format,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(outputPath !== undefined ? { outputPath } : {}),
+      });
     },
   );
 }

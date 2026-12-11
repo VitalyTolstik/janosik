@@ -117,11 +117,13 @@ limits together, and set `JANOSIK_MCP_HTTP_TRUST_PROXY=1` behind a trusted
 proxy. Before exposing the gateway check TLS, the `127.0.0.1` bind, the origin
 allowlist, the absence of a shared token and the per-token cap.
 
-## First run: let the agent ask for a key
+## First run
 
-An agent cannot create an API key, and it should never ask for one in a card or
-comment. On first contact — no `janosik_*` tools, or every call returns `401` —
-it should stop and show the user this short guide:
+Ask the agent to read the intended board with the existing tools. If MCP is
+missing, check the client setup. If only one tool is missing, check its group
+and read-only mode. A `401` calls for checking the configured key and expiry.
+A `403` calls for checking the reported board access, key preset or pause.
+Create a key only when the agent needs one and cannot use an existing key.
 
 1. Open **Account → API keys** in the app (or append `?account=tokens` to the
    app URL) and choose **Create key**.
@@ -166,8 +168,9 @@ change who can see a board or act on your account (`members`, `shares`,
 | `JANOSIK_MCP_TOOLSETS` | Comma-separated groups, e.g. `default,members`, or `all`. |
 | `JANOSIK_MCP_READONLY=1` | Only tools that never change anything. |
 
-Account-only actions are not exposed as tools: invitations, profile writes and
-key management are session-only, so the server removes those tools entirely.
+Accepting or declining a personal invite, editing a profile and managing
+API keys require a browser session. An authorized board admin can send an
+invite with `janosik_invite_member` in the opt-in `members` group.
 The token's scope is enforced by the API: an `observer` cannot write, a
 `worker` cannot enter a done column or administer the board, and a destructive
 tool (`delete_card`, `clear_column`, `delete_board`, share/member changes)
@@ -176,10 +179,9 @@ policy of `destructive: "deny"` returns `destructive_denied` for every agent.
 Do not retry these errors with the same token; report the blocker or ask a
 human.
 
-`approval_required` is a queue, not a dead end. Call
-`janosik_request_approval` with the exact plan (or use the `approvalId` the API
-already returned), then `janosik_wait_for_decision` for up to 60 seconds per
-call. `janosik_get_approval`/`janosik_list_approvals` show the status, and
+`approval_required` already contains an `approvalId`. Reuse it with
+`janosik_wait_for_decision` for up to 60 seconds per call. Use
+`janosik_request_approval` for a prepared plan that has no existing request. `janosik_get_approval`/`janosik_list_approvals` show the status, and
 `janosik_cancel_approval` withdraws the agent's own pending request. A human
 board ADMIN decides in the browser. After approval, read
 `janosik_get_approval` with `response_format: "json"`. A new destructive tool
@@ -204,6 +206,13 @@ repeat the same call with `approvalId`. The per-plan limit is 100 commands and
 50 card creates (`min` with the board policy); split a larger job into several
 plans — there is no cross-plan atomicity. An applied plan creates one
 `kind: "plan"` run.
+
+For a large preview, keep the returned `previewId` and `planHash`. Inspect
+`diff`, `conflicts`, `warnings` or `commands` with `janosik_plan_changes`
+using that ID as `previewId` and the section name as `section`. Then apply
+with `previewId` and `planHash` in the same MCP connection. The reference
+lasts up to 10 minutes. If it expires or is evicted, run the preview again.
+When local writes are enabled, `outputPath` saves the complete preview JSON.
 
 Every PAT batch, every single destructive PAT command and every PAT plan apply
 creates one board-scoped **run**. `janosik_list_runs` and `janosik_get_run`
@@ -253,8 +262,10 @@ A typical run:
 **Large boards.** A paged read (`limit` 1–100, or a `cursor`) returns
 `{ board, cards, page }` instead of the full board. Follow `page.next_cursor`
 until it is `null`: pages follow column order, then the archive when
-`include_archived` is set, every card appears exactly once, and every page fits
-the 25,000-character tool budget. The cursor belongs to the board and the
+`include_archived` is set. Each page fits the 25,000-character budget.
+A stable scan visits every card once. On `board_changed`, discard the pages
+already read and restart without a cursor. Restart an old cursor marked
+`page.scan_consistency: "unverified"` before relying on the complete list. The cursor belongs to the board and the
 `columnId`/`epicId`/`include_archived` scope; changing `detail` or `limit`
 between pages is allowed. If one full card cannot fit a page it is returned as
 a summary and listed in `page.reduced_card_ids`. Read it with
@@ -267,6 +278,25 @@ server's detail-batch limit, and `page.limit` reports the effective page size,
 so it can be smaller than the `limit` you requested when the budget shrinks a
 page. Without `limit` and `cursor` the tool keeps the original full-board
 response.
+
+**Session and comment history.** Use `janosik_list_agent_sessions` and
+`janosik_get_agent_session` to inspect visible sessions, including stale
+heartbeats and pauses. Use `janosik_list_comment_revisions` for the
+authorized edit history. Pass the known `cardId` and follow `next_cursor`.
+
+**Board examples and deleted items.** To create from a shipped example use
+`template` on `janosik_create_board`. Set `templateLocale`, `templateDate`
+and `templateUtcOffsetMinutes` to match the app's copy and calendar.
+`janosik_list_deleted_board_items` shows recently deleted items and their
+retention. For an eligible restore, open **Board menu → Data & backups →
+Recently deleted → Restore**.
+
+**Epic links and reconnects.** Read an epic with `janosik_get_epic` using
+its link, short key or board and ID. Provide the board when the key is
+ambiguous. Read its cards with paged `janosik_get_board` and the epic ID.
+After a lost connection, call `janosik_reattach_session` with the original
+session ID and same API key. Check the current card, claim and approvals
+before sending another write.
 
 ### Common flows
 
@@ -438,19 +468,20 @@ card’s progress clear to other team members:
 
 - **Read before writing** — list the boards, read the board, read the card's
   comments and activity before touching anything.
-- **Claim and fill the card** — assign it to itself, move it to *In Progress*,
-  and write a description and checklist that stand on their own.
+- **Claim and fill the card** — respect its assignee, follow the board's path
+  into *In Progress*, and maintain its description and checklist.
 - **Group multi-step work** — when one request has several independent
   subtasks, create an epic and put the cards under it instead of one mega-card.
-- **Comment at every step** — a short note when it picks the card up, when a
-  step is done, and when it hands the card over. The comment thread is the
-  card's story.
+- **Record pickup, evidence and handoff** so the next person can verify the
+  exact revision and finish the review.
 - **Move it forward** — Backlog → In Progress → Review → Done, with a human gate
   at Review.
 - **Return it on a bug** — if the card is wrong or breaks something, the agent
   moves it **back** (to Bugs, or In Progress) with a comment describing the
   defect and a checklist item for the fix, instead of marking it Done. That
   backward move plus the comment is the audit trail.
+- **Close the epic after acceptance** — verify all intended cards and the
+  outcome, then complete the epic. Use *Aborted* for authorized cancellations.
 
 Copy `skills/janosik/` into your client’s skills directory:
 

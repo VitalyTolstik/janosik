@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { BOARD_TEMPLATE_IDS } from "@janosik/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,11 +38,17 @@ function respond(
 
 /** Mutable fake state: the board's seq and how many 409s to answer first. */
 let boardSeq: number;
+let boardCardOrder: string[];
+let boardRevision: number;
+let aggregateEtag: string | null;
+let changeRevisionOnCardPage: boolean;
 let issuedCardNumber: number;
 let staleWrites: number;
+let rejectDueDateWrite: boolean;
 let commandPayload: string;
 let cardOverrides: Record<string, unknown>;
 let searchFailure: number | null;
+let legacySearchOnly: boolean;
 let archivedBoard: boolean;
 let boardWorkflow: unknown;
 let boardEpics: unknown[];
@@ -72,7 +82,7 @@ function board(cards: Record<string, unknown> = {}) {
       {
         id: "col1",
         title: "Todo",
-        cardIds: ["k1", "k2", "k3", "k4"],
+        cardIds: boardCardOrder,
         wipLimit: todoWipLimit,
         createdAt: 1,
       },
@@ -317,6 +327,7 @@ function timeoutResponse(waitMs: number): Promise<Response> {
 }
 
 interface FakeReadCard {
+  issueKey?: string;
   id: string;
   title: string;
   epicId?: string;
@@ -327,7 +338,7 @@ interface FakeReadCard {
   leaseUntil?: number;
   dueDate?: number;
   description?: string;
-  checklists?: Array<{ items: Array<{ done: boolean }> }>;
+  checklists?: Array<{ items: Array<{ done: boolean; text?: string }> }>;
   links?: Array<{ type: string }>;
   archivedAt?: number;
   archivedFromColumnId?: string;
@@ -444,6 +455,7 @@ function readModelCard(card: FakeReadCard, columnId: string) {
   return {
     id: card.id,
     title: card.title,
+    ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
     columnId,
     position: 0,
     version: 1,
@@ -545,7 +557,7 @@ function readModelSummary(snapshot: FakeReadBoard, limit: number) {
     firstPageLimit: limit,
     seq: boardSeq,
     atSeq: boardSeq,
-    aggregateRevision: 1,
+    aggregateRevision: boardRevision,
     readModel: 1,
   };
 }
@@ -579,7 +591,7 @@ function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
           incomingLinks: [],
           seq: boardSeq,
           atSeq: boardSeq,
-          aggregateRevision: 1,
+          aggregateRevision: boardRevision,
         },
       ];
     });
@@ -588,7 +600,7 @@ function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
       cards,
       seq: boardSeq,
       atSeq: boardSeq,
-      aggregateRevision: 1,
+      aggregateRevision: boardRevision,
     };
   }
 
@@ -631,7 +643,7 @@ function readModelPage(snapshot: FakeReadBoard, searchParams: URLSearchParams) {
     total: slice.total,
     seq: boardSeq,
     atSeq: boardSeq,
-    aggregateRevision: 1,
+    aggregateRevision: boardRevision,
   };
 }
 
@@ -773,6 +785,23 @@ async function fakeApi(
       201,
     );
   }
+  if (path === "/boards/b1/shares/snapshot-1/refresh" && method === "POST") {
+    if (headers["X-Approval-Id"] !== "apr-1") {
+      return respond(
+        {
+          code: "approval_required",
+          approvalId: "apr-1",
+          action: "share.update",
+        },
+        409,
+      );
+    }
+    if (approvalStatus === "consumed") {
+      return respond({ code: "approval_consumed" }, 409);
+    }
+    approvalStatus = "consumed";
+    return respond({ id: "snapshot-1", mode: "snapshot" }, 201);
+  }
   if (path === "/boards/b1/shares" && method === "POST") {
     return respond(
       {
@@ -801,6 +830,7 @@ async function fakeApi(
       200,
       {
         "X-Board-Seq": String(boardSeq),
+        ...(aggregateEtag ? { ETag: aggregateEtag } : {}),
       },
     );
   }
@@ -809,7 +839,10 @@ async function fakeApi(
   }
   const summaryMatch = /^\/boards\/([^/]+)\/summary$/.exec(path);
   if (summaryMatch && method === "GET") {
-    if (readModelMissing) return respond({ message: "not found" }, 404);
+    if (summaryMatch[1] === "denied")
+      return respond({ code: "forbidden" }, 403);
+    if (readModelMissing)
+      return respond({ message: `Cannot GET /api/v1${path}` }, 404);
     const snapshot = readModelBoard(summaryMatch[1]!);
     if (snapshot === null) return respond({ message: "not found" }, 404);
     return respond(
@@ -821,6 +854,7 @@ async function fakeApi(
   }
   const cardsPageMatch = /^\/boards\/([^/]+)\/cards$/.exec(path);
   if (cardsPageMatch && method === "GET") {
+    if (changeRevisionOnCardPage) boardRevision += 1;
     if (readModelMissing) return respond({ message: "not found" }, 404);
     const snapshot = readModelBoard(cardsPageMatch[1]!);
     if (snapshot === null) return respond({ message: "not found" }, 404);
@@ -829,6 +863,19 @@ async function fakeApi(
       return respond({ message: "bad page request", code: "not_found" }, 404);
     }
     return respond(page);
+  }
+  const detailMatch = /^\/boards\/([^/]+)\/cards\/([^/]+)$/.exec(path);
+  if (detailMatch && method === "GET") {
+    const snapshot = readModelBoard(detailMatch[1]!);
+    if (!snapshot) return respond({ code: "not_found" }, 404);
+    const page = readModelPage(
+      snapshot,
+      new URLSearchParams({ ids: detailMatch[2]! }),
+    );
+    const detail = page?.cards[0];
+    return detail
+      ? respond(detail)
+      : respond({ code: "not_found", message: "Card not found" }, 404);
   }
   const contextMatch = /^\/boards\/b1\/cards\/([^/]+)\/context$/.exec(path);
   if (contextMatch && method === "GET") {
@@ -1245,8 +1292,6 @@ async function fakeApi(
       case "SET_CHECKLIST_ITEM_DONE":
         // The reducer found nothing to change: no versions.
         return respond({ seq: ++boardSeq, versions: {} });
-      case "SET_CARD_DUE_DATE":
-        return respond({ message: "boom" }, 500);
       default:
         return respond({ seq: ++boardSeq, versions: { "board:b1": 2 } });
     }
@@ -1290,14 +1335,15 @@ async function fakeApi(
           );
         }
       }
+      if (rejectDueDateWrite && command.action.type === "SET_CARD_DUE_DATE") {
+        return respond({ message: "boom" }, 500);
+      }
       switch (command.action.type) {
         case "RENAME_BOARD":
           return respond({ conflict: "wip" }, 409);
         case "SET_CHECKLIST_ITEM_DONE":
           results.push({ seq: ++boardSeq, versions: {} });
           break;
-        case "SET_CARD_DUE_DATE":
-          return respond({ message: "boom" }, 500);
         default: {
           const createdIds = [
             ...(command.action.newCardId !== undefined
@@ -1343,6 +1389,74 @@ async function fakeApi(
       201,
     );
   }
+  const lookup = /^\/boards\/([^/]+)\/search\/cards$/.exec(path);
+  if (lookup && method === "GET") {
+    if (legacySearchOnly)
+      return respond({ message: `Cannot GET /api/v1${path}` }, 404);
+    if (searchFailure !== null)
+      return respond({ message: "search failed" }, searchFailure);
+    const boardId = lookup[1]!;
+    if (boardId === "denied") return respond({ code: "forbidden" }, 403);
+    const snapshot = readModelBoard(boardId);
+    if (!snapshot) return respond({ code: "not_found" }, 404);
+    const query = searchParams.get("q")?.toLowerCase();
+    const cardId = searchParams.get("cardId");
+    const key = searchParams.get("issueKey")?.toLowerCase();
+    const label = searchParams.get("labelId");
+    const priority = searchParams.get("priority");
+    const assignee = searchParams.get("assigneeId");
+    const includeArchived = searchParams.get("includeArchived") === "1";
+    const includeDescription = searchParams.get("includeDescription") === "1";
+    const limit = Number(searchParams.get("limit"));
+    const exact = (card: FakeReadCard) =>
+      query !== undefined &&
+      (card.id === query || card.issueKey?.toLowerCase() === query);
+    const cards = Object.values(snapshot.cards)
+      .filter(
+        (card) =>
+          (includeArchived || card.archivedAt === undefined) &&
+          (label === null || card.labelIds?.includes(label)) &&
+          (priority === null || (card.priority ?? "medium") === priority) &&
+          (assignee === null || card.assigneeId === assignee) &&
+          (cardId === null || card.id === cardId) &&
+          (key === undefined || card.issueKey?.toLowerCase() === key) &&
+          (query === undefined ||
+            exact(card) ||
+            card.title.toLowerCase().includes(query) ||
+            card.description?.toLowerCase().includes(query) ||
+            card.checklists?.some((checklist) =>
+              checklist.items.some((item) =>
+                item.text?.toLowerCase().includes(query),
+              ),
+            ) ||
+            (query === "incomment" && card.id === "k1")),
+      )
+      .sort((a, b) => Number(exact(b)) - Number(exact(a)));
+    return respond({
+      results: cards.slice(0, limit).map((card) => ({
+        id: card.id,
+        ...(card.issueKey ? { issueKey: card.issueKey } : {}),
+        title: card.title,
+        boardId,
+        boardTitle: snapshot.title,
+        column:
+          card.archivedAt !== undefined
+            ? "(archived)"
+            : snapshot.columns.find((entry) => entry.cardIds.includes(card.id))
+                ?.title,
+        priority: card.priority ?? "medium",
+        assigneeId: card.assigneeId ?? null,
+        dueDate: card.dueDate ?? null,
+        archived: card.archivedAt !== undefined,
+        ...(includeDescription
+          ? {
+              description: card.description?.slice(0, 280) ?? null,
+              descriptionChars: card.description?.length ?? 0,
+            }
+          : {}),
+      })),
+    });
+  }
   const searchMatch = /^\/boards\/([^/]+)\/search$/.exec(path);
   if (searchMatch && method === "GET") {
     if (searchFailure !== null)
@@ -1384,11 +1498,17 @@ async function connect(overrides: Partial<Config> = {}) {
 beforeEach(() => {
   calls = [];
   boardSeq = 3;
+  boardCardOrder = ["k1", "k2", "k3", "k4"];
+  boardRevision = 1;
+  aggregateEtag = null;
+  changeRevisionOnCardPage = false;
   issuedCardNumber = 0;
   staleWrites = 0;
+  rejectDueDateWrite = false;
   commandPayload = "";
   cardOverrides = {};
   searchFailure = null;
+  legacySearchOnly = false;
   archivedBoard = false;
   boardWorkflow = null;
   boardEpics = [];
@@ -1531,6 +1651,71 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("reads a card over targeted routes without downloading a heavy board", async () => {
+    const client = await connect();
+    const card = await client.callTool({
+      name: "janosik_get_card",
+      arguments: { boardId: "b4", cardId: "h5", response_format: "json" },
+    });
+    expect(card.isError).toBeFalsy();
+    const archived = await client.callTool({
+      name: "janosik_get_card",
+      arguments: { boardId: "b1", cardId: "k9", response_format: "json" },
+    });
+    expect(archived.structuredContent).toMatchObject({
+      card: { id: "k9", archivedAt: expect.any(Number) },
+      columnId: null,
+      columnTitle: null,
+    });
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b4/summary",
+      "/boards/b4/cards/h5",
+      "/boards/b1/summary",
+      "/boards/b1/cards/k9",
+    ]);
+    await client.close();
+  });
+
+  it("falls back only for a missing read route and preserves the card key and path", async () => {
+    const client = await connect({ appBase: "/app" });
+    cardOverrides.k1 = { ...board().cards.k1, issueKey: "JC-007" };
+    const tool = "janosik_get_card";
+    const args = { boardId: "b1", cardId: "k1" };
+    const targeted = await client.callTool({ name: tool, arguments: args });
+    expect(targeted.structuredContent).toMatchObject({
+      card: { issueKey: "JC-007" },
+      columnId: "col1",
+      columnTitle: "Todo",
+      cardPath: "/app/board/b1?cardKey=JC-007",
+    });
+    expect(firstText(targeted)).toContain("JC-007");
+    const denied = await client.callTool({
+      name: tool,
+      arguments: { ...args, boardId: "denied" },
+    });
+    expect(denied.structuredContent).toMatchObject({ status: 403 });
+    const missing = await client.callTool({
+      name: tool,
+      arguments: { ...args, cardId: "missing" },
+    });
+    expect(missing.structuredContent).toMatchObject({ code: "not_found" });
+    expect(
+      calls.some(
+        (entry) =>
+          entry.path === "/boards/b1" || entry.path === "/boards/denied",
+      ),
+    ).toBe(false);
+
+    readModelMissing = true;
+    const fallback = await client.callTool({ name: tool, arguments: args });
+    expect(fallback.structuredContent).toEqual(targeted.structuredContent);
+    expect(calls.slice(-2).map((entry) => entry.path)).toEqual([
+      "/boards/b1/summary",
+      "/boards/b1",
+    ]);
+    await client.close();
+  });
+
   it("writes epic CRUD and card membership over the command transport", async () => {
     const client = await connect();
     const created = await client.callTool({
@@ -1632,7 +1817,7 @@ describe("janosik MCP server", () => {
     // removed the invitation and profile tools (session-only routes);
     // TASK-166.7 added three read-only run tools; TASK-166.8 added the
     // plan/apply pair.
-    expect(names.length).toBe(87);
+    expect(names.length).toBe(93);
     expect(names).toContain("janosik_list_boards");
     expect(names).toContain("janosik_create_card");
     expect(names).toEqual(
@@ -1710,6 +1895,101 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("uses the shipped template IDs, calendar, locale and stable create key", async () => {
+    const client = await connect();
+    for (const template of [...BOARD_TEMPLATE_IDS, "starter"]) {
+      const args = {
+        title: "From example",
+        template,
+        templateLocale: "ru",
+        templateDate: "2024-02-29",
+        templateUtcOffsetMinutes: 840,
+        idempotencyKey: "create-from-template",
+      };
+      const result = await client.callTool({
+        name: "janosik_create_board",
+        arguments: args,
+      });
+      expect(result.structuredContent).toMatchObject({ resourceId: "b-new" });
+      expect(calls.at(-1)).toMatchObject({
+        body: {
+          title: args.title,
+          template,
+          templateLocale: "ru",
+          templateDate: "2024-02-29",
+          templateUtcOffsetMinutes: 840,
+        },
+        headers: { "Idempotency-Key": args.idempotencyKey },
+      });
+    }
+    const before = calls.length;
+    for (const invalid of [
+      { template: "unknown" },
+      { template: "sprint", templateDate: "2026-02-29" },
+      { template: "sprint", templateUtcOffsetMinutes: 841 },
+      { templateLocale: "ru" },
+    ]) {
+      const result = await client.callTool({
+        name: "janosik_create_board",
+        arguments: { title: "Bad example", ...invalid },
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(calls).toHaveLength(before);
+    await client.close();
+  });
+
+  it("reads a bounded recently-deleted list in read-only mode", async () => {
+    const item = {
+      type: "cards",
+      id: "deleted-1",
+      title: "Lost card",
+      deletedAt: 1,
+      purgeAt: 2,
+      columnTitle: "Todo",
+    };
+    const fetch = vi.fn((raw: string) =>
+      Promise.resolve(
+        new URL(raw).pathname.includes("/denied/")
+          ? respond({ code: "forbidden" }, 403)
+          : respond({
+              items: [item, { ...item, id: "deleted-2" }],
+              limit: 100,
+              retentionDays: 30,
+              truncated: false,
+            }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect({ readOnly: true });
+    const name = "janosik_list_deleted_board_items";
+    const result = await client.callTool({
+      name,
+      arguments: { boardId: "b1", limit: 1 },
+    });
+    expect(result.structuredContent).toMatchObject({
+      items: [item],
+      count: 1,
+      retentionDays: 30,
+      truncated: true,
+      boardPath: "/board/b1",
+    });
+    const denied = await client.callTool({
+      name,
+      arguments: { boardId: "denied" },
+    });
+    expect(denied.structuredContent).toMatchObject({ status: 403 });
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      "/api/v1/boards/b1/deleted",
+      "/api/v1/boards/denied/deleted",
+    ]);
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).not.toContain(
+      "janosik_restore_deleted_board_item",
+    );
+    await client.close();
+  });
+
   it("replays import_board with the same key and returns structured ids", async () => {
     const client = await connect();
     const args = {
@@ -1741,6 +2021,66 @@ describe("janosik MCP server", () => {
       "import-key-1",
       "import-key-1",
     ]);
+    await client.close();
+  });
+
+  it.each(["json", "markdown"])(
+    "acknowledges a large import in %s without losing board IDs",
+    async (response_format) => {
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          respond(
+            [
+              {
+                id: "import-one",
+                title: "One",
+                cards: { first: { description: "x".repeat(26_000) } },
+              },
+              { id: "import-two", title: "Two", cards: {} },
+            ],
+            201,
+          ),
+        ),
+      );
+      const client = await connect();
+      const result = await client.callTool({
+        name: "janosik_import_board",
+        arguments: { envelope: {}, response_format },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        ok: true,
+        resourceId: "import-one",
+        count: 2,
+        boardIds: ["import-one", "import-two"],
+        truncated: true,
+        readTool: "janosik_get_board",
+      });
+      expect(firstText(result)).toContain("import-two");
+      expect(firstText(result)).toContain("janosik_get_board");
+      await client.close();
+    },
+  );
+
+  it("returns a bounded receipt even when the import ID list exceeds the limit", async () => {
+    const boards = Array.from({ length: 1_500 }, (_, index) => ({
+      id: `board-${index}-${"x".repeat(20)}`,
+      title: "Imported",
+    }));
+    vi.stubGlobal("fetch", () => Promise.resolve(respond(boards, 201)));
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_import_board",
+      arguments: { envelope: {}, response_format: "json" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      ok: true,
+      resourceId: boards[0]?.id,
+      count: boards.length,
+      truncated: true,
+    });
+    expect(firstText(result).length).toBeLessThanOrEqual(25_000);
     await client.close();
   });
 
@@ -1785,6 +2125,105 @@ describe("janosik MCP server", () => {
         expiresAt: expect.any(String),
       }),
     ]);
+    await client.close();
+  });
+
+  it("passes the approval id when repeating a snapshot refresh", async () => {
+    const client = await connect();
+    const name = "janosik_refresh_share";
+    const args = { boardId: "b1", shareId: "snapshot-1" };
+    const first = await client.callTool({ name, arguments: args });
+    expect(first.isError).toBe(true);
+    expect(firstText(first)).toContain("apr-1");
+
+    approvalStatus = "approved";
+    const approvedArgs = { ...args, approvalId: "apr-1" };
+    const applied = await client.callTool({ name, arguments: approvedArgs });
+    expect(applied.isError).toBeFalsy();
+    expect(firstText(applied)).toContain("Refreshed snapshot share snapshot-1");
+
+    const replay = await client.callTool({ name, arguments: approvedArgs });
+    expect(replay.isError).toBe(true);
+    expect(firstText(replay)).toMatch(/consumed|already applied/i);
+    const refreshCalls = calls.filter((entry) =>
+      entry.path.endsWith("/snapshot-1/refresh"),
+    );
+    expect(
+      refreshCalls.map((entry) => entry.headers?.["X-Approval-Id"]),
+    ).toEqual([undefined, "apr-1", "apr-1"]);
+    await client.close();
+  });
+
+  it.each([
+    "2026-02-30",
+    "2025-02-29",
+    "2026-02-30T12:00:00Z",
+    "2026-03-03T09:00:00",
+    "03/03/2026",
+    "2026-03-03T09:00:00+02:60",
+  ])(
+    "rejects the invalid due date %s before either card write",
+    async (dueDate) => {
+      const client = await connect();
+      const create = await client.callTool({
+        name: "janosik_create_card",
+        arguments: { boardId: "b1", columnId: "col1", title: "Test", dueDate },
+      });
+      const set = await client.callTool({
+        name: "janosik_set_card_due_date",
+        arguments: { boardId: "b1", cardId: "k1", dueDate },
+      });
+      for (const result of [create, set]) {
+        expect(result.isError).toBe(true);
+        expect(firstText(result)).toMatch(/invalid due date/i);
+      }
+      expect(calls).toEqual([]);
+      await client.close();
+    },
+  );
+
+  it("uses UTC for date-only values, honours offsets, and clears with null", async () => {
+    const client = await connect();
+    const create = await client.callTool({
+      name: "janosik_create_card",
+      arguments: {
+        boardId: "b1",
+        columnId: "col1",
+        title: "Test",
+        dueDate: "2024-02-29",
+      },
+    });
+    expect(create.isError, firstText(create)).toBeFalsy();
+    const set = await client.callTool({
+      name: "janosik_set_card_due_date",
+      arguments: {
+        boardId: "b1",
+        cardId: "k1",
+        dueDate: "2024-02-29T02:30+02:30",
+      },
+    });
+    expect(set.isError).toBeFalsy();
+    const clear = await client.callTool({
+      name: "janosik_set_card_due_date",
+      arguments: { boardId: "b1", cardId: "k1", dueDate: null },
+    });
+    expect(clear.isError).toBeFalsy();
+    const midnight = Date.UTC(2024, 1, 29);
+    const writes = calls.filter((entry) => entry.method === "POST");
+    expect(writes).toHaveLength(3);
+    expect(writes[0]?.body).toMatchObject({
+      commands: expect.arrayContaining([
+        expect.objectContaining({
+          action: expect.objectContaining({ dueDate: midnight }),
+        }),
+      ]),
+    });
+    expect(writes[1]?.body).toMatchObject({
+      action: { type: "SET_CARD_DUE_DATE", dueDate: midnight },
+    });
+    expect((writes[2]?.body as { action: object }).action).not.toHaveProperty(
+      "dueDate",
+    );
     await client.close();
   });
 
@@ -1914,6 +2353,25 @@ describe("janosik MCP server", () => {
       },
     });
     expect(firstText(result)).toContain("Todo → Done");
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b1/summary",
+      "/boards/b1/cards/k1",
+    ]);
+    const overview = await client.callTool({
+      name: "janosik_get_workflow",
+      arguments: { boardId: "b1" },
+    });
+    expect(overview.structuredContent).toMatchObject({
+      enabled: true,
+      card: null,
+    });
+    expect(calls.at(-1)?.path).toBe("/boards/b1/summary");
+    readModelMissing = true;
+    const fallback = await client.callTool({
+      name: "janosik_get_workflow",
+      arguments: { boardId: "b1", cardId: "k1" },
+    });
+    expect(fallback.structuredContent).toEqual(result.structuredContent);
     await client.close();
   });
 
@@ -2067,6 +2525,289 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("reattaches the original session after reconnect and does not adopt a paused or foreign session", async () => {
+    const name = "janosik_reattach_session";
+    const original = await connect();
+    const started = await original.callTool({
+      name: "janosik_start_session",
+      arguments: { boardId: "b1", idempotencyKey: "original-session-key" },
+    });
+    expect(started.structuredContent).toMatchObject({ resourceId: "sess-b1" });
+    await original.close();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const current = new URL(input).pathname;
+      if (current.endsWith("/foreign/heartbeat"))
+        return respond({ code: "agent_session_invalid" }, 403);
+      const response = await originalFetch(input, init);
+      if (!current.endsWith("/paused/heartbeat")) return response;
+      return respond({
+        ...((await response.json()) as Record<string, unknown>),
+        paused: true,
+        pauseScope: "session",
+      });
+    });
+    const client = await connect();
+    const restored = await client.callTool({
+      name,
+      arguments: { boardId: "b1", sessionId: "sess-b1" },
+    });
+    expect(restored.structuredContent).toMatchObject({ resourceId: "sess-b1" });
+    const paused = await client.callTool({
+      name,
+      arguments: { boardId: "b1", sessionId: "paused" },
+    });
+    expect(paused.structuredContent).toMatchObject({ code: "agent_paused" });
+    const foreign = await client.callTool({
+      name,
+      arguments: { boardId: "b1", sessionId: "foreign" },
+    });
+    expect(foreign.structuredContent).toMatchObject({
+      code: "agent_session_invalid",
+    });
+    const update = await client.callTool({
+      name: "janosik_create_card",
+      arguments: { boardId: "b1", columnId: "col1", title: "Work continues" },
+    });
+    expect(update.isError).toBeFalsy();
+    const writes = calls.filter(
+      (entry) => entry.path === "/boards/b1/commands/batch",
+    );
+    expect(writes[0]?.headers?.["X-Agent-Session"]).toBe("sess-b1");
+    expect(
+      calls.filter((entry) => entry.path === "/boards/b1/agent-sessions"),
+    ).toHaveLength(1);
+    expect(
+      calls.find((entry) => entry.path.endsWith("/paused/heartbeat"))
+        ?.headers?.["X-Agent-Session"],
+    ).toBeUndefined();
+    await client.close();
+  });
+
+  it("reads a scoped epic by ID or short link and reports ambiguous keys across boards", async () => {
+    const originalFetch = globalThis.fetch;
+    boardEpics = [
+      {
+        id: "epic-1",
+        title: "Release",
+        description: "Full epic description",
+        issueNumber: 8,
+        status: "active",
+        color: "rose",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname === "/api/v1/boards/search") {
+        expect(url.searchParams.get("references")).toBe("1");
+        return respond({
+          referenceMatches: [
+            {
+              kind: "epic",
+              id: "epic-1",
+              issueNumber: 8,
+              title: "Release",
+              boardId: "b1",
+              boardTitle: "Alpha",
+            },
+            {
+              kind: "epic",
+              id: "epic-2",
+              issueNumber: 8,
+              title: "Other",
+              boardId: "b2",
+              boardTitle: "Beta",
+            },
+          ],
+        });
+      }
+      if (url.pathname === "/api/v1/boards/b1/epics/epic-1") {
+        return respond({
+          boardId: "b1",
+          epic: boardEpics[0],
+          progress: { total: 3, open: 1, done: 2 },
+          seq: 12,
+          atSeq: 12,
+          aggregateRevision: 15,
+        });
+      }
+      return originalFetch(input, init);
+    });
+    const client = await connect({ appBase: "/app" });
+    const name = "janosik_get_epic";
+    for (const arguments_ of [
+      { boardId: "b1", epicId: "epic-1" },
+      { boardId: "b1", epicKey: "ep-8" },
+      { link: "https://janosik.example/app/board/b1?epicKey=EP-8" },
+      { link: "/app/board/b1?epic=epic-1" },
+    ]) {
+      const result = await client.callTool({ name, arguments: arguments_ });
+      expect(result.structuredContent).toMatchObject({
+        boardId: "b1",
+        epic: { id: "epic-1", description: "Full epic description" },
+        progress: { total: 3, done: 2 },
+        seq: 12,
+        aggregateRevision: 15,
+        issueKey: "EP-8",
+        epicPath: "/app/board/b1?epicKey=EP-8",
+      });
+    }
+    const ambiguous = await client.callTool({
+      name,
+      arguments: { epicKey: "EP-8" },
+    });
+    expect(ambiguous.structuredContent).toMatchObject({
+      code: "ambiguous_epic_key",
+      matches: [{ boardId: "b1" }, { boardId: "b2" }],
+    });
+    expect(calls.every((entry) => entry.path !== "/boards/b1")).toBe(true);
+    await client.close();
+  });
+
+  it("observes sessions in read-only mode without attaching them", async () => {
+    const requested: URL[] = [];
+    vi.stubGlobal("fetch", (raw: string, init?: RequestInit) => {
+      const url = new URL(raw);
+      requested.push(url);
+      expect(init?.method).toBe("GET");
+      expect(
+        (init?.headers as Record<string, string>)["X-Agent-Session"],
+      ).toBeUndefined();
+      const session = {
+        id: "observe-1",
+        userId: "u2",
+        apiTokenId: "token-record-id",
+        boardId: "b1",
+        name: "Observer sample",
+        status: "waiting_approval",
+        stale: true,
+        paused: true,
+        pauseScope: "board",
+        lastHeartbeatAt: 1,
+        startedAt: 1,
+        currentCardId: "k1",
+        cardTitle: "First",
+        cardIssueKey: "JC-010",
+      };
+      return Promise.resolve(
+        respond(
+          url.pathname.endsWith("/observe-1")
+            ? session
+            : [session, { ...session, id: "observe-2" }],
+        ),
+      );
+    });
+    const client = await connect({
+      appBase: "/app",
+      readOnly: true,
+      toolsets: new Set(["sessions"]),
+    });
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "janosik_get_agent_session",
+      "janosik_list_agent_sessions",
+    ]);
+    const list = await client.callTool({
+      name: "janosik_list_agent_sessions",
+      arguments: { boardId: "b1", limit: 1, activeOnly: true },
+    });
+    expect(list.structuredContent).toMatchObject({
+      sessions: [
+        {
+          id: "observe-1",
+          stale: true,
+          paused: true,
+          status: "waiting_approval",
+        },
+      ],
+      count: 1,
+      has_more: true,
+    });
+    expect(requested[0]?.searchParams.get("limit")).toBe("2");
+    expect(requested[0]?.searchParams.get("active")).toBe("1");
+    const detail = await client.callTool({
+      name: "janosik_get_agent_session",
+      arguments: { boardId: "b1", sessionId: "observe-1" },
+    });
+    expect(detail.structuredContent).toMatchObject({
+      session: { id: "observe-1", currentCardId: "k1" },
+      cardPath: "/app/board/b1?cardKey=JC-010",
+    });
+    await client.close();
+  });
+
+  it("reads comment revisions through the scoped route and retains its cursor and history markers", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", (raw: string) => {
+      const url = new URL(raw);
+      urls.push(url);
+      if (url.pathname.includes("/wrong-card/"))
+        return Promise.resolve(respond({ code: "not_found" }, 404));
+      const first = !url.searchParams.has("cursor");
+      return Promise.resolve(
+        respond({
+          items: [
+            {
+              id: first ? "rev-2" : "rev-1",
+              revisionNumber: first ? 2 : 1,
+              createdAt: 20,
+              cause: "edit",
+              actorType: "human",
+              editorName: "Owner",
+              beforeText: "before",
+              afterText: "after",
+            },
+          ],
+          nextCursor: first ? "next-revision" : null,
+          historyIncomplete: true,
+          historyIncompleteReason: "legacy_cutover",
+        }),
+      );
+    });
+    const client = await connect({
+      readOnly: true,
+      toolsets: new Set(["comments"]),
+    });
+    const name = "janosik_list_comment_revisions";
+    const args = { cardId: "k1", commentId: "comment-1", limit: 1 };
+    const first = await client.callTool({ name, arguments: args });
+    expect(first.structuredContent).toMatchObject({
+      revisions: [
+        {
+          id: "rev-2",
+          beforeText: "before",
+          afterText: "after",
+          cause: "edit",
+        },
+      ],
+      next_cursor: "next-revision",
+      historyIncomplete: true,
+      historyIncompleteReason: "legacy_cutover",
+    });
+    expect(firstText(first)).toContain("Owner");
+    expect(urls[0]?.pathname).toBe(
+      "/api/v1/cards/k1/comments/comment-1/revisions",
+    );
+    const last = await client.callTool({
+      name,
+      arguments: { ...args, cursor: "next-revision" },
+    });
+    expect(last.structuredContent).toMatchObject({
+      revisions: [{ id: "rev-1" }],
+      next_cursor: null,
+    });
+    const denied = await client.callTool({
+      name,
+      arguments: { ...args, cardId: "wrong-card" },
+    });
+    expect(denied.structuredContent).toMatchObject({ status: 404 });
+    expect(urls).toHaveLength(3);
+    await client.close();
+  });
+
   it("scopes X-Agent-Session to the board that owns it", async () => {
     const client = await connect();
     const a = await client.callTool({
@@ -2121,6 +2862,68 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("checks attachment write permission before contacting the API", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_download_attachment",
+      arguments: { attachmentId: "file-1", outputPath: "out.bin" },
+    });
+    expect(result.structuredContent).toMatchObject({
+      code: "filesystem_error",
+    });
+    expect(firstText(result)).toMatch(/JANOSIK_MCP_ALLOW_FS/);
+    expect(calls).toEqual([]);
+    await client.close();
+  });
+
+  const attachmentWriteModes = [false];
+  if (process.platform === "linux" && ["x64", "arm64"].includes(process.arch)) {
+    attachmentWriteModes.push(true);
+  }
+
+  it.each(attachmentWriteModes)(
+    "fetches the attachment only for a new file (confined: %s)",
+    async (confined) => {
+      const root = await mkdtemp(path.join(tmpdir(), "janosik-attachment-"));
+      const fetch = vi.fn(() =>
+        Promise.resolve(new Response("test attachment")),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const client = await connect({
+        allowFs: true,
+        fsRoot: confined ? root : null,
+      });
+      try {
+        const name = "out.txt";
+        const outputPath = confined ? name : path.join(root, name);
+        const args = { attachmentId: "file-1", outputPath };
+        const tool = "janosik_download_attachment";
+        const written = await client.callTool({ name: tool, arguments: args });
+        expect(written.isError).toBeFalsy();
+        expect(await readFile(path.join(root, name), "utf8")).toBe(
+          "test attachment",
+        );
+
+        const sameTarget = await client.callTool({
+          name: tool,
+          arguments: args,
+        });
+        expect(firstText(sameTarget)).toMatch(/already exists/);
+        if (confined) {
+          const outside = await client.callTool({
+            name: tool,
+            arguments: { ...args, outputPath: "../outside.txt" },
+          });
+          expect(firstText(outside)).toMatch(/outside the allowed root/);
+        }
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        await client.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("registers only read-only tools in read-only mode", async () => {
     const client = await connect({ readOnly: true });
     const { tools } = await client.listTools();
@@ -2138,6 +2941,9 @@ describe("janosik MCP server", () => {
     });
     expect(fileResult.isError).toBe(true);
     expect(firstText(fileResult)).toMatch(/read-only mode/);
+    expect(tools.map((tool) => tool.name)).not.toContain(
+      "janosik_download_attachment",
+    );
     await client.close();
   });
 
@@ -2241,6 +3047,7 @@ describe("janosik MCP server", () => {
   });
 
   it("reports a failed batch without claiming the card exists", async () => {
+    rejectDueDateWrite = true;
     const client = await connect();
     const result = await client.callTool({
       name: "janosik_create_card",
@@ -2583,6 +3390,243 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it.each([undefined, "original-comment-key"])(
+    "reports a lost comment response and exposes the original replay key (%s)",
+    async (idempotencyKey) => {
+      const byKey = new Map<string, { id: string; text: string }>();
+      const keys: string[] = [];
+      let loseResponse = true;
+      const fetch = vi.fn((_input: string, init?: RequestInit) => {
+        if (init?.method !== "POST") {
+          return Promise.resolve(
+            respond({
+              items: [...byKey.values()],
+              nextCursor: null,
+            }),
+          );
+        }
+        const key = (init.headers as Record<string, string>)[
+          "Idempotency-Key"
+        ]!;
+        keys.push(key);
+        if (!byKey.has(key)) {
+          byKey.set(key, { id: "comment-1", text: "Result saved" });
+        }
+        if (loseResponse) return Promise.reject(new TypeError("fetch failed"));
+        return Promise.resolve(respond(byKey.get(key), 201));
+      });
+      vi.stubGlobal("fetch", fetch);
+      const original = await connect();
+      const name = "janosik_add_comment";
+      const comment = { cardId: "k1", text: "Result saved" };
+      const lost = await original.callTool({
+        name,
+        arguments: {
+          ...comment,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        },
+      });
+      await original.close();
+      expect(lost.isError).toBe(true);
+      expect(lost.structuredContent).toMatchObject({
+        code: "unknown_write_outcome",
+        retryable: false,
+        idempotencyKey: keys[0],
+      });
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(firstText(lost)).toMatch(/read back/i);
+      expect(byKey.size).toBe(1);
+
+      loseResponse = false;
+      const reconnected = await connect();
+      const observed = await reconnected.callTool({
+        name: "janosik_list_comments",
+        arguments: { cardId: "k1", response_format: "json" },
+      });
+      expect(observed.structuredContent).toMatchObject({
+        comments: [{ id: "comment-1", text: "Result saved" }],
+      });
+      const replay = await reconnected.callTool({
+        name,
+        arguments: { ...comment, idempotencyKey: keys[0] },
+      });
+      expect(replay.structuredContent).toMatchObject({
+        ok: true,
+        resourceId: "comment-1",
+      });
+      expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+      expect(byKey.size).toBe(1);
+      await reconnected.close();
+    },
+  );
+
+  it("retains the write key after a gateway timeout and leaves read errors retryable", async () => {
+    const fetch = vi.fn((_input: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Promise.resolve(respond({ message: "Gateway timeout" }, 504))
+        : Promise.reject(new TypeError("fetch failed")),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect();
+    const write = await client.callTool({
+      name: "janosik_create_board",
+      arguments: { title: "Test", idempotencyKey: "create-board-key" },
+    });
+    expect(write.structuredContent).toMatchObject({
+      code: "unknown_write_outcome",
+      status: 504,
+      retryable: false,
+      idempotencyKey: "create-board-key",
+    });
+    const read = await client.callTool({
+      name: "janosik_list_boards",
+      arguments: {},
+    });
+    expect(read.structuredContent).toMatchObject({
+      code: "network_error",
+      retryable: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await client.close();
+  });
+
+  it.each([
+    {
+      tool: "janosik_list_comments",
+      scope: { cardId: "k1", kind: "evidence" },
+      field: "comments",
+      format: "markdown",
+    },
+    {
+      tool: "janosik_list_comments",
+      scope: { cardId: "k1", kind: "evidence" },
+      field: "comments",
+      format: "json",
+    },
+    {
+      tool: "janosik_card_activity",
+      scope: { cardId: "k1" },
+      field: "activity",
+      format: "markdown",
+    },
+    {
+      tool: "janosik_board_activity",
+      scope: { boardId: "b1" },
+      field: "activity",
+      format: "json",
+    },
+  ])(
+    "returns whole items and the continuation for $tool ($format)",
+    async ({ tool, scope, field, format }) => {
+      const rows = Array.from({ length: 5 }, (_, index) => {
+        const id = `item-${index}`;
+        const text = "text ".repeat(1_990);
+        return field === "comments"
+          ? {
+              id,
+              createdAt: 20 - index,
+              authorId: "u1",
+              kind: "evidence",
+              text,
+            }
+          : {
+              id,
+              at: 20 - index,
+              actorId: "u1",
+              type: "UPDATE_CARD",
+              detail: text,
+            };
+      });
+      const requested: URL[] = [];
+      vi.stubGlobal("fetch", (raw: string) => {
+        const url = new URL(raw);
+        requested.push(url);
+        const offset = Number(url.searchParams.get("cursor") ?? 0);
+        const length = Number(url.searchParams.get("limit") ?? 20);
+        const items = rows.slice(offset, offset + length);
+        const next = offset + items.length;
+        return Promise.resolve(
+          respond({
+            items,
+            nextCursor: next < rows.length ? String(next) : null,
+          }),
+        );
+      });
+      const client = await connect();
+      let cursor: string | null = null;
+      const retrieved: unknown[] = [];
+      do {
+        const page = await client.callTool({
+          name: tool,
+          arguments: {
+            ...scope,
+            limit: 5,
+            ...(cursor ? { cursor } : {}),
+            response_format: format,
+          },
+        });
+        expect(page.isError).toBeFalsy();
+        expect(firstText(page).length).toBeLessThanOrEqual(25_000);
+        const result = page.structuredContent as Record<string, unknown> & {
+          next_cursor: string | null;
+        };
+        retrieved.push(...(result[field] as unknown[]));
+        cursor = result.next_cursor;
+        if (cursor && format === "markdown")
+          expect(firstText(page)).toContain("next_cursor");
+      } while (cursor && retrieved.length < rows.length);
+      expect(retrieved).toEqual(rows);
+      expect(cursor).toBeNull();
+      if (field === "comments") {
+        expect(
+          requested.every((url) => url.searchParams.get("kind") === "evidence"),
+        ).toBe(true);
+      }
+      await client.close();
+    },
+  );
+
+  it("preserves the position and full export of one oversized activity entry", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "janosik-activity-"));
+    const outputPath = path.join(root, "activity.json");
+    const text = "value ".repeat(5_000);
+    const entry = {
+      id: "oversized",
+      at: 13,
+      actorId: "u1",
+      type: "UPDATE_CARD",
+      changes: [{ field: "description", from: "", to: text }],
+    };
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(respond({ items: [entry], nextCursor: "server-cursor" })),
+    );
+    const client = await connect({ allowFs: true });
+    const name = "janosik_card_activity";
+    const args = { cardId: "k1", limit: 1 };
+    try {
+      const page = await client.callTool({ name, arguments: args });
+      expect(page.structuredContent).toEqual({
+        activity: [{ id: "oversized" }],
+        next_cursor: "server-cursor",
+        omitted_item_id: "oversized",
+        truncated: true,
+      });
+      expect(firstText(page)).toContain("server-cursor");
+      const saved = await client.callTool({
+        name,
+        arguments: { ...args, outputPath },
+      });
+      expect(saved.structuredContent).toMatchObject({ ok: true, outputPath });
+      expect(JSON.parse(await readFile(outputPath, "utf8"))).toEqual({
+        activity: [entry],
+        next_cursor: "server-cursor",
+      });
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("finds a card by a checklist item", async () => {
     const client = await connect();
     const result = await client.callTool({
@@ -2600,6 +3644,122 @@ describe("janosik MCP server", () => {
       arguments: { boardId: "b1", query: "incomment" },
     });
     expect(result.structuredContent).toMatchObject({ results: [{ id: "k1" }] });
+    await client.close();
+  });
+
+  it("searches one board with a server-side limit and puts the exact key first", async () => {
+    const current = board();
+    cardOverrides.k1 = { ...current.cards.k1, title: "Text contains JC-313" };
+    cardOverrides.k2 = {
+      ...current.cards.k2,
+      issueKey: "JC-313",
+      labelIds: ["label-1"],
+      assigneeId: "u2",
+      priority: "low",
+    };
+    const client = await connect();
+    const name = "janosik_search_cards";
+    const result = await client.callTool({
+      name,
+      arguments: {
+        boardId: "b1",
+        query: "jc-313",
+        limit: 1,
+        labelId: "label-1",
+        assigneeId: "u2",
+        priority: "low",
+      },
+    });
+    expect(result.structuredContent).toMatchObject({
+      results: [
+        { id: "k2", issueKey: "JC-313", cardPath: "/board/b1?cardKey=JC-313" },
+      ],
+    });
+    expect(calls).toMatchObject([
+      {
+        path: "/boards/b1/search/cards",
+        query: {
+          q: "jc-313",
+          limit: "1",
+          labelId: "label-1",
+          assigneeId: "u2",
+          priority: "low",
+        },
+      },
+    ]);
+    await client.close();
+  });
+
+  it("resolves card links by ID or key on the named board, including archived cards", async () => {
+    cardOverrides.k9 = { ...board().cards.k9, issueKey: "JC-009" };
+    const client = await connect();
+    const name = "janosik_search_cards";
+    for (const reference of ["cardKey=jc-009", "card=k9"]) {
+      const result = await client.callTool({
+        name,
+        arguments: {
+          query: `https://janosik.example/app/board/b1?${reference}`,
+        },
+      });
+      expect(result.structuredContent).toMatchObject({
+        results: [{ id: "k9", boardId: "b1", archived: true }],
+      });
+    }
+    const inaccessible = await client.callTool({
+      name,
+      arguments: { query: "/app/board/denied?card=k9" },
+    });
+    expect(inaccessible.structuredContent).toMatchObject({ status: 403 });
+    const conflict = await client.callTool({
+      name,
+      arguments: { boardId: "b2", query: "/app/board/b1?card=k9" },
+    });
+    expect(conflict.isError).toBe(true);
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b1/search/cards",
+      "/boards/b1/search/cards",
+      "/boards/denied/search/cards",
+    ]);
+    await client.close();
+  });
+
+  it("combines bounded search across boards and uses IDs-only on an older API", async () => {
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const response = await originalFetch(input, init);
+      if (new URL(input).pathname !== "/api/v1/boards") return response;
+      const boards = (await response.json()) as Array<{ id: string }>;
+      return respond([...boards, { id: "b2" }]);
+    });
+    const client = await connect();
+    const name = "janosik_search_cards";
+    const across = await client.callTool({
+      name,
+      arguments: { query: "incomment", limit: 1 },
+    });
+    expect(across.structuredContent).toMatchObject({ results: [{ id: "k1" }] });
+    expect(
+      calls.some((entry) => entry.path === "/boards/b2/search/cards"),
+    ).toBe(true);
+    expect(
+      calls.every(
+        (entry) =>
+          entry.path === "/boards" || entry.path.endsWith("/search/cards"),
+      ),
+    ).toBe(true);
+    calls.length = 0;
+    legacySearchOnly = true;
+    const fallback = await client.callTool({
+      name,
+      arguments: { boardId: "b1", query: "incomment" },
+    });
+    expect(fallback.structuredContent).toMatchObject({
+      results: [{ id: "k1" }],
+    });
+    expect(calls.at(-1)).toMatchObject({
+      path: "/boards/b1/search",
+      query: { q: "incomment", includeMatches: "0" },
+    });
     await client.close();
   });
 
@@ -3275,6 +4435,211 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("returns known pending status at the one-second approval deadline", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_wait_for_decision",
+      arguments: { boardId: "b1", approvalId: "apr-1", timeoutSeconds: 1 },
+    });
+    expect(result.structuredContent).toMatchObject({
+      approval: { id: "apr-1", status: "pending" },
+      waited: false,
+    });
+    expect(calls.map((entry) => entry.path)).toEqual([
+      "/boards/b1/approvals/apr-1",
+    ]);
+    await client.close();
+  });
+
+  it.each(["markdown", "json"])(
+    "preserves a terminal decision for an oversized plan in %s",
+    async (response_format) => {
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          respond({
+            id: "apr-1",
+            boardId: "b1",
+            status: "approved",
+            summary: "Apply the plan",
+            planHash: "a".repeat(64),
+            plan: {
+              commands: [
+                {
+                  commandId: "cmd-1",
+                  action: {
+                    type: "UPDATE_CARD",
+                    description: "x".repeat(26_000),
+                  },
+                },
+              ],
+            },
+          }),
+        ),
+      );
+      const client = await connect();
+      const result = await client.callTool({
+        name: "janosik_wait_for_decision",
+        arguments: { boardId: "b1", approvalId: "apr-1", response_format },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        approval: { id: "apr-1", status: "approved", planHash: "a".repeat(64) },
+        waited: true,
+        truncated: true,
+      });
+      expect(firstText(result)).toContain("apr-1");
+      expect(firstText(result)).toContain("approved");
+      expect(firstText(result)).toContain("a".repeat(64));
+      expect(firstText(result).length).toBeLessThan(25_000);
+      await client.close();
+    },
+  );
+
+  it.each([{ boardId: "b1" }, {}])(
+    "aborts a slow work snapshot at the tool deadline (%j)",
+    async (scope) => {
+      const fetch = vi.fn(
+        (_input: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            );
+          }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const client = await connect();
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      const timeout = AbortSignal.timeout;
+      const timer = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementationOnce((ms) => {
+          // Simulate time passing while starting the snapshot. A second timer
+          // based on this clock would expire before the tool's deadline timer.
+          clock.mockReturnValue(start + 49);
+          return timeout.call(AbortSignal, ms);
+        });
+      try {
+        const result = await client.callTool({
+          name: "janosik_wait_for_work",
+          arguments: { ...scope, timeoutMs: 50 },
+        });
+        expect(result.structuredContent).toEqual({ card: null });
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      } finally {
+        timer.mockRestore();
+        clock.mockRestore();
+        await client.close();
+      }
+    },
+  );
+
+  it("stops a slow approval request on MCP client cancellation", async () => {
+    let upstreamAborted = false;
+    const fetch = vi.fn(
+      (_input: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            upstreamAborted = true;
+            reject(init.signal?.reason);
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = await connect();
+    const cancellation = new AbortController();
+    const pending = client.callTool(
+      {
+        name: "janosik_wait_for_decision",
+        arguments: { boardId: "b1", approvalId: "apr-1" },
+      },
+      undefined,
+      { signal: cancellation.signal },
+    );
+    const rejected = expect(pending).rejects.toThrow();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    cancellation.abort();
+    await rejected;
+    await vi.waitFor(() => expect(upstreamAborted).toBe(true));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await client.close();
+  });
+
+  it.each([
+    {
+      tool: "janosik_request_approval",
+      response_format: "json",
+      status: "pending",
+    },
+    {
+      tool: "janosik_request_approval",
+      response_format: "markdown",
+      status: "pending",
+    },
+    {
+      tool: "janosik_cancel_approval",
+      response_format: "json",
+      status: "cancelled",
+    },
+    {
+      tool: "janosik_cancel_approval",
+      response_format: "markdown",
+      status: "cancelled",
+    },
+  ])(
+    "returns a compact $status approval receipt in $response_format",
+    async ({ tool, response_format, status }) => {
+      const plan = {
+        schemaVersion: 1,
+        boardId: "b1",
+        commands: [
+          {
+            commandId: "cmd-1",
+            action: { type: "UPDATE_CARD", description: "x".repeat(26_000) },
+          },
+        ],
+      };
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          respond(
+            {
+              id: "apr-1",
+              boardId: "b1",
+              status,
+              summary: "Apply the plan",
+              planHash: "a".repeat(64),
+              plan,
+            },
+            status === "pending" ? 201 : 200,
+          ),
+        ),
+      );
+      const client = await connect();
+      const result = await client.callTool({
+        name: tool,
+        arguments: {
+          boardId: "b1",
+          response_format,
+          ...(status === "pending"
+            ? { kind: "custom", plan }
+            : { approvalId: "apr-1" }),
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        ok: true,
+        resourceId: "apr-1",
+        approvalId: "apr-1",
+        approval: { id: "apr-1", status, planHash: "a".repeat(64) },
+        truncated: true,
+        readTool: "janosik_get_approval",
+      });
+      expect(firstText(result).length).toBeLessThanOrEqual(25_000);
+      await client.close();
+    },
+  );
+
   it("cancels a pending approval", async () => {
     const client = await connect();
     const result = await client.callTool({
@@ -3542,6 +4907,174 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it.each(["json", "markdown"])(
+    "inspects and applies a 100-command preview without resending the plan (%s)",
+    async (response_format) => {
+      const client = await connect();
+      const commands = Array.from({ length: 50 }, (_, index) => [
+        {
+          commandId: `add-${index}`,
+          action: {
+            type: "ADD_CARD",
+            newCardId: `card-${index}`,
+            columnId: "col1",
+            title: `Card ${index}`,
+          },
+        },
+        {
+          commandId: `edit-${index}`,
+          action: {
+            type: "UPDATE_CARD",
+            cardId: `card-${index}`,
+            description: "x".repeat(900),
+          },
+        },
+      ]).flat();
+      const boardId = "b1";
+      const planTool = "janosik_plan_changes";
+      const applyTool = "janosik_apply_plan";
+      const clientRunId = "large-plan-1";
+      const preview = await client.callTool({
+        name: planTool,
+        arguments: { boardId, commands, clientRunId, response_format },
+      });
+      expect(preview.isError).toBeFalsy();
+      expect(preview.structuredContent).toMatchObject({
+        commandCount: 100,
+        cardCreates: 50,
+        canApply: true,
+        truncated: true,
+        sections: { commands: 100, diff: 1, conflicts: 0 },
+        clientRunId,
+      });
+      const { previewId, planHash } = preview.structuredContent as {
+        previewId: string;
+        planHash: string;
+      };
+      expect(firstText(preview).length).toBeLessThan(25_000);
+      const diff = await client.callTool({
+        name: planTool,
+        arguments: { boardId, previewId, section: "diff" },
+      });
+      expect(diff.structuredContent).toMatchObject({
+        items: [
+          {
+            touch: "card:k1",
+            before: { title: "First" },
+            after: { title: "Second" },
+          },
+        ],
+        nextOffset: null,
+      });
+      const retrieved: unknown[] = [];
+      let offset: number | null = 0;
+      do {
+        const batch = await client.callTool({
+          name: planTool,
+          arguments: { boardId, previewId, section: "commands", offset },
+        });
+        expect(batch.isError).toBeFalsy();
+        expect(firstText(batch).length).toBeLessThanOrEqual(25_000);
+        const page = batch.structuredContent as {
+          items: unknown[];
+          nextOffset: number | null;
+        };
+        retrieved.push(...page.items);
+        offset = page.nextOffset;
+      } while (offset !== null && retrieved.length < commands.length);
+      expect(retrieved).toEqual(commands);
+      const mismatched = await client.callTool({
+        name: applyTool,
+        arguments: { boardId, previewId, planHash: "0".repeat(64) },
+      });
+      expect(mismatched.isError).toBe(true);
+      expect(mismatched.structuredContent).toMatchObject({
+        code: "approval_mismatch",
+      });
+
+      const otherConnection = await connect();
+      const foreign = await otherConnection.callTool({
+        name: planTool,
+        arguments: { boardId, previewId, section: "commands" },
+      });
+      expect(foreign.structuredContent).toMatchObject({
+        code: "preview_unavailable",
+      });
+      await otherConnection.close();
+
+      const applied = await client.callTool({
+        name: applyTool,
+        arguments: { boardId, previewId, planHash, approvalId: "apr-1" },
+      });
+      expect(applied.structuredContent).toMatchObject({
+        ok: true,
+        commandCount: 100,
+        planHash,
+      });
+      const writes = calls.filter(
+        (entry) => entry.path === "/boards/b1/plans/apply",
+      );
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.body).toMatchObject({
+        commands,
+        planHash,
+        clientRunId,
+      });
+      expect(writes[0]?.headers?.["X-Approval-Id"]).toBe("apr-1");
+      expect(
+        calls.filter((entry) => entry.path === "/boards/b1/plans"),
+      ).toHaveLength(1);
+      await client.close();
+    },
+  );
+
+  it("returns exact JSON fragments for a single preview command over the budget", async () => {
+    const client = await connect();
+    const name = "janosik_plan_changes";
+    const command = {
+      commandId: "oversized-command",
+      action: {
+        type: "UPDATE_CARD",
+        cardId: "k1",
+        description: '"\\Ж'.repeat(7_000),
+      },
+    };
+    const initial = await client.callTool({
+      name,
+      arguments: { boardId: "b1", commands: [command] },
+    });
+    const { previewId } = initial.structuredContent as { previewId: string };
+    expect(typeof previewId).toBe("string");
+    let itemOffset: number | null = 0;
+    let combined = "";
+    do {
+      const page = await client.callTool({
+        name,
+        arguments: {
+          boardId: "b1",
+          previewId,
+          section: "commands",
+          offset: 0,
+          itemOffset,
+        },
+      });
+      expect(page.isError).toBeFalsy();
+      expect(firstText(page).length).toBeLessThanOrEqual(25_000);
+      const part = page.structuredContent as {
+        itemJson: string;
+        nextItemOffset: number | null;
+      };
+      expect(part.itemJson.length).toBeGreaterThan(0);
+      combined += part.itemJson;
+      itemOffset = part.nextItemOffset;
+    } while (
+      itemOffset !== null &&
+      combined.length <= JSON.stringify(command).length
+    );
+    expect(JSON.parse(combined)).toEqual(command);
+    await client.close();
+  });
+
   it("passes approvalId on a plan apply and keeps the plan hash", async () => {
     const client = await connect();
     const commands = [
@@ -3607,6 +5140,7 @@ describe("janosik_get_board pagination", () => {
         includeArchived: boolean;
       };
       reduced_card_ids: string[];
+      scan_consistency: string;
       omitted_metadata?: { labels: number; epics: number; workflow: boolean };
     };
     seq: number;
@@ -3937,6 +5471,9 @@ describe("janosik_get_board pagination", () => {
     const active = await read(legacy("active"));
     expect(active.isError).toBeFalsy();
     expect(docOf(active).cards.map((card) => card.id)).toEqual(["k2"]);
+    expect(docOf(active).page.scan_consistency).toBe("unverified");
+    const continued = await read(docOf(active).page.next_cursor!);
+    expect(docOf(continued).page.scan_consistency).toBe("unverified");
     const archive = await read(legacy("archived"));
     expect(archive.isError).toBe(true);
     expect(archive.structuredContent).toMatchObject({ code: "invalid_cursor" });
@@ -4077,6 +5614,93 @@ describe("janosik_get_board pagination", () => {
     await client.close();
   });
 
+  it.each([
+    {
+      local: false,
+      description: "reordered cards",
+      edit: () => {
+        boardCardOrder.reverse();
+        boardSeq += 1;
+      },
+    },
+    {
+      local: false,
+      description: "archived card",
+      edit: () => {
+        cardOverrides.k2 = {
+          id: "k2",
+          title: "Archived",
+          labelIds: [],
+          archivedFromColumnId: "col1",
+          archivedAt: 999,
+        };
+        boardRevision += 1;
+      },
+    },
+    {
+      local: true,
+      description: "reordered cards",
+      edit: () => {
+        boardCardOrder.reverse();
+        boardSeq += 1;
+      },
+    },
+    {
+      local: true,
+      description: "removed card with the same sequence",
+      edit: () => {
+        boardCardOrder.splice(1, 1);
+      },
+    },
+  ])(
+    "rejects a mixed scan after $description (local: $local)",
+    async ({ local, edit }) => {
+      readModelMissing = local;
+      const client = await connect();
+      const read = (cursor?: string | null) =>
+        client.callTool({
+          name: "janosik_get_board",
+          arguments: {
+            boardId: "b1",
+            detail: "summary",
+            limit: 1,
+            ...(cursor ? { cursor } : {}),
+          },
+        });
+      const first = await read();
+      expect(first.isError).toBeFalsy();
+      const firstPage = docOf(first).page;
+      expect(firstPage.next_cursor).toBeTruthy();
+      expect(firstPage.scan_consistency).toBe(local ? "sequence" : "revision");
+      edit();
+      const changed = await read(firstPage.next_cursor);
+      expect(changed.isError).toBe(true);
+      expect(changed.structuredContent).toMatchObject({
+        code: "board_changed",
+        retryable: false,
+      });
+      expect(firstText(changed)).toMatch(/restart without a cursor/i);
+      const restarted = await read();
+      expect(restarted.isError).toBeFalsy();
+      await client.close();
+    },
+  );
+
+  it("refuses a page if the cards and summary were read from different revisions", async () => {
+    changeRevisionOnCardPage = true;
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { boardId: "b1", detail: "summary", limit: 1 },
+    });
+    expect(result.structuredContent).toMatchObject({
+      code: "board_changed",
+      expectedRevision: 1,
+      aggregateRevision: 2,
+    });
+    await client.close();
+  });
+
   it("falls back to the aggregate when the server has no read model", async () => {
     readModelMissing = true;
     const client = await connect();
@@ -4136,8 +5760,68 @@ describe("janosik_get_board pagination", () => {
     expect(calls.some((call) => call.path === "/boards/b1/summary")).toBe(
       false,
     );
+    aggregateEtag = 'W/"revision-a"';
+    const args = { boardId: "b1", epicId: "epic-1", limit: 1 };
+    const first = await client.callTool({
+      name: "janosik_get_board",
+      arguments: args,
+    });
+    expect(docOf(first).page.scan_consistency).toBe("revision");
+    aggregateEtag = 'W/"revision-b"';
+    const changed = await client.callTool({
+      name: "janosik_get_board",
+      arguments: { ...args, cursor: docOf(first).page.next_cursor },
+    });
+    expect(changed.isError).toBe(true);
+    expect(changed.structuredContent).toMatchObject({ code: "board_changed" });
     await client.close();
   });
+
+  it.each(["full", "summary"])(
+    "renders the same short card keys with and without pagination (%s)",
+    async (detail) => {
+      const fixture = board();
+      cardOverrides.k1 = {
+        ...fixture.cards.k1,
+        title: "Work",
+        issueKey: "JC-001",
+      };
+      cardOverrides.k2 = {
+        ...fixture.cards.k2,
+        title: "jc-002: Already named",
+        issueKey: "JC-002",
+      };
+      cardOverrides.k9 = {
+        ...fixture.cards.k9,
+        title: "Archived work",
+        issueKey: "JC-009",
+      };
+      const client = await connect();
+      const args = { boardId: "b1", detail, include_archived: true };
+      const name = "janosik_get_board";
+      for (const paging of [{}, { limit: 10 }]) {
+        const output = await client.callTool({
+          name,
+          arguments: { ...args, ...paging },
+        });
+        expect(output.isError).toBeFalsy();
+        const text = firstText(output);
+        expect(text).toContain("JC-001 Work");
+        expect(text).toContain("jc-002: Already named");
+        expect(text).not.toContain("JC-002 jc-002");
+        expect(text).toContain("JC-009 Archived work");
+        expect(text).toContain("`k9`");
+      }
+      const json = await client.callTool({
+        name,
+        arguments: { ...args, response_format: "json" },
+      });
+      expect(json.structuredContent).toMatchObject({
+        board: { cards: { k1: { title: "Work", issueKey: "JC-001" } } },
+      });
+      await client.close();
+    },
+  );
 
   it("keeps the original full-board contract without limit or cursor", async () => {
     const client = await connect();

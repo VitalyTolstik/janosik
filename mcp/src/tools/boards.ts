@@ -4,7 +4,13 @@
  * creating a board and import are REST endpoints.
  */
 
-import { boardEpicProgress, LIMITS } from "@janosik/shared";
+import {
+  boardEpicProgress,
+  BOARD_STARTER_LOCALES,
+  BOARD_TEMPLATE_IDS,
+  isValidTemplateDate,
+  LIMITS,
+} from "@janosik/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -15,7 +21,14 @@ import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
 } from "../constants.js";
-import { commandFields, errorResult, respond, textOnly } from "../format.js";
+import {
+  commandFields,
+  errorResult,
+  fitsResponse,
+  formatTimestamp,
+  respond,
+  textOnly,
+} from "../format.js";
 import { writeSandboxedFile, type FsOptions } from "../fs-policy.js";
 import { blockedIds, sliceBoard, summarizeBoard } from "../project.js";
 import { renderBoard, renderBoardSummaries } from "../render.js";
@@ -34,9 +47,9 @@ import { DESTRUCTIVE, READ, WRITE, defineTool } from "./helpers.js";
 export function registerBoardTools(
   server: McpServer,
   client: JanosikClient,
-  fsOptions: FsOptions,
-  readOnly = false,
+  fsOptions: FsOptions & { readOnly: boolean; appBase: string },
 ) {
+  const { readOnly } = fsOptions;
   defineTool(
     server,
     "janosik_list_boards",
@@ -133,7 +146,7 @@ export function registerBoardTools(
           .describe(
             "Opaque cursor from a previous page's `page.next_cursor`. Reuse it " +
               "with the same boardId, columnId, epicId and include_archived; " +
-              "changing detail or limit is allowed.",
+              "changing detail or limit is allowed. Restart without a cursor if the board changes.",
           ),
         response_format: responseFormatSchema,
       },
@@ -216,29 +229,119 @@ export function registerBoardTools(
 
   defineTool(
     server,
+    "janosik_list_deleted_board_items",
+    {
+      title: "Read a board's recently deleted items",
+      description:
+        "Read retained deleted cards, columns, comments and attachments under the board's current permissions. Includes retention dates and whether more rows exist.",
+      inputSchema: {
+        boardId: boardIdSchema,
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(20)
+          .describe("Maximum items to display."),
+        response_format: responseFormatSchema,
+      },
+      annotations: READ,
+    },
+    async ({ boardId, limit, response_format }) => {
+      const result = await client.listDeletedBoardItems(boardId);
+      const boardPath = `${fsOptions.appBase}/board/${encodeURIComponent(boardId)}`;
+      let size = Math.min(limit, result.items.length);
+      for (;;) {
+        const items = result.items.slice(0, size);
+        const truncated = result.truncated || size < result.items.length;
+        const payload = {
+          items,
+          count: size,
+          limit,
+          retentionDays: result.retentionDays,
+          truncated,
+          boardPath,
+        };
+        const markdown = [
+          `# Recently deleted (${size} shown)`,
+          `Retention: ${result.retentionDays} days.`,
+          ...items.map(
+            (item) =>
+              `- ${item.type} · ${item.title} · \`${item.id}\` · deleted ${formatTimestamp(item.deletedAt)} · purge eligible ${formatTimestamp(item.purgeAt)}`,
+          ),
+          ...(truncated
+            ? [
+                "",
+                "More deleted items exist. Open Recently deleted on the board to inspect the available list.",
+              ]
+            : []),
+        ].join("\n");
+        if (fitsResponse(payload, markdown) || size <= 1)
+          return respond(response_format, payload, markdown);
+        size = Math.floor(size / 2);
+      }
+    },
+  );
+
+  defineTool(
+    server,
     "janosik_create_board",
     {
       title: "Create a Janosik board",
       description:
-        "Create a new empty board with the given title and return it. The " +
-        "new board has no columns yet — add them with janosik_create_column.",
+        "Create an empty board or a board from a shipped Janosik example. Returns the new board ID. Use the same idempotency key and arguments when retrying.",
       inputSchema: {
         title: z
           .string()
           .min(1)
           .max(LIMITS.boardTitle)
           .describe("Board title."),
+        template: z
+          .enum([...BOARD_TEMPLATE_IDS, "starter"])
+          .optional()
+          .describe("Shipped board template. Omit for an empty board."),
+        templateLocale: z
+          .enum(BOARD_STARTER_LOCALES)
+          .optional()
+          .describe("Template content language, default en."),
+        templateDate: z
+          .string()
+          .refine(isValidTemplateDate, "Use a real date in YYYY-MM-DD format.")
+          .optional()
+          .describe("Local creation date in YYYY-MM-DD."),
+        templateUtcOffsetMinutes: z
+          .number()
+          .int()
+          .min(-840)
+          .max(840)
+          .optional()
+          .describe("Minutes east of UTC at creation, default 0."),
         idempotencyKey: idempotencyKeySchema,
         response_format: responseFormatSchema,
       },
       annotations: WRITE,
     },
-    async ({ title, idempotencyKey, response_format }) => {
-      const board = await client.createBoard(title, idempotencyKey);
+    async ({ title, idempotencyKey, response_format, ...example }) => {
+      if (
+        example.template === undefined &&
+        (example.templateLocale !== undefined ||
+          example.templateDate !== undefined ||
+          example.templateUtcOffsetMinutes !== undefined)
+      ) {
+        return errorResult(
+          "Provide template when setting templateLocale, templateDate or templateUtcOffsetMinutes.",
+        );
+      }
+      const board = await client.createBoard(title, idempotencyKey, example);
+      const receipt = { ok: true, resourceId: board.id, approvalId: null };
+      const full = { ...receipt, board };
+      const markdown = renderBoard(board);
+      if (fitsResponse(full, markdown))
+        return respond(response_format, full, markdown);
       return respond(
         response_format,
-        { board, ok: true, resourceId: board.id, approvalId: null },
-        renderBoard(board),
+        { ...receipt, truncated: true, readTool: "janosik_get_board" },
+        `Created board "${board.title}" (\`${board.id}\`). Use janosik_get_board to read the content.`,
       );
     },
   );
@@ -415,17 +518,45 @@ export function registerBoardTools(
         envelope as unknown as Parameters<JanosikClient["importBoards"]>[0],
         idempotencyKey,
       );
+      const receipt = {
+        ok: true,
+        resourceId: boards[0]?.id ?? null,
+        approvalId: null,
+      };
+      const count = boards.length;
+      const full = { ...receipt, boards };
+      const markdown = `Imported ${count} board(s).\n\n${boards
+        .map((board) => `- ${board.title} — \`${board.id}\``)
+        .join("\n")}`;
+      if (fitsResponse(full, markdown)) {
+        return respond(response_format, full, markdown);
+      }
+
+      const boardIds: string[] = [];
+      const compact = {
+        ...receipt,
+        count,
+        boardIds,
+        truncated: true,
+        readTool: "janosik_get_board",
+        listTool: "janosik_list_boards",
+      };
+      // The server can allow unlimited boards. Bound even the ID-only receipt.
+      let length = JSON.stringify(compact, null, 2).length + 4;
+      for (const { id } of boards) {
+        length += JSON.stringify(id).length + 6;
+        if (length > CHARACTER_LIMIT) break;
+        boardIds.push(id);
+      }
+      const omitted =
+        boardIds.length < count
+          ? ` Showing the first ${boardIds.length} board IDs.`
+          : "";
       return respond(
         response_format,
-        {
-          boards,
-          ok: true,
-          resourceId: boards[0]?.id ?? null,
-          approvalId: null,
-        },
-        `Imported ${boards.length} board(s).\n\n${boards
-          .map((board) => `- ${board.title} — \`${board.id}\``)
-          .join("\n")}`,
+        compact,
+        `Imported ${count} board(s).${omitted} Use janosik_list_boards to find the imported boards and janosik_get_board to read them.\n\n` +
+          boardIds.map((id) => `- \`${id}\``).join("\n"),
       );
     },
   );

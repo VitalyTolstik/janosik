@@ -29,6 +29,8 @@
  * offset page over the aggregate, so the feature degrades gracefully.
  */
 
+import { createHash } from "node:crypto";
+
 import {
   BOARD_CARD_DETAIL_BATCH_MAX,
   boardEpicProgress,
@@ -130,6 +132,7 @@ export interface BoardPageMeta {
   detail: BoardDetail;
   scope: BoardPageScope;
   reduced_card_ids: string[];
+  scan_consistency: "revision" | "sequence" | "unverified";
   omitted_metadata?: BoardPageMetadataOmissions;
 }
 
@@ -157,6 +160,10 @@ type PageCursor = {
   v: typeof CURSOR_VERSION;
   b: string;
   a: boolean;
+  q?: number;
+  r?: number;
+  h?: string;
+  u?: true;
 } & (
   | {
       k: "board";
@@ -218,6 +225,7 @@ interface BuildPageInput {
   total: number;
   nextCursor: string | null;
   reducedCardIds: string[];
+  consistency: BoardPageMeta["scan_consistency"];
   seq: number;
   columnWip?: Record<string, { current: number; limit: number }>;
   readModel: "v1" | "local";
@@ -255,6 +263,87 @@ function optionalServerCursor(value: unknown): string | undefined {
     );
   }
   return cursor;
+}
+
+function optionalRevision(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `The cursor is malformed (${field}); start a new read without cursor.`,
+    );
+  }
+  return value;
+}
+
+interface ScanRevision {
+  seq: number;
+  aggregateRevision?: number;
+  orderHash?: string;
+}
+
+function assertScanRevision(
+  expected: ScanRevision | undefined,
+  current: ScanRevision,
+): void {
+  if (expected === undefined) return;
+  if (
+    expected.seq === current.seq &&
+    (expected.aggregateRevision === undefined ||
+      expected.aggregateRevision === current.aggregateRevision) &&
+    (expected.orderHash === undefined ||
+      expected.orderHash === current.orderHash)
+  ) {
+    return;
+  }
+  throw new ApiError(409, {
+    code: "board_changed",
+    retryable: false,
+    message:
+      "The board changed during the scan. Restart without a cursor and discard pages from the previous scan.",
+    expectedSeq: expected.seq,
+    seq: current.seq,
+    ...(expected.aggregateRevision !== undefined
+      ? { expectedRevision: expected.aggregateRevision }
+      : {}),
+    ...(current.aggregateRevision !== undefined
+      ? { aggregateRevision: current.aggregateRevision }
+      : {}),
+  });
+}
+
+function checkCursorRevision(
+  cursor: PageCursor | null,
+  revision: ScanRevision,
+): void {
+  if (cursor?.q !== undefined) {
+    assertScanRevision(
+      {
+        seq: cursor.q,
+        ...(cursor.r !== undefined ? { aggregateRevision: cursor.r } : {}),
+        ...(cursor.h !== undefined ? { orderHash: cursor.h } : {}),
+      },
+      revision,
+    );
+  }
+}
+
+function scanConsistency(
+  cursor: PageCursor | null,
+  revision: ScanRevision,
+): BoardPageMeta["scan_consistency"] {
+  if (cursor?.u === true) return "unverified";
+  return revision.aggregateRevision !== undefined ? "revision" : "sequence";
+}
+
+function cursorRevision(cursor: PageCursor | null, revision: ScanRevision) {
+  return {
+    q: revision.seq,
+    ...(revision.aggregateRevision !== undefined
+      ? { r: revision.aggregateRevision }
+      : {}),
+    ...(revision.orderHash !== undefined ? { h: revision.orderHash } : {}),
+    ...(cursor?.u === true ? { u: true as const } : {}),
+  };
 }
 
 function scopeError(): Error {
@@ -305,6 +394,13 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
         "Reuse the same value, or start a new read without cursor.",
     );
   }
+  const q = optionalRevision(value.q, "q");
+  const r = optionalRevision(value.r, "r");
+  const revision = {
+    ...(q !== undefined ? { q } : {}),
+    ...(r !== undefined ? { r } : {}),
+    ...(q === undefined || value.u === true ? { u: true as const } : {}),
+  };
   const s = optionalServerCursor(value.s);
 
   if (value.k === "board") {
@@ -322,6 +418,7 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
         v: CURSOR_VERSION,
         b: request.boardId,
         a: request.includeArchived,
+        ...revision,
         k: "board",
         p: "archived",
         ...(c !== undefined ? { c } : {}),
@@ -339,6 +436,7 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
       v: CURSOR_VERSION,
       b: request.boardId,
       a: request.includeArchived,
+      ...revision,
       k: "board",
       p: "active",
       ...(c !== undefined ? { c } : {}),
@@ -360,6 +458,7 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
       v: CURSOR_VERSION,
       b: request.boardId,
       a: request.includeArchived,
+      ...revision,
       k: "column",
       c,
       ...(s !== undefined ? { s } : {}),
@@ -378,11 +477,19 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
     }
     const c = optionalId(value.c, "c");
     const e = optionalId(value.e, "e");
+    const h = optionalString(value.h, "h");
+    if (h !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(h)) {
+      throw new Error(
+        "The cursor order fingerprint is malformed. Start without a cursor.",
+      );
+    }
     if (c !== request.columnId || e !== request.epicId) throw scopeError();
     return {
       v: CURSOR_VERSION,
       b: request.boardId,
       a: request.includeArchived,
+      ...revision,
+      ...(h !== undefined ? { h } : {}),
       k: "local",
       o: value.o,
       ...(c !== undefined ? { c } : {}),
@@ -396,12 +503,15 @@ function decodeCursor(raw: string, request: BoardPageRequest): PageCursor {
 function encodeServerPosition(
   request: BoardPageRequest,
   position: ServerPosition,
+  cursor: PageCursor | null,
+  revision: ScanRevision,
 ): string | null {
   if (position.kind === "done") return null;
   const base = {
     v: CURSOR_VERSION,
     b: request.boardId,
     a: request.includeArchived,
+    ...cursorRevision(cursor, revision),
   } as const;
   if (position.kind === "archived") {
     return encodeCursor({
@@ -433,11 +543,14 @@ function encodeServerPosition(
 function encodeLocalPosition(
   request: BoardPageRequest,
   offset: number,
+  cursor: PageCursor | null,
+  revision: ScanRevision,
 ): string {
   return encodeCursor({
     v: CURSOR_VERSION,
     b: request.boardId,
     a: request.includeArchived,
+    ...cursorRevision(cursor, revision),
     k: "local",
     o: offset,
     ...(request.columnId !== undefined ? { c: request.columnId } : {}),
@@ -664,6 +777,7 @@ async function collectServerPage(
         ...(startCursor !== undefined ? { cursor: startCursor } : {}),
         limit: limit - cards.length,
       });
+      assertScanRevision(summary, page);
       segments.push({
         kind: "column",
         columnId: column.id,
@@ -686,6 +800,7 @@ async function collectServerPage(
       ...(startCursor !== undefined ? { cursor: startCursor } : {}),
       limit: limit - cards.length,
     });
+    assertScanRevision(summary, page);
     segments.push({
       kind: "archived",
       ...(startCursor !== undefined ? { startCursor } : {}),
@@ -768,6 +883,7 @@ async function composeServerPage(
   request: BoardPageRequest,
   summary: BoardReadSummaryDto,
   collected: ServerCollected,
+  cursor: PageCursor | null,
   limit: number,
   forceSummary: boolean,
 ): Promise<ComposedPage> {
@@ -785,14 +901,17 @@ async function composeServerPage(
       details = await client.getBoardCardDetails(request.boardId, ids);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
-        throw new Error(
-          "The board changed while this page was being read (a card " +
-            "disappeared). Retry the same cursor; pages are keyset-based.",
-          { cause: error },
-        );
+        throw new ApiError(409, {
+          code: "board_changed",
+          retryable: false,
+          message:
+            "A card disappeared while reading this page. Restart the scan without a cursor.",
+          expectedSeq: summary.seq,
+        });
       }
       throw error;
     }
+    assertScanRevision(summary, details);
     const byId = new Map(
       details.cards.map((detail) => [detail.card.id, detail]),
     );
@@ -829,7 +948,8 @@ async function composeServerPage(
     detail: request.detail,
     limit,
     total: serverTotal(summary, request),
-    nextCursor: encodeServerPosition(request, collected.next),
+    nextCursor: encodeServerPosition(request, collected.next, cursor, summary),
+    consistency: scanConsistency(cursor, summary),
     reducedCardIds: reduced,
     seq: summary.seq,
     ...(serverColumnWip(summary) !== undefined
@@ -861,6 +981,7 @@ async function serverPage(
       request,
       summary,
       collected,
+      cursor,
       target,
       false,
     );
@@ -882,6 +1003,7 @@ async function serverPage(
       request,
       summary,
       collected,
+      cursor,
       1,
       true,
     );
@@ -945,6 +1067,7 @@ function composePage(
     detail: input.detail,
     scope: input.scope,
     reduced_card_ids: input.reducedCardIds,
+    scan_consistency: input.consistency,
     ...(omittedMetadata !== undefined
       ? { omitted_metadata: omittedMetadata }
       : {}),
@@ -957,69 +1080,73 @@ function composePage(
     ...(input.columnWip !== undefined ? { columnWip: input.columnWip } : {}),
     read_model: input.readModel,
   };
-  const markdown = renderBoardPage({
-    board: { id: board.id, title: board.title },
-    columns: board.columns.map((column) => ({
-      id: column.id,
-      title: column.title,
-      count: column.count,
-      wipLimit: column.wipLimit,
-    })),
-    cards: cards.map((card) => {
-      const archived =
-        "archived" in card ? card.archived : card.archivedAt !== undefined;
-      return {
-        id: card.id,
-        title: card.title,
-        columnId: card.columnId,
-        ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
-        ...(card.epicId !== undefined ? { epicId: card.epicId } : {}),
-        ...(card.priority !== undefined ? { priority: card.priority } : {}),
-        ...(card.dueDate !== undefined && card.dueDate !== null
-          ? { dueDate: card.dueDate }
-          : {}),
-        ...(card.assigneeId !== undefined && card.assigneeId !== null
-          ? { assigneeId: card.assigneeId }
-          : {}),
-        ...(card.claimedBy !== undefined && card.claimedBy !== null
-          ? { claimedBy: card.claimedBy }
-          : {}),
-        labelIds: card.labelIds,
-        archived,
-        ...("archivedAt" in card && card.archivedAt !== undefined
-          ? { archivedAt: card.archivedAt }
-          : {}),
-        ...("checklists" in card && card.checklists !== undefined
-          ? { checklists: card.checklists }
-          : {}),
-        ...("checklist" in card && card.checklist !== undefined
-          ? { checklist: card.checklist }
-          : {}),
-        ...("links" in card && card.links !== undefined
-          ? { links: card.links }
-          : {}),
-        ...("linkCount" in card && card.linkCount !== undefined
-          ? { linkCount: card.linkCount }
-          : {}),
-        ...("blocked" in card && card.blocked !== undefined
-          ? { blocked: card.blocked }
-          : {}),
-      };
-    }),
-    labels: board.labels,
-    epics: board.epics.map(({ id, title, issueNumber }) => ({
-      id,
-      title,
-      issueNumber,
-    })),
-    detail: input.detail,
-    count: cards.length,
-    total: input.total,
-    nextCursor: input.nextCursor,
-    reducedCardIds: input.reducedCardIds,
-    omittedMetadata,
-    scope: input.scope,
-  });
+  const markdown =
+    renderBoardPage({
+      board: { id: board.id, title: board.title },
+      columns: board.columns.map((column) => ({
+        id: column.id,
+        title: column.title,
+        count: column.count,
+        wipLimit: column.wipLimit,
+      })),
+      cards: cards.map((card) => {
+        const archived =
+          "archived" in card ? card.archived : card.archivedAt !== undefined;
+        return {
+          id: card.id,
+          title: card.title,
+          columnId: card.columnId,
+          ...(card.issueKey !== undefined ? { issueKey: card.issueKey } : {}),
+          ...(card.epicId !== undefined ? { epicId: card.epicId } : {}),
+          ...(card.priority !== undefined ? { priority: card.priority } : {}),
+          ...(card.dueDate !== undefined && card.dueDate !== null
+            ? { dueDate: card.dueDate }
+            : {}),
+          ...(card.assigneeId !== undefined && card.assigneeId !== null
+            ? { assigneeId: card.assigneeId }
+            : {}),
+          ...(card.claimedBy !== undefined && card.claimedBy !== null
+            ? { claimedBy: card.claimedBy }
+            : {}),
+          labelIds: card.labelIds,
+          archived,
+          ...("archivedAt" in card && card.archivedAt !== undefined
+            ? { archivedAt: card.archivedAt }
+            : {}),
+          ...("checklists" in card && card.checklists !== undefined
+            ? { checklists: card.checklists }
+            : {}),
+          ...("checklist" in card && card.checklist !== undefined
+            ? { checklist: card.checklist }
+            : {}),
+          ...("links" in card && card.links !== undefined
+            ? { links: card.links }
+            : {}),
+          ...("linkCount" in card && card.linkCount !== undefined
+            ? { linkCount: card.linkCount }
+            : {}),
+          ...("blocked" in card && card.blocked !== undefined
+            ? { blocked: card.blocked }
+            : {}),
+        };
+      }),
+      labels: board.labels,
+      epics: board.epics.map(({ id, title, issueNumber }) => ({
+        id,
+        title,
+        issueNumber,
+      })),
+      detail: input.detail,
+      count: cards.length,
+      total: input.total,
+      nextCursor: input.nextCursor,
+      reducedCardIds: input.reducedCardIds,
+      omittedMetadata,
+      scope: input.scope,
+    }) +
+    (input.consistency === "unverified"
+      ? "\n\nThis legacy cursor has no original revision. Restart without a cursor before relying on scan completeness."
+      : "");
   const fits =
     markdown.length <= CHARACTER_LIMIT &&
     JSON.stringify(document, null, 2).length <= CHARACTER_LIMIT;
@@ -1164,7 +1291,11 @@ async function localPage(
   pageLimit: number,
   responseFormat: ResponseFormat,
 ): Promise<ToolResult> {
-  const { board: full, seq } = await client.getBoardWithSeq(request.boardId);
+  const {
+    board: full,
+    seq,
+    etag,
+  } = await client.getBoardWithSeq(request.boardId);
   if (
     request.epicId !== undefined &&
     !full.epics?.some((epic) => epic.id === request.epicId)
@@ -1188,6 +1319,24 @@ async function localPage(
   }
 
   const flat = flattenLocalBoard(sliced);
+  // Pin the full response validator when the server supplies it. Older
+  // servers still pin order and location to detect shifts in local offsets.
+  const orderHash = createHash("sha256")
+    .update(
+      JSON.stringify(
+        flat.map(({ card, columnId }) => [
+          card.id,
+          columnId,
+          card.archivedAt ?? null,
+        ]),
+      ),
+    )
+    .update(etag ?? "")
+    .digest("base64url");
+  const revision = { seq, orderHash };
+  checkCursorRevision(cursor, revision);
+  const consistency =
+    etag && cursor?.u !== true ? "revision" : scanConsistency(cursor, revision);
   const total = flat.length;
   const offset = cursor?.k === "local" ? cursor.o : 0;
   const blocked = blockedIds(full);
@@ -1207,7 +1356,7 @@ async function localPage(
     const page = flat.slice(offset, offset + target);
     const nextCursor =
       offset + page.length < total
-        ? encodeLocalPosition(request, offset + page.length)
+        ? encodeLocalPosition(request, offset + page.length, cursor, revision)
         : null;
     const cards: BoardPageCard[] = page.map(({ card, columnId }) =>
       request.detail === "full"
@@ -1227,6 +1376,7 @@ async function localPage(
       ...(localColumnWip(full) !== undefined
         ? { columnWip: localColumnWip(full) }
         : {}),
+      consistency,
       readModel: "local",
     });
     if (composed.fits) return respondPage(composed, responseFormat);
@@ -1246,6 +1396,7 @@ async function localPage(
           ...(localColumnWip(full) !== undefined
             ? { columnWip: localColumnWip(full) }
             : {}),
+          consistency,
           readModel: "local",
         });
         if (fallback.fits) return respondPage(fallback, responseFormat);
@@ -1306,6 +1457,7 @@ export async function readBoardPage(
     }
     throw error;
   }
+  checkCursorRevision(cursor, summary);
   validateServerScope(summary, request);
   return serverPage(
     client,

@@ -596,7 +596,11 @@ export class AgentSessionsService {
   }
 
   /** `GET /boards/:id/agent-sessions?active=1` — any board member. */
-  async list(boardId: string, active = false): Promise<AgentSessionDto[]> {
+  async list(
+    boardId: string,
+    active = false,
+    limit?: number,
+  ): Promise<AgentSessionDto[]> {
     const board = await this.prisma.board.findFirst({
       where: { id: boardId, deletedAt: null },
       select: { id: true, agentsPausedAt: true },
@@ -607,7 +611,8 @@ export class AgentSessionsService {
         boardId,
         ...(active ? { status: { in: [...NON_TERMINAL] } } : {}),
       },
-      orderBy: { startedAt: "desc" },
+      orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+      ...(limit !== undefined ? { take: limit } : {}),
     });
     const [tokens, cards] = await Promise.all([
       this.tokenPauseContexts(rows.map((row) => row.apiTokenId)),

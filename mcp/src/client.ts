@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 /**
  * HTTP client for a Janosik instance. Two transports under one roof:
  *
@@ -24,8 +25,12 @@ import type {
   AuthMeResponseDto,
   BoardAction,
   BoardAggregate,
+  BoardCardDetailDto,
+  BoardEpicDetailDto,
   BoardCardDetailsDto,
   BoardCardPageDto,
+  BoardCardLookupHit,
+  BoardCardLookupQuery,
   BoardCardSearchResult,
   BoardEnvelope,
   BoardReadSummaryDto,
@@ -43,6 +48,7 @@ import type {
   CommentDto,
   CommentKind,
   CommentPage,
+  CommentRevisionPage,
   CommandBatchRequest,
   CommandBatchResponse,
   CommandRequest,
@@ -63,8 +69,14 @@ import type {
   RunListQuery,
   UpdateMemberRequest,
   UpdateShareRequest,
+  WorkspaceSearchResult,
 } from "@janosik/shared";
-import type { Board } from "@janosik/shared";
+import type {
+  Board,
+  BoardStarterLocale,
+  BoardTemplateSelection,
+  DeletedBoardItemsDto,
+} from "@janosik/shared";
 import {
   CARD_INTENT_API_HEADER,
   READY_WORK_LIMIT_DEFAULT,
@@ -81,7 +93,9 @@ import {
 import {
   ApiError,
   NoChangeError,
+  UnknownWriteOutcomeError,
   RATE_LIMIT_MAX_ATTEMPTS,
+  isMissingReadRoute,
   isRateLimited,
   isTransientNetworkError,
   parseRetryAfter,
@@ -184,12 +198,18 @@ export interface DownloadedFile {
 
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
+  /** A POST that only computes a preview. */
+  readOnly?: boolean;
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   /** Send `body` as `multipart/form-data` (used by attachment upload). */
   form?: FormData;
   /** Return the raw response instead of parsed JSON (used by download). */
   raw?: boolean;
+  /** Recovery verifies the requested session through its own route. */
+  skipAgentSession?: boolean;
+  /** Caller cancellation, including an optional end-to-end wait deadline. */
+  signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
   timeoutMs?: number;
   /** Disable the one-shot network retry (a long-poll has its own deadline). */
@@ -205,6 +225,11 @@ interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+type ReadRequestOptions = Pick<
+  RequestOptions,
+  "signal" | "retry" | "rateLimitRetry" | "timeoutMs"
+>;
+
 function buildQuery(query?: Record<string, string | number | undefined>) {
   if (!query) return "";
   const params = new URLSearchParams();
@@ -217,6 +242,7 @@ function buildQuery(query?: Record<string, string | number | undefined>) {
 
 /** Optional bounds for one ready/work long-poll request. */
 export interface ReadyWorkQuery {
+  signal?: AbortSignal;
   /** Cards to return, 1–100 (default 30). */
   limit?: number;
   /** Server-side hold in ms, 0–60 000; 0 is a snapshot. */
@@ -273,28 +299,36 @@ export class JanosikClient {
           : 1;
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
+    let unknownOutcome: UnknownWriteOutcomeError | undefined;
     for (;;) {
+      options.signal?.throwIfAborted();
       try {
         return await this.send<T>(path, options);
       } catch (error) {
+        options.signal?.throwIfAborted();
+        if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
         if (
           options.rateLimitRetry !== false &&
           isRateLimited(error) &&
           rateLimitAttempt < RATE_LIMIT_MAX_ATTEMPTS - 1
         ) {
           rateLimitAttempt += 1;
-          await pause(rateLimitDelayMs(error, rateLimitAttempt));
+          await sleep(
+            rateLimitDelayMs(error, rateLimitAttempt),
+            undefined,
+            options.signal ? { signal: options.signal } : undefined,
+          );
           continue;
         }
+        const cause =
+          error instanceof UnknownWriteOutcomeError ? error.cause : error;
         const retryable =
-          isTransientNetworkError(error) ||
-          // A gateway timeout/response loss after the write reached the
-          // server: safe only because the same Idempotency-Key is resent.
-          (keyedWrite &&
-            error instanceof ApiError &&
-            (error.status === 502 || error.status === 504));
+          isTransientNetworkError(cause) ||
+          (keyedWrite && isAmbiguousGatewayError(cause));
         networkAttempt += 1;
-        if (networkAttempt >= networkAttempts || !retryable) throw error;
+        if (networkAttempt >= networkAttempts || !retryable) {
+          throw unknownOutcome ?? error;
+        }
       }
     }
   }
@@ -340,7 +374,9 @@ export class JanosikClient {
       }
     }
     const agentSessionId =
-      boardId === null ? undefined : this.agentSessions.get(boardId);
+      boardId === null || options.skipAgentSession
+        ? undefined
+        : this.agentSessions.get(boardId);
     if (agentSessionId !== undefined) {
       headers["X-Agent-Session"] = agentSessionId;
     }
@@ -354,32 +390,55 @@ export class JanosikClient {
 
     // A hung instance must not hang the tool call (and the agent) forever.
     // Blob transfers (upload, download) get a longer budget than JSON calls.
-    const signal = AbortSignal.timeout(
+    const requestTimeout = AbortSignal.timeout(
       timeoutMs ?? (form || raw ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
     );
-    const response = await fetch(url, {
-      method,
-      headers,
-      body: payload,
-      signal,
-    });
+    const isWrite = method !== "GET" && !options.readOnly;
+    const idempotencyKey = headers["Idempotency-Key"];
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers,
+        body: payload,
+        signal:
+          options.signal === undefined
+            ? requestTimeout
+            : AbortSignal.any([options.signal, requestTimeout]),
+      });
+    } catch (error) {
+      if (isWrite && isTransientNetworkError(error)) {
+        throw new UnknownWriteOutcomeError(error, idempotencyKey);
+      }
+      throw error;
+    }
 
     if (!response.ok) {
-      throw new ApiError(
+      const error = new ApiError(
         response.status,
         await readBody(response),
         parseRetryAfter(response.headers.get("retry-after")),
         response.headers.get(CARD_INTENT_API_HEADER) === "1",
       );
+      if (
+        isWrite &&
+        (isAmbiguousGatewayError(error) ||
+          (error.body as { code?: string } | null)?.code ===
+            "idempotency_in_progress")
+      ) {
+        throw new UnknownWriteOutcomeError(error, idempotencyKey);
+      }
+      throw error;
     }
-    if (raw) {
-      return response as unknown as T;
+    if (raw) return response as unknown as T;
+    if (response.status === 204) return undefined as T;
+    try {
+      const text = await response.text();
+      return (text ? JSON.parse(text) : undefined) as T;
+    } catch (error) {
+      if (isWrite) throw new UnknownWriteOutcomeError(error, idempotencyKey);
+      throw error;
     }
-    if (response.status === 204) {
-      return undefined as T;
-    }
-    const text = await response.text();
-    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   // --- Command log -------------------------------------------------------
@@ -535,6 +594,7 @@ export class JanosikClient {
     const headers = idempotencyHeaders(idempotencyKey);
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
+    let unknownOutcome: UnknownWriteOutcomeError | undefined;
     for (;;) {
       try {
         return await this.send<T>(path, {
@@ -544,6 +604,7 @@ export class JanosikClient {
           ...(headers !== undefined ? { headers } : {}),
         });
       } catch (error) {
+        if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
         // TASK-200.3: a 429 / queued 503 rejected the command before it was
         // applied, so the same body (and its `commandId`) can be resent.
         if (
@@ -554,11 +615,13 @@ export class JanosikClient {
           await pause(rateLimitDelayMs(error, rateLimitAttempt));
           continue;
         }
+        const cause =
+          error instanceof UnknownWriteOutcomeError ? error.cause : error;
         if (
-          !isTransientNetworkError(error) ||
+          !isTransientNetworkError(cause) ||
           networkAttempt >= COMMAND_RETRIES
         ) {
-          throw error;
+          throw unknownOutcome ?? error;
         }
         networkAttempt += 1;
         // Back off a little: a busy board needs a moment to drain.
@@ -640,18 +703,28 @@ export class JanosikClient {
 
   // --- Boards ------------------------------------------------------------
 
-  listBoards(): Promise<BoardSummary[]> {
-    return this.request("/boards");
+  listBoards(options?: ReadRequestOptions): Promise<BoardSummary[]> {
+    return this.request("/boards", options);
+  }
+
+  listDeletedBoardItems(boardId: string): Promise<DeletedBoardItemsDto> {
+    return this.request(apiPath`/boards/${boardId}/deleted`);
   }
 
   createBoard(
     title: string,
     idempotencyKey: string = newIdempotencyKey(),
+    example: {
+      template?: BoardTemplateSelection;
+      templateLocale?: BoardStarterLocale;
+      templateDate?: string;
+      templateUtcOffsetMinutes?: number;
+    } = {},
   ): Promise<BoardAggregate> {
     const headers = idempotencyHeaders(idempotencyKey);
     return this.request("/boards", {
       method: "POST",
-      body: { title },
+      body: { title, ...example },
       ...(headers !== undefined ? { headers } : {}),
     });
   }
@@ -668,14 +741,14 @@ export class JanosikClient {
     });
   }
 
-  getBoard(id: string): Promise<BoardAggregate> {
-    return this.request(apiPath`/boards/${id}`);
+  getBoard(id: string, options?: ReadRequestOptions): Promise<BoardAggregate> {
+    return this.request(apiPath`/boards/${id}`, options);
   }
 
-  /** The board plus the command `seq` it reflects (`X-Board-Seq`). */
+  /** The snapshot, its command sequence and its opaque read validator. */
   async getBoardWithSeq(
     id: string,
-  ): Promise<{ board: BoardAggregate; seq: number }> {
+  ): Promise<{ board: BoardAggregate; seq: number; etag: string | null }> {
     const response = await this.request<Response>(apiPath`/boards/${id}`, {
       raw: true,
     });
@@ -689,7 +762,7 @@ export class JanosikClient {
           "Upgrade the Janosik server.",
       );
     }
-    return { board, seq };
+    return { board, seq, etag: response.headers.get("etag") };
   }
 
   /**
@@ -704,6 +777,75 @@ export class JanosikClient {
     return this.request(apiPath`/boards/${boardId}/summary`, {
       ...(limit !== undefined ? { query: { limit } } : {}),
       headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  async getBoardSummaryOrLegacy(
+    boardId: string,
+  ): Promise<BoardReadSummaryDto | undefined> {
+    try {
+      return await this.getBoardSummary(boardId, 1);
+    } catch (error) {
+      if (isMissingReadRoute(error)) return undefined;
+      throw error;
+    }
+  }
+
+  getBoardEpicDetail(
+    boardId: string,
+    epicId: string,
+  ): Promise<BoardEpicDetailDto> {
+    return this.request(apiPath`/boards/${boardId}/epics/${epicId}`, {
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  searchWorkspaceReferences(query: string): Promise<WorkspaceSearchResult> {
+    return this.request("/boards/search", {
+      query: { q: query, references: 1 },
+    });
+  }
+
+  getBoardCardDetail(
+    boardId: string,
+    cardId: string,
+  ): Promise<BoardCardDetailDto> {
+    return this.request(apiPath`/boards/${boardId}/cards/${cardId}`, {
+      headers: { "X-Janosik-Read-Model": "v1" },
+    });
+  }
+
+  async getBoardCardView(
+    boardId: string,
+    cardId: string,
+  ): Promise<
+    | { summary: BoardReadSummaryDto; detail: BoardCardDetailDto | null }
+    | undefined
+  > {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const summary = await this.getBoardSummaryOrLegacy(boardId);
+      if (!summary) return undefined;
+      let detail: BoardCardDetailDto;
+      try {
+        detail = await this.getBoardCardDetail(boardId, cardId);
+      } catch (error) {
+        if (isMissingReadRoute(error)) return undefined;
+        if (error instanceof ApiError && error.status === 404)
+          return { summary, detail: null };
+        throw error;
+      }
+      if (
+        summary.seq === detail.seq &&
+        summary.aggregateRevision === detail.aggregateRevision
+      ) {
+        return { summary, detail };
+      }
+    }
+    throw new ApiError(409, {
+      code: "board_changed",
+      retryable: true,
+      message:
+        "The board changed while reading this card and its metadata. Retry the targeted read.",
     });
   }
 
@@ -773,6 +915,7 @@ export class JanosikClient {
           ...(options.since !== undefined ? { since: options.since } : {}),
         },
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(options.signal !== undefined ? { signal: options.signal } : {}),
         ...(callerDeadline ? { retry: false, rateLimitRetry: false } : {}),
       },
     );
@@ -786,25 +929,30 @@ export class JanosikClient {
    */
   listReadyWork(
     limit: number = READY_WORK_LIMIT_DEFAULT,
-    options: {
-      retry?: boolean;
-      rateLimitRetry?: boolean;
-      timeoutMs?: number;
-    } = {},
+    options: ReadRequestOptions = {},
   ): Promise<BoardsReadyDto> {
     const bounded = Math.min(
       Math.max(1, Math.trunc(limit)),
       READY_WORK_LIMIT_MAX,
     );
     return this.request<BoardsReadyDto>("/boards/ready", {
+      ...options,
       query: { limit: bounded },
-      ...(options.retry !== undefined ? { retry: options.retry } : {}),
-      ...(options.rateLimitRetry !== undefined
-        ? { rateLimitRetry: options.rateLimitRetry }
-        : {}),
-      ...(options.timeoutMs !== undefined
-        ? { timeoutMs: options.timeoutMs }
-        : {}),
+    });
+  }
+
+  searchCardFaces(
+    boardId: string,
+    options: BoardCardLookupQuery,
+  ): Promise<{ results: BoardCardLookupHit[] }> {
+    const { query, includeArchived, includeDescription, ...filters } = options;
+    return this.request(apiPath`/boards/${boardId}/search/cards`, {
+      query: {
+        ...filters,
+        q: query,
+        includeArchived: includeArchived ? 1 : 0,
+        includeDescription: includeDescription ? 1 : 0,
+      },
     });
   }
 
@@ -818,7 +966,7 @@ export class JanosikClient {
     query: string,
   ): Promise<BoardCardSearchResult> {
     return this.request(apiPath`/boards/${boardId}/search`, {
-      query: { q: query },
+      query: { q: query, includeMatches: 0 },
     });
   }
 
@@ -886,6 +1034,19 @@ export class JanosikClient {
     return this.request(apiPath`/cards/${cardId}/comments`, {
       query: { cursor, limit, kind },
     });
+  }
+
+  listCommentRevisions(
+    commentId: string,
+    options: { cardId?: string; cursor?: string; limit?: number } = {},
+  ): Promise<CommentRevisionPage> {
+    const { cardId, cursor, limit } = options;
+    return this.request(
+      cardId !== undefined
+        ? apiPath`/cards/${cardId}/comments/${commentId}/revisions`
+        : apiPath`/comments/${commentId}/revisions`,
+      { query: { cursor, limit } },
+    );
   }
 
   addComment(
@@ -1010,9 +1171,14 @@ export class JanosikClient {
     });
   }
 
-  refreshShare(boardId: string, shareId: string): Promise<BoardShareDto> {
+  refreshShare(
+    boardId: string,
+    shareId: string,
+    approvalId?: string,
+  ): Promise<BoardShareDto> {
     return this.request(apiPath`/boards/${boardId}/shares/${shareId}/refresh`, {
       method: "POST",
+      ...(approvalId !== undefined ? { approvalId } : {}),
     });
   }
 
@@ -1028,6 +1194,25 @@ export class JanosikClient {
   }
 
   // --- Agent sessions (TASK-166.1) --------------------------------------
+
+  listAgentSessions(
+    boardId: string,
+    activeOnly: boolean,
+    limit: number,
+  ): Promise<AgentSessionDto[]> {
+    return this.request(apiPath`/boards/${boardId}/agent-sessions`, {
+      query: { ...(activeOnly ? { active: 1 } : {}), limit },
+    });
+  }
+
+  getAgentSession(
+    boardId: string,
+    sessionId: string,
+  ): Promise<AgentSessionDto> {
+    return this.request(
+      apiPath`/boards/${boardId}/agent-sessions/${sessionId}`,
+    );
+  }
 
   /** Start a session and attach it to later requests for this board only. */
   async startSession(
@@ -1055,6 +1240,48 @@ export class JanosikClient {
       apiPath`/boards/${boardId}/agent-sessions/${sessionId}/heartbeat`,
       { method: "POST", body },
     );
+  }
+
+  /** Verify ownership with a heartbeat before adopting a known open session. */
+  async reattachSession(
+    boardId: string,
+    sessionId: string,
+  ): Promise<AgentSessionDto> {
+    const previous = this.agentSessions.get(boardId);
+    const session = await this.request<AgentSessionDto>(
+      apiPath`/boards/${boardId}/agent-sessions/${sessionId}/heartbeat`,
+      { method: "POST", body: {}, skipAgentSession: true },
+    );
+    if (session.id !== sessionId || session.boardId !== boardId) {
+      throw new Error("The API returned a different session identity.");
+    }
+    if (session.paused) {
+      throw new ApiError(403, {
+        code: "agent_paused",
+        message: "The agent session is paused.",
+        retryable: false,
+        pauseScope: session.pauseScope,
+        sessionId,
+      });
+    }
+    if (
+      session.endedAt !== null ||
+      !["active", "idle", "waiting_approval"].includes(session.status)
+    ) {
+      throw new ApiError(403, {
+        code: "agent_session_closed",
+        message: "The agent session is closed.",
+        sessionId,
+      });
+    }
+    const current = this.agentSessions.get(boardId);
+    if (current !== previous && current !== sessionId) {
+      throw new Error(
+        "This connection attached another session while the request was in flight. Inspect the active session before retrying.",
+      );
+    }
+    this.agentSessions.set(boardId, sessionId);
+    return session;
   }
 
   /** End a session; a successful end detaches it from that board. */
@@ -1102,8 +1329,12 @@ export class JanosikClient {
   getApproval(
     boardId: string,
     approvalId: string,
+    options?: ReadRequestOptions,
   ): Promise<ApprovalRequestDto> {
-    return this.request(apiPath`/boards/${boardId}/approvals/${approvalId}`);
+    return this.request(
+      apiPath`/boards/${boardId}/approvals/${approvalId}`,
+      options,
+    );
   }
 
   cancelApproval(
@@ -1159,7 +1390,7 @@ export class JanosikClient {
   previewRunRevert(boardId: string, runId: string): Promise<RevertPreviewDto> {
     return this.request(
       apiPath`/boards/${boardId}/runs/${runId}/revert/preview`,
-      { method: "POST", body: {} },
+      { method: "POST", readOnly: true, body: {} },
     );
   }
 
@@ -1173,6 +1404,7 @@ export class JanosikClient {
   planChanges(boardId: string, body: PlanRequest): Promise<PlanPreviewDto> {
     return this.request(apiPath`/boards/${boardId}/plans`, {
       method: "POST",
+      readOnly: true,
       body,
     });
   }
@@ -1199,6 +1431,12 @@ export class JanosikClient {
   whoami(): Promise<AuthMeResponseDto> {
     return this.request("/auth/me");
   }
+}
+
+function isAmbiguousGatewayError(error: unknown): boolean {
+  return (
+    error instanceof ApiError && (error.status === 502 || error.status === 504)
+  );
 }
 
 /**

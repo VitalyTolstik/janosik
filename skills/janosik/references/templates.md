@@ -259,3 +259,14 @@ These are optional conventions, not reserved application states. Reuse the
 board's vocabulary; do not automatically create this whole set. Clear stale
 state labels when their meaning no longer holds. Colour is cosmetic; keep the
 meaning in the name.
+
+
+## Shipped board examples
+
+When the user asks for an example board, use `janosik_create_board` with
+`template`: `product-launch`, `sprint`, `personal`, `content-calendar`,
+`hiring` or `bug-tracker`. `starter` is the earlier welcome board. Omit
+`template` for an empty board. If the task specifies a language and local
+calendar, pass `templateLocale` (`en` or `ru`), `templateDate` (`YYYY-MM-DD`)
+and `templateUtcOffsetMinutes` (minutes east of UTC). Keep the same
+`idempotencyKey` and arguments if the create call needs to be replayed.

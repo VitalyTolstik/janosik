@@ -327,12 +327,12 @@ rate_limited`) up to four attempts, adding jitter on top of `Retry-After`;
 a pause is never shorter than the server asked for unless it is at least eight
 seconds, where it uses 7.4 s plus up to 600 ms of jitter (each pause is thus
 ≤8 s), before returning the error; a command retry keeps its `commandId`.
-Retry only `retryable: true`
-failures that still come back (`rate_limited`, `request_timeout`,
-`board_write_timeout`, `service_unavailable`, `idempotency_in_progress`);
-retry `service_unavailable` only with the same `commandId` or REST
-`Idempotency-Key`, because a `502`/`504` can follow an unkeyed write. A
-`version_conflict` on a targeted action carries the actual entity `versions`;
+When a write may have succeeded but its response was lost, MCP returns
+`unknown_write_outcome` with `retryable: false`. Read the affected resource
+before making another change. If it is safe to repeat that operation, reuse the
+same arguments and the original `idempotencyKey` or supported `commandId`.
+MCP includes the REST key in the error even when it generated the key for you.
+A `version_conflict` on a targeted action carries the actual entity `versions`;
 the MCP server refreshes only that card and retries (up to three times).
 Re-read the board only for a tool invoked with an explicit `expectedVersion`,
 and stop on `approval_required`.
@@ -342,8 +342,19 @@ tool-call retry returns the first result instead of creating a second one.
 
 **Boards** — `janosik_list_boards`, `janosik_get_board`,
 `janosik_create_board`, `janosik_rename_board`, `janosik_archive_board`,
+`janosik_list_deleted_board_items`,
 `janosik_unarchive_board`, `janosik_delete_board`, `janosik_export_board`,
 `janosik_import_board`, `janosik_get_workflow`
+
+Create an empty board by omitting `template`. The shipped IDs are
+`product-launch`, `sprint`, `personal`, `content-calendar`, `hiring`,
+`bug-tracker` and the legacy `starter`. Pass `templateLocale` (`en` or
+`ru`), `templateDate` (`YYYY-MM-DD`), and `templateUtcOffsetMinutes` for the
+same result as in the app. A successful response includes the board ID.
+
+`janosik_list_deleted_board_items` shows deletion and retention times.
+Restore an eligible item from **Board menu → Data & backups → Recently
+deleted → Restore**. Archive is available through the normal archive tools.
 
 On a large board, pass `limit` or `cursor` to `janosik_get_board` to read one
 page at a time instead of the whole aggregate — see **Paginating a large board**
@@ -376,6 +387,11 @@ Deletion keeps the cards in their columns and
 requires human approval by default. An admin token marked Trusted CI can
 skip approval when the board policy allows it.
 
+Use `janosik_get_epic` with board and ID, a short key, or a board link
+containing `epicKey` or `epic`. If a short key exists on several boards,
+choose the intended board. Read the cards with paged `janosik_get_board`
+using the returned epic ID.
+
 **Labels** — `janosik_list_labels`, `janosik_create_label`,
 `janosik_rename_label`, `janosik_set_label_color`, `janosik_delete_label`,
 `janosik_set_card_label`
@@ -388,24 +404,34 @@ skip approval when the board policy allows it.
 **Links** — `janosik_add_card_link`, `janosik_remove_card_link`
 
 **Comments** — `janosik_list_comments`, `janosik_add_comment`,
-`janosik_delete_comment`
+`janosik_delete_comment`, `janosik_list_comment_revisions`. The latter reads
+the authorized edit history. Pass `cardId` to verify the parent, and follow
+`next_cursor`. An oversized revision can be saved using `outputPath`.
 
 **Members** (opt-in: `members`) — `janosik_list_members`, `janosik_invite_member`,
 `janosik_update_member`, `janosik_remove_member`
 
 **Shares** (opt-in: `shares`) — `janosik_list_shares`, `janosik_create_share`,
 `janosik_update_share`, `janosik_refresh_share`, `janosik_revoke_share`
+If refreshing a snapshot returns `approval_required`, wait for the existing
+request to be approved. Repeat `janosik_refresh_share` with the same board and
+share IDs and the returned approval ID, for example
+`{"boardId":"board-1","shareId":"share-1","approvalId":"approval-1"}`.
 
 **Activity** — `janosik_board_activity`, `janosik_card_activity`
 
 **Attachments** — `janosik_list_attachments`, `janosik_upload_attachment`,
 `janosik_download_attachment`, `janosik_delete_attachment`
 
-**Agent sessions** — `janosik_start_session`, `janosik_heartbeat`,
+**Agent sessions** — `janosik_list_agent_sessions` and
+`janosik_get_agent_session` read sessions visible to the board member.
+`janosik_start_session`, `janosik_heartbeat`, `janosik_reattach_session`,
 `janosik_end_session`. Start before the first write and keep using the same
 MCP connection. Send a heartbeat about once a minute with the current card
 and progress. End the session after your final writes. For an uncertain
-start, repeat it with the same arguments and `idempotencyKey`.
+start, repeat it with the same arguments and `idempotencyKey`. On reconnect
+with a known session ID, reattach with the same API key. Verify the current
+card, claim and pending approval before resuming. Paused sessions stay paused.
 
 **Approvals** — `janosik_request_approval`, `janosik_list_approvals`,
 `janosik_get_approval`, `janosik_wait_for_decision`,
@@ -416,7 +442,15 @@ human, session-only action.
 multi-step edit as a dry run (canonical `planHash`, diff, warnings, conflicts),
 then apply exactly those commands and that hash atomically. A destructive plan
 needs a human approval and is then applied once; 100 commands / 50 card creates
-is the per-plan limit.
+is the per-plan limit. Large previews return a `previewId` and `planHash`
+instead of repeating the whole plan. To inspect changes, call
+`janosik_plan_changes` with that ID and `section: "diff"`, `"conflicts"`,
+`"warnings"` or `"commands"`. Continue with `nextOffset`. If a single
+item is too large, join its `itemJson` fragments using `nextItemOffset`
+before moving to the next item. Apply with the same `previewId` and
+`planHash` in the same MCP connection. A reference expires after 10 minutes
+or may be evicted under load. Run the preview again when it is unavailable.
+With local writes enabled, pass a new `outputPath` to save the complete JSON.
 
 **Runs** — `janosik_list_runs`, `janosik_get_run`,
 `janosik_preview_run_revert`. A run groups a PAT batch, a single destructive
@@ -427,7 +461,8 @@ so there is no MCP apply tool.
 **Account** (opt-in: `account`) — `janosik_whoami` only. API keys and profile
 writes are managed in the app only: the server refuses those routes to an API
 key, so an agent can never mint itself a new one or change the owner's profile.
-The invitation and profile tools were removed in TASK-166.
+Incoming invitation decisions also need a browser session. An authorized board
+admin can send invitations through the opt-in `janosik_invite_member` tool.
 
 ### Paginating a large board
 
@@ -511,11 +546,16 @@ with `janosik_get_card`. If that response also exceeds the budget, pass
 `outputPath` to save the complete JSON on a write-enabled MCP server with
 `JANOSIK_MCP_ALLOW_FS=1`.
 
-**Fallbacks.** `epicId` reads and servers without the board read model fall back
-to a local page over the board aggregate: `read_model` is then `"local"` and the
-cursor is an offset. That path is stable on a quiet board but, like any offset
-cursor, can shift under concurrent edits; the server path (`read_model: "v1"`)
-is keyset-based and does not shift.
+**Consistency.** New cursors pin the command sequence and the read model's
+content revision. If the board changes between pages or while a page is
+assembled, MCP returns `board_changed`. Discard the prior pages and restart
+without a cursor. An active cursor from an older MCP can continue with
+`page.scan_consistency: "unverified"`; restart the scan before using it as a
+complete list.
+
+**Fallbacks.** `epicId` reads and servers without the board read model page over
+the aggregate (`read_model: "local"`). These cursors check the sequence and the
+ordered card IDs and locations (`page.scan_consistency: "sequence"`).
 
 **Markdown pages** carry the same traversal in less space: the column overview,
 the page's cards grouped by column (an `Archived` section for archived cards)
@@ -766,7 +806,8 @@ column, card, label, checklist, link, comment, attachment, agent-session,
 member, share and activity actions. A single `janosik_move_card` covers the UI's
 drag-and-drop card order; internal `RESTORE_*` actions belong to undo/redo.
 The server does not expose API-key management, the master admin panel,
-account security (password and email changes), invitations, profile writes,
+account security (password and email changes), incoming invitation decisions,
+profile writes,
 profile avatar upload, browser-local backup scheduling, undo/redo or realtime
 presence. Those stay in the app.
 
@@ -791,8 +832,9 @@ and unchanged inputs with `approvalId` to the original tool, or pass the
 stored `plan.commands`, `planHash` and `approvalId` to `janosik_apply_plan`.
 New destructive calls generate fresh command IDs. An authorized
 `approval_mismatch` returns the stored plan. Exact applied commands replay
-the original result after the approval is consumed. If the approval expires
-before apply, submit the same plan again for a new decision.
+the original result after the approval is consumed. Reuse an existing pending
+request. If it expires or the plan changes, re-read before creating a new
+request for an operation that is still authorized.
 `janosik_cancel_approval` withdraws the agent's own pending request. A human can also pause the session,
 the board or every key; new writes then answer `403 agent_paused` (with
 `pauseScope`), while reads, heartbeat and end-session stay available. The MCP
