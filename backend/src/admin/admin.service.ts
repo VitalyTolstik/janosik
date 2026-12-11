@@ -3760,9 +3760,7 @@ export class AdminService {
         if (error instanceof BundleTooLargeException) throw error;
         const reason = error instanceof Error ? error.message : String(error);
         warnings.push({ boardId: membership.boardId, reason });
-        this.logger.warn(
-          `Export skipped board ${membership.boardId}: ${reason}`,
-        );
+        this.logger.warn({ event: "export_board_skipped" });
       }
     }
     const data = {

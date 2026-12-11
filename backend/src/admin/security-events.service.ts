@@ -59,9 +59,9 @@ export class SecurityEventsService {
         },
         update: { eventCount: { increment: 1 }, lastOccurredAt: now },
       });
-    } catch (error) {
+    } catch {
       // Audit availability must never turn a denied request into access.
-      this.logger.error("Unable to record admin security event", error);
+      this.logger.error({ event: "admin_security_audit_write_failed" });
     }
   }
 }

@@ -335,9 +335,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       // them through could clear (or worse, mis-key) the wrong cache. Ignore
       // and let the bounded TTL catch up.
       if (envelope.v !== CACHE_INVALIDATION_VERSION) {
-        this.logger.warn(
-          `Ignoring cache invalidation with unsupported version ${String(envelope.v)}`,
-        );
+        this.logger.warn({ event: "cache_invalidation_version_unsupported" });
         return;
       }
       if (!isCacheInvalidation(envelope.event)) return;
@@ -351,12 +349,11 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     for (const listener of this.invalidationListeners) {
       try {
         listener(event);
-      } catch (error) {
-        this.logger.warn(
-          `Cache invalidation listener failed (${event.kind}): ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      } catch {
+        this.logger.warn({
+          event: "cache_invalidation_listener_failed",
+          kind: event.kind,
+        });
       }
     }
   }

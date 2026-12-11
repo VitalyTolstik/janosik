@@ -192,9 +192,7 @@ export class SessionManager {
       session.closed = true;
       session.initializing = false;
       await transport.close().catch(() => undefined);
-      this.logger.error("session_open_failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.logger.error("session_open_failed", { code: "transport_failed" });
       throw error;
     }
     return { ok: true, session };
@@ -249,11 +247,8 @@ export class SessionManager {
     if (wasClosed) return;
     try {
       await session.server.close();
-    } catch (error) {
-      this.logger.debug("session_close_failed", {
-        sessionId: session.id ?? undefined,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch {
+      this.logger.debug("session_close_failed", { code: "transport_failed" });
       await session.transport.close().catch(() => undefined);
     }
   }

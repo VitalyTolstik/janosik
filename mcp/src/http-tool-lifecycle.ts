@@ -55,13 +55,17 @@ export class ToolTracker {
     readonly logger?: Logger,
   ) {}
 
+  routeTo(scope: DiagnosticScope): void {
+    this.responseOwner ??= scope.owner;
+    if (this.responseOwner !== scope.owner) this.mixedScopes = true;
+  }
+
   upstreamResponse(
     headers: Headers,
     status: number,
     scope: DiagnosticScope,
   ): void {
-    this.responseOwner ??= scope.owner;
-    if (this.responseOwner !== scope.owner) this.mixedScopes = true;
+    this.routeTo(scope);
     this.onUpstream?.(headers, status, scope.owner);
   }
 

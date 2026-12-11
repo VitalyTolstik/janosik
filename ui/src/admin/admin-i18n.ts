@@ -666,6 +666,7 @@ const en = {
   "admin.journal.event.queue.comms": "Digest or reminder job",
   "admin.journal.event.tool": "Tool {tool}",
   "admin.journal.release": "Version",
+  "admin.journal.receivedAt": "Received at",
   "admin.journal.source.browser": "Browser",
   "admin.journal.source.proxy": "Proxy",
   "admin.journal.browserRecordsMissing":
@@ -2526,6 +2527,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.journal.event.queue.comms": "Фоновый дайджест или напоминание",
   "admin.journal.event.tool": "Инструмент {tool}",
   "admin.journal.release": "Версия",
+  "admin.journal.receivedAt": "Время получения",
   "admin.journal.source.browser": "Браузер",
   "admin.journal.source.proxy": "Прокси",
   "admin.journal.browserRecordsMissing":

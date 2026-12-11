@@ -631,6 +631,12 @@ export function JournalPage({
                 key={record.id}
                 record={record}
                 date={date(record.occurredAt ?? record.time)}
+                receivedDate={
+                  record.occurredAt !== undefined &&
+                  record.occurredAt !== record.time
+                    ? date(record.time)
+                    : undefined
+                }
                 activeCode={criteria.code}
                 onNearby={showNearby}
                 onFind={(code) => {

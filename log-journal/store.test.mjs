@@ -473,6 +473,8 @@ test("browser occurrence time survives delay and loss reports are idempotent", (
     undefined,
   );
   assert.equal(store.list({}).transportDropped.browser, 2);
+  assert.equal(store.list({}).storage.oldestAt, now - 7_200_000);
+  assert.equal(store.list({}).storage.latestAt, now);
   assert.match(
     store.list({ requestId: "command-ref" }).records[0].commandId,
     /^cmd:[a-f0-9]{40}$/,
@@ -481,4 +483,34 @@ test("browser occurrence time survives delay and loss reports are idempotent", (
     store.list({ requestId: "redacted-ref" }).records[0].commandId,
     undefined,
   );
+});
+
+test("proxy listeners recover after a temporary name resolution failure", async (t) => {
+  let attempts = 0;
+  let attemptFinished;
+  const retried = new Promise((resolve) => {
+    attemptFinished = resolve;
+  });
+  const server = createJournalServer(new JournalStore(withDirectory(t)), {
+    proxyHost: "journal-proxy-ingress",
+    proxyHttpPort: 0,
+    proxyPort: 0,
+    resolveProxyHost: async () => {
+      if (++attempts === 1) throw new Error("Temporary DNS failure");
+      attemptFinished();
+      return "127.0.0.1";
+    },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = "http://127.0.0.1:" + server.address().port + "/health";
+  const health = async () => {
+    const response = await fetch(url);
+    await response.body.cancel();
+    return response.status;
+  };
+  assert.equal(await health(), 503);
+  await retried;
+  assert.equal(await health(), 200);
+  assert.equal(attempts, 2);
 });

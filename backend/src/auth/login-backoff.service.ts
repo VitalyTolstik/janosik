@@ -96,8 +96,8 @@ export class LoginBackoffService implements OnModuleDestroy {
           FAILURE_WINDOW_MS,
         );
         return;
-      } catch (error) {
-        this.warn(error);
+      } catch {
+        this.warn();
       }
     }
     const existing = this.memory.get(key);
@@ -135,8 +135,8 @@ export class LoginBackoffService implements OnModuleDestroy {
       try {
         const raw = await this.redis.get(key);
         return raw === null ? null : (JSON.parse(raw) as FailureState);
-      } catch (error) {
-        this.warn(error);
+      } catch {
+        this.warn();
       }
     }
     const state = this.memory.get(key);
@@ -160,11 +160,7 @@ export class LoginBackoffService implements OnModuleDestroy {
     }
   }
 
-  private warn(error: unknown): void {
-    this.logger.warn(
-      `Login backoff store unavailable, using memory: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+  private warn(): void {
+    this.logger.warn({ event: "login_backoff_memory_fallback" });
   }
 }

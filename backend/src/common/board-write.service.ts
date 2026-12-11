@@ -241,9 +241,7 @@ export class BoardWriteService {
         );
       } catch (error) {
         if (isTransactionTimeout(error)) {
-          this.logger.warn(
-            `board ${boardId}: transaction timed out (${error instanceof Error ? error.message : String(error)})`,
-          );
+          this.logger.warn({ event: "board_write_timeout" });
           const timeout = new ServiceUnavailableException({
             message: "The board is busy — retry the request",
             code: "board_write_timeout",

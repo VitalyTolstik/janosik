@@ -438,6 +438,7 @@ export class JanosikClient {
           },
         },
       ).catch((error: unknown) => {
+        tracker?.routeTo(this.connectionScope);
         if (response)
           tracker?.upstreamResponse(
             response.headers,
@@ -446,7 +447,8 @@ export class JanosikClient {
           );
         throw error;
       });
-      if (typeof context.boardId !== "string" || context.boardId === "") {
+      if (typeof context?.boardId !== "string" || context.boardId === "") {
+        tracker?.routeTo(this.connectionScope);
         throw new Error(
           "The server did not resolve the resource's board context",
         );
@@ -468,6 +470,7 @@ export class JanosikClient {
       (resource || boardId !== null ? this.connectionScope : undefined) ??
       tracker?.defaultScope ??
       this.diagnosticScope();
+    if (!options.onDiagnosticResponse) tracker?.routeTo(scope);
     headers[JOURNAL_SESSION_HEADER] = scope.proof;
     let payload: string | FormData | undefined;
     if (form) {

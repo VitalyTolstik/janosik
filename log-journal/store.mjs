@@ -222,6 +222,23 @@ class Segment {
         this.db
           .prepare("SELECT time FROM entries ORDER BY id DESC LIMIT 1")
           .get()?.time ?? null;
+      const browserBounds = this.db
+        .prepare(
+          `
+        SELECT MIN(json_extract(record, '$.occurredAt')) AS first,
+               MAX(json_extract(record, '$.occurredAt')) AS last
+        FROM entries WHERE source = 'browser'
+      `,
+        )
+        .get();
+      this.firstEventAt =
+        this.firstAt === null
+          ? null
+          : Math.min(this.firstAt, browserBounds.first ?? Infinity);
+      this.lastEventAt =
+        this.lastAt === null
+          ? null
+          : Math.max(this.lastAt, browserBounds.last ?? -Infinity);
       this.insert = this.db.prepare(
         "INSERT INTO entries(time, level, source, request_id, upstream_id, record) VALUES (?, ?, ?, ?, ?, ?)",
       );
@@ -273,11 +290,15 @@ class Segment {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
       throw error;
     }
-    for (const record of records)
+    for (const record of records) {
+      const eventTime = record.occurredAt ?? record.time;
+      this.firstEventAt = Math.min(this.firstEventAt ?? Infinity, eventTime);
+      this.lastEventAt = Math.max(this.lastEventAt ?? -Infinity, eventTime);
       if (record.dropped) {
         this.losses[record.source] =
           (this.losses[record.source] ?? 0) + record.dropped;
       }
+    }
     this.firstAt ??= records[0].time;
     this.lastAt = records.at(-1).time;
     this.size = statSync(this.path).size;
@@ -577,6 +598,12 @@ export class JournalStore {
       lastAt: segment.lastAt,
       active: segment === this.active,
     }));
+    const oldestAt = Math.min(
+      ...this.segments.map((segment) => segment.firstEventAt ?? Infinity),
+    );
+    const latestAt = Math.max(
+      ...this.segments.map((segment) => segment.lastEventAt ?? -Infinity),
+    );
     return {
       records,
       nextCursor: more ? records.at(-1).id : null,
@@ -594,12 +621,8 @@ export class JournalStore {
         usedBytes: files.reduce((total, file) => total + file.bytes, 0),
         maxBytes: this.maxBytes * this.maxFiles,
         maxFiles: this.maxFiles,
-        oldestAt:
-          this.segments.find((segment) => segment.firstAt !== null)?.firstAt ??
-          null,
-        latestAt:
-          this.segments.findLast((segment) => segment.lastAt !== null)
-            ?.lastAt ?? null,
+        oldestAt: Number.isFinite(oldestAt) ? oldestAt : null,
+        latestAt: Number.isFinite(latestAt) ? latestAt : null,
         rotatedAt: this.active?.number > 1 ? this.active.createdAt : null,
       },
     };

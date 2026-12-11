@@ -892,12 +892,14 @@ it("retains the first accepted proof when two reattach calls adopt the same sess
 });
 
 it("attributes resource reads to their board when another board is selected", async () => {
+  let timeout = false;
   const request = stubFetch(({ url, init }) => {
     const path = new URL(url).pathname;
     if (path.endsWith("/agent-sessions"))
       return json({ id: path.includes("/alpha/") ? "s1" : "s2" });
     if (path.endsWith("/board-context")) return json({ boardId: "alpha" });
     if (path.endsWith("/content")) return new Response("file");
+    if (timeout) throw new DOMException("Test timeout", "TimeoutError");
     return json({ comments: [] });
   });
   const client = new JanosikClient("http://api.test", "jnk_token");
@@ -936,4 +938,12 @@ it("attributes resource reads to their board when another board is selected", as
     ).toBe(expected);
     expect(expected).not.toBe(beta);
   }
+
+  timeout = true;
+  const failed = new ToolTracker();
+  failed.defaultScope = client.diagnosticScope();
+  await expect(
+    toolRequestContext.run(failed, () => client.listComments("card")),
+  ).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(failed.owner).toBe(alphaScope.owner);
 });

@@ -136,6 +136,7 @@ const IDENTIFIERS = [
 export function JournalRecordRow({
   record,
   date,
+  receivedDate,
   activeCode,
   onFind,
   onNearby,
@@ -143,6 +144,7 @@ export function JournalRecordRow({
 }: {
   record: JournalRecord;
   date: string;
+  receivedDate?: string;
   activeCode: string;
   onFind: (code: string) => void;
   onNearby: (time: number) => void;
@@ -196,6 +198,9 @@ export function JournalRecordRow({
   async function copyDiagnostics() {
     const values = [
       new Date(occurredAt).toISOString(),
+      receivedDate
+        ? `${t("admin.journal.receivedAt")}: ${new Date(record.time).toISOString()}`
+        : null,
       source,
       t(`admin.journal.level.${record.level}`),
       event === record.event ? record.event : `${event} (${record.event})`,
@@ -318,6 +323,18 @@ export function JournalRecordRow({
                   {t("admin.journal.milliseconds", {
                     value: record.durationMs,
                   })}
+                </dd>
+              </div>
+            ) : null}
+            {receivedDate ? (
+              <div>
+                <dt className="text-muted-foreground">
+                  {t("admin.journal.receivedAt")}
+                </dt>
+                <dd>
+                  <time dateTime={new Date(record.time).toISOString()}>
+                    {receivedDate}
+                  </time>
                 </dd>
               </div>
             ) : null}

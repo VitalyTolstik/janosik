@@ -41,7 +41,7 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   // Janosik personal API keys. The exact length is not important; a prefix
   // match is enough to redact a key embedded in a longer message.
-  /\bjnk_[A-Za-z0-9._~+/=-]+/g,
+  /jnk_[A-Za-z0-9._~+/=-]+/gi,
 ];
 
 /** Remove bearer credentials and Janosik keys from arbitrary text. */
@@ -83,7 +83,11 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   const write = (level: LogLevel, event: string, fields?: LogFields): void => {
     options.onEntry?.(level, event, fields ?? {});
     if (LEVEL_RANK[level] < threshold) return;
-    const { journalOwner: _owner, ...visible } = fields ?? {};
+    const {
+      journalOwner: _owner,
+      sessionId: _sessionId,
+      ...visible
+    } = fields ?? {};
     const line = {
       time: now().toISOString(),
       level,
