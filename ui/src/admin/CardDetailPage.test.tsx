@@ -549,6 +549,8 @@ describe("CardDetailPage admin editing pilot (TASK-176.8/176.10)", () => {
   it("edits the description through UPDATE_CARD and shows the owner notice", async () => {
     const state = emptyAdminState();
     state.cards = [adminCard({ id: "card-1", commentIds: [] })];
+    // Keep the cold import outside the editor interaction clock.
+    await import("@/components/editor/DescriptionEditor");
     state.cardDescriptions["card-1"] = "Old support note";
     const server = new FakeAdminServer(state);
     vi.stubGlobal("fetch", server.fetchImpl);

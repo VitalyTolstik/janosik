@@ -457,13 +457,18 @@ the desired release. If the release changes Compose, also download its matching
 
 ### Logs
 
-Open **Master panel → Settings → Observability → Logs** for recent API and MCP
-events, retained file sizes, and searches by an exact support code. A support
-code comes from the failed API response. Exact searches include all retained
-records regardless of the period filter.
+Open **Master panel → Settings → Observability → Logs** to investigate an
+event. In the browser's Network tab, select the request and copy its
+`X-Request-Id` response header. The journal searches retained events across
+all time for that ID. User-facing error screens omit diagnostic IDs.
+
+Select an object type and enter a key such as `JC-129` to see its recorded
+history. PostgreSQL stores this index separately from the rotating files.
+Allow additional database and backup space as requests accumulate. See
+[Local diagnostic journal](local-log-journal.md) for coverage and retention.
 
 The Compose stack runs `log-journal` in a separate process on a private
-network. Its persistent `janosik-journal` volume holds up to **10 files of
+network. Its persistent `janosik-journal` volume defaults to **10 files of
 100 MiB each**, including the active file. On rotation, only the oldest file
 is removed. Event indexes are stored in the same files. The size limit applies
 to retained files and excludes transient SQLite transaction data.

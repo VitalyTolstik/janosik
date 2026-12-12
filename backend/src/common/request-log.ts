@@ -1,8 +1,9 @@
+import { commandRef } from "./journal-entities";
 import { Injectable, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import { isJournalTransfer, journalOperation } from "./journal-operation";
-import type { JournalContext } from "@janosik/shared";
+import { JOURNAL_ROUTES, type JournalContext } from "@janosik/shared";
 import { journalObjectId } from "./card-lookup-miss";
 import { JournalService } from "./journal.service";
 import { env } from "@/config/env";
@@ -22,6 +23,7 @@ export interface RequestLogEntry {
   method: string;
   /** Sanitized path: no query string, no public-share token. */
   path: string;
+  /** Zero means no response headers were sent. Omit it from published records. */
   status: number;
   durationMs: number;
   actorType: RequestActorType;
@@ -38,6 +40,9 @@ export interface RequestLogEntry {
   context?: JournalContext;
   journalEvent?: string;
   journalOwner?: string;
+  steps?: import("@janosik/shared").JournalStep[];
+  upstreamRequestId?: string;
+  release?: string;
   journalLevel?: "info" | "warn" | "error";
   /** A held ready/work poll; its duration is not user-facing latency. */
   longPoll?: boolean;
@@ -58,6 +63,7 @@ export interface LoggedRequest extends Request, RateLimitedRequest {
   auth?: AuthPrincipal;
   agentSession?: AgentSessionContext;
   boardMembership?: { boardId?: string };
+  share?: { id: string; boardId: string };
   user?: { id?: string };
 }
 
@@ -69,6 +75,7 @@ type ResponseDiagnostics = {
   journalLevel?: RequestLogEntry["journalLevel"];
 };
 
+const registered = new Set(JOURNAL_ROUTES);
 const responseDiagnostics = new WeakMap<object, ResponseDiagnostics>();
 
 export function markRequestLog(
@@ -107,8 +114,38 @@ export function commandContext(
   };
 }
 
-export function isFrontendRecovery(response: object): boolean {
-  return responseDiagnostics.get(response)?.action === "frontend.gateway";
+/** Match versions only within the same namespace. The outer revision is the board sequence. */
+export function failureVersions(
+  response: object,
+  boardVersion?: number | null,
+  versions?: Record<string, number>,
+): JournalContext {
+  const target = responseDiagnostics.get(response)?.context;
+  const key = target?.cardId ? "card:" + target.cardId : undefined;
+  const currentVersion =
+    key && versions && Object.hasOwn(versions, key) ? versions[key] : undefined;
+  return {
+    ...(boardVersion != null ? { boardVersion } : {}),
+    ...(currentVersion !== undefined && target?.expectedVersion !== undefined
+      ? { currentVersion }
+      : {}),
+  };
+}
+
+export function commandResult(
+  response: object | undefined,
+  target: unknown,
+  result: { seq: number; versions: Record<string, number> },
+) {
+  if (!response) return;
+  const id = typeof target === "string" ? target : undefined;
+  const currentVersion = id ? result.versions?.["card:" + id] : undefined;
+  markRequestLog(response, {
+    context: {
+      boardVersion: result.seq,
+      ...(Number.isSafeInteger(currentVersion) ? { currentVersion } : {}),
+    },
+  });
 }
 
 function cardReadOperation(template: unknown): JournalContext["operation"] {
@@ -125,8 +162,6 @@ function cardReadOperation(template: unknown): JournalContext["operation"] {
 }
 const MAX_RECENT = 200;
 const SHARE_TOKEN_PATH = /(\/share\/)[^/?#]+/;
-const BOARD_PATH = /^\/api\/v1\/(?:admin\/)?boards\/([^/]+?)(?:\/|$)/;
-const BOARD_NON_ID_SEGMENTS = new Set(["import", "ready", "search"]);
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** Public share tokens are credentials: keep them out of every log line. */
@@ -198,63 +233,91 @@ export function buildRequestLogEntry(
   const auth = request.auth;
   const isAdmin = /^\/api\/v1\/admin(?:\/|$)/.test(path);
   const userId = request.user?.id;
-  const actorType: RequestActorType = isAdmin
-    ? "admin"
-    : auth?.via === "pat"
-      ? "agent"
-      : userId !== undefined
-        ? "human"
-        : "anonymous";
+  const actorType: RequestActorType =
+    isAdmin && userId !== undefined
+      ? "admin"
+      : auth?.via === "pat"
+        ? "agent"
+        : userId !== undefined
+          ? "human"
+          : "anonymous";
 
-  const sessionId =
-    request.agentSession?.id ??
-    auth?.agentSessionId ??
-    stringParam(request.params?.sessionId) ??
-    querySession(request.originalUrl ?? request.url);
-  const pathBoardId = BOARD_PATH.exec(path)?.[1];
-  const boardId =
-    request.boardMembership?.boardId ??
-    (pathBoardId === undefined || BOARD_NON_ID_SEGMENTS.has(pathBoardId)
-      ? undefined
-      : pathBoardId);
-  const longPoll = isHeldReadyPoll(
-    response.statusCode,
-    response.getHeader("X-Ready-Held"),
-  );
+  const sessionId = request.agentSession?.id ?? auth?.agentSessionId;
+  const boardId = request.boardMembership?.boardId ?? request.share?.boardId;
+  // Node defaults statusCode to 200 even if the client leaves before writeHead.
+  const status =
+    disconnected && !response.headersSent ? 0 : response.statusCode;
+  const longPoll = isHeldReadyPoll(status, response.getHeader("X-Ready-Held"));
   const runId =
-    headerValue(response.getHeader("X-Run-Id")) ??
-    stringParam(request.params?.runId);
+    journalObjectId(headerValue(response.getHeader("X-Run-Id"))) ??
+    (boardId && status >= 200 && status < 400
+      ? journalObjectId(stringParam(request.params?.runId))
+      : undefined);
 
   const entry: RequestLogEntry = {
     event: "request",
     requestId: headerValue(response.getHeader(REQUEST_ID_HEADER)) ?? "",
     method: (request.method ?? "GET").toUpperCase(),
     path,
-    status: response.statusCode,
+    status,
     durationMs: Math.max(0, at - startedAt),
     actorType,
     ...responseDiagnostics.get(response),
   };
   const cardOperation =
     entry.method === "GET" ? cardReadOperation(request.route?.path) : undefined;
-  if (
-    request.boardMembership?.boardId ||
-    entry.context ||
-    cardOperation ||
-    entry.status >= 400 ||
-    entry.code ||
-    disconnected ||
-    entry.journalLevel
-  ) {
-    const retry = String(response.getHeader("Retry-After") ?? "");
-    entry.context = {
-      ...entry.context,
-      operation: cardOperation,
-      actor: actorType,
-      boardId: journalObjectId(request.boardMembership?.boardId),
-      retryAfter: /^\d{1,8}$/.test(retry) ? Number(retry) : undefined,
-    };
-  }
+  const template = request.route?.path;
+  const route =
+    typeof template === "string" && template.startsWith("/api/v1/")
+      ? template.slice(8)
+      : undefined;
+  const retry = String(response.getHeader("Retry-After") ?? "");
+  entry.context = {
+    ...entry.context,
+    operation: cardOperation,
+    actor: actorType,
+    method: /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(entry.method)
+      ? entry.method
+      : "OTHER",
+    ...(route && registered.has(entry.method + " " + route) ? { route } : {}),
+    mode:
+      entry.context?.mode ??
+      (WRITE_METHODS.has(entry.method) ? "write" : "read"),
+    response:
+      entry.code === "transfer_failed"
+        ? "failed"
+        : disconnected
+          ? "disconnected"
+          : "complete",
+    boardId: journalObjectId(boardId),
+    retryAfter: /^[0-9]{1,8}$/.test(retry) ? Number(retry) : undefined,
+  };
+  // Only registered templates or confirmed board IDs may appear in process
+  // logs. Static paths and untrusted route parameters can contain credentials.
+  if (entry.action === "frontend.gateway") {
+    entry.path = "/_janosik/gateway";
+    // The fallback page is selected before its asynchronous file read.
+    if (!status) entry.code = "client_disconnected";
+  } else if (!path.startsWith("/api/")) entry.path = "/_janosik/static";
+  else if (path.startsWith("/api/v1/share/"))
+    entry.path = "/api/v1/share/[redacted]";
+  else if (
+    boardId &&
+    (path === "/api/v1/boards/" + boardId ||
+      path === "/api/v1/boards/" + boardId + "/commands")
+  )
+    entry.path = path;
+  else if (
+    entry.context.route &&
+    registered.has(entry.method + " " + entry.context.route)
+  )
+    entry.path = "/api/v1/" + entry.context.route;
+  else if (
+    !path.startsWith("/api/v1/") ||
+    !registered.has(entry.method + " " + path.slice(8))
+  )
+    entry.path = "/api/[unmatched]";
+  if (entry.commandId) entry.commandId = commandRef(entry.commandId);
   entry.journalEvent = journalOperation(request.route?.path, entry.method);
   if (isJournalTransfer(entry.journalEvent) && !entry.code) {
     if (disconnected) {
@@ -273,12 +336,13 @@ export function buildRequestLogEntry(
   if (auth?.apiTokenId !== undefined) entry.apiTokenId = auth.apiTokenId;
   if (sessionId !== undefined) entry.agentSessionId = sessionId;
   if (runId !== undefined) entry.runId = runId;
-  if (stringParam(request.params?.approvalId) !== undefined) {
-    entry.approvalId = stringParam(request.params?.approvalId);
+  if (boardId && status >= 200 && status < 400) {
+    entry.approvalId = journalObjectId(stringParam(request.params?.approvalId));
   }
   if (longPoll) entry.longPoll = true;
   const operation = operationOf(entry.method, path, entry.status);
-  if (operation !== undefined) entry.operation = operation;
+  if (operation !== undefined && entry.context.mode !== "preview")
+    entry.operation = operation;
   if (request.rateLimit !== undefined) {
     entry.rateLimit = {
       scope: request.rateLimit.scope,
@@ -290,7 +354,7 @@ export function buildRequestLogEntry(
   if (request.rateLimited === true) entry.rateLimited = true;
   // A 429 is always a rate-limit refusal, including the global throttler,
   // which throws before the agent interceptor can set the flag.
-  if (response.statusCode === 429) entry.rateLimited = true;
+  if (status === 429) entry.rateLimited = true;
   const backpressure = readBackpressure(response);
   if (backpressure !== undefined) entry.backpressure = backpressure;
   return entry;
@@ -298,7 +362,7 @@ export function buildRequestLogEntry(
 
 /** JSON line for the process log; `undefined` fields disappear. */
 export function toRequestLogLine(entry: RequestLogEntry): string {
-  return JSON.stringify(entry);
+  return JSON.stringify(entry.status ? entry : { ...entry, status: undefined });
 }
 
 /**
@@ -319,10 +383,10 @@ export class RequestLogService {
     private readonly journal?: JournalService,
   ) {}
 
-  record(entry: RequestLogEntry): void {
+  record(entry: RequestLogEntry, durable = false): void {
     this.recent.push(entry);
     if (this.recent.length > MAX_RECENT) this.recent.shift();
-    if (entry.action !== "frontend.gateway") {
+    if (entry.action !== "frontend.gateway" && entry.path.startsWith("/api/")) {
       this.traffic.recordCompleted({
         at: Date.now(),
         status: entry.status,
@@ -368,19 +432,14 @@ export class RequestLogService {
         event,
         level,
         requestId: entry.requestId,
-        status: entry.status,
+        status: entry.status || undefined,
         durationMs: entry.durationMs,
         code: entry.code,
       });
     } else if (env.NODE_ENV !== "test") {
       this.logger.log(toRequestLogLine(entry));
     }
-    if (
-      entry.path !== "/api/v1/admin/observability/logs" &&
-      entry.path !== "/api/v1/agent-diagnostics/logs" &&
-      entry.path !== "/api/v1/browser-diagnostics" &&
-      !(entry.status < 400 && entry.path.startsWith("/api/v1/health"))
-    ) {
+    if (!durable)
       this.journal?.push({
         context: entry.context,
         level,
@@ -390,10 +449,9 @@ export class RequestLogService {
         runId: entry.runId,
         code: entry.code,
         owner: entry.journalOwner,
-        status: entry.status,
+        status: entry.status || undefined,
         durationMs: entry.durationMs,
       });
-    }
   }
 
   /** Newest-last copy for tests and a future ops reader. */
@@ -415,14 +473,4 @@ function headerValue(value: unknown): string | undefined {
 
 function stringParam(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
-}
-
-function querySession(url: string | undefined): string | undefined {
-  if (url === undefined) return undefined;
-  const path = url.split("?")[0] ?? "";
-  if (!path.endsWith("/events")) return undefined;
-  const query = url.split("?")[1];
-  if (query === undefined) return undefined;
-  const session = new URLSearchParams(query).get("session");
-  return session !== null && session !== "" ? session : undefined;
 }

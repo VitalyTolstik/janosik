@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
@@ -16,11 +15,11 @@ export class ChunkBoundary extends Component<
     children: ReactNode;
     fallback: ReactNode;
     logContext?: string;
-    onFailure?: (requestId?: string) => void;
+    onFailure?: () => void;
   },
-  { failed: boolean; requestId?: string }
+  { failed: boolean }
 > {
-  state: { failed: boolean; requestId?: string } = { failed: false };
+  state: { failed: boolean } = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
@@ -33,25 +32,14 @@ export class ChunkBoundary extends Component<
         error,
         info.componentStack,
       );
-    const requestId = recordBrowserIncident("browser.chunk", {
+    recordBrowserIncident("browser.chunk", {
       cause: error,
       deduplicate: false,
     });
-    if (this.props.onFailure) this.props.onFailure(requestId);
-    else this.setState({ requestId });
+    this.props.onFailure?.();
   }
 
   render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <>
-        {this.props.fallback}
-        {this.state.requestId ? (
-          <div className="p-2">
-            <SupportCode requestId={this.state.requestId} />
-          </div>
-        ) : null}
-      </>
-    );
+    return this.state.failed ? this.props.fallback : this.props.children;
   }
 }

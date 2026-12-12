@@ -103,3 +103,77 @@ it("shares an incident across boundaries for the same error and separates indepe
     expect(sessionStorage.getItem("janosik-browser-diagnostics")).toBeNull(),
   );
 });
+
+it("keeps auth failures on root and profile links separate from a real profile update through offline delivery", async () => {
+  vi.resetModules();
+  vi.stubEnv("PROD", true);
+  vi.stubEnv("BASE_URL", "/app/");
+  let online = false;
+  let now = Date.UTC(2026, 11, 12);
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  const post = vi.fn(
+    async (_url: string, _init: RequestInit) =>
+      new Response(null, { status: 204 }),
+  );
+  vi.stubGlobal("fetch", post);
+  const { ApiClient } = await import("@/api/client");
+  const client = new ApiClient({
+    fetchImpl: async () => {
+      throw new TypeError("private-message");
+    },
+  });
+  const login = () => client.login("private@example.com", "private-password");
+  const profile = "/app/board/private-board?account=profile&card=private-card";
+  const actions = [
+    ["/", login],
+    ["/app/", login],
+    [
+      "/app/?mode=register",
+      () => client.register("private@example.com", "private-password"),
+    ],
+    [profile, login],
+    [profile, () => client.requestPasswordReset("private@example.com")],
+    [
+      profile,
+      () =>
+        client.confirmPasswordReset(
+          "private@example.com",
+          "private-code",
+          "private-password",
+        ),
+    ],
+  ] as const;
+  for (const [url, submit] of actions) {
+    window.history.replaceState({}, "", url);
+    await expect(submit()).rejects.toMatchObject({ offline: true });
+    now += 11_000;
+  }
+  client.setAccessToken("private-token");
+  await expect(
+    client.updateProfile({ displayName: "private-name" }),
+  ).rejects.toMatchObject({ offline: true });
+  const queued = sessionStorage.getItem("janosik-browser-diagnostics");
+  expect(queued).not.toMatch(/private|mode=|profile/);
+  expect(post).not.toHaveBeenCalled();
+
+  window.history.replaceState({}, "", "/app/s/private-link");
+  online = true;
+  window.dispatchEvent(new Event("online"));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledTimes(actions.length + 1),
+  );
+  const sent = post.mock.calls.map(([, request]) =>
+    JSON.parse(String(request.body)),
+  );
+  expect(sent.map((event) => event.section)).toEqual([
+    ...actions.map(() => "auth"),
+    "account",
+  ]);
+  expect(sent.every((event) => event.event === "browser.network")).toBe(true);
+  expect(JSON.stringify(sent)).not.toMatch(/private|mode=|profile/);
+  await vi.waitFor(() =>
+    expect(sessionStorage.getItem("janosik-browser-diagnostics")).toBeNull(),
+  );
+  window.history.replaceState({}, "", "/");
+});

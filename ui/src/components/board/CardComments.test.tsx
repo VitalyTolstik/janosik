@@ -404,9 +404,12 @@ describe("CardComments", () => {
 
       await act(async () => answer());
       expect(await screen.findByText("Could not load comments")).toBeVisible();
-      expect(screen.getByTestId("support-request-id")).toHaveTextContent(
+      expect(document.body.innerHTML).not.toContain(
         "request-comments-unavailable",
       );
+      expect(
+        screen.queryByTestId("support-request-id"),
+      ).not.toBeInTheDocument();
       expect(screen.queryByTestId("comment-empty")).not.toBeInTheDocument();
       expect(screen.queryByTestId("comment-input")).not.toBeInTheDocument();
     },
@@ -1486,10 +1489,11 @@ describe("CardComments", () => {
     expect(live).toHaveTextContent("Showing all comments");
 
     fireEvent.click(blocker);
-    expect(await screen.findByText("A blocker")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByText("A note")).not.toBeInTheDocument(),
-    );
+    // Wait for the filtered list to replace the original row.
+    await waitFor(() => {
+      expect(screen.queryByText("A note")).not.toBeInTheDocument();
+      expect(screen.getByText("A blocker")).toBeInTheDocument();
+    });
     expect(blocker).toHaveAttribute("aria-pressed", "true");
     expect(all).toHaveAttribute("aria-pressed", "false");
     expect(kindQueries).toContain("blocker");
@@ -1554,10 +1558,11 @@ describe("CardComments", () => {
     expect(screen.queryByText("No Blocker comments")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("A blocker")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByText("A note")).not.toBeInTheDocument(),
-    );
+    // Wait for the filtered list to replace the original row.
+    await waitFor(() => {
+      expect(screen.queryByText("A note")).not.toBeInTheDocument();
+      expect(screen.getByText("A blocker")).toBeInTheDocument();
+    });
     expect(screen.getByTestId("comment-filter-blocker")).toHaveAttribute(
       "aria-pressed",
       "true",

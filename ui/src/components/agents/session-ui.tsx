@@ -931,9 +931,7 @@ export function SessionDetail({
             title={t("agents.detail.pauseSemantics")}
           />
           <p className="m-0 text-ui-body leading-[1.45] text-muted-foreground">
-            {t("agents.detail.claimsPrefix")}{" "}
-            <span className="font-mono text-ui-meta">403 agent_paused</span>
-            {t("agents.detail.claimsSuffix")}
+            {t("agents.detail.pauseEffect")}
           </p>
         </section>
       </div>

@@ -1,1 +1,1 @@
-Request could not be served. The response includes a support code.
+The request could not be completed. Please try again later.

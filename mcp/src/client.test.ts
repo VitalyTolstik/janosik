@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { JOURNAL_SESSION_HEADER, type Board } from "@janosik/shared";
 
 import { JanosikClient, apiPath } from "./client.js";
+import { createBufferLogger } from "./http-log.js";
 import { ToolTracker, toolRequestContext } from "./http-tool-lifecycle.js";
 import {
   ApiError,
@@ -829,12 +830,16 @@ it("keeps diagnostic lookup isolated across boards, sessions, and a refused star
     const code = new URL(url).searchParams.get("requestId");
     const allowed =
       code === "denied-code" ? proof === deniedProof : proof === boardProof;
-    return json({ records: allowed ? [{ event: "boards.get" }] : [] });
+    return json({
+      records: allowed
+        ? [{ event: "boards.get", status: code === "denied-code" ? 403 : 200 }]
+        : [],
+    });
   });
   const key = "jnk_token";
   const client = new JanosikClient("http://api.test", key);
   const signal = new AbortController().signal;
-  const found = { records: [{ event: "boards.get" }] };
+  const found = { records: [{ event: "boards.get", status: 200 }] };
   const empty = { records: [] };
   await client.startSession("board");
   await client.request("/boards/board");
@@ -847,9 +852,9 @@ it("keeps diagnostic lookup isolated across boards, sessions, and a refused star
   await expect(client.startSession("denied")).rejects.toMatchObject({
     status: 403,
   });
-  await expect(client.findOwnLogs("denied-code", signal)).resolves.toEqual(
-    found,
-  );
+  await expect(client.findOwnLogs("denied-code", signal)).resolves.toEqual({
+    records: [{ event: "boards.get", status: 403 }],
+  });
   await client.startSession("board");
   await expect(
     client.findOwnLogs("test-code", signal, "board"),
@@ -916,17 +921,21 @@ it("attributes resource reads to their board when another board is selected", as
   const beta = client.diagnosticScope().proof;
 
   const upstreams: string[] = [];
-  const tracker = new ToolTracker((_headers, _status, owner) =>
-    upstreams.push(owner),
-  );
+  const { logger, lines } = createBufferLogger({
+    onEntry(_level, _event, { journalOwner }) {
+      if (typeof journalOwner === "string") upstreams.push(journalOwner);
+    },
+  });
+  const tracker = new ToolTracker("resource", logger);
   tracker.defaultScope = client.diagnosticScope();
   await toolRequestContext.run(tracker, async () => {
     await client.listComments("card");
     await client.downloadAttachment("attachment");
   });
   // The selected board differs from the resource board. Nested board-context
-  // requests must not appear in the upstream list or mix the tool's owner.
+  // requests appear only in the admin log and never mix the tool's owner.
   expect(contextAttempts).toBe(3);
+  expect(lines).toHaveLength(5);
   expect(upstreams).toHaveLength(2);
   expect(upstreams[0]).toBe(upstreams[1]);
   expect(tracker.owner).toBe(upstreams[0]);
@@ -952,4 +961,52 @@ it("attributes resource reads to their board when another board is selected", as
     toolRequestContext.run(failed, () => client.listComments("card")),
   ).rejects.toMatchObject({ name: "TimeoutError" });
   expect(failed.owner).toBe(alphaScope.owner);
+});
+
+it("keeps cursor continuation on the refused-start proof and filters every page", async () => {
+  let deniedProof = "";
+  const cursor = "a".repeat(66);
+  const rejected = { event: "session.start", status: 403 };
+  const { calls } = stubFetch(({ url, init }) => {
+    const proof = (init.headers as Record<string, string>)[
+      JOURNAL_SESSION_HEADER
+    ];
+    const request = new URL(url);
+    if (request.pathname.endsWith("/denied/agent-sessions")) {
+      deniedProof = proof;
+      return json({ code: "forbidden" }, 403);
+    }
+    if (request.pathname.endsWith("/agent-sessions")) return json({ id: "s1" });
+    if (proof !== deniedProof) return json({ records: [] });
+    const continued = request.searchParams.get("cursor") === cursor;
+    return json({
+      records: [
+        { event: "sensitive.success", status: 200 },
+        ...(continued ? [rejected] : []),
+      ],
+      ...(continued ? {} : { nextCursor: cursor }),
+    });
+  });
+  const client = new JanosikClient("http://api.test", "jnk_token");
+  const signal = new AbortController().signal;
+  await expect(client.startSession("denied")).rejects.toMatchObject({
+    status: 403,
+  });
+  await client.startSession("board");
+  const continuation = "f." + cursor;
+  await expect(client.findOwnLogs("denied-code", signal)).resolves.toEqual({
+    records: [],
+    nextCursor: continuation,
+  });
+  const before = calls.length;
+  await expect(
+    client.findOwnLogs("denied-code", signal, "board", continuation),
+  ).resolves.toEqual({ records: [] });
+  expect(calls).toHaveLength(before);
+  await expect(
+    client.findOwnLogs("denied-code", signal, undefined, continuation),
+  ).resolves.toEqual({
+    records: [rejected],
+  });
+  expect(calls).toHaveLength(before + 1);
 });

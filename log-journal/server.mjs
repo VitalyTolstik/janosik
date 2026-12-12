@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
-import { proxyRecord } from "./proxy.mjs";
+import { proxyEvents, proxyRecord } from "./proxy.mjs";
 import { createJournalAuthorization } from "./auth.mjs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
@@ -31,6 +32,8 @@ export function createJournalServer(
 ) {
   let readers = 0;
   let rejected = 0;
+  let proxyDuplicates = 0;
+  let proxyDropped = 0;
   const hasProxy = proxyHost || (proxyPort !== undefined && !authorize);
   const faults = new Set(hasProxy ? ["proxy_starting"] : []);
   function noteFault(operation, failed) {
@@ -45,29 +48,104 @@ export function createJournalServer(
       }),
     );
   }
+  /** Write directly to SQLite. Sending another HTTP batch here would recurse. */
+  function observe(req, res, gateway = false) {
+    const started = Date.now();
+    const requestId = randomUUID();
+    res.setHeader("X-Request-Id", requestId);
+    let event = gateway ? "journal.gateway" : "journal.unknown";
+    let recorded = false;
+    let batchSize, count, publisher;
+    function finish(disconnected) {
+      if (recorded) return;
+      recorded = true;
+      const status = res.headersSent ? res.statusCode : undefined;
+      const partial = count !== undefined && count !== batchSize;
+      const record = {
+        event,
+        requestId,
+        source: "api",
+        status,
+        context: {
+          response: disconnected ? "disconnected" : "complete",
+          batchSize,
+          count,
+          publisher,
+        },
+        level:
+          status >= 500
+            ? "error"
+            : status >= 400 || disconnected || partial
+              ? "warn"
+              : "debug",
+        durationMs: Math.max(0, Date.now() - started),
+        ...(disconnected
+          ? { code: "client_disconnected" }
+          : partial
+            ? { code: "journal_partial" }
+            : {}),
+      };
+      try {
+        store.append([record]);
+        noteFault("receipt", false);
+      } catch {
+        noteFault("receipt", true);
+        console.error(
+          JSON.stringify({ ...record, code: "journal_operation_failed" }),
+        );
+      }
+    }
+    res.once("finish", () => finish(false));
+    res.once("close", () => finish(!res.writableFinished));
+    return {
+      mark(name) {
+        event = name;
+      },
+      accept(records, origin) {
+        publisher =
+          origin === "mcp" ? "mcp" : origin === "write" ? "api" : undefined;
+        batchSize = records.length;
+        count = store.append(records, requestId);
+        return count;
+      },
+    };
+  }
+  function receiveProxy(record, countDuplicate = true) {
+    if (!record) {
+      rejected++;
+      proxyDropped++;
+      return 400;
+    }
+    try {
+      if (!store.appendProxy(record)) {
+        if (countDuplicate) proxyDuplicates++;
+      } else noteFault("write", false);
+      return 200;
+    } catch {
+      noteFault("write", true);
+      rejected++;
+      proxyDropped++;
+      return 503;
+    }
+  }
+
   function recordGateway(url, res) {
     const record = proxyRecord({
       requestId: url.searchParams.get("id"),
       status: Number(url.searchParams.get("status")),
       asset: url.searchParams.get("asset") === "1",
     });
-    if (!record) {
-      json(res, 400, { code: "invalid_proxy_event" });
-      return;
-    }
-    try {
-      store.append([record]);
-      noteFault("write", false);
-      json(res, 200, { ok: true });
-    } catch {
-      noteFault("write", true);
-      rejected++;
-      json(res, 503, { code: "journal_unavailable" });
-    }
+    const status = receiveProxy(record);
+    if (status === 200) json(res, status, { ok: true });
+    else
+      json(res, status, {
+        code: status === 400 ? "invalid_proxy_event" : "journal_unavailable",
+      });
   }
   const server = createServer(
     { headersTimeout: 2500, requestTimeout: 2500 },
     (req, res) => {
+      const receipt = observe(req, res);
       let url;
       try {
         url = new URL(req.url ?? "/", "http://localhost");
@@ -75,9 +153,16 @@ export function createJournalServer(
         json(res, 400, { code: "invalid_journal_url" });
         return;
       }
-      const isRead = req.method === "GET" && url.pathname === "/records";
+      const isHistory = req.method === "GET" && url.pathname === "/history";
+      const isRead =
+        req.method === "GET" && (url.pathname === "/records" || isHistory);
       const isWrite = req.method === "POST" && url.pathname === "/records";
       const isManage = req.method === "PUT" && url.pathname === "/retention";
+      if (isRead) receipt.mark("journal.read");
+      if (isWrite) receipt.mark("journal.ingest");
+      if (isManage) receipt.mark("journal.retention");
+      if (req.method === "GET" && url.pathname === "/health")
+        receipt.mark("journal.health");
       const publisher =
         isWrite && authorize
           ? authorize(req, "write")
@@ -103,6 +188,20 @@ export function createJournalServer(
         url.pathname === "/proxy-gateway"
       ) {
         recordGateway(url, res);
+      } else if (isHistory) {
+        const checkpoint = url.searchParams.get("after");
+        if (!checkpoint || !/^\d{1,12}:\d{1,12}:\d{1,15}$/.test(checkpoint)) {
+          json(res, 400, { code: "invalid_journal_query" });
+          return;
+        }
+        try {
+          const data = store.history(checkpoint);
+          noteFault("read", false);
+          json(res, 200, data);
+        } catch {
+          noteFault("read", true);
+          json(res, 503, { code: "journal_unavailable" });
+        }
       } else if (req.method === "GET" && url.pathname === "/records") {
         const query = parseQuery(url.searchParams);
         if (!query) {
@@ -120,6 +219,15 @@ export function createJournalServer(
               : {
                   ...page,
                   rejected,
+                  ...(proxyDuplicates ? { proxyDuplicates } : {}),
+                  ...(proxyDropped
+                    ? {
+                        transportDropped: {
+                          ...page.transportDropped,
+                          proxy: proxyDropped,
+                        },
+                      }
+                    : {}),
                   ...(faults.size ? { faults: [...faults] } : {}),
                 },
           );
@@ -204,7 +312,7 @@ export function createJournalServer(
             return;
           }
           try {
-            const accepted = store.append(records);
+            const accepted = receipt.accept(records, publisher);
             noteFault("write", false);
             rejected += records.length - accepted;
             json(res, 200, { accepted });
@@ -245,6 +353,7 @@ export function createJournalServer(
       const ingress = createServer(
         { headersTimeout: 2500, requestTimeout: 2500 },
         (req, res) => {
+          observe(req, res, true);
           let url;
           try {
             url = new URL(req.url ?? "/", "http://localhost");
@@ -266,26 +375,9 @@ export function createJournalServer(
     if (proxyPort !== undefined) {
       const socket = createSocket("udp4");
       socket.on("message", (packet) => {
-        if (packet.length > 1024) return;
-        let event;
-        try {
-          event = JSON.parse(packet.toString("utf8"));
-        } catch {
-          return;
-        }
-        const record = proxyRecord({
-          requestId: event?.response_id || event?.request_id,
-          status: event?.status,
-          asset: event?.asset === "1",
-        });
-        if (!record) return;
-        try {
-          store.append([record]);
-          noteFault("write", false);
-        } catch {
-          noteFault("write", true);
-          rejected++;
-        }
+        const [gateway, ...attempts] = proxyEvents(packet);
+        if (receiveProxy(gateway) === 200)
+          for (const step of attempts) receiveProxy(step, false);
       });
       closers.push(() => {
         try {

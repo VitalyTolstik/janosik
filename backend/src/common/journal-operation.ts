@@ -23,6 +23,10 @@ const ROUTES: [RegExp, string][] = [
   [/^share\/:token\/events$/, "share.events"],
   [/^share\/:token\/attachments\/:attachmentId\/content$/, "share.download"],
   [/^admin\/.*\/download$/, "admin.download"],
+  [/^users\/me\/export\/:id\/download$/, "exports.download"],
+  [/^admin\/observability\/logs\/history$/, "journal.history"],
+  [/^boards\/import$/, "boards.import"],
+  [/^boards\/:id\/runs\/:runId\/revert\/preview$/, "runs.revert_preview"],
   [
     /^attachments\/:attachmentId\/(?:content|thumbnail|poster)$/,
     "attachments.download",
@@ -104,6 +108,10 @@ const SPECIFIC_EVENTS = new Set([
   "share.download",
   "admin.download",
   "attachments.download",
+  "exports.download",
+  "journal.history",
+  "boards.import",
+  "runs.revert_preview",
 ]);
 
 export function journalOperation(route: unknown, method: string): string {

@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   Injectable,
@@ -61,6 +62,18 @@ export class UsersService {
       data.locale = dto.locale;
     }
     const user = await this.prisma.user.update({ where: { id: userId }, data });
+    noteFacts({
+      change: "updated",
+      changedFields: [
+        ...(dto.avatarColor !== undefined || dto.displayName !== undefined
+          ? ["profile" as const]
+          : []),
+        ...(dto.locale !== undefined ? ["language" as const] : []),
+        ...(Object.keys(data).some((key) => key.startsWith("notify"))
+          ? ["notifications" as const]
+          : []),
+      ],
+    });
     const fresh = toAuthUser(user);
     await this.announceProfile(userId, dto, fresh);
     return fresh;
@@ -118,6 +131,8 @@ export class UsersService {
       select: { avatarPath: true },
     });
     if (!previous) throw new NotFoundException();
+    noteEntity("avatar", userId, "target");
+    noteFacts({ fileClass: "image", byteCount: file.size });
 
     await this.storage.ensureDirs();
     // Name the blob after the *detected* type so the served Content-Type
@@ -138,6 +153,7 @@ export class UsersService {
       // The row points at the blob now — a later step (presence, board
       // fan-out) must not reclaim it (TASK-156).
       committed = true;
+      noteFacts({ change: "updated", changedFields: ["profile"] });
 
       if (previous.avatarPath) {
         await this.storage.remove(this.storage.avatarPath(previous.avatarPath));
@@ -175,6 +191,10 @@ export class UsersService {
       where: { id: userId },
       select: { avatarPath: true },
     });
+    if (user) {
+      noteEntity("user", userId, "target");
+      noteEntity("avatar", userId, "target");
+    }
     if (!user?.avatarPath) throw new NotFoundException();
     return user.avatarPath;
   }

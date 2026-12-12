@@ -10,7 +10,9 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import type { JournalPage } from "@janosik/shared";
+import { noteFacts } from "@/common/journal-entities";
+import { JournalHistoryService } from "@/common/journal-history.service";
+import type { JournalPage, JournalHistoryPage } from "@janosik/shared";
 import { JournalService } from "@/common/journal.service";
 import { AdminService } from "./admin.service";
 import type { AdminPrincipal } from "./admin.types";
@@ -33,6 +35,7 @@ export class AdminJournalController {
   constructor(
     private readonly journal: JournalService,
     private readonly admin: AdminService,
+    private readonly history: JournalHistoryService,
   ) {}
 
   @Put("retention")
@@ -58,7 +61,10 @@ export class AdminJournalController {
       segmentMiB,
       expectedSegmentMiB,
     );
-    if (state === "applied") return { ok: true };
+    if (state === "applied") {
+      noteFacts({ change: "replayed" });
+      return { ok: true };
+    }
     if (state === "conflict")
       throw new ConflictException("Journal retention changed");
     try {
@@ -78,6 +84,11 @@ export class AdminJournalController {
       }
       throw error;
     }
+    noteFacts(
+      segmentMiB === expectedSegmentMiB
+        ? { change: "unchanged" }
+        : { change: "updated", changedFields: ["retention"] },
+    );
     await this.admin.finishJournalRetentionAudit(
       operationId,
       segmentMiB,
@@ -85,6 +96,14 @@ export class AdminJournalController {
       "applied",
     );
     return { ok: true };
+  }
+
+  @Get("history")
+  @Header("Cache-Control", "no-store")
+  timeline(
+    @Query() query: Record<string, unknown>,
+  ): Promise<JournalHistoryPage> {
+    return this.history.list(query);
   }
 
   @Get()

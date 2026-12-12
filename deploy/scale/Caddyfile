@@ -30,7 +30,7 @@
 		exclude http.log.error
 	}
 	log proxy_local {
-		level WARN
+		level INFO
 		include http.log.access.janosik_proxy
 		output stdout
 		format filter {
@@ -58,11 +58,10 @@
 		default 'self'
 	}
 	rewrite * {janosik_gateway_file}
-	templates
 	header {
 		Cache-Control "no-store"
 		+Vary Accept-Language
-		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-nzZc4K/YMENCuaHpld5JEY/EGG0bADaAlAGOfLvW26Y='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
+		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-vkmUrwpVmbXBYKkbVjODsdJXX1rDN9UJjg7YZhyG3kM='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		X-Robots-Tag "noindex, nofollow"
@@ -72,8 +71,8 @@
 
 :8080 {
 	log janosik_proxy {
-		level WARN
-		output net udp/log-journal:5514 {
+		level INFO
+		output net udp/journal-proxy-ingress:5514 {
 			dial_timeout 200ms
 			soft_start
 		}
@@ -83,13 +82,40 @@
 			user_id delete
 		}
 	}
+	map {http.request.orig_uri.path} {janosik_route} {
+		/healthz health
+		~^/api(/|$) api
+		~^/(app/assets|_astro|_janosik)/ asset
+		~(?i)\.(m?js|css|svg|ico|png|jpe?g|gif|webp|avif|woff2?|webmanifest)$ asset
+		~^/app(/|$) app
+		~^/(ru/)?docs(/|$) docs
+		default site
+	}
+	map {http.request.method} {janosik_method} {
+		GET GET
+		HEAD HEAD
+		OPTIONS OPTIONS
+		POST POST
+		PUT PUT
+		PATCH PATCH
+		DELETE DELETE
+		default OTHER
+	}
+	map {http.reverse_proxy.header.X-Request-Id} {janosik_upstream_id} {
+		"~^([a-f0-9]{32}|[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12})$" "$1"
+		default -
+	}
 	log_append <request_id {http.request.uuid}
-	@asset path /app/assets/* /_astro/*
-	log_append @asset <asset 1
-	@health path /healthz
-	log_skip @health
-	header ?X-Request-Id {http.request.uuid}
-	log_append response_id {http.response.header.X-Request-Id}
+	log_append <proxy caddy
+	log_append <method {janosik_method}
+	log_append <route {janosik_route}
+	log_append upstream_id {janosik_upstream_id}
+	log_append retries {http.reverse_proxy.retries}
+	log_append attempt_status {http.reverse_proxy.status_code}
+	log_append attempt_ms {http.reverse_proxy.upstream.duration_ms}
+	log_append header_ms {http.reverse_proxy.upstream.latency_ms}
+	# Always replace a response ID, even when the upstream supplied one.
+	header >X-Request-Id {http.request.uuid}
 
 	# Compress site/app assets. The API negotiates gzip/Brotli itself for
 	# large board reads and streams SSE; excluding /api/ keeps both semantics,
@@ -117,6 +143,7 @@
 		# requests use the 90 s block below.
 		@sse path /api/v1/boards/*/events* /api/v1/share/*/events*
 		handle @sse {
+			log_append <timeout_ms 3600000
 			reverse_proxy app:3000 {
 				header_up X-Request-Id {http.request.uuid}
 				flush_interval -1
@@ -139,6 +166,7 @@
 		# slow. Caddy streams request bodies; the API enforces the real caps.
 		@uploads path /api/v1/cards/*/attachments /api/v1/users/*/avatar /api/v1/boards/import /api/v1/attachments/*/content /api/v1/attachments/*/thumbnail /api/v1/attachments/*/poster
 		handle @uploads {
+			log_append <timeout_ms 3600000
 			reverse_proxy app:3000 {
 				header_up X-Request-Id {http.request.uuid}
 				lb_policy round_robin
@@ -159,6 +187,7 @@
 		# Compose healthcheck: proxy the API readiness probe (DB + configured
 		# Redis) so an unhealthy replica set turns the proxy unhealthy too.
 		handle /healthz {
+			log_append <timeout_ms 10000
 			rewrite * /api/v1/health/ready
 			reverse_proxy app:3000 {
 				header_up X-Request-Id {http.request.uuid}
@@ -191,11 +220,6 @@
 				keepalive 30s
 				keepalive_idle_conns 64
 			}
-			@missingAsset status 404
-			handle_response @missingAsset {
-				log_level @asset WARN
-				copy_response
-			}
 			@gatewayStatus status 500 502 503 504
 			handle_response @gatewayStatus {
 				handle @appDocument {
@@ -210,7 +234,6 @@
 
 	handle_errors 413 500 502 503 504 {
 		header X-Request-Id {http.request.uuid}
-		log_level WARN
 		handle @appDocument {
 			import janosik_gateway
 		}

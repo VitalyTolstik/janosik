@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { cardPath } from "@/utils/card-nav";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -608,7 +607,7 @@ function ApprovalDetail({
   const toast = useToast();
   const live = useBoardLive();
   const [detail, setDetail] = useState<ApprovalRequestDto | null>(null);
-  const [error, setError] = useState<{ requestId?: string }>();
+  const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -661,7 +660,7 @@ function ApprovalDetail({
       .then((next) => {
         if (request !== generation.current) return;
         setDetail(next);
-        setError(undefined);
+        setError(false);
       })
       .catch((error: unknown) => {
         if (request !== generation.current) return;
@@ -671,7 +670,7 @@ function ApprovalDetail({
         ) {
           setDetail(null);
         }
-        setError({ requestId: failureRequestId(error) });
+        setError(true);
       })
       .finally(() => {
         if (request === generation.current) setRefreshing(false);
@@ -804,7 +803,7 @@ function ApprovalDetail({
       // detail read already proved instead of blanking the paragraph.
       generation.current += 1;
       setRefreshing(false);
-      setError(undefined);
+      setError(false);
       setDetail({
         ...updated,
         impact: updated.impact ?? detail.impact,
@@ -817,10 +816,8 @@ function ApprovalDetail({
       );
       return true;
     } catch (submitError) {
-      const requestId = failureRequestId(submitError);
       const message = decisionError(submitError, t);
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      toast.error(message);
       setRevision((value) => value + 1);
       return false;
     } finally {
@@ -847,7 +844,7 @@ function ApprovalDetail({
         const updated = await api.cancelApproval(boardId, detail.id);
         generation.current += 1;
         setRefreshing(false);
-        setError(undefined);
+        setError(false);
         setDetail({ ...updated, impact: updated.impact ?? detail.impact });
       }
       onChanged();
@@ -1026,10 +1023,7 @@ function ApprovalDetail({
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-3 pb-4">
         {error ? (
-          <ApprovalDetailError
-            requestId={error.requestId}
-            onRetry={() => setRevision((v) => v + 1)}
-          />
+          <ApprovalDetailError onRetry={() => setRevision((v) => v + 1)} />
         ) : null}
         {detail === null ? (
           error ? null : (

@@ -44,6 +44,7 @@ export class AdminAuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AdminAuthResponseDto> {
     const result = await this.adminAuth.login(dto, this.context(req));
+    req.user = result.admin;
     return this.withRefreshCookie(res, result);
   }
 
@@ -59,6 +60,7 @@ export class AdminAuthController {
       refreshToken,
       this.context(req),
     );
+    req.user = result.admin;
     return this.withRefreshCookie(res, result);
   }
 

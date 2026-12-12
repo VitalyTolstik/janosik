@@ -1,7 +1,10 @@
 # Local diagnostic journal
 
-Open **Admin → Settings → Observability → Logs**. Paste a support code to search
-the retained journal across all sources. Use the event filters for recent
+Open **Admin → Settings → Observability → Logs**. Copy `X-Request-Id` from
+the response headers in the browser's Network tab and paste it into the
+support code field. This works for successful responses as well as errors.
+Ordinary error screens omit technical details. If the device was offline,
+there may be no HTTP response to inspect. Use the event filters for recent
 activity or choose a custom period. The event details show the outcome separately
 from the HTTP status, provide related IDs and can copy a single diagnostic record.
 
@@ -12,7 +15,7 @@ from the HTTP status, provide related IDs and can copy a single diagnostic recor
 | API runtime | Migration and index phases, PostgreSQL and Redis transitions, collector faults | Health tests, collector tests, container startup checks |
 | MCP | Tool success, refused calls, cancellation, timeout, related upstream IDs | MCP HTTP/stdio tests |
 | Browser | Route, render, chunk, network and service worker failures | Browser diagnostics HTTP tests, PWA tests |
-| Proxy | Rejected bodies, upstream failures and missing static assets | Collector tests and scaled proxy smoke checks |
+| Proxy | Successful responses, cache outcomes, disconnects, rejected bodies and upstream failures | Collector tests and scaled proxy smoke checks |
 
 The journal defaults to ten SQLite files with 100 MiB per file. An instance
 owner can change the per-file limit to 100–1,000 MiB in 100 MiB steps. A lower
@@ -27,7 +30,9 @@ Personal keys have no log read capability by default. A key owner can enable
 **Read own diagnostic logs** in the API-key editor. The MCP connection retains a
 separate random proof even if several connections use one key. Creating or
 adopting a different board session selects its own proof. Only an exact
-code lookup is available, with up to 50 records and no instance statistics.
+code lookup is available, with up to 50 records per page and no instance statistics.
+The API seals the continuation cursor for the exact support code and connection,
+and re-checks token permission on each page.
 Instance administrators can look up browser and former-connection codes in the
 admin journal.
 
@@ -35,11 +40,13 @@ The collector and its proxy ingress use a private Compose network. The stock
 stack generates separate credentials for API and migration publishing, MCP
 publishing, journal reads, and retention changes. App and MCP containers mount
 only their respective credentials read-only. API, browser and MCP publishers
-use bounded queues or retries. The proxy ingress only accepts gateway incidents
-and listens on its own internal network. Caddy uses best-effort UDP
-for gateway diagnostics and keeps a local structured copy. Nginx keeps a local
-structured copy and mirrors its error responses to the collector with a short
-deadline. If the collector is unavailable, check the bounded container logs
+use bounded queues or retries. The scale overlay sends structured proxy events over UDP to
+`journal-proxy-ingress:5514` on an internal network. Start the collector before
+the proxy so Nginx can resolve that name. Standalone Nginx sends to
+`127.0.0.1:5514` by default. Change the syslog destination if the collector
+runs in another network namespace. The collector counts rejected and duplicate
+datagrams. To check for loss before reception, compare the local proxy output
+with the journal by request ID. If the collector is unavailable, check the bounded container logs
 for startup, gateway and collector events. Browser diagnostics wait for the tab
 to regain connectivity for up to 24 hours, including across reloads. The
 journal filters by the incident's reported time and counts known queue losses.
@@ -50,6 +57,115 @@ Page URLs, credentials, error text and stack traces stay out of these reports. F
 Run the actual-size SQLite rotation check with
 `JANOSIK_TEST_FULL_JOURNAL=1 node --test log-journal/store.test.mjs`.
 
+## Object history
+
+Choose **Card** and enter its short key or internal ID. For an internal ID
+that looks like a key, enter `id:JC-007`. When several boards use the same
+epic number, select the board before interpreting the result. Switch between
+reads, changes and failures and follow a related object to inspect its history.
+A move can appear under both columns and the card. A retry has a separate
+request ID and a replay does not add another committed change.
+
+The history endpoint requires master-panel authentication. PostgreSQL
+stores request attempts and typed references in `JournalAttempt` and
+`JournalRelation`. A caller's operation ID is a hint scoped to a verified
+identity and credential. Each attempt gets its own internal UUID, even if a
+trusted gateway reuses an HTTP request ID. The timeline orders events by
+start time, with the sequence number breaking ties. Refresh to see late events.
+
+An HTTP 200 confirms the response status, not that the browser received the
+entire body. To find an interrupted download, search the response ID. An
+incident can join this result only when the client attempt ID matches a
+response from the API, optionally through one recorded gateway hop. The
+database stores matching digests to handle late arrival in either order.
+Unmatched browser reports stay separate. A disconnect before the headers
+were sent has no HTTP status. A disconnect after that retains the sent status.
+
+Board commands commit the affected references and ordered steps in their
+transaction. Refused attempts do not create a change. A crash before the
+final update can leave an attempt pending. A disconnected response alone
+does not prove a write was rolled back. Other endpoint outcomes use the
+server response and available typed evidence. Avoid inferring success for
+an unconfirmed side effect.
+
+### Data boundaries and upgrades
+
+The migration establishes the observation start and a database-specific
+namespace. API startup retries a failed registry read twice, then stops if
+the database or migration is still unavailable. This prevents a replica
+from writing conflicting references. The separate SQLite collector is
+not required for API startup. Account, credential, session and nonstandard object references use
+a keyed digest. Rotating the JWT secret does not split a history. Preserve the
+registry with the database. Deleting a business object keeps its minimal
+pseudonymous history accessible to instance administrators. Rotation removes
+technical detail separately. The ledger contains no copies of titles, free
+text, payloads, session proofs or credentials. Treat database backups as
+sensitive. A pseudonymous index is still linkable by an authorized operator.
+
+For an upgrade, run `npm run backfill:journal -w backend` after building the
+API and deploying migrations. This first counts pre-migration commands and
+activities. Add `-- --apply` to index the available evidence. The operation
+uses pages of 100, is restartable, and leaves original rows untouched. It
+does not invent request IDs, response status or missing details. Run before
+normal command and activity retention removes the source evidence. Keep
+the original backup until the counts and example histories have been checked.
+
+### Durability and capacity
+
+An enabled API collector uses a PostgreSQL outbox. The request outcome, its
+references and the pending technical detail are written together. A worker
+leases up to 32 entries for 30 seconds. Only a full acknowledgement releases
+the batch. A retry uses the same event UUID. A committed detail that is still
+retained by SQLite is deduplicated after a lost acknowledgement. Retries back
+off up to 60 seconds. A configured read credential lets the API pull a minimal
+index of collector-only events, including MCP, browser, proxy and collector
+receipts. The reader advances a shared checkpoint in the same transaction
+as those rows. Pages scan up to 256 entries and normally refresh every 15
+seconds. If rotation overtakes the checkpoint, the history reports a gap.
+The collector records the read locally without publishing it back to itself.
+
+The admin history warns at 80% of 65,536 queued details. At capacity, the
+attempt remains in PostgreSQL with failed delivery. Check the rejected count,
+free space, collector availability and permissions before retrying. Oversized
+individual details are also marked failed. The queue is a separate disk
+budget from the ten rotating files. The long-term index grows with traffic
+and the number of related objects. Monitor table and index sizes, backups
+and WAL separately. If PostgreSQL itself stops accepting writes, the API
+limits its in-flight work to 512 and buffers up to 256 retries in memory.
+A process crash or exhaustion of this reserve can lose evidence. Check
+`history_unavailable` and `history_buffer_full` in process logs. A write
+requiring an atomic command history cannot commit if that write fails.
+
+Run `node scripts/journal-load.mjs` with a **disposable** local
+`TEST_DATABASE_URL` ending in `_test` after migrations. It clears the test
+database. The collector uses a temporary SQLite directory. The test simulates
+lost acknowledgements and a collector outage, restarts the API, compares IDs
+in both stores and reports CPU, RSS, backlog and disk usage. It deliberately
+does not measure a production server.
+
+| Local reference run, 200 cards | HTTP p95 / p99, ms | CPU, ms | Peak RSS, MiB | Peak sampled backlog |
+| --- | ---: | ---: | ---: | ---: |
+| 60 requests, 3 clients, no API history/outbox | 28.5 / 40.5 | 355 | 427 | 0 |
+| 60 requests, 3 clients, enabled | 30.5 / 36.8 | 497 | 460 | 8 |
+| 120 requests, 12 clients, no API history/outbox | 44.3 / 61.5 | 665 | 448 | 0 |
+| 120 requests, 12 clients, enabled | 60.9 / 82.6 | 854 | 482 | 18 |
+| 36 requests, 6 clients, collector down | 40.9 / 41.5 | 267 | 484 | 34 |
+
+The measured 224 IDs include eight 25-command batches. They produced 5,474
+references. SQLite occupied 225,280 bytes and the three PostgreSQL tables
+with indexes occupied 2,801,664 bytes. At one request per second with that
+mix, 1,000 MiB corresponds to roughly 12.1 days of detail and PostgreSQL
+would grow by roughly 1.01 GiB per day at the same ratio. These rough ratios
+include setup, collector overhead, page allocation and test fixtures.
+Whole-file eviction, background traffic and repeated large board reads change
+the result. The baseline uses the same test process and skips just the HTTP
+ledger and outbox work. The memory figures include the test runner.
+
+The two JSON panels show allowlisted diagnostic facts. They omit raw request
+and response bodies. For a published record, paste the `deliveryId` from its
+details into the support code field to check the collector receipt. The
+receipt counts submitted and accepted records. The collector writes its own
+HTTP events directly to local storage to avoid a feedback loop.
 
 ## Diagnosing an incident
 
@@ -68,8 +184,9 @@ on a row for an exact match on that field. Use **Events around this time** for
 a five-minute window on either side. Neighboring records are outside the
 confirmed chain.
 
-The support lookup follows one explicit MCP-to-API hop for up to eight distinct
-upstream IDs per page, prioritizing failed responses. Missing or truncated
+The support lookup follows explicit MCP and proxy links one hop to the API
+for every distinct upstream ID on the current page. Further pages have their
+own links. Missing or truncated
 links, unavailable indexes on full older files, and expired page cursors are
 reported separately. An exact match on a command or run ID does not prove a
 shared user session. Connection-scoped MCP reads never expand related records,
@@ -93,13 +210,17 @@ and expired files are outside the searchable history.
 
 ## Verification scope
 
-The EP-16 contract tests scan 236 distinct static controller method/path pairs,
+The EP-16 contract tests check 237 registered HTTP method and route pairs,
 94 MCP tool identifiers including optional tools, 81 public API error codes,
 55 board actions, 11 browser incident types and all four levels. They also
 check lifecycle, queue and gateway codes. The tests exercise both languages.
-These are catalog checks. Runtime coverage uses representative generated
-incidents, including delayed browser delivery, transfers, queue retries,
-proxy rejection, storage outages, credential separation and rotation.
+CI also compares actual instrumented HTTP requests and SDK calls with the
+registered operations. The two read-only share POST guards return only 405.
+The basic health endpoint always returns 200. Its readiness counterpart
+covers dependency failure. The coverage reporter rejects a missing expected
+outcome. Runtime tests include delayed browser delivery, interrupted transfers,
+queue retries, proxy rejection, storage outages, separate credentials and rotation.
+These checks do not imply that every possible production failure can be recovered.
 
 From the repository root with the workspace dependencies installed, run
 

@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { currentRequestId } from "@/common/request-context";
 import {
   BadRequestException,
@@ -1032,6 +1033,12 @@ export class AttentionService {
       },
       data: { readAt: new Date() },
     });
+    if (explicit) noteEntity("board", boardId, "scope", boardId);
+    noteFacts({
+      channel: "inbox",
+      scope: explicit ? "board" : "all",
+      affected: result.count,
+    });
     // Counts are the remaining unread badges for the same board scope, not
     // the selected category: the other tabs must stay accurate after a
     // scoped "mark all read".
@@ -1139,6 +1146,19 @@ export class AttentionService {
       // A board the user left must not resurface through a read-by-id call.
       throw this.notFound(id);
     }
+    noteEntity(
+      "notification",
+      existing.id,
+      "target",
+      existing.boardId ?? undefined,
+    );
+    noteEntity(
+      "card",
+      existing.cardId,
+      "parent",
+      existing.boardId ?? undefined,
+    );
+    noteFacts({ scope: "single", channel: "inbox" });
     return existing;
   }
 
@@ -1204,6 +1224,11 @@ export class AttentionService {
         notifyMentions: true,
       },
     });
+    noteFacts(
+      Object.keys(data).length
+        ? { change: "updated", changedFields: ["notifications"] }
+        : { change: "unchanged" },
+    );
     return user;
   }
 
@@ -1303,6 +1328,18 @@ export class AttentionService {
         continue;
       }
       if (createdRow === null) continue;
+      noteEntity(
+        "notification",
+        createdRow.id,
+        "destination",
+        input.boardId ?? undefined,
+      );
+      noteEntity(
+        "email",
+        attentionMailId,
+        "destination",
+        input.boardId ?? undefined,
+      );
       created += 1;
       if (!streamContextResolved) {
         streamContextResolved = true;

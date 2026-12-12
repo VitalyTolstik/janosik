@@ -4,7 +4,9 @@ import { ChevronDown, Clock, Copy, Search } from "lucide-react";
 import { supportRequestId, type JournalRecord } from "@janosik/shared";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/utils/clipboard";
-import { labels } from "./journal-catalog";
+import { entityName, labels } from "./journal-catalog";
+import { journalDetails } from "./journal-details";
+import type { JournalCriteria } from "./journal-read";
 import { useI18n } from "@/i18n";
 import { journalDiagnosis } from "./journal-diagnosis";
 import { useAdminT } from "./admin-i18n";
@@ -18,8 +20,11 @@ const IDENTIFIERS = [
 ] as const;
 
 export function JournalRecordRow({
-  record,
+  record: input,
+  object,
   date,
+  onHistory,
+  detailsExpired,
   receivedDate,
   activeCode,
   onFind,
@@ -27,6 +32,9 @@ export function JournalRecordRow({
   busy,
 }: {
   record: JournalRecord;
+  object?: JournalCriteria["object"];
+  onHistory: (object: NonNullable<JournalCriteria["object"]>) => void;
+  detailsExpired: boolean;
   date: string;
   receivedDate?: string;
   activeCode: string;
@@ -35,6 +43,13 @@ export function JournalRecordRow({
   busy: boolean;
 }) {
   const t = useAdminT();
+  const {
+    record,
+    entities,
+    http,
+    request,
+    result: response,
+  } = journalDetails(input);
   const [copyResult, setCopyResult] = useState<{
     field: string;
     success: boolean;
@@ -45,6 +60,47 @@ export function JournalRecordRow({
     t,
     lang,
   );
+  // An authenticated request can carry user, token and session links together.
+  const actorKind =
+    record.context?.actor &&
+    {
+      human: "user",
+      admin: "admin",
+      agent: "token",
+      anonymous: undefined,
+    }[record.context.actor];
+  const actor = entities.find(
+    (entity) => entity.role === "actor" && entity.kind === actorKind,
+  );
+  // A raw ID or a historical issue key may be opaque here. The history API
+  // pins the matched reference first, ahead of other links of the same kind.
+  const matches =
+    object &&
+    entities.filter(
+      (entity) =>
+        entity.kind === object.kind &&
+        (!object.boardId || object.boardId === entity.boardId),
+    );
+  const subject =
+    matches?.find(
+      (entity) =>
+        entity.ref === object?.value.replace(/^id:/, "") ||
+        entity.key === object?.value.toUpperCase(),
+    ) ?? matches?.[0];
+  const target =
+    (subject?.role !== "actor" ? subject : undefined) ??
+    entities.find((entity) => entity.role === "target") ??
+    entities.find((entity) => entity.role !== "actor");
+  const actorLabel = record.context?.actor
+    ? labels(record.context.actor, lang)
+    : undefined;
+  const details = [
+    { title: labels(http ? "sent" : "context", lang) ?? "JSON", json: request },
+    {
+      title: labels(http ? "response" : "result", lang) ?? "JSON",
+      json: response,
+    },
+  ];
   const fallbackEvent = event === labels("service", lang);
   const status = record.status;
   const occurredAt = record.occurredAt ?? record.time;
@@ -58,6 +114,10 @@ export function JournalRecordRow({
       : record.requestId,
   );
   const canFind = relativeCode && relativeCode !== activeCode;
+  const historyRequestId =
+    record.source === "api" && !("outcome" in input)
+      ? record.requestId
+      : undefined;
   async function copyDiagnostics() {
     const values = [
       new Date(occurredAt).toISOString(),
@@ -84,7 +144,14 @@ export function JournalRecordRow({
         record[key] ? `${key}: ${record[key]}` : null,
       ),
     ];
-    const success = await copyText(values.filter(Boolean).join(" · "));
+    const success = await copyText(
+      [
+        values.filter(Boolean).join(" · "),
+        ...details
+          .filter((detail) => detail.json)
+          .map((detail) => detail.title + "\n" + detail.json),
+      ].join("\n"),
+    );
     setCopyResult({ field: "diagnostics", success });
   }
 
@@ -123,6 +190,17 @@ export function JournalRecordRow({
                 {record.event}
               </code>
             )}
+            {target && (
+              <span className="min-w-0 basis-full text-ui-meta [overflow-wrap:anywhere]">
+                {entityName(target.kind, lang)} · {target.key ?? target.ref}
+              </span>
+            )}
+            {actor || actorLabel || target ? (
+              <span className="min-w-0 basis-full text-ui-meta text-muted-foreground [overflow-wrap:anywhere]">
+                {[actorLabel, actor?.ref].filter(Boolean).join(" · ") ||
+                  labels("unknownActor", lang)}
+              </span>
+            ) : null}
             {record.level !== "info" ? (
               <Badge
                 variant={
@@ -268,6 +346,93 @@ export function JournalRecordRow({
               </div>
             ) : null}
           </dl>
+          {entities.length > 0 && (
+            <dl className="grid min-w-0 gap-2 text-ui-meta sm:grid-cols-2">
+              {entities.map(({ kind, ref, role, key, boardId }, index) => (
+                <div key={index} className="min-w-0">
+                  <dt className="text-muted-foreground">
+                    {labels("role." + role, lang)} · {entityName(kind, lang)}
+                  </dt>
+                  <dd>
+                    <button
+                      className="max-w-full cursor-pointer text-left text-primary underline underline-offset-2 [overflow-wrap:anywhere] disabled:opacity-50"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onHistory({ kind, value: ref, boardId })}
+                    >
+                      {[key, ref].filter(Boolean).join(" · ")}
+                    </button>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {detailsExpired && (
+            <p className="text-ui-meta">{labels("expiredDetails", lang)}</p>
+          )}
+          <div className="grid min-w-0 items-start gap-2 text-ui-meta lg:grid-cols-2">
+            {details.map(({ title, json }, index) => (
+              <details
+                key={title}
+                className="min-w-0 rounded-md border border-border"
+              >
+                <summary className="cursor-pointer rounded-md p-2.5 font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring">
+                  {title}
+                </summary>
+                <div className="space-y-2 border-t border-border p-2.5">
+                  {json ? (
+                    <>
+                      <p className="text-muted-foreground">
+                        {labels(
+                          index && record.status === 204
+                            ? "noBody"
+                            : index &&
+                                record.status === undefined &&
+                                (record.context?.response === "disconnected" ||
+                                  record.code === "network_error" ||
+                                  record.code === "tool_timeout")
+                              ? "noResponse"
+                              : http
+                                ? "hidden"
+                                : "metadata",
+                          lang,
+                        )}
+                      </p>
+                      <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        {json}
+                      </pre>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("admin.journal.copyId", { label: title })}
+                        onClick={async () =>
+                          setCopyResult({
+                            field: "json" + index,
+                            success: await copyText(json),
+                          })
+                        }
+                      >
+                        <Copy aria-hidden />
+                        {t("admin.journal.copy")}
+                      </Button>
+                      {copyResult?.field === "json" + index && (
+                        <p role="status">
+                          {t(
+                            copyResult.success
+                              ? "admin.journal.copied"
+                              : "admin.journal.copyFailed",
+                          )}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>{labels("noDetails", lang)}</p>
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
           {IDENTIFIERS.some(([key]) => record[key]) ? (
             <dl className="divide-y divide-border/60 rounded-md border border-border/70">
               {IDENTIFIERS.map(([key, labelKey]) => {
@@ -370,6 +535,20 @@ export function JournalRecordRow({
                 </Button>
               ) : null;
             })}
+            {historyRequestId && (
+              <Button
+                size="sm"
+                variant="outline"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  onHistory({ kind: "request", value: historyRequestId })
+                }
+              >
+                <Search aria-hidden />
+                {labels("requestObjects", lang)}
+              </Button>
+            )}
             {canFind ? (
               <Button
                 size="sm"

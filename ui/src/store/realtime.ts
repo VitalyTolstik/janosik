@@ -1,3 +1,9 @@
+import {
+  clientFetch,
+  interrupted,
+  readBody,
+  failureCode,
+} from "@/utils/client-transport";
 import type {
   ActivitySseEvent,
   AgentSseEvent,
@@ -57,6 +63,9 @@ export async function* parseEventStream<T = BoardSseEvent>(
         if (event !== null) yield event;
       }
     }
+  } catch (cause) {
+    interrupted(stream, cause);
+    throw cause;
   } finally {
     void reader.cancel().catch(() => undefined);
   }
@@ -86,6 +95,7 @@ export interface RealtimeOptions {
     boardId: string,
     since: number,
     signal: AbortSignal,
+    operation: object,
   ) => Promise<ReadableStream<Uint8Array>>;
   /** One committed event, in server order. */
   onEvent: (event: BoardSseEvent) => void;
@@ -178,6 +188,7 @@ export class BoardRealtime {
   }
 
   private async run(boardId: string): Promise<void> {
+    const operation = {};
     while (!this.stopped && this.boardId === boardId) {
       const controller = new AbortController();
       this.controller = controller;
@@ -187,6 +198,7 @@ export class BoardRealtime {
           boardId,
           this.options.getSince(),
           controller.signal,
+          operation,
         );
         this.attempt = 0;
         this.skipBackoff = false;
@@ -199,7 +211,10 @@ export class BoardRealtime {
         const stallMs = this.options.stallMs ?? SSE_STALL_MS;
         const watchdog = setInterval(
           () => {
-            if (Date.now() - lastFrameAt > stallMs) controller.abort();
+            if (Date.now() - lastFrameAt > stallMs)
+              controller.abort(
+                new DOMException("Stream timeout", "TimeoutError"),
+              );
           },
           Math.min(stallMs, 15_000),
         );
@@ -295,9 +310,10 @@ export async function pingPresence(
   boardId: string,
   clientId: string,
 ): Promise<number> {
+  const operation = {};
   const send = (): Promise<Response> => {
     const token = api.getAccessToken();
-    return fetch(
+    return clientFetch(
       `${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/presence`,
       {
         method: "POST",
@@ -308,11 +324,12 @@ export async function pingPresence(
         credentials: "include",
         body: JSON.stringify({ clientId }),
       },
-    ).catch(() => new Response(null, { status: 0 }));
+      { section: "board", operation },
+    ).catch(() => Response.error());
   };
   let response = await send();
   if (response.status === 401) {
-    await api.refreshSession().catch(() => null);
+    await api.refreshSession(operation).catch(() => null);
     response = await send();
   }
   return response.status;
@@ -328,22 +345,29 @@ export async function openBoardEvents(
   since: number,
   signal: AbortSignal,
   clientId: string,
+  operation: object = signal,
 ): Promise<ReadableStream<Uint8Array>> {
-  let response = await requestEvents(boardId, since, clientId, signal);
+  let response = await requestEvents(
+    boardId,
+    since,
+    clientId,
+    signal,
+    operation,
+  );
   if (response.status === 401) {
-    const restored = await api.refreshSession();
+    const restored = await api.refreshSession(operation);
     // `null` with a token present: the refresh lost to a login/register that
     // started later (see `ApiClient.sessionEpoch`) — the token is fresh.
     if (restored === null && api.getAccessToken() === null) {
       throw api.getTransientRefreshError() ?? new ApiError(401, null);
     }
-    response = await requestEvents(boardId, since, clientId, signal);
+    response = await requestEvents(boardId, since, clientId, signal, operation);
   }
   if (response.status === 409) {
     // The presence tab id is taken (a duplicated link/tab copy). Keep the
     // body so `BoardRealtime` can read `code: "client_id_taken"` and mint a
     // fresh id instead of treating it as a fatal access error.
-    const body: unknown = await response.json().catch(() => null);
+    const body: unknown = await readBody(response, "json").catch(() => null);
     throw new ApiError(
       409,
       body,
@@ -369,9 +393,10 @@ function requestEvents(
   since: number,
   clientId: string,
   signal: AbortSignal,
+  operation: object,
 ): Promise<Response> {
   const token = api.getAccessToken();
-  return fetch(
+  return clientFetch(
     `${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/events?since=${since}&client=${encodeURIComponent(clientId)}`,
     {
       headers: {
@@ -381,9 +406,10 @@ function requestEvents(
       credentials: "include",
       signal,
     },
+    { section: "board", operation, requestType: "stream" },
   ).catch((error: unknown) => {
     if (signal.aborted) throw error;
-    throw new ApiError(0, null);
+    throw new ApiError(0, null, undefined, false, failureCode(error));
   });
 }
 
@@ -779,9 +805,15 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   };
 
   const connection = new BoardRealtime({
-    open: async (boardId, since, signal) => {
+    open: async (boardId, since, signal, operation) => {
       try {
-        return await openBoardEvents(boardId, since, signal, clientId);
+        return await openBoardEvents(
+          boardId,
+          since,
+          signal,
+          clientId,
+          operation,
+        );
       } catch (error) {
         if (!signal.aborted) {
           host.onConnectionStatus?.(

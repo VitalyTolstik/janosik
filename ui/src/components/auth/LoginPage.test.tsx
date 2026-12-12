@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 import type { AuthUserDto } from "@janosik/shared";
 import { api } from "@/api/client";
@@ -31,12 +31,18 @@ function pathOf(input: RequestInfo | URL): string {
   ).pathname;
 }
 
+function CurrentLocation() {
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="location">{pathname + search + hash}</output>;
+}
+
 function renderPage(initialEntries: string[] = ["/"]) {
   return render(
     <I18nProvider>
       <MemoryRouter initialEntries={initialEntries}>
         <AuthProvider>
           <LoginPage />
+          <CurrentLocation />
         </AuthProvider>
       </MemoryRouter>
     </I18nProvider>,
@@ -132,6 +138,26 @@ describe("LoginPage", () => {
     vi.stubEnv("VITE_SITE_URL", "");
     renderPage();
     expect(screen.queryByTestId("auth-back-to-site")).toBeNull();
+  });
+
+  it("keeps response metadata and raw failures out of registration errors", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (pathOf(input).endsWith("/auth/register")) {
+        return Response.json(
+          { message: "private-server-message", requestId: "register-body-id" },
+          { status: 409, headers: { "X-Request-Id": "register-header-id" } },
+        );
+      }
+      return json({ message: "Unauthorized" }, 401);
+    });
+
+    renderPage(["/board/private?account=profile&mode=register"]);
+    submit("person@example.com", "valid-example-password");
+    expect(await screen.findByTestId("login-error")).toBeVisible();
+    expect(screen.getByTestId("login-submit")).toBeEnabled();
+    expect(document.body.innerHTML).not.toMatch(
+      /private-server-message|register-body-id|register-header-id|support-request-id|copy support code/i,
+    );
   });
 
   it("shows a localized error for wrong credentials", async () => {
@@ -316,9 +342,26 @@ describe("LoginPage", () => {
       return json({ message: "Unauthorized" }, 401);
     });
 
-    renderPage(["/?authError=oauth_failed"]);
+    renderPage([
+      "/board/private?account=profile&authError=oauth_failed&authRequestId=legacy-oauth-id",
+    ]);
     const notice = await screen.findByTestId("oauth-recovery");
     expect(notice).toHaveTextContent("External sign-in failed");
+    expect(document.body.innerHTML).not.toContain("legacy-oauth-id");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/board/private?account=profile",
+    );
+    expect(screen.getByTestId("login-submit")).toBeEnabled();
+  });
+
+  it("strips a stale OAuth identifier without showing an error", async () => {
+    renderPage(["/board/private?authRequestId=legacy-id&account=profile#view"]);
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/board/private?account=profile#view",
+      ),
+    );
+    expect(screen.queryByTestId("oauth-recovery")).toBeNull();
   });
 
   it("gives the primary and text actions a 44 px mobile target", async () => {

@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   ForbiddenException,
   HttpException,
@@ -121,10 +122,12 @@ export class AdminAuthService {
     // and a code is single-use (SecurityService replays reject it).
     const totpSecret = await this.security.requiredSecret(admin.id);
     if (totpSecret) {
+      noteFacts({ authMethod: "totp" });
       const codeValid = dto.totpCode
         ? this.security.verifyCode(totpSecret, dto.totpCode, admin.id)
         : false;
       if (!codeValid) {
+        noteFacts({ phase: "rejected" });
         await this.registerFailedLogin(admin, "invalid_2fa", context.ip);
         throw new UnauthorizedException({
           message: "A valid two-factor code is required",
@@ -154,7 +157,7 @@ export class AdminAuthService {
     const updated = await this.prisma.adminUser.findUniqueOrThrow({
       where: { id: admin.id },
     });
-    await this.prisma.adminAuditLog.create({
+    const audit = await this.prisma.adminAuditLog.create({
       data: {
         adminId: admin.id,
         adminEmail: admin.email,
@@ -162,6 +165,7 @@ export class AdminAuthService {
         details: { ip: context.ip ?? null },
       },
     });
+    noteEntity("audit", audit?.id, "target");
     return this.startSession(updated, context);
   }
 
@@ -186,7 +190,10 @@ export class AdminAuthService {
       );
       throw new UnauthorizedException("Invalid refresh token");
     }
+    noteEntity("session", stored.id, "source");
+    noteFacts({ authMethod: "refresh" });
     if (stored.revokedAt) {
+      noteFacts({ phase: "revoked" });
       const revokedAgo = Date.now() - stored.revokedAt.getTime();
       if (revokedAgo <= ADMIN_REFRESH_REUSE_GRACE_MS) {
         this.logger.log(
@@ -204,7 +211,7 @@ export class AdminAuthService {
         throw new UnauthorizedException("Refresh token race detected");
       }
       await this.revokeAllSessions(stored.adminId);
-      await this.prisma.adminAuditLog.create({
+      const audit = await this.prisma.adminAuditLog.create({
         data: {
           adminId: stored.adminId,
           adminEmail: stored.admin.email,
@@ -212,6 +219,7 @@ export class AdminAuthService {
           details: { reason: "refresh token reuse" },
         },
       });
+      noteEntity("audit", audit?.id, "target");
       this.logger.warn(
         `Admin refresh token reuse detected for ${stored.adminId}: all sessions revoked`,
       );
@@ -225,6 +233,7 @@ export class AdminAuthService {
       throw new UnauthorizedException("Refresh token reuse detected");
     }
     if (stored.expiresAt.getTime() <= Date.now()) {
+      noteFacts({ phase: "expired" });
       await this.auditLoginFailed(
         stored.admin.email,
         stored.adminId,
@@ -291,17 +300,20 @@ export class AdminAuthService {
     if (!stored || stored.revokedAt !== null) {
       return;
     }
+    noteEntity("session", stored.id, "target");
+    noteEntity("admin", stored.adminId, "target");
     await this.prisma.adminRefreshToken.update({
       where: { id: stored.id },
       data: { revokedAt: new Date() },
     });
-    await this.prisma.adminAuditLog.create({
+    const audit = await this.prisma.adminAuditLog.create({
       data: {
         adminId: stored.adminId,
         adminEmail: stored.admin.email,
         action: "admin.logout",
       },
     });
+    noteEntity("audit", audit?.id, "target");
   }
 
   private async startSession(
@@ -321,7 +333,7 @@ export class AdminAuthService {
     context: { ip?: string | null; userAgent?: string | null } = {},
   ): Promise<string> {
     const token = randomBytes(48).toString("base64url");
-    await this.prisma.adminRefreshToken.create({
+    const issued = await this.prisma.adminRefreshToken.create({
       data: {
         tokenHash: this.hashToken(token),
         adminId,
@@ -330,6 +342,9 @@ export class AdminAuthService {
         userAgent: context.userAgent ?? null,
       },
     });
+    noteEntity("session", issued?.id, "destination");
+    noteEntity("admin", adminId, "target");
+    noteFacts({ phase: "issued" });
     return token;
   }
 

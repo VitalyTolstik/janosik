@@ -4,7 +4,6 @@ import { Logger } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import { inlineScriptHashes } from "./csp";
-import { currentRequestId } from "./request-context";
 import { markRequestLog } from "./request-log";
 
 /**
@@ -89,7 +88,6 @@ export function serveFrontends(
       code: "service_unavailable",
       action: "frontend.gateway",
     });
-    const requestId = currentRequestId() ?? "";
     fs.readFile(
       path.join(recoveryRoot, russian ? "gateway-ru.html" : "gateway.html"),
       "utf8",
@@ -103,13 +101,46 @@ export function serveFrontends(
               .send("Janosik is temporarily unavailable");
           return;
         }
-        res
-          .status(503)
-          .type("html")
-          .send(html.replace('{{placeholder "http.request.uuid"}}', requestId));
+        res.status(503).type("html").send(html);
       },
     );
   };
+
+  const withoutBase = base === "/" ? "" : base.slice(0, -1);
+  const isAppPath = (pathname: string) =>
+    appConfigured &&
+    (base === "/" || pathname === withoutBase || pathname.startsWith(base));
+
+  // Static middleware can finish the request before the SPA fallback. Tag
+  // only the route class, never the share token or requested filename.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      (req.method === "GET" || req.method === "HEAD") &&
+      !req.path.startsWith("/api/") &&
+      (siteRoot ||
+        isAppPath(req.path) ||
+        (appConfigured && req.path === "/_janosik/gateway.css"))
+    ) {
+      const asset =
+        req.path.startsWith("/_astro/") ||
+        req.path.startsWith(base + "assets/") ||
+        /\.(?:m?js|css|svg|ico|png|jpe?g|gif|webp|avif|woff2?|webmanifest)$/i.test(
+          req.path,
+        );
+      const route = asset
+        ? "asset"
+        : /^\/(?:ru\/)?docs(?:\/|$)/.test(req.path)
+          ? "docs"
+          : isAppPath(req.path)
+            ? "app"
+            : "site";
+      markRequestLog(res, {
+        action: "frontend.static",
+        context: { stage: "static", route, cache: "off", mode: "read" },
+      });
+    }
+    next();
+  });
 
   if (siteRoot !== null) {
     app.useStaticAssets(siteRoot, {
@@ -153,12 +184,7 @@ export function serveFrontends(
       return;
     }
 
-    const withoutBase = base === "/" ? "" : base.slice(0, -1);
-    const isAppPath =
-      appConfigured &&
-      (base === "/" || req.path === withoutBase || req.path.startsWith(base));
-
-    if (isAppPath) {
+    if (isAppPath(req.path)) {
       const appPath = req.path.slice(withoutBase.length);
       if (
         /^\/(?:assets|icons)\//.test(appPath) ||

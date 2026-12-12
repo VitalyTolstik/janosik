@@ -2503,14 +2503,20 @@ describe("AgentsPage", () => {
     expect(screen.getByTestId("agents-session-end").className).toContain(
       "text-[color:var(--danger)]",
     );
-    expect(screen.getByText(/Claims are not released/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Ending the session releases claims and is final/),
-    ).toBeInTheDocument();
+      screen.getByText(/While paused, the agent cannot make new changes/),
+    ).toHaveTextContent("Ending the session releases the cards and is final.");
+    expect(document.body).not.toHaveTextContent(/403|agent_paused/);
 
     await userEvent.click(screen.getByTestId("agents-session-pause"));
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "Pause this session?",
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "The agent cannot make new changes in this session while paused.",
+    );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(
+      /403|agent_paused/,
     );
     await userEvent.type(screen.getByTestId("agent-action-reason"), "Review");
     await userEvent.click(screen.getByTestId("agent-action-confirm"));

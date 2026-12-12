@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { CardReference } from "@/components/board/CardReference";
 import {
   useEffect,
@@ -118,7 +117,6 @@ export interface InboxInvitationActions {
   /** Per-invitation busy state for concurrent decisions. */
   busyIds?: ReadonlySet<string>;
   unavailable: boolean;
-  requestId?: string;
   onAccept: (invitation: BoardInvitationDto) => void;
   onDecline: (invitation: BoardInvitationDto) => void;
   onRetry: () => void;
@@ -140,7 +138,6 @@ export interface InboxPanelProps {
   counts: AttentionNotificationCounts | null;
   loading: boolean;
   unavailable: boolean;
-  requestId?: string;
   onRetry: () => void;
   onMarkRead: (item: AttentionNotificationDto) => void;
   onNavigate: () => void;
@@ -174,7 +171,6 @@ export function InboxPanel({
   counts,
   loading,
   unavailable,
-  requestId,
   onRetry,
   onMarkRead,
   onNavigate,
@@ -312,7 +308,6 @@ export function InboxPanel({
         {unavailable ? (
           <InlineError
             message={t("notifications.inbox.loadError")}
-            requestId={requestId}
             retryLabel={t("notifications.inbox.retry")}
             onRetry={onRetry}
           />
@@ -446,7 +441,6 @@ function AllTab({
           message={t("notifications.invitationsUnavailable")}
           retryLabel={t("notifications.retryInvitations")}
           onRetry={invitationActions.onRetry}
-          requestId={invitationActions.requestId}
         />
       ) : null}
 
@@ -677,7 +671,6 @@ function InvitationsTab({
         message={t("notifications.invitationsUnavailable")}
         retryLabel={t("notifications.retryInvitations")}
         onRetry={actions.onRetry}
-        requestId={actions.requestId}
       />
     ) : (
       <InboxSkeleton label={t("notifications.loading")} />
@@ -693,7 +686,6 @@ function InvitationsTab({
           message={t("notifications.invitationsUnavailable")}
           retryLabel={t("notifications.retryInvitations")}
           onRetry={actions.onRetry}
-          requestId={actions.requestId}
         />
       ) : null}
       {invitations.length === 0 ? (
@@ -1221,12 +1213,10 @@ function ApprovalNote({ onNavigate }: { onNavigate: () => void }) {
 
 function InlineError({
   message,
-  requestId,
   retryLabel,
   onRetry,
 }: {
   message: string;
-  requestId?: string;
   retryLabel: string;
   onRetry: () => void;
 }) {
@@ -1235,7 +1225,6 @@ function InlineError({
       <p role="alert" className="text-ui-label text-(--agent-tone-danger)">
         {message}
       </p>
-      <SupportCode requestId={requestId} />
       <Button
         variant="outline"
         size="sm"

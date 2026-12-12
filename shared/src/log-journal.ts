@@ -38,6 +38,255 @@ export function browserSection(value: unknown): BrowserSection | undefined {
 }
 
 export interface JournalContext {
+  commentKind?:
+    "note" | "status" | "question" | "blocker" | "evidence" | "handoff";
+  authMethod?: "password" | "oauth" | "refresh" | "totp" | "code" | "token";
+  phase?:
+    | "requested"
+    | "issued"
+    | "verified"
+    | "expired"
+    | "revoked"
+    | "blocked"
+    | "declined"
+    | "accepted"
+    | "cancelled"
+    | "paused"
+    | "active"
+    | "closed"
+    | "pending"
+    | "approved"
+    | "applied"
+    | "reverted"
+    | "rejected"
+    | "running"
+    | "failed"
+    | "ready"
+    | "stopped"
+    | "partial"
+    | "redeemed"
+    | "stale"
+    | "deleted"
+    | "consumed"
+    | "waiting_approval"
+    | "idle"
+    | "completed"
+    | "queued"
+    | "superseded"
+    | "skipped";
+  scope?:
+    | "personal"
+    | "all"
+    | "board"
+    | "session"
+    | "global"
+    | "single"
+    | "bulk"
+    | "member"
+    | "operator";
+  role?:
+    "owner" | "editor" | "viewer" | "admin" | "member" | "master" | "operator";
+  permission?: "observer" | "worker" | "reviewer" | "admin";
+  language?: "ru" | "en";
+  channel?: "email" | "inbox" | "announcement";
+  exportType?: "board" | "personal" | "admin";
+  versionBefore?: number;
+  versionAfter?: number;
+  removed?: number;
+  remaining?: number;
+  created?: number;
+  recipients?: number;
+  expires?: boolean;
+  comments?: boolean;
+  attachments?: boolean;
+  journalRead?: boolean;
+  readOnly?: boolean;
+  canApply?: boolean;
+  stale?: boolean;
+  paused?: boolean;
+  changedFields?: Array<
+    | "title"
+    | "description"
+    | "dueDate"
+    | "priority"
+    | "cover"
+    | "columnId"
+    | "assigneeId"
+    | "position"
+    | "epicId"
+    | "labelId"
+    | "done"
+    | "access"
+    | "policy"
+    | "role"
+    | "permissions"
+    | "scope"
+    | "limit"
+    | "expiry"
+    | "profile"
+    | "language"
+    | "notifications"
+    | "email"
+    | "oauth"
+    | "security"
+    | "retention"
+    | "delivery"
+    | "features"
+    | "maintenance"
+    | "throttle"
+    | "schedule"
+    | "layout"
+  >;
+
+  dependency?:
+    | "oauth_token"
+    | "oauth_profile"
+    | "smtp"
+    | "api"
+    | "journal_read"
+    | "journal_write"
+    | "journal_retention"
+    | "postgres"
+    | "redis"
+    | "cache"
+    | "queue"
+    | "security_audit"
+    | "admin_security_audit"
+    | "password_reset_audit"
+    | "audit"
+    | "activity"
+    | "runtime"
+    | "migration"
+    | "index"
+    | "journal";
+  backend?: "redis" | "memory" | "fallback";
+  trigger?: "request" | "scheduler" | "worker" | "legacy";
+  protocol?: "smtp" | "http";
+  job?:
+    | "send"
+    | "broadcast"
+    | "digest"
+    | "due-reminders"
+    | "transcode"
+    | "sweep"
+    | "demo"
+    | "media"
+    | "export"
+    | "invitation"
+    | "reminder"
+    | "attention";
+  requestType?: "json" | "file" | "stream" | "document" | "asset";
+  result?:
+    | "offline"
+    | "cached"
+    | "cancelled"
+    | "no_response"
+    | "interrupted"
+    | "timeout"
+    | "not_sent";
+  payload?: "empty" | "omitted" | "metadata" | "stream";
+  fileClass?: "image" | "video" | "audio" | "document" | "other";
+  change?:
+    | "created"
+    | "updated"
+    | "deleted"
+    | "restored"
+    | "copied"
+    | "imported"
+    | "archived"
+    | "replayed"
+    | "unchanged"
+    | "rolled_back"
+    | "rejected";
+  variant?:
+    | "starter"
+    | "blank"
+    | "snapshot"
+    | "live"
+    | "template"
+    | "original"
+    | "thumbnail"
+    | "poster"
+    | "content"
+    | "summary"
+    | "full"
+    | "delta"
+    | "stream"
+    | "page";
+  linkType?:
+    | "blocks"
+    | "relates"
+    | "duplicates"
+    | "relates_to"
+    | "blocked_by"
+    | "duplicate";
+  delayMs?: number;
+  timeoutMs?: number;
+  position?: number;
+  previousPosition?: number;
+  byteCount?: number;
+  pageSize?: number;
+  revision?: number;
+  total?: number;
+  completed?: number;
+  affected?: number;
+  index?: number;
+  hasCursor?: boolean;
+  held?: boolean;
+  hasRange?: boolean;
+  hasMore?: boolean;
+  resync?: boolean;
+  truncated?: boolean;
+  filtered?: boolean;
+  desired?: boolean;
+  wasDone?: boolean;
+  done?: boolean;
+  assigned?: boolean;
+  operationId?: string;
+  attemptId?: string;
+  parentAttemptId?: string;
+  bootId?: string;
+  parentRequestId?: string;
+  responseRequestId?: string;
+  parentRunId?: string;
+  smtpStatus?: number;
+  clientRelease?: string;
+
+  publisher?: "api" | "mcp";
+  proxy?: "nginx" | "caddy";
+  cache?:
+    | "off"
+    | "hit"
+    | "miss"
+    | "bypass"
+    | "expired"
+    | "stale"
+    | "updating"
+    | "revalidated";
+  method?: string;
+  route?: string;
+  boardVersion?: number;
+  response?: "complete" | "disconnected" | "failed";
+  count?: number;
+  canRevert?: boolean;
+  withinLimit?: boolean;
+  skipped?: number;
+  transport?: "stdio" | "http";
+  stage?:
+    | "message"
+    | "gateway"
+    | "sdk"
+    | "api"
+    | "readiness"
+    | "authentication"
+    | "static"
+    | "enqueue"
+    | "worker"
+    | "outbound"
+    | "service"
+    | "audit";
+  tool?: string;
+  mode?: "read" | "write" | "preview";
   section?: BrowserSection;
   cardId?: string;
   expectedVersion?: number;
@@ -55,6 +304,7 @@ export interface JournalContext {
 }
 
 export interface JournalEntry {
+  schema?: 1;
   context?: JournalContext;
   source: JournalSource;
   level: JournalLevel;
@@ -74,13 +324,138 @@ export interface JournalEntry {
 }
 
 export interface JournalRecord extends JournalEntry {
+  deliveryId?: string;
   id: string;
   time: number;
 }
 
-export type OwnJournalRecord = Omit<JournalRecord, "id" | "owner" | "context">;
+export type OwnJournalRecord = Omit<
+  JournalRecord,
+  "id" | "owner" | "context" | "deliveryId" | "schema"
+>;
 export interface OwnJournalResult {
   records: OwnJournalRecord[];
+  nextCursor?: string;
+}
+
+export const JOURNAL_ENTITY_KINDS = [
+  "board",
+  "card",
+  "epic",
+  "column",
+  "label",
+  "link",
+  "checklist",
+  "item",
+  "comment",
+  "revision",
+  "attachment",
+  "avatar",
+  "user",
+  "member",
+  "invitation",
+  "share",
+  "snapshot",
+  "session",
+  "token",
+  "approval",
+  "plan",
+  "run",
+  "command",
+  "admin",
+  "settings",
+  "notification",
+  "announcement",
+  "email",
+  "export",
+  "demo",
+  "workflow",
+  "activity",
+  "audit",
+  "authCode",
+  "template",
+  "operation",
+  "queue",
+  "service",
+  "request",
+] as const;
+export type JournalEntityKind = (typeof JOURNAL_ENTITY_KINDS)[number];
+export interface JournalEntityRef {
+  kind: JournalEntityKind;
+  ref: string;
+  role:
+    | "actor"
+    | "target"
+    | "source"
+    | "destination"
+    | "parent"
+    | "returned"
+    | "scope";
+  key?: string;
+  boardId?: string;
+}
+export interface JournalHistoryQuery {
+  kind: JournalEntityKind;
+  value: string;
+  boardId?: string;
+  since?: string;
+  until?: string;
+  cursor?: string;
+  mode?: "changes" | "reads" | "failures";
+  source?: JournalSource;
+  level?: JournalLevel;
+}
+export const JOURNAL_CHECK_KINDS = [
+  "board",
+  "column",
+  "card",
+  "epic",
+  "label",
+  "checklist",
+  "item",
+] as const;
+export const JOURNAL_STEP_CHECKS_LIMIT = 16;
+export type JournalVersionCheck = {
+  kind: (typeof JOURNAL_CHECK_KINDS)[number];
+  ref?: string;
+  expected: number;
+  current?: number;
+};
+export interface JournalStep {
+  command: string;
+  type: string;
+  outcome: "changed" | "unchanged" | "replayed" | "rejected" | "rolled_back";
+  version?: number;
+  expected?: number;
+  /** Legacy ifMatch checks a board sequence, distinct from the version of a board row. */
+  expectedSeq?: number;
+  currentSeq?: number;
+  checks?: JournalVersionCheck[];
+  checksTruncated?: boolean;
+}
+export interface JournalHistoryRecord extends JournalRecord {
+  steps?: JournalStep[];
+  outcome:
+    | "changed"
+    | "read"
+    | "failed"
+    | "unknown"
+    | "pending"
+    | "preview"
+    | "replayed"
+    | "accepted";
+  entities: JournalEntityRef[];
+  schemaVersion?: number;
+  delivery?: "pending" | "sent" | "disabled" | "failed";
+}
+export interface JournalHistoryPage {
+  records: JournalHistoryRecord[];
+  nextCursor: string | null;
+  boards: string[];
+  incomplete: boolean;
+  observedSince?: number;
+  pendingDeliveries?: number;
+  rejectedDeliveries?: number;
 }
 
 export interface JournalFile {
@@ -93,8 +468,14 @@ export interface JournalFile {
 }
 
 export type JournalFault =
-  "write" | "read" | "retention" | "proxy_starting" | "proxy_address";
+  | "write"
+  | "read"
+  | "receipt"
+  | "retention"
+  | "proxy_starting"
+  | "proxy_address";
 export interface JournalPage {
+  proxyDuplicates?: number;
   faults?: JournalFault[];
   linked?: JournalRecord[];
   incompleteLinks?: boolean;

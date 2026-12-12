@@ -1,3 +1,6 @@
+import { replayCommand, commitCommandBatch } from "@/common/journal-commands";
+import { currentJournalCapture } from "@/common/request-context";
+import { JournalLinks, storedCommandLinks } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -50,6 +53,7 @@ export interface CardIntentActor {
 
 /** A stored command, narrowed to what an intent replay needs. */
 interface StoredIntentCommand {
+  touches: string[];
   boardId: string;
   actorId: string;
   payload: Prisma.JsonValue;
@@ -519,6 +523,7 @@ export class CardIntentsService {
       select: {
         boardId: true,
         actorId: true,
+        touches: true,
         payload: true,
         result: true,
         runId: true,
@@ -559,6 +564,15 @@ export class CardIntentsService {
     }
     const result = asRecord(row.result);
     if (result === null || typeof result.seq !== "number") return null;
+    const capture = currentJournalCapture();
+    if (capture) {
+      replayCommand(type, commandId);
+      storedCommandLinks(new JournalLinks(capture.entities), boardId, {
+        ...row,
+        id: commandId,
+      });
+      commitCommandBatch();
+    }
     return {
       action: payload,
       response: {

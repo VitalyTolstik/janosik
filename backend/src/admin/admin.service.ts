@@ -1,3 +1,5 @@
+import { adminEntityKind, noteMembership } from "@/common/journal-domains";
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -631,6 +633,10 @@ export class AdminService {
         revoked: revoked.count,
       });
     }
+    noteFacts({
+      affected: revoked.count,
+      change: revoked.count ? "updated" : "unchanged",
+    });
     return { revoked: revoked.count };
   }
 
@@ -651,6 +657,8 @@ export class AdminService {
       data: { revokedAt: new Date() },
     });
     this.realtime.publishInvalidation({ kind: "pat" });
+    for (const token of tokens) noteEntity("token", token.id, "target");
+    noteFacts({ scope: "all", affected: revoked.count, phase: "revoked" });
     await this.audit(admin, "user.tokens_revoked", "user", userId, {
       email: user.email,
       revoked: revoked.count,
@@ -670,6 +678,10 @@ export class AdminService {
         },
       });
     }
+    noteFacts({
+      affected: revoked.count,
+      change: revoked.count ? "updated" : "unchanged",
+    });
     return { revoked: revoked.count };
   }
 
@@ -871,6 +883,10 @@ export class AdminService {
       email: target.email,
       revoked: revoked.count,
     });
+    noteFacts({
+      affected: revoked.count,
+      change: revoked.count ? "updated" : "unchanged",
+    });
     return { revoked: revoked.count };
   }
 
@@ -1062,6 +1078,7 @@ export class AdminService {
     if (!board) {
       throw new NotFoundException("Board not found");
     }
+    noteEntity("board", board.id, "target", board.id);
     await this.boards.deleteBoard(boardId, admin.id, ADMIN_ATTRIBUTION);
     await this.audit(admin, "board.delete", "board", boardId, {
       title: board.title,
@@ -1868,6 +1885,7 @@ export class AdminService {
     if (!card) {
       throw new NotFoundException("Card not found");
     }
+    noteEntity("card", card.id, "target", card.column.boardId);
     await this.commandAsOwner(card.column.boardId, {
       type: "DELETE_CARD",
       cardId,
@@ -1946,6 +1964,7 @@ export class AdminService {
     if (!session) {
       throw new NotFoundException("Session not found");
     }
+    noteEntity("session", session.id, "target");
     const revoked = await this.prisma.refreshToken.updateMany({
       where: { id: sessionId, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -1955,6 +1974,10 @@ export class AdminService {
         userEmail: session.user.email,
       });
     }
+    noteFacts({
+      affected: revoked.count,
+      change: revoked.count ? "updated" : "unchanged",
+    });
     return { revoked: revoked.count };
   }
 
@@ -2033,6 +2056,8 @@ export class AdminService {
     if (!token) {
       throw new NotFoundException("API token not found");
     }
+    noteEntity("token", token.id, "target");
+    noteEntity("user", token.userId, "target");
     const revoked = await this.prisma.apiToken.updateMany({
       where: { id: tokenId, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -2055,6 +2080,10 @@ export class AdminService {
         details: { reason: "admin_revoke", name: token.name },
       });
     }
+    noteFacts({
+      affected: revoked.count,
+      change: revoked.count ? "updated" : "unchanged",
+    });
     return { revoked: revoked.count };
   }
 
@@ -2142,6 +2171,9 @@ export class AdminService {
     if (!comment) {
       throw new NotFoundException("Comment not found");
     }
+    noteEntity("comment", comment.id, "target", comment.card.column.boardId);
+    noteEntity("card", comment.cardId, "parent", comment.card.column.boardId);
+    if (comment.deletedAt !== null) noteFacts({ change: "unchanged" });
     // TASK-185.2: a duplicate delete is a quiet 200 — no second tombstone
     // frame and no second audit-visible mutation.
     if (comment.deletedAt === null) {
@@ -2496,6 +2528,11 @@ export class AdminService {
     if (!existing) {
       throw new NotFoundException("Share not found");
     }
+    noteEntity("share", existing.id, "target", existing.boardId ?? undefined);
+    noteFacts({
+      change: existing.revokedAt ? "unchanged" : "updated",
+      variant: existing.mode === "live" ? "live" : "snapshot",
+    });
     const updated = await this.prisma.boardShare.update({
       where: { id },
       data: { revokedAt: existing.revokedAt ?? new Date() },
@@ -2686,6 +2723,7 @@ export class AdminService {
       recorded.previousJournalSegmentMiB !== expectedSegmentMiB
     )
       throw new ConflictException("Journal operation already exists");
+    noteEntity("audit", entry.id, "target");
     if (recorded.status === "applied" || recorded.status === "conflict")
       return recorded.status;
     return "pending";
@@ -2721,7 +2759,7 @@ export class AdminService {
     // Every moderation action is audited here, so this is the one choke point
     // that reliably drops the metrics snapshot (TASK-141).
     this.invalidateMetrics();
-    await this.prisma.adminAuditLog.create({
+    const audit = await this.prisma.adminAuditLog.create({
       data: {
         adminId: admin.id,
         adminEmail: admin.email,
@@ -2731,6 +2769,7 @@ export class AdminService {
         details: details as Prisma.InputJsonValue,
       },
     });
+    noteEntity("audit", audit?.id, "target");
   }
 
   // ----------------------------------------------------------------- utils
@@ -2857,6 +2896,8 @@ export class AdminService {
       actorType: "admin",
     });
     if (!deleted) throw new NotFoundException("User not found");
+    noteEntity("user", userId, "target");
+    noteFacts({ phase: "deleted" });
     await this.audit(admin, "user.delete", "user", userId, {
       email: deleted.email,
       exports: deleted.exports,
@@ -2906,6 +2947,7 @@ export class AdminService {
       where: { id: masterId },
     });
     if (!master) throw new NotFoundException("Master not found");
+    noteEntity("admin", master.id, "target");
     if (master.id === admin.id) {
       throw new BadRequestException("You cannot demote your own account");
     }
@@ -3002,7 +3044,7 @@ export class AdminService {
         if (current) {
           throw new ConflictException("User is already a member of this board");
         }
-        await tx.boardMember.create({
+        const added = await tx.boardMember.create({
           data: {
             boardId,
             userId: user.id,
@@ -3014,10 +3056,13 @@ export class AdminService {
             invitedById: null,
           },
         });
+        if (added) noteMembership(added);
       },
       undefined,
       { lockUserId: user.id },
     );
+    noteEntity("user", user.id, "target", boardId);
+    noteFacts({ change: "created" });
     await this.audit(admin, "board.member_added", "board", boardId, {
       userId: user.id,
       email: user.email,
@@ -3041,6 +3086,7 @@ export class AdminService {
       where: { id: memberId, boardId },
     });
     if (!member) throw new NotFoundException("Membership not found");
+    noteMembership(member);
     const data: Prisma.BoardMemberUpdateInput = {};
     if (dto.role !== undefined) data.role = normalizeRole(dto.role);
     if (dto.expiresAt !== undefined) {
@@ -3062,6 +3108,16 @@ export class AdminService {
     } else {
       await this.prisma.boardMember.update({ where: { id: memberId }, data });
     }
+    noteFacts({
+      change: "updated",
+      role: (dto.role ?? member.role)?.toLowerCase() as
+        "viewer" | "member" | "admin",
+      changedFields: [
+        ...(dto.role !== undefined ? ["role" as const] : []),
+        ...(dto.expiresAt !== undefined ? ["expiry" as const] : []),
+        ...(dto.accepted !== undefined ? ["access" as const] : []),
+      ],
+    });
     await this.audit(admin, "board.member_role_changed", "board", boardId, {
       memberId,
       userId: member.userId,
@@ -3084,7 +3140,9 @@ export class AdminService {
       where: { id: memberId, boardId },
     });
     if (!member) throw new NotFoundException("Membership not found");
+    noteMembership(member);
     await this.prisma.boardMember.delete({ where: { id: memberId } });
+    noteFacts({ change: "deleted" });
     await this.audit(admin, "board.member_removed", "board", boardId, {
       memberId,
       userId: member.userId,
@@ -3125,6 +3183,9 @@ export class AdminService {
         data: { role: "ADMIN" },
       }),
     ]);
+    noteEntity("member", target.id, "destination", boardId);
+    noteEntity("user", target.userId, "destination", boardId);
+    noteFacts({ role: "admin", changedFields: ["role"] });
     await this.audit(admin, "board.owner_transferred", "board", boardId, {
       userId,
     });
@@ -3141,6 +3202,8 @@ export class AdminService {
       where: { id: attachmentId },
     });
     if (!row) throw new NotFoundException("Attachment not found");
+    noteEntity("attachment", row.id, "target", row.boardId);
+    noteEntity("card", row.cardId, "parent", row.boardId);
     await this.boardWrite.run(row.boardId, async (tx) => {
       await tx.attachment.update({
         where: { id: attachmentId },
@@ -3166,6 +3229,9 @@ export class AdminService {
     admin: AdminPrincipal,
   ): Promise<{ status: "ok" }> {
     await this.setDeletedAt(entity, id, null, admin.id);
+    const kind = adminEntityKind(entity);
+    if (kind) noteEntity(kind, id, "target");
+    noteFacts({ change: "restored" });
     await this.audit(admin, "entity.restored", entity, id, {});
     return { status: "ok" };
   }
@@ -3191,6 +3257,8 @@ export class AdminService {
           await this.setDeletedAt(entity, id, null, admin.id);
         else if (action === "archive") await this.setArchived(entity, id, true);
         else await this.setArchived(entity, id, false);
+        const kind = adminEntityKind(entity);
+        if (kind) noteEntity(kind, id, "target");
         affected += 1;
       } catch {
         // Partial bulk is expected (a card whose column is still deleted, a
@@ -3198,6 +3266,13 @@ export class AdminService {
         failed.push(id);
       }
     }
+    noteFacts({
+      scope: "bulk",
+      total: ordered.length,
+      affected,
+      skipped: failed.length,
+      ...(failed.length ? { phase: affected ? "partial" : "failed" } : {}),
+    });
     const auditAction: AdminAuditAction =
       action === "delete"
         ? "entity.bulk_deleted"

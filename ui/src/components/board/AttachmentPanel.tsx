@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { createElement, useEffect, useRef, useState } from "react";
 import { Download, FileImage, Loader2 } from "lucide-react";
 import type { AttachmentDto } from "@janosik/shared";
@@ -44,8 +42,7 @@ export function AttachmentPanel({
     "loading" | "ready" | "missing" | "forbidden" | "deleted" | "error"
   >("loading");
   const [url, setUrl] = useState<string | null>(null);
-  const [loadRequestId, setLoadRequestId] = useState<string>();
-  const [imageFailure, setImageFailure] = useState<{ requestId?: string }>();
+  const [imageFailure, setImageFailure] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [imageAttempt, setImageAttempt] = useState(0);
   const [downloading, setDownloading] = useState(false);
@@ -73,7 +70,6 @@ export function AttachmentPanel({
         setStatus(found ? "ready" : "missing");
       } catch (error) {
         if (!alive) return;
-        setLoadRequestId(failureRequestId(error));
         // A 403 is not a deleted file, and a dropped connection is neither.
         setStatus(
           error instanceof ApiError
@@ -104,8 +100,8 @@ export function AttachmentPanel({
         created = URL.createObjectURL(blob);
         setUrl(created);
       })
-      .catch((cause: unknown) => {
-        if (alive) setImageFailure({ requestId: failureRequestId(cause) });
+      .catch(() => {
+        if (alive) setImageFailure(true);
       });
     return () => {
       alive = false;
@@ -119,13 +115,8 @@ export function AttachmentPanel({
     try {
       const blob = await api.fetchAttachment(attachment.id);
       downloadBlob(attachment.fileName, blob);
-    } catch (error) {
-      const requestId = failureRequestId(error);
-      if (requestId)
-        toast.error(t("card.attachments.downloadError"), {
-          supportCode: requestId,
-        });
-      else toast.error(t("card.attachments.downloadError"));
+    } catch {
+      toast.error(t("card.attachments.downloadError"));
     } finally {
       setDownloading(false);
     }
@@ -213,7 +204,6 @@ export function AttachmentPanel({
                   variant="outline"
                   onClick={() => {
                     setStatus("loading");
-                    setLoadRequestId(undefined);
                     setAttempt((value) => value + 1);
                   }}
                 >
@@ -221,9 +211,7 @@ export function AttachmentPanel({
                 </Button>
               ) : undefined
             }
-          >
-            <SupportCode requestId={loadRequestId} />
-          </RecoveryNotice>
+          />
         </div>
       ) : (
         <div className="space-y-4 p-4">
@@ -247,16 +235,14 @@ export function AttachmentPanel({
                       type="button"
                       variant="outline"
                       onClick={() => {
-                        setImageFailure(undefined);
+                        setImageFailure(false);
                         setImageAttempt((value) => value + 1);
                       }}
                     >
                       {t("sync.retry")}
                     </Button>
                   }
-                >
-                  <SupportCode requestId={imageFailure.requestId} />
-                </RecoveryNotice>
+                />
               ) : (
                 <Skeleton className="h-52 w-full" />
               )}

@@ -10,6 +10,7 @@ import {
 import { supportRequestId, type OwnJournalResult } from "@janosik/shared";
 import { CurrentPrincipal, type AuthPrincipal } from "@/auth/auth-principal";
 import { JwtAuthGuard, RequireFreshApiToken } from "@/auth/jwt-auth.guard";
+import { nextOwnPage, ownPagePosition } from "./agent-journal-cursor";
 import { JournalService } from "@/common/journal.service";
 
 @Controller("agent-diagnostics")
@@ -20,9 +21,10 @@ export class AgentDiagnosticsController {
   @RequireFreshApiToken()
   @Get("logs")
   @Header("Cache-Control", "no-store")
-  find(
+  async find(
     @CurrentPrincipal() principal: AuthPrincipal,
     @Query("requestId") requestId: unknown,
+    @Query("cursor") cursor?: unknown,
   ): Promise<OwnJournalResult> {
     if (
       principal.via !== "pat" ||
@@ -37,6 +39,18 @@ export class AgentDiagnosticsController {
     }
     const code = supportRequestId(requestId);
     if (!code) throw new BadRequestException("Invalid support code");
-    return this.journal.listOwn(code, principal.journalOwner);
+    const owner = principal.journalOwner;
+    const position = ownPagePosition(owner, code, cursor);
+    const { records, nextCursor } = await this.journal.listOwn(
+      code,
+      owner,
+      position,
+    );
+    return {
+      records,
+      ...(nextCursor
+        ? { nextCursor: nextOwnPage(owner, code, nextCursor) }
+        : {}),
+    };
   }
 }

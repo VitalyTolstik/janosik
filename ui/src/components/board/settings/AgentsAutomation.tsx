@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
@@ -296,7 +295,6 @@ export function AgentsAutomation({
         <p className="text-ui-body text-[color:var(--agent-tone-danger)]">
           {t("agentControl.policy.loadError")}
         </p>
-        <SupportCode requestId={policy.error?.requestId} />
         <button
           type="button"
           onClick={policy.load}
@@ -512,13 +510,6 @@ export function AgentsAutomation({
                   version: conflictVersion,
                 })}
               </span>
-              <SupportCode
-                requestId={
-                  policy.error?.kind === "conflict"
-                    ? policy.error.requestId
-                    : undefined
-                }
-              />
             </div>
             <button
               type="button"
@@ -592,7 +583,6 @@ export function AgentsAutomation({
             className="mb-3 rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-body text-[color:var(--agent-tone-danger)]"
           >
             <p>{inlineError}</p>
-            <SupportCode requestId={policy.error?.requestId} />
           </div>
         ) : null}
 

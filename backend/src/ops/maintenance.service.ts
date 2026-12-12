@@ -1,3 +1,11 @@
+import {
+  dependencyState,
+  execution,
+  operationalEvent,
+  parentContext,
+} from "@/common/journal-runtime";
+import type { JournalEntityKind } from "@janosik/shared";
+import { jobTarget } from "./queue-journal";
 import { setTimeout as delay } from "node:timers/promises";
 import { Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -34,6 +42,59 @@ import {
   partitionMonthsToEnsure,
 } from "@/commands/command-log-partitions";
 import { commandKeyBoardIndexState } from "@/commands/command-key-index";
+/** A deleteMany count proves each target only when the entire page was
+ * removed. Keep partial pages aggregate-only if concurrent restores won. */
+function recordPurge(
+  kind: JournalEntityKind,
+  rows: readonly unknown[],
+  removed: number,
+) {
+  const worker = execution.getStore();
+  if (!worker || !removed) return;
+  const refs =
+    removed !== rows.length
+      ? []
+      : rows.flatMap((row) => {
+          if (
+            !row ||
+            typeof row !== "object" ||
+            !("id" in row) ||
+            typeof row.id !== "string"
+          )
+            return [];
+          return [
+            {
+              kind,
+              id: row.id,
+              role: "target" as const,
+              boardId:
+                "boardId" in row && typeof row.boardId === "string"
+                  ? row.boardId
+                  : undefined,
+            },
+          ];
+        });
+  operationalEvent(
+    {
+      event: "maintenance.purge",
+      level: "info",
+      code: "job_completed",
+      runId: worker.runId,
+      context: {
+        ...parentContext(),
+        stage: "worker",
+        dependency: "queue",
+        job: "sweep",
+        change: "deleted",
+        count: removed,
+        attempt: worker.attempt,
+        maxAttempts: worker.maxAttempts,
+      },
+    },
+    [...refs, { kind: "queue", id: "maintenance", role: "scope" }],
+  );
+}
+
 /**
  * TASK-68 — regular housekeeping. Everything that used to accumulate
  * forever is swept by a named job: soft-deleted rows past the retention
@@ -161,7 +222,18 @@ export class MaintenanceService {
       }
       return results;
     }
-    const outcome = await this.dispatch(job);
+    const started = Date.now();
+    const dependency = job === "ensure-command-key-index" ? "index" : "queue";
+    const outcome = await this.dispatch(job).then(
+      (value) => {
+        dependencyState(dependency, false, started, job);
+        return value;
+      },
+      (error: unknown) => {
+        dependencyState(dependency, true, started, job);
+        throw error;
+      },
+    );
     const removed = typeof outcome === "number" ? outcome : outcome.removed;
     const detail = typeof outcome === "number" ? undefined : outcome.detail;
     this.logger.log({
@@ -292,6 +364,7 @@ export class MaintenanceService {
           });
           if (deleted.count > 0) removedRows.push(row);
         }
+        recordPurge("attachment", removedRows, removedRows.length);
         await this.removeBlobs(removedRows);
         return removedRows.length;
       },
@@ -350,6 +423,7 @@ export class MaintenanceService {
             })
           ).count;
         }),
+      "comment",
     );
     count += await this.purgeChunks(
       (take) =>
@@ -377,6 +451,7 @@ export class MaintenanceService {
             },
           })
         ).count,
+      "item",
     );
     count += await this.purgeChunks(
       (take) =>
@@ -431,6 +506,7 @@ export class MaintenanceService {
             })
           ).count;
         }),
+      "checklist",
     );
     count += await this.purgeChunks(
       (take) =>
@@ -449,6 +525,7 @@ export class MaintenanceService {
             },
           })
         ).count,
+      "link",
     );
     // Cards with everything that hangs off them, one chunk per transaction.
     count += await this.purgeChunks(
@@ -540,6 +617,7 @@ export class MaintenanceService {
         await this.removeBlobs(blobs);
         return removed;
       },
+      "card",
     );
     // Containers last, once they no longer hold any card.
     count += (
@@ -750,6 +828,7 @@ export class MaintenanceService {
         timeout: PURGE_BOARD_TX_TIMEOUT_MS,
       },
     );
+    if (removed) jobTarget({ kind: "board", id: boardId, role: "target" });
     await this.removeBlobs(blobs);
     return removed;
   }
@@ -763,6 +842,7 @@ export class MaintenanceService {
   private async purgeChunks<T>(
     find: (take: number) => Promise<T[]>,
     purge: (rows: T[]) => Promise<number>,
+    kind?: JournalEntityKind,
     chunkSize: number = PURGE_CHUNK,
     maxChunks: number = PURGE_MAX_CHUNKS,
   ): Promise<number> {
@@ -770,7 +850,9 @@ export class MaintenanceService {
     for (let chunk = 0; chunk < maxChunks; chunk += 1) {
       const rows = await find(chunkSize);
       if (rows.length === 0) break;
-      total += await purge(rows);
+      const removed = await purge(rows);
+      total += removed;
+      if (kind) recordPurge(kind, rows, removed);
       if (rows.length < chunkSize) break;
     }
     return total;
@@ -1027,6 +1109,16 @@ export class MaintenanceService {
         });
         cleared += outcome.count;
         for (const notification of outcome.notifications) {
+          jobTarget(
+            { kind: "board", id: notification.boardId, role: "scope" },
+            {
+              kind: "card",
+              id: notification.cardId,
+              role: "target",
+              boardId: notification.boardId,
+              key: notification.cardIssueKey ?? undefined,
+            },
+          );
           await this.attention.notifyClaimExpired(notification);
         }
       }
@@ -1058,6 +1150,7 @@ export class MaintenanceService {
             where: { id: { in: rows.map((row) => row.id) } },
           })
         ).count,
+      "notification",
     );
   }
 
@@ -1084,6 +1177,7 @@ export class MaintenanceService {
           })
         ).count;
       },
+      "export",
     );
   }
 
@@ -1218,6 +1312,7 @@ export class MaintenanceService {
             where: { commandId: { in: rows.map((row) => row.commandId) } },
           })
         ).count,
+      undefined,
       COMMAND_PURGE_CHUNK,
       COMMAND_PURGE_MAX_CHUNKS,
     );
@@ -1242,6 +1337,7 @@ export class MaintenanceService {
             },
           })
         ).count,
+      "command",
       COMMAND_PURGE_CHUNK,
       COMMAND_PURGE_MAX_CHUNKS,
     );
@@ -1273,6 +1369,7 @@ export class MaintenanceService {
                 WHERE c."id" = k."id" AND c."boardId" = k."boardId"
              )
         `),
+      undefined,
       COMMAND_PURGE_CHUNK,
       COMMAND_PURGE_MAX_CHUNKS,
     );
@@ -1454,6 +1551,11 @@ export class MaintenanceService {
       const result = await this.prisma.agentRun.deleteMany({
         where: { id: { in: [...deletable] } },
       });
+      recordPurge(
+        "run",
+        [...deletable].map((id) => ({ id })),
+        result.count,
+      );
       removed += result.count;
     }
     return removed;
@@ -1477,6 +1579,7 @@ export class MaintenanceService {
             where: { ...where, id: { in: rows.map((row) => row.id) } },
           })
         ).count,
+      "session",
     );
   }
 
@@ -1520,6 +1623,7 @@ export class MaintenanceService {
             where: { ...where, id: { in: rows.map((row) => row.id) } },
           })
         ).count,
+      "approval",
     );
   }
 
@@ -1760,6 +1864,7 @@ export class MaintenanceService {
             where: { id: { in: rows.map((row) => row.id) } },
           })
         ).count,
+      "activity",
     );
   }
 
@@ -1784,6 +1889,7 @@ export class MaintenanceService {
             where: { id: { in: rows.map((row) => row.id) } },
           })
         ).count,
+      "audit",
     );
   }
 
@@ -1819,6 +1925,7 @@ export class MaintenanceService {
             where: { id: { in: rows.map((row) => row.id) } },
           })
         ).count,
+      "audit",
     );
   }
 
@@ -1856,7 +1963,10 @@ export class MaintenanceService {
           },
           cutoff,
         );
-        if (deleted) removed += 1;
+        if (deleted) {
+          jobTarget({ kind: "user", id: userId, role: "target" });
+          removed += 1;
+        }
       } catch {
         // The next sweep retries the account.
         this.logger.error({ event: "account_deletion_sweep_failed" });
@@ -1909,7 +2019,10 @@ export class MaintenanceService {
           undefined,
           cutoff,
         );
-        if (deleted) removed += 1;
+        if (deleted) {
+          jobTarget({ kind: "user", id: candidate.id, role: "target" });
+          removed += 1;
+        }
       } catch {
         this.logger.error({ event: "unverified_account_sweep_failed" });
       }

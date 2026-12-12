@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   ForbiddenException,
   Injectable,
@@ -334,6 +335,12 @@ export class AgentSessionsService {
         at: endedAt.getTime(),
       });
     }
+    for (const approval of result.cancelledApprovals)
+      noteEntity("approval", approval.id, "target", boardId);
+    noteFacts({
+      change: result.changed ? "updated" : "unchanged",
+      affected: result.cancelledApprovals.length,
+    });
     return this.toDto(result.row, this.tokenPauseContext(principal));
   }
 
@@ -535,6 +542,10 @@ export class AgentSessionsService {
         at: now.getTime(),
       });
     }
+    noteFacts({
+      scope: "board",
+      change: result.changed ? "updated" : "unchanged",
+    });
     return toBoardPauseDto(boardId, result.row);
   }
 
@@ -592,6 +603,10 @@ export class AgentSessionsService {
         at: Date.now(),
       });
     }
+    noteFacts({
+      scope: "board",
+      change: result.changed ? "updated" : "unchanged",
+    });
     return toBoardPauseDto(boardId, result.row);
   }
 
@@ -694,6 +709,10 @@ export class AgentSessionsService {
         sessionId,
       });
     }
+    noteEntity("session", session.id, "target", boardId);
+    noteEntity("token", session.apiTokenId, "parent", boardId);
+    noteEntity("card", session.currentCardId, "source", boardId);
+    noteFacts({ scope: "session", paused: !!session.pausedAt });
     return session;
   }
 
@@ -725,6 +744,7 @@ export class AgentSessionsService {
     if (!card) {
       throw new NotFoundException("Card not found on this board");
     }
+    noteEntity("card", cardId, "destination", boardId);
   }
 
   private requirePat(

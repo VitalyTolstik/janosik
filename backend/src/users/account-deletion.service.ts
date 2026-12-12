@@ -1,3 +1,5 @@
+import { auditWrite } from "@/common/journal-runtime";
+import { jobTarget } from "@/ops/queue-journal";
 import { ConflictException, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { ActorType } from "@janosik/shared";
@@ -232,6 +234,7 @@ export class AccountDeletionService {
           );
           deleted = true;
           cleaned += 1;
+          jobTarget({ kind: "board", id: boardId, boardId, role: "target" });
         } catch (error) {
           if (error instanceof ConflictException) {
             deleted = true;
@@ -244,22 +247,45 @@ export class AccountDeletionService {
         }
       }
       if (!deleted) {
-        await this.prisma.securityAuditLog
-          .create({
-            data: {
-              userId,
-              actorId: userId,
-              actorType: "human",
-              action: BOARD_CLEANUP_FAILED_ACTION,
-              targetType: "board",
-              targetId: boardId,
-              details: { reason: "empty_board_cleanup_failed" },
-            },
-          })
-          .catch(() => undefined);
+        await this.writeBoardCleanupAudit(
+          userId,
+          boardId,
+          BOARD_CLEANUP_FAILED_ACTION,
+        ).catch(() => undefined);
       }
     }
     return cleaned;
+  }
+
+  private writeBoardCleanupAudit(
+    userId: string,
+    boardId: string,
+    action:
+      | typeof BOARD_CLEANUP_FAILED_ACTION
+      | typeof BOARD_CLEANUP_RECOVERED_ACTION,
+  ) {
+    return auditWrite(
+      "audit",
+      () =>
+        this.prisma.securityAuditLog.create({
+          data: {
+            userId,
+            actorId: userId,
+            actorType: "human",
+            action,
+            targetType: "board",
+            targetId: boardId,
+            details: {
+              reason:
+                action === BOARD_CLEANUP_FAILED_ACTION
+                  ? "empty_board_cleanup_failed"
+                  : "sweep_orphan_boards",
+            },
+          },
+        }),
+      action,
+      [{ kind: "board", id: boardId, boardId, role: "target" }],
+    );
   }
 
   /**
@@ -326,21 +352,17 @@ export class AccountDeletionService {
           false,
           true,
         );
+        // A failed marker write cannot undo the committed board deletion.
+        removed += 1;
+        jobTarget({ kind: "board", id: boardId, boardId, role: "target" });
         await this.prisma.securityAuditLog.deleteMany({
           where: { id: { in: entry.markerIds } },
         });
-        await this.prisma.securityAuditLog.create({
-          data: {
-            userId: entry.userId,
-            actorId: entry.userId,
-            actorType: "human",
-            action: BOARD_CLEANUP_RECOVERED_ACTION,
-            targetType: "board",
-            targetId: boardId,
-            details: { reason: "sweep_orphan_boards" },
-          },
-        });
-        removed += 1;
+        await this.writeBoardCleanupAudit(
+          entry.userId,
+          boardId,
+          BOARD_CLEANUP_RECOVERED_ACTION,
+        );
       } catch (error) {
         if (error instanceof ConflictException) {
           await this.prisma.securityAuditLog.deleteMany({
@@ -781,17 +803,19 @@ export class AccountDeletionService {
     // so no replica serves the erased user for the rest of the window.
     this.hotPathCache.invalidatePat();
     try {
-      await this.prisma.securityAuditLog.create({
-        data: {
-          userId,
-          actorId: actor.actorId ?? userId,
-          actorType: actor.actorType ?? "admin",
-          action: "account.deleted",
-          targetType: "user",
-          targetId: userId,
-          details: { exports: exports.length, blobs: blobs.length },
-        },
-      });
+      await auditWrite("audit", () =>
+        this.prisma.securityAuditLog.create({
+          data: {
+            userId,
+            actorId: actor.actorId ?? userId,
+            actorType: actor.actorType ?? "admin",
+            action: "account.deleted",
+            targetType: "user",
+            targetId: userId,
+            details: { exports: exports.length, blobs: blobs.length },
+          },
+        }),
+      );
     } catch {
       this.logger.warn({ event: "account_deletion_audit_failed" });
     }

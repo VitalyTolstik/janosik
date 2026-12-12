@@ -3,11 +3,7 @@ import { Download, RotateCcw, Trash2 } from "lucide-react";
 
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { Button } from "@/components/ui/button";
-import {
-  failureDiagnostics,
-  type FailureDiagnostics,
-} from "@/utils/failure-diagnostics";
-import { SupportDiagnostics } from "@/components/errors/SupportDiagnostics";
+import { failureDiagnostics } from "@/utils/failure-diagnostics";
 import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import type { BoardState } from "@janosik/shared";
@@ -60,13 +56,12 @@ interface ErrorBoundaryProps {
    * Called once after the boundary catches. Owners use it to close a route
    * whose fallback would otherwise render inside an inert mobile page.
    */
-  onError?: (failure?: FailureDiagnostics) => void;
+  onError?: () => void;
 }
 
 interface ErrorBoundaryState {
   failed: boolean;
   confirmingReset: boolean;
-  failure?: FailureDiagnostics;
 }
 
 export class ErrorBoundary extends Component<
@@ -75,25 +70,21 @@ export class ErrorBoundary extends Component<
 > {
   state: ErrorBoundaryState = { failed: false, confirmingReset: false };
 
-  static getDerivedStateFromError(error: unknown): Partial<ErrorBoundaryState> {
-    return { failed: true, failure: failureDiagnostics(error) };
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
+    return { failed: true };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (import.meta.env.DEV)
       console.error("Janosik crashed:", error, info.componentStack);
-    let failure = this.state.failure;
-    if (failure?.kind === "browser" && !failure.requestId) {
-      const requestId = recordBrowserIncident("browser.react", {
+    const failure = failureDiagnostics(error);
+    if (failure.kind === "browser" && !failure.requestId) {
+      recordBrowserIncident("browser.react", {
         cause: error,
         deduplicate: false,
       });
-      if (requestId) {
-        failure = { ...failure, requestId };
-        this.setState({ failure });
-      }
     }
-    this.props.onError?.(failure);
+    this.props.onError?.();
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
@@ -107,7 +98,6 @@ export class ErrorBoundary extends Component<
       if (this.props.compact === true) {
         return (
           <CompactFallback
-            failure={this.state.failure}
             onReset={
               this.props.onReset === undefined
                 ? undefined
@@ -122,7 +112,6 @@ export class ErrorBoundary extends Component<
       return (
         <ErrorFallback
           confirmingReset={this.state.confirmingReset}
-          failure={this.state.failure}
           onConfirmingResetChange={(confirmingReset) =>
             this.setState({ confirmingReset })
           }
@@ -134,13 +123,7 @@ export class ErrorBoundary extends Component<
 }
 
 /** Small, self-contained fallback for a section/dialog subtree. */
-function CompactFallback({
-  onReset,
-  failure,
-}: {
-  onReset?: () => void;
-  failure?: FailureDiagnostics;
-}) {
+function CompactFallback({ onReset }: { onReset?: () => void }) {
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   return (
     <RecoveryNotice
@@ -169,9 +152,7 @@ function CompactFallback({
           </Button>
         </>
       }
-    >
-      {failure?.requestId ? <SupportDiagnostics failure={failure} /> : null}
-    </RecoveryNotice>
+    />
   );
 }
 
@@ -209,11 +190,9 @@ function resetAppData(): void {
 function ErrorFallback({
   confirmingReset,
   onConfirmingResetChange,
-  failure,
 }: {
   confirmingReset: boolean;
   onConfirmingResetChange: (confirming: boolean) => void;
-  failure?: FailureDiagnostics;
 }) {
   const handleReset = () => {
     downloadDataBeforeReset();
@@ -223,7 +202,6 @@ function ErrorFallback({
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   return (
     <ErrorScreen
-      failure={failure}
       recovery={
         <Button
           variant="ghost"

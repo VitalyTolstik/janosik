@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
@@ -22,9 +20,7 @@ import type { OAuthProviderDto } from "@janosik/shared";
  *
  * One form, two modes: the server needs at least one account before anything
  * can be stored, and self-hosters start from zero, so registration lives on
- * the same screen. Errors
- * map to localized messages; the raw NestJS text stays on the English
- * validation path only as a last resort.
+ * the same screen. Auth errors always use localized messages.
  */
 
 type Mode = "login" | "register";
@@ -86,8 +82,6 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
-  const [oauthRequestId, setOAuthRequestId] = useState<string>();
   const [oauthFailure, setOAuthFailure] = useState<"busy" | "failed" | null>(
     null,
   );
@@ -104,11 +98,12 @@ export function LoginPage() {
   // ?authError=oauth_failed — surface it and clean the URL.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (!params.has("authError")) return;
-    setOAuthFailure(
-      params.get("authError") === "oauth_busy" ? "busy" : "failed",
-    );
-    setOAuthRequestId(params.get("authRequestId") ?? undefined);
+    if (!params.has("authError") && !params.has("authRequestId")) return;
+    if (params.has("authError")) {
+      setOAuthFailure(
+        params.get("authError") === "oauth_busy" ? "busy" : "failed",
+      );
+    }
     params.delete("authError");
     params.delete("authRequestId");
     void navigate(
@@ -126,7 +121,7 @@ export function LoginPage() {
   useEffect(() => {
     let cancelled = false;
     api
-      .listOAuthProviders()
+      .listOAuthProviders("auth")
       .then((response) => {
         if (!cancelled) setOauthProviders(response.providers);
       })
@@ -141,7 +136,7 @@ export function LoginPage() {
   useEffect(() => {
     let cancelled = false;
     api
-      .authConfig()
+      .authConfig("auth")
       .then((config) => {
         if (cancelled) return;
         setAllowRegistration(config.allowRegistration);
@@ -156,7 +151,6 @@ export function LoginPage() {
     event.preventDefault();
     if (pending) return;
     setError(null);
-    setRequestId(undefined);
     setOAuthFailure(null);
     setInvalidField(null);
     const invalid = Array.from(
@@ -186,7 +180,6 @@ export function LoginPage() {
       }
       // Success unmounts this screen through the auth gate.
     } catch (caught) {
-      setRequestId(failureRequestId(caught));
       setError(authErrorMessage(caught, t, isRegister));
       setPending(false);
     }
@@ -195,7 +188,6 @@ export function LoginPage() {
   const toggleMode = () => {
     const next: Mode = isRegister ? "login" : "register";
     setError(null);
-    setRequestId(undefined);
     setOAuthFailure(null);
     setInvalidField(null);
     // Keep the URL in step so a reload lands on the same form.
@@ -273,9 +265,7 @@ export function LoginPage() {
                     ? "recovery.oauthBusy"
                     : "auth.oauthFailed",
                 )}
-              >
-                <SupportCode requestId={oauthRequestId} />
-              </RecoveryNotice>
+              />
             ) : null}
             {isRegister ? (
               <>
@@ -363,7 +353,6 @@ export function LoginPage() {
                 >
                   {error}
                 </p>
-                <SupportCode requestId={requestId} />
               </div>
             ) : null}
 

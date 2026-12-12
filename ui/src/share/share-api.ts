@@ -1,3 +1,4 @@
+import { clientFetch, readBody, failureCode } from "@/utils/client-transport";
 import type {
   AttachmentDto,
   CommentPage,
@@ -16,18 +17,26 @@ function publicUrl(token: string, rest = ""): string {
   return `${apiBaseUrl()}/share/${encodeURIComponent(token)}${rest}`;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" },
-    credentials: "omit",
-    ...(signal ? { signal } : {}),
-  }).catch((error: unknown) => {
+async function getJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  operation?: object,
+): Promise<T> {
+  const response = await clientFetch(
+    url,
+    {
+      headers: { Accept: "application/json" },
+      credentials: "omit",
+      ...(signal ? { signal } : {}),
+    },
+    { section: "share", operation },
+  ).catch((error: unknown) => {
     if (signal?.aborted) throw error;
-    throw new ApiError(0, null);
+    throw new ApiError(0, null, undefined, false, failureCode(error));
   });
   let text: string;
   try {
-    text = await response.text();
+    text = await readBody(response, "text");
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError(
@@ -68,8 +77,9 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 export function fetchPublicBoard(
   token: string,
   signal?: AbortSignal,
+  operation?: object,
 ): Promise<PublicBoardDto> {
-  return getJson<PublicBoardDto>(publicUrl(token), signal);
+  return getJson<PublicBoardDto>(publicUrl(token), signal, operation);
 }
 
 /**
@@ -81,17 +91,19 @@ export async function openPublicEvents(
   token: string,
   since: number,
   signal: AbortSignal,
+  operation?: object,
 ): Promise<ReadableStream<Uint8Array>> {
-  const response = await fetch(
+  const response = await clientFetch(
     `${publicUrl(token, "/events")}?since=${since}`,
     {
       headers: { Accept: "text/event-stream" },
       credentials: "omit",
       signal,
     },
+    { section: "share", requestType: "stream", operation },
   ).catch((error: unknown) => {
     if (signal.aborted) throw error;
-    throw new ApiError(0, null);
+    throw new ApiError(0, null, undefined, false, failureCode(error));
   });
   if (!response.ok || response.body === null) {
     throw new ApiError(

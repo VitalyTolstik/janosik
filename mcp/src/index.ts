@@ -6,6 +6,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { ConfigError, USAGE, loadConfig } from "./config.js";
+import { recordMessage } from "./http-tool-lifecycle.js";
 import { journalLogger } from "./journal-logger.js";
 import { createServer } from "./server.js";
 
@@ -33,18 +34,26 @@ async function main(): Promise<void> {
 
   const server = createServer(config, { logger });
   const transport = new StdioServerTransport();
+  transport.onmessage = (message) =>
+    recordMessage(logger, message, undefined, server);
+  transport.onerror = () =>
+    logger.warn("mcp_message", { code: "validation_failed" });
   await server.connect(transport);
   logger.info("stdio_started");
 
   // Close cleanly when the client (or a shell) stops us, so the transport
   // releases stdin/stdout instead of being killed mid-frame.
-  const shutdown = (signal: NodeJS.Signals): void => {
+  let stopping = false;
+  const shutdown = (signal: NodeJS.Signals | "eof"): void => {
+    if (stopping) return;
+    stopping = true;
     void server.close().finally(async () => {
       logger.info("stdio_stopped", { signal });
       await journal.flush();
       process.exit(0);
     });
   };
+  process.stdin.once("end", () => shutdown("eof"));
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }

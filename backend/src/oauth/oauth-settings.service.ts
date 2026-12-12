@@ -1,3 +1,4 @@
+import { noteFacts } from "@/common/journal-entities";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
   OAUTH_PROVIDER_IDS,
@@ -77,6 +78,7 @@ export class OAuthSettingsService {
     const previous = await this.prisma.oAuthProviderSettings.findUnique({
       where: { id: provider },
     });
+    noteFacts({ versionBefore: previous?.updatedAt?.getTime() ?? 0 });
     let clientSecretEnc = previous?.clientSecretEnc ?? null;
     if (dto.clientSecret !== undefined) {
       clientSecretEnc =
@@ -89,7 +91,7 @@ export class OAuthSettingsService {
         "Client secret is required to enable the provider",
       );
     }
-    await this.prisma.oAuthProviderSettings.upsert({
+    const saved = await this.prisma.oAuthProviderSettings.upsert({
       where: { id: provider },
       create: {
         id: provider,
@@ -104,6 +106,11 @@ export class OAuthSettingsService {
         enabled: dto.enabled,
         updatedBy,
       },
+    });
+    noteFacts({
+      versionAfter: saved?.updatedAt?.getTime(),
+      change: previous ? "updated" : "created",
+      changedFields: ["oauth"],
     });
     const all = await this.listAdmin();
     return all.find(

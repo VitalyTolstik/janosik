@@ -11,7 +11,7 @@ import { env } from "@/config/env";
 import { oauthReturnUrl } from "@/oauth/oauth-return";
 import { translateException } from "./api-error";
 import { CardLookupMiss } from "./card-lookup-miss";
-import { markRequestLog } from "./request-log";
+import { markRequestLog, failureVersions } from "./request-log";
 import { currentRequestId } from "./request-context";
 import { markBackpressure, TrafficService } from "./traffic.service";
 
@@ -62,7 +62,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
           ...(exception instanceof CardLookupMiss
             ? { cardLookup: exception.lookup }
             : {}),
-          currentVersion: body.currentVersion ?? undefined,
+          ...failureVersions(response, body.currentVersion, body.versions),
           limit: body.limit,
           current: body.current,
         },
@@ -127,7 +127,6 @@ export class ApiExceptionFilter implements ExceptionFilter {
         status === 429 ? "oauth_busy" : "oauth_failed",
       );
       target.searchParams.delete("authRequestId");
-      if (requestId) target.searchParams.set("authRequestId", requestId);
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("Referrer-Policy", "no-referrer");
       if (parsedHeader === undefined && body.retryAfter !== undefined)

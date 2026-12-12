@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, KeyRound, MailCheck } from "lucide-react";
 import { api, ApiError } from "@/api/client";
@@ -23,14 +21,12 @@ export function PasswordRecovery({
   const [step, setStep] = useState<"request" | "confirm" | "done">("request");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
   const [invalidField, setInvalidField] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending) return;
     setError(null);
-    setRequestId(undefined);
     setInvalidField(null);
     const invalid = Array.from(
       event.currentTarget.querySelectorAll("input"),
@@ -90,7 +86,6 @@ export function PasswordRecovery({
         setStep("done");
       }
     } catch (e) {
-      setRequestId(failureRequestId(e));
       if (e instanceof ApiError && e.status === 503)
         setError(t("auth.recovery.unavailable"));
       else if (e instanceof ApiError && e.status === 429)
@@ -236,7 +231,6 @@ export function PasswordRecovery({
             >
               {error}
             </p>
-            <SupportCode requestId={requestId} />
           </div>
         )}
         {step !== "done" && (
@@ -263,7 +257,6 @@ export function PasswordRecovery({
             onClick={() => {
               setStep("request");
               setError(null);
-              setRequestId(undefined);
             }}
             className="max-lg:inline-flex max-lg:min-h-11 max-lg:items-center max-lg:justify-center text-ui-label text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >

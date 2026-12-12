@@ -365,11 +365,8 @@ describe("OAuth (e2e)", () => {
         ])
         .expect(302);
 
-      const error =
-        code === undefined
-          ? "&authError=oauth_failed&authRequestId=" +
-            callback.headers["x-request-id"]
-          : "";
+      expect(callback.headers["x-request-id"]).toBeTruthy();
+      const error = code === undefined ? "&authError=oauth_failed" : "";
       const expected = `${encodedLink}${error}#details`;
       expect(callback.headers.location).toBe(
         `http://localhost:5173${expected}`,
@@ -407,7 +404,7 @@ describe("OAuth (e2e)", () => {
       `oauth_return_to=${encodeURIComponent(UI_BASE)}`,
     );
     expect(callback.headers.location).toBe(
-      `http://localhost:5173${UI_BASE}?authError=oauth_failed&authRequestId=${callback.headers["x-request-id"]}`,
+      `http://localhost:5173${UI_BASE}?authError=oauth_failed`,
     );
   });
 
@@ -433,7 +430,7 @@ describe("OAuth (e2e)", () => {
       .redirects(0)
       .expect(302);
     expect(res.headers.location).toBe(
-      `http://localhost:5173${UI_BASE}?authError=oauth_failed&authRequestId=${res.headers["x-request-id"]}`,
+      `http://localhost:5173${UI_BASE}?authError=oauth_failed`,
     );
     await expect(
       prisma.user.findUnique({ where: { email: "vera2@gmail.com" } }),
@@ -486,6 +483,20 @@ describe("OAuth (e2e)", () => {
       where: { email: "vera@yandex.ru" },
     });
     expect(created.displayName).toBe("Вера");
+  });
+
+  it("keeps a failed OAuth navigation trace out of the return link", async () => {
+    const url = UI_BASE + "board/b-1?account=profile";
+    const res = await server()
+      .get("/api/v1/auth/oauth/github/start")
+      .query({ returnTo: url + "&authRequestId=legacy-id" })
+      .set("Accept", "text/html")
+      .redirects(0)
+      .expect(303);
+    expect(res.headers["x-request-id"]).toBeTruthy();
+    expect(res.headers.location).toBe(
+      "http://localhost:5173" + url + "&authError=oauth_failed",
+    );
   });
 
   it("404s a provider that is not configured", async () => {

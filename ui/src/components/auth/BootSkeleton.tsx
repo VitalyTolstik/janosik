@@ -113,11 +113,9 @@ const BOOT_COPY: Record<BootError, BootCopy> = {
 export function BootUnavailable({
   reason,
   onRetry,
-  requestId,
 }: {
   reason: BootError;
   onRetry: () => void;
-  requestId?: string;
 }) {
   const { t } = useI18n();
   const copy = BOOT_COPY[reason];
@@ -130,15 +128,6 @@ export function BootUnavailable({
       title={t(copy.title)}
       hint={t(copy.hint)}
       onRetry={onRetry}
-      failure={{
-        kind:
-          reason === "offline"
-            ? "network"
-            : reason === "timeout"
-              ? "timeout"
-              : "api",
-        requestId,
-      }}
       illustration={
         <div className="boot-unavailable-illustration" aria-hidden="true">
           <div className="boot-unavailable-lane boot-unavailable-lane-sent">

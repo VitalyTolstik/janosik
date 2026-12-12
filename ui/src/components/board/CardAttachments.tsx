@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   createElement,
   useCallback,
@@ -643,9 +642,7 @@ export function CardAttachments({
         (error.status === 404 || error.status === 410)
           ? "card.attachments.restoreUnavailable"
           : "card.attachments.restoreError";
-      const requestId = failureRequestId(error);
-      if (requestId) toast.error(t(key), { supportCode: requestId });
-      else toast.error(t(key));
+      toast.error(t(key));
       focusAfterBinChange(focusTarget);
     } finally {
       // Also clears a stale busy row if the same mounted section was

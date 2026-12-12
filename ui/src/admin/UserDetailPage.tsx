@@ -381,9 +381,7 @@ export function UserDetailPage() {
           ? "admin.common.forbidden"
           : "admin.common.actionFailed",
       );
-      const requestId = cause instanceof ApiError ? cause.requestId : undefined;
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      toast.error(message);
     }
   };
 

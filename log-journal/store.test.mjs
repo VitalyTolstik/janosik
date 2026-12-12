@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +12,7 @@ import {
   parseQuery,
 } from "./store.mjs";
 import { createJournalAuthorization } from "./auth.mjs";
-import { proxyRecord } from "./proxy.mjs";
+import { proxyRecord, proxyPacket } from "./proxy.mjs";
 import { createJournalServer } from "./server.mjs";
 
 function withDirectory(t) {
@@ -93,6 +94,37 @@ test("only admins receive bounded API context, including after reopening a segme
   assert.doesNotMatch(JSON.stringify(store.list({})), /secret/);
 });
 
+test("collector disconnects retain only the status of sent headers", async (t) => {
+  const store = new JournalStore(withDirectory(t));
+  const server = createJournalServer(store);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  for (const status of [undefined, 200]) {
+    const requestId = await new Promise((resolve, reject) => {
+      server.once("request", (_req, res) => {
+        const id = res.getHeader("X-Request-Id");
+        res.once("close", () => resolve(id));
+        if (status) res.writeHead(status);
+        res.destroy();
+      });
+      const client = request(
+        "http://127.0.0.1:" + server.address().port + "/records",
+        { method: "POST" },
+      );
+      client.on("error", (error) => {
+        if (error.code !== "ECONNRESET") reject(error);
+      });
+      // Leave the body incomplete so the collector cannot finish normally.
+      client.write("[");
+    });
+    const { records } = store.list({ requestId });
+    assert.equal(records.length, 1);
+    assert.equal(records[0].code, "client_disconnected");
+    assert.equal(records[0].context.response, "disconnected");
+    assert.equal(records[0].status, status);
+  }
+});
+
 test("collector accepts bounded, sanitized JSON and exact cross-source lookup", async (t) => {
   let clock = 100;
   const store = new JournalStore(withDirectory(t), { now: () => clock });
@@ -136,10 +168,15 @@ test("collector accepts bounded, sanitized JSON and exact cross-source lookup", 
   const older = await (
     await fetch(url + "?since=150&cursor=" + recent.nextCursor)
   ).json();
-  assert.equal(older.records.length, 14);
+  const all = [...recent.records, ...older.records];
+  // Two ingests and the exact lookup each emitted a local receipt before pagination.
+  assert.equal(older.records.length, 17);
+  assert.equal(all.filter((r) => r.event === "journal.ingest").length, 2);
+  assert.equal(all.filter((r) => r.event === "journal.read").length, 1);
   assert.equal(older.nextCursor, null);
   assert.equal(
-    new Set([...recent.records, ...older.records].map((row) => row.id)).size,
+    new Set(all.filter((r) => r.event === "move_card").map((row) => row.id))
+      .size,
     64,
   );
   assert.equal((await fetch(url + "?cursor=bad")).status, 400);
@@ -360,6 +397,94 @@ test("retention changes SQLite limit without restart and persists", async (t) =>
   assert.equal(store.list({ requestId: "keep" }).records.length, 1);
 });
 
+test("proxy responses link only fresh API requests and remain deduplicated across restart", (t) => {
+  const directory = withDirectory(t);
+  let store = new JournalStore(directory);
+  const api = randomUUID(),
+    edge = "b".repeat(32),
+    cached = "c".repeat(32);
+  store.append([entry(api, { status: 200 })]);
+  const packet = {
+    request_id: edge,
+    status: 206,
+    method: "GET",
+    proxy: "nginx",
+    duration: 0.123,
+    route: "asset",
+    cache: "MISS",
+    upstream_id: api,
+    uri: "private",
+    response_id: "private",
+  };
+  const proxy = proxyPacket(
+    Buffer.from("<190>Dec  9 12:34:56 janosik: " + JSON.stringify(packet)),
+  );
+  assert.equal(store.appendProxy(proxy), true);
+  assert.equal(store.appendProxy(proxy), false);
+  store.appendProxy(
+    proxyPacket(
+      Buffer.from(
+        JSON.stringify({
+          ...packet,
+          request_id: cached,
+          cache: "HIT",
+        }),
+      ),
+    ),
+  );
+  store.close();
+  store = new JournalStore(directory);
+  t.after(() => store.close());
+  assert.equal(store.appendProxy(proxy), false);
+  const fromEdge = store.list({ requestId: edge });
+  assert.equal(fromEdge.records.length, 1);
+  assert.equal(fromEdge.records[0].durationMs, 123);
+  assert.equal(fromEdge.records[0].level, "info");
+  assert.deepEqual(fromEdge.records[0].context, {
+    proxy: "nginx",
+    method: "GET",
+    route: "asset",
+    stage: "gateway",
+    cache: "miss",
+    response: "complete",
+  });
+  assert.equal(fromEdge.linked[0].requestId, api);
+  assert.equal(store.list({ requestId: api }).records.length, 2);
+  assert.equal(store.list({ requestId: cached }).linked, undefined);
+  assert.equal(
+    store.list({ requestId: edge, owner: "a".repeat(64) }).records.length,
+    0,
+  );
+  assert.doesNotMatch(JSON.stringify(store.list({})), /private/);
+});
+
+test("only static route classes survive the collector", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const context = {
+    stage: "static",
+    route: "docs",
+    method: "GET",
+    mode: "read",
+    cache: "off",
+  };
+  store.append([
+    entry("docs", {
+      event: "frontend.static",
+      context: { ...context, path: "private" },
+    }),
+    entry("other", {
+      event: "frontend.static",
+      context: { ...context, route: "/private" },
+    }),
+  ]);
+  assert.deepEqual(
+    store.list({ requestId: "docs" }).records[0].context,
+    context,
+  );
+  assert.doesNotMatch(JSON.stringify(store.list({})), /private/);
+});
+
 test("the private proxy ingress records a status and rejects unknown shapes", async (t) => {
   const store = new JournalStore(withDirectory(t));
   const server = createJournalServer(store);
@@ -379,9 +504,18 @@ test("the private proxy ingress records a status and rejects unknown shapes", as
     ).status,
     200,
   );
+  await fetch(`${origin}/proxy-gateway?id=${requestId}&status=504`);
   const page = await (
     await fetch(`${origin}/records?requestId=${requestId}`)
   ).json();
+  assert.equal(page.proxyDuplicates, 1);
+  assert.equal(page.transportDropped.proxy, 1);
+  const own = await (
+    await fetch(
+      `${origin}/records?requestId=${requestId}&owner=${"a".repeat(64)}`,
+    )
+  ).json();
+  assert.deepEqual(own, { records: [] });
   assert.equal(page.records.length, 1);
   assert.equal(page.records[0].code, "gateway_timeout");
   assert.doesNotMatch(JSON.stringify(page.records), /private|secret/);
@@ -463,6 +597,22 @@ test("collector credentials separate publishing, reading and retention", async (
     (await fetch(url + "/records", { headers: headers("read") })).status,
     200,
   );
+  for (const role of ["manage", "mcp", "write"])
+    assert.equal(
+      (await fetch(url + "/history?after=0:0:0", { headers: headers(role) }))
+        .status,
+      403,
+    );
+  const page = await (
+    await fetch(url + "/history?after=0:0:0", { headers: headers("read") })
+  ).json();
+  assert.ok(page.records.some((r) => r.requestId === "test-mcp"));
+  assert.ok(!page.records.some((r) => r.owner || r.context));
+  assert.equal(
+    (await fetch(url + "/history?after=wrong", { headers: headers("read") }))
+      .status,
+    400,
+  );
   assert.equal((await manage("read")).status, 403);
   assert.equal((await manage("manage")).status, 200);
 });
@@ -497,6 +647,205 @@ test("retention replays the original outcome across restart and intervening chan
   assert.equal(reopened.applyRetention(applied), true);
   assert.equal(reopened.applyRetention(rejected), false);
   assert.equal(reopened.maxBytes, DEFAULT_SEGMENT_BYTES);
+});
+
+function interruption(responseRequestId, attemptId) {
+  return {
+    source: "browser",
+    event: "browser.network",
+    level: "warn",
+    requestId: "web_" + randomUUID(),
+    status: 200,
+    context: { responseRequestId, attemptId, result: "interrupted" },
+  };
+}
+
+test("context UUIDs allow upper-case digits without merging unequal attempts", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const requestId = randomUUID(),
+    attemptId = "AABBCCDD-2233-4455-8877-EEFFAABBCCDD";
+  const same = interruption(requestId, attemptId);
+  store.append([
+    entry(requestId, { status: 200, context: { attemptId } }),
+    same,
+    interruption(requestId, attemptId.toLowerCase()),
+  ]);
+  const found = store
+    .list({ requestId })
+    .records.filter((r) => r.source === "browser");
+  assert.deepEqual(
+    found.map((r) => r.requestId),
+    [same.requestId],
+  );
+  assert.equal(
+    store.history("0:0:0").records.find((r) => r.requestId === same.requestId)
+      .parent,
+    requestId,
+  );
+});
+test("admin lookup pages matching browser attempts across segments without expanding owner access", (t) => {
+  const directory = withDirectory(t);
+  const requestId = randomUUID(),
+    attemptId = randomUUID(),
+    owner = "e".repeat(64);
+  let store = new JournalStore(directory);
+  t.after(() => store.close());
+  const incidents = Array.from({ length: 53 }, () =>
+    interruption(requestId, attemptId),
+  );
+  store.append([
+    ...incidents.slice(0, 3),
+    interruption(requestId, randomUUID()),
+    interruption(randomUUID(), attemptId),
+    interruption(requestId, undefined),
+    { ...interruption(requestId, randomUUID()), upstreamRequestId: requestId },
+  ]);
+  // The HTTP detail is still queued. No unverified parent may be published.
+  assert.deepEqual(store.list({ requestId }).records, []);
+  const [delayed] = store.history("0:0:0").records;
+  assert.equal(delayed.parent, undefined);
+  assert.equal(delayed.attemptId, attemptId);
+  assert.equal(delayed.responseRequestId, requestId);
+  store.active.hasRelatedIndex = false;
+  store.append([
+    entry(requestId, {
+      owner,
+      eventId: randomUUID(),
+      context: { attemptId },
+      status: 200,
+    }),
+    ...incidents.slice(3),
+  ]);
+  assert.equal(store.segments.length, 2);
+  store.close();
+  store = new JournalStore(directory);
+  const first = store.list({ requestId });
+  assert.equal(first.records.length, 50);
+  assert.ok(first.nextCursor);
+  const second = store.list(
+    parseQuery(new URLSearchParams({ requestId, cursor: first.nextCursor })),
+  );
+  assert.equal(second.nextCursor, null);
+  const rows = [...first.records, ...second.records];
+  assert.equal(rows.length, 54);
+  assert.deepEqual(
+    rows.filter((r) => r.source === "browser").map((r) => r.requestId),
+    incidents.map((r) => r.requestId).reverse(),
+  );
+  const own = store.list({ requestId, owner });
+  assert.equal(own.records.length, 1);
+  assert.equal(own.records[0].source, "api");
+  assert.equal(own.linked, undefined);
+  const projected = store.history("0:0:0").records;
+  assert.equal(projected.filter((r) => r.parent === requestId).length, 53);
+  assert.ok(projected.every((r) => !r.owner && !r.context));
+  assert.equal(projected[5].responseRequestId, undefined);
+  const plan = store.active.db
+    .prepare(
+      `
+    EXPLAIN QUERY PLAN SELECT id FROM entries WHERE id < ? AND source = 'browser'
+      AND json_extract(record, '$.context.responseRequestId') = ?
+      AND json_extract(record, '$.context.attemptId') IN (?)
+  `,
+    )
+    .all(5, requestId, attemptId);
+  assert.ok(plan.some((r) => r.detail.includes("entries_browser_response")));
+});
+
+test("browser correlation needs response headers and a matching attempt even through a proxy", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const requestId = randomUUID(),
+    inner = randomUUID(),
+    attemptId = randomUUID();
+  const stale = randomUUID(),
+    preHeader = randomUUID();
+  store.append([
+    entry(inner, { status: 200, context: { attemptId } }),
+    entry(preHeader, { status: undefined, context: { attemptId } }),
+    proxyRecord({ requestId, upstreamId: inner, status: 200 }),
+    proxyRecord({
+      requestId: stale,
+      upstreamId: inner,
+      status: 200,
+      cache: "HIT",
+    }),
+    interruption(requestId, attemptId),
+    interruption(requestId, randomUUID()),
+    interruption(stale, attemptId),
+    interruption(preHeader, attemptId),
+  ]);
+  const page = store.list({ requestId });
+  assert.deepEqual(
+    page.records.map((r) => r.source),
+    ["browser", "proxy"],
+  );
+  assert.equal(page.linked[0].requestId, inner);
+  for (const id of [stale, preHeader])
+    assert.equal(store.list({ requestId: id }).records.length, 1);
+  const history = store.history("0:0:0").records;
+  assert.equal(
+    history.filter((r) => r.source === "browser" && r.parent).length,
+    1,
+  );
+  assert.ok(
+    history
+      .filter((r) => r.source !== "browser")
+      .every((r) => !r.attemptId && !r.responseRequestId),
+  );
+});
+
+test("internal calls with an HTTP status cannot verify a browser incident", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  for (const [event, stage] of [
+    ["outbound.http", "outbound"],
+    ["outbound.http", undefined],
+    ["audit.write", "audit"],
+    ["queue.mail", "worker"],
+    ["runtime.dependency", "service"],
+    ["background", "enqueue"],
+  ]) {
+    const requestId = randomUUID(),
+      attemptId = randomUUID();
+    store.append([
+      entry(requestId, { event, context: { stage, attemptId }, status: 200 }),
+      interruption(requestId, attemptId),
+    ]);
+    assert.equal(store.list({ requestId }).records.length, 1, event);
+  }
+  assert.ok(store.history("0:0:0").records.every((r) => !r.parent));
+});
+
+test("a full legacy segment can match browser attempts without adding the optional index", (t) => {
+  const directory = withDirectory(t);
+  const requestId = randomUUID(),
+    attemptId = randomUUID(),
+    runId = randomUUID();
+  let store = new JournalStore(directory);
+  store.append([
+    entry(requestId, { status: 200, context: { attemptId }, runId }),
+    interruption(requestId, attemptId),
+  ]);
+  store.active.db.exec("DROP INDEX entries_browser_response; VACUUM");
+  const maxBytes = statSync(store.active.path).size;
+  store.close();
+  store = new JournalStore(directory, { maxBytes });
+  t.after(() => store.close());
+  assert.equal(
+    store.active.db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name='entries_browser_response'",
+      )
+      .get(),
+    undefined,
+  );
+  assert.equal(store.list({ requestId }).records.length, 2);
+  assert.equal(
+    store.list({ requestId: runId, match: "runId" }).records.length,
+    1,
+  );
 });
 
 test("browser occurrence time survives delay and loss reports are idempotent", (t) => {
@@ -543,12 +892,29 @@ test("browser occurrence time survives delay and loss reports are idempotent", (
     undefined,
   );
   assert.equal(store.list({}).transportDropped.browser, 2);
+  const history = store.history("0:0:0").records;
+  assert.equal(
+    history.find((r) => r.requestId === "web-first").time,
+    now - 7_200_000,
+  );
+  assert.equal(
+    history.find((r) => r.requestId === "web-invalid-time").time,
+    now,
+  );
   assert.equal(store.list({}).storage.oldestAt, now - 7_200_000);
   assert.equal(store.list({}).storage.latestAt, now);
   assert.match(
     store.list({ requestId: "command-ref" }).records[0].commandId,
     /^cmd:[a-f0-9]{40}$/,
   );
+  for (const requestId of [
+    "test-external-reference",
+    store.list({ requestId: "command-ref" }).records[0].commandId,
+  ]) {
+    const results = store.list({ match: "commandId", requestId });
+    assert.equal(results.records[0].requestId, "command-ref");
+    assert.doesNotMatch(JSON.stringify(results), /test-external-reference/);
+  }
   assert.equal(
     store.list({ requestId: "redacted-ref" }).records[0].commandId,
     undefined,
@@ -761,23 +1127,149 @@ test("all four sources retain only bounded fields and support exact lookup acros
   assert.doesNotMatch(JSON.stringify(store.list({})), /private/);
 });
 
-test("bounded enrichment prioritizes the first failure and reports missing or truncated links", (t) => {
+test("MCP pages include every explicit response, while an owner lookup never expands", (t) => {
   const store = new JournalStore(withDirectory(t));
   t.after(() => store.close());
-  store.append(Array.from({ length: 12 }, (_, i) => entry("api-" + i)));
+  const owner = "a".repeat(64);
+  const api = Array.from({ length: 72 }, (_, i) =>
+    entry("api-" + i, { status: i === 30 ? 429 : 200 }),
+  );
+  store.append(api);
   store.append(
-    Array.from({ length: 12 }, (_, i) =>
-      entry("tool", { source: "mcp", upstreamRequestId: "api-" + i }),
+    api.map(({ requestId, status }) =>
+      entry("tool", {
+        source: "mcp",
+        event: "upstream_response",
+        upstreamRequestId: requestId,
+        owner,
+        code: status === 429 ? "rate_limited" : undefined,
+        status,
+      }),
     ),
   );
+  const first = store.list({ requestId: "tool" });
+  assert.equal(first.incompleteLinks, undefined);
+  assert.equal(first.linked.length, 50);
+  assert.equal(first.linked[0].requestId, "api-30");
+  const second = store.list(
+    parseQuery(
+      new URLSearchParams({ requestId: "tool", cursor: first.nextCursor }),
+    ),
+  );
+  assert.equal(second.nextCursor, null);
+  assert.equal(second.linked.length, 22);
+  assert.deepEqual(
+    new Set([...first.linked, ...second.linked].map((row) => row.requestId)),
+    new Set(api.map((row) => row.requestId)),
+  );
+  const own = store.list({ requestId: "tool", owner });
+  assert.equal(own.records.length, 50);
+  assert.equal(own.linked, undefined);
+  const next = store.list(
+    parseQuery(
+      new URLSearchParams({ requestId: "tool", owner, cursor: own.nextCursor }),
+    ),
+  );
+  assert.equal(next.nextCursor, undefined);
+  assert.equal(next.linked, undefined);
+  assert.equal(next.records.length, 22);
+  assert.deepEqual(
+    new Set([...own.records, ...next.records].map((r) => r.upstreamRequestId)),
+    new Set(api.map((r) => r.requestId)),
+  );
+  assert.ok(
+    next.records.every(
+      (r) => !r.id && !r.owner && !r.context && r.source === "mcp",
+    ),
+  );
+  assert.deepEqual(store.list({ requestId: "tool", owner: "b".repeat(64) }), {
+    records: [],
+  });
   store.append([
     entry("missing", { source: "mcp", upstreamRequestId: "expired" }),
   ]);
-  const page = store.list({ requestId: "tool" });
-  assert.equal(page.incompleteLinks, true);
-  assert.equal(page.linked.length, 8);
-  assert.equal(page.linked[0].requestId, "api-0");
   assert.equal(store.list({ requestId: "missing" }).incompleteLinks, true);
+});
+
+test("old tool summaries cannot expose the previous session by either lookup ID", (t) => {
+  const directory = withDirectory(t);
+  let store = new JournalStore(directory);
+  const first = "a".repeat(64);
+  const second = "b".repeat(64);
+  const response = {
+    source: "mcp",
+    event: "upstream_response",
+    status: 200,
+    owner: first,
+    upstreamRequestId: "first-api",
+  };
+  store.append([
+    entry("first-api", { owner: first }),
+    entry("second-start", response),
+  ]);
+  // Insert the pre-upgrade row and its stale SQLite index without calling
+  // the current ingestion sanitizer.
+  store.active.append([
+    entry("second-start", {
+      ...response,
+      owner: second,
+      event: "tool.janosik_start_session",
+      code: "tool_completed",
+      time: Date.now(),
+    }),
+  ]);
+  store.close();
+  store = new JournalStore(directory);
+  t.after(() => store.close());
+  const own = (requestId) => store.list({ requestId, owner: second });
+  assert.deepEqual(own("first-api"), { records: [] });
+  assert.equal(own("second-start").records.length, 1);
+  assert.doesNotMatch(JSON.stringify(own("second-start")), /first-api/);
+  const admin = store.list({ requestId: "second-start" });
+  assert.equal(admin.linked.length, 1);
+  assert.equal(admin.linked[0].requestId, "first-api");
+  assert.equal(admin.records[0].upstreamRequestId, undefined);
+  assert.equal(store.list({ requestId: "first-api" }).records.length, 2);
+});
+
+test("MCP stage and counters are admin-only and targets require a successful API response", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const owner = "a".repeat(64);
+  const context = {
+    transport: "stdio",
+    stage: "api",
+    tool: "janosik_get_card",
+    mode: "read",
+    attempt: 2,
+    current: 13,
+    boardId: randomUUID(),
+    cardId: randomUUID(),
+  };
+  const response = {
+    owner,
+    source: "mcp",
+    event: "upstream_response",
+    context: { ...context, proof: "private", arguments: { path: "private" } },
+  };
+  store.append([
+    entry("success", { ...response, status: 200 }),
+    entry("failure", { ...response, status: 404 }),
+    entry("foreign", {
+      ...response,
+      context: { ...context, tool: "private", mode: "private", attempt: -1 },
+    }),
+  ]);
+  const read = (requestId) => store.list({ requestId }).records[0].context;
+  assert.deepEqual(read("success"), context);
+  assert.equal(read("failure").cardId, undefined);
+  assert.equal(read("failure").boardId, undefined);
+  assert.equal(read("foreign").attempt, undefined);
+  assert.doesNotMatch(JSON.stringify(store.list({})), /private/);
+  assert.equal(
+    store.list({ requestId: "success", owner }).records[0].context,
+    undefined,
+  );
 });
 
 test("reports a write outage to admins only, clears it on recovery and never logs recursively", async (t) => {
@@ -801,14 +1293,272 @@ test("reports a write outage to admins only, clears it on recovery and never log
   const send = () =>
     fetch(url, { method: "POST", body: JSON.stringify([entry("outage")]) });
   assert.equal((await send()).ok, false);
-  assert.deepEqual((await (await fetch(url)).json()).faults, ["write"]);
+  assert.deepEqual((await (await fetch(url)).json()).faults, [
+    "write",
+    "receipt",
+  ]);
   const own = await (
     await fetch(url + "?requestId=outage&owner=" + "a".repeat(64))
   ).json();
   assert.deepEqual(own, { records: [] });
-  assert.equal(attempts, 1);
+  assert.equal(attempts, 4); // One delivery and three local receipts.
   fail = false;
   assert.equal((await send()).ok, true);
   assert.equal((await (await fetch(url)).json()).faults, undefined);
-  assert.equal(attempts, 2);
+  assert.equal(attempts, 7); // One delivery and two more receipts.
+});
+
+test("new events stay searchable when a legacy unindexed segment gains headroom", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  store.append([entry("old")]);
+  const legacy = store.active;
+  legacy.hasRelatedIndex = false;
+  store.setRetention(200);
+  const runId = randomUUID();
+  store.append([entry("fresh", { runId })]);
+  assert.notEqual(store.active, legacy);
+  assert.equal(
+    store.list({ match: "runId", requestId: runId }).records[0]?.requestId,
+    "fresh",
+  );
+  assert.equal(store.list({ requestId: "old" }).records.length, 1);
+});
+
+test("collector records every real request locally without a loop or search data", async (t) => {
+  const store = new JournalStore(withDirectory(t));
+  const server = createJournalServer(store);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = "http://127.0.0.1:" + server.address().port;
+  const ids = [];
+  for (const [path, event] of [
+    ["/health", "journal.health"],
+    ["/records?requestId=secret", "journal.read"],
+    ["/missing", "journal.unknown"],
+  ]) {
+    const res = await fetch(base + path);
+    await res.text();
+    const requestId = res.headers.get("x-request-id");
+    ids.push(requestId);
+    assert.ok(requestId);
+    const page = store.list({ requestId });
+    assert.equal(page.records.length, 1);
+    assert.equal(page.records[0].event, event);
+    assert.doesNotMatch(JSON.stringify(page), /secret/);
+  }
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(store.list({}).records.length, 3);
+});
+
+test("a delivery receipt binds only accepted records and stays out of agent reads", async (t) => {
+  const store = new JournalStore(withDirectory(t));
+  const server = createJournalServer(store, {
+    authorize: (_req, role) => role === "write",
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const owner = "b".repeat(64),
+    requestId = randomUUID(),
+    fake = randomUUID();
+  const response = await fetch(
+    "http://127.0.0.1:" + server.address().port + "/records",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([
+        entry(requestId, { owner, deliveryId: fake }),
+        { source: "api", event: "invalid event" },
+      ]),
+    },
+  );
+  assert.deepEqual(await response.json(), { accepted: 1 });
+  const deliveryId = response.headers.get("x-request-id");
+  assert.ok(deliveryId && deliveryId !== fake);
+  const items = store.list({ requestId }).records;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].deliveryId, deliveryId);
+  const [receipt] = store.list({ requestId: deliveryId }).records;
+  assert.equal(receipt.event, "journal.ingest");
+  assert.equal(receipt.code, "journal_partial");
+  assert.equal(receipt.level, "warn");
+  assert.deepEqual(receipt.context, {
+    count: 1,
+    batchSize: 2,
+    publisher: "api",
+    response: "complete",
+  });
+  const [own] = store.list({ requestId, owner }).records;
+  assert.equal(own.deliveryId, undefined);
+  assert.equal(store.list({ requestId: deliveryId, owner }).records.length, 0);
+});
+
+test("retries deduplicate by attempt and parent traversal stays admin-only", (t) => {
+  const directory = withDirectory(t),
+    requestId = randomUUID(),
+    parentRequestId = randomUUID(),
+    owner = "a".repeat(64);
+  const e = entry(requestId, {
+    eventId: randomUUID(),
+    owner,
+    context: { parentRequestId },
+  });
+  let store = new JournalStore(directory);
+  store.append([e, e]);
+  store.close();
+  store = new JournalStore(directory);
+  try {
+    store.append([e, { ...e, eventId: randomUUID() }]);
+    assert.equal(store.list({ requestId }).records.length, 2);
+    assert.equal(store.list({ requestId: parentRequestId }).records.length, 2);
+    assert.equal(
+      store.list({ requestId: parentRequestId, owner }).records.length,
+      0,
+    );
+    assert.equal(
+      JSON.stringify(store.list({ requestId })).includes(e.eventId),
+      false,
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test("keeps bounded attempt counters on outbound calls, audits and dependencies", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  try {
+    for (const event of [
+      "outbound.smtp",
+      "outbound.http",
+      "audit.write",
+      "runtime.dependency",
+    ]) {
+      store.append([
+        entry(event, {
+          event,
+          context: { attempt: 2, maxAttempts: 8, secret: "not logged" },
+        }),
+      ]);
+      assert.deepEqual(store.list({ requestId: event }).records[0].context, {
+        attempt: 2,
+        maxAttempts: 8,
+      });
+    }
+  } finally {
+    store.close();
+  }
+});
+
+test("uses the matching HTTP attempt, never the latest response sharing an ID", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  const upstreamRequestId = randomUUID(),
+    first = randomUUID(),
+    second = randomUUID(),
+    requestId = randomUUID();
+  const boardId = randomUUID(),
+    cardId = randomUUID();
+  const api = (attemptId, event) =>
+    entry(upstreamRequestId, {
+      event,
+      context: { attemptId },
+      status: 200,
+      level: "info",
+    });
+  const reference = {
+    source: "mcp",
+    level: "info",
+    event: "upstream_response",
+    requestId,
+    upstreamRequestId,
+    status: 200,
+    context: {
+      attemptId: first,
+      stage: "api",
+      mode: "read",
+      transport: "http",
+      boardId,
+      cardId,
+    },
+  };
+  try {
+    store.append([
+      api(first, "boards.get"),
+      reference,
+      api(second, "users.get"),
+    ]);
+    assert.deepEqual(
+      store.list({ requestId }).linked.map((row) => row.event),
+      ["boards.get"],
+    );
+    const masked = { ...reference, status: 403 };
+    store.append([masked]);
+    const rows = store
+      .history("0:0:0")
+      .records.filter((r) => r.source === "mcp");
+    assert.equal(rows[0].cardId, cardId);
+    assert.equal(rows[0].mode, "read");
+    assert.equal(rows[1].cardId, undefined);
+    store.append([api(first, "cards.get")]);
+    assert.equal(store.list({ requestId }).linked, undefined);
+    assert.equal(store.list({ requestId }).incompleteLinks, true);
+    const other = randomUUID();
+    store.append([{ ...reference, requestId: other, context: undefined }]);
+    assert.equal(store.list({ requestId: other }).linked, undefined);
+    assert.equal(store.list({ requestId: other }).incompleteLinks, true);
+  } finally {
+    store.close();
+  }
+});
+
+test("owner page size includes escaped text, structured data and a sealed cursor", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  const owner = "a".repeat(64);
+  const requestId = "r".repeat(128);
+  const rows = Array.from({ length: 83 }, (_, index) =>
+    entry(requestId, {
+      source: "mcp",
+      event: "upstream_response",
+      owner,
+      upstreamRequestId: String(index).padStart(128, "u"),
+      code: "rate_limited",
+      status: 429,
+      runId: randomUUID(),
+      commandId: randomUUID(),
+      release: "a".repeat(40),
+      context: { stage: "api", method: "GET" },
+    }),
+  );
+  store.append([...rows, { ...rows[0], owner: "b".repeat(64) }]);
+  const seen = [];
+  let cursor;
+  do {
+    const page = store.list(
+      parseQuery(
+        new URLSearchParams({
+          owner,
+          requestId,
+          ...(cursor ? { cursor } : {}),
+        }),
+      ),
+    );
+    assert.ok(page.records.length > 0 && page.records.length < 50);
+    assert.ok(page.records.every((r) => !r.owner && !r.context && !r.id));
+    const data = {
+      records: page.records,
+      ...(page.nextCursor ? { nextCursor: "f." + "a".repeat(66) } : {}),
+    };
+    const envelope = JSON.stringify({
+      content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      structuredContent: data,
+    });
+    assert.ok(envelope.length <= 24_000);
+    seen.push(...page.records.map((r) => r.upstreamRequestId));
+    assert.ok(seen.length <= rows.length);
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert.deepEqual(
+    seen,
+    rows.toReversed().map((r) => r.upstreamRequestId),
+  );
 });

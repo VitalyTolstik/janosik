@@ -42,10 +42,12 @@ export function JournalStorage({
   date,
   onSaved,
   canChangeRetention,
+  disabled,
 }: {
   storage: JournalPage["storage"];
   date: (value: number | null) => string;
-  onSaved: () => void;
+  onSaved: (segmentMiB?: number) => void;
+  disabled: boolean;
   canChangeRetention: boolean;
 }) {
   const t = useAdminT();
@@ -86,12 +88,14 @@ export function JournalStorage({
         retry.id,
       );
       remember();
+      setDraftLimit(undefined);
       setResult("saved");
-      onSaved();
+      onSaved(picked);
     } catch (error) {
       setResult("saveError");
       if (error instanceof Error && "status" in error && error.status === 409) {
         remember();
+        setDraftLimit(undefined);
         onSaved();
       }
     } finally {
@@ -140,7 +144,7 @@ export function JournalStorage({
                   {t("admin.journal.retention.fileLimit")}
                   <select
                     className="h-10 rounded-md border border-input bg-background px-2 text-ui-body"
-                    disabled={pending}
+                    disabled={pending || disabled}
                     value={picked}
                     onChange={(event) => {
                       remember();
@@ -162,7 +166,9 @@ export function JournalStorage({
                   size="sm"
                   className="h-10"
                   type="button"
-                  disabled={pending || (!operation && picked === storedMiB)}
+                  disabled={
+                    pending || disabled || (!operation && picked === storedMiB)
+                  }
                   onClick={() => void saveLimit()}
                 >
                   {t("admin.journal.retention.save")}

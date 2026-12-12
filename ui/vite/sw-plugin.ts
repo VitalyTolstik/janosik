@@ -132,6 +132,7 @@ export function stampServiceWorkerSource(
   base = "/",
 ): string {
   return source
+    .replace("__CLIENT_RELEASE__", () => readAppVersion())
     .replace("__OFFLINE_SCRIPT_HASH__", () => recoveryScriptHash)
     .replace('"__OFFLINE_DOCUMENT_EN__"', () =>
       JSON.stringify(offlineDocument(false)),

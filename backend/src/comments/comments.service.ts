@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -142,6 +143,7 @@ export class CommentsService {
             }),
           );
         }
+        noteFacts({ change: "replayed" });
         return toCommentDto(existing);
       }
     }
@@ -233,6 +235,7 @@ export class CommentsService {
               field: "commandId",
             });
           }
+          noteFacts({ change: "replayed" });
           return toCommentDto(existing);
         }
         // The id exists but on another card: a collision, not a retry. A raw
@@ -467,7 +470,10 @@ export class CommentsService {
 
     // The mark is committed: reconciliation failures answer 409 only now.
     if (updated.gap) throw commentHistoryGapException();
-    if (!updated.changed) return toCommentDto(updated.comment);
+    if (!updated.changed) {
+      noteFacts({ change: "unchanged" });
+      return toCommentDto(updated.comment);
+    }
 
     this.publishActivity(
       boardId,
@@ -913,6 +919,20 @@ export class CommentsService {
     attribution: RequestAttribution,
     revisionId?: string | null,
   ): void {
+    noteEntity("card", cardId, "parent", boardId);
+    noteEntity("comment", commentId, "target", boardId);
+    noteEntity("revision", revisionId, "target", boardId);
+    noteEntity("activity", activityId, "returned", boardId);
+    noteFacts({
+      change:
+        kind === "comment_added"
+          ? "created"
+          : kind === "comment_updated"
+            ? "updated"
+            : kind === "comment_deleted"
+              ? "deleted"
+              : "restored",
+    });
     // TASK-185.2: the frame is a refetch signal, never a body. The typed
     // `commentId` is the new contract; `detail = commentId` stays for open
     // tabs that only read the transitional field.

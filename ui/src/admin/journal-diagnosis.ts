@@ -1,7 +1,16 @@
 import type { JournalRecord } from "@janosik/shared";
 import type { Lang } from "@/i18n";
 import type { AdminT, AdminMessageKey } from "./admin-i18n";
-import { actions, events, hints, labels, outcomes } from "./journal-catalog";
+import {
+  actions,
+  domainLabels,
+  events,
+  hints,
+  labels,
+  outcomes,
+  routeNames,
+} from "./journal-catalog";
+import { historyOutcome, journalRoute } from "./journal-details";
 
 const move = "admin.journal.move";
 const EVENT_LABELS = new Map<string, AdminMessageKey>([
@@ -164,18 +173,30 @@ export function journalDiagnosis(record: JournalRecord, t: AdminT, lang: Lang) {
   const family = familyKey ? t(familyKey) : method && labels(method[1], lang);
   const operation = record.context?.operation;
   const action = actions(command, lang);
-  const event = lookup
-    ? [text("card"), target].filter(Boolean).join(" · ")
-    : operation && labels(operation, lang)
-      ? text(operation)
-      : eventKey
-        ? t(eventKey)
-        : (action ??
-          (family && method
-            ? text(method[2]) + " · " + family
-            : raw.startsWith("tool.janosik_")
-              ? t("admin.journal.event.tool", { tool: raw.slice(5) })
-              : text("service")));
+  const route = journalRoute(context);
+  const title =
+    route === "PATCH admin/boards/:id/members/:memberId" ||
+    route === "PATCH boards/:id/members/:userId"
+      ? text("roleChange")
+      : route === "PATCH admin/admins/:id"
+        ? text("adminChange")
+        : route && context?.route
+          ? routeNames(context.route, lang)
+          : undefined;
+  const event =
+    title ??
+    (lookup
+      ? [text("card"), target].filter(Boolean).join(" · ")
+      : operation && labels(operation, lang)
+        ? text(operation)
+        : eventKey
+          ? t(eventKey)
+          : (action ??
+            (family && method
+              ? text(method[2]) + " · " + family
+              : raw.startsWith("tool.janosik_")
+                ? t("admin.journal.event.tool", { tool: raw.slice(5) })
+                : text("service"))));
   const code =
     record.code ?? (status !== undefined ? HTTP_CODES.get(status) : undefined);
   const codeKey = code && RESULT_LABELS.get(code);
@@ -205,9 +226,15 @@ export function journalDiagnosis(record: JournalRecord, t: AdminT, lang: Lang) {
         ? "warn"
         : "error"
       : (transport ?? level);
+  const outcome = historyOutcome(record);
   const result = lookup
     ? text("lookup." + lookup.reason)
-    : (known ?? text("status." + fallback));
+    : (known ??
+      (outcome
+        ? text("outcome." + outcome)
+        : context?.mode === "preview" && !failed
+          ? text("preview")
+          : text("status." + fallback)));
   const legacy = raw === "cards.get" && status === 404 && !lookup && !operation;
   const batch = context?.batchSize
     ? text(
@@ -251,6 +278,29 @@ export function journalDiagnosis(record: JournalRecord, t: AdminT, lang: Lang) {
             ? text("tip." + fallback)
             : undefined));
   const facts: [string, string | number][] = [];
+  if (route) facts.push([text("route"), route]);
+  for (const field of [
+    "change",
+    "phase",
+    "scope",
+    "authMethod",
+    "delivery",
+  ] as const) {
+    const value =
+      field === "delivery"
+        ? "delivery" in record
+          ? record.delivery
+          : undefined
+        : context?.[field];
+    if (typeof value !== "string") continue;
+    const label = domainLabels(field, lang),
+      detail = domainLabels(field + "." + value, lang);
+    if (label && detail) facts.push([label, detail]);
+  }
+  if (context?.stage)
+    facts.push([text("stage"), text("stage." + context.stage)]);
+  if (context?.proxy) facts.push([text("proxy"), context.proxy]);
+  if (context?.cache) facts.push([text("cache"), context.cache]);
   if (context?.actor) facts.push([text("actor"), text(context.actor)]);
   if (context?.section)
     facts.push([text("section"), text("section." + context.section)]);
@@ -258,6 +308,27 @@ export function journalDiagnosis(record: JournalRecord, t: AdminT, lang: Lang) {
     "boardId",
     "cardId",
     "batchSize",
+    "operationId",
+    "attemptId",
+    "parentAttemptId",
+    "parentRequestId",
+    "responseRequestId",
+    "parentRunId",
+    "bootId",
+    "delayMs",
+    "timeoutMs",
+    "versionBefore",
+    "versionAfter",
+    "affected",
+    "removed",
+    "remaining",
+    "completed",
+    "recipients",
+    "byteCount",
+    "smtpStatus",
+    "count",
+    "skipped",
+    "boardVersion",
     "expectedVersion",
     "currentVersion",
     "limit",
@@ -266,13 +337,37 @@ export function journalDiagnosis(record: JournalRecord, t: AdminT, lang: Lang) {
     "attempt",
     "maxAttempts",
   ] as const) {
+    if (
+      field === "currentVersion" &&
+      record.code === "version_conflict" &&
+      context?.boardVersion === undefined
+    )
+      continue;
     const value = context?.[field];
     if (value !== undefined) facts.push([text(field), value]);
   }
+  for (const field of [
+    "withinLimit",
+    "canRevert",
+    "canApply",
+    "paused",
+    "stale",
+  ] as const) {
+    if (context?.[field] !== undefined)
+      facts.push([text(field), text(context[field] ? "yes" : "no")]);
+  }
+  const unconfirmed =
+    code === "version_conflict" &&
+    context?.expectedVersion !== undefined &&
+    (context.boardVersion === undefined ||
+      context.currentVersion === undefined);
   return {
     event,
     result,
-    why: [why, batch].filter(Boolean).join(" ") || undefined,
+    why:
+      [why, batch, unconfirmed && text("versionUnknown")]
+        .filter(Boolean)
+        .join(" ") || undefined,
     hint,
     facts,
     next: text("next"),

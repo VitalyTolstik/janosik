@@ -63,12 +63,17 @@ export function registerAccountTools(server: McpServer, client: JanosikClient) {
     {
       title: "Find own diagnostic logs",
       description:
-        "Find at most 50 diagnostic events from this MCP connection by exact support code. The key owner must allow access in Account → API keys. Requires the account toolset.",
+        "Find diagnostic events from this MCP connection by exact support code, up to 50 per page. Pass nextCursor as cursor with the same requestId and boardId to continue. The key owner must allow access in Account → API keys. Requires the account toolset.",
       inputSchema: {
         requestId: z
           .string()
           .refine((value) => supportRequestId(value) !== undefined)
           .describe("Exact support code from the current MCP connection."),
+        cursor: z
+          .string()
+          .regex(/^(?:f\.)?[a-zA-Z0-9_-]{66}$/)
+          .optional()
+          .describe("Opaque nextCursor from the preceding page."),
         boardId: boardIdSchema
           .optional()
           .describe(
@@ -78,11 +83,14 @@ export function registerAccountTools(server: McpServer, client: JanosikClient) {
       },
       annotations: READ,
     },
-    async ({ requestId, boardId, response_format }, signal) => {
-      const { records } = await client.findOwnLogs(requestId, signal, boardId);
+    async ({ requestId, boardId, cursor, response_format }, signal) => {
+      const page = await client.findOwnLogs(requestId, signal, boardId, cursor);
+      const { records, nextCursor } = page;
       const message =
         records.length === 0
-          ? "No matching events are available to this MCP connection."
+          ? nextCursor
+            ? "No matching events on this page."
+            : "No matching events are available to this MCP connection."
           : records
               .map((record) =>
                 [
@@ -98,7 +106,11 @@ export function registerAccountTools(server: McpServer, client: JanosikClient) {
                   .join(" · "),
               )
               .join("\n");
-      return respond(response_format, { records }, message);
+      return respond(
+        response_format,
+        { ...page },
+        nextCursor ? message + "\n\nnextCursor: " + nextCursor : message,
+      );
     },
   );
 }

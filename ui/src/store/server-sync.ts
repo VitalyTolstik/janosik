@@ -1,3 +1,5 @@
+import { beginAttempt } from "@/utils/client-transport";
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import type {
   BoardAction,
   CommandRequest,
@@ -129,6 +131,10 @@ export class ServerSync {
     }
     if (shouldSend === undefined) {
       if (globalThis.navigator?.onLine === false) {
+        recordBrowserIncident("browser.network", {
+          ...beginAttempt({ section: "board" }),
+          result: "offline",
+        });
         return Promise.resolve(this.recordFailure({ kind: "offline" }));
       }
       if (action.type === "UPDATE_CARD" && action.quiet === true) {
@@ -311,6 +317,11 @@ export class ServerSync {
       // Check again after the queue or a failed attempt. If a request was
       // already sent, going offline does not resolve its outcome.
       if (globalThis.navigator?.onLine === false) {
+        if (attempt === 0)
+          recordBrowserIncident("browser.network", {
+            ...beginAttempt({ section: "board" }),
+            result: "offline",
+          });
         return this.recordFailure(
           {
             kind: "offline",

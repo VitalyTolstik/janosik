@@ -1,6 +1,6 @@
 import { GoneException } from "@nestjs/common";
 import { PayloadTooLargeException } from "@nestjs/common";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PrismaService } from "@/common/prisma/prisma.service";
@@ -159,6 +159,41 @@ describe("ExportsService retry (TASK-148)", () => {
         }),
       }),
     );
+  });
+
+  it("records the skipped board count without copying export warnings into the journal", async () => {
+    const prisma = makePrisma();
+    (prisma.dataExport.findMany as jest.Mock).mockResolvedValue([]);
+    (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
+      filename: "private.json",
+      data: { warnings: [{ boardId: "private", reason: "private reason" }] },
+    });
+    const dir = await mkdtemp(join(tmpdir(), "journal-export-"));
+    const push = jest.fn();
+    try {
+      const storage = {
+        ensureDirs: async () => {},
+        attachmentPath: (name: string) => join(dir, name),
+      } as unknown as StorageService;
+      const service = new ExportsService(
+        prisma,
+        adminMock,
+        storage,
+        undefined,
+        { push } as never,
+      );
+      await expect(service.build("exp-1")).resolves.toBe("job_partial_failure");
+      expect(push).toHaveBeenCalledWith({
+        event: "exports.partial",
+        level: "warn",
+        code: "job_partial_failure",
+        runId: "exp-1",
+        context: { skipped: 1 },
+      });
+      expect(JSON.stringify(push.mock.calls)).not.toContain("private");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("answers 410 when the ready artifact file is missing", async () => {

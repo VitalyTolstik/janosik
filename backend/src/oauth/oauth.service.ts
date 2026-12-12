@@ -1,3 +1,5 @@
+import { noteFacts } from "@/common/journal-entities";
+import { outboundHttp } from "@/common/journal-outbound";
 import {
   ForbiddenException,
   Injectable,
@@ -95,8 +97,10 @@ export class OAuthService {
     linkProof?: string,
   ): Promise<AuthResult> {
     const config = this.config(provider);
+    noteFacts({ authMethod: "oauth" });
     this.assertState(config.id, state, stateCookie);
     if (code === undefined || code === "") {
+      noteFacts({ phase: "cancelled" });
       throw new UnauthorizedException("Missing OAuth code");
     }
     const credentials = await this.settings.credentials(config.id);
@@ -188,22 +192,28 @@ export class OAuthService {
       // Only Google validates the redirect_uri at token time.
       body.set("redirect_uri", this.callbackUrl(config.id));
     }
-    const response = await fetch(config.tokenUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-      signal: AbortSignal.timeout(10_000),
-    }).catch((cause: unknown) => {
-      throw new UnauthorizedException(
-        `OAuth token exchange failed: ${String(cause)}`,
-      );
+    const data = await outboundHttp(
+      "oauth_token",
+      config.tokenUrl,
+      10000,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+      },
+      async (response) => {
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new UnauthorizedException(
+            `OAuth token exchange failed (HTTP ${response.status})`,
+          );
+        }
+        return (await response.json()) as { access_token?: string };
+      },
+    ).catch((cause: unknown) => {
+      if (cause instanceof UnauthorizedException) throw cause;
+      throw new UnauthorizedException("OAuth token exchange failed");
     });
-    if (!response.ok) {
-      throw new UnauthorizedException(
-        `OAuth token exchange failed (HTTP ${response.status})`,
-      );
-    }
-    const data = (await response.json()) as { access_token?: string };
     if (typeof data.access_token !== "string" || data.access_token === "") {
       throw new UnauthorizedException("OAuth provider returned no token");
     }
@@ -214,20 +224,26 @@ export class OAuthService {
     config: { id: OAuthProviderId; userinfoUrl: string },
     accessToken: string,
   ): Promise<OAuthProfile> {
-    const response = await fetch(config.userinfoUrl, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(10_000),
-    }).catch((cause: unknown) => {
-      throw new UnauthorizedException(
-        `OAuth profile request failed: ${String(cause)}`,
-      );
+    const data = await outboundHttp(
+      "oauth_profile",
+      config.userinfoUrl,
+      10000,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+      async (response) => {
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new UnauthorizedException(
+            `OAuth profile request failed (HTTP ${response.status})`,
+          );
+        }
+        return (await response.json()) as Record<string, unknown>;
+      },
+    ).catch((cause: unknown) => {
+      if (cause instanceof UnauthorizedException) throw cause;
+      throw new UnauthorizedException("OAuth profile request failed");
     });
-    if (!response.ok) {
-      throw new UnauthorizedException(
-        `OAuth profile request failed (HTTP ${response.status})`,
-      );
-    }
-    const data = (await response.json()) as Record<string, unknown>;
     if (config.id === "google") {
       const email = typeof data.email === "string" ? data.email : "";
       if (email === "" || data.email_verified !== true) {

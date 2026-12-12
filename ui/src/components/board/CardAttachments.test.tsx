@@ -272,7 +272,10 @@ describe("CardAttachments", () => {
     await screen.findByText("shot.png");
     const thumb = await screen.findByAltText("shot.png");
     expect(thumb.tagName).toBe("IMG");
-    expect(api.fetchAttachment).toHaveBeenCalledWith("att-img");
+    expect(api.fetchAttachment).toHaveBeenCalledWith(
+      "att-img",
+      expect.any(Object),
+    );
   });
 
   it("uploads a picked file and prepends it to the list", async () => {

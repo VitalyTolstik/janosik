@@ -1,3 +1,6 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { JournalEntry } from "@janosik/shared";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +24,24 @@ describe("stdio entry point", () => {
     ).toBe(true);
   });
 
-  it("still starts the desktop transport and registers the catalog", async () => {
+  it("keeps the protocol clean and forwards the stdio lifecycle to the journal", async () => {
+    const rows: JournalEntry[] = [];
+    const statuses = [404, 500, 429, 200];
+    const api = createServer(async (req, res) => {
+      if (req.url === "/records" && req.method === "POST") {
+        let data = "";
+        for await (const chunk of req) data += chunk;
+        rows.push(...JSON.parse(data));
+        res.end("{}");
+        return;
+      }
+      const status = statuses.shift() ?? 500;
+      res.setHeader("x-request-id", "api-" + status);
+      res.writeHead(status);
+      res.end(JSON.stringify(status === 200 ? [] : { message: "private" }));
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    const url = "http://127.0.0.1:" + (api.address() as AddressInfo).port;
     const tsxCli = path.join(
       path.dirname(require.resolve("tsx/package.json")),
       "dist",
@@ -31,11 +51,12 @@ describe("stdio entry point", () => {
       command: process.execPath,
       args: [tsxCli, fileURLToPath(new URL("./index.ts", import.meta.url))],
       env: {
-        ...process.env,
-        JANOSIK_URL: "http://127.0.0.1:1",
+        JANOSIK_URL: url,
+        JANOSIK_JOURNAL_URL: url,
         JANOSIK_TOKEN: "jnk_stdio_regression",
         JANOSIK_MCP_TOOLSETS: "default",
-      } as Record<string, string>,
+      },
+      stderr: "pipe",
     });
     const client = new Client({ name: "stdio-regression", version: "0.0.0" });
     try {
@@ -47,8 +68,35 @@ describe("stdio entry point", () => {
       expect(names.length).toBeGreaterThan(50);
       expect(client.getInstructions()).toContain("JANOSIK_TOKEN");
       expect(client.getInstructions()).not.toContain("Authorization: Bearer");
+      for (const status of [404, 500, 200]) {
+        const result = await client.callTool({ name: "janosik_list_boards" });
+        expect(result._meta?.["janosik/requestId"]).toBe("api-" + status);
+      }
     } finally {
       await client.close();
+      await new Promise<void>((resolve) => api.close(() => resolve()));
     }
+    expect(rows.map((row) => row.event)).toEqual(
+      expect.arrayContaining([
+        "stdio_started",
+        "mcp_initialize",
+        "mcp_initialized",
+        "mcp_list_tools",
+        "stdio_stopped",
+      ]),
+    );
+    expect(
+      rows.filter((row) => row.event === "upstream_response"),
+    ).toMatchObject([
+      {
+        status: 404,
+        level: "warn",
+        context: { stage: "api", transport: "stdio" },
+      },
+      { status: 500, level: "error" },
+      { status: 429, level: "warn", context: { attempt: 1 } },
+      { status: 200, level: "info", context: { attempt: 2 } },
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/private|jnk_stdio_regression/);
   }, 30_000);
 });

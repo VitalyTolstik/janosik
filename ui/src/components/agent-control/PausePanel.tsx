@@ -1,8 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import {
-  failureDiagnostics,
-  failureRequestId,
-} from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -54,7 +49,7 @@ import {
  *
  * Board pause stops every PAT on the board; session pause stops writes
  * attributed to one `X-Agent-Session`. In-flight transactions finish, queued
- * writes after the pause are rejected with `403 agent_paused`, reads and
+ * writes after the pause are rejected. Reads and
  * heartbeats stay available, and pause does not release claims. Ending a
  * session is final and releases the cards it holds. Token-level pause,
  * stop-all and revoke are the token owner's controls in Account → API keys,
@@ -474,10 +469,7 @@ function AgentActionInline({
   const toast = useToast();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{
-    message: string;
-    requestId?: string;
-  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const title =
     action === "pause"
       ? t("agents.action.pauseTitle")
@@ -545,10 +537,8 @@ function AgentActionInline({
                 ? t("agents.toast.offline")
                 : t("agents.toast.failed")
           : t("agents.toast.failed");
-      const requestId = failureRequestId(submitError);
-      setError({ message, requestId });
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      setError(message);
+      toast.error(message);
     } finally {
       setBusy(false);
     }
@@ -624,9 +614,8 @@ function AgentActionInline({
       {error !== null ? (
         <div className="mt-1.5">
           <p role="alert" className="text-ui-meta text-[color:var(--danger)]">
-            {error.message}
+            {error}
           </p>
-          <SupportCode requestId={error.requestId} />
         </div>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
@@ -782,7 +771,7 @@ export function PausePanel({
   const { refreshBoards } = useBoardActions();
   const live = useBoardLive();
   const [sessions, setSessions] = useState<AgentSessionDto[] | null>(null);
-  const [sessionsError, setSessionsError] = useState<{ requestId?: string }>();
+  const [sessionsError, setSessionsError] = useState(false);
   const [tokens, setTokens] = useState<UserTokenDto[]>([]);
   const [tokenRevision, setTokenRevision] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -903,12 +892,12 @@ export function PausePanel({
 
   const loadSessions = useCallback(() => {
     if (boardId === undefined || !isApiEnabled()) return;
-    setSessionsError(undefined);
+    setSessionsError(false);
     void api
       .listAgentSessions(boardId, true)
       .then(setSessions)
-      .catch((cause: unknown) => {
-        setSessionsError(failureDiagnostics(cause));
+      .catch(() => {
+        setSessionsError(true);
         // Keep the unknown state distinct from a successful empty answer so
         // the toolbar cannot fabricate "0 sessions" after a failed fetch.
         setSessions(null);
@@ -945,10 +934,7 @@ export function PausePanel({
       refreshAll();
     } catch (error) {
       setBoardError(sessionError(error, t));
-      const requestId = failureRequestId(error);
-      if (requestId)
-        toast.error(sessionError(error, t), { supportCode: requestId });
-      else toast.error(sessionError(error, t));
+      toast.error(sessionError(error, t));
     } finally {
       setBoardBusy(false);
     }
@@ -973,10 +959,7 @@ export function PausePanel({
       refreshAll();
     } catch (error) {
       setBoardError(sessionError(error, t));
-      const requestId = failureRequestId(error);
-      if (requestId)
-        toast.error(sessionError(error, t), { supportCode: requestId });
-      else toast.error(sessionError(error, t));
+      toast.error(sessionError(error, t));
     } finally {
       setBoardBusy(false);
     }
@@ -1134,7 +1117,6 @@ export function PausePanel({
             onRetry={() => setRevision((value) => value + 1)}
             testId="agent-live-error-card"
             retryTestId="agent-live-retry"
-            requestId={sessionsError.requestId}
           />
         ) : null}
 

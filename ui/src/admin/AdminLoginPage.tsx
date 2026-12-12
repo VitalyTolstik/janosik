@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -30,7 +29,6 @@ interface LoginError {
   kind: ErrorKind;
   title: string;
   body?: string;
-  requestId?: string;
 }
 
 /**
@@ -152,7 +150,6 @@ export function AdminLoginPage() {
           setError({
             kind: "unavailable",
             title: t("admin.login.unavailable"),
-            requestId: cause.requestId,
           });
           return;
         }
@@ -161,7 +158,6 @@ export function AdminLoginPage() {
             kind: "offline",
             title: t("admin.login.offline"),
             body: t("admin.login.offlineBody"),
-            requestId: cause.requestId,
           });
           return;
         }
@@ -251,7 +247,6 @@ export function AdminLoginPage() {
                       {error.body}
                     </p>
                   ) : null}
-                  <SupportCode requestId={error.requestId} />
                 </div>
               </div>
             ) : null}

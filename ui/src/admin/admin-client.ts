@@ -1,3 +1,4 @@
+import { clientFetch, readBody, failureCode } from "@/utils/client-transport";
 import type {
   AdminAuditRowDto,
   AdminAuthResponseDto,
@@ -48,6 +49,8 @@ import type {
   AdminFeatureFlagDto,
   AdminImpersonationDto,
   AdminObservabilityDto,
+  JournalHistoryPage,
+  JournalHistoryQuery,
   JournalPage,
   JournalQuery,
   AdminOpsSettingsDto,
@@ -79,6 +82,38 @@ import type {
 } from "@janosik/shared";
 import { ApiError, apiBaseUrl } from "@/api/client";
 
+function journalParams(query: JournalQuery | JournalHistoryQuery) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, value);
+  }
+  return params.toString();
+}
+
+function adminResponseError(
+  response: Response,
+  body: unknown,
+  message?: string,
+) {
+  const error = new ApiError(
+    response.status,
+    body,
+    message,
+    false,
+    response.headers.get("x-request-id"),
+  );
+  const retry = response.headers.get("retry-after")?.trim();
+  if (!retry) return error;
+  const retryAt = /^\d+$/.test(retry)
+    ? Date.now() + Number(retry) * 1000
+    : /^[A-Z][a-z]{2}, .* GMT$/.test(retry)
+      ? Date.parse(retry)
+      : NaN;
+  return Number.isSafeInteger(retryAt)
+    ? Object.assign(error, { retryAt })
+    : error;
+}
+
 export class AdminRequestTimeoutError extends Error {
   constructor() {
     super("admin_request_timeout");
@@ -97,7 +132,7 @@ export async function withAdminRequestTimeout<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      controller.abort();
+      controller.abort(new DOMException("Request timeout", "TimeoutError"));
       reject(new AdminRequestTimeoutError());
     }, timeoutMs);
   });
@@ -134,6 +169,7 @@ export interface AdminListParams extends AdminFilters {
 }
 
 interface RequestInitLike {
+  operation?: object;
   method?: string;
   body?: unknown;
   auth?: boolean;
@@ -203,10 +239,13 @@ export class AdminApiClient {
   }
 
   refreshSession(
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; operation?: object } = {},
   ): Promise<AdminAuthResponseDto | null> {
     if (this.refreshPromise === null) {
-      this.refreshPromise = this.runRefresh(options.signal).finally(() => {
+      this.refreshPromise = this.runRefresh(
+        options.signal,
+        options.operation,
+      ).finally(() => {
         this.refreshPromise = null;
       });
     }
@@ -215,11 +254,12 @@ export class AdminApiClient {
 
   private async runRefresh(
     signal?: AbortSignal,
+    operation?: object,
   ): Promise<AdminAuthResponseDto | null> {
     try {
       const response = await this.request<AdminAuthResponseDto>(
         "/admin/auth/refresh",
-        { method: "POST", body: {}, auth: false, signal },
+        { method: "POST", body: {}, auth: false, signal, operation },
       );
       this.accessToken = response.accessToken;
       return response;
@@ -904,16 +944,20 @@ export class AdminApiClient {
     if (this.accessToken !== null)
       headers.Authorization = `Bearer ${this.accessToken}`;
     const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(`${base}${path}`, {
-      headers,
-      credentials: "include",
-    }).catch(() => {
-      throw new ApiError(0, null);
+    const response = await clientFetch(
+      `${base}${path}`,
+      {
+        headers,
+        credentials: "include",
+      },
+      { section: "admin", requestType: "file", fetchImpl },
+    ).catch((error: unknown) => {
+      throw new ApiError(0, null, undefined, false, failureCode(error));
     });
     const requestId = response.headers.get("x-request-id");
     if (!response.ok)
       throw new ApiError(response.status, null, undefined, false, requestId);
-    return response.blob().catch(() => {
+    return readBody(response, "blob").catch(() => {
       throw new ApiError(0, null, undefined, false, requestId);
     });
   }
@@ -930,11 +974,15 @@ export class AdminApiClient {
   // -------------------------------------------- observability (TASK-64)
 
   getJournal(query: JournalQuery): Promise<JournalPage> {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) params.set(key, value);
-    }
-    return this.request<JournalPage>("/admin/observability/logs?" + params);
+    return this.request<JournalPage>(
+      "/admin/observability/logs?" + journalParams(query),
+    );
+  }
+
+  getJournalHistory(query: JournalHistoryQuery): Promise<JournalHistoryPage> {
+    return this.request<JournalHistoryPage>(
+      "/admin/observability/logs/history?" + journalParams(query),
+    );
   }
 
   updateJournalRetention(
@@ -1027,7 +1075,9 @@ export class AdminApiClient {
         error.status === 401 &&
         init.auth !== false
       ) {
-        const restored = await this.refreshSession();
+        const restored = await this.refreshSession({
+          operation: init.operation ?? init,
+        });
         if (restored !== null) return this.attempt<T>(path, init);
         this.accessToken = null;
         this.onAuthLost?.();
@@ -1047,26 +1097,31 @@ export class AdminApiClient {
     const fetchImpl = this.options.fetchImpl ?? fetch;
     let response: Response;
     try {
-      response = await fetchImpl(`${base}${path}`, {
-        method: init.method ?? "GET",
-        headers,
-        body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        credentials: "include",
-        keepalive: init.keepalive === true,
-        signal: init.signal,
-      });
+      response = await clientFetch(
+        `${base}${path}`,
+        {
+          method: init.method ?? "GET",
+          headers,
+          body: init.body === undefined ? undefined : JSON.stringify(init.body),
+          credentials: "include",
+          keepalive: init.keepalive === true,
+          signal: init.signal,
+        },
+        { section: "admin", operation: init.operation ?? init, fetchImpl },
+      );
     } catch (error) {
       if (init.signal?.aborted) throw error;
-      throw new ApiError(0, null);
+      throw new ApiError(0, null, undefined, false, failureCode(error));
     }
 
     let text: string;
     try {
-      text = await response.text();
+      text = await readBody(response, "text");
     } catch (error) {
       if (init.signal?.aborted) throw error;
+      if (!response.ok) throw adminResponseError(response, null);
       throw new ApiError(
-        response.ok ? 0 : response.status,
+        0,
         null,
         undefined,
         false,
@@ -1078,23 +1133,10 @@ export class AdminApiClient {
       try {
         parsed = JSON.parse(text) as unknown;
       } catch {
-        throw new ApiError(
-          response.status,
-          null,
-          "Invalid JSON from the API",
-          false,
-          response.headers.get("x-request-id"),
-        );
+        throw adminResponseError(response, null, "Invalid JSON from the API");
       }
     }
-    if (!response.ok)
-      throw new ApiError(
-        response.status,
-        parsed,
-        undefined,
-        false,
-        response.headers.get("x-request-id"),
-      );
+    if (!response.ok) throw adminResponseError(response, parsed);
     return parsed as T;
   }
 }

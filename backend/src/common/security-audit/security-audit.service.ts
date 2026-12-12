@@ -1,3 +1,4 @@
+import { auditWrite } from "@/common/journal-runtime";
 import { Injectable, Logger } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { ActorType } from "@janosik/shared";
@@ -35,19 +36,21 @@ export class SecurityAuditService {
 
   async record(event: SecurityAuditEvent): Promise<void> {
     try {
-      await this.prisma.securityAuditLog.create({
-        data: {
-          userId: event.userId,
-          actorId: event.actorId,
-          actorType: event.actorType ?? "human",
-          apiTokenId: event.apiTokenId ?? null,
-          agentSessionId: event.agentSessionId ?? null,
-          action: event.action,
-          targetType: event.targetType ?? null,
-          targetId: event.targetId ?? null,
-          details: event.details ?? undefined,
-        },
-      });
+      await auditWrite("security_audit", () =>
+        this.prisma.securityAuditLog.create({
+          data: {
+            userId: event.userId,
+            actorId: event.actorId,
+            actorType: event.actorType ?? "human",
+            apiTokenId: event.apiTokenId ?? null,
+            agentSessionId: event.agentSessionId ?? null,
+            action: event.action,
+            targetType: event.targetType ?? null,
+            targetId: event.targetId ?? null,
+            details: event.details ?? undefined,
+          },
+        }),
+      );
     } catch {
       this.logger.warn({ event: "security_audit_write_failed" });
     }

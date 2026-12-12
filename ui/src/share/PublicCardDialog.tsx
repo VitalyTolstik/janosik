@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureDiagnostics } from "@/utils/failure-diagnostics";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
@@ -339,14 +337,14 @@ function PublicAttachments({
 }) {
   const { t } = useI18n();
   const [items, setItems] = useState<AttachmentDto[] | null>(null);
-  const [error, setError] = useState<{ requestId?: string }>();
+  const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
     fetchPublicAttachments(token, cardId)
       .then((list) => active && setItems(list))
-      .catch((cause: unknown) => {
-        if (active) setError(failureDiagnostics(cause));
+      .catch(() => {
+        if (active) setError(true);
       });
     return () => {
       active = false;
@@ -359,12 +357,11 @@ function PublicAttachments({
         <p role="alert" className="text-ui-label text-destructive">
           {t("share.public.attachmentsLoadError")}
         </p>
-        <SupportCode requestId={error.requestId} />
         <button
           type="button"
           className="inline-flex min-h-11 items-center text-ui-body font-medium text-primary hover:underline"
           onClick={() => {
-            setError(undefined);
+            setError(false);
             setRetry((value) => value + 1);
           }}
         >
@@ -462,8 +459,8 @@ function PublicComments({
   const [items, setItems] = useState<CommentDto[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState<{ requestId?: string }>();
-  const [initialError, setInitialError] = useState<{ requestId?: string }>();
+  const [loadError, setLoadError] = useState(false);
+  const [initialError, setInitialError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const memberIds = useMemo(
     () => new Set(members.map((member) => member.userId)),
@@ -477,11 +474,11 @@ function PublicComments({
         setItems(page.items);
         setNextCursor(page.nextCursor);
       })
-      .catch((cause: unknown) => {
+      .catch(() => {
         if (!active) return;
         setItems([]);
         setNextCursor(null);
-        setInitialError(failureDiagnostics(cause));
+        setInitialError(true);
       });
     return () => {
       active = false;
@@ -489,7 +486,7 @@ function PublicComments({
   }, [token, cardId, reloadKey]);
 
   const retryInitial = () => {
-    setInitialError(undefined);
+    setInitialError(false);
     setItems(null);
     setReloadKey((value) => value + 1);
   };
@@ -497,15 +494,15 @@ function PublicComments({
   const loadOlder = async () => {
     if (nextCursor === null || loadingMore) return;
     setLoadingMore(true);
-    setLoadError(undefined);
+    setLoadError(false);
     try {
       const page = await fetchPublicComments(token, cardId, nextCursor, 50);
       setItems((current) =>
         current === null ? current : [...current, ...page.items],
       );
       setNextCursor(page.nextCursor);
-    } catch (cause) {
-      setLoadError(failureDiagnostics(cause));
+    } catch {
+      setLoadError(true);
     } finally {
       setLoadingMore(false);
     }
@@ -519,7 +516,6 @@ function PublicComments({
         <p role="alert" className="text-ui-label text-destructive">
           {t("share.public.commentsInitialError")}
         </p>
-        <SupportCode requestId={initialError.requestId} />
         <button
           type="button"
           data-testid="public-comments-retry"
@@ -580,7 +576,6 @@ function PublicComments({
               <p role="alert" className="text-ui-label text-destructive">
                 {t("share.public.commentsLoadError")}
               </p>
-              <SupportCode requestId={loadError.requestId} />
             </>
           ) : null}
           <button

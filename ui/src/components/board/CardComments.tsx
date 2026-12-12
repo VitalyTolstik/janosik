@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   Suspense,
@@ -202,7 +200,6 @@ export function CardComments({
   const [status, setStatus] = useState<
     "loading" | "ready" | "error" | "unavailable"
   >(serverMode ? "loading" : "ready");
-  const [unavailableRequestId, setUnavailableRequestId] = useState<string>();
   const loaded = status !== "loading";
   const aliveRef = useRef(true);
   // A chip click starts a new first page while the previous request may still
@@ -361,7 +358,6 @@ export function CardComments({
       error instanceof ApiError &&
       (error.status === 403 || error.status === 404 || error.status === 410)
     ) {
-      setUnavailableRequestId(error.requestId);
       setStatus("unavailable");
       setThread({ items: [], nextCursor: null });
       return true;
@@ -388,10 +384,7 @@ export function CardComments({
         // A failed filter fetch keeps the previous thread and chip; only the
         // first unfiltered load has no previous state to fall back on.
         if (kind !== loadedKindRef.current) setFilterError(true);
-        const requestId = failureRequestId(error);
-        if (requestId)
-          toast.error(t("comment.loadError"), { supportCode: requestId });
-        else toast.error(t("comment.loadError"));
+        toast.error(t("comment.loadError"));
       } finally {
         // A failed request still ends the wait: the skeleton must not spin
         // forever over an error toast.
@@ -953,10 +946,7 @@ export function CardComments({
       return true;
     } catch (error) {
       if (markUnavailable(error)) return false;
-      const requestId = failureRequestId(error);
-      if (requestId)
-        toast.error(t("comment.loadError"), { supportCode: requestId });
-      else toast.error(t("comment.loadError"));
+      toast.error(t("comment.loadError"));
       return false;
     } finally {
       setLoadingOlder(false);
@@ -1106,7 +1096,6 @@ export function CardComments({
           className="space-y-2 py-1 pl-[36px] text-ui-body text-muted-foreground"
         >
           <p>{t("comment.loadError")}</p>
-          <SupportCode requestId={unavailableRequestId} />
         </div>
       ) : items.length === 0 && loadedKind !== undefined && !filterError ? (
         <p className="py-1 pl-[36px] text-ui-body text-muted-foreground">

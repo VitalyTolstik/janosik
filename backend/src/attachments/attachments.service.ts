@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { CARD_ATTACHMENT_WHERE } from "./card-attachments";
 import { randomUUID } from "node:crypto";
 import { rename, rm } from "node:fs/promises";
@@ -690,6 +691,7 @@ export class AttachmentsService {
       ),
     );
     if (removed.kind === "noop") {
+      noteFacts({ change: "unchanged" });
       // A concurrent request already removed the row; the approval was not
       // used, so make it usable again rather than leaving it consumed.
       if (approval !== null) {
@@ -869,6 +871,24 @@ export class AttachmentsService {
     at: number = Date.now(),
     revisionId?: string | null,
   ): void {
+    noteEntity("card", cardId, "parent", boardId);
+    noteEntity(
+      kind === "comment_updated" ? "comment" : "attachment",
+      detail,
+      "target",
+      boardId,
+    );
+    noteEntity("activity", activityId, "returned", boardId);
+    noteEntity("revision", revisionId, "target", boardId);
+    if (kind !== "comment_updated")
+      noteFacts({
+        change:
+          kind === "attachment_added"
+            ? "created"
+            : kind === "attachment_deleted"
+              ? "deleted"
+              : "restored",
+      });
     // TASK-185.2: an attachment scrub that made a real text edit is a
     // comment update too — the frame carries both ids, never the text.
     const commentId = kind === "comment_updated" ? detail : undefined;

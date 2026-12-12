@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -152,6 +153,16 @@ export class ApiTokenService {
       include: { user: { select: AUTH_USER_SELECT } },
     });
     if (
+      stored &&
+      (stored.revokedAt !== null || stored.user.disabledAt !== null)
+    ) {
+      noteEntity("token", stored.id, "target", stored.boardId ?? undefined);
+      noteFacts({
+        authMethod: "token",
+        phase: stored.revokedAt !== null ? "revoked" : "blocked",
+      });
+    }
+    if (
       !stored ||
       stored.revokedAt !== null ||
       stored.user.disabledAt !== null
@@ -161,6 +172,8 @@ export class ApiTokenService {
     }
     if (stored.expiresAt !== null && stored.expiresAt.getTime() <= Date.now()) {
       forgetPat(tokenHash);
+      noteEntity("token", stored.id, "target", stored.boardId ?? undefined);
+      noteFacts({ phase: "expired" });
       throw new UnauthorizedException("API token expired");
     }
     // B-8: a proven key gets its own throttler bucket from now on.
@@ -243,6 +256,12 @@ export class ApiTokenService {
     const result = await this.prisma.$transaction((tx) =>
       revokeApiTokens(tx, { userId, revokedAt: null }),
     );
+    for (const id of result.tokenIds) noteEntity("token", id, "target");
+    noteFacts({
+      scope: "all",
+      affected: result.revokedCount,
+      phase: "revoked",
+    });
     // Invalidate even when the transaction found no live rows: another
     // replica may still hold a positive entry from before its own frame.
     this.hotPathCache.invalidatePat();
@@ -350,6 +369,8 @@ export class ApiTokenService {
         readOnly: created.readOnly,
       },
     });
+    noteEntity("token", created.id, "target", created.boardId ?? undefined);
+    noteFacts({ change: "created" });
     return { token, apiToken: toUserTokenDto(created) };
   }
 
@@ -392,6 +413,7 @@ export class ApiTokenService {
         where: { id: tokenId, userId },
       });
       if (!token) throw new NotFoundException("API token not found");
+      noteEntity("token", token.id, "target", token.boardId ?? undefined);
       if (token.revokedAt !== null) {
         throw new ConflictException({
           message: "Revoked tokens cannot be edited",
@@ -456,6 +478,30 @@ export class ApiTokenService {
           rateLimitPerMinute: updated.rateLimitPerMinute,
         },
       },
+    });
+    noteEntity("board", token.boardId, "source", token.boardId ?? undefined);
+    noteEntity(
+      "board",
+      updated.boardId,
+      "destination",
+      updated.boardId ?? undefined,
+    );
+    noteFacts({
+      change: "updated",
+      changedFields: [
+        ...(token.boardId !== updated.boardId ? ["scope" as const] : []),
+        ...(token.readOnly !== updated.readOnly ||
+        token.scopePreset !== updated.scopePreset ||
+        token.journalRead !== updated.journalRead
+          ? ["permissions" as const]
+          : []),
+        ...(token.rateLimitPerMinute !== updated.rateLimitPerMinute
+          ? ["limit" as const]
+          : []),
+        ...(token.expiresAt?.getTime() !== updated.expiresAt?.getTime()
+          ? ["expiry" as const]
+          : []),
+      ],
     });
     return toUserTokenDto(updated);
   }
@@ -533,6 +579,7 @@ export class ApiTokenService {
     if (!token) {
       throw new NotFoundException("API token not found");
     }
+    noteEntity("token", token.id, "target", token.boardId ?? undefined);
     // TASK-166.3 kill semantics: revoke is the irreversible stop. Commit
     // `revokedAt`, session/approval cancellation in one lock-free
     // transaction first; only then run the separate claim-cleanup pass. A
@@ -554,6 +601,10 @@ export class ApiTokenService {
     await this.prisma.$transaction((tx) =>
       releaseRevokedTokenClaims(tx, result.tokenIds),
     );
+    noteFacts({
+      phase: "revoked",
+      change: result.revokedCount ? "updated" : "unchanged",
+    });
     if (result.revokedCount > 0) {
       await this.securityAudit.record({
         userId,
@@ -596,6 +647,7 @@ export class ApiTokenService {
         where: { id: tokenId, userId },
       });
       if (!owned) throw new NotFoundException("API token not found");
+      noteEntity("token", owned.id, "target", owned.boardId ?? undefined);
       if (owned.revokedAt === null) {
         throw new ConflictException({
           message: "Revoke the token before deleting it",
@@ -605,6 +657,7 @@ export class ApiTokenService {
       await tx.apiToken.delete({ where: { id: tokenId } });
       return owned;
     });
+    noteFacts({ change: "deleted" });
     // A revoked key is already uncacheable, but another replica may still hold
     // a positive resolution from before the revoke frame reached it.
     this.hotPathCache.invalidatePat(tokenId);
@@ -640,7 +693,10 @@ export class ApiTokenService {
     const token = await this.requireOwnedToken(userId, tokenId);
     // A revoked token is already terminal; pausing it is an idempotent no-op
     // rather than a misleading success that rewrites an inert row.
-    if (token.revokedAt !== null) return toUserTokenDto(token);
+    if (token.revokedAt !== null) {
+      noteFacts({ phase: "revoked", change: "unchanged" });
+      return toUserTokenDto(token);
+    }
     const pausedAt = new Date();
     const result = await this.prisma.apiToken.updateMany({
       where: { id: tokenId, userId, individualPausedAt: null },
@@ -653,6 +709,10 @@ export class ApiTokenService {
     // Pause/resume invalidates even on an idempotent no-op: a replica may
     // still hold an older identity from before the first transition.
     this.hotPathCache.invalidatePat(tokenId);
+    noteFacts({
+      change: result.count ? "updated" : "unchanged",
+      affected: result.count,
+    });
     if (result.count > 0) {
       await this.securityAudit.record({
         userId,
@@ -682,7 +742,10 @@ export class ApiTokenService {
   ): Promise<UserTokenDto> {
     const token = await this.requireOwnedToken(userId, tokenId);
     // Revoked is terminal: resume cannot make the key usable again.
-    if (token.revokedAt !== null) return toUserTokenDto(token);
+    if (token.revokedAt !== null) {
+      noteFacts({ phase: "revoked", change: "unchanged" });
+      return toUserTokenDto(token);
+    }
     const result = await this.prisma.apiToken.updateMany({
       where: { id: tokenId, userId, individualPausedAt: { not: null } },
       data: {
@@ -692,6 +755,10 @@ export class ApiTokenService {
       },
     });
     this.hotPathCache.invalidatePat(tokenId);
+    noteFacts({
+      change: result.count ? "updated" : "unchanged",
+      affected: result.count,
+    });
     if (result.count > 0) {
       await this.securityAudit.record({
         userId,
@@ -735,6 +802,10 @@ export class ApiTokenService {
     // The bulk switch may be an idempotent no-op on this node while another
     // replica still serves a cached token identity.
     this.hotPathCache.invalidatePat();
+    noteFacts({
+      change: result.count ? "updated" : "unchanged",
+      affected: result.count,
+    });
     if (result.count > 0) {
       await this.securityAudit.record({
         userId,
@@ -745,6 +816,11 @@ export class ApiTokenService {
       });
       await this.publishAllUserTokenState(userId, "paused", now.getTime());
     }
+    noteFacts({
+      scope: "all",
+      affected: result.count,
+      paused: latest !== null,
+    });
     return {
       paused: latest !== null,
       pausedAt: latest?.stopAllPausedAt?.getTime() ?? null,
@@ -763,6 +839,10 @@ export class ApiTokenService {
       data: { stopAllPausedAt: null, stopAllPausedBy: null },
     });
     this.hotPathCache.invalidatePat();
+    noteFacts({
+      change: result.count ? "updated" : "unchanged",
+      affected: result.count,
+    });
     if (result.count > 0) {
       await this.securityAudit.record({
         userId,
@@ -773,6 +853,7 @@ export class ApiTokenService {
       });
       await this.publishAllUserTokenState(userId, "resumed");
     }
+    noteFacts({ scope: "all", affected: result.count, paused: false });
     return {
       paused: false,
       pausedAt: null,
@@ -831,6 +912,7 @@ export class ApiTokenService {
       where: { userId },
       select: { id: true },
     });
+    for (const token of tokens) noteEntity("token", token.id, "scope");
     await this.publishTokenState(
       tokens.map((token) => token.id),
       op,
@@ -846,6 +928,7 @@ export class ApiTokenService {
       where: { id: tokenId, userId },
     });
     if (!token) throw new NotFoundException("API token not found");
+    noteEntity("token", token.id, "target", token.boardId ?? undefined);
     return token;
   }
 

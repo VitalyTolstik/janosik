@@ -96,9 +96,13 @@ test("S23: shares open, copy and revoke, and snapshots survive board deletion", 
       waitUntil: "domcontentloaded",
     });
     await expect(
-      publicPage.getByText("This link slipped off the board", {
-        exact: true,
-      }),
+      publicPage.getByRole("heading", { name: "This link is unavailable" }),
+    ).toBeVisible();
+
+    const unavailable = publicPage.getByTestId("share-unavailable");
+    await expect(unavailable.locator("details, summary, code")).toHaveCount(0);
+    await expect(
+      unavailable.getByRole("link", { name: "Go to Janosik" }),
     ).toBeVisible();
 
     const deleted = await admin.delete(`/api/v1/admin/boards/${board.id}`);

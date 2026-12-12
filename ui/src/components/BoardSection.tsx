@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   Suspense,
@@ -921,7 +919,6 @@ export function BoardSection() {
   const [nestedAttempt, setNestedAttempt] = useState(0);
   const [nestedError, setNestedError] = useState<{
     key: string;
-    requestId?: string;
     missing: boolean;
   }>();
   const nestedFailure = !openCardId && nestedError?.key === location.key;
@@ -969,18 +966,15 @@ export function BoardSection() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          const requestId = failureRequestId(error);
           const missing =
             error instanceof ApiError &&
             (error.status === 403 ||
               error.status === 404 ||
               error.status === 410);
-          if (routedWorkspace)
-            setNestedError({ key: location.key, requestId, missing });
+          if (routedWorkspace) setNestedError({ key: location.key, missing });
           else {
             const message = t(missing ? "card.notFound" : "sync.loadFailed");
-            if (requestId) toast.error(message, { supportCode: requestId });
-            else toast.error(message);
+            toast.error(message);
           }
         });
     } else {
@@ -1112,13 +1106,9 @@ export function BoardSection() {
   const savedViewsMenu = (
     <SavedViewsMenuBoundary
       fallback={savedViewsUnavailable}
-      onFailure={(requestId) => {
-        if (requestId)
-          toast.error(t("savedViews.unavailable"), {
-            key: "saved-views-chunk",
-            supportCode: requestId,
-          });
-      }}
+      onFailure={() =>
+        toast.error(t("savedViews.unavailable"), { key: "saved-views-chunk" })
+      }
     >
       <Suspense fallback={SAVED_VIEWS_FALLBACK}>
         <SavedViewsMenu
@@ -1300,15 +1290,13 @@ export function BoardSection() {
           compact
           resetKey={cardParam ? `card:${cardParam}` : "closed"}
           onReset={closeCard}
-          onError={(failure) => {
+          onError={() => {
             // The compact fallback renders in the board page; on mobile that
             // page is inert behind the panel, so close the route instead of
             // leaving an empty outlet with no way out. Defer past the error
             // commit so the close navigation is not swallowed by recovery.
             if (cardParam) {
-              toast.error(t("card.loadError"), {
-                supportCode: failure?.requestId,
-              });
+              toast.error(t("card.loadError"));
               window.setTimeout(closeCard, 0);
             }
           }}
@@ -1377,9 +1365,7 @@ export function BoardSection() {
                     </Button>
                   )
                 }
-              >
-                <SupportCode requestId={nestedError?.requestId} />
-              </RecoveryNotice>
+              />
             ) : (
               <p role="status" className="text-sm text-muted-foreground">
                 {t("card.loading")}
@@ -1406,10 +1392,8 @@ export function BoardSection() {
             compact
             resetKey={`attachment:${attachmentId}`}
             onReset={closeAttachment}
-            onError={(failure) => {
-              toast.error(t("card.loadError"), {
-                supportCode: failure?.requestId,
-              });
+            onError={() => {
+              toast.error(t("card.loadError"));
               window.setTimeout(closeAttachment, 0);
             }}
           >

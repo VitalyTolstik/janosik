@@ -1,3 +1,5 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
+import { noteMembership } from "@/common/journal-domains";
 import {
   BadRequestException,
   ConflictException,
@@ -275,6 +277,7 @@ export class BoardsService {
         select: { agentPolicyVersion: true, agentPolicy: true },
       });
       if (current === null) throw new NotFoundException("Board not found");
+      noteFacts({ versionBefore: current.agentPolicyVersion });
       if (current.agentPolicyVersion !== dto.version) {
         throw this.policyConflict(current.agentPolicyVersion);
       }
@@ -335,6 +338,11 @@ export class BoardsService {
       };
     });
 
+    noteFacts({
+      change: policy === null ? "restored" : "updated",
+      versionAfter: result.nextVersion,
+      changedFields: ["policy"],
+    });
     await this.securityAudit.record({
       userId: actorId,
       actorId,
@@ -1555,6 +1563,8 @@ export class BoardsService {
       include: { user: true },
       orderBy: { createdAt: "asc" },
     });
+    for (const member of members)
+      noteEntity("member", member.id, "returned", boardId);
     return members.map(toMemberDto);
   }
 
@@ -1652,6 +1662,7 @@ export class BoardsService {
             if (user.emailVerifiedAt === null || user.disabledAt !== null) {
               return null;
             }
+            noteMembership(invitation, true);
             return stageInvitationMail(tx, {
               invitation,
               boardTitle: invitation.board.title,
@@ -1676,6 +1687,7 @@ export class BoardsService {
                 existing.expiresAt !== null &&
                 existing.expiresAt.getTime() <= Date.now();
               if (!expired) {
+                noteMembership(existing);
                 throw new ConflictException("User is already a board member");
               }
               const revived = await tx.boardMember.update({
@@ -1805,6 +1817,7 @@ export class BoardsService {
     // the same feed row and is reconciled by the normal list/poll refresh; a
     // failed or rolled-back transaction never publishes. The address must be
     // verified: an unverified account cannot see the invitation list either.
+    if (changed) noteFacts({ change: "created", phase: "pending" });
     if (changed !== null && user.emailVerifiedAt !== null) {
       this.realtime.publishUser(user.id, {
         type: "invitation.created",
@@ -1855,6 +1868,7 @@ export class BoardsService {
           },
         });
         if (!member) throw new NotFoundException("Board member not found");
+        noteMembership(member);
         const role = dto.role ?? member.role;
         const demoting =
           member.acceptedAt !== null &&
@@ -1961,6 +1975,14 @@ export class BoardsService {
     if (!updated.accepted && (updated.roleChanged || updated.expiryChanged)) {
       void this.delivery.kick();
     }
+    noteFacts({
+      change:
+        updated.roleChanged || updated.expiryChanged ? "updated" : "unchanged",
+      changedFields: [
+        ...(updated.roleChanged ? ["role" as const] : []),
+        ...(updated.expiryChanged ? ["expiry" as const] : []),
+      ],
+    });
     return toMemberDto(updated.row);
   }
 
@@ -1985,6 +2007,7 @@ export class BoardsService {
           include: { user: true },
         });
         if (!member) throw new NotFoundException("Board member not found");
+        noteMembership(member);
         const removingAdmin =
           member.acceptedAt !== null && member.role === Role.ADMIN;
         if (removingAdmin) {
@@ -2019,6 +2042,7 @@ export class BoardsService {
         approvalApplied,
       }),
     );
+    noteFacts({ change: "deleted" });
     // An accepted member has an open SSE stream: tell it the membership is
     // gone so it stops following the board (the endpoint closes that
     // stream), instead of leaving a ghost that only notices on reconnect.
@@ -2066,6 +2090,7 @@ export class BoardsService {
       if (!member || member.acceptedAt === null) {
         return null;
       }
+      noteMembership(member);
       if (member.role === Role.ADMIN) {
         await this.assertNotLastAdmin(tx, boardId, userId, "leave");
       }
@@ -2089,6 +2114,7 @@ export class BoardsService {
       return member;
     });
     if (member === null) return;
+    noteFacts({ change: "deleted" });
     // `left` is deliberate: another tab must say "You left the board", not
     // "access revoked", while an admin removal keeps `removed`.
     this.realtime.publish(boardId, {

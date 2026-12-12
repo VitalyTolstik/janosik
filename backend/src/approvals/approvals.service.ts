@@ -1,3 +1,5 @@
+import { auditWrite } from "@/common/journal-runtime";
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   ConflictException,
   ForbiddenException,
@@ -518,6 +520,7 @@ export class ApprovalsService {
     ) {
       throw this.ownerMismatch(row);
     }
+    this.noteApproval(row);
     this.assertHash(row, params.planHash);
 
     if (
@@ -746,6 +749,7 @@ export class ApprovalsService {
     principal: AuthPrincipal | undefined,
     details: Record<string, unknown> = {},
   ): Promise<void> {
+    this.noteApproval(row);
     await this.activity(row, "approval_consumed", actorId, principal, {
       ...details,
       planHash: row.planHash,
@@ -841,6 +845,7 @@ export class ApprovalsService {
     );
     await this.attention.notifyApprovalExpired(updated);
     this.publish(updated);
+    this.noteApproval(updated);
     return updated;
   }
 
@@ -959,6 +964,8 @@ export class ApprovalsService {
       });
       return { row: created, created: true };
     });
+    this.noteApproval(row);
+    if (!created) noteFacts({ change: "unchanged" });
     if (created) {
       this.publish(row);
       await this.attention.notifyApprovalRequested(row);
@@ -1015,14 +1022,19 @@ export class ApprovalsService {
       },
       orderBy: { createdAt: "desc" },
     });
-    if (live !== null) return live;
+    if (live !== null) {
+      this.noteApproval(live);
+      return live;
+    }
 
     // Expired approved rows retain the human decision as history. Consumed
     // rows still protect exact retries even after their original deadline.
-    return this.prisma.approvalRequest.findFirst({
+    const consumed = await this.prisma.approvalRequest.findFirst({
       where: { ...scope, status: "consumed" },
       orderBy: { createdAt: "desc" },
     });
+    if (consumed) this.noteApproval(consumed);
+    return consumed;
   }
 
   /** True when a consumed command plan's commands are all already applied. */
@@ -1079,29 +1091,34 @@ export class ApprovalsService {
   ): Promise<void> {
     let id: string | null = null;
     try {
-      const activity = await this.prisma.activity.create({
-        data: {
-          boardId: row.boardId,
-          cardId: row.cardId,
-          type,
-          actorId,
-          actorType: principal?.via === "pat" ? "agent" : "human",
-          apiTokenId:
-            principal?.via === "pat" ? (principal.apiTokenId ?? null) : null,
-          agentSessionId: principal?.via === "pat" ? row.agentSessionId : null,
-          runId: row.runId,
-          agentName:
-            principal?.via === "pat" ? (principal.apiTokenName ?? null) : null,
-          details: {
-            approvalId: row.id,
-            planHash: row.planHash,
-            risk: row.risk,
-            kind: row.kind,
-            status: row.status,
-            ...details,
-          } as Prisma.InputJsonValue,
-        },
-      });
+      const activity = await auditWrite("activity", () =>
+        this.prisma.activity.create({
+          data: {
+            boardId: row.boardId,
+            cardId: row.cardId,
+            type,
+            actorId,
+            actorType: principal?.via === "pat" ? "agent" : "human",
+            apiTokenId:
+              principal?.via === "pat" ? (principal.apiTokenId ?? null) : null,
+            agentSessionId:
+              principal?.via === "pat" ? row.agentSessionId : null,
+            runId: row.runId,
+            agentName:
+              principal?.via === "pat"
+                ? (principal.apiTokenName ?? null)
+                : null,
+            details: {
+              approvalId: row.id,
+              planHash: row.planHash,
+              risk: row.risk,
+              kind: row.kind,
+              status: row.status,
+              ...details,
+            } as Prisma.InputJsonValue,
+          },
+        }),
+      );
       id = activity.id;
     } catch {
       // A notification/audit row must never turn a completed decision into
@@ -1131,6 +1148,16 @@ export class ApprovalsService {
     });
   }
 
+  private noteApproval(row: ApprovalRequest) {
+    noteEntity("approval", row.id, "target", row.boardId);
+    noteEntity("plan", row.planHash, "parent", row.boardId);
+    noteEntity("card", row.cardId, "parent", row.boardId);
+    noteEntity("token", row.requestedByTokenId, "source", row.boardId);
+    noteEntity("session", row.agentSessionId, "source", row.boardId);
+    noteEntity("run", row.runId, "destination", row.boardId);
+    noteFacts({ phase: row.status as ApprovalStatus });
+  }
+
   private async load(
     boardId: string,
     approvalId: string,
@@ -1139,6 +1166,7 @@ export class ApprovalsService {
       where: { id: approvalId, boardId },
     });
     if (row === null) throw this.approvalNotFound(approvalId);
+    this.noteApproval(row);
     return row;
   }
 

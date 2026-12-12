@@ -1,6 +1,9 @@
 import { JournalService } from "@/common/journal.service";
 import {
   persistedJobTrace,
+  workerTrace,
+  inWorker,
+  enqueueJob,
   recordJob,
   type JobTrace,
 } from "@/ops/queue-journal";
@@ -45,6 +48,46 @@ function smtpReplyCode(error: unknown): number | undefined {
     : undefined;
 }
 
+type OutboxTraceRow = Pick<
+  NotificationMail,
+  | "id"
+  | "userId"
+  | "kind"
+  | "requestId"
+  | "boardIds"
+  | "attempts"
+  | "nextAttemptAt"
+>;
+function outboxTrace(row: OutboxTraceRow): JobTrace {
+  const queue = row.kind === "broadcast" ? "broadcast" : "mail";
+  return {
+    ...persistedJobTrace(queue, row.id),
+    requestId: row.requestId ?? undefined,
+    queuedAt: row.nextAttemptAt?.getTime(),
+    context: {
+      job: row.kind,
+      attempt: (row.attempts ?? 0) + 1,
+      maxAttempts: MAX_NOTIFICATION_ATTEMPTS,
+      trigger: !row.requestId
+        ? "legacy"
+        : row.kind === "digest" || row.kind === "reminder"
+          ? "worker"
+          : "request",
+    },
+    refs: [
+      { kind: "email", id: row.id, role: "target" },
+      ...(row.userId
+        ? [{ kind: "user" as const, id: row.userId, role: "target" as const }]
+        : []),
+      ...(row.boardIds ?? []).map((id) => ({
+        kind: "board" as const,
+        id,
+        role: "scope" as const,
+      })),
+    ],
+  };
+}
+
 /**
  * Redis dispatches ready letters to workers. The database remains authoritative
  * through lost enqueue replies, Redis resets and SMTP errors. The same worker
@@ -55,8 +98,10 @@ export class NotificationDeliveryService
   implements OnModuleInit, OnModuleDestroy
 {
   private readonly logger = new Logger(NotificationDeliveryService.name);
-  private readonly loop = new ReconcileLoop(this.logger, () =>
-    this.reconcile(),
+  private readonly loop = new ReconcileLoop(
+    this.logger,
+    () => this.reconcile(),
+    "outbox",
   );
 
   constructor(
@@ -102,7 +147,15 @@ export class NotificationDeliveryService
         },
         orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }],
         take: BATCH_SIZE,
-        select: { id: true, kind: true, nextAttemptAt: true },
+        select: {
+          id: true,
+          kind: true,
+          nextAttemptAt: true,
+          userId: true,
+          boardIds: true,
+          attempts: true,
+          requestId: true,
+        },
       });
       await this.dispatchPage(
         due.filter((row) => row.kind === "broadcast"),
@@ -120,34 +173,69 @@ export class NotificationDeliveryService
   }
 
   private async dispatchPage(
-    rows: { id: string }[],
+    rows: OutboxTraceRow[],
     queue: Queue<NotificationMailJob> | undefined,
     name: string,
   ): Promise<void> {
     if (rows.length === 0) return;
+    const nameOfQueue = name === BROADCAST_JOB ? "broadcast" : "mail";
     if (queue) {
-      await queue.addBulk(
-        rows.map(({ id }) => ({
-          name,
-          data: { deliveryId: id },
-          opts: { jobId: id, removeOnComplete: true, removeOnFail: true },
-        })),
-      );
+      try {
+        await queue.addBulk(
+          rows.map(({ id }) => ({
+            name,
+            data: { deliveryId: id },
+            opts: { jobId: id, removeOnComplete: true, removeOnFail: true },
+          })),
+        );
+      } catch (error) {
+        for (const row of rows)
+          enqueueJob(
+            this.journal,
+            nameOfQueue,
+            outboxTrace(row),
+            "redis",
+            "job_enqueue_failed",
+          );
+        throw error;
+      }
+      for (const row of rows)
+        enqueueJob(this.journal, nameOfQueue, outboxTrace(row), "redis");
       return;
     }
     if (queuesEnabled)
       throw new Error(`Notification queue unavailable for ${name}`);
-    for (const { id } of rows) await this.deliver(id);
+    for (const row of rows) {
+      enqueueJob(this.journal, nameOfQueue, outboxTrace(row), "memory");
+      await this.deliver(row.id, nameOfQueue);
+    }
   }
 
-  async deliver(id: string): Promise<void> {
-    if (!this.mailer.enabled && env.NODE_ENV !== "test") return;
+  async deliver(
+    id: string,
+    source: "mail" | "broadcast" = "mail",
+    backend: "redis" | "memory" = "memory",
+  ): Promise<void> {
+    let queueName = source;
+    let active = workerTrace(
+      {
+        ...persistedJobTrace(source, id),
+        refs: [{ kind: "email", id, role: "target" }],
+        context: { trigger: "legacy" },
+      },
+      backend,
+    );
+    if (!this.mailer.enabled && env.NODE_ENV !== "test") {
+      recordJob(this.journal, source, active, "job_skipped");
+      return;
+    }
     const started = Date.now();
-    const recorded = await this.prisma.$transaction(
-      async (tx) => {
-        // Account deletion locks the user before deleting their outbox rows.
-        // Use the same lock order and hold eligibility stable through SMTP.
-        const [broadcastRecipient] = await tx.$queryRaw<{ id: string }[]>`
+    const recorded = await this.prisma
+      .$transaction(
+        async (tx) => {
+          // Account deletion locks the user before deleting their outbox rows.
+          // Use the same lock order and hold eligibility stable through SMTP.
+          const [broadcastRecipient] = await tx.$queryRaw<{ id: string }[]>`
           SELECT recipient.id
           FROM "NotificationMail" AS mail
           JOIN "User" AS recipient ON recipient.id = mail."userId"
@@ -157,135 +245,171 @@ export class NotificationDeliveryService
             AND recipient.email = mail.message->>'to'
           FOR SHARE OF recipient
         `;
-        // Only one worker can send a row, even if a queue is reset during a send.
-        const [row] = await tx.$queryRaw<NotificationMail[]>`
+          // Only one worker can send a row, even if a queue is reset during a send.
+          const [row] = await tx.$queryRaw<NotificationMail[]>`
         SELECT * FROM "NotificationMail"
         WHERE id = ${id} AND "finishedAt" IS NULL AND "nextAttemptAt" <= NOW()
         FOR UPDATE SKIP LOCKED
       `;
-        if (!row) return;
-        const queue =
-          row.kind === "broadcast" ? QUEUE_NAMES.broadcast : QUEUE_NAMES.mail;
-        const trace = {
-          ...persistedJobTrace(queue, row.id),
-          ...(row.requestId ? { requestId: row.requestId } : {}),
-        };
-        recordJob(this.journal, queue, trace, "job_started");
+          if (!row) return;
+          const queue =
+            row.kind === "broadcast" ? QUEUE_NAMES.broadcast : QUEUE_NAMES.mail;
+          queueName = queue;
+          const trace = (active = workerTrace(
+            outboxTrace(row),
+            backend,
+            row.attempts + 1,
+            MAX_NOTIFICATION_ATTEMPTS,
+          ));
+          recordJob(this.journal, queue, trace, "job_started");
 
-        const eligible =
-          row.kind === "broadcast"
-            ? row.userId === null || broadcastRecipient?.id === row.userId
-            : await this.eligible(tx, row);
-        // An ineligible invitation was not sent: delete the row instead of
-        // leaving a finished tombstone, so a later legitimate re-stage of the
-        // same identity can deliver. Only an actual SMTP-accepted row dedupes.
-        if (row.kind === "invitation" && !eligible) {
-          await tx.notificationMail.delete({ where: { id } });
-          return { queue, trace, code: "job_skipped" as const };
-        }
-        let failedAttempts = row.attempts;
-        let terminalFailure = false;
-        if (eligible) {
-          try {
-            const accepted = await this.mailer.send(
-              row.message as unknown as SentEmail,
-              `<${id}@janosik>`,
-            );
-            if (!accepted)
-              return { queue, trace, code: "job_skipped" as const };
-          } catch (error) {
-            failedAttempts += 1;
-            const code = smtpReplyCode(error);
-            terminalFailure =
-              (code !== undefined && code >= 500 && code < 600) ||
-              failedAttempts >= MAX_NOTIFICATION_ATTEMPTS;
-            if (terminalFailure) {
-              this.logger.error({
-                event: "notification_delivery_failed",
-                attempts: failedAttempts,
-                status: code,
-              });
-            } else {
-              const delay = Math.min(
-                MAX_RETRY_DELAY_MS,
-                RETRY_DELAY_MS * 2 ** (failedAttempts - 1),
+          const eligible =
+            row.kind === "broadcast"
+              ? row.userId === null || broadcastRecipient?.id === row.userId
+              : await this.eligible(tx, row);
+          // An ineligible invitation was not sent: delete the row instead of
+          // leaving a finished tombstone, so a later legitimate re-stage of the
+          // same identity can deliver. Only an actual SMTP-accepted row dedupes.
+          if (row.kind === "invitation" && !eligible) {
+            await tx.notificationMail.delete({ where: { id } });
+            return { queue, trace, code: "job_skipped" as const };
+          }
+          let failedAttempts = row.attempts;
+          let terminalFailure = false;
+          if (eligible) {
+            try {
+              const accepted = await inWorker(trace, () =>
+                this.mailer.send(
+                  row.message as unknown as SentEmail,
+                  `<${id}@janosik>`,
+                ),
               );
-              await tx.notificationMail.update({
-                where: { id },
-                data: {
+              if (!accepted)
+                return { queue, trace, code: "job_skipped" as const };
+            } catch (error) {
+              failedAttempts += 1;
+              const code = smtpReplyCode(error);
+              terminalFailure =
+                (code !== undefined && code >= 500 && code < 600) ||
+                failedAttempts >= MAX_NOTIFICATION_ATTEMPTS;
+              if (terminalFailure) {
+                this.logger.error({
+                  event: "notification_delivery_failed",
                   attempts: failedAttempts,
-                  nextAttemptAt: new Date(Date.now() + delay),
-                },
-              });
-              this.logger.warn({
-                event: "notification_delivery_retry",
-                attempts: failedAttempts,
-                status: code,
-              });
-              return { queue, trace, code: "job_retry" as const };
+                  status: code,
+                });
+              } else {
+                const delay = Math.min(
+                  MAX_RETRY_DELAY_MS,
+                  RETRY_DELAY_MS * 2 ** (failedAttempts - 1),
+                );
+                await tx.notificationMail.update({
+                  where: { id },
+                  data: {
+                    attempts: failedAttempts,
+                    nextAttemptAt: new Date(Date.now() + delay),
+                  },
+                });
+                trace.context!.delayMs = delay;
+                this.logger.warn({
+                  event: "notification_delivery_retry",
+                  attempts: failedAttempts,
+                  status: code,
+                });
+                return { queue, trace, code: "job_retry" as const };
+              }
             }
           }
-        }
-        // A terminal invitation failure (550 or exhausted retries) was not
-        // accepted by SMTP. Delete it rather than finishing it, so a later
-        // legitimate resend of the same identity creates and delivers a fresh
-        // letter; only an accepted row may dedupe.
-        if (row.kind === "invitation" && terminalFailure) {
-          await tx.notificationMail.delete({ where: { id } });
-          return { queue, trace, code: "job_failed" as const };
-        }
-        const finishedAt = new Date();
-        const delivered = eligible && !terminalFailure;
-        if (row.kind === "attention" && delivered) {
-          await tx.attentionNotification.updateMany({
-            where: { attentionMailId: id, emailedAt: null },
-            data: { emailedAt: finishedAt },
-          });
-        }
-        // A terminal digest keeps its reservations until attention retention
-        // removes them; otherwise the next run would retry the same events.
-        if (row.kind === "digest" && !terminalFailure) {
-          await tx.attentionNotification.updateMany({
-            where: { digestMailId: id, digestedAt: null },
+          // A terminal invitation failure (550 or exhausted retries) was not
+          // accepted by SMTP. Delete it rather than finishing it, so a later
+          // legitimate resend of the same identity creates and delivers a fresh
+          // letter; only an accepted row may dedupe.
+          if (row.kind === "invitation" && terminalFailure) {
+            await tx.notificationMail.delete({ where: { id } });
+            return { queue, trace, code: "job_failed" as const };
+          }
+          const finishedAt = new Date();
+          const delivered = eligible && !terminalFailure;
+          if (row.kind === "attention" && delivered) {
+            await tx.attentionNotification.updateMany({
+              where: { attentionMailId: id, emailedAt: null },
+              data: { emailedAt: finishedAt },
+            });
+          }
+          // A terminal digest keeps its reservations until attention retention
+          // removes them; otherwise the next run would retry the same events.
+          if (row.kind === "digest" && !terminalFailure) {
+            await tx.attentionNotification.updateMany({
+              where: { digestMailId: id, digestedAt: null },
+              data: {
+                digestMailId: null,
+                ...(delivered ? { digestedAt: finishedAt } : {}),
+              },
+            });
+          }
+          await tx.notificationMail.update({
+            where: { id },
             data: {
-              digestMailId: null,
-              ...(delivered ? { digestedAt: finishedAt } : {}),
+              finishedAt,
+              ...(terminalFailure
+                ? { failedAt: finishedAt, attempts: failedAttempts }
+                : {}),
+              message: Prisma.DbNull,
+              userId: null,
+              requestId: null,
+              boardIds: [],
             },
           });
-        }
-        await tx.notificationMail.update({
-          where: { id },
-          data: {
-            finishedAt,
-            ...(terminalFailure
-              ? { failedAt: finishedAt, attempts: failedAttempts }
-              : {}),
-            message: Prisma.DbNull,
-            userId: null,
-            requestId: null,
-            boardIds: [],
-          },
-        });
-        return {
-          queue,
-          trace,
-          code: terminalFailure
-            ? ("job_failed" as const)
-            : delivered
-              ? ("job_completed" as const)
-              : ("job_skipped" as const),
-        };
-      },
-      { timeout: 45_000 },
-    );
-    if (recorded)
+          return {
+            queue,
+            trace,
+            code: terminalFailure
+              ? ("job_failed" as const)
+              : delivered
+                ? ("job_completed" as const)
+                : ("job_skipped" as const),
+          };
+        },
+        { timeout: 45_000 },
+      )
+      .catch((error: unknown) => {
+        recordJob(
+          this.journal,
+          queueName,
+          active,
+          "job_failed",
+          Date.now() - started,
+        );
+        throw error;
+      });
+    if (!recorded) {
+      recordJob(
+        this.journal,
+        source,
+        active,
+        "job_duplicate",
+        Date.now() - started,
+      );
+      return;
+    }
+    if (
+      recorded.code === "job_completed" &&
+      (recorded.trace.context?.attempt ?? 1) > 1
+    )
       recordJob(
         this.journal,
         recorded.queue,
         recorded.trace,
-        recorded.code,
+        "job_recovered",
         Date.now() - started,
       );
+    recordJob(
+      this.journal,
+      recorded.queue,
+      recorded.trace,
+      recorded.code,
+      Date.now() - started,
+    );
   }
 
   private async eligible(

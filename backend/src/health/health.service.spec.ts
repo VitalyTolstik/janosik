@@ -88,7 +88,7 @@ describe("HealthService", () => {
 });
 
 it("reports one dependency loss and recovery per service with no connection details", async () => {
-  const push = jest.fn();
+  const push = jest.fn<JournalService["push"]>();
   let down = true;
   const prisma = {
     ping: async () => {

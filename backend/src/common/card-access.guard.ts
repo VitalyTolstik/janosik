@@ -3,6 +3,7 @@ import {
   Injectable,
   type ExecutionContext,
 } from "@nestjs/common";
+import { noteEntity } from "./journal-entities";
 import { Reflector } from "@nestjs/core";
 import { ApiTokenService } from "@/auth/api-token.service";
 import { isWriteMethod } from "@/auth/agent-pause";
@@ -23,6 +24,7 @@ import { GuardedRequest, MembershipGuard } from "./membership.guard";
  */
 @Injectable()
 export class CardAccessGuard extends MembershipGuard {
+  private readonly parentCard = new WeakMap<GuardedRequest, string>();
   constructor(
     reflector: Reflector,
     prisma: PrismaService,
@@ -51,7 +53,20 @@ export class CardAccessGuard extends MembershipGuard {
       user,
       boardId,
     );
-    if (!allowed || !isWriteMethod(request.method)) return allowed;
+    if (!allowed) return false;
+    noteEntity(
+      "card",
+      this.parentCard.get(request) ?? request.params?.cardId,
+      request.params?.cardId ? "target" : "parent",
+      boardId,
+    );
+    // A card-scoped revisions URL still has to verify that the comment
+    // belongs to that card. Only the single-ID routes resolved it here.
+    if (!request.params?.cardId) {
+      noteEntity("comment", request.params?.commentId, "target", boardId);
+      noteEntity("attachment", request.params?.attachmentId, "target", boardId);
+    }
+    if (!isWriteMethod(request.method)) return true;
     const board = await this.prisma.board.findFirst({
       where: { id: boardId, deletedAt: null },
       select: { archivedAt: true },
@@ -79,6 +94,7 @@ export class CardAccessGuard extends MembershipGuard {
       const comment = await this.prisma.comment.findFirst({
         where: { id: commentId, deletedAt: null },
         select: {
+          cardId: true,
           card: {
             select: {
               deletedAt: true,
@@ -97,6 +113,7 @@ export class CardAccessGuard extends MembershipGuard {
         comment.card.column.deletedAt !== null
       )
         return undefined;
+      this.parentCard.set(request, comment.cardId);
       return comment.card.column.boardId;
     }
 
@@ -108,12 +125,14 @@ export class CardAccessGuard extends MembershipGuard {
       const attachment = await this.prisma.attachment.findFirst({
         where: { id: attachmentId },
         select: {
+          cardId: true,
           card: {
             select: { deletedAt: true, column: { select: { boardId: true } } },
           },
         },
       });
       if (!attachment || attachment.card.deletedAt !== null) return undefined;
+      this.parentCard.set(request, attachment.cardId);
       return attachment.card.column.boardId;
     }
 

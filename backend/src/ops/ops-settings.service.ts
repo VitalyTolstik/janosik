@@ -1,3 +1,5 @@
+import { currentJournalCapture } from "@/common/request-context";
+import { noteFacts } from "@/common/journal-entities";
 import { Injectable } from "@nestjs/common";
 import type {
   AdminOpsSettingsDto,
@@ -117,7 +119,14 @@ export class OpsSettingsService {
     if (dto.reminderLeadHours !== undefined)
       data.reminderLeadHours = dto.reminderLeadHours;
 
-    await this.prisma.opsSettings.upsert({
+    if (currentJournalCapture()) {
+      const before = await this.prisma.opsSettings
+        .findUnique({ where: { id: SINGLETON }, select: { updatedAt: true } })
+        .catch(() => undefined);
+      if (before !== undefined)
+        noteFacts({ versionBefore: before?.updatedAt?.getTime() ?? 0 });
+    }
+    const saved = await this.prisma.opsSettings.upsert({
       where: { id: SINGLETON },
       create: {
         id: SINGLETON,
@@ -131,6 +140,23 @@ export class OpsSettingsService {
         updatedBy,
       },
       update: data,
+    });
+    noteFacts({
+      versionAfter: saved?.updatedAt?.getTime(),
+      change: "updated",
+      changedFields: [
+        ...(dto.maintenanceMode !== undefined ||
+        dto.maintenanceMessage !== undefined
+          ? ["maintenance" as const]
+          : []),
+        ...(dto.retentionDays !== undefined ? ["retention" as const] : []),
+        ...(dto.perUserRateLimit !== undefined ? ["throttle" as const] : []),
+        ...(dto.maintenanceIntervalMinutes !== undefined ||
+        dto.digestIntervalHours !== undefined ||
+        dto.reminderLeadHours !== undefined
+          ? ["schedule" as const]
+          : []),
+      ],
     });
     this.invalidate();
     return this.get();

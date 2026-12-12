@@ -1366,3 +1366,71 @@ model NotificationMail {
   @@index([finishedAt, nextAttemptAt, id])
   @@index([userId])
 }
+
+// EP-16. Compact lifetime history is separate from rotating technical detail.
+// attempt is generated locally even when a trusted proxy supplies the request ID.
+model JournalAttempt {
+  seq BigInt @id @default(autoincrement())
+  attempt String @unique @db.Uuid
+  requestId String @db.VarChar(128)
+  startedAt DateTime @default(now())
+  event String @db.VarChar(64)
+  method String? @db.VarChar(8)
+  route String? @db.VarChar(128)
+  source String @default("api") @db.VarChar(12)
+  level String @default("info") @db.VarChar(8)
+  outcome String @default("pending") @db.VarChar(16)
+  actor String? @db.VarChar(16)
+  code String? @db.VarChar(64)
+  status Int?
+  durationMs Int?
+  links JournalRelation[]
+  delivery String @default("disabled") @db.VarChar(12)
+  schemaVersion Int @default(1)
+  queued JournalDelivery?
+  steps Json?
+  parentRequestId String? @db.VarChar(128)
+  clientPair String? @db.VarChar(64)
+
+  @@index([clientPair, source])
+
+  @@index([parentRequestId, seq])
+
+  @@index([requestId, seq])
+  @@index([startedAt])
+}
+
+// Rows are removed only after the collector acknowledges the entire batch.
+model JournalDelivery {
+  id String @id @db.Uuid
+  attempt JournalAttempt @relation(fields:[id], references:[attempt], onDelete:Cascade)
+  record Json
+  due DateTime @default(now())
+  tries Int @default(0)
+
+  @@index([due, id])
+}
+
+model JournalRegistry {
+  id Int @id
+  startedAt DateTime @default(now())
+  namespace String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  checkpoint String @default("0:0:0") @db.VarChar(60)
+  gap Boolean @default(false)
+  queued Int @default(0)
+  rejected BigInt @default(0)
+}
+
+model JournalRelation {
+  seq BigInt
+  attempt JournalAttempt @relation(fields: [seq], references: [seq], onDelete: Cascade)
+  kind String @db.VarChar(24)
+  ref String @db.VarChar(64)
+  boardId String @default("") @db.VarChar(64)
+  role String @db.VarChar(16)
+  key String? @db.VarChar(32)
+
+  @@id([seq, kind, ref, boardId, role])
+  @@index([kind, ref, seq])
+  @@index([kind, key, boardId])
+}

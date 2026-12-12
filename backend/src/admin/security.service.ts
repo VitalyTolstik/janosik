@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ForbiddenException,
@@ -350,6 +351,7 @@ export class SecurityService {
     ) {
       throw new UnauthorizedException("Enrollment token is invalid");
     }
+    noteFacts({ authMethod: "totp" });
     const staged = payload.secret;
     if (!this.verifyCode(staged, code)) {
       throw new UnauthorizedException("Invalid code");
@@ -381,7 +383,7 @@ export class SecurityService {
         where: { id: admin.id },
         data: { totpSecretEnc: encryptSecret(staged), totpEnabled: true },
       });
-      await tx.adminAuditLog.create({
+      const audit = await tx.adminAuditLog.create({
         data: {
           adminId: admin.id,
           adminEmail: admin.email,
@@ -393,6 +395,7 @@ export class SecurityService {
           details: { replaced: current.totpEnabled },
         },
       });
+      noteEntity("audit", audit?.id, "target");
       return current.totpEnabled;
     });
     // The audit row was written inside the transaction instead of through
@@ -401,6 +404,12 @@ export class SecurityService {
     this.admin.invalidateMetrics();
     // The replay map is keyed by admin, not by secret: a fresh factor must not
     // be rejected just because the old code was used in the same time step.
+    noteFacts({
+      authMethod: "totp",
+      phase: "verified",
+      change: "updated",
+      changedFields: ["security"],
+    });
     this.lastTotpStep.delete(admin.id);
     return { totpEnabled: true, replaced };
   }
@@ -461,6 +470,7 @@ export class SecurityService {
       select: { ipAllowlist: true },
     });
     if (!master) throw new NotFoundException("Master not found");
+    noteEntity("admin", adminId, "target");
     return master;
   }
 
@@ -486,11 +496,13 @@ export class SecurityService {
         `The allowlist must include your current address (${callerIp ?? "unknown"})`,
       );
     }
-    return this.prisma.adminUser.update({
+    const saved = await this.prisma.adminUser.update({
       where: { id: adminId },
       data: { ipAllowlist: allowlist },
       select: { ipAllowlist: true },
     });
+    noteFacts({ change: "updated", changedFields: ["access"] });
+    return saved;
   }
 
   // ------------------------------------------------------------------- dto
@@ -537,7 +549,13 @@ export class SecurityService {
         where: { id: admin.id },
         data: { totpEnabled: false, totpSecretEnc: null },
       });
-    }
+      noteFacts({
+        change: "updated",
+        changedFields:
+          dto.ipAllowlist === undefined ? ["security"] : ["access", "security"],
+      });
+    } else if (dto.ipAllowlist === undefined)
+      noteFacts({ change: "unchanged" });
     return this.get(admin);
   }
 

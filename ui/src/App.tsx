@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   createBrowserRouter,
@@ -43,10 +42,6 @@ import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { DataSafetyBanner } from "@/components/DataSafetyBanner";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import {
-  failureDiagnostics,
-  type FailureDiagnostics,
-} from "@/utils/failure-diagnostics";
 import { RouteErrorScreen } from "@/components/errors/ErrorScreen";
 import { WorkspaceUnavailable } from "@/components/errors/WorkspaceUnavailable";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
@@ -408,7 +403,7 @@ function BoardKeyRoute({
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  const [unavailable, setUnavailable] = useState<FailureDiagnostics>();
+  const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const usesCardApi = target === "card" && isApiEnabled();
   const localId =
@@ -427,7 +422,7 @@ function BoardKeyRoute({
 
   useEffect(() => {
     let cancelled = false;
-    const finish = (id: string | undefined, requestId?: string) => {
+    const finish = (id: string | undefined) => {
       if (cancelled) return;
       const params = new URLSearchParams(location.search);
       params.delete(target === "card" ? CARD_KEY_PARAM : EPIC_KEY_PARAM);
@@ -438,8 +433,7 @@ function BoardKeyRoute({
         const message = t(
           target === "card" ? "card.notFound" : "epic.notFound",
         );
-        if (requestId) toast.error(message, { supportCode: requestId });
-        else toast.error(message);
+        toast.error(message);
       }
       navigate(
         {
@@ -460,9 +454,9 @@ function BoardKeyRoute({
             error instanceof ApiError &&
             (error.status === 403 || error.status === 404)
           ) {
-            finish(undefined, error.requestId);
+            finish(undefined);
           } else {
-            setUnavailable(failureDiagnostics(error));
+            setUnavailable(true);
           }
         },
       );
@@ -488,9 +482,8 @@ function BoardKeyRoute({
   return unavailable ? (
     <WorkspaceUnavailable
       reason="boards"
-      failure={unavailable}
       onRetry={() => {
-        setUnavailable(undefined);
+        setUnavailable(false);
         setAttempt((previous) => previous + 1);
       }}
     />
@@ -506,12 +499,7 @@ function BoardKeyRoute({
  */
 function BoardNotices() {
   const { t } = useI18n();
-  const {
-    recoveryNotice,
-    recoveryRequestId,
-    reconnecting,
-    dismissRecoveryNotice,
-  } = useBoard();
+  const { recoveryNotice, reconnecting, dismissRecoveryNotice } = useBoard();
   const title =
     recoveryNotice === "access"
       ? t("board.accessRevoked")
@@ -557,9 +545,7 @@ function BoardNotices() {
                 </Button>
               ) : undefined
             }
-          >
-            <SupportCode requestId={recoveryRequestId} />
-          </RecoveryNotice>
+          />
         ) : null}
         <UpdatePrompt variant="inline" />
       </NoticeStack>
@@ -578,7 +564,7 @@ function BoardNotices() {
  * empty board list (TASK-29).
  */
 function BoardShell() {
-  const { syncStatus, syncFailure } = useBoard();
+  const { syncStatus } = useBoard();
 
   if (syncStatus === "loading") {
     return (
@@ -595,7 +581,6 @@ function BoardShell() {
         <BoardNotices />
         <WorkspaceUnavailable
           reason={syncStatus === "maintenance" ? "maintenance" : "boards"}
-          failure={syncFailure}
           onRetry={() => window.location.reload()}
         />
       </>
@@ -812,7 +797,7 @@ function AuthenticatedOAuthNotice() {
   const navigate = useNavigate();
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (!params.has("authError")) return;
+    if (!params.has("authError") && !params.has("authRequestId")) return;
     const authError = params.get("authError");
     if (authError === "oauth_failed" || authError === "oauth_busy") {
       toast.error(
@@ -823,7 +808,6 @@ function AuthenticatedOAuthNotice() {
         ),
         {
           key: "oauth-failure",
-          supportCode: params.get("authRequestId") ?? undefined,
         },
       );
     }
@@ -842,7 +826,7 @@ function AuthenticatedOAuthNotice() {
 }
 
 function AppGate() {
-  const { status, user, bootError, bootRequestId } = useAuth();
+  const { status, user, bootError } = useAuth();
   const location = useLocation();
   // Read the returning-profile hint once per app mount; a full reload is the
   // only way back to `boot`, so it cannot change while this gate is mounted.
@@ -908,7 +892,6 @@ function AppGate() {
       ) : (
         <BootUnavailable
           reason={bootError ?? "server"}
-          requestId={bootRequestId}
           onRetry={() => window.location.reload()}
         />
       )}

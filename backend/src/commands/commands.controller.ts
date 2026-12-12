@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   Body,
   Controller,
@@ -36,7 +37,11 @@ import {
   normalizeIdempotencyKey,
 } from "@/common/idempotency.service";
 import { MembershipGuard } from "@/common/membership.guard";
-import { commandContext, markRequestLog } from "@/common/request-log";
+import {
+  commandContext,
+  commandResult,
+  markRequestLog,
+} from "@/common/request-log";
 import { env } from "@/config/env";
 import { sseHardLimitBytes } from "@/realtime/sse-frames";
 import { CommandsService } from "./commands.service";
@@ -96,6 +101,7 @@ export class CommandsController {
         principal,
         ...(approvalId !== undefined ? { approvalId } : {}),
       });
+      commandResult(res, dto.action.cardId ?? dto.action.newCardId, response);
       // TASK-166.7/166.10: the structured request log attributes an operation
       // to its run from this response header; no run means no header.
       if (response.runId !== undefined && response.runId !== null) {
@@ -133,6 +139,21 @@ export class CommandsController {
         };
       },
     });
+    if (outcome.replayed) {
+      // The REST key covers both card IDs, but not commandId or timestamps.
+      // A reducer no-op returns no version for a new card.
+      noteFacts({ change: "replayed" });
+      const copy = outcome.resourceId;
+      if (
+        copy &&
+        copy === action.newCardId &&
+        Number.isSafeInteger(outcome.body.versions?.["card:" + copy])
+      ) {
+        noteEntity("card", action.cardId, "source", id);
+        noteEntity("card", copy, "target", id);
+      }
+      commandResult(res, action.cardId, outcome.body);
+    }
     return outcome.body;
   }
 

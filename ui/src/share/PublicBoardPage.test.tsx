@@ -96,6 +96,27 @@ afterEach(() => {
 });
 
 describe("PublicBoardPage", () => {
+  it("offers a working retry for a failed public link without exposing support data", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { message: "private-message", requestId: "share-body-id" },
+          { status: 500, headers: { "X-Request-Id": "share-header-id" } },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json(dto()));
+    vi.stubGlobal("fetch", fetch);
+    renderPage("snaptok");
+    const panel = await screen.findByTestId("share-unavailable");
+    expect(panel.querySelector("details, summary, code")).toBeNull();
+    expect(panel.innerHTML).not.toMatch(
+      /private-message|share-body-id|share-header-id|support code/i,
+    );
+    await userEvent.click(within(panel).getByRole("button"));
+    expect(await screen.findByText("Read me")).toBeVisible();
+  });
+
   it("shows a busy board skeleton while the payload is in flight", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

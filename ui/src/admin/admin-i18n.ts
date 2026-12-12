@@ -536,7 +536,7 @@ const en = {
   "admin.journal.code.unavailable": "Service unavailable",
   "admin.journal.code.internalError": "Server error",
   "admin.journal.subtitle":
-    "Trace support codes through API, MCP, browser, and proxy events.",
+    "Find the history of an object or trace a request across the API, MCP, browser and proxy.",
   "admin.journal.supportCode": "Support code",
   "admin.journal.pasteCode": "Paste a support code",
   "admin.journal.search": "Search",
@@ -2403,7 +2403,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.journal.code.unavailable": "Сервис недоступен",
   "admin.journal.code.internalError": "Ошибка сервера",
   "admin.journal.subtitle":
-    "Диагностика событий API, MCP, браузера и прокси по кодам поддержки.",
+    "История объектов и поиск запросов в событиях API, MCP, браузера и прокси.",
   "admin.journal.supportCode": "Код для поддержки",
   "admin.journal.pasteCode": "Вставьте код для поддержки",
   "admin.journal.search": "Найти",

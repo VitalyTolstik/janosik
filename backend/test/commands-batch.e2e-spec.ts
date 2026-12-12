@@ -7,6 +7,8 @@ import { COMMAND_BATCH_MAX, boardReducer } from "@janosik/shared";
 import request from "supertest";
 import { AppModule } from "@/app.module";
 import "@/config/env";
+import { RequestLogService } from "@/common/request-log";
+import { JournalHistoryService } from "@/common/journal-history.service";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { stripAttribution } from "./support/attribution";
@@ -183,6 +185,27 @@ describe("Commands batch API (e2e)", () => {
     ).expect(200);
     const results = res.body.results as CommandResponse[];
     expect(results).toHaveLength(actions.length);
+    await app.get(JournalHistoryService).flush();
+    const recorded = await prisma.journalAttempt.findFirstOrThrow({
+      where: { requestId: res.headers["x-request-id"] },
+      include: { links: true },
+    });
+    expect(recorded.outcome).toBe("changed");
+    expect(recorded.steps).toEqual(
+      actions.map((action) =>
+        expect.objectContaining({ type: action.type, outcome: "changed" }),
+      ),
+    );
+    expect(recorded.links).toContainEqual(
+      expect.objectContaining({ kind: "card", ref: cardId }),
+    );
+    expect(recorded.links).toContainEqual(
+      expect.objectContaining({
+        kind: "user",
+        ref: expect.stringMatching(/^ref_[0-9a-f]{40}$/),
+      }),
+    );
+    expect(JSON.stringify(recorded.steps)).not.toMatch(/Batched card|hello/);
     // The batch's commands are ordered: each `seq` is higher than the last.
     for (let i = 1; i < results.length; i += 1) {
       expect(results[i]!.seq).toBeGreaterThan(results[i - 1]!.seq);
@@ -212,7 +235,7 @@ describe("Commands batch API (e2e)", () => {
 
     const commandsBefore = await prisma.command.count({ where: { boardId } });
 
-    await postBatch(boardId, [
+    const rejected = await postBatch(boardId, [
       item(
         scoped(boardId, {
           type: "ADD_CARD",
@@ -232,12 +255,119 @@ describe("Commands batch API (e2e)", () => {
       ),
     ]).expect(400);
 
+    await app.get(JournalHistoryService).flush();
+    const recorded = await prisma.journalAttempt.findFirstOrThrow({
+      where: { requestId: rejected.headers["x-request-id"] },
+      include: { links: true },
+    });
+    expect(recorded.outcome).toBe("failed");
+    expect(recorded.steps).toMatchObject([
+      { type: "ADD_CARD", outcome: "rolled_back" },
+      { type: "SET_CARD_ASSIGN", outcome: "rejected" },
+    ]);
+    expect(recorded.links.some((link) => link.ref === cardId)).toBe(false);
+    for (const step of recorded.steps as { command: string }[]) {
+      const history = await app.get(JournalHistoryService).list({
+        kind: "command",
+        value: step.command,
+        boardId,
+        mode: "failures",
+      });
+      expect(history.records).toMatchObject([
+        { requestId: recorded.requestId, outcome: "failed" },
+      ]);
+    }
     const after = await getAggregate(boardId);
     expect(after.cards[cardId]).toBeUndefined();
     // The rejected batch wrote nothing — not even its first command.
     expect(await prisma.command.count({ where: { boardId } })).toBe(
       commandsBefore,
     );
+  });
+
+  it("records the failing card's version without leaking an earlier tentative result", async () => {
+    const boardId = await createBoard("Conflicting batch");
+    const columnId = randomUUID();
+    await addColumn(boardId, columnId, "Todo");
+    const first = randomUUID();
+    const second = randomUUID();
+    await postBatch(
+      boardId,
+      [first, second].map((newCardId) =>
+        item(
+          scoped(boardId, {
+            type: "ADD_CARD",
+            newCardId,
+            columnId,
+            title: "Test",
+          }),
+        ),
+      ),
+    ).expect(200);
+    const { version } = await prisma.card.findUniqueOrThrow({
+      where: { id: second },
+      select: { version: true },
+    });
+    const commands = [
+      item(
+        scoped(boardId, {
+          type: "SET_CARD_PRIORITY",
+          cardId: first,
+          priority: "high",
+        }),
+      ),
+      {
+        ...item(
+          scoped(boardId, {
+            type: "UPDATE_CARD",
+            cardId: second,
+            title: "New",
+          }),
+        ),
+        ifMatchVersions: { ["card:" + second]: version + 1 },
+      },
+    ];
+    const res = await postBatch(boardId, commands).expect(409);
+    const requestId = res.headers["x-request-id"];
+    await app.get(JournalHistoryService).flush();
+    const recorded = await prisma.journalAttempt.findFirstOrThrow({
+      where: { requestId },
+    });
+    expect(recorded.steps).toEqual([
+      {
+        type: "SET_CARD_PRIORITY",
+        command: commands[0]!.commandId,
+        outcome: "rolled_back",
+      },
+      {
+        type: "UPDATE_CARD",
+        command: commands[1]!.commandId,
+        outcome: "rejected",
+        expected: version + 1,
+        version,
+        checks: [
+          {
+            kind: "card",
+            ref: second,
+            expected: version + 1,
+            current: version,
+          },
+        ],
+      },
+    ]);
+    const entry = app
+      .get(RequestLogService)
+      .recentEntries()
+      .find((row) => row.requestId === requestId);
+    expect(entry?.context).toMatchObject({
+      index: 1,
+      change: "rolled_back",
+      expectedVersion: version + 1,
+      currentVersion: version,
+      boardVersion: res.body.currentVersion,
+    });
+    expect(entry?.context).not.toHaveProperty("changedFields");
+    expect(entry?.context).not.toHaveProperty("affected");
   });
 
   it("rejects a no-op create before follow-up edits can touch an existing card", async () => {

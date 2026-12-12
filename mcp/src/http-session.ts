@@ -126,7 +126,10 @@ export class SessionManager {
    * Reserve and connect a session for a token. The session becomes visible
    * under its id only after the initialize request succeeds.
    */
-  async open(token: string): Promise<OpenSessionResult> {
+  async open(
+    token: string,
+    requestId: string = randomUUID(),
+  ): Promise<OpenSessionResult> {
     if (this.closed) return { ok: false, reason: "closed" };
     if (this.count() >= this.maxSessions) {
       return { ok: false, reason: "session_limit" };
@@ -154,6 +157,7 @@ export class SessionManager {
         this.sessions.set(sessionId, session);
         this.pending.delete(session);
         this.logger.info("session_opened", {
+          requestId,
           sessions: this.sessions.size,
         });
       },
@@ -192,7 +196,10 @@ export class SessionManager {
       session.closed = true;
       session.initializing = false;
       await transport.close().catch(() => undefined);
-      this.logger.error("session_open_failed", { code: "transport_failed" });
+      this.logger.error("session_open_failed", {
+        requestId,
+        code: "transport_failed",
+      });
       throw error;
     }
     return { ok: true, session };
@@ -227,7 +234,11 @@ export class SessionManager {
     session.lastSeenAt = this.now();
   }
 
-  private detach(session: GatewaySession, reason: string): void {
+  private detach(
+    session: GatewaySession,
+    reason: string,
+    requestId: string = randomUUID(),
+  ): void {
     this.pending.delete(session);
     if (session.id !== null && this.sessions.get(session.id) === session) {
       this.sessions.delete(session.id);
@@ -235,20 +246,28 @@ export class SessionManager {
     if (session.closed) return;
     session.closed = true;
     this.logger.info("session_closed", {
+      requestId,
       reason,
       ageMs: this.now() - session.createdAt,
     });
   }
 
   /** Close one session and release its server and transport. */
-  async close(session: GatewaySession, reason: string): Promise<void> {
+  async close(
+    session: GatewaySession,
+    reason: string,
+    requestId: string = randomUUID(),
+  ): Promise<void> {
     const wasClosed = session.closed;
-    this.detach(session, reason);
+    this.detach(session, reason, requestId);
     if (wasClosed) return;
     try {
       await session.server.close();
     } catch {
-      this.logger.debug("session_close_failed", { code: "transport_failed" });
+      this.logger.warn("session_close_failed", {
+        requestId,
+        code: "transport_failed",
+      });
       await session.transport.close().catch(() => undefined);
     }
   }

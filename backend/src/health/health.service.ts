@@ -1,3 +1,5 @@
+import { bootId, release, parentContext } from "@/common/journal-runtime";
+import { randomUUID } from "node:crypto";
 import {
   HttpException,
   HttpStatus,
@@ -131,8 +133,18 @@ export class HealthService implements OnModuleDestroy {
                   report[dependency] === "down"
                     ? "dependency_unavailable"
                     : "dependency_recovered",
-                release: process.env.GIT_COMMIT,
-                runId: process.env.JANOSIK_BOOT_ID,
+                release,
+                runId: bootId,
+                requestId: randomUUID(),
+                durationMs: Date.now() - now,
+                context: {
+                  ...parentContext(),
+                  stage: "service",
+                  bootId,
+                  dependency: dependency === "db" ? "postgres" : "redis",
+                  timeoutMs:
+                    dependency === "redis" ? REDIS_PING_TIMEOUT_MS : undefined,
+                },
               });
             }
           }

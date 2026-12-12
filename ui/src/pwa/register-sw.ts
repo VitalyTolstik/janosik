@@ -1,3 +1,4 @@
+import { beginAttempt } from "@/utils/client-transport";
 /**
  * Registers the PWA service worker. Production-only and no-op when the
  * environment (or browser) does not support service workers, so dev
@@ -20,7 +21,10 @@
  * waiting worker on every focus, so a dismissed banner kept coming back;
  * only a *different* waiting worker (a newer deploy) is news again.
  */
-import { recordBrowserIncident } from "@/utils/browser-diagnostics";
+import {
+  recordBrowserIncident,
+  receiveBrowserIncident,
+} from "@/utils/browser-diagnostics";
 
 export const UPDATE_EVENT = "janosik:update-available";
 
@@ -58,6 +62,8 @@ export function registerServiceWorker(): void {
     return;
   }
   navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data?.type === "JANOSIK_DIAGNOSTIC")
+      receiveBrowserIncident(event.data.row);
     if (event.data?.type === "JANOSIK_PRECACHE_FAILED")
       recordBrowserIncident("browser.pwa_precache");
   });
@@ -102,9 +108,16 @@ export function registerServiceWorker(): void {
       });
   });
 
+  const registrationAttempt = beginAttempt({ requestType: "asset" });
   navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)
     .then((registration) => {
+      const drain = () =>
+        registration.active?.postMessage({
+          type: "JANOSIK_DIAGNOSTICS_PENDING",
+        });
+      drain();
+      window.addEventListener("online", drain);
       const checkWaiting = (): void => {
         const waiting = registration.waiting;
         if (waiting && navigator.serviceWorker.controller) {
@@ -134,11 +147,12 @@ export function registerServiceWorker(): void {
       // refresh announces only a new/different waiting worker — a dismissed
       // banner stays dismissed (TASK-156 review).
       const refresh = (): void => {
+        const updateAttempt = beginAttempt({ requestType: "asset" });
         void registration
           .update()
           .then(() => checkWaiting())
           .catch(() => {
-            recordBrowserIncident("browser.pwa_update");
+            recordBrowserIncident("browser.pwa_update", updateAttempt);
           });
       };
       window.addEventListener("focus", refresh);
@@ -147,7 +161,7 @@ export function registerServiceWorker(): void {
       });
     })
     .catch(() => {
-      recordBrowserIncident("browser.pwa_registration");
+      recordBrowserIncident("browser.pwa_registration", registrationAttempt);
     });
 }
 
@@ -173,7 +187,10 @@ export function applyServiceWorkerUpdate(): void {
     .then((registration) => {
       const waiting = registration?.waiting;
       if (!waiting) {
-        void registration?.update().catch(() => undefined);
+        const updateAttempt = beginAttempt({ requestType: "asset" });
+        void registration?.update().catch(() => {
+          recordBrowserIncident("browser.pwa_update", updateAttempt);
+        });
         return;
       }
       activateWaitingWorker(waiting);

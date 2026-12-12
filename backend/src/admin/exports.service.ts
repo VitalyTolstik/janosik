@@ -1,7 +1,11 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { JournalService } from "@/common/journal.service";
 import {
   jobTrace,
-  recordJob,
+  jobTarget,
+  jobFacts,
+  wireTrace,
+  enqueueJob,
   runJob,
   type JobTrace,
   type JobOutcome,
@@ -136,6 +140,8 @@ export class ExportsService {
         select: { id: true },
       });
       if (pending) {
+        noteEntity("export", pending.id, "target");
+        noteFacts({ phase: "pending" });
         throw new ConflictException({
           message: "An export is already queued for this account",
           code: "export_in_progress",
@@ -155,9 +161,22 @@ export class ExportsService {
       });
     });
 
+    noteEntity("export", created.id, "target");
+    noteEntity("user", userId, "target");
+    noteFacts({ count: rows, change: "created" });
     if (rows <= SMALL_THRESHOLD) {
       try {
-        await this.build(created.id);
+        await runJob(
+          this.journal,
+          EXPORTS_QUEUE,
+          {
+            ...jobTrace(created.id),
+            refs: [{ kind: "user", id: userId, role: "target" }],
+          },
+          () => this.build(created.id),
+          false,
+          (outcome) => outcome,
+        );
       } catch (error) {
         // A budget refusal is not a transient failure: remove the row and
         // answer 413 instead of leaving a failed artifact behind.
@@ -195,9 +214,13 @@ export class ExportsService {
       select: { id: true, storedName: true },
     });
     if (rows.length === 0) return;
-    await this.prisma.dataExport.deleteMany({
+    const deleted = await this.prisma.dataExport.deleteMany({
       where: { id: { in: rows.map((row) => row.id) } },
     });
+    jobFacts({ removed: deleted.count });
+    if (deleted.count === rows.length)
+      for (const row of rows)
+        jobTarget({ kind: "export", id: row.id, role: "source" });
     for (const row of rows) {
       if (row.storedName) {
         await this.storage
@@ -217,7 +240,8 @@ export class ExportsService {
   }
 
   private async enqueue(exportId: string, userId: string): Promise<void> {
-    const trace = jobTrace();
+    const trace = jobTrace(exportId);
+    trace.refs = [{ kind: "user", id: userId, role: "target" }];
     const attribution = jobAttribution({
       actorType: "human",
       actorId: userId,
@@ -228,20 +252,32 @@ export class ExportsService {
           EXPORTS_JOB,
           {
             exportId,
-            trace,
+            trace: wireTrace(trace),
             ...(attribution !== undefined ? { attribution } : {}),
           },
           DEFAULT_JOB_OPTIONS,
         );
         logQueueJob(EXPORTS_QUEUE, EXPORTS_JOB, attribution);
-        recordJob(this.journal, EXPORTS_QUEUE, trace, "job_queued");
+        enqueueJob(this.journal, EXPORTS_QUEUE, trace, "redis");
         return;
       } catch {
+        enqueueJob(
+          this.journal,
+          EXPORTS_QUEUE,
+          trace,
+          "fallback",
+          "job_fallback",
+        );
         this.logger.warn({ event: "export_queue_fallback" });
       }
     }
     this.pending.push({ exportId, trace });
-    recordJob(this.journal, EXPORTS_QUEUE, trace, "job_queued");
+    enqueueJob(
+      this.journal,
+      EXPORTS_QUEUE,
+      trace,
+      trace.context?.backend ?? "memory",
+    );
     await this.drain();
   }
 
@@ -269,6 +305,7 @@ export class ExportsService {
       where: { id: exportId },
     });
     if (!row || row.status !== "pending") return "job_skipped";
+    jobTarget({ kind: "user", id: row.userId, role: "target" });
     let uncommittedPath: string | undefined;
     try {
       const bundle = await this.admin.buildUserBundle(row.userId);
@@ -291,12 +328,27 @@ export class ExportsService {
           filename: bundle.filename,
         },
       });
+      jobFacts({ phase: "ready", byteCount: size });
       uncommittedPath = undefined;
       await this.cleanupOtherReady(row.userId, exportId, row.createdAt).catch(
         () => {
           this.logger.warn({ event: "export_cleanup_failed" });
         },
       );
+      const skipped = Array.isArray(bundle.data.warnings)
+        ? bundle.data.warnings.length
+        : 0;
+      if (skipped > 0) {
+        jobFacts({ skipped, phase: "partial" });
+        this.journal?.push({
+          event: "exports.partial",
+          level: "warn",
+          code: "job_partial_failure",
+          runId: exportId,
+          context: { skipped },
+        });
+        return "job_partial_failure";
+      }
       return "job_completed";
     } catch (error) {
       if (uncommittedPath)
@@ -351,12 +403,19 @@ export class ExportsService {
     const row = await this.prisma.dataExport.findUnique({
       where: { id: exportId },
     });
+    if (row) {
+      noteEntity("export", row.id, "target");
+      noteEntity("user", row.userId, "target");
+      if (row.status === "failed" || row.status === "pending")
+        noteFacts({ phase: row.status });
+    }
     if (!row || row.status !== "ready" || !row.storedName) {
       throw new NotFoundException("Export is not ready");
     }
     // TASK-109: the TTL is enforced at download too, not only by the sweep —
     // a stale link must not keep serving a GDPR bundle.
     if (row.expiresAt.getTime() < Date.now()) {
+      noteFacts({ phase: "expired" });
       throw new GoneException("Export has expired");
     }
     const absPath = this.storage.attachmentPath(row.storedName);
@@ -366,6 +425,7 @@ export class ExportsService {
     } catch {
       throw new GoneException("Export artifact is missing");
     }
+    noteFacts({ byteCount: actualSize, phase: "ready" });
     if (Math.max(row.sizeBytes ?? 0, actualSize) > MAX_EXPORT_BUNDLE_BYTES) {
       throw new PayloadTooLargeException({
         message: "This export exceeds the account bundle limit",

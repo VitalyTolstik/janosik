@@ -474,7 +474,9 @@ describe("RunsPanel (TASK-179.5)", () => {
   it("shows loading, error and empty states, and retries the list", async () => {
     const list = vi
       .spyOn(api, "listRuns")
-      .mockRejectedValueOnce(new Error("down"))
+      .mockRejectedValueOnce(
+        new ApiError(500, { requestId: "private-run-request" }),
+      )
       .mockResolvedValueOnce([]);
     vi.spyOn(api, "listAgentSessions").mockResolvedValue([]);
     vi.spyOn(api, "listTokens").mockResolvedValue([]);
@@ -483,6 +485,8 @@ describe("RunsPanel (TASK-179.5)", () => {
     expect(
       await screen.findByText("Could not load the run history"),
     ).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("private-run-request");
+    expect(screen.queryByTestId("support-request-id")).toBeNull();
     expect(screen.getByTestId("agent-runs-error")).toHaveTextContent(
       "Retry does not drop the filters",
     );

@@ -33,6 +33,8 @@ describe("Static frontends serving (e2e)", () => {
       path.join(siteDir, "404.html"),
       "<!doctype html><title>Not found</title>",
     );
+    mkdirSync(path.join(siteDir, "docs"));
+    writeFileSync(path.join(siteDir, "docs", "index.html"), "Docs");
     mkdirSync(path.join(siteDir, "_astro"));
     writeFileSync(path.join(siteDir, "_astro", "index-abc.css"), "body{}");
 
@@ -64,6 +66,48 @@ describe("Static frontends serving (e2e)", () => {
   });
 
   const server = () => request(app.getHttpServer());
+
+  it("records every static response by support code without a raw path", async () => {
+    const logs = app.get(RequestLogService);
+    const requests = [
+      [() => server().get("/?private"), 200, "site"],
+      [() => server().head("/docs/"), 200, "docs"],
+      [() => server().get("/docs"), 301, "docs"],
+      [() => server().get("/app/s/private?lng=en"), 200, "app"],
+      [
+        () =>
+          server().get("/app/assets/index-abc.js").set("Range", "bytes=0-2"),
+        206,
+        "asset",
+      ],
+      [
+        () => server().get("/_astro/index-abc.css").set("If-None-Match", "*"),
+        304,
+        "asset",
+      ],
+      [() => server().get("/app/assets/private.js"), 404, "asset"],
+      [() => server().get("/private"), 404, "site"],
+    ] as const;
+    const ids = new Set<string>();
+    for (const [req, status, route] of requests) {
+      const response = await req().expect(status);
+      const requestId = response.headers["x-request-id"];
+      expect(requestId).toBeTruthy();
+      ids.add(requestId);
+      const records = logs
+        .recentEntries()
+        .filter((entry) => entry.requestId === requestId);
+      expect(records).toMatchObject([
+        {
+          action: "frontend.static",
+          status,
+          context: { route, stage: "static", mode: "read", cache: "off" },
+        },
+      ]);
+      expect(JSON.stringify(records)).not.toContain("private");
+    }
+    expect(ids.size).toBe(requests.length);
+  });
 
   it("serves the marketing site at the root", async () => {
     const res = await server().get("/").expect(200);
@@ -105,9 +149,9 @@ describe("Static frontends serving (e2e)", () => {
       const requestId = res.headers["x-request-id"];
       expect(requestId).toBeTruthy();
       expect(res.text).toContain('<html lang="ru">');
-      expect(res.text).toContain(
-        '<code id="support-code">' + requestId + "</code>",
-      );
+      expect(res.text).toContain("Повторить");
+      expect(res.text).not.toContain(requestId);
+      expect(res.text).not.toMatch(/support-code|clipboard|Код для поддержки/);
       expect(res.text).not.toContain("http.request.uuid");
       expect(app.get(RequestLogService).recentEntries()).toContainEqual(
         expect.objectContaining({

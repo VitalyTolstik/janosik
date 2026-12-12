@@ -6,9 +6,6 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-import { SupportDiagnostics } from "./SupportDiagnostics";
-import type { FailureDiagnostics } from "@/utils/failure-diagnostics";
-
 import "./service-fallback.css";
 
 export function ServiceFallback({
@@ -22,7 +19,6 @@ export function ServiceFallback({
   secondaryAction,
   actionLabel,
   actionIcon: ActionIcon = RefreshCw,
-  failure,
 }: {
   title: string;
   hint: string;
@@ -34,7 +30,6 @@ export function ServiceFallback({
   secondaryAction?: ReactNode;
   actionLabel?: string;
   actionIcon?: LucideIcon;
-  failure?: FailureDiagnostics;
 }) {
   const { t } = useI18n();
 
@@ -78,7 +73,6 @@ export function ServiceFallback({
             </Button>
             {secondaryAction}
           </div>
-          {failure ? <SupportDiagnostics failure={failure} /> : null}
         </div>
       </section>
     </main>

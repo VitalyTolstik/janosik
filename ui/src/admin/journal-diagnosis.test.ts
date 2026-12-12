@@ -132,3 +132,100 @@ it("distinguishes confirmed rejections, unknown results and a processing acknowl
     explain({ event: "browser.network", context: { section: "admin" } }).facts,
   ).toContainEqual(["Section", "Admin console"]);
 });
+
+it("distinguishes opposite actions without assigning old ambiguous entries to one side", () => {
+  for (const lang of ["en", "ru"] as const) {
+    const name = (route?: string) =>
+      explain(
+        { event: "admin.auth.post", context: { method: "POST", route } },
+        lang,
+      ).event;
+    const signIn = name("admin/auth/login");
+    const signOut = name("admin/auth/logout");
+    expect(signIn).toBe(
+      lang === "ru" ? "Вход в мастер-панель" : "Admin sign-in",
+    );
+    expect(signOut).toBe(
+      lang === "ru" ? "Выход из мастер-панели" : "Admin sign-out",
+    );
+    expect(
+      new Set([signIn, signOut, name(), name("admin/auth/refresh")]).size,
+    ).toBe(4);
+    for (const [a, b] of [
+      ["admin/demo/start", "admin/demo/stop"],
+      ["admin/boards/:id/archive", "admin/boards/:id/unarchive"],
+      ["admin/cards/:id/archive", "admin/cards/:id/unarchive"],
+      ["admin/users/:id/impersonate", "admin/users/:id/password/reset"],
+      ["users/me/notifications/:id/read", "users/me/notifications/:id/unread"],
+      ["boards/:id/agents/pause", "boards/:id/agents/resume"],
+      ["users/me/tokens/:id/pause", "users/me/tokens/:id/resume"],
+    ])
+      expect(name(a)).not.toBe(name(b));
+  }
+});
+
+it("keeps a board counter distinct from a verified card version", () => {
+  const versions = { expectedVersion: 4, currentVersion: 5 };
+  const info = explain({
+    code: "version_conflict",
+    context: { ...versions, boardVersion: 213 },
+  });
+  expect(info.facts).toContainEqual(["Current card version", 5]);
+  expect(info.facts).toContainEqual(["Board revision", 213]);
+  const legacy = explain({
+    code: "version_conflict",
+    context: { ...versions, currentVersion: 213 },
+  });
+  expect(legacy.facts).not.toContainEqual(["Current card version", 213]);
+  expect(legacy.why).toContain("unconfirmed");
+});
+
+it("reports preview mode, positive and negative checks and the verified caller in both locales", () => {
+  for (const lang of ["en", "ru"] as const) {
+    const preview = explain(
+      {
+        event: "boards.import_preview",
+        level: "info",
+        status: 200,
+        context: { mode: "preview", actor: "anonymous", withinLimit: false },
+      },
+      lang,
+    );
+    const apply = explain(
+      {
+        event: "boards.import",
+        level: "info",
+        status: 200,
+        context: { mode: "write", actor: "admin" },
+      },
+      lang,
+    );
+    expect(preview.event).not.toEqual(apply.event);
+    expect(preview.result).toBe(labels("preview", lang));
+    expect(preview.facts).toContainEqual([
+      labels("actor", lang),
+      labels("anonymous", lang),
+    ]);
+    expect(preview.facts).toContainEqual([
+      labels("withinLimit", lang),
+      labels("no", lang),
+    ]);
+    expect(apply.facts).toContainEqual([
+      labels("actor", lang),
+      labels("admin", lang),
+    ]);
+    const revert = explain(
+      {
+        event: "runs.revert_preview",
+        level: "info",
+        status: 200,
+        context: { mode: "preview", canRevert: true },
+      },
+      lang,
+    );
+    expect(revert.facts).toContainEqual([
+      labels("canRevert", lang),
+      labels("yes", lang),
+    ]);
+  }
+});

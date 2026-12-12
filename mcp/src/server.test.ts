@@ -1,10 +1,24 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BOARD_TEMPLATE_IDS } from "@janosik/shared";
+import {
+  BOARD_TEMPLATE_IDS,
+  LABEL_COLORS,
+  COVER_COLORS,
+} from "@janosik/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sdkFixture } from "./server-journal.fixture.js";
+import {
+  afterAll,
+  beforeAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DEFAULT_TOOLSETS, TOOLSETS, type Config } from "./config.js";
 import { createServer } from "./server.js";
@@ -32,7 +46,11 @@ function respond(
 ) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", ...headers },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Request-Id": crypto.randomUUID(),
+      ...headers,
+    },
   });
 }
 
@@ -654,6 +672,20 @@ async function fakeApi(
   searchParams: URLSearchParams,
   headers: Record<string, string>,
 ): Promise<Response> {
+  if (path === "/agent-diagnostics/logs") {
+    return respond({
+      records: [
+        {
+          time: 1,
+          source: "mcp",
+          event: "upstream_response",
+          status: 200,
+          requestId: "own-code",
+        },
+      ],
+      ...(!searchParams.has("cursor") ? { nextCursor: "a".repeat(66) } : {}),
+    });
+  }
   const readyMatch = /^\/boards\/([^/]+)\/ready$/.exec(path);
   if (readyMatch && method === "GET") {
     if (readyEndpointMissing) return respond({ message: "not found" }, 404);
@@ -1476,23 +1508,34 @@ function firstText(result: unknown): string {
   return blocks[0]?.text ?? "";
 }
 
+let diagnostics: Awaited<ReturnType<typeof sdkFixture>>;
+beforeAll(async () => {
+  diagnostics = await sdkFixture();
+});
+afterAll(async () => {
+  await diagnostics?.finish();
+});
+
 async function connect(overrides: Partial<Config> = {}) {
-  const server = createServer({
-    url: "http://api.test",
-    token: "jnk_test",
-    appBase: "",
-    allowFs: false,
-    fsRoot: null,
-    toolsets: new Set(TOOLSETS),
-    readOnly: false,
-    ...overrides,
-  });
+  const server = createServer(
+    {
+      url: "http://api.test",
+      token: "jnk_test",
+      appBase: "",
+      allowFs: false,
+      fsRoot: null,
+      toolsets: new Set(TOOLSETS),
+      readOnly: false,
+      ...overrides,
+    },
+    { logger: diagnostics.logger },
+  );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(clientTransport);
-  return client;
+  return diagnostics.watch(client);
 }
 
 beforeEach(() => {
@@ -1558,7 +1601,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await diagnostics.verify();
+});
 
 describe("janosik MCP server", () => {
   it("preserves board-wide progress and WIP when reading one epic", async () => {
@@ -2454,6 +2500,207 @@ describe("janosik MCP server", () => {
     expect(result.isError).toBe(true);
     expect(firstText(result)).toMatch(/JANOSIK_MCP_ALLOW_FS/);
     await client.close();
+  });
+
+  it("continues an own diagnostic lookup across JSON and markdown pages", async () => {
+    const client = await connect();
+    const name = "janosik_find_own_logs",
+      requestId = "own-code";
+    const first = await client.callTool({
+      name,
+      arguments: { requestId, response_format: "markdown" },
+    });
+    expect(firstText(first)).toContain("nextCursor: " + "a".repeat(66));
+    const cursor = "a".repeat(66);
+    const second = await client.callTool({
+      name,
+      arguments: { requestId, response_format: "json", cursor },
+    });
+    expect(second.structuredContent).toEqual({
+      records: [expect.objectContaining({ requestId })],
+    });
+    expect(calls.at(-1)?.query).toEqual({ requestId, cursor });
+    const count = calls.length;
+    expect(
+      (
+        await client.callTool({
+          name,
+          arguments: { requestId, cursor: "7:4321" },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(calls).toHaveLength(count);
+    await client.close();
+  });
+
+  // Successful writes complement the existing conflict, no-change and
+  // validation probes. Keep the action (or the REST verb and resource) pinned
+  // separately from the SDK and logging registrations.
+  const b = { boardId: "b1" },
+    col = { ...b, columnId: "col1" },
+    card = { ...b, cardId: "k2" };
+  const list = { ...card, checklistId: "cl1" },
+    item = { ...list, itemId: "i1" };
+  const label = { ...b, labelId: "label1" },
+    link = { ...card, targetCardId: "k1", linkType: "blocks" };
+  const member = { ...b, userId: "u2" },
+    share = { ...b, shareId: "share-1" };
+  const title = "private-probe",
+    text = title,
+    color = LABEL_COLORS[0];
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ["rename_board", { ...b, title }, "RENAME_BOARD"],
+    ["archive_board", b, "ARCHIVE_BOARD"],
+    ["unarchive_board", b, "UNARCHIVE_BOARD"],
+    ["archive_card", card, "ARCHIVE_CARD"],
+    ["add_card_link", link, "ADD_CARD_LINK"],
+    ["remove_card_link", link, "REMOVE_CARD_LINK"],
+    ["add_checklist", { ...card, title }, "ADD_CHECKLIST"],
+    ["add_checklist_item", { ...list, text }, "ADD_CHECKLIST_ITEM"],
+    ["rename_checklist", { ...list, title }, "RENAME_CHECKLIST"],
+    ["rename_checklist_item", { ...item, text }, "RENAME_CHECKLIST_ITEM"],
+    [
+      "set_checklist_item_done",
+      { ...item, done: true },
+      "SET_CHECKLIST_ITEM_DONE",
+    ],
+    ["create_column", { ...b, title }, "ADD_COLUMN"],
+    ["rename_column", { ...col, title }, "RENAME_COLUMN"],
+    ["duplicate_column", col, "DUPLICATE_COLUMN"],
+    ["move_column", { ...col, position: 1 }, "MOVE_COLUMN"],
+    [
+      "set_column_accent",
+      { ...col, accent: { type: "color", value: COVER_COLORS[0] } },
+      "SET_COLUMN_ACCENT",
+    ],
+    ["set_column_wip_limit", { ...col, wipLimit: 4 }, "SET_COLUMN_WIP_LIMIT"],
+    ["create_label", { ...b, name: title, color }, "ADD_LABEL"],
+    ["rename_label", { ...label, name: title }, "RENAME_LABEL"],
+    ["set_label_color", { ...label, color }, "SET_LABEL_COLOR"],
+    ["set_card_label", { ...card, ...label, on: true }, "SET_CARD_LABEL"],
+    ["set_card_assignee", { ...card, assigneeId: "u1" }, "SET_CARD_ASSIGN"],
+    [
+      "set_card_cover",
+      { ...card, cover: { type: "color", value: COVER_COLORS[0] } },
+      "SET_CARD_COVER",
+    ],
+    [
+      "delete_attachment",
+      { attachmentId: "att-1" },
+      "DELETE /attachments/att-1",
+    ],
+    ["delete_comment", { commentId: "comment1" }, "DELETE /comments/comment1"],
+    ["delete_board", b, "DELETE /boards/b1"],
+    [
+      "get_approval",
+      { ...b, approvalId: "apr-1" },
+      "GET /boards/b1/approvals/apr-1",
+    ],
+    [
+      "invite_member",
+      { ...b, email: "private-probe@example.test", role: "MEMBER" },
+      "POST /boards/b1/members",
+    ],
+    [
+      "update_member",
+      { ...member, role: "VIEWER" },
+      "PATCH /boards/b1/members/u2",
+    ],
+    ["remove_member", member, "DELETE /boards/b1/members/u2"],
+    ["list_members", b, "GET /boards/b1/members"],
+    ["list_labels", b, "GET /boards/b1"],
+    ["list_shares", b, "GET /boards/b1/shares"],
+    ["list_attachments", { cardId: "k2" }, "GET /cards/k2/attachments"],
+    ["update_share", { ...share, title }, "PATCH /boards/b1/shares/share-1"],
+    ["revoke_share", share, "DELETE /boards/b1/shares/share-1"],
+  ])(
+    "completes janosik_%s against its API route",
+    async (tool, args, expected) => {
+      if (tool === "remove_card_link")
+        cardOverrides = {
+          k2: {
+            ...board().cards.k2,
+            links: [{ id: "link1", targetCardId: "k1", type: "blocks" }],
+          },
+        };
+      const api = globalThis.fetch;
+      const observed: string[] = [];
+      vi.stubGlobal("fetch", async (raw: string, init: RequestInit) => {
+        const route =
+          (init.method ?? "GET") +
+          " " +
+          new URL(raw).pathname.slice("/api/v1".length);
+        if (route === "POST /boards/b1/commands") {
+          observed.push(JSON.parse(String(init.body)).action.type);
+          return respond({ seq: ++boardSeq, versions: { "board:b1": 2 } });
+        }
+        observed.push(route);
+        if (
+          route === "GET /boards/b1" ||
+          route.includes("/approvals/") ||
+          route === "GET /boards/b1/members"
+        )
+          return api(raw, init);
+        if (
+          route === "GET /boards/b1/shares" ||
+          route === "GET /cards/k2/attachments"
+        )
+          return respond([]);
+        if (
+          route === "PATCH /boards/b1/members/u2" ||
+          route === "POST /boards/b1/members"
+        )
+          return respond({
+            userId: "u2",
+            role: route.startsWith("PATCH") ? "VIEWER" : "MEMBER",
+          });
+        if (route === expected) return respond({ status: "ok" });
+        return respond({}, 404);
+      });
+      const client = await connect();
+      try {
+        const result = await client.callTool({
+          name: "janosik_" + tool,
+          arguments: args,
+        });
+        expect(result.isError, firstText(result)).toBeFalsy();
+        expect(observed.at(-1)).toBe(expected);
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  it("uploads a fixture from an enabled local filesystem without logging its contents or path", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "private-probe-"));
+    const filePath = path.join(root, "private-probe.png");
+    const client = await connect({ allowFs: true });
+    try {
+      const bytes = Buffer.from("private-probe");
+      await writeFile(filePath, bytes);
+      let uploaded: FormData | undefined;
+      vi.stubGlobal("fetch", async (raw: string, init: RequestInit) => {
+        if (
+          new URL(raw).pathname !== "/api/v1/cards/k2/attachments" ||
+          init.method !== "POST"
+        )
+          return respond({}, 404);
+        uploaded = init.body as FormData;
+        return respond({ id: "attached", sizeBytes: bytes.length }, 201);
+      });
+      const result = await client.callTool({
+        name: "janosik_upload_attachment",
+        arguments: { cardId: "k2", filePath },
+      });
+      expect(result.isError, firstText(result)).toBeFalsy();
+      expect(await (uploaded?.get("file") as Blob).text()).toBe(
+        "private-probe",
+      );
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("returns whoami as { user, token, session, server }", async () => {

@@ -1,5 +1,6 @@
+import { outsideRequest } from "@/common/request-context";
 import { JournalService } from "@/common/journal.service";
-import { jobTrace, recordJob, runJob, type JobTrace } from "./queue-journal";
+import { jobTrace, enqueueJob, runJob, type JobTrace } from "./queue-journal";
 import {
   Injectable,
   Logger,
@@ -56,8 +57,10 @@ export interface MaintenanceJob {
 @Injectable()
 export class MaintenanceQueueService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MaintenanceQueueService.name);
-  private readonly schedules = new ReconcileLoop(this.logger, () =>
-    this.applySchedule(),
+  private readonly schedules = new ReconcileLoop(
+    this.logger,
+    () => this.applySchedule(),
+    "maintenance",
   );
   private timer?: { interval: number; handle: NodeJS.Timeout };
 
@@ -90,12 +93,23 @@ export class MaintenanceQueueService implements OnModuleInit, OnModuleDestroy {
   }> {
     if (this.queue) {
       const trace = jobTrace();
-      await this.queue.add(
-        MAINTENANCE_JOB,
-        { job, trace },
-        DEFAULT_JOB_OPTIONS,
-      );
-      recordJob(this.journal, MAINTENANCE_QUEUE, trace, "job_queued");
+      try {
+        await this.queue.add(
+          MAINTENANCE_JOB,
+          { job, trace },
+          DEFAULT_JOB_OPTIONS,
+        );
+      } catch (error) {
+        enqueueJob(
+          this.journal,
+          MAINTENANCE_QUEUE,
+          trace,
+          "redis",
+          "job_enqueue_failed",
+        );
+        throw error;
+      }
+      enqueueJob(this.journal, MAINTENANCE_QUEUE, trace, "redis");
       return { queued: true, results: [] };
     }
     return { queued: false, results: await this.runInline(job) };
@@ -148,7 +162,7 @@ export class MaintenanceQueueService implements OnModuleInit, OnModuleDestroy {
     this.timer = undefined;
     if (interval <= 0) return;
     const handle = setInterval(() => {
-      void this.runInline("all").catch(() => undefined);
+      void outsideRequest(() => this.runInline("all")).catch(() => undefined);
     }, interval);
     handle.unref();
     this.timer = { interval, handle };

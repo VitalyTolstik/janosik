@@ -1,8 +1,6 @@
 import { Link } from "react-router-dom";
 import { Home, RotateCw } from "lucide-react";
 
-import { SupportDiagnostics } from "@/components/errors/SupportDiagnostics";
-import type { FailureDiagnostics } from "@/utils/failure-diagnostics";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { routes } from "@/routes";
@@ -22,11 +20,9 @@ export type ShareUnavailableVariant = "missing" | "gone" | "error";
 export function ShareUnavailable({
   variant,
   onRetry,
-  failure,
 }: {
   variant: ShareUnavailableVariant;
   onRetry?: () => void;
-  failure?: FailureDiagnostics;
 }) {
   const { t } = useI18n();
 
@@ -71,9 +67,6 @@ export function ShareUnavailable({
             </Link>
           </Button>
         </div>
-        <SupportDiagnostics
-          failure={failure ?? { kind: variant === "error" ? "api" : "missing" }}
-        />
       </div>
     </div>
   );

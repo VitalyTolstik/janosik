@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   memo,
@@ -252,7 +250,6 @@ export function CardDialog({
   const [missingDetailFor, setMissingDetailFor] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<{
     cardId: string;
-    requestId?: string;
     missing?: boolean;
   }>();
   const detailErrorFor = detailError?.cardId;
@@ -1002,7 +999,6 @@ export function CardDialog({
         if (!cancelled)
           setDetailError({
             cardId,
-            requestId: failureRequestId(error),
             missing:
               error instanceof ApiError &&
               (error.status === 403 || error.status === 404),
@@ -1027,11 +1023,7 @@ export function CardDialog({
 
   // Every early state keeps the same surface as the loaded card: the panel
   // may not collapse to a centered modal or to an empty outlet.
-  const emptyPanel = (
-    title: string,
-    description: string,
-    requestId?: string,
-  ) =>
+  const emptyPanel = (title: string, description: string) =>
     inPanel ? (
       <WorkspacePanel
         id="card"
@@ -1057,9 +1049,7 @@ export function CardDialog({
               {t("recovery.backToBoard")}
             </Button>
           }
-        >
-          <SupportCode requestId={requestId} />
-        </RecoveryNotice>
+        />
       </WorkspacePanel>
     ) : (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1068,7 +1058,6 @@ export function CardDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <SupportCode requestId={requestId} />
         </DialogContent>
       </Dialog>
     );
@@ -1087,9 +1076,7 @@ export function CardDialog({
           {t("sync.retry")}
         </Button>
       }
-    >
-      <SupportCode requestId={detailError?.requestId} />
-    </RecoveryNotice>
+    />
   );
   const detailErrorSurface = () =>
     inPanel ? (
@@ -1158,11 +1145,7 @@ export function CardDialog({
   if (!card) {
     if (detailErrorFor === cardId) {
       if (detailError?.missing)
-        return emptyPanel(
-          t("card.notFound"),
-          t("recovery.missingItemHint"),
-          detailError.requestId,
-        );
+        return emptyPanel(t("card.notFound"), t("recovery.missingItemHint"));
       return detailErrorSurface();
     }
     // A direct link may point at a card outside the loaded summary page; the

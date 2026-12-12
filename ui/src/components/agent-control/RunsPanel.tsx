@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureDiagnostics } from "@/utils/failure-diagnostics";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, History, Info, RefreshCw } from "lucide-react";
@@ -67,10 +65,7 @@ export function RunsPanel({
   }, []);
   const [sessions, setSessions] = useState<AgentSessionDto[]>([]);
   const [tokens, setTokens] = useState<UserTokenDto[]>([]);
-  const [contextErrors, setContextErrors] = useState<{
-    sessions?: string;
-    tokens?: string;
-  }>({});
+  const [contextError, setContextError] = useState(false);
   const [contextRetry, setContextRetry] = useState(0);
 
   const scope = useMemo<RunBoardScope[]>(
@@ -97,16 +92,9 @@ export function RunsPanel({
       if (!alive) return;
       if (nextSessions.status === "fulfilled") setSessions(nextSessions.value);
       if (nextTokens.status === "fulfilled") setTokens(nextTokens.value);
-      setContextErrors({
-        sessions:
-          nextSessions.status === "rejected"
-            ? failureDiagnostics(nextSessions.reason).requestId
-            : undefined,
-        tokens:
-          nextTokens.status === "rejected"
-            ? failureDiagnostics(nextTokens.reason).requestId
-            : undefined,
-      });
+      setContextError(
+        nextSessions.status === "rejected" || nextTokens.status === "rejected",
+      );
     });
     return () => {
       alive = false;
@@ -319,11 +307,10 @@ export function RunsPanel({
           <span className="meta">—</span>
         </div>
         <div className="ac-panel-scroll">
-          {contextErrors.sessions || contextErrors.tokens ? (
+          {contextError ? (
             <AgentControlError
               title={t("agentControl.sessions.loadError")}
               body={t("agentControl.sessions.loadErrorBody")}
-              requestId={contextErrors.sessions ?? contextErrors.tokens}
               onRetry={() => setContextRetry((value) => value + 1)}
             />
           ) : null}
@@ -333,7 +320,6 @@ export function RunsPanel({
             onRetry={runs.reload}
             testId="agent-runs-error"
             retryTestId="agent-runs-retry"
-            requestId={boardId ? runs.failureCodes?.[boardId] : undefined}
           />
         </div>
       </div>
@@ -523,11 +509,6 @@ export function RunsPanel({
                   <span className="min-w-0 flex-1">
                     {t("agents.runs.stale")}
                   </span>
-                  <SupportCode
-                    requestId={
-                      boardId ? runs.failureCodes?.[boardId] : undefined
-                    }
-                  />
                   <Button
                     size="sm"
                     variant="outline"

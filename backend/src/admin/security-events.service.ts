@@ -1,3 +1,4 @@
+import { auditWrite } from "@/common/journal-runtime";
 import { Injectable, Logger } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
@@ -44,21 +45,23 @@ export class SecurityEventsService {
       )
       .digest("hex");
     try {
-      await this.prisma.adminAuditLog.upsert({
-        where: { aggregateKey },
-        create: {
-          aggregateKey,
-          adminId: event.adminId,
-          adminEmail: event.email,
-          action:
-            event.reason === "locked"
-              ? "admin.login_locked"
-              : "admin.login_failed",
-          details: { reason: event.reason, stage: event.stage, ip: event.ip },
-          lastOccurredAt: now,
-        },
-        update: { eventCount: { increment: 1 }, lastOccurredAt: now },
-      });
+      await auditWrite("admin_security_audit", () =>
+        this.prisma.adminAuditLog.upsert({
+          where: { aggregateKey },
+          create: {
+            aggregateKey,
+            adminId: event.adminId,
+            adminEmail: event.email,
+            action:
+              event.reason === "locked"
+                ? "admin.login_locked"
+                : "admin.login_failed",
+            details: { reason: event.reason, stage: event.stage, ip: event.ip },
+            lastOccurredAt: now,
+          },
+          update: { eventCount: { increment: 1 }, lastOccurredAt: now },
+        }),
+      );
     } catch {
       // Audit availability must never turn a denied request into access.
       this.logger.error({ event: "admin_security_audit_write_failed" });

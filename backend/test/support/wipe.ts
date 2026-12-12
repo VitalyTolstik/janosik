@@ -11,6 +11,9 @@ import type { PrismaService } from "@/common/prisma/prisma.service";
  * application.
  */
 const TABLES = [
+  "JournalDelivery",
+  "JournalRelation",
+  "JournalAttempt",
   "AdminAuditLog",
   "AdminRefreshToken",
   "AdminUser",

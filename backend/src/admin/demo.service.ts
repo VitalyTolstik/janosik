@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -8,14 +9,19 @@ import {
   type OnModuleDestroy,
 } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type {
   AdminDemoStartRequest,
   AdminDemoStatusDto,
 } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
-import { withBoardWriteContext } from "@/common/request-context";
+import { execution } from "@/common/journal-runtime";
+import {
+  withBoardWriteContext,
+  withinWorker,
+  currentBoardWriteContext,
+} from "@/common/request-context";
 import { BoardsService } from "@/boards/boards.service";
 import { CommandsService } from "@/commands/commands.service";
 import { commandKeyBoardIndexState } from "@/commands/command-key-index";
@@ -24,7 +30,16 @@ import { deleteCommentActivitySnapshots } from "@/comments/comment-history";
 import { FeatureFlagsService } from "@/ops/feature-flags.service";
 import { ShareService } from "@/share/share.service";
 import { JournalService } from "@/common/journal.service";
-import { jobTrace, recordJob, type JobOutcome } from "@/ops/queue-journal";
+import {
+  jobTrace,
+  recordJob,
+  jobTarget,
+  jobFacts,
+  enqueueJob,
+  workerTrace,
+  inWorker,
+  type JobOutcome,
+} from "@/ops/queue-journal";
 import { DEMO_QUEUE, DemoQueueService } from "./demo-queue.service";
 
 const COLS = ["Новые", "В работе", "На ревью", "Тестирование", "Готово"];
@@ -98,6 +113,7 @@ interface ProvisionedCard extends DemoCardSpec {
 }
 
 interface ActiveRun {
+  id?: string;
   manifest: DemoManifest;
   columns: Record<string, string>;
   startedAt: string;
@@ -145,6 +161,8 @@ export class DemoService implements OnModuleDestroy {
     const run = this.active ?? this.lastRun;
     if (run) {
       const { manifest, done, startedAt } = run;
+      noteEntity("demo", run.id, "target", manifest.boardId);
+      noteFacts({ phase: this.active ? "running" : "completed", job: "demo" });
       return {
         running: this.active !== null,
         boardId: manifest.boardId,
@@ -177,6 +195,11 @@ export class DemoService implements OnModuleDestroy {
       };
     }
     const manifest = pending.manifest as unknown as DemoManifest;
+    noteEntity("demo", pending.id, "target", manifest.boardId);
+    noteFacts({
+      phase: pending.status === "running" ? "running" : "pending",
+      job: "demo",
+    });
     return {
       // TASK-82: a queued run lives only in the DB — reflect its real status
       // with the progress the worker wrote. Stopping rows can await a retry.
@@ -306,6 +329,8 @@ export class DemoService implements OnModuleDestroy {
         manifest: this.manifestJson(manifest),
       },
     });
+    noteEntity("demo", created.id, "target", boardId);
+    noteFacts({ job: "demo", phase: "pending" });
     try {
       await this.provision(manifest, columns, labels, specs, startedBy, runTag);
       await this.prisma.demoRun.update({
@@ -317,8 +342,21 @@ export class DemoService implements OnModuleDestroy {
       throw error;
     }
 
+    const groups = [
+      ["user", manifest.userIds],
+      ["column", manifest.columnIds],
+      ["label", manifest.labelIds],
+      ["card", manifest.cardIds],
+    ] as const;
+    for (const [kind, ids] of groups)
+      for (const id of ids) noteEntity(kind, id, "destination", boardId);
+    noteFacts({
+      created: groups.reduce((total, [, ids]) => total + ids.length, 0),
+      phase: "running",
+    });
     const run: ActiveRun = {
       manifest,
+      id: created.id,
       columns,
       startedAt: new Date().toISOString(),
       done: 0,
@@ -529,6 +567,8 @@ export class DemoService implements OnModuleDestroy {
     let pending = false;
     for (const entry of runs) {
       const manifest = entry.manifest as unknown as DemoManifest;
+      noteEntity("demo", entry.id, "target", manifest.boardId);
+      noteEntity("board", manifest.boardId, "scope", manifest.boardId);
       await this.prisma.demoRun.update({
         where: { id: entry.id },
         data: { status: "stopping" },
@@ -539,6 +579,11 @@ export class DemoService implements OnModuleDestroy {
       cards += removed.cards;
       pending ||= removed.pending;
     }
+    noteFacts({
+      job: "demo",
+      removed: users + cards,
+      phase: pending ? "partial" : "stopped",
+    });
     if (pending) {
       throw new ConflictException({
         code: "demo_cleanup_pending",
@@ -567,6 +612,7 @@ export class DemoService implements OnModuleDestroy {
     const columns = manifest.columns ?? {};
     const specs = manifest.specs ?? [];
     const boardId = manifest.boardId;
+    jobTarget({ kind: "board", id: boardId, role: "scope" });
     const total = specs.length;
     let done = 0;
     let failed = false;
@@ -582,19 +628,20 @@ export class DemoService implements OnModuleDestroy {
     await Promise.all(
       specs.map(async (spec) => {
         try {
-          if (await stillRunning()) {
-            await this.processCardFromSpec(
+          if (
+            (await stillRunning()) &&
+            (await this.processCardFromSpec(
               boardId,
               columns,
               spec,
               stillRunning,
-            );
-          }
+            ))
+          )
+            done += 1;
         } catch {
           failed = true;
           this.logger.warn({ event: "demo_card_failed", runId });
         }
-        done += 1;
         await this.prisma.demoRun
           .update({ where: { id: runId }, data: { progress: done } })
           .catch(() => undefined);
@@ -602,6 +649,7 @@ export class DemoService implements OnModuleDestroy {
       }),
     );
 
+    jobFacts({ total, completed: done, skipped: total - done, count: done });
     // The swarm settled: mark the run finished (still cleanup-pending) unless
     // a stop already moved it past that.
     const recorded = await this.prisma.demoRun.updateMany({
@@ -610,7 +658,7 @@ export class DemoService implements OnModuleDestroy {
     });
     return failed
       ? "job_partial_failure"
-      : recorded.count
+      : recorded.count && done === total
         ? "job_completed"
         : "job_skipped";
   }
@@ -621,7 +669,7 @@ export class DemoService implements OnModuleDestroy {
     columns: Record<string, string>,
     spec: DemoCardSpec,
     live: () => Promise<boolean>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const run: ActiveRun = {
       manifest: { boardId } as DemoManifest,
       columns,
@@ -634,10 +682,10 @@ export class DemoService implements OnModuleDestroy {
       where: { boardId_userId: { boardId, userId: spec.worker } },
       select: { id: true, role: true },
     });
-    if (!membership) return;
+    if (!membership) return false;
     // Every queued write rechecks this membership under the board lock.
     // Cleanup removes it in that same lock, so a late worker cannot write.
-    await withBoardWriteContext(
+    return withBoardWriteContext(
       {
         boardId,
         userId: spec.worker,
@@ -670,6 +718,12 @@ export class DemoService implements OnModuleDestroy {
   ): Promise<void> {
     try {
       const result = await this.purge(runId, manifest);
+      noteFacts({
+        removed: result.users + result.cards,
+        remaining: result.retainedUsers + Number(result.retainedBoard),
+        phase: result.pending ? "partial" : "failed",
+        change: "rolled_back",
+      });
       if (!result.pending) {
         await this.prisma.demoRun.delete({ where: { id: runId } });
       }
@@ -684,22 +738,43 @@ export class DemoService implements OnModuleDestroy {
     actorId: string,
     action: Record<string, unknown> & { type: string },
   ): Promise<void> {
-    await this.commands.apply(boardId, actorId, {
-      commandId: newId("cmd"),
-      action: { boardId, at: Date.now(), ...action },
-    });
+    const commandId = newId("cmd");
+    const apply = () =>
+      this.commands.apply(boardId, actorId, {
+        commandId,
+        action: { boardId, at: Date.now(), ...action },
+      });
+    const worker = execution.getStore();
+    if (!worker) {
+      await apply();
+      return;
+    }
+    // A worker can issue many independent writes concurrently. Each keeps
+    // the same worker request but commits its own command attempt atomically.
+    const membership = currentBoardWriteContext();
+    await withinWorker(worker.requestId, randomUUID(), () =>
+      membership ? withBoardWriteContext(membership, apply) : apply(),
+    );
+    jobTarget({ kind: "command", id: commandId, role: "returned", boardId });
+    if (typeof action.cardId === "string")
+      jobTarget({ kind: "card", id: action.cardId, role: "target", boardId });
   }
 
   /** Fan out the per-card flow; every task checks the stop flag between acts. */
   private launch(runId: string, run: ActiveRun, specs: DemoCardSpec[]): void {
-    const trace = jobTrace(runId);
+    const queued = jobTrace(runId);
+    queued.refs = [{ kind: "board", id: run.manifest.boardId, role: "scope" }];
+    const backend = this.demoQueue.usingRedis ? "fallback" : "memory";
+    enqueueJob(this.journal, DEMO_QUEUE, queued, backend);
+    const trace = workerTrace(queued, backend);
+    trace.context!.total = specs.length;
     const started = Date.now();
     let failed = false;
     recordJob(this.journal, DEMO_QUEUE, trace, "job_started");
     for (const spec of specs) {
-      const task = this.processCard(run, spec)
-        .then(() => {
-          run.done += 1;
+      const task = inWorker(trace, () => this.processCard(run, spec))
+        .then((completed) => {
+          if (completed) run.done += 1;
         })
         .catch(() => {
           failed = true;
@@ -715,13 +790,16 @@ export class DemoService implements OnModuleDestroy {
           where: { id: runId, status: "running" },
           data: { status: "finished", progress: run.done },
         });
+        trace.context!.completed = run.done;
+        trace.context!.count = run.done;
+        trace.context!.skipped = specs.length - run.done;
         recordJob(
           this.journal,
           DEMO_QUEUE,
           trace,
           failed
             ? "job_partial_failure"
-            : recorded.count
+            : recorded.count && run.done === specs.length
               ? "job_completed"
               : "job_skipped",
           Date.now() - started,
@@ -747,10 +825,14 @@ export class DemoService implements OnModuleDestroy {
     run: ActiveRun,
     spec: DemoCardSpec,
     liveOverride?: () => Promise<boolean>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { cardId, worker } = spec;
     const boardId = run.manifest.boardId;
     const live = liveOverride ?? (() => !run.stop);
+    const comment = async (text: string) => {
+      const created = await this.comments.create(cardId, worker, { text });
+      jobTarget({ kind: "comment", id: created.id, role: "returned", boardId });
+    };
     const move = (from: string, to: string) =>
       this.send(boardId, worker, {
         type: "MOVE_CARD",
@@ -764,12 +846,12 @@ export class DemoService implements OnModuleDestroy {
     const itemIds = spec.itemIds ?? [newId("it"), newId("it"), newId("it")];
     const checklistId = spec.checklistId ?? newId("chk");
 
-    if (!(await live())) return;
+    if (!(await live())) return false;
     await move("Новые", "В работе");
-    await this.comments.create(cardId, worker, { text: "Взял в работу." });
+    await comment("Взял в работу.");
     await sleep(jitter(400, 900));
 
-    if (!(await live())) return;
+    if (!(await live())) return false;
 
     await this.send(boardId, worker, {
       type: "ADD_CHECKLIST",
@@ -788,7 +870,7 @@ export class DemoService implements OnModuleDestroy {
     }
     await sleep(jitter(300, 700));
 
-    if (!(await live())) return;
+    if (!(await live())) return false;
 
     await this.send(boardId, worker, {
       type: "SET_CHECKLIST_ITEM_DONE",
@@ -803,13 +885,11 @@ export class DemoService implements OnModuleDestroy {
       description: "Первый подход сделан, детали в комментариях.",
     });
     await move("В работе", "На ревью");
-    await this.comments.create(cardId, worker, { text: "Прошу ревью." });
+    await comment("Прошу ревью.");
     await sleep(jitter(700, 1500));
 
     if (Math.random() < 0.45 && (await live())) {
-      await this.comments.create(cardId, worker, {
-        text: "Ревью: нужны правки, вернул в работу.",
-      });
+      await comment("Ревью: нужны правки, вернул в работу.");
       await move("На ревью", "В работе");
       await sleep(jitter(600, 1200));
       await this.send(boardId, worker, {
@@ -822,14 +902,12 @@ export class DemoService implements OnModuleDestroy {
       await move("В работе", "На ревью");
     }
 
-    if (!(await live())) return;
+    if (!(await live())) return false;
     await move("На ревью", "Тестирование");
-    await this.comments.create(cardId, worker, {
-      text: "Ушло на тестирование.",
-    });
+    await comment("Ушло на тестирование.");
     await sleep(jitter(500, 1100));
 
-    if (!(await live())) return;
+    if (!(await live())) return false;
 
     await move("Тестирование", "Готово");
     await this.send(boardId, worker, {
@@ -839,9 +917,8 @@ export class DemoService implements OnModuleDestroy {
       itemId: itemIds[2],
       done: true,
     });
-    await this.comments.create(cardId, worker, {
-      text: "Тестирование пройдено.",
-    });
+    await comment("Тестирование пройдено.");
+    return true;
   }
 
   private async childIds(

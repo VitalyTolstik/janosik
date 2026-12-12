@@ -38,7 +38,7 @@ export async function main(
   } catch (error) {
     if (error instanceof ConfigError) {
       startupError(error.message);
-      const { logger, journal } = journalLogger(env);
+      const { logger, journal } = journalLogger(env, undefined, "http");
       logger.error("configuration_invalid");
       await journal.flush();
       throw error;
@@ -46,7 +46,11 @@ export async function main(
     throw error;
   }
 
-  const { logger, journal } = journalLogger(env, loaded.config.logLevel);
+  const { logger, journal } = journalLogger(
+    env,
+    loaded.config.logLevel,
+    "http",
+  );
   if (loaded.ignoredSharedToken) {
     logger.warn("shared_token_env_ignored", {
       variable: "JANOSIK_TOKEN",

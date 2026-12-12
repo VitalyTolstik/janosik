@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { JournalPage as Page } from "@janosik/shared";
@@ -338,4 +338,442 @@ it("keeps historical card errors explicit in the clipboard without copying unkno
   const text = await navigator.clipboard.readText();
   expect(text).toContain("not recorded");
   expect(text).not.toContain("private input");
+});
+
+function openJournal() {
+  render(
+    <I18nProvider>
+      <MemoryRouter>
+        <JournalPage canChangeRetention />
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+  return userEvent.setup();
+}
+
+it.each([
+  ["commandId", "Find by command ID", 100, 200],
+  ["runId", "Find by run ID", 200, 100],
+] as const)(
+  "returns from %s with the latest storage budget and health",
+  async (key, button, from, to) => {
+    const records = [{ ...page.records[0], [key]: "ref-code" }];
+    const before = {
+      ...page,
+      records,
+      storage: { ...page.storage, maxBytes: from * 10485760 },
+    };
+    const after = {
+      ...page,
+      records,
+      storage: { ...page.storage, maxBytes: to * 10485760 },
+    };
+    const get = vi
+      .spyOn(adminApi, "getJournal")
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce({ ...after, faults: ["write"], rejected: 4 })
+      .mockResolvedValue(after);
+    const update = vi
+      .spyOn(adminApi, "updateJournalRetention")
+      .mockResolvedValue({ ok: true });
+    const user = openJournal();
+    await user.click(await screen.findByText("Move card"));
+    await user.click(screen.getByRole("button", { name: button }));
+    expect(get).toHaveBeenLastCalledWith({ requestId: "ref-code", match: key });
+    await user.click(screen.getByText("Log storage"));
+    const limit = screen.getByRole("combobox", { name: "Limit per file" });
+    await user.selectOptions(limit, String(to));
+    const save = screen.getByRole("button", { name: "Save limit" });
+    await user.click(save);
+    await screen.findByText(/Recent events could not/);
+    await user.click(screen.getByRole("button", { name: "Back to events" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Recent events could not/,
+    );
+    expect(screen.getByText("Some records are missing")).toBeVisible();
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "max",
+      String(after.storage.maxBytes),
+    );
+    expect(limit).toHaveValue(String(to));
+    expect(save).toBeDisabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(to, from, expect.any(String));
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(screen.queryByText(/Recent events could not/)).toBeNull();
+    expect(screen.queryByText("Some records are missing")).toBeNull();
+  },
+);
+
+it("does not restore rows and cursors from an evicted segment", async () => {
+  vi.spyOn(adminApi, "getJournal")
+    .mockResolvedValueOnce({ ...page, nextCursor: "8:6", faults: ["write"] })
+    .mockResolvedValueOnce({
+      ...page,
+      records: [],
+      storage: { ...page.storage, oldestAt: page.records[0].time + 1 },
+    });
+  const user = openJournal();
+  await user.click(await screen.findByText("Move card"));
+  await user.click(
+    screen.getByRole("button", { name: "Find related records" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Back to events" }));
+  expect(screen.getByText(/rotated out/)).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Load older records" }),
+  ).toBeNull();
+  expect(screen.queryByText("Move card")).toBeNull();
+  expect(screen.queryByText(/Recent events could not/)).toBeNull();
+  await vi.waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Events" })).toHaveFocus(),
+  );
+});
+
+it("waits for the server delay on pagination, retries the same cursor and exposes no arbitrary error details", async () => {
+  const first = { ...page, nextCursor: "8:6" };
+  const request = vi
+    .spyOn(adminApi, "getJournal")
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(
+      Object.assign(new Error("private"), {
+        status: 429,
+        body: { retryAfter: 1, message: "untrusted" },
+      }),
+    )
+    .mockResolvedValue({
+      ...page,
+      records: [{ ...page.records[0], id: "8:4", event: "archive_card" }],
+    });
+  const user = openJournal();
+  const more = await screen.findByRole("button", {
+    name: "Load older records",
+  });
+  await user.click(more);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Too many requests");
+  expect(alert).toHaveTextContent("Retry in 1 s");
+  expect(alert).not.toHaveTextContent(/untrusted|private|disk/);
+  const retry = screen.getByRole("button", { name: "Retry" });
+  expect(retry).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  expect(more).toBeDisabled();
+  expect(screen.getByText("Move card")).toBeVisible();
+  await waitFor(() => expect(retry).toBeEnabled(), { timeout: 3000 });
+  await user.click(retry);
+  expect(request.mock.calls[2]).toEqual(request.mock.calls[1]);
+  expect(await screen.findByText("Archive card")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("does not invent a retry deadline and distinguishes a denied search from a storage failure", async () => {
+  const request = vi
+    .spyOn(adminApi, "getJournal")
+    .mockRejectedValueOnce(Object.assign(new Error(), { status: 429 }))
+    .mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }));
+  const user = openJournal();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Too many requests",
+  );
+  expect(screen.queryByText(/Retry in/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "Support code" }),
+    "safe-id",
+  );
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Access to logs denied",
+  );
+  expect(screen.queryByText(/disk space/)).toBeNull();
+  expect(screen.getByText("Move card")).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("disambiguates a card key, pages the filtered history, and returns from a request to the same event", async () => {
+  const boardId = "cmwtwyksb000didww4jj2t3pm";
+  const record = {
+    ...page.records[0],
+    id: "object-1",
+    source: "api" as const,
+    event: "duplicate_card",
+    requestId: "request-1",
+    upstreamRequestId: undefined,
+    status: 200,
+    outcome: "changed" as const,
+    entities: [
+      {
+        kind: "card" as const,
+        role: "target" as const,
+        ref: "ref_" + "b".repeat(40),
+        key: "JC-8",
+        boardId,
+      },
+      {
+        kind: "card" as const,
+        role: "returned" as const,
+        ref: "ref_" + "a".repeat(40),
+        key: "JC-129",
+        boardId,
+      },
+    ],
+  };
+  const full = {
+    records: [record],
+    nextCursor: "next",
+    boards: [boardId],
+    incomplete: true,
+    observedSince: record.time - 5000,
+    pendingDeliveries: 3,
+  };
+  vi.spyOn(adminApi, "getJournal")
+    .mockResolvedValueOnce(page)
+    .mockResolvedValue({
+      ...page,
+      records: [],
+      storage: { ...page.storage, oldestAt: record.time + 100 },
+    });
+  const history = vi
+    .spyOn(adminApi, "getJournalHistory")
+    .mockResolvedValueOnce({
+      ...full,
+      boards: [boardId, "ref_" + "b".repeat(40)],
+    })
+    .mockResolvedValueOnce(full)
+    .mockResolvedValueOnce(full)
+    .mockResolvedValueOnce({
+      ...full,
+      records: [{ ...record, id: "object-2", event: "restore_card" }],
+      nextCursor: null,
+    });
+  const user = openJournal();
+  await screen.findByText("Move card");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Search by" }),
+    "card",
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Key or ID" }),
+    "JC-129{Enter}",
+  );
+  expect(await screen.findByText(/multiple boards/)).toBeVisible();
+  expect(screen.queryByText("Duplicate card")).toBeNull();
+  await user.click(screen.getByRole("button", { name: boardId }));
+  expect(screen.getByText(/History is incomplete/)).toBeVisible();
+  const heading = document.getElementById("journal-entry-object-1");
+  expect(heading).toHaveTextContent("JC-129");
+  expect(heading).not.toHaveTextContent("JC-8");
+  expect(screen.getByText(/History tracked since/)).toBeVisible();
+  expect(screen.getByText(/Pending delivery to the log 3/)).toBeVisible();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Outcome" }),
+    "changes",
+  );
+  await user.click(screen.getByRole("button", { name: "Load older records" }));
+  expect(history).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: "card",
+      value: "JC-129",
+      boardId,
+      mode: "changes",
+      cursor: "next",
+    }),
+  );
+  const restored = await screen.findByText("Restore card");
+  await user.click(restored);
+  await user.click(
+    within(restored.closest("details")!).getByRole("button", {
+      name: "Find related records",
+    }),
+  );
+  expect(
+    await screen.findByText(/Technical details may have expired/),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Back to history" }));
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toContain("Restore card"),
+  );
+  expect(screen.getByRole("combobox", { name: "Outcome" })).toHaveValue(
+    "changes",
+  );
+  expect(screen.getByText("Duplicate card")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Load older records" }),
+  ).toBeNull();
+});
+
+it("reports an unknown write before the final HTTP 200 even across pages", async () => {
+  const requestId = "mcp-call";
+  const result = {
+    ...page.records[0],
+    source: "mcp" as const,
+    requestId,
+    status: 200,
+    event: "http_request",
+  };
+  const pending = {
+    ...result,
+    id: "8:5",
+    time: result.time - 1,
+    event: "tool.janosik_add_comment",
+    level: "warn" as const,
+    status: undefined,
+    code: "unknown_write_outcome",
+  };
+  vi.spyOn(adminApi, "getJournal")
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ ...page, records: [result], nextCursor: "8:6" })
+    .mockResolvedValueOnce({ ...page, records: [pending] });
+  const user = openJournal();
+  await screen.findByText("Move card");
+  await user.type(
+    screen.getByRole("textbox", { name: "Support code" }),
+    requestId + "{Enter}",
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Load older records" }),
+  );
+  const summary = within(
+    (await screen.findByText("Issue in loaded records")).closest("dl")!,
+  );
+  expect(summary.getByText(/Write outcome unknown/)).toBeVisible();
+  expect(summary.getByText(/duplicate/)).toBeVisible();
+  expect(summary.getByText(/HTTP 200/)).toBeVisible();
+  expect(summary.queryByText("Later operation confirmed")).toBeNull();
+});
+
+it("copies only approved JSON fields and distinguishes an empty response", async () => {
+  const record = {
+    ...page.records[0],
+    schema: 1 as const,
+    source: "api" as const,
+    event: "admin.auth.post",
+    status: 204,
+    context: {
+      method: "POST",
+      route: "admin/auth/logout",
+      actor: "admin" as const,
+      response: "complete" as const,
+      body: "raw body",
+      headers: "private",
+    },
+    owner: "secret",
+    body: "ignored",
+    url: "https://private.example",
+  };
+  vi.spyOn(adminApi, "getJournal").mockResolvedValue({
+    ...page,
+    records: [record],
+  });
+  const user = openJournal();
+  await user.click(await screen.findByText("Admin sign-out"));
+  await user.click(screen.getByText("What was sent"));
+  await user.click(screen.getByRole("button", { name: "Copy: What was sent" }));
+  const request = JSON.parse(await navigator.clipboard.readText());
+  expect(request).toMatchObject({ method: "POST", route: "admin/auth/logout" });
+  expect(request).not.toHaveProperty("headers");
+  await user.click(screen.getByText("Server response"));
+  expect(screen.getByText("Empty response body.")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Copy: Server response" }),
+  );
+  expect(JSON.parse(await navigator.clipboard.readText())).toMatchObject({
+    status: 204,
+    response: "complete",
+  });
+  await user.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain("Admin sign-out");
+  expect(copy).toContain("admin/auth/logout");
+  expect(copy).not.toMatch(/raw body|private|secret|ignored/);
+});
+
+it("follows an API request to verified objects and restores the original support results", async () => {
+  const requestId = "trace.123";
+  const record = {
+    ...page.records[0],
+    source: "api" as const,
+    requestId,
+    status: 200,
+    upstreamRequestId: undefined,
+  };
+  vi.spyOn(adminApi, "getJournal").mockResolvedValue({
+    ...page,
+    records: [record],
+  });
+  const history = vi.spyOn(adminApi, "getJournalHistory").mockResolvedValue({
+    records: [
+      {
+        ...record,
+        id: "10",
+        outcome: "read",
+        entities: [
+          {
+            role: "target",
+            kind: "card",
+            key: "JC-129",
+            ref: "ref_" + "a".repeat(40),
+          },
+        ],
+      },
+    ],
+    boards: [],
+    nextCursor: null,
+    incomplete: false,
+  });
+  const user = openJournal();
+  await screen.findByText("Move card");
+  await user.type(
+    screen.getByRole("textbox", { name: "Support code" }),
+    requestId + "{Enter}",
+  );
+  await user.click(screen.getByText("Move card"));
+  await user.click(screen.getByRole("button", { name: "Request objects" }));
+  expect(history).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "request", value: requestId }),
+  );
+  expect(screen.getByText("Card · JC-129")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Object ID" })).toHaveValue(
+    requestId,
+  );
+  await user.click(screen.getByRole("button", { name: "Back to results" }));
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toContain("Move card"),
+  );
+  expect(screen.getByRole("textbox", { name: "Support code" })).toHaveValue(
+    requestId,
+  );
+});
+
+it.each([
+  ["card", "id:JC-007"],
+  ["epic", "id:EP-8"],
+  ["command", "sync.12"],
+  ["command", "sync:12"],
+  ["request", "trace.123"],
+])("forwards valid %s lookup %s without rewriting it", async (kind, value) => {
+  vi.spyOn(adminApi, "getJournal").mockResolvedValue(page);
+  const history = vi.spyOn(adminApi, "getJournalHistory").mockResolvedValue({
+    records: [],
+    boards: [],
+    nextCursor: null,
+    incomplete: false,
+  });
+  const user = openJournal();
+  await screen.findByText("Move card");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Search by" }),
+    kind,
+  );
+  if (value.startsWith("id:"))
+    expect(screen.getByText(/prefix it with id:/)).toHaveTextContent(value);
+  await user.type(
+    screen.getByRole("textbox", { name: /^Key or ID$|^Object ID$/ }),
+    value + "{Enter}",
+  );
+  expect(history).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind, value }),
+  );
 });

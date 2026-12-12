@@ -1,3 +1,4 @@
+import { noteFacts } from "@/common/journal-entities";
 import {
   Body,
   Controller,
@@ -91,6 +92,10 @@ export class CommentsController {
         );
         return { body: comment, status: 201, resourceId: comment.id };
       },
+    });
+    noteFacts({
+      commentKind: outcome.body.kind,
+      ...(outcome.replayed ? { change: "replayed" as const } : {}),
     });
     return outcome.body;
   }

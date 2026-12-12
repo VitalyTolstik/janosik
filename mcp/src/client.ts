@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { JOURNAL_SESSION_HEADER } from "@janosik/shared";
 import { setTimeout as sleep } from "node:timers/promises";
 /**
@@ -211,13 +211,13 @@ interface RequestOptions {
   query?: Record<string, string | number | undefined>;
   /** Send `body` as `multipart/form-data` (used by attachment upload). */
   form?: FormData;
-  /** Return the raw response instead of parsed JSON (used by download). */
-  raw?: boolean;
+  /** Read headers and body under the same attempt and transfer deadline. */
+  consume?: (response: Response) => Promise<unknown>;
   /** Recovery verifies the requested session through its own route. */
   skipAgentSession?: boolean;
   diagnosticScope?: DiagnosticScope;
-  /** A nested lookup can report its final refusal without owning the tool on success. */
-  onDiagnosticResponse?: (headers: Headers, status: number) => void;
+  /** A board-context lookup is separate from the final resource request. */
+  resolvingBoard?: boolean;
   /** Caller cancellation, including an optional end-to-end wait deadline. */
   signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
@@ -312,22 +312,66 @@ export class JanosikClient {
     requestId: string,
     signal: AbortSignal,
     boardId?: string,
+    cursor?: string,
   ): Promise<OwnJournalResult> {
     const scope =
       boardId === undefined
         ? this.diagnosticScope()
         : this.journalScopes.get(boardId);
-    if (!scope) return { records: [] };
-    const path = `/agent-diagnostics/logs?${new URLSearchParams({ requestId })}`;
-    const read = (diagnosticScope: DiagnosticScope) =>
-      this.request<OwnJournalResult>(path, { signal, diagnosticScope });
+    // Refused starts are scoped to this connection rather than to a board.
+    // Preserve the restricted view on every page, including empty ones.
+    const continueRefusal = cursor?.startsWith("f.");
+    if (!scope || (continueRefusal && boardId !== undefined))
+      return { records: [] };
+    const read = async (diagnosticScope: DiagnosticScope, refused = false) => {
+      const { records, nextCursor } = await this.request<OwnJournalResult>(
+        "/agent-diagnostics/logs",
+        {
+          query: {
+            requestId,
+            cursor: continueRefusal ? cursor?.slice(2) : cursor,
+          },
+          signal,
+          diagnosticScope,
+        },
+      );
+      // Older collectors may return a stale upstream ID on a tool summary,
+      // including as an exact match for that ID. Trust only response rows.
+      return {
+        ...(nextCursor
+          ? { nextCursor: refused ? "f." + nextCursor : nextCursor }
+          : {}),
+        records: records.flatMap((record) => {
+          if (
+            refused &&
+            !(
+              (record.status !== undefined && record.status >= 400) ||
+              record.level === "warn" ||
+              record.level === "error"
+            )
+          )
+            return [];
+          if (record.source !== "mcp" || !record.event.startsWith("tool."))
+            return [record];
+          if (record.requestId !== requestId) return [];
+          const { upstreamRequestId: _unverified, ...summary } = record;
+          return [summary];
+        }),
+      };
+    };
+    if (continueRefusal) return read(this.connectionScope, true);
     const result = await read(scope);
     if (
+      !cursor &&
+      !result.nextCursor &&
       boardId === undefined &&
       scope !== this.connectionScope &&
       result.records.length === 0
-    )
-      return read(this.connectionScope);
+    ) {
+      // A refused start has no board session yet. Never widen a successful
+      // start or reattach into a lookup of a previous connection-wide proof.
+      return read(this.connectionScope, true);
+    }
     return result;
   }
 
@@ -374,13 +418,23 @@ export class JanosikClient {
         : (options.method ?? "GET") === "GET" || keyedWrite
           ? 2
           : 1;
+    let attempt = 0;
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
     let unknownOutcome: UnknownWriteOutcomeError | undefined;
     for (;;) {
       options.signal?.throwIfAborted();
       try {
-        return await this.send<T>(path, options, route);
+        return await this.send<T>(
+          path,
+          options,
+          route,
+          ++attempt,
+          networkAttempts +
+            (options.rateLimitRetry === false
+              ? 0
+              : RATE_LIMIT_MAX_ATTEMPTS - 1),
+        );
       } catch (error) {
         options.signal?.throwIfAborted();
         if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
@@ -416,24 +470,15 @@ export class JanosikClient {
     signal?: AbortSignal,
   ): Promise<string> {
     const tracker = toolRequestContext.getStore();
-    let response: { headers: Headers; status: number } | undefined;
     const context = await this.request<{ boardId: string }>(
       `/${kind}/${id}/board-context`,
       {
         signal,
         diagnosticScope: this.connectionScope,
-        onDiagnosticResponse: (headers, status) => {
-          response = { headers, status };
-        },
+        resolvingBoard: true,
       },
     ).catch((error: unknown) => {
       tracker?.routeTo(this.connectionScope);
-      if (response)
-        tracker?.upstreamResponse(
-          response.headers,
-          response.status,
-          this.connectionScope,
-        );
       throw error;
     });
     if (typeof context?.boardId !== "string" || context.boardId === "") {
@@ -452,13 +497,16 @@ export class JanosikClient {
       boardId: boardIdOfPath(path),
       isResource: false,
     },
+    attempt = 1,
+    maxAttempts = 1,
+    commandId?: string,
   ): Promise<T> {
     const {
       method = "GET",
       body,
       query,
       form,
-      raw,
+      consume,
       timeoutMs,
       approvalId,
       headers: extra,
@@ -487,7 +535,7 @@ export class JanosikClient {
       (isResource || boardId !== null ? this.connectionScope : undefined) ??
       tracker?.defaultScope ??
       this.diagnosticScope();
-    if (!options.onDiagnosticResponse) tracker?.routeTo(scope);
+    if (!options.resolvingBoard) tracker?.routeTo(scope);
     headers[JOURNAL_SESSION_HEADER] = scope.proof;
     let payload: string | FormData | undefined;
     if (form) {
@@ -499,11 +547,26 @@ export class JanosikClient {
 
     // A hung instance must not hang the tool call (and the agent) forever.
     // Blob transfers (upload, download) get a longer budget than JSON calls.
-    const requestTimeout = AbortSignal.timeout(
-      timeoutMs ?? (form || raw ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
-    );
+    const budget =
+      timeoutMs ?? (form || consume ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+    const requestTimeout = AbortSignal.timeout(budget);
     const isWrite = method !== "GET" && !options.readOnly;
     const idempotencyKey = headers["Idempotency-Key"];
+    const trace = {
+      started: Date.now(),
+      attempt,
+      maxAttempts,
+      attemptId: randomUUID(),
+      timeoutMs: budget,
+      commandId,
+      path,
+      resolvingBoard: options.resolvingBoard,
+      mode: options.readOnly ? "preview" : isWrite ? "write" : "read",
+    } as const;
+    if (tracker) {
+      headers["X-Operation-Id"] = tracker.operationId;
+      headers["X-Attempt-Id"] = trace.attemptId;
+    }
     let response: Response;
     try {
       response = await fetch(url, {
@@ -517,22 +580,52 @@ export class JanosikClient {
             : AbortSignal.any([options.signal, requestTimeout]),
       });
     } catch (error) {
+      tracker?.upstreamResponse(
+        undefined,
+        scope,
+        trace,
+        requestTimeout.aborted ||
+          (error instanceof Error && error.name === "TimeoutError")
+          ? "tool_timeout"
+          : options.signal?.aborted
+            ? "tool_cancelled"
+            : "network_error",
+      );
       if (isWrite && isTransientNetworkError(error)) {
         throw new UnknownWriteOutcomeError(error, idempotencyKey);
       }
       throw error;
     }
 
-    if (options.onDiagnosticResponse)
-      options.onDiagnosticResponse(response.headers, response.status);
-    else tracker?.upstreamResponse(response.headers, response.status, scope);
-
+    const interruption = () =>
+      requestTimeout.aborted
+        ? "tool_timeout"
+        : options.signal?.aborted
+          ? "tool_cancelled"
+          : "network_error";
     if (!response.ok) {
+      // Preserve the API's confirmed refusal and retry policy even when the
+      // optional error payload was truncated.
+      let failed = false;
+      const body = await readBody(response).catch(() => {
+        failed = true;
+        return undefined;
+      });
       const error = new ApiError(
         response.status,
-        await readBody(response),
+        body,
         parseRetryAfter(response.headers.get("retry-after")),
         response.headers.get(CARD_INTENT_API_HEADER) === "1",
+      );
+      tracker?.upstreamResponse(
+        response,
+        scope,
+        trace,
+        failed
+          ? interruption()
+          : isRateLimited(error)
+            ? "rate_limited"
+            : undefined,
       );
       if (
         isWrite &&
@@ -544,12 +637,17 @@ export class JanosikClient {
       }
       throw error;
     }
-    if (raw) return response as unknown as T;
-    if (response.status === 204) return undefined as T;
     try {
-      const text = await response.text();
-      return (text ? JSON.parse(text) : undefined) as T;
+      let value: unknown;
+      if (consume) value = await consume(response);
+      else if (response.status !== 204) {
+        const text = await response.text();
+        value = text ? JSON.parse(text) : undefined;
+      }
+      tracker?.upstreamResponse(response, scope, trace);
+      return value as T;
     } catch (error) {
+      tracker?.upstreamResponse(response, scope, trace, interruption());
       if (isWrite) throw new UnknownWriteOutcomeError(error, idempotencyKey);
       throw error;
     }
@@ -706,17 +804,35 @@ export class JanosikClient {
     method: "POST" | "PATCH" = "POST",
   ): Promise<T> {
     const headers = idempotencyHeaders(idempotencyKey);
+    const id =
+      typeof body === "object" && body !== null && "commandId" in body
+        ? body.commandId
+        : undefined;
+    // Keep the API's opaque command reference, never a caller's free-form seed.
+    const commandId =
+      typeof id === "string" && id.length > 0 && id.length <= 128
+        ? /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+          ? id
+          : "cmd:" + createHash("sha256").update(id).digest("hex").slice(0, 40)
+        : undefined;
     let networkAttempt = 0;
     let rateLimitAttempt = 0;
     let unknownOutcome: UnknownWriteOutcomeError | undefined;
     for (;;) {
       try {
-        return await this.send<T>(path, {
-          method,
-          body,
-          ...(approvalId !== undefined ? { approvalId } : {}),
-          ...(headers !== undefined ? { headers } : {}),
-        });
+        return await this.send<T>(
+          path,
+          {
+            method,
+            body,
+            ...(approvalId !== undefined ? { approvalId } : {}),
+            ...(headers !== undefined ? { headers } : {}),
+          },
+          undefined,
+          1 + networkAttempt + rateLimitAttempt,
+          COMMAND_RETRIES + RATE_LIMIT_MAX_ATTEMPTS,
+          commandId,
+        );
       } catch (error) {
         if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
         // TASK-200.3: a 429 / queued 503 rejected the command before it was
@@ -863,11 +979,16 @@ export class JanosikClient {
   async getBoardWithSeq(
     id: string,
   ): Promise<{ board: BoardAggregate; seq: number; etag: string | null }> {
-    const response = await this.request<Response>(apiPath`/boards/${id}`, {
-      raw: true,
+    const { board, headers } = await this.request<{
+      board: BoardAggregate;
+      headers: Headers;
+    }>(apiPath`/boards/${id}`, {
+      consume: async (response) => ({
+        board: await response.json(),
+        headers: response.headers,
+      }),
     });
-    const board = (await response.json()) as BoardAggregate;
-    const seqHeader = response.headers.get("x-board-seq");
+    const seqHeader = headers.get("x-board-seq");
     const seq =
       seqHeader !== null && /^\d+$/.test(seqHeader) ? Number(seqHeader) : NaN;
     if (!Number.isSafeInteger(seq)) {
@@ -876,7 +997,7 @@ export class JanosikClient {
           "Upgrade the Janosik server.",
       );
     }
-    return { board, seq, etag: response.headers.get("etag") };
+    return { board, seq, etag: headers.get("etag") };
   }
 
   /**
@@ -1231,17 +1352,14 @@ export class JanosikClient {
   }
 
   async downloadAttachment(id: string): Promise<DownloadedFile> {
-    const response = await this.request<Response>(
-      apiPath`/attachments/${id}/content`,
-      { raw: true },
-    );
-    const buffer = Buffer.from(await response.arrayBuffer());
-    return {
-      bytes: buffer,
-      contentType:
-        response.headers.get("content-type") ?? "application/octet-stream",
-      fileName: parseFileName(response.headers.get("content-disposition")),
-    };
+    return this.request<DownloadedFile>(apiPath`/attachments/${id}/content`, {
+      consume: async (response) => ({
+        bytes: Buffer.from(await response.arrayBuffer()),
+        contentType:
+          response.headers.get("content-type") ?? "application/octet-stream",
+        fileName: parseFileName(response.headers.get("content-disposition")),
+      }),
+    });
   }
 
   deleteAttachment(id: string, approvalId?: string): Promise<{ status: "ok" }> {
@@ -1615,7 +1733,7 @@ function pause(ms: number): Promise<void> {
 
 /** Read a JSON error body, tolerating an empty or non-JSON response. */
 async function readBody(response: Response): Promise<unknown> {
-  const text = await response.text().catch(() => "");
+  const text = await response.text();
   if (!text) return undefined;
   try {
     return JSON.parse(text);

@@ -383,6 +383,57 @@ describe("DataPrivacySection (TASK-166)", () => {
     expect(mocks.logout).not.toHaveBeenCalled();
   });
 
+  it.each(["export", "deletion code"] as const)(
+    "keeps diagnostics out of the %s error even when the server embeds them in its message",
+    async (flow) => {
+      const deletion = flow === "deletion code";
+      mocks.hasPassword.value = !deletion;
+      const diagnostic = "request-id-93840";
+      vi.stubGlobal(
+        "fetch",
+        fakeApi((call) => {
+          if (call.url.endsWith("/auth/refresh")) {
+            return json({
+              accessToken: "oauth-access",
+              user: { id: "user-1" },
+            });
+          }
+          return json(
+            {
+              code: "service_unavailable",
+              requestId: diagnostic,
+              message: "HTTP 503 " + diagnostic,
+            },
+            503,
+          );
+        }),
+      );
+      renderSection();
+      if (deletion)
+        await userEvent.type(
+          screen.getByTestId("account-delete-email"),
+          "owner@example.com",
+        );
+      await userEvent.click(
+        screen.getByTestId(
+          deletion ? "account-delete-request-code" : "account-export-request",
+        ),
+      );
+      const error = await screen.findByTestId(
+        deletion ? "account-data-error" : "account-export-error",
+      );
+      expect(error).toHaveTextContent(
+        deletion
+          ? "Could not send the confirmation code. Try again later."
+          : "Could not prepare your export. Try again later.",
+      );
+      expect(document.body.innerHTML).not.toContain(diagnostic);
+      expect(document.body).not.toHaveTextContent(
+        /HTTP 503|service_unavailable/,
+      );
+    },
+  );
+
   it("maps an oversized export to actionable copy", async () => {
     vi.stubGlobal(
       "fetch",
