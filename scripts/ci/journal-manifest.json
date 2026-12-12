@@ -476,6 +476,7 @@
   ],
   "browser": [
     "browser.chunk",
+    "browser.javascript",
     "browser.local_storage",
     "browser.network",
     "browser.pwa_precache",
@@ -485,7 +486,8 @@
     "browser.route",
     "browser.startup",
     "browser.timeout",
-    "browser.unavailable"
+    "browser.unavailable",
+    "browser.unhandled_rejection"
   ],
   "queues": [
     "broadcast",

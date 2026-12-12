@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -472,12 +472,66 @@ describe("ObservabilityPage", () => {
     expect(within(maintenance).getByText("memory")).toBeVisible();
   });
 
+  it("keeps the previous combined reading out of the SSE total on older servers", async () => {
+    const server = new FakeAdminServer();
+    server.observability.jobs.realtime = {
+      boards: 2,
+      clients: 987,
+      slowDrops: 0,
+    };
+    renderWith(server);
+    const panel = within(await screen.findByTestId("admin-realtime"));
+    expect(panel.getByText(t("admin.sse.unavailable"))).toBeVisible();
+    expect(panel.queryByText("987")).toBeNull();
+    expect(panel.queryByRole("slider")).toBeNull();
+  });
+
+  it("refreshes minute readings and lets the slider inspect zero and nonzero samples", async () => {
+    const server = new FakeAdminServer();
+    const user = userEvent.setup();
+    const live = server.observability.jobs.realtime;
+    const at = Date.now();
+    live.sampledAt = at;
+    live.samples = [
+      { at: at - 60_000, active: 0 },
+      { at, active: 0 },
+    ];
+    renderWith(server);
+    const panel = within(await screen.findByTestId("admin-realtime"));
+    expect(panel.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("Open streams: 0"),
+    );
+    live.clients = 8;
+    live.sampledAt = at + 60_000;
+    live.samples.push({ at: at + 60_000, active: 6 });
+    await user.click(
+      panel.getByRole("button", { name: t("admin.common.refresh") }),
+    );
+    const slider = await panel.findByRole("slider");
+    expect(slider).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("Open streams: 6"),
+    );
+    expect(
+      panel.getByText(t("admin.sse.active")).nextElementSibling,
+    ).toHaveTextContent("8");
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(slider).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("Open streams: 0"),
+    );
+  });
+
   it("shows transcode, realtime and demo job counters", async () => {
     const server = new FakeAdminServer();
     server.observability.jobs.transcode = { pending: 7, done: 30, failed: 3 };
     server.observability.jobs.realtime = {
       boards: 2,
       clients: 5,
+      presenceSessions: 4,
+      sampledAt: Date.now(),
+      samples: [],
       slowDrops: 11,
     };
     server.observability.jobs.demo = { running: true, boardId: "board-1" };
@@ -489,10 +543,17 @@ describe("ObservabilityPage", () => {
       within(jobs).getByText(t("admin.observability.jobs.transcode")),
     ).toBeVisible();
     expect(within(jobs).getByText("7 / 30 / 3")).toBeVisible();
+    const sse = within(screen.getByTestId("admin-realtime"));
     expect(
-      within(jobs).getByText(t("admin.observability.jobs.realtime")),
-    ).toBeVisible();
-    expect(within(jobs).getByText("2 / 5 / 11")).toBeVisible();
+      sse.getByText(t("admin.sse.active")).nextElementSibling,
+    ).toHaveTextContent("5");
+    expect(
+      sse.getByText(t("admin.sse.presence")).nextElementSibling,
+    ).toHaveTextContent("4");
+    expect(
+      sse.getByText(t("admin.sse.drops")).nextElementSibling,
+    ).toHaveTextContent("11");
+    expect(sse.getByText(t("admin.sse.waiting"))).toBeVisible();
     expect(
       within(jobs).getByText(t("admin.observability.jobs.demo")),
     ).toBeVisible();
@@ -506,7 +567,10 @@ describe("ObservabilityPage", () => {
 
     await screen.findByRole("heading", { name: t("admin.observability.jobs") });
     const jobs = panelFor(t("admin.observability.jobs"));
-    expect(within(jobs).getAllByText("0 / 0 / 0")).toHaveLength(2);
+    expect(within(jobs).getByText("0 / 0 / 0")).toBeVisible();
+    expect(
+      within(screen.getByTestId("admin-realtime")).getAllByText("0"),
+    ).toHaveLength(4);
     expect(within(jobs).getByText(t("admin.observability.off"))).toBeVisible();
     expect(within(jobs).queryByText("—")).toBeNull();
     expect(
@@ -783,6 +847,9 @@ describe("ObservabilityPage", () => {
     server.observability.jobs.realtime = {
       boards: 2,
       clients: 5,
+      presenceSessions: 4,
+      sampledAt: Date.now(),
+      samples: [],
       slowDrops: 11,
     };
     server.observability.jobs.demo = { running: true, boardId: "board-1" };
@@ -826,7 +893,9 @@ describe("ObservabilityPage", () => {
       expect(within(failingRow).getByText("connection refused")).toBeVisible();
 
       expect(screen.getByText("7 / 30 / 3")).toBeVisible();
-      expect(screen.getByText("2 / 5 / 11")).toBeVisible();
+      expect(
+        screen.getByText(ru("admin.sse.active")).nextElementSibling,
+      ).toHaveTextContent("5");
       expect(screen.getByText(ru("admin.observability.on"))).toBeVisible();
       expect(screen.getByText(ru("admin.observability.queues"))).toBeVisible();
       expect(

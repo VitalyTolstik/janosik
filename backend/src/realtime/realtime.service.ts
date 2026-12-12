@@ -132,6 +132,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   private readonly limitByUser = new Map<string, number>();
   private readonly limitByBoard = new Map<string, number>();
   private subscribers = 0;
+  private readonly samples: Array<{ at: number; active: number }> = [];
   private publisher: RealtimeRedisClient | null = null;
   private subscriber: RealtimeRedisClient | null = null;
   /** Periodic connection-count log (TASK-140). */
@@ -166,8 +167,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(): void {
-    // Log the live-stream count on a timer regardless of Redis (TASK-140):
-    // the metric (`subscriberCount`) feeds observability, this feeds the logs.
+    // Sampling is local to this process regardless of Redis.
     this.startMonitor();
     if (this.redisUrl.trim().length === 0) return;
     try {
@@ -240,6 +240,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
    */
   private startMonitor(): void {
     this.monitor = setInterval(() => {
+      // Record idle minutes too. Never retain identifiers or unbounded history.
+      this.samples.push({ at: Date.now(), active: this.subscribers });
+      if (this.samples.length > 60) this.samples.shift();
       if (this.subscribers === 0 && this.lastLoggedSubscribers === 0) return;
       this.logger.log(
         `Live SSE connections: ${this.subscribers} ` +
@@ -539,6 +542,15 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   /** Live SSE subscriber count (TASK-64 observability). */
   get subscriberCount(): number {
     return this.subscribers;
+  }
+
+  /** Previous minute samples, separate from the instantaneous reading. */
+  sseHistory() {
+    const sampledAt = Date.now();
+    const samples = this.samples
+      .filter(({ at }) => at >= sampledAt - 3_600_000 && at <= sampledAt)
+      .map(({ at, active }) => ({ at, active }));
+    return { sampledAt, samples };
   }
 
   /** Slow SSE subscribers destroyed rather than buffered (TASK-200.13). */

@@ -1,3 +1,4 @@
+import "./utils/global-diagnostics";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App, { createAppRouter } from "@/App";

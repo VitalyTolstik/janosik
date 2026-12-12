@@ -276,11 +276,21 @@ a single read-only snapshot:
 | `database.tables` | the twelve largest tables with row counts and sizes |
 | `jobs.transcode` | pending, done and failed transcodes |
 | `jobs.demo` | demo board running state and board id |
-| `jobs.realtime` | active board channels, connected clients and slow SSE drops |
+| `jobs.realtime` | open SSE streams, active boards, presence sessions, slow stream drops and minute samples |
 | `jobs.queues` | per-queue pending, processed and failed counters, with the backend (`redis` or `memory`) |
 | `health` | database, realtime and maintenance checks |
 
 Every field degrades gracefully when a subsystem is unavailable.
+
+**SSE connections** shows open streams for boards, public links and inboxes
+on the API process that served the snapshot. One person can have several
+streams. Use **Refresh** to see a new reading. The chart appears after two
+one-minute samples and covers up to one hour. Select a point or use the arrow
+keys to read a count. A restart resets the history and slow stream drop count.
+
+In **Logs**, expand a browser error to see its version and build when available.
+Compare builds for uncaught JavaScript errors and unhandled promise rejections.
+The browser omits the thrown value, message, stack trace and URL.
 
 ### Logs
 

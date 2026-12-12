@@ -14,7 +14,7 @@ from the HTTP status, provide related IDs and can copy a single diagnostic recor
 | API workers | Queue acceptance, attempts, retries, skips and terminal outcomes | Queue-attribution and worker tests |
 | API runtime | Migration and index phases, PostgreSQL and Redis transitions, collector faults | Health tests, collector tests, container startup checks |
 | MCP | Tool success, refused calls, cancellation, timeout, related upstream IDs | MCP HTTP/stdio tests |
-| Browser | Route, render, chunk, network and service worker failures | Browser diagnostics HTTP tests, PWA tests |
+| Browser | Uncaught JavaScript errors, unhandled promise rejections, route, render, chunk, network and service worker failures | Browser diagnostics HTTP tests, PWA tests |
 | Proxy | Successful responses, cache outcomes, disconnects, rejected bodies and upstream failures | Collector tests and scaled proxy smoke checks |
 
 The journal defaults to ten SQLite files with 100 MiB per file. An instance
@@ -220,6 +220,29 @@ and response bodies. For a published record, paste the `deliveryId` from its
 details into the support code field to check the collector receipt. The
 receipt counts submitted and accepted records. The collector writes its own
 HTTP events directly to local storage to avoid a feedback loop.
+
+## Browser incidents and SSE connections
+
+The admin observability snapshot reports open board, public share and inbox
+SSE streams on the serving API process. Presence sessions are counted separately.
+The monitor keeps at most 60 one-minute samples in memory, including idle
+minutes. Refresh the snapshot to see additional samples. Restarting the process
+clears the samples and the cumulative slow-reader drop count. A load balancer
+can send successive snapshots to different processes.
+
+The loaded UI and service worker stamp browser diagnostics with the package
+version and the same asset identifier as the build's `version.json`. Two
+deployments with identical build output can share that identifier. Older
+records and development sessions can contain only the version. An offline
+retry retains the original event's release.
+
+The global window listeners record `browser.javascript` for uncaught runtime
+errors and `browser.unhandled_rejection` for unhandled promise rejections.
+They capture a coarse section and the release, never exception text, URLs,
+stack traces or rejection values. Existing React reports take precedence for
+the same error object. Bursts of each event in a section are coalesced for ten
+seconds. Resource load errors are excluded from the JavaScript category.
+The listeners do not cancel the browser's normal handling.
 
 ## Diagnosing an incident
 

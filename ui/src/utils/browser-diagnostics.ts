@@ -74,6 +74,18 @@ type AttemptDetails = Partial<BrowserAttempt> & {
   status?: number;
 };
 
+// Freeze the release of the document that loaded this bundle. A manifest
+// fetched later may already describe a different deployment.
+const build =
+  typeof document === "undefined"
+    ? undefined
+    : document.querySelector<HTMLMetaElement>('meta[name="janosik-build"]')
+        ?.content;
+export const clientRelease =
+  build && /^janosik-[0-9a-f]{8}$/.test(build)
+    ? `${version}-${build}`
+    : version;
+
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /** Session storage and messages from an older worker are untrusted. Project
@@ -248,6 +260,45 @@ export function newBrowserId(): string | undefined {
   ].join("-");
 }
 
+// Window also hears some errors caught by React. Give the boundary first
+// refusal, and never inspect, stringify or persist a thrown value.
+export function installGlobalDiagnostics(target: Window = window) {
+  function report(
+    event: "browser.javascript" | "browser.unhandled_rejection",
+    cause: unknown,
+  ) {
+    if (!diagnosticsEnabled()) return;
+    const section = currentSection();
+    const identity =
+      typeof cause === "function" ||
+      (typeof cause === "object" && cause !== null)
+        ? cause
+        : undefined;
+    queueMicrotask(() => {
+      try {
+        if (identity && causeIds.has(identity)) return;
+        // Coalesce bursts per section even when each throw creates a new Error.
+        const id = recordBrowserIncident(event, { section });
+        if (identity && id) causeIds.set(identity, new Map([[event, id]]));
+      } catch {
+        // Instrumentation must not raise another window error.
+      }
+    });
+  }
+  function onError(e: ErrorEvent) {
+    if (e instanceof ErrorEvent) report("browser.javascript", e.error);
+  }
+  function onRejection(e: PromiseRejectionEvent) {
+    report("browser.unhandled_rejection", e.reason);
+  }
+  target.addEventListener("error", onError);
+  target.addEventListener("unhandledrejection", onRejection);
+  return () => {
+    target.removeEventListener("error", onError);
+    target.removeEventListener("unhandledrejection", onRejection);
+  };
+}
+
 export function recordBrowserIncident(
   event: BrowserJournalEvent,
   {
@@ -292,7 +343,7 @@ export function recordBrowserIncident(
     requestId,
     event,
     section,
-    release: version,
+    release: clientRelease,
     queuedAt: now,
   });
   return requestId;
@@ -352,7 +403,7 @@ async function flushBrowserIncidents(): Promise<void> {
           ? {
               "X-Operation-Id": operationId,
               "X-Attempt-Id": attemptId,
-              "X-Client-Release": version,
+              "X-Client-Release": clientRelease,
               "X-Client-Section": next?.section ?? "app",
               "X-Client-Request": "json",
             }
