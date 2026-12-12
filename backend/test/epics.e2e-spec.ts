@@ -399,6 +399,84 @@ describe("Epic foundation (e2e)", () => {
     },
   );
 
+  it.each(["summary", "loaded", "stale"])(
+    "restores a deleted epic with %s detail and retains card membership",
+    async (detail) => {
+      const boardId = await createBoard("Restore from summary");
+      const epic = newEpic();
+      await command(boardId, { type: "ADD_EPIC", epic, at: Date.now() }).expect(
+        200,
+      );
+      const cardId = await card(
+        boardId,
+        await column(boardId, "Todo"),
+        epic.id,
+      );
+      const before = await board(boardId);
+      const deletion: BoardAction = {
+        type: "DELETE_EPIC",
+        epicId: epic.id,
+        at: Date.now(),
+      };
+      const snapshot = structuredClone(before);
+      if (detail === "summary") {
+        const summary = await server()
+          .get(path(boardId) + "/summary")
+          .set(auth())
+          .expect(200);
+        const { progress, ...summarized } = summary.body.epics[0];
+        expect(progress.total).toBe(1);
+        expect(summarized).not.toHaveProperty("description");
+        snapshot.epics = [summarized];
+      }
+      const restore = invert(snapshot, deletion)!;
+      if (detail === "stale") {
+        await command(boardId, {
+          type: "UPDATE_EPIC",
+          epicId: epic.id,
+          title: "Latest",
+          description: "Updated elsewhere",
+          at: Date.now(),
+        }).expect(200);
+      }
+      const latest = await board(boardId);
+      await command(boardId, deletion).expect(200);
+      const id = randomUUID();
+      await command(boardId, restore, owner.token, id).expect(200);
+      await command(boardId, restore, owner.token, id).expect(200);
+      const fresh = await board(boardId);
+      expect(fresh.epics).toEqual(latest.epics);
+      expect(fresh.cards[cardId].epicId).toBe(epic.id);
+    },
+  );
+
+  it("rejects a stale epic inverse by its individual version", async () => {
+    const boardId = await createBoard("Epic interleaved writes");
+    const epic = newEpic();
+    await command(boardId, { type: "ADD_EPIC", epic, at: Date.now() }).expect(
+      200,
+    );
+    const edit = {
+      type: "UPDATE_EPIC",
+      epicId: epic.id,
+      at: Date.now(),
+      title: "First",
+    } as const;
+    const first = await command(boardId, edit).expect(200);
+    await command(boardId, { ...edit, title: "Second" }).expect(200);
+    const key = "epic:" + epic.id;
+    await server()
+      .post(path(boardId) + "/commands")
+      .set(auth())
+      .send({
+        commandId: randomUUID(),
+        action: { ...edit, inverse: true, title: epic.title },
+        ifMatchVersions: { [key]: first.body.versions[key] },
+      })
+      .expect(409);
+    expect((await board(boardId)).epics?.[0].title).toBe("Second");
+  });
+
   it("restores the existing owner after they leave the board", async () => {
     const at = Date.now();
     const boardId = await createBoard("Former epic owner");

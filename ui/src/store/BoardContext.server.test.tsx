@@ -102,6 +102,24 @@ function Probe() {
       <div data-testid="board-count">{String(boards.length)}</div>
       <div data-testid="pending-board-count">{String(pendingBoardCount)}</div>
       <div data-testid="can-undo">{String(canUndo)}</div>
+      <output data-testid="epic-title">{board?.epics?.[0]?.title}</output>
+      <button
+        type="button"
+        data-testid="rename-epic"
+        onClick={() =>
+          actions.dispatch({
+            type: "UPDATE_EPIC",
+            epicId: "e-1",
+            title: "Mine",
+            at: 2,
+          })
+        }
+      />
+      <button
+        type="button"
+        data-testid="archive-column"
+        onClick={() => actions.archiveColumnCards("col-1")}
+      />
       <div data-testid="can-redo">{String(canRedo)}</div>
       <div data-testid="second-archived">
         {String(second?.archivedAt !== undefined)}
@@ -1138,6 +1156,126 @@ describe("BoardProvider realtime (SSE, TASK-30)", () => {
     // Both changes survive, in server order; our step is still undoable.
     expect(screen.getByTestId("columns").textContent).toBe("Todo,New");
     expect(screen.getByTestId("can-undo").textContent).toBe("true");
+  });
+
+  it.each(["SSE", "focus"])(
+    "retires the stale epic step after %s without discarding unrelated edits",
+    async (path) => {
+      const seed = seedBoard();
+      seed.epics = [
+        {
+          id: "e-1",
+          title: "Original",
+          position: 0,
+          color: "rose",
+          status: "active",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ];
+      const server = new FakeServer([seed]);
+      vi.stubGlobal("fetch", server.handle);
+      renderApp();
+      await waitReady();
+      await waitStreamOpen(server);
+      fireEvent.click(screen.getByTestId("edit"));
+      await waitFor(() =>
+        expect(server.boards.get("b-1")?.cards["c-1"].title).toBe("Mine"),
+      );
+      fireEvent.click(screen.getByTestId("rename-epic"));
+      await waitFor(() =>
+        expect(server.boards.get("b-1")?.epics?.[0].title).toBe("Mine"),
+      );
+      act(() => {
+        if (path === "SSE")
+          server.publishCommand(
+            "b-1",
+            { type: "UPDATE_EPIC", epicId: "e-1", title: "Theirs", at: 3 },
+            "user-2",
+            ["epic:e-1", "board:b-1"],
+          );
+        else {
+          server.overwriteBoard("b-1", (board) => ({
+            ...board,
+            epics: [{ ...board.epics![0], title: "Theirs", updatedAt: 3 }],
+          }));
+          window.dispatchEvent(new Event("focus"));
+        }
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("epic-title")).toHaveTextContent("Theirs"),
+      );
+      fireEvent.click(screen.getByTestId("undo"));
+      await waitFor(() =>
+        expect(server.boards.get("b-1")?.cards["c-1"].title).toBe(
+          seed.cards["c-1"].title,
+        ),
+      );
+      expect(server.boards.get("b-1")?.epics?.[0].title).toBe("Theirs");
+    },
+  );
+
+  it("waits for the initial epic version before a quick undo", async () => {
+    const seed = seedBoard();
+    seed.epics = [
+      {
+        id: "e-1",
+        title: "Original",
+        position: 0,
+        color: "rose",
+        status: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    const server = new FakeServer([seed]);
+    vi.stubGlobal("fetch", server.handle);
+    renderApp();
+    await waitReady();
+    const release = server.holdNextCommand();
+    fireEvent.click(screen.getByTestId("rename-epic"));
+    await waitFor(() =>
+      expect(server.boards.get("b-1")?.epics?.[0].title).toBe("Mine"),
+    );
+    fireEvent.click(screen.getByTestId("undo"));
+    act(release);
+    await waitFor(() =>
+      expect(server.boards.get("b-1")?.epics?.[0].title).toBe("Original"),
+    );
+    const edits = server.requests
+      .map((r) => r.body as CommandRequest | undefined)
+      .filter((r) => r?.action?.type === "UPDATE_EPIC");
+    expect(edits[1]?.ifMatchVersions).toEqual({ "epic:e-1": 1 });
+  });
+
+  it("invalidates a pending bulk undo after an archived card edit", async () => {
+    const server = new FakeServer([seedBoard()]);
+    vi.stubGlobal("fetch", server.handle);
+    renderApp();
+    await waitReady();
+    await waitStreamOpen(server);
+    fireEvent.click(screen.getByTestId("archive-column"));
+    await waitFor(() =>
+      expect(server.boards.get("b-1")?.cards["c-1"].archivedAt).toBeDefined(),
+    );
+    expect(screen.getByTestId("can-undo")).toHaveTextContent("true");
+    act(() => {
+      server.publishCommand("b-1", {
+        type: "UPDATE_CARD",
+        cardId: "c-1",
+        title: "Theirs",
+        description: "Updated",
+        at: Date.now(),
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("can-undo")).toHaveTextContent("false"),
+    );
+    fireEvent.click(screen.getByTestId("undo"));
+    expect(server.boards.get("b-1")?.cards["c-1"]).toMatchObject({
+      title: "Theirs",
+      description: "Updated",
+    });
   });
 
   it("marks an undo step foreign from the event's touches, without a refetch", async () => {

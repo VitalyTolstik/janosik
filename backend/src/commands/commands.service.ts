@@ -69,7 +69,7 @@ import {
   planFromPreparedCommands,
   type PlanRequirement,
 } from "@/approvals/approval-plan";
-import { emptyBoardAggregate, toCard } from "@/boards/board-aggregate";
+import { emptyBoardAggregate, toCard, toEpic } from "@/boards/board-aggregate";
 import type { CardWithRelations } from "@/boards/board-aggregate";
 import { BoardAggregateLoader } from "@/boards/board-aggregate-loader";
 import {
@@ -452,9 +452,7 @@ function planNeedsClassificationSnapshot(
       case "MOVE_CARD":
         return done.has(action.toColumnId);
       case "UNARCHIVE_CARD":
-        // The reducer/classifier fall back to the board's first column when
-        // the target is unknown, and that column may be Done. Without the
-        // column list an explicit id is not provably safe.
+        // An omitted target defaults to the first column, which may be Done.
         return true;
       case "DUPLICATE_CARD":
         return true;
@@ -1339,7 +1337,7 @@ export class CommandsService {
           events.push({
             type: "command",
             seq: outcome.response.seq,
-            action: entry.action,
+            action: outcome.effective,
             actorId,
             actorType,
             commandId: entry.dto.commandId,
@@ -1821,6 +1819,7 @@ export class CommandsService {
     response: CommandResponse;
     touches: string[];
     prevSeq: number;
+    effective: BoardAction;
     board: Board;
     createdAt: Date;
   }> {
@@ -1889,9 +1888,19 @@ export class CommandsService {
     );
 
     const at = (action as BoardScopedAction).at;
+    // Even a fully hydrated inverse can predate someone else's last edit.
+    // Restore the retained row under the board lock. Keep the submitted
+    // payload unchanged for idempotency, including summary-only clients.
+    let effective = action;
+    if (action.type === "RESTORE_EPIC") {
+      const retained = await tx.epic.findFirst({
+        where: { id: action.epic.id, boardId, deletedAt: { not: null } },
+      });
+      if (retained) effective = { ...action, epic: toEpic(retained) };
+    }
     const state = boardReducer(
       [board],
-      Object.assign({}, action, { boardId }) as BoardAction,
+      Object.assign({}, effective, { boardId }) as BoardAction,
       { withActivity: false },
     );
     const after = state[0] ?? board;
@@ -1908,7 +1917,7 @@ export class CommandsService {
     }
     // Freeze the display diff while both aggregates are in hand (TASK-37)
     // — the history feed reads it back; the payload stays a pure action.
-    const details = changed ? commandDetails(action, board, after) : null;
+    const details = changed ? commandDetails(effective, board, after) : null;
     // TASK-200.7 stores the targeted-intent fingerprint in the display
     // snapshot; TASK-200.11 keeps that snapshot in the partitioned side table
     // and shares one clock with the command partition key.
@@ -2035,6 +2044,7 @@ export class CommandsService {
       response,
       touches,
       prevSeq: currentVersion,
+      effective,
       board: nextBoard,
       createdAt,
     };
@@ -3082,6 +3092,17 @@ export class CommandsService {
       toColumnId = action.toColumnId;
     } else if (action.type === "UNARCHIVE_CARD") {
       if (!card || card.archivedAt === undefined) return;
+      // Only an omitted destination means "first column". A stale picker
+      // must refresh before attempting a transition into a different status.
+      if (
+        action.columnId !== undefined &&
+        !board.columns.some((c) => c.id === action.columnId)
+      ) {
+        throw new ConflictException({
+          conflict: "version",
+          currentVersion,
+        } satisfies ConflictError);
+      }
       fromColumnId = await this.recoverySourceColumn(
         tx,
         boardId,
@@ -3370,8 +3391,9 @@ export class CommandsService {
       }
       case "UNARCHIVE_CARD": {
         const column =
-          board.columns.find((c) => c.id === action.columnId) ??
-          board.columns[0];
+          action.columnId === undefined
+            ? board.columns[0]
+            : board.columns.find((c) => c.id === action.columnId);
         if (columnBlocked(column)) reject(column?.id);
         return;
       }

@@ -740,6 +740,20 @@ describe("boardReducer — card archive (TASK-18.1)", () => {
     );
   });
 
+  it("defaults only an omitted unarchive target, never a removed target", () => {
+    const archived = reduceBoard(freshBoard(), {
+      type: "ARCHIVE_CARD",
+      cardId: "card-1",
+    });
+    const action = { type: "UNARCHIVE_CARD", cardId: "card-1" } as const;
+    expect(reduceBoard(archived, { ...action, columnId: "removed" })).toBe(
+      archived,
+    );
+    expect(reduceBoard(archived, action).columns[0].cardIds).toContain(
+      "card-1",
+    );
+  });
+
   it("restores an archived card to the end of the picked column", () => {
     const archived = reduceBoard(freshBoard(), {
       type: "ARCHIVE_CARD",
@@ -2917,6 +2931,36 @@ describe("boardReducer — restore commands (TASK-21.7c)", () => {
       index: 0,
     });
     expect(listBack.cards["card-1"].checklists).toEqual(checklists);
+  });
+
+  it("restores placement without overwriting newer archived content", () => {
+    const seed = freshBoard();
+    const { id: columnId, cardIds } = seed.columns[0];
+    const archived = reduceBoard(seed, {
+      type: "ARCHIVE_COLUMN_CARDS",
+      columnId,
+      at: 400,
+    });
+    const edited = reduceBoard(archived, {
+      type: "UPDATE_CARD",
+      cardId: cardIds[0],
+      title: "New title",
+      description: "New body",
+      at: 500,
+    });
+    const restored = reduceBoard(edited, {
+      type: "RESTORE_COLUMN_CARDS",
+      columnId,
+      cardIds,
+      cards: cardIds.map((id) => seed.cards[id]),
+    });
+    expect(restored.cards[cardIds[0]]).toMatchObject({
+      title: "New title",
+      description: "New body",
+      updatedAt: 500,
+    });
+    expect(restored.cards[cardIds[0]].archivedAt).toBeUndefined();
+    expect(restored.columns[0].cardIds).toEqual(cardIds);
   });
 
   it("returns a bulk-archived column, keeping cards added since", () => {

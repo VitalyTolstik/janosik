@@ -80,8 +80,9 @@ function undoWouldExceedWip(board: Board, action: BoardAction): boolean {
   }
   if (action.type === "UNARCHIVE_CARD") {
     const to =
-      board.columns.find((column) => column.id === action.columnId) ??
-      board.columns[0];
+      action.columnId === undefined
+        ? board.columns[0]
+        : board.columns.find((column) => column.id === action.columnId);
     return to !== undefined && isColumnFull(to);
   }
   return false;
@@ -185,9 +186,8 @@ export function useUndoHistory({
   const queueRef = useRef<Promise<void> | null>(null);
 
   const runOnce = useCallback(
-    async (direction: "undo" | "redo"): Promise<void> => {
-      const boardId = getActiveBoardId();
-      if (!boardId) return;
+    async (direction: "undo" | "redo", boardId: string): Promise<void> => {
+      if (getActiveBoardId() !== boardId) return;
       // A label delete records its step optimistically but its inverse is
       // only complete when the command response arrives. Waiting here makes
       // a fast Ctrl+Z safe instead of restoring the loaded subset. A failed
@@ -195,7 +195,11 @@ export function useUndoHistory({
       // this press must not pop an unrelated older step. Local mode has no
       // gate and stays synchronous.
       const gate = waitForPreimage?.(boardId);
-      if (gate !== undefined && !(await gate)) return;
+      if (
+        gate !== undefined &&
+        (!(await gate) || getActiveBoardId() !== boardId)
+      )
+        return;
       const stack = historiesRef.current.get(boardId);
       if (!stack) return;
       for (;;) {
@@ -326,24 +330,28 @@ export function useUndoHistory({
 
   const run = useCallback(
     (direction: "undo" | "redo") => {
+      // Capture the board at keypress. A queued press must never consume
+      // history from a board opened while the previous command was in flight.
+      const boardId = getActiveBoardId();
+      if (!boardId) return;
       // Local mode never awaits: the press completes synchronously, exactly
       // as before.
       if (send === undefined) {
-        void runOnce(direction);
+        void runOnce(direction, boardId);
         return;
       }
       const previous = queueRef.current;
       const current =
         previous === null
-          ? runOnce(direction)
-          : previous.then(() => runOnce(direction));
+          ? runOnce(direction, boardId)
+          : previous.then(() => runOnce(direction, boardId));
       const settled = current.catch(() => undefined);
       queueRef.current = settled;
       void settled.then(() => {
         if (queueRef.current === settled) queueRef.current = null;
       });
     },
-    [runOnce, send],
+    [getActiveBoardId, runOnce, send],
   );
 
   const undo = useCallback(() => run("undo"), [run]);

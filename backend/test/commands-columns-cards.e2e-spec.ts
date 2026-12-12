@@ -189,6 +189,68 @@ describe("Commands API (e2e)", () => {
   }
 
   describe("contract: aggregate == boardReducer", () => {
+    it("preserves a member's archived edits and new cards during column undo", async () => {
+      const boardId = await createBoard("Archive race");
+      await invite(boardId, MEMBER_EMAIL, "MEMBER", memberToken);
+      const columnId = randomUUID();
+      const cardIds = [randomUUID(), randomUUID()];
+      const later = randomUUID();
+      const add = async (id: string) =>
+        apply(
+          boardId,
+          scoped(boardId, {
+            type: "ADD_CARD",
+            columnId,
+            newCardId: id,
+            title: "Before",
+          }),
+        );
+      await apply(
+        boardId,
+        scoped(boardId, {
+          type: "ADD_COLUMN",
+          newColumnId: columnId,
+          title: "Todo",
+        }),
+      );
+      for (const id of cardIds) await add(id);
+      const before = await getAggregate(boardId);
+      await apply(
+        boardId,
+        scoped(boardId, { type: "ARCHIVE_COLUMN_CARDS", columnId }),
+      );
+      await apply(
+        boardId,
+        scoped(boardId, {
+          type: "UPDATE_CARD",
+          cardId: cardIds[0],
+          title: "Member",
+          description: "Keep this",
+        }),
+        memberToken,
+      );
+      await add(later);
+      await applyAndAssert(
+        boardId,
+        scoped(boardId, {
+          type: "RESTORE_COLUMN_CARDS",
+          columnId,
+          cardIds,
+          cards: cardIds.map((id) => before.cards[id]),
+          inverse: true,
+        }),
+      );
+      for (const token of [adminToken, memberToken]) {
+        const fresh = await getAggregate(boardId, token);
+        expect(fresh.cards[cardIds[0]]).toMatchObject({
+          title: "Member",
+          description: "Keep this",
+        });
+        expect(fresh.cards[cardIds[1]].title).toBe("Before");
+        expect(fresh.columns[0].cardIds).toEqual([...cardIds, later]);
+      }
+    });
+
     it("walks the column and card action set", async () => {
       const boardId = await createBoard("Contract board");
 

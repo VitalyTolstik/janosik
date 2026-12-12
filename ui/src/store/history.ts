@@ -78,6 +78,17 @@ function touchedIds(action: BoardAction): string[] {
     const value = (action as unknown as Record<string, unknown>)[key];
     if (typeof value === "string") ids.push(value);
   }
+  switch (action.type) {
+    case "ADD_EPIC":
+    case "RESTORE_EPIC":
+      ids.push(action.epic.id);
+      break;
+    case "UPDATE_EPIC":
+    case "SET_EPIC_STATUS":
+    case "DELETE_EPIC":
+      ids.push(action.epicId);
+      break;
+  }
   // Board-level commands with an undo step: the server's `touches` list
   // already uses the plain board id for these.
   if (
@@ -366,7 +377,13 @@ export class BoardHistory {
     const foreign = new Set(ids);
     if (foreign.size === 0) return;
     for (const entry of [...this.past, ...this.future]) {
-      if (touchedIds(entry.do).some((id) => foreign.has(id))) {
+      // The bulk archive records only a column id. The inverse names
+      // the actual cards, including ones now edited in the archive.
+      if (
+        touchedIds(entry.do).some((id) => foreign.has(id)) ||
+        (entry.undo.type === "RESTORE_COLUMN_CARDS" &&
+          entry.undo.cards.some((card) => foreign.has(card.id)))
+      ) {
         entry.dead = true;
       }
     }

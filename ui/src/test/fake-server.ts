@@ -80,6 +80,7 @@ const TOUCH_FIELDS: ReadonlyArray<[field: string, prefix: string]> = [
   ["columnId", "column"],
   ["newColumnId", "column"],
   ["labelId", "label"],
+  ["epicId", "epic"],
   ["checklistId", "checklist"],
   ["itemId", "checklistItem"],
   ["newItemId", "checklistItem"],

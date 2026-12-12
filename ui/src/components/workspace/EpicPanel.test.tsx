@@ -452,6 +452,61 @@ describe("RP-07 epic workspace panel", () => {
     expect(screen.getByTestId("route-probe")).toHaveTextContent("?epic=active");
   });
 
+  it.each(["pending", "failed", "loaded"])(
+    "undoes a delete from a panel with %s detail without sending a cleared body",
+    async (state) => {
+      const server = new FakeServer([BOARD]);
+      vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
+      vi.stubGlobal("fetch", server.handle);
+      const detailRequest = vi.spyOn(api, "getBoardEpicDetail");
+      if (state === "pending")
+        detailRequest.mockImplementation(() => new Promise(() => {}));
+      if (state === "failed")
+        detailRequest.mockRejectedValue(new Error("Unavailable"));
+      const user = userEvent.setup();
+      renderBoard("/board/board-panel?epic=active");
+      const detail = await screen.findByRole("dialog", {
+        name: "Checkout reliability",
+      });
+      await waitFor(() => expect(detailRequest).toHaveBeenCalled());
+      if (state === "loaded")
+        await waitFor(() =>
+          expect(snapshot().epics?.[0].description).toBe(
+            BOARD.epics![0].description,
+          ),
+        );
+      await user.click(
+        within(detail).getByRole("button", { name: "Epic actions" }),
+      );
+      await user.click(await screen.findByTestId("epic-delete"));
+      await user.click(within(detail).getByTestId("epic-confirm-action"));
+      await screen.findByRole("dialog", { name: "Epics" });
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.keyboard("{Control>}z{/Control}");
+      await waitFor(() =>
+        expect(
+          server.requests.some(
+            ({ body }) =>
+              (body as { action?: { type: string } } | null)?.action?.type ===
+              "RESTORE_EPIC",
+          ),
+        ).toBe(true),
+      );
+      const restore = server.requests.find(
+        ({ body }) =>
+          (body as { action?: { type: string } } | null)?.action?.type ===
+          "RESTORE_EPIC",
+      )!.body as { action: { epic: { description?: string } } };
+      if (state === "loaded")
+        expect(restore.action.epic.description).toBe(
+          BOARD.epics![0].description,
+        );
+      else expect(restore.action.epic).not.toHaveProperty("description");
+      expect(snapshot().cards.child.epicId).toBe("active");
+    },
+  );
+
   it("confirms complete and delete inline inside the panel", async () => {
     const user = userEvent.setup();
     renderBoard("/board/board-panel?epic=active");

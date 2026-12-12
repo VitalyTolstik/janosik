@@ -520,6 +520,33 @@ describe("Board workflow (e2e)", () => {
       expect.any(Number),
     );
 
+    const stale = randomUUID();
+    await apply(
+      ids.boardId,
+      scoped(ids.boardId, {
+        type: "ADD_COLUMN",
+        newColumnId: stale,
+        title: "Temporary",
+      }),
+    );
+    await apply(
+      ids.boardId,
+      scoped(ids.boardId, { type: "DELETE_COLUMN", columnId: stale }),
+    );
+    const rejected = await post(
+      ids.boardId,
+      scoped(ids.boardId, {
+        type: "UNARCHIVE_CARD",
+        cardId: ids.cardId,
+        columnId: stale,
+      }),
+      memberToken,
+    ).expect(409);
+    expect(rejected.body.conflict).toBe("version");
+    expect((await aggregate(ids.boardId)).cards[ids.cardId].archivedAt).toEqual(
+      expect.any(Number),
+    );
+
     const denied = await post(
       ids.boardId,
       scoped(ids.boardId, {

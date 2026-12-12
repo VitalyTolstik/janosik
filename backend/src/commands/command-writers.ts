@@ -854,7 +854,8 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         where: { id: action.epicId, boardId, deletedAt: null },
         data: {
           deletedAt: new Date(ctx.at),
-          updatedAt: new Date(ctx.at),
+          // Retain the edit stamp along with the body for a later undo.
+          updatedAt: new Date(epicOf(before, action.epicId)!.updatedAt),
           version: { increment: 1 },
         },
       });
@@ -1367,8 +1368,9 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
       if (!column) return [boardTouch];
       const touchList = [boardTouch, touch.column(column.id)];
       let orphanId: string | undefined;
-      for (const card of action.cards) {
-        const cardPosition = column.cardIds.indexOf(card.id);
+      for (const { id } of action.cards) {
+        const card = cardOf(after, id)!;
+        const cardPosition = column.cardIds.indexOf(id);
         // The reducer keeps a card listed in `cards` but omitted from
         // `cardIds` in the aggregate's card map while taking it out of the
         // column. Park it in the invisible orphan column to reproduce that
@@ -1377,21 +1379,30 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         if (cardPosition < 0) {
           orphanId ??= await ensureOrphanColumn(tx, boardId, ctx.at);
         }
-        await upsertCard(
+        // These are retained rows. Replaying a client's old text, labels or
+        // checklist snapshot here would overwrite collaborators' changes.
+        await resolveCardIssueKey(
           tx,
           boardId,
-          card,
-          cardPosition < 0 ? orphanId! : column.id,
-          cardPosition < 0 ? 0 : cardPosition,
-          ctx.actorId,
-          { issued: ctx.issuedCardKeys, restoreOnly: true },
+          id,
+          ctx.issuedCardKeys,
+          undefined,
+          true,
         );
-        await writeCardLabels(tx, boardId, card.id, card.labelIds);
-        await writeChecklists(tx, card.id, card.checklists);
-        touchList.push(
-          touch.card(card.id),
-          ...touchChecklists(card.checklists),
-        );
+        await tx.card.update({
+          where: { id, deletedAt: null },
+          data: {
+            columnId: cardPosition < 0 ? orphanId! : column.id,
+            position: Math.max(0, cardPosition),
+            archivedAt:
+              card.archivedAt === undefined ? null : new Date(card.archivedAt),
+            archivedFromColumnId: card.archivedFromColumnId ?? null,
+            updatedAt: new Date(card.updatedAt),
+            lastActorId: ctx.actorId,
+            version: { increment: 1 },
+          },
+        });
+        touchList.push(touch.card(id));
       }
       await writeCardPositions(tx, column.id, column.cardIds);
       return [...touchList, ...touchChangedEpicProgress(before, after)];

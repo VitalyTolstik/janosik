@@ -86,12 +86,39 @@ function changedLabels(local: Board, server: Board): string[] {
   return ids;
 }
 
-/** Plain ids (cards, columns, labels, or the board itself) that differ. */
+function changedEpics(local: Board, server: Board): string[] {
+  const ids: string[] = [];
+  const remaining = new Map(
+    (server.epics ?? []).map((epic) => [epic.id, epic]),
+  );
+  for (const epic of local.epics ?? []) {
+    const fresh = remaining.get(epic.id);
+    // A summary omits the body even if a panel already hydrated it.
+    // The edit stamp still changes on a description-only edit.
+    if (
+      !fresh ||
+      !same(
+        { ...epic, description: undefined },
+        { ...fresh, description: undefined },
+      ) ||
+      (fresh.description !== undefined &&
+        epic.description !== undefined &&
+        fresh.description !== epic.description)
+    ) {
+      ids.push(epic.id);
+    }
+    remaining.delete(epic.id);
+  }
+  return ids.concat([...remaining.keys()]);
+}
+
+/** Plain ids of all entities that differ. */
 export function changedEntityIds(local: Board, server: Board): string[] {
   const ids = [
     ...changedColumns(local, server),
     ...changedCards(local, server),
     ...changedLabels(local, server),
+    ...changedEpics(local, server),
   ];
   if (
     local.title !== server.title ||

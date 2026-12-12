@@ -1698,7 +1698,9 @@ function unarchiveCard(
   const target = cardOf(board, action.cardId);
   if (!target || target.archivedAt === undefined) return board;
   const column =
-    board.columns.find((col) => col.id === action.columnId) ?? board.columns[0];
+    action.columnId === undefined
+      ? board.columns[0]
+      : board.columns.find((col) => col.id === action.columnId);
   if (!column) return board;
   // The column-size cap is absolute; only the WIP limit spares an inverse.
   if (column.cardIds.length >= LIMITS.cardsPerColumn) return board;
@@ -3397,12 +3399,32 @@ function restoreColumnCards(
     if (!own.has(card.id) && isPlaced(board, card.id)) return board;
   }
   const cards = { ...board.cards };
-  for (const card of action.cards) cards[card.id] = card;
+  // Archive undo only owns placement and archive metadata. The current
+  // row may contain edits made since the original snapshot was captured.
+  for (const snapshot of action.cards) {
+    const current = cards[snapshot.id];
+    const restored = { ...current };
+    if (snapshot.archivedAt === undefined) delete restored.archivedAt;
+    else restored.archivedAt = snapshot.archivedAt;
+    if (snapshot.archivedFromColumnId === undefined)
+      delete restored.archivedFromColumnId;
+    else restored.archivedFromColumnId = snapshot.archivedFromColumnId;
+    if (
+      current.updatedAt === current.archivedAt ||
+      snapshot.archivedAt !== undefined
+    ) {
+      restored.updatedAt = snapshot.updatedAt;
+      if (snapshot.activity === undefined) delete restored.activity;
+      else restored.activity = snapshot.activity;
+    }
+    cards[snapshot.id] = restored;
+  }
   // RESTORE_COLUMN_CARDS changes archive state; unarchived cards block their
   // targets again unless the column is Done, archived ones stop blocking
   // (the degree is unchanged).
   const columnDone = workflowDoneColumnIds(board).includes(column.id);
-  for (const card of action.cards) {
+  for (const { id } of action.cards) {
+    const card = cards[id];
     updateTargetsForArchivedSource(
       board,
       card,
