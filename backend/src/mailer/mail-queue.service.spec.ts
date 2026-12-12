@@ -30,7 +30,7 @@ describe("MailQueueService", () => {
 
     const [name, data, options] = queue.add.mock.calls[0];
     expect(name).toBe(MAIL_JOB);
-    expect(data).toEqual(job);
+    expect(data).toEqual({ ...job, trace: { runId: expect.any(String) } });
     expect(options.attempts).toBe(3);
     expect(mailerMock.send).not.toHaveBeenCalled();
   });

@@ -1,6 +1,8 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
+import { isJournalTransfer, journalOperation } from "./journal-operation";
+import { JournalService } from "./journal.service";
 import { env } from "@/config/env";
 import type {
   BackpressureKind,
@@ -28,6 +30,12 @@ export interface RequestLogEntry {
   runId?: string;
   approvalId?: string;
   operation?: OperationKind;
+  commandId?: string;
+  action?: string;
+  code?: string;
+  journalEvent?: string;
+  journalOwner?: string;
+  journalLevel?: "info" | "warn" | "error";
   /** A held ready/work poll; its duration is not user-facing latency. */
   longPoll?: boolean;
   rateLimit?: {
@@ -48,6 +56,32 @@ export interface LoggedRequest extends Request, RateLimitedRequest {
   agentSession?: AgentSessionContext;
   boardMembership?: { boardId?: string };
   user?: { id?: string };
+}
+
+type ResponseDiagnostics = {
+  commandId?: string;
+  action?: string;
+  code?: string;
+  journalLevel?: RequestLogEntry["journalLevel"];
+};
+
+const responseDiagnostics = new WeakMap<object, ResponseDiagnostics>();
+
+export function markRequestLog(
+  response: object | undefined,
+  fields: ResponseDiagnostics,
+  fallback = false,
+): void {
+  if (response)
+    responseDiagnostics.set(response, {
+      ...fields,
+      ...responseDiagnostics.get(response),
+      ...(fallback ? {} : fields),
+    });
+}
+
+export function isFrontendRecovery(response: object): boolean {
+  return responseDiagnostics.get(response)?.action === "frontend.gateway";
 }
 
 const MAX_RECENT = 200;
@@ -119,6 +153,7 @@ export function buildRequestLogEntry(
   response: Response,
   startedAt: number,
   at: number = Date.now(),
+  disconnected = false,
 ): RequestLogEntry {
   const path = sanitizeRequestPath(request.originalUrl ?? request.url ?? "");
   const auth = request.auth;
@@ -159,9 +194,23 @@ export function buildRequestLogEntry(
     status: response.statusCode,
     durationMs: Math.max(0, at - startedAt),
     actorType,
+    ...responseDiagnostics.get(response),
   };
+  entry.journalEvent = journalOperation(request.route?.path, entry.method);
+  if (isJournalTransfer(entry.journalEvent) && !entry.code) {
+    if (disconnected) {
+      entry.code = "client_disconnected";
+      entry.journalLevel = "info";
+    } else if (entry.status < 400) {
+      entry.code = "transfer_completed";
+    }
+  } else if (disconnected && !entry.code) {
+    entry.code = "client_disconnected";
+    entry.journalLevel = "info";
+  }
   if (userId !== undefined) entry.actorId = userId;
   if (boardId !== undefined) entry.boardId = boardId;
+  if (auth?.journalOwner !== undefined) entry.journalOwner = auth.journalOwner;
   if (auth?.apiTokenId !== undefined) entry.apiTokenId = auth.apiTokenId;
   if (sessionId !== undefined) entry.agentSessionId = sessionId;
   if (runId !== undefined) entry.runId = runId;
@@ -206,36 +255,84 @@ export class RequestLogService {
   private readonly logger = new Logger("HttpRequest");
   private readonly recent: RequestLogEntry[] = [];
 
-  constructor(private readonly traffic: TrafficService) {}
+  constructor(
+    private readonly traffic: TrafficService,
+    private readonly journal?: JournalService,
+  ) {}
 
   record(entry: RequestLogEntry): void {
     this.recent.push(entry);
     if (this.recent.length > MAX_RECENT) this.recent.shift();
-    this.traffic.recordCompleted({
-      at: Date.now(),
-      status: entry.status,
-      durationMs: entry.durationMs,
-      actorType: entry.actorType,
-      write: WRITE_METHODS.has(entry.method),
-      ...(entry.longPoll === true ? { longPoll: true } : {}),
-      ...(entry.rateLimit !== undefined
-        ? {
-            rateLimit: {
-              scope: entry.rateLimit.scope,
-              limit: entry.rateLimit.limit,
-              remaining: entry.rateLimit.remaining,
-              resetAt: entry.rateLimit.resetAt,
-            },
-          }
-        : {}),
-      ...(entry.rateLimited === true ? { rateLimited: true } : {}),
-      ...(entry.backpressure !== undefined
-        ? { backpressure: entry.backpressure }
-        : {}),
-      ...(entry.operation !== undefined ? { operation: entry.operation } : {}),
-    });
-    if (env.NODE_ENV !== "test") {
+    if (entry.action !== "frontend.gateway") {
+      this.traffic.recordCompleted({
+        at: Date.now(),
+        status: entry.status,
+        durationMs: entry.durationMs,
+        actorType: entry.actorType,
+        write: WRITE_METHODS.has(entry.method),
+        ...(entry.longPoll === true ? { longPoll: true } : {}),
+        ...(entry.rateLimit !== undefined
+          ? {
+              rateLimit: {
+                scope: entry.rateLimit.scope,
+                limit: entry.rateLimit.limit,
+                remaining: entry.rateLimit.remaining,
+                resetAt: entry.rateLimit.resetAt,
+              },
+            }
+          : {}),
+        ...(entry.rateLimited === true ? { rateLimited: true } : {}),
+        ...(entry.backpressure !== undefined
+          ? { backpressure: entry.backpressure }
+          : {}),
+        ...(entry.operation !== undefined
+          ? { operation: entry.operation }
+          : {}),
+      });
+    }
+    const event =
+      entry.action ??
+      entry.operation ??
+      entry.journalEvent ??
+      journalOperation(undefined, entry.method);
+    const level =
+      entry.journalLevel ??
+      (entry.backpressure || entry.rateLimited
+        ? "warn"
+        : entry.status >= 500
+          ? "error"
+          : entry.status >= 400
+            ? "warn"
+            : "info");
+    if (env.NODE_ENV === "production") {
+      this.logger.log({
+        event,
+        level,
+        requestId: entry.requestId,
+        status: entry.status,
+        durationMs: entry.durationMs,
+        code: entry.code,
+      });
+    } else if (env.NODE_ENV !== "test") {
       this.logger.log(toRequestLogLine(entry));
+    }
+    if (
+      entry.path !== "/api/v1/admin/observability/logs" &&
+      entry.path !== "/api/v1/agent-diagnostics/logs" &&
+      entry.path !== "/api/v1/browser-diagnostics" &&
+      !(entry.status < 400 && entry.path.startsWith("/api/v1/health"))
+    ) {
+      this.journal?.push({
+        level,
+        event,
+        requestId: entry.requestId,
+        commandId: entry.commandId,
+        runId: entry.runId,
+        code: entry.code,
+        owner: entry.journalOwner,
+        status: entry.status,
+        durationMs: entry.durationMs,
+      });
     }
   }
 

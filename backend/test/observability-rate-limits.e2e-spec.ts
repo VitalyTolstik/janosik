@@ -8,6 +8,7 @@ import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RequestLogService } from "@/common/request-log";
+import { JournalService } from "@/common/journal.service";
 import { consumeBoardRateLimit, resetRateLimits } from "@/common/rate-limit";
 import {
   BOARD_COMMAND_QUEUE_MAX_BYTES,
@@ -148,6 +149,64 @@ describe("Observability and agent rate limits (e2e)", () => {
       .expect(201)
       .then((res) => res.body.id as string);
   }
+
+  it("journals rejected bodies under the support code returned by the parser", async () => {
+    const journal = jest.spyOn(app.get(JournalService), "push");
+    try {
+      for (const [body, status, code] of [
+        ['{"incomplete":', 400, "validation_failed"],
+        [
+          JSON.stringify({ email: "x".repeat(300 * 1024) }),
+          413,
+          "payload_too_large",
+        ],
+      ] as const) {
+        const response = await server()
+          .post("/api/v1/auth/login")
+          .set("Content-Type", "application/json")
+          .send(body)
+          .expect(status);
+        expect(
+          journal.mock.calls
+            .flat()
+            .filter(
+              (entry) => entry.requestId === response.headers["x-request-id"],
+            ),
+        ).toEqual([expect.objectContaining({ status, code })]);
+      }
+    } finally {
+      journal.mockRestore();
+    }
+  });
+
+  it("journals rejected commands without using action text from the request", async () => {
+    const journal = jest.spyOn(app.get(JournalService), "push");
+    try {
+      const invalid = {
+        commandId: randomUUID(),
+        action: { type: "private command text", boardId, at: Date.now() },
+      };
+      for (const [route, body, event] of [
+        ["commands", invalid, "commands.create"],
+        ["commands/batch", { commands: [invalid] }, "commands.batch"],
+      ] as const) {
+        const response = await server()
+          .post(`/api/v1/boards/${boardId}/${route}`)
+          .set(auth(session))
+          .send(body)
+          .expect(400);
+        expect(
+          journal.mock.calls
+            .flat()
+            .filter(
+              (entry) => entry.requestId === response.headers["x-request-id"],
+            ),
+        ).toEqual([expect.objectContaining({ status: 400, event })]);
+      }
+    } finally {
+      journal.mockRestore();
+    }
+  });
 
   it("applies a shared per-board budget to agent traffic and isolates boards", async () => {
     setBoardRateLimit(2);

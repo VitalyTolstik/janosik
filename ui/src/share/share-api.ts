@@ -21,19 +21,46 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     headers: { Accept: "application/json" },
     credentials: "omit",
     ...(signal ? { signal } : {}),
-  }).catch(() => {
+  }).catch((error: unknown) => {
+    if (signal?.aborted) throw error;
     throw new ApiError(0, null);
   });
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError(
+      response.ok ? 0 : response.status,
+      null,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
+  }
   let parsed: unknown = null;
   if (text !== "") {
     try {
       parsed = JSON.parse(text) as unknown;
     } catch {
-      if (response.ok) throw new ApiError(response.status, null, "Bad JSON");
+      if (response.ok)
+        throw new ApiError(
+          response.status,
+          null,
+          "Bad JSON",
+          false,
+          response.headers.get("x-request-id"),
+        );
     }
   }
-  if (!response.ok) throw new ApiError(response.status, parsed);
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      parsed,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
   return parsed as T;
 }
 
@@ -62,11 +89,18 @@ export async function openPublicEvents(
       credentials: "omit",
       signal,
     },
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    if (signal.aborted) throw error;
     throw new ApiError(0, null);
   });
   if (!response.ok || response.body === null) {
-    throw new ApiError(response.status, null);
+    throw new ApiError(
+      response.status,
+      null,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
   }
   return response.body;
 }

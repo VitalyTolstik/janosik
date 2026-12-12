@@ -32,6 +32,7 @@ describe("attachment queue attribution", () => {
       "derive",
       {
         attachmentId: "att-1",
+        trace: { runId: expect.any(String) },
         attribution: {
           actorType: "agent",
           actorId: "user-1",
@@ -62,7 +63,7 @@ describe("attachment queue attribution", () => {
 
     expect(queue.add).toHaveBeenCalledWith(
       "transcode",
-      { attachmentId: "att-2" },
+      { attachmentId: "att-2", trace: { runId: expect.any(String) } },
       expect.objectContaining({ jobId: "att-2" }),
     );
     expect(recentQueueJobs()[0]?.attribution).toBeUndefined();

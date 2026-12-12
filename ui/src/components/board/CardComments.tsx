@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   Suspense,
@@ -200,6 +202,7 @@ export function CardComments({
   const [status, setStatus] = useState<
     "loading" | "ready" | "error" | "unavailable"
   >(serverMode ? "loading" : "ready");
+  const [unavailableRequestId, setUnavailableRequestId] = useState<string>();
   const loaded = status !== "loading";
   const aliveRef = useRef(true);
   // A chip click starts a new first page while the previous request may still
@@ -356,11 +359,14 @@ export function CardComments({
   const markUnavailable = useCallback((error: unknown) => {
     if (
       error instanceof ApiError &&
-      (error.status === 403 || error.status === 404)
+      (error.status === 403 || error.status === 404 || error.status === 410)
     ) {
+      setUnavailableRequestId(error.requestId);
       setStatus("unavailable");
       setThread({ items: [], nextCursor: null });
+      return true;
     }
+    return false;
   }, []);
 
   const loadFirst = useCallback(
@@ -378,11 +384,14 @@ export function CardComments({
         setFilterError(false);
       } catch (error) {
         if (!aliveRef.current || seq !== loadSeqRef.current) return;
-        markUnavailable(error);
+        if (markUnavailable(error)) return;
         // A failed filter fetch keeps the previous thread and chip; only the
         // first unfiltered load has no previous state to fall back on.
         if (kind !== loadedKindRef.current) setFilterError(true);
-        toast.error(t("comment.loadError"));
+        const requestId = failureRequestId(error);
+        if (requestId)
+          toast.error(t("comment.loadError"), { supportCode: requestId });
+        else toast.error(t("comment.loadError"));
       } finally {
         // A failed request still ends the wait: the skeleton must not spin
         // forever over an error toast.
@@ -571,38 +580,47 @@ export function CardComments({
   // carries its id), so the newest page is re-read and merged — paginated
   // older pages stay untouched. Own echoes land in the same path and are
   // deduplicated by id, whichever wins the race with the POST response.
-  const refreshNewest = useCallback(async () => {
-    if (!serverMode) return;
-    // SSE can fire while a chip change is in flight; read and merge only for
-    // the kind the visible thread was actually loaded with.
-    const kind = loadedKindRef.current;
-    const generation = deletionGenerationRef.current;
-    try {
-      const page = await api.listComments(cardId, undefined, PAGE_SIZE, kind);
-      if (!aliveRef.current || kind !== loadedKindRef.current) return;
-      const cleanPage = scrubPage(page, generation);
-      setThread((current) => {
-        const merged = mergeNewestActivity(
-          current,
-          cleanPage,
-          isPendingComment,
+  const refreshNewest = useCallback(
+    async (editedId?: string) => {
+      if (!serverMode) return;
+      // SSE can fire while a chip change is in flight; read and merge only for
+      // the kind the visible thread was actually loaded with.
+      const kind = loadedKindRef.current;
+      const generation = deletionGenerationRef.current;
+      try {
+        const page = await api.listComments(cardId, undefined, PAGE_SIZE, kind);
+        if (!aliveRef.current || kind !== loadedKindRef.current) return;
+        const cleanPage = scrubPage(page, generation);
+        const edited = cleanPage.items.find(
+          (comment) => comment.id === editedId,
         );
-        const { items, removed } = scrubItems(merged.items, generation);
-        return {
-          ...merged,
-          items,
-          ...(merged.total !== undefined
-            ? { total: Math.max(0, merged.total - removed) }
-            : {}),
-        };
-      });
-      setStatus("ready");
-    } catch (error) {
-      if (aliveRef.current && kind === loadedKindRef.current) {
-        markUnavailable(error);
+        setThread((current) => {
+          const merged = mergeNewestActivity(
+            current,
+            cleanPage,
+            isPendingComment,
+          );
+          const updated = edited
+            ? merged.items.map((row) => (row.id === edited.id ? edited : row))
+            : merged.items;
+          const { items, removed } = scrubItems(updated, generation);
+          return {
+            ...merged,
+            items,
+            ...(merged.total !== undefined
+              ? { total: Math.max(0, merged.total - removed) }
+              : {}),
+          };
+        });
+        setStatus("ready");
+      } catch (error) {
+        if (aliveRef.current && kind === loadedKindRef.current) {
+          markUnavailable(error);
+        }
       }
-    }
-  }, [cardId, markUnavailable, scrubItems, scrubPage, serverMode]);
+    },
+    [cardId, markUnavailable, scrubItems, scrubPage, serverMode],
+  );
 
   // An edit is not in the frame body either: re-read the loaded pages until
   // the edited row is found and replace matching rows in place, keeping the
@@ -616,13 +634,14 @@ export function CardComments({
       const loaded = itemsRef.current;
       const target = commentId === "" ? undefined : commentId;
       const generation = deletionGenerationRef.current;
-      // An edit of a row this client has not loaded is not rendered here —
-      // unless it is a restore of a locally tombstoned comment.
+      // An edit can beat the list read triggered by the preceding add frame.
+      // Refresh the newest page without scanning older pages for an unseen id.
       if (
         target !== undefined &&
         !loaded.some((item) => item.id === target) &&
         !deletedIdsRef.current.has(target)
       ) {
+        await refreshNewest(target);
         return;
       }
       try {
@@ -688,7 +707,7 @@ export function CardComments({
         }
       }
     },
-    [cardId, markUnavailable, scrubItems, serverMode],
+    [cardId, markUnavailable, refreshNewest, scrubItems, serverMode],
   );
 
   useEffect(() => {
@@ -933,8 +952,11 @@ export function CardComments({
       });
       return true;
     } catch (error) {
-      markUnavailable(error);
-      toast.error(t("comment.loadError"));
+      if (markUnavailable(error)) return false;
+      const requestId = failureRequestId(error);
+      if (requestId)
+        toast.error(t("comment.loadError"), { supportCode: requestId });
+      else toast.error(t("comment.loadError"));
       return false;
     } finally {
       setLoadingOlder(false);
@@ -1077,6 +1099,15 @@ export function CardComments({
         >
           <CardSectionSkeleton kind="comments" rows={3} />
         </SkeletonRegion>
+      ) : status === "unavailable" ? (
+        <div
+          role="alert"
+          data-testid="comments-unavailable"
+          className="space-y-2 py-1 pl-[36px] text-ui-body text-muted-foreground"
+        >
+          <p>{t("comment.loadError")}</p>
+          <SupportCode requestId={unavailableRequestId} />
+        </div>
       ) : items.length === 0 && loadedKind !== undefined && !filterError ? (
         <p className="py-1 pl-[36px] text-ui-body text-muted-foreground">
           {t("comment.filter.empty", {

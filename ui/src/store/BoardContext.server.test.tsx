@@ -526,6 +526,64 @@ describe("BoardProvider in server mode", () => {
     expect(screen.getByTestId("can-undo").textContent).toBe("false");
   });
 
+  it("explains a refused move and offers its server request ID", async () => {
+    const board = seedBoard();
+    board.columns.push({
+      id: "col-2",
+      title: "Doing",
+      cardIds: [],
+      createdAt: 1,
+    });
+    const server = new FakeServer([board]);
+    vi.stubGlobal("fetch", server.handle);
+    const requestId = "test-move-request";
+    server.failNextCommand(409, { code: "version_conflict", requestId });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+    function MoveProbe() {
+      const { dispatch } = useBoardActions();
+      return (
+        <>
+          <Probe />
+          <button
+            type="button"
+            onClick={() =>
+              void dispatch({
+                type: "MOVE_CARD",
+                boardId: "b-1",
+                cardId: "c-1",
+                fromColumnId: "col-1",
+                fromIndex: 0,
+                toColumnId: "col-2",
+                toIndex: 0,
+                at: 2,
+              })
+            }
+          >
+            Move card
+          </button>
+        </>
+      );
+    }
+
+    renderApp("/board/b-1", <MoveProbe />);
+    await waitReady();
+    fireEvent.click(screen.getByRole("button", { name: "Move card" }));
+    expect(
+      await screen.findByRole("heading", { name: "Couldn’t move the card" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "The board changed during the move. Refresh the board and try again.",
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Copy support code" }));
+    await screen.findByRole("button", { name: "Support code copied" });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(requestId);
+    expect(server.boards.get("b-1")?.columns[0].cardIds).toEqual(["c-1"]);
+  });
+
   it("rolls back a command the busy board timed out and says so", async () => {
     const server = new FakeServer([seedBoard()]);
     vi.stubGlobal("fetch", server.handle);

@@ -114,7 +114,7 @@ export function logQueueJob(
   recentJobs.push(event);
   if (recentJobs.length > MAX_RECENT_JOBS) recentJobs.shift();
   if (env.NODE_ENV !== "test") {
-    queueLogger.log(JSON.stringify(event));
+    queueLogger.log({ event: event.event, queue, job, at: event.at });
   }
   return event;
 }

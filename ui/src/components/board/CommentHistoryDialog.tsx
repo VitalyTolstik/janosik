@@ -1,3 +1,8 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import {
+  failureDiagnostics,
+  failureRequestId,
+} from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { History, Loader2 } from "lucide-react";
@@ -111,7 +116,8 @@ export function CommentHistoryDialog({
   );
   const [stale, setStale] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderError, setOlderError] = useState(false);
+  const [olderError, setOlderError] = useState<{ requestId?: string }>();
+  const [requestId, setRequestId] = useState<string>();
   // Every first-page load or close invalidates an in-flight response. A
   // slower reload must never overwrite a newer deletion or access check.
   const seqRef = useRef(0);
@@ -168,7 +174,7 @@ export function CommentHistoryDialog({
     setStatus("loading");
     setStale(false);
     setLoadingOlder(false);
-    setOlderError(false);
+    setOlderError(undefined);
     focusOlderRef.current = false;
     focusEndRef.current = false;
   }, []);
@@ -209,7 +215,7 @@ export function CommentHistoryDialog({
       setStatus("ready");
       setStale(false);
       setLoadingOlder(false);
-      setOlderError(false);
+      setOlderError(undefined);
       focusOlderRef.current = false;
       focusEndRef.current = false;
     },
@@ -224,7 +230,7 @@ export function CommentHistoryDialog({
       setStatus("loading");
       setStale(false);
       setLoadingOlder(false);
-      setOlderError(false);
+      setOlderError(undefined);
       focusOlderRef.current = false;
       focusEndRef.current = false;
       latestRecheckRevisionRef.current = 0;
@@ -257,10 +263,12 @@ export function CommentHistoryDialog({
           // The comment or the caller's access disappeared: never keep a
           // previously loaded body on screen after the server refuses it.
           markGone();
+          setRequestId(failureRequestId(error));
           return;
         }
         statusRef.current = "error";
         setStatus("error");
+        setRequestId(failureRequestId(error));
       }
     },
     [commentId, keepFocusOutOfUnmountingContent, markGone, scopeCardId],
@@ -307,7 +315,7 @@ export function CommentHistoryDialog({
     const seq = seqRef.current;
     const session = sessionRef.current;
     setLoadingOlder(true);
-    setOlderError(false);
+    setOlderError(undefined);
     try {
       const page = await api.listCommentRevisions(
         commentId,
@@ -358,9 +366,10 @@ export function CommentHistoryDialog({
       if (seq !== seqRef.current) return;
       if (isGone(error)) {
         markGone();
+        setRequestId(failureRequestId(error));
         return;
       }
-      setOlderError(true);
+      setOlderError(failureDiagnostics(error));
     } finally {
       if (seq === seqRef.current) setLoadingOlder(false);
     }
@@ -448,6 +457,7 @@ export function CommentHistoryDialog({
       if (seq !== seqRef.current) return;
       if (isGone(error)) {
         markGone();
+        setRequestId(failureRequestId(error));
       }
     }
   }, [clearHistory, commentId, scopeCardId, loadFirst, markGone]);
@@ -485,6 +495,7 @@ export function CommentHistoryDialog({
       }
       if (event.kind === "comment_deleted") {
         markGone(true);
+        setRequestId(undefined);
       }
     });
   }, [activity, boardId, cardId, commentId, markGone, open]);
@@ -562,7 +573,9 @@ export function CommentHistoryDialog({
             testId="comment-history-gone"
             title={t("recovery.historyGone")}
             detail={t("recovery.historyGoneHint")}
-          />
+          >
+            <SupportCode requestId={requestId} />
+          </RecoveryNotice>
         ) : status === "error" ? (
           <div
             role="alert"
@@ -570,6 +583,7 @@ export function CommentHistoryDialog({
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
           >
             <span>{t("comment.history.loadError")}</span>
+            <SupportCode requestId={requestId} />
             <Button
               type="button"
               variant="outline"
@@ -640,6 +654,7 @@ export function CommentHistoryDialog({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
               >
                 <span>{t("comment.history.olderError")}</span>
+                <SupportCode requestId={olderError.requestId} />
                 <Button
                   ref={olderRetryRef}
                   type="button"

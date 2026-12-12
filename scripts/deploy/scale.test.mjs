@@ -30,6 +30,11 @@ const baseFile = path.join(root, "docker-compose.yml");
 const scaleFile = path.join(root, "docker-compose.scale.yml");
 const baseArgs = ["-f", baseFile];
 const scaleArgs = [...baseArgs, "-f", scaleFile];
+const e2eArgs = [
+  ...baseArgs,
+  "-f",
+  path.join(root, "e2e/docker-compose.e2e.yml"),
+];
 const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "janosik-deploy-"));
 process.on("exit", () => rmSync(tmpRoot, { recursive: true, force: true }));
 
@@ -97,6 +102,7 @@ test(
     const config = composeConfig(baseArgs, { PORT: "3000" });
     assert.deepEqual(Object.keys(config.services).sort(), [
       "app",
+      "log-journal",
       "postgres",
       "redis",
     ]);
@@ -115,11 +121,62 @@ test(
 );
 
 test(
+  "log journal is private, persistent and independent of API startup",
+  { skip: !docker },
+  () => {
+    const config = composeConfig([...baseArgs, "--profile", "mcp"]);
+    const journal = config.services["log-journal"];
+    assert.equal((journal.ports ?? []).length, 0);
+    assert.equal(config.networks.journal.internal, true);
+    assert.deepEqual(Object.keys(journal.networks), ["journal"]);
+    assert.deepEqual(Object.keys(config.services.app.networks).sort(), [
+      "default",
+      "journal",
+    ]);
+    assert.deepEqual(Object.keys(config.services.mcp.networks).sort(), [
+      "default",
+      "journal",
+    ]);
+    assert.equal(config.services.app.depends_on["log-journal"], undefined);
+    assert.equal(journal.volumes[0].source, "janosik-journal");
+    assert.equal(journal.volumes[0].target, "/data/journal");
+    assert.equal(journal.read_only, true);
+    assert.equal(journal.user, "node");
+    assert.equal(journal.logging.driver, "local");
+  },
+);
+
+test(
+  "the e2e app and journal use the same local build or prebuilt CI image",
+  { skip: !docker },
+  () => {
+    const localImage = "janosik-e2e-local:local-run";
+    const prebuiltImage = "janosik-e2e-local:ci-123-browser-3";
+    const local = composeConfig(e2eArgs, {
+      JANOSIK_IMAGE: "janosik-e2e-local",
+      JANOSIK_TAG: "local-run",
+    }).services;
+    const ci = composeConfig(e2eArgs, {
+      E2E_IMAGE: prebuiltImage,
+      E2E_PULL_POLICY: "never",
+    }).services;
+    assert.equal(local.app.image, localImage);
+    assert.equal(local.app.pull_policy, "build");
+    assert.equal(local["log-journal"].image, localImage);
+    assert.equal(local["log-journal"].pull_policy, "never");
+    assert.equal(ci.app.image, prebuiltImage);
+    assert.equal(ci.app.pull_policy, "never");
+    assert.equal(ci["log-journal"].image, prebuiltImage);
+    assert.equal(ci["log-journal"].pull_policy, "never");
+  },
+);
+
+test(
   "API_REPLICAS does not affect the base single-container stack",
   { skip: !docker },
   () => {
     const config = composeConfig(baseArgs, { API_REPLICAS: "4" });
-    assert.equal(Object.keys(config.services).length, 3);
+    assert.equal(Object.keys(config.services).length, 4);
     assert.equal(config.services.app.deploy, undefined);
     assert.equal(config.services.app.ports[0].published, "3000");
   },
@@ -135,6 +192,7 @@ test(
     });
     assert.deepEqual(Object.keys(config.services).sort(), [
       "app",
+      "log-journal",
       "migrate",
       "postgres",
       "proxy",
@@ -176,6 +234,17 @@ test(
     assert.equal(proxy.ports[0].published, "3000");
     assert.equal(proxy.ports[0].target, 8080);
     assert.equal(proxy.depends_on.app.condition, "service_healthy");
+    assert.deepEqual(Object.keys(proxy.networks).sort(), [
+      "default",
+      "journal-proxy",
+    ]);
+    assert.equal(config.networks["journal-proxy"].internal, true);
+    assert.deepEqual(
+      config.services["log-journal"].networks["journal-proxy"].aliases,
+      ["journal-proxy-ingress"],
+    );
+    assert.equal(app.networks["journal-proxy"], undefined);
+    assert.equal(migrate.networks["journal-proxy"], undefined);
     assert.match(proxy.healthcheck.test.join(" "), /healthz/);
     assert.equal(proxy.ulimits.nofile.soft, 131072);
     assert.equal(proxy.ulimits.nofile.hard, 131072);

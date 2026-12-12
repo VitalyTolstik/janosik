@@ -542,10 +542,8 @@ export class AdminService {
       if (updated.emailVerifiedAt === null) {
         await this.auth
           .resendEmailVerification(userId, "en")
-          .catch((error: unknown) =>
-            this.logger.warn(
-              `Verification email for ${emailChanged} failed: ${String(error)}`,
-            ),
+          .catch(() =>
+            this.logger.warn({ event: "verification_email_failed" }),
           );
       }
       const notice = emailChangedNoticeEmail(emailChanged, "en");
@@ -2644,7 +2642,75 @@ export class AdminService {
     };
   }
 
-  /** Appends an audit row; the single write path for every mutation. */
+  async beginJournalRetentionAudit(
+    admin: AdminPrincipal,
+    operationId: string,
+    segmentMiB: number,
+    expectedSegmentMiB: number,
+  ): Promise<"pending" | "applied" | "conflict"> {
+    const details = {
+      journalSegmentMiB: segmentMiB,
+      previousJournalSegmentMiB: expectedSegmentMiB,
+      status: "pending",
+    };
+    const entry = await this.prisma.adminAuditLog
+      .upsert({
+        where: { id: operationId },
+        update: {},
+        create: {
+          id: operationId,
+          adminId: admin.id,
+          adminEmail: admin.email,
+          action: "ops.settings_changed",
+          targetType: "journal",
+          details,
+        },
+      })
+      .catch((error: unknown) => {
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== "P2002"
+        )
+          throw error;
+        return this.prisma.adminAuditLog.findUniqueOrThrow({
+          where: { id: operationId },
+        });
+      });
+    this.invalidateMetrics();
+    const recorded = entry.details as Partial<typeof details> | null;
+    if (
+      entry.adminId !== admin.id ||
+      entry.action !== "ops.settings_changed" ||
+      entry.targetType !== "journal" ||
+      recorded?.journalSegmentMiB !== segmentMiB ||
+      recorded.previousJournalSegmentMiB !== expectedSegmentMiB
+    )
+      throw new ConflictException("Journal operation already exists");
+    if (recorded.status === "applied" || recorded.status === "conflict")
+      return recorded.status;
+    return "pending";
+  }
+
+  async finishJournalRetentionAudit(
+    operationId: string,
+    segmentMiB: number,
+    expectedSegmentMiB: number,
+    status: "applied" | "conflict",
+  ): Promise<void> {
+    await this.prisma.adminAuditLog.update({
+      where: { id: operationId },
+      data: {
+        details: {
+          journalSegmentMiB: segmentMiB,
+          previousJournalSegmentMiB: expectedSegmentMiB,
+          status,
+        },
+      },
+    });
+    this.invalidateMetrics();
+  }
+
+  /** Appends an audit row for ordinary moderation mutations. */
   async audit(
     admin: AdminPrincipal,
     action: AdminAuditAction,
@@ -3694,9 +3760,7 @@ export class AdminService {
         if (error instanceof BundleTooLargeException) throw error;
         const reason = error instanceof Error ? error.message : String(error);
         warnings.push({ boardId: membership.boardId, reason });
-        this.logger.warn(
-          `Export skipped board ${membership.boardId}: ${reason}`,
-        );
+        this.logger.warn({ event: "export_board_skipped" });
       }
     }
     const data = {

@@ -207,6 +207,7 @@ export const env = cleanEnv(process.env, {
     default: 10,
     example: "10",
   }),
+  JANOSIK_JOURNAL_URL: str({ default: "" }),
   // Queries at or above this duration are logged as warnings; 0 disables it.
   SLOW_QUERY_MS: num({
     desc: "Log Prisma queries slower than this (0 = off)",

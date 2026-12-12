@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
 import type { Plugin } from "vite";
+import manifest from "../package.json" with { type: "json" };
+
+const release = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(
+  manifest.version,
+)
+  ? manifest.version
+  : "";
 
 const copy = {
   startup: {
@@ -51,6 +58,10 @@ html[data-theme=light] #janosik-document-recovery{color-scheme:light}html[data-t
 #janosik-document-recovery label{margin-inline-end:8px}
 #janosik-document-recovery:not(:has(#janosik-recovery-ru:checked)) .document-ru,#janosik-document-recovery:has(#janosik-recovery-ru:checked) .document-en{display:none}
 #janosik-document-recovery .document-no-js{display:none}
+#janosik-document-recovery .document-support{margin-top:12px}
+#janosik-document-recovery code{display:block;overflow-wrap:anywhere;user-select:all;font-size:13px}
+#janosik-document-recovery .document-support [role=status]{margin-inline-start:8px;font-size:13px;color:var(--muted)}
+#janosik-document-recovery button{margin-top:6px;min-height:36px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
 @media(scripting:none){#janosik-document-recovery[data-kind=startup]{visibility:visible;animation:none}#janosik-document-recovery[data-kind=startup] .document-no-js{display:block}#janosik-document-recovery[data-kind=startup] .document-js{display:none}}
 @media(max-width:480px){#janosik-document-recovery a{width:100%}}
 </style>`;
@@ -59,9 +70,9 @@ function recoveryMarkup(kind: keyof typeof copy, russian = false) {
   const words = copy[kind];
   const locale = (lang: "en" | "ru") => {
     const [title, body, noJs] = words[lang];
-    return `<article class="document-${lang}" lang="${lang}"><h1>${title}</h1><p class="document-js">${body}</p>${noJs ? `<p class="document-no-js">${noJs}</p>` : ""}<a href=""><span aria-hidden="true">↻</span>${lang === "ru" ? "Повторить" : "Try again"}</a></article>`;
+    return `<article class="document-${lang}" lang="${lang}"><h1>${title}</h1><p class="document-js">${body}</p>${noJs ? `<p class="document-no-js">${noJs}</p>` : ""}<a href=""><span aria-hidden="true">↻</span>${lang === "ru" ? "Повторить" : "Try again"}</a>${kind === "startup" ? `<p>${lang === "ru" ? "Версия приложения" : "App version"} ${release}</p><div class="document-support" hidden><span>${lang === "ru" ? "Код для поддержки" : "Support code"}</span><code></code><button type="button" class="document-copy" data-copied="${lang === "ru" ? "Скопировано" : "Copied"}" data-manual="${lang === "ru" ? "Выделите и скопируйте код вручную." : "Select and copy the code manually."}">${lang === "ru" ? "Скопировать" : "Copy"}</button><span role="status"></span></div>` : ""}</article>`;
   };
-  return `${styles}<main id="janosik-document-recovery" data-kind="${kind}"><section class="document-card"><div class="document-scene"><div class="document-brand">Janosik</div><div class="document-art" aria-hidden="true"><i></i><b>${kind === "offline" ? "…" : "!"}</b><i></i></div></div><div class="document-content">${locale("en")}${locale("ru")}<div class="document-lang"><input type="radio" name="recovery-language" id="janosik-recovery-en" ${russian ? "" : "checked"}><label for="janosik-recovery-en" lang="en">English</label><input type="radio" name="recovery-language" id="janosik-recovery-ru" ${russian ? "checked" : ""}><label for="janosik-recovery-ru" lang="ru">Русский</label></div></div></section></main>`;
+  return `${styles}<main id="janosik-document-recovery" data-kind="${kind}"${kind === "startup" ? ` data-release="${release}"` : ""}><section class="document-card"><div class="document-scene"><div class="document-brand">Janosik</div><div class="document-art" aria-hidden="true"><i></i><b>${kind === "offline" ? "…" : "!"}</b><i></i></div></div><div class="document-content">${locale("en")}${locale("ru")}<div class="document-lang"><input type="radio" name="recovery-language" id="janosik-recovery-en" ${russian ? "" : "checked"}><label for="janosik-recovery-en" lang="en">English</label><input type="radio" name="recovery-language" id="janosik-recovery-ru" ${russian ? "checked" : ""}><label for="janosik-recovery-ru" lang="ru">Русский</label></div></div></section></main>`;
 }
 
 const retryScript = `document.getElementById("janosik-document-recovery").addEventListener("click",function(event){if(event.target.closest("a")&&event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();location.reload()}});`;
@@ -75,8 +86,58 @@ export function offlineDocument(russian: boolean) {
   return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${copy.offline[lang][0]} — Janosik</title>${recoveryMarkup("offline", russian)}<script>${retryScript}</script></html>`;
 }
 
+const startupDiagnosticsScript = `(function () {
+  var recovery = document.getElementById("janosik-document-recovery");
+  var requestId;
+  async function report() {
+    try {
+      var readiness = await fetch("/api/v1/browser-diagnostics", {
+        method: "POST",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        headers: {"Content-Type": "application/json"},
+        signal: AbortSignal.timeout(2500),
+        body: JSON.stringify({
+          event: "browser.startup",
+          release: recovery.dataset.release,
+          requestId: requestId,
+          occurredAt: Date.now()
+        })
+      });
+      if (!readiness.ok || !recovery.isConnected) return;
+      recovery.querySelectorAll(".document-support").forEach(function (item) {
+        item.querySelector("code").textContent = requestId;
+        item.hidden = false;
+      });
+    } catch {}
+  }
+  window.addEventListener("error", function (event) {
+    var script = event.target;
+    if (requestId || !recovery.dataset.release || !recovery.isConnected || !(script instanceof HTMLScriptElement) ||
+        script.type !== "module" || !script.src || !crypto.randomUUID) return;
+    requestId = "web_" + crypto.randomUUID();
+    void report();
+  }, true);
+  recovery.addEventListener("click", async function (event) {
+    var button = event.target.closest("button.document-copy");
+    if (!button || !requestId) return;
+    var status = button.nextElementSibling;
+    try {
+      await navigator.clipboard.writeText(requestId);
+      status.textContent = button.dataset.copied;
+    } catch {
+      var range = document.createRange();
+      range.selectNodeContents(button.previousElementSibling);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      status.textContent = button.dataset.manual;
+    }
+  });
+})();`;
+
 export function startupRecoveryMarkup(): string {
-  return `${recoveryMarkup("startup")}<script>(function(){var lang=new URLSearchParams(location.search).get("lng");if(!lang)try{lang=localStorage.getItem("janosik-lang")}catch{}if((lang||navigator.language).toLowerCase().startsWith("ru")){document.getElementById("janosik-recovery-ru").checked=true;document.documentElement.lang="ru"}})();${retryScript}</script>`;
+  return `${recoveryMarkup("startup")}<script>(function(){var lang=new URLSearchParams(location.search).get("lng");if(!lang)try{lang=localStorage.getItem("janosik-lang")}catch{}if((lang||navigator.language).toLowerCase().startsWith("ru")){document.getElementById("janosik-recovery-ru").checked=true;document.documentElement.lang="ru"}})();${retryScript}${startupDiagnosticsScript}</script>`;
 }
 
 export function documentRecoveryPlugin(): Plugin {

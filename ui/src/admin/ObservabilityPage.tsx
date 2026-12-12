@@ -1,4 +1,7 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
+import { ScrollText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import type { AdminObservabilityDto } from "@janosik/shared";
 import { adminApi } from "./admin-client";
@@ -50,6 +53,27 @@ function formatBytes(bytes: number): string {
  */
 export function ObservabilityPage() {
   const t = useAdminT();
+  return (
+    <div className="w-full max-w-4xl space-y-4 p-4">
+      <PageHeader
+        title={t("admin.observability.title")}
+        subtitle={t("admin.observability.subtitle")}
+        actions={
+          <Button asChild size="sm" variant="outline">
+            <Link to="?tab=observability&view=logs">
+              <ScrollText aria-hidden />
+              {t("admin.journal.title")}
+            </Link>
+          </Button>
+        }
+      />
+      <ObservabilitySummary />
+    </div>
+  );
+}
+
+function ObservabilitySummary() {
+  const t = useAdminT();
   const { lang } = useI18n();
   const hour12 = useHour12();
   const { theme } = useTheme();
@@ -58,6 +82,7 @@ export function ObservabilityPage() {
   const standalone = useStandalone();
   const online = useOnline();
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [data, setData] = useState<AdminObservabilityDto | null>(null);
 
   // The fetch itself never sets the phase synchronously, so the mount effect
@@ -69,7 +94,10 @@ export function ObservabilityPage() {
         setData(snapshot);
         setPhase("ready");
       })
-      .catch(() => setPhase("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setPhase("error");
+      });
   }, []);
 
   // TASK-94: a retry must re-fetch, not just flip the phase back to loading
@@ -88,7 +116,7 @@ export function ObservabilityPage() {
       <SettingsSkeleton testId="admin-observability-skeleton" panels={3} wide />
     );
   if (phase === "error" || !data) {
-    return <ErrorState onRetry={load} />;
+    return <ErrorState requestId={loadRequestId} onRetry={load} />;
   }
 
   // A failed/timed-out aggregate must not look like a healthy zero.
@@ -96,12 +124,7 @@ export function ObservabilityPage() {
     data.commentHistory.available ? value : "—";
 
   return (
-    <div className="w-full max-w-4xl space-y-4 p-4">
-      <PageHeader
-        title={t("admin.observability.title")}
-        subtitle={t("admin.observability.subtitle")}
-      />
-
+    <>
       <Panel className="p-4">
         <div className="grid grid-cols-2 gap-3 text-ui-body sm:grid-cols-4">
           <Field
@@ -408,7 +431,7 @@ export function ObservabilityPage() {
           {t("admin.announcements.title")}
         </Link>
       </Panel>
-    </div>
+    </>
   );
 }
 

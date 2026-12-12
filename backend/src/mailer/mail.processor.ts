@@ -1,3 +1,6 @@
+import { Optional } from "@nestjs/common";
+import { JournalService } from "@/common/journal.service";
+import { runQueuedJob } from "@/ops/queue-journal";
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import type { Job } from "bullmq";
 import {
@@ -20,6 +23,7 @@ export class MailProcessor extends WorkerHost {
   constructor(
     private readonly notifications: NotificationDeliveryService,
     private readonly mail: MailQueueService,
+    @Optional() private readonly journal?: JournalService,
   ) {
     super();
   }
@@ -28,7 +32,12 @@ export class MailProcessor extends WorkerHost {
     if ("deliveryId" in job.data) {
       return this.notifications.deliver(job.data.deliveryId);
     }
-    await this.mail.deliver(job.data);
-    return { to: job.data.to };
+    return runQueuedJob(
+      this.journal,
+      MAIL_QUEUE,
+      job,
+      () => this.mail.deliver(job.data as MailJob),
+      (sent) => (sent ? "job_completed" : "job_skipped"),
+    );
   }
 }

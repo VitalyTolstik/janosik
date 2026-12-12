@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Board } from "@janosik/shared";
+import { JOURNAL_SESSION_HEADER, type Board } from "@janosik/shared";
 
 import { JanosikClient, apiPath } from "./client.js";
+import { ToolTracker, toolRequestContext } from "./http-tool-lifecycle.js";
 import {
   ApiError,
   NoChangeError,
@@ -803,4 +804,152 @@ describe("JanosikClient.downloadAttachment", () => {
     expect(file.contentType).toBe("application/pdf");
     expect(file.bytes.length).toBe(3);
   });
+});
+
+it("keeps diagnostic lookup isolated across boards, sessions, and a refused start", async () => {
+  let session = 0;
+  let boardProof = "";
+  let deniedProof = "";
+  const { calls } = stubFetch(({ url, init }) => {
+    const headers = init.headers as Record<string, string>;
+    const proof = headers[JOURNAL_SESSION_HEADER];
+    const path = new URL(url).pathname;
+    if (path.endsWith("/denied/agent-sessions")) {
+      deniedProof = proof;
+      return json({ code: "forbidden" }, 403);
+    }
+    if (path.endsWith("/agent-sessions") && init.method === "POST") {
+      session += 1;
+      return json({ id: `session-${session}` });
+    }
+    if (path.endsWith("/boards/board")) {
+      boardProof = proof;
+      return json({ id: "board" });
+    }
+    const code = new URL(url).searchParams.get("requestId");
+    const allowed =
+      code === "denied-code" ? proof === deniedProof : proof === boardProof;
+    return json({ records: allowed ? [{ event: "boards.get" }] : [] });
+  });
+  const key = "jnk_token";
+  const client = new JanosikClient("http://api.test", key);
+  const signal = new AbortController().signal;
+  const found = { records: [{ event: "boards.get" }] };
+  const empty = { records: [] };
+  await client.startSession("board");
+  await client.request("/boards/board");
+  await expect(client.findOwnLogs("test-code", signal)).resolves.toEqual(found);
+  await client.startSession("second");
+  await expect(client.findOwnLogs("test-code", signal)).resolves.toEqual(empty);
+  await expect(
+    client.findOwnLogs("test-code", signal, "board"),
+  ).resolves.toEqual(found);
+  await expect(client.startSession("denied")).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(client.findOwnLogs("denied-code", signal)).resolves.toEqual(
+    found,
+  );
+  await client.startSession("board");
+  await expect(
+    client.findOwnLogs("test-code", signal, "board"),
+  ).resolves.toEqual(empty);
+  const otherClient = new JanosikClient("http://api.test", key);
+  await expect(otherClient.findOwnLogs("test-code", signal)).resolves.toEqual(
+    empty,
+  );
+  expect(calls.every((call) => call.init.redirect === "error")).toBe(true);
+});
+
+it("retains the first accepted proof when two reattach calls adopt the same session", async () => {
+  const waiters: Array<() => void> = [];
+  vi.stubGlobal(
+    "fetch",
+    () =>
+      new Promise<Response>((resolve) => {
+        waiters.push(() =>
+          resolve(
+            json({
+              id: "s1",
+              boardId: "board",
+              endedAt: null,
+              status: "active",
+              paused: false,
+            }),
+          ),
+        );
+      }),
+  );
+  const client = new JanosikClient("http://api.test", "jnk_token");
+  const first = client.reattachSession("board", "s1");
+  const next = client.reattachSession("board", "s1");
+  waiters[0]();
+  await first;
+  const proof = client.diagnosticScope().proof;
+  waiters[1]();
+  await next;
+  expect(client.diagnosticScope().proof).toBe(proof);
+});
+
+it("attributes resource reads to their board when another board is selected", async () => {
+  let timeout = false;
+  let contextAttempts = 0;
+  const request = stubFetch(({ url }) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/agent-sessions"))
+      return json({ id: path.includes("/alpha/") ? "s1" : "s2" });
+    if (path.endsWith("/board-context")) {
+      if (++contextAttempts === 1)
+        throw new DOMException("Test context timeout", "TimeoutError");
+      return json({ boardId: "alpha" });
+    }
+    if (path.endsWith("/content")) return new Response("file");
+    if (timeout) throw new DOMException("Test timeout", "TimeoutError");
+    return json({ comments: [] });
+  });
+  const client = new JanosikClient("http://api.test", "jnk_token");
+  const connection = client.diagnosticScope().proof;
+  await client.startSession("alpha");
+  const alphaScope = client.diagnosticScope();
+  const alpha = alphaScope.proof;
+  await client.startSession("beta");
+  const beta = client.diagnosticScope().proof;
+
+  const upstreams: string[] = [];
+  const tracker = new ToolTracker((_headers, _status, owner) =>
+    upstreams.push(owner),
+  );
+  tracker.defaultScope = client.diagnosticScope();
+  await toolRequestContext.run(tracker, async () => {
+    await client.listComments("card");
+    await client.downloadAttachment("attachment");
+  });
+  // The selected board differs from the resource board. Nested board-context
+  // requests must not appear in the upstream list or mix the tool's owner.
+  expect(contextAttempts).toBe(3);
+  expect(upstreams).toHaveLength(2);
+  expect(upstreams[0]).toBe(upstreams[1]);
+  expect(tracker.owner).toBe(upstreams[0]);
+  expect(tracker.owner).toBe(alphaScope.owner);
+  expect(tracker.owner).not.toBe(tracker.defaultScope.owner);
+  for (const [suffix, expected] of [
+    ["/cards/card/board-context", connection],
+    ["/attachments/attachment/board-context", connection],
+    ["/cards/card/comments", alpha],
+    ["/attachments/attachment/content", alpha],
+  ] as const) {
+    const call = request.calls.find(({ url }) => url.endsWith(suffix));
+    expect(
+      (call?.init.headers as Record<string, string>)[JOURNAL_SESSION_HEADER],
+    ).toBe(expected);
+    expect(expected).not.toBe(beta);
+  }
+
+  timeout = true;
+  const failed = new ToolTracker();
+  failed.defaultScope = client.diagnosticScope();
+  await expect(
+    toolRequestContext.run(failed, () => client.listComments("card")),
+  ).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(failed.owner).toBe(alphaScope.owner);
 });

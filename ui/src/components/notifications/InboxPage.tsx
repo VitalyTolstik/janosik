@@ -1,3 +1,8 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import {
+  failureDiagnostics,
+  failureRequestId,
+} from "@/utils/failure-diagnostics";
 import {
   useCallback,
   useEffect,
@@ -170,6 +175,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [invitationFailure, setInvitationFailure] = useState<{
     id: string;
     message: MessageKey;
+    requestId?: string;
   } | null>(null);
   const serverMode = isApiEnabled();
   const wideViewport = useMediaQuery("(min-width: 1080px)");
@@ -187,7 +193,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   );
   const [loading, setLoading] = useState(serverMode);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [pageError, setPageError] = useState(false);
+  const [pageError, setPageError] = useState<{ requestId?: string }>();
   const unreadOnly = searchParams.get("unread") === "1";
   const toggleUnreadOnly = () => {
     const next = new URLSearchParams(searchParams);
@@ -200,7 +206,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     serverMode ? null : [],
   );
   const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
-  const [invitationsError, setInvitationsError] = useState(false);
+  const [invitationsError, setInvitationsError] = useState<{
+    requestId?: string;
+  }>();
   const [invitationBusyIds, setInvitationBusyIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -305,9 +313,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       setInvitations(
         next.filter((row) => !resolvedInvitations.current.has(row.id)),
       );
-      setInvitationsError(false);
-    } catch {
-      if (request === invitationRequest.current) setInvitationsError(true);
+      setInvitationsError(undefined);
+    } catch (error) {
+      if (request === invitationRequest.current)
+        setInvitationsError(failureDiagnostics(error));
     }
   }, [serverMode]);
 
@@ -342,7 +351,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         loadingMoreRef.current = false;
         setLoadingMore(false);
       }
-      setPageError(false);
+      setPageError(undefined);
       try {
         const next = await api.listAttentionNotifications({
           category: tab === "all" || tab === "invitations" ? undefined : tab,
@@ -373,8 +382,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           loadingMoreRef.current = false;
           setLoadingMore(false);
         }
-      } catch {
-        if (request === pageRequest.current) setPageError(true);
+      } catch (error) {
+        if (request === pageRequest.current)
+          setPageError(failureDiagnostics(error));
       } finally {
         if (request === pageRequest.current) setLoading(false);
       }
@@ -787,6 +797,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       setInvitationFailure({
         id: invitation.id,
         message: invitationError(error),
+        requestId: failureRequestId(error),
       });
       await loadInvitations();
     } finally {
@@ -818,6 +829,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       setInvitationFailure({
         id: invitation.id,
         message: invitationError(error),
+        requestId: failureRequestId(error),
       });
       await loadInvitations();
     } finally {
@@ -836,7 +848,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const invitationActions: InboxInvitationActions = {
     busyId: null,
     busyIds: invitationBusyIds,
-    unavailable: invitationsError,
+    unavailable: Boolean(invitationsError),
+    requestId: invitationsError?.requestId,
     onAccept: (invitation) => void handleAccept(invitation),
     onDecline: (invitation) => void handleDecline(invitation),
     onRetry: () => void loadInvitations(),
@@ -988,7 +1001,9 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
                     {t("common.close")}
                   </Button>
                 }
-              />
+              >
+                <SupportCode requestId={invitationFailure.requestId} />
+              </RecoveryNotice>
             ) : null}
             <InboxPanel
               activeTab={activeTab}
@@ -996,7 +1011,8 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               page={page}
               counts={counts}
               loading={loading}
-              unavailable={activeTab === "invitations" ? false : pageError}
+              unavailable={activeTab !== "invitations" && Boolean(pageError)}
+              requestId={pageError?.requestId}
               onRetry={() => {
                 if (activeTab === "invitations") void loadInvitations();
                 else void loadPage(activeTab);

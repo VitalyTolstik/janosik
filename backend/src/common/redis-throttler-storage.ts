@@ -1,6 +1,7 @@
 import { Logger } from "@nestjs/common";
 import type { ThrottlerStorage } from "@nestjs/throttler";
 import type Redis from "ioredis";
+import type { JournalService } from "./journal.service";
 import { quitRedis } from "./redis-shutdown";
 
 /**
@@ -52,12 +53,30 @@ const PREFIX = "janosik:throttle:";
  */
 export class RedisThrottlerStorage implements ThrottlerStorage {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
-  private lastWarnAt = 0;
+  private degraded = false;
+  private journal?: JournalService;
 
   constructor(
     private readonly redis: RedisThrottlerClient,
     private readonly fallback: ThrottlerStorage,
   ) {}
+
+  attachJournal(journal: JournalService): void {
+    this.journal = journal;
+  }
+
+  private noteState(degraded: boolean): void {
+    if (this.degraded === degraded) return;
+    this.degraded = degraded;
+    const event = {
+      event: "runtime.redis_throttle",
+      code: degraded ? "dependency_unavailable" : "dependency_recovered",
+      release: process.env.GIT_COMMIT,
+      runId: process.env.JANOSIK_BOOT_ID,
+    };
+    this.logger[degraded ? "warn" : "log"](event);
+    this.journal?.push({ ...event, level: degraded ? "warn" : "info" });
+  }
 
   async increment(
     key: string,
@@ -83,15 +102,9 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
         String(limit),
         String(Math.max(1, blockDuration)),
       )) as [number, number, number, number];
-    } catch (error) {
-      if (Date.now() - this.lastWarnAt > 60_000) {
-        this.lastWarnAt = Date.now();
-        this.logger.warn(
-          `Redis throttler storage unavailable, counting in-process: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+      this.noteState(false);
+    } catch {
+      this.noteState(true);
       return this.fallback.increment(
         key,
         ttl,

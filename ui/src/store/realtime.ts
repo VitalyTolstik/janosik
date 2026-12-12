@@ -100,7 +100,7 @@ export interface RealtimeOptions {
   /** The stream dropped (or stopped): the heartbeat pauses with it. */
   onDisconnected?: (boardId: string) => void;
   /** The stream was refused for good (401/403/404/410): the caller reacts. */
-  onFatal?: (boardId: string, status: number) => void;
+  onFatal?: (boardId: string, status: number, error: ApiError) => void;
   /**
    * The server refused this tab's presence id (`409 client_id_taken`, e.g. a
    * duplicated link): the caller must mint a new one. The stream is retried
@@ -227,7 +227,7 @@ export class BoardRealtime {
         }
         if (error instanceof ApiError && isFatal(error.status)) {
           this.boardId = null;
-          this.options.onFatal?.(boardId, error.status);
+          this.options.onFatal?.(boardId, error.status, error);
           return;
         }
       } finally {
@@ -344,10 +344,22 @@ export async function openBoardEvents(
     // body so `BoardRealtime` can read `code: "client_id_taken"` and mint a
     // fresh id instead of treating it as a fatal access error.
     const body: unknown = await response.json().catch(() => null);
-    throw new ApiError(409, body);
+    throw new ApiError(
+      409,
+      body,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
   }
   if (!response.ok || response.body === null) {
-    throw new ApiError(response.status, null);
+    throw new ApiError(
+      response.status,
+      null,
+      undefined,
+      false,
+      response.headers.get("x-request-id"),
+    );
   }
   return response.body;
 }
@@ -369,7 +381,8 @@ function requestEvents(
       credentials: "include",
       signal,
     },
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    if (signal.aborted) throw error;
     throw new ApiError(0, null);
   });
 }
@@ -421,8 +434,12 @@ export interface RealtimeHost {
     change: MembershipChange,
   ) => void;
   /** The caller lost access to the board (TASK-36). */
-  onAccessRevoked: (boardId: string) => void;
-  onConnectionStatus?: (boardId: string, connected: boolean) => void;
+  onAccessRevoked: (boardId: string, requestId?: string) => void;
+  onConnectionStatus?: (
+    boardId: string,
+    connected: boolean,
+    requestId?: string,
+  ) => void;
   /** The stream says the board no longer exists; verify before dropping it. */
   onBoardGone?: (boardId: string) => void;
   /** A non-command activity frame — a comment (TASK-37). */
@@ -766,7 +783,13 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
       try {
         return await openBoardEvents(boardId, since, signal, clientId);
       } catch (error) {
-        if (!signal.aborted) host.onConnectionStatus?.(boardId, false);
+        if (!signal.aborted) {
+          host.onConnectionStatus?.(
+            boardId,
+            false,
+            error instanceof ApiError ? error.requestId : undefined,
+          );
+        }
         throw error;
       }
     },
@@ -781,10 +804,14 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
       host.onConnectionStatus?.(boardId, false);
       stopPing(boardId);
     },
-    onFatal: (boardId, status) => {
+    onFatal: (boardId, status, error) => {
       // A 403 from the stream is the membership check: the account is no
       // longer on the board (a reconnect after removal, or a direct URL).
-      if (status === 403) host.onAccessRevoked(boardId);
+      if (status === 403)
+        host.onAccessRevoked(
+          boardId,
+          error instanceof ApiError ? error.requestId : undefined,
+        );
       // TASK-103: a fatal 401 means the session is gone — tell the auth
       // layer so the app drops to login instead of following a dead stream
       // forever (the refresh already failed inside `openBoardEvents`).

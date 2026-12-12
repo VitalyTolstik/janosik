@@ -1,3 +1,4 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -34,6 +35,7 @@ export function AgentConfirmDialog({
   onConfirm,
   busy = false,
   error = null,
+  requestId,
   errorTestId,
   testId,
   confirmTestId,
@@ -51,6 +53,7 @@ export function AgentConfirmDialog({
   onConfirm: () => void;
   busy?: boolean;
   error?: string | null;
+  requestId?: string;
   errorTestId?: string;
   testId?: string;
   confirmTestId?: string;
@@ -96,13 +99,16 @@ export function AgentConfirmDialog({
           <div className="px-4 pb-0.5">{children}</div>
         ) : null}
         {error !== null ? (
-          <p
-            role="alert"
-            data-testid={errorTestId}
-            className="mx-4 mt-2 rounded-[5px] border border-danger/40 bg-danger/10 px-2 py-1.5 text-ui-body text-[color:var(--agent-tone-danger)]"
-          >
-            {error}
-          </p>
+          <div className="space-y-2">
+            <p
+              role="alert"
+              data-testid={errorTestId}
+              className="mx-4 mt-2 rounded-[5px] border border-danger/40 bg-danger/10 px-2 py-1.5 text-ui-body text-[color:var(--agent-tone-danger)]"
+            >
+              {error}
+            </p>
+            <SupportCode requestId={requestId} />
+          </div>
         ) : null}
         <DialogFooter className="!flex-row justify-end gap-[7px] px-4 pt-3 pb-3.5">
           <Button

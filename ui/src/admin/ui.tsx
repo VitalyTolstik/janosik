@@ -1,3 +1,4 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -327,12 +328,11 @@ export function LoadingState() {
 
 export function ErrorState({
   onRetry,
-  reference,
+  requestId,
   status,
 }: {
   onRetry: () => void;
-  /** A short support reference (request id, timestamp or entity key). */
-  reference?: string;
+  requestId?: string;
   status?: number;
 }) {
   const t = useAdminT();
@@ -352,7 +352,9 @@ export function ErrorState({
             <Link to="/admin">{translate("recovery.adminHome")}</Link>
           </Button>
         }
-      />
+      >
+        <SupportCode requestId={requestId} />
+      </RecoveryNotice>
     );
   }
   return (
@@ -373,14 +375,7 @@ export function ErrorState({
       <p className="max-w-sm text-ui-meta leading-5 text-muted-foreground">
         {t("admin.common.errorHint")}
       </p>
-      {reference ? (
-        <p
-          className="font-mono text-ui-micro text-muted-foreground"
-          data-testid="admin-error-reference"
-        >
-          {t("admin.common.errorReference")}: {reference}
-        </p>
-      ) : null}
+      <SupportCode requestId={requestId} />
       <Button
         size="sm"
         variant="outline"
@@ -436,7 +431,13 @@ export function EmptyState({
 }
 
 /** Explicit 403 state for an owner-only screen reached by direct URL. */
-export function ForbiddenState({ onBack }: { onBack?: () => void }) {
+export function ForbiddenState({
+  onBack,
+  requestId,
+}: {
+  onBack?: () => void;
+  requestId?: string;
+}) {
   const t = useAdminT();
   return (
     <div
@@ -459,6 +460,7 @@ export function ForbiddenState({ onBack }: { onBack?: () => void }) {
       <p className="text-ui-micro text-muted-foreground">
         {t("admin.common.forbiddenHint")}
       </p>
+      <SupportCode requestId={requestId} />
       <Button
         size="sm"
         variant="outline"

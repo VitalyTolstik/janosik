@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -516,10 +518,11 @@ export function CardRelationsPanel({
   const targetListId = useId();
 
   const [board, setBoard] = useState<BoardAggregate | null>(null);
-  const [boardError, setBoardError] = useState(false);
+  const [boardError, setBoardError] = useState<{ requestId?: string }>();
   const [boardLoading, setBoardLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState<string>();
   const boardRequestRef = useRef(0);
   const mountedRef = useRef(true);
   const openButtonRef = useRef<HTMLButtonElement>(null);
@@ -559,7 +562,7 @@ export function CardRelationsPanel({
     if (!mountedRef.current) return;
     const request = ++boardRequestRef.current;
     setBoardLoading(true);
-    setBoardError(false);
+    setBoardError(undefined);
     adminApi
       .getBoardContent(card.boardId)
       .then((next) => {
@@ -567,9 +570,9 @@ export function CardRelationsPanel({
         setBoard(next);
         setBoardLoading(false);
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         if (!mountedRef.current || boardRequestRef.current !== request) return;
-        setBoardError(true);
+        setBoardError({ requestId: failureRequestId(cause) });
         setBoardLoading(false);
       });
   };
@@ -733,6 +736,7 @@ export function CardRelationsPanel({
     if (busy !== null) return false;
     setBusy(key);
     setError(null);
+    setRequestId(undefined);
     try {
       await adminApi.sendBoardCommand(card.boardId, {
         commandId: createId(),
@@ -747,6 +751,7 @@ export function CardRelationsPanel({
       return true;
     } catch (cause) {
       setError(errorText(cause, key));
+      setRequestId(failureRequestId(cause));
       return false;
     } finally {
       setBusy(null);
@@ -756,6 +761,7 @@ export function CardRelationsPanel({
   const addChecklist = async (event: React.FormEvent) => {
     event.preventDefault();
     const title = newChecklist.trim();
+    setRequestId(undefined);
     if (title === "") {
       setError(t("admin.cards.relations.checklistTitleRequired"));
       return;
@@ -857,24 +863,29 @@ export function CardRelationsPanel({
   const addLink = async (event: React.FormEvent) => {
     event.preventDefault();
     if (board === null || selectedTarget === undefined || holderId === null) {
+      setRequestId(undefined);
       setError(t("admin.cards.relations.errorTargetRequired"));
       return;
     }
     if (selectedTarget.id === card.id) {
+      setRequestId(undefined);
       setError(t("admin.cards.relations.errorSelf"));
       return;
     }
     if (isPairLinked(board.cards, card.id, selectedTarget.id)) {
+      setRequestId(undefined);
       setError(t("admin.cards.relations.errorPair"));
       return;
     }
     if (linkAtCap) {
+      setRequestId(undefined);
       setError(
         t("admin.cards.relations.errorCap", { limit: LIMITS.linksPerCard }),
       );
       return;
     }
     if (cycleBlocked) {
+      setRequestId(undefined);
       setError(t("admin.cards.relations.errorCycle"));
       return;
     }
@@ -1021,13 +1032,16 @@ export function CardRelationsPanel({
       <OwnerAttributionNotice testId="admin-card-relations-owner-notice" />
 
       {error !== null ? (
-        <p
-          role="alert"
-          data-testid="admin-card-relations-error"
-          className="text-ui-label text-(--agent-tone-danger)"
-        >
-          {error}
-        </p>
+        <div className="space-y-2">
+          <p
+            role="alert"
+            data-testid="admin-card-relations-error"
+            className="text-ui-label text-(--agent-tone-danger)"
+          >
+            {error}
+          </p>
+          <SupportCode requestId={requestId} />
+        </div>
       ) : null}
 
       <section
@@ -1058,7 +1072,10 @@ export function CardRelationsPanel({
                 key={checklist.id}
                 checklist={checklist}
                 busy={busy}
-                onError={setError}
+                onError={(message) => {
+                  setRequestId(undefined);
+                  setError(message);
+                }}
                 onRename={(title) => renameChecklist(checklist.id, title)}
                 onDelete={() => setConfirmChecklist(checklist)}
                 onAddItem={(text) => addItem(checklist.id, text)}
@@ -1380,6 +1397,7 @@ export function CardRelationsPanel({
                 >
                   {t("admin.cards.relations.boardFailed")}
                 </p>
+                <SupportCode requestId={boardError.requestId} />
                 <Button
                   type="button"
                   size="sm"

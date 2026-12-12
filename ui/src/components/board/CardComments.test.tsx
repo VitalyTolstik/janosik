@@ -382,7 +382,13 @@ describe("CardComments", () => {
       const handler: FetchHandler = async (input, init) => {
         if (unavailable && String(input).includes(`/${cardId}/comments`)) {
           await gate;
-          return Response.json({ message: "Card unavailable" }, { status });
+          return Response.json(
+            { message: "Card unavailable" },
+            {
+              status,
+              headers: { "X-Request-Id": "request-comments-unavailable" },
+            },
+          );
         }
         return server.handle(input, init);
       };
@@ -398,6 +404,10 @@ describe("CardComments", () => {
 
       await act(async () => answer());
       expect(await screen.findByText("Could not load comments")).toBeVisible();
+      expect(screen.getByTestId("support-request-id")).toHaveTextContent(
+        "request-comments-unavailable",
+      );
+      expect(screen.queryByTestId("comment-empty")).not.toBeInTheDocument();
       expect(screen.queryByTestId("comment-input")).not.toBeInTheDocument();
     },
   );
@@ -1894,6 +1904,65 @@ describe("CardComments", () => {
     );
     expect(screen.getByTestId("comment-edited")).toBeInTheDocument();
     expect(screen.queryByText("Before")).not.toBeInTheDocument();
+  });
+
+  it("applies an edit that arrives before the live add is rendered", async () => {
+    const server = new FakeServer([seedBoard()]);
+    let listCalls = 0;
+    let releaseAdd!: () => void;
+    const addResponse = new Promise<void>((resolve) => {
+      releaseAdd = resolve;
+    });
+    const handler: FetchHandler = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const response = await server.handle(input, init);
+      if (url.includes("/cards/card-1/comments") && ++listCalls === 2) {
+        await addResponse;
+      }
+      return response;
+    };
+    renderComments(server, false, handler);
+    await screen.findByText("No comments yet");
+    await waitStream(server);
+
+    const draft = comment({ id: "new-comment", text: "First draft" });
+    act(() => {
+      server.seedComments("card-1", [draft]);
+      server.publishActivity("b-1", {
+        type: "activity",
+        id: "activity-added",
+        boardId: "b-1",
+        cardId: "card-1",
+        at: Date.now(),
+        kind: "comment_added",
+        commentId: draft.id,
+      });
+    });
+    await waitFor(() => expect(listCalls).toBe(2));
+
+    try {
+      act(() => {
+        server.seedComments("card-1", [
+          { ...draft, text: "Edited draft", editedAt: Date.now() },
+        ]);
+        server.publishActivity("b-1", {
+          type: "activity",
+          id: "activity-updated",
+          boardId: "b-1",
+          cardId: "card-1",
+          at: Date.now(),
+          kind: "comment_updated",
+          commentId: draft.id,
+        });
+      });
+      expect(await screen.findByText("Edited draft")).toBeInTheDocument();
+    } finally {
+      await act(async () => releaseAdd());
+    }
+
+    expect(screen.getAllByTestId("comment")).toHaveLength(1);
+    expect(screen.getByTestId("comment")).toHaveTextContent("Edited draft");
+    expect(screen.getByTestId("comment-edited")).toBeInTheDocument();
   });
 
   it("refreshes an edited comment that lives on a loaded older page (L36)", async () => {

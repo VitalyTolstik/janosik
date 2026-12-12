@@ -214,7 +214,6 @@ export class AccountDeletionService {
       });
       if (remaining !== 0) continue;
       let deleted = false;
-      let lastError = "unknown";
       for (let attempt = 0; attempt < 2 && !deleted; attempt += 1) {
         try {
           await this.boards.deleteBoard(
@@ -238,12 +237,10 @@ export class AccountDeletionService {
             deleted = true;
             break;
           }
-          lastError = error instanceof Error ? error.message : String(error);
-          this.logger.warn(
-            `Account deletion could not remove empty board ${boardId} (attempt ${
-              attempt + 1
-            }): ${lastError}`,
-          );
+          this.logger.warn({
+            event: "empty_board_cleanup_failed",
+            attempt: attempt + 1,
+          });
         }
       }
       if (!deleted) {
@@ -256,7 +253,7 @@ export class AccountDeletionService {
               action: BOARD_CLEANUP_FAILED_ACTION,
               targetType: "board",
               targetId: boardId,
-              details: { reason: lastError },
+              details: { reason: "empty_board_cleanup_failed" },
             },
           })
           .catch(() => undefined);
@@ -351,11 +348,7 @@ export class AccountDeletionService {
           });
           continue;
         }
-        this.logger.warn(
-          `Orphan-board reaper could not delete ${boardId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        this.logger.warn({ event: "orphan_board_cleanup_failed" });
       }
     }
     return removed;
@@ -799,12 +792,8 @@ export class AccountDeletionService {
           details: { exports: exports.length, blobs: blobs.length },
         },
       });
-    } catch (error) {
-      this.logger.warn(
-        `Unable to write account.deleted for ${userId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      this.logger.warn({ event: "account_deletion_audit_failed" });
     }
 
     return {

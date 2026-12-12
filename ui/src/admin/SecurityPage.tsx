@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AdminSecurityDto, AdminTotpSetupDto } from "@janosik/shared";
 import { ApiError } from "@/api/client";
@@ -23,6 +24,7 @@ export function SecurityPage() {
   const { admin } = useAdminAuth();
   const isOwner = admin?.role === "OWNER";
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [security, setSecurity] = useState<AdminSecurityDto | null>(null);
   const [setup, setSetup] = useState<AdminTotpSetupDto | null>(null);
   const [code, setCode] = useState("");
@@ -45,7 +47,10 @@ export function SecurityPage() {
         setAllowlist(snapshot.ipAllowlist ?? "");
         setPhase("ready");
       })
-      .catch(() => setPhase("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setPhase("error");
+      });
   }, []);
 
   useEffect(() => {
@@ -147,6 +152,7 @@ export function SecurityPage() {
   if (phase === "error" || !security) {
     return (
       <ErrorState
+        requestId={loadRequestId}
         onRetry={() => {
           setPhase("loading");
           load();

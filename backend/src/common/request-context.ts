@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { supportRequestId } from "@janosik/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { NextFunction, Request, Response } from "express";
 import { env } from "@/config/env";
@@ -66,7 +67,8 @@ export function requestContext(
   const id =
     env.TRUST_PROXY > 0 &&
     typeof incoming === "string" &&
-    /^[A-Za-z0-9._-]{1,64}$/.test(incoming)
+    /^[A-Za-z0-9._-]{1,64}$/.test(incoming) &&
+    supportRequestId(incoming)
       ? incoming
       : randomUUID();
   res.setHeader(REQUEST_ID_HEADER, id);

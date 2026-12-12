@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { Bookmark, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   useCallback,
@@ -303,6 +305,20 @@ function SavedViewsPanel({
   const [error, setError] = useState<PanelError | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [writeLock, setWriteLock] = useState<SavedViewsWriteError | null>(null);
+  const localFailure =
+    error === "corrupt" ||
+    error === "storage" ||
+    loaded.status === "corrupt" ||
+    loaded.status === "unavailable";
+  const [requestId, setRequestId] = useState<string>();
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- record only committed error states
+    setRequestId(
+      localFailure
+        ? recordBrowserIncident("browser.local_storage", { deduplicate: false })
+        : undefined,
+    );
+  }, [localFailure]);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const applyRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -639,6 +655,7 @@ function SavedViewsPanel({
             {errorText(error)}
           </p>
         )}
+        {localFailure ? <SupportCode requestId={requestId} /> : null}
 
         {mode.kind === "create" ? (
           <form

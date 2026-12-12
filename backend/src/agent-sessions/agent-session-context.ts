@@ -115,10 +115,8 @@ export async function publishAgentHeartbeat(
         at: now.getTime(),
       });
     }
-  } catch (error) {
-    logger.warn(
-      `agent session ${sessionId}: heartbeat publication failed (${String(error)})`,
-    );
+  } catch {
+    logger.warn({ event: "agent_heartbeat_publication_failed" });
   }
 }
 
@@ -144,12 +142,8 @@ export async function touchAgentSessionAfterWrite(
       },
       data: { lastHeartbeatAt: now },
     });
-  } catch (error) {
-    logger.warn(
-      `agent session ${sessionId}: heartbeat stamp failed (${
-        error instanceof Error ? error.message : String(error)
-      })`,
-    );
+  } catch {
+    logger.warn({ event: "agent_heartbeat_stamp_failed" });
   }
   await publishAgentHeartbeat(prisma, realtime, sessionId, now);
 }

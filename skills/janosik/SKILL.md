@@ -45,6 +45,8 @@ without it. Read the card, relevant comments and activity before executing or
 reviewing it. Use [operations.md](references/operations.md) for files, sharing
 and administration.
 
+If a user gives you a support code, follow [the log lookup and permission handoff](references/operations.md#find-a-failed-operation-by-support-code).
+
 ### Read a large board page by page
 
 A full `janosik_get_board` response is one document, and on a big board it can

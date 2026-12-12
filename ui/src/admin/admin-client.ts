@@ -48,6 +48,8 @@ import type {
   AdminFeatureFlagDto,
   AdminImpersonationDto,
   AdminObservabilityDto,
+  JournalPage,
+  JournalQuery,
   AdminOpsSettingsDto,
   AdminPromoteUserResponse,
   AdminResendVerificationResponse,
@@ -194,19 +196,10 @@ export class AdminApiClient {
   }
 
   /** Download an attachment blob for support analysis (admin guard). */
-  async downloadAttachment(attachmentId: string): Promise<Blob> {
-    const base = this.options.baseUrl ?? apiBaseUrl();
-    const headers: Record<string, string> = {};
-    if (this.accessToken !== null) {
-      headers.Authorization = `Bearer ${this.accessToken}`;
-    }
-    const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(
-      `${base}/admin/attachments/${encodeURIComponent(attachmentId)}/download`,
-      { headers, credentials: "include" },
+  downloadAttachment(attachmentId: string): Promise<Blob> {
+    return this.downloadBlob(
+      `/admin/attachments/${encodeURIComponent(attachmentId)}/download`,
     );
-    if (!response.ok) throw new ApiError(response.status, null);
-    return response.blob();
   }
 
   refreshSession(
@@ -899,19 +892,30 @@ export class AdminApiClient {
   }
 
   /** Download a ready export artifact (admin guard, so a blob fetch). */
-  async downloadExport(id: string): Promise<Blob> {
+  downloadExport(id: string): Promise<Blob> {
+    return this.downloadBlob(
+      `/admin/exports/${encodeURIComponent(id)}/download`,
+    );
+  }
+
+  private async downloadBlob(path: string): Promise<Blob> {
     const base = this.options.baseUrl ?? apiBaseUrl();
     const headers: Record<string, string> = {};
-    if (this.accessToken !== null) {
+    if (this.accessToken !== null)
       headers.Authorization = `Bearer ${this.accessToken}`;
-    }
     const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(
-      `${base}/admin/exports/${encodeURIComponent(id)}/download`,
-      { headers, credentials: "include" },
-    );
-    if (!response.ok) throw new ApiError(response.status, null);
-    return response.blob();
+    const response = await fetchImpl(`${base}${path}`, {
+      headers,
+      credentials: "include",
+    }).catch(() => {
+      throw new ApiError(0, null);
+    });
+    const requestId = response.headers.get("x-request-id");
+    if (!response.ok)
+      throw new ApiError(response.status, null, undefined, false, requestId);
+    return response.blob().catch(() => {
+      throw new ApiError(0, null, undefined, false, requestId);
+    });
   }
 
   // ------------------------------------------------ queues (TASK-73)
@@ -924,6 +928,25 @@ export class AdminApiClient {
   }
 
   // -------------------------------------------- observability (TASK-64)
+
+  getJournal(query: JournalQuery): Promise<JournalPage> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) params.set(key, value);
+    }
+    return this.request<JournalPage>("/admin/observability/logs?" + params);
+  }
+
+  updateJournalRetention(
+    segmentMiB: number,
+    expectedSegmentMiB: number,
+    operationId: string,
+  ): Promise<{ ok: true }> {
+    return this.request("/admin/observability/logs/retention", {
+      method: "PUT",
+      body: { segmentMiB, expectedSegmentMiB, operationId },
+    });
+  }
 
   getObservability(): Promise<AdminObservabilityDto> {
     return this.request<AdminObservabilityDto>("/admin/observability");
@@ -1032,20 +1055,46 @@ export class AdminApiClient {
         keepalive: init.keepalive === true,
         signal: init.signal,
       });
-    } catch {
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
       throw new ApiError(0, null);
     }
 
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      throw new ApiError(
+        response.ok ? 0 : response.status,
+        null,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
+    }
     let parsed: unknown = undefined;
     if (text !== "") {
       try {
         parsed = JSON.parse(text) as unknown;
       } catch {
-        throw new ApiError(response.status, null, "Invalid JSON from the API");
+        throw new ApiError(
+          response.status,
+          null,
+          "Invalid JSON from the API",
+          false,
+          response.headers.get("x-request-id"),
+        );
       }
     }
-    if (!response.ok) throw new ApiError(response.status, parsed);
+    if (!response.ok)
+      throw new ApiError(
+        response.status,
+        parsed,
+        undefined,
+        false,
+        response.headers.get("x-request-id"),
+      );
     return parsed as T;
   }
 }

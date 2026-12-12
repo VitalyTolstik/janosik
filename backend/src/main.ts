@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { Logger } from "@nestjs/common";
+import { ConsoleLogger, Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { demoResetBoot, env } from "@/config/env";
@@ -7,12 +7,15 @@ import { assertBootSecurity } from "@/config/security";
 import { AppModule } from "@/app.module";
 import { assertAllBoardPrefixesReserved } from "@/cards/board-prefix-reservation";
 import { setupApp } from "@/common/app-setup";
+import { JournalService } from "@/common/journal.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { serveFrontends } from "@/common/serve-frontends";
 import { prepareRuntimeSite } from "@/common/runtime-site";
 import { appBasePrefix } from "@/common/ui-base";
 
 async function bootstrap(): Promise<void> {
+  const logger = new ConsoleLogger({ json: env.NODE_ENV === "production" });
+  Logger.overrideLogger(logger);
   // TASK-38a: refuse a production boot that would silently break cookies.
   assertBootSecurity((message) => Logger.warn(message, "Bootstrap"));
   // TASK-200.12: one Node process is a complete install. Replicas need the
@@ -26,7 +29,10 @@ async function bootstrap(): Promise<void> {
       "Bootstrap",
     );
   }
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger,
+    abortOnError: false,
+  });
   await assertAllBoardPrefixesReserved(app.get(PrismaService));
   const siteDir = prepareRuntimeSite(env.SITE_DIR, env.PUBLIC_ORIGIN);
   setupApp(app, { siteDir });
@@ -40,7 +46,26 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
   if (demoResetBoot) await app.listen(env.PORT, "127.0.0.1");
   else await app.listen(env.PORT);
-  console.log(`janosik API listening on http://localhost:${env.PORT}`);
+  Logger.log(`Janosik API listening on port ${env.PORT}`, "Bootstrap");
+  app.get(JournalService).push({
+    event: "runtime.api",
+    level: "info",
+    code: "api_started",
+    release: process.env.GIT_COMMIT,
+    runId: process.env.JANOSIK_BOOT_ID,
+  });
 }
 
-void bootstrap();
+void bootstrap().catch((error: unknown) => {
+  if (env.NODE_ENV !== "production") console.error(error);
+  else
+    console.error(
+      JSON.stringify({
+        event: "runtime.api",
+        code: "api_start_failed",
+        release: process.env.GIT_COMMIT,
+        runId: process.env.JANOSIK_BOOT_ID,
+      }),
+    );
+  process.exit(1);
+});

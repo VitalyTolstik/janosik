@@ -42,12 +42,14 @@ test("publishes the same error codes as the shared contract and describes token 
   assert.deepEqual(ApiErrorCode.enum, [...API_ERROR_CODES]);
   assert.deepEqual(Object.keys(UpdateUserTokenRequest.properties).sort(), [
     "boardId",
+    "journalRead",
     "name",
     "rateLimitPerMinute",
     "readOnly",
     "scopePreset",
     "trustedCi",
   ]);
+  assert.equal(UpdateUserTokenRequest.properties.journalRead.type, "boolean");
   assert.match(UpdateUserTokenRequest.description, /`expiresAt` are stripped/);
   assert.match(
     UpdateUserTokenRequest.properties.scopePreset.description,

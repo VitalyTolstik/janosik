@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -94,7 +96,10 @@ export function WatchView({ boardId }: WatchViewProps) {
     () => new Map<number, Awaited<ReturnType<typeof loadPage>>>(),
   );
   const [pageLoading, setPageLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<number | null>(null);
+  const [historyError, setHistoryError] = useState<{
+    page: number;
+    requestId?: string;
+  } | null>(null);
   const current = page === 0 ? feed.page : history.get(page);
   const loaded = current != null;
   const loading = pageLoading || (page === 0 && feed.size !== pageSize);
@@ -219,8 +224,11 @@ export function WatchView({ boardId }: WatchViewProps) {
         pages.set(index, previous);
       }
       setPage(target);
-    } catch {
-      setHistoryError(target);
+    } catch (error) {
+      setHistoryError({
+        page: target,
+        requestId: failureRequestId(error),
+      });
     } finally {
       setHistory(pages);
       setPageLoading(false);
@@ -237,7 +245,7 @@ export function WatchView({ boardId }: WatchViewProps) {
 
   function retryFeed() {
     if (historyError === null) refresh();
-    else void goToPage(historyError);
+    else void goToPage(historyError.page);
   }
 
   const membersById = useMemo(() => {
@@ -420,7 +428,14 @@ export function WatchView({ boardId }: WatchViewProps) {
                 data-testid="watch-error"
                 className="flex items-center gap-3 border-b border-danger/30 bg-danger/10 px-5 py-3 text-ui-body text-(--chip-red)"
               >
-                <span>{t("watch.feedError")}</span>
+                <div className="min-w-0 space-y-2">
+                  <span>{t("watch.feedError")}</span>
+                  <SupportCode
+                    requestId={
+                      historyError ? historyError.requestId : feed.requestId
+                    }
+                  />
+                </div>
                 <button
                   type="button"
                   data-testid="watch-retry"

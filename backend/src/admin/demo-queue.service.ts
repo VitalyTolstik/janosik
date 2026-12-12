@@ -1,3 +1,5 @@
+import { JournalService } from "@/common/journal.service";
+import { jobTrace, recordJob, type JobTrace } from "@/ops/queue-journal";
 import { Injectable, Logger, Optional } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
@@ -20,6 +22,7 @@ export const DEMO_JOB = "run";
 
 export interface DemoJob {
   runId: string;
+  trace?: JobTrace;
 }
 
 @Injectable()
@@ -30,6 +33,7 @@ export class DemoQueueService {
     @Optional()
     @InjectQueue(DEMO_QUEUE)
     private readonly queue?: Queue<DemoJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   get usingRedis(): boolean {
@@ -40,9 +44,10 @@ export class DemoQueueService {
   async enqueue(runId: string): Promise<boolean> {
     if (!this.queue) return false;
     try {
+      const trace = jobTrace(runId);
       await this.queue.add(
         DEMO_JOB,
-        { runId },
+        { runId, trace },
         {
           jobId: runId,
           attempts: 1,
@@ -50,13 +55,10 @@ export class DemoQueueService {
           removeOnFail: 200,
         },
       );
+      recordJob(this.journal, DEMO_QUEUE, trace, "job_queued");
       return true;
-    } catch (error) {
-      this.logger.warn(
-        `Demo enqueue failed, running in-process: ${
-          error instanceof Error ? error.message : "unknown"
-        }`,
-      );
+    } catch {
+      this.logger.warn({ event: "demo_queue_fallback" });
       return false;
     }
   }

@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
+import type { JournalPage } from "@janosik/shared";
 import { formatDate, I18nProvider } from "@/i18n";
 import i18n, { ensureLocale } from "@/i18n/i18n";
 import { ToastProvider } from "@/components/Toast";
@@ -619,6 +620,89 @@ describe("ObservabilityPage", () => {
     expect(observabilityRequests(server)).toHaveLength(1);
   });
 
+  it("opens logs during a snapshot outage and retries older records in place", async () => {
+    const server = new FakeAdminServer();
+    server.failNext = ["/admin/observability"];
+    const firstPage: JournalPage = {
+      records: [
+        {
+          id: "1:2",
+          time: 100,
+          source: "api",
+          level: "warn",
+          event: "first_event",
+        },
+      ],
+      nextCursor: "1:2",
+      rejected: 0,
+      transportDropped: { api: 1, mcp: 2 },
+      storage: {
+        files: [],
+        usedBytes: 0,
+        maxBytes: 1048576000,
+        maxFiles: 10,
+        oldestAt: 50,
+        latestAt: 100,
+        rotatedAt: null,
+      },
+    };
+    const unavailable = Object.assign(new Error("unavailable"), {
+      status: 503,
+    });
+    const read = vi
+      .spyOn(adminApi, "getJournal")
+      .mockResolvedValueOnce(firstPage)
+      .mockRejectedValueOnce(unavailable)
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce({
+        ...firstPage,
+        records: [
+          {
+            id: "1:1",
+            time: 50,
+            source: "mcp",
+            level: "warn",
+            event: "older_event",
+          },
+        ],
+        nextCursor: null,
+      });
+    try {
+      renderWith(server);
+      await screen.findByTestId("admin-error-state");
+      await userEvent.click(
+        screen.getByRole("link", { name: t("admin.journal.title") }),
+      );
+      expect(await screen.findByText("first_event")).toBeVisible();
+      expect(
+        screen.getByText(t("admin.journal.mcpRecordsMissing", { count: 2 })),
+      ).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: t("admin.journal.more") }),
+      );
+      expect(
+        await screen.findByText(t("admin.journal.unavailable")),
+      ).toBeVisible();
+      expect(screen.getByText("first_event")).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: t("admin.journal.refresh") }),
+      );
+      expect(
+        await screen.findByText(t("admin.journal.unavailable")),
+      ).toBeVisible();
+      expect(screen.getByText("first_event")).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: t("admin.journal.more") }),
+      );
+      expect(await screen.findByText("older_event")).toBeVisible();
+      expect(screen.getByText("first_event")).toBeVisible();
+      expect(read.mock.calls[3][0]).toEqual(read.mock.calls[1][0]);
+      expect(read.mock.calls[3][0].cursor).toBe("1:2");
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("renders the database panel in Russian with localized headers and phone labels", async () => {
     const server = new FakeAdminServer();
     const startedAt = Date.UTC(2026, 0, 2, 15, 4);
@@ -646,8 +730,8 @@ describe("ObservabilityPage", () => {
           name: t("admin.observability.title"),
         }),
       ).toBeNull();
+      expect(await screen.findByText("3.1.4")).toBeVisible();
       expect(screen.getByText(ru("admin.observability.version"))).toBeVisible();
-      expect(screen.getByText("3.1.4")).toBeVisible();
       expect(screen.getByText(ru("admin.observability.started"))).toBeVisible();
       expect(
         screen.getByText(formatDate(startedAt, "ru", false)),

@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   type OnModuleDestroy,
 } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
@@ -22,7 +23,9 @@ import { CommentsService } from "@/comments/comments.service";
 import { deleteCommentActivitySnapshots } from "@/comments/comment-history";
 import { FeatureFlagsService } from "@/ops/feature-flags.service";
 import { ShareService } from "@/share/share.service";
-import { DemoQueueService } from "./demo-queue.service";
+import { JournalService } from "@/common/journal.service";
+import { jobTrace, recordJob, type JobOutcome } from "@/ops/queue-journal";
+import { DEMO_QUEUE, DemoQueueService } from "./demo-queue.service";
 
 const COLS = ["Новые", "В работе", "На ревью", "Тестирование", "Готово"];
 const LABELS: Array<{ name: string; color: string }> = [
@@ -130,6 +133,7 @@ export class DemoService implements OnModuleDestroy {
     private readonly shares: ShareService,
     private readonly flags: FeatureFlagsService,
     private readonly demoQueue: DemoQueueService,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   onModuleDestroy(): void {
@@ -554,17 +558,18 @@ export class DemoService implements OnModuleDestroy {
   async executeRun(
     runId: string,
     onProgress?: (done: number, total: number) => Promise<void> | void,
-  ): Promise<void> {
+  ): Promise<JobOutcome> {
     const entry = await this.prisma.demoRun.findUnique({
       where: { id: runId },
     });
-    if (!entry) return;
+    if (!entry || entry.status !== "running") return "job_skipped";
     const manifest = entry.manifest as unknown as DemoManifest;
     const columns = manifest.columns ?? {};
     const specs = manifest.specs ?? [];
     const boardId = manifest.boardId;
     const total = specs.length;
     let done = 0;
+    let failed = false;
 
     const stillRunning = async (): Promise<boolean> => {
       const row = await this.prisma.demoRun.findUnique({
@@ -585,12 +590,9 @@ export class DemoService implements OnModuleDestroy {
               stillRunning,
             );
           }
-        } catch (error) {
-          this.logger.warn(
-            `Demo card ${spec.cardId} failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+        } catch {
+          failed = true;
+          this.logger.warn({ event: "demo_card_failed", runId });
         }
         done += 1;
         await this.prisma.demoRun
@@ -602,12 +604,15 @@ export class DemoService implements OnModuleDestroy {
 
     // The swarm settled: mark the run finished (still cleanup-pending) unless
     // a stop already moved it past that.
-    await this.prisma.demoRun
-      .updateMany({
-        where: { id: runId, status: "running" },
-        data: { status: "finished" },
-      })
-      .catch(() => undefined);
+    const recorded = await this.prisma.demoRun.updateMany({
+      where: { id: runId, status: "running" },
+      data: { status: "finished" },
+    });
+    return failed
+      ? "job_partial_failure"
+      : recorded.count
+        ? "job_completed"
+        : "job_skipped";
   }
 
   /** `processCard` with the run/stop lookups abstracted (TASK-69 job path). */
@@ -668,10 +673,8 @@ export class DemoService implements OnModuleDestroy {
       if (!result.pending) {
         await this.prisma.demoRun.delete({ where: { id: runId } });
       }
-    } catch (error) {
-      this.logger.warn(
-        `Demo rollback failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    } catch {
+      this.logger.warn({ event: "demo_rollback_failed" });
     }
   }
 
@@ -689,33 +692,50 @@ export class DemoService implements OnModuleDestroy {
 
   /** Fan out the per-card flow; every task checks the stop flag between acts. */
   private launch(runId: string, run: ActiveRun, specs: DemoCardSpec[]): void {
+    const trace = jobTrace(runId);
+    const started = Date.now();
+    let failed = false;
+    recordJob(this.journal, DEMO_QUEUE, trace, "job_started");
     for (const spec of specs) {
       const task = this.processCard(run, spec)
         .then(() => {
           run.done += 1;
         })
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `Demo card ${spec.cardId} failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+        .catch(() => {
+          failed = true;
+          this.logger.warn({ event: "demo_card_failed", runId });
         });
       run.tasks.push(task);
     }
     // When the whole swarm settles, the run is no longer "live": keep it for
     // display/cleanup but free the start slot so a new demo can begin.
     void Promise.all(run.tasks).then(async () => {
-      await this.prisma.demoRun
-        .updateMany({
+      try {
+        const recorded = await this.prisma.demoRun.updateMany({
           where: { id: runId, status: "running" },
           data: { status: "finished", progress: run.done },
-        })
-        .catch((error: unknown) =>
-          this.logger.warn(
-            `Could not record demo completion: ${String(error)}`,
-          ),
+        });
+        recordJob(
+          this.journal,
+          DEMO_QUEUE,
+          trace,
+          failed
+            ? "job_partial_failure"
+            : recorded.count
+              ? "job_completed"
+              : "job_skipped",
+          Date.now() - started,
         );
+      } catch {
+        this.logger.warn({ event: "demo_completion_failed", runId });
+        recordJob(
+          this.journal,
+          DEMO_QUEUE,
+          trace,
+          "job_failed",
+          Date.now() - started,
+        );
+      }
       if (this.active === run) {
         this.lastRun = run;
         this.active = null;

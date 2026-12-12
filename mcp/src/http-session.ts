@@ -154,7 +154,6 @@ export class SessionManager {
         this.sessions.set(sessionId, session);
         this.pending.delete(session);
         this.logger.info("session_opened", {
-          sessionId,
           sessions: this.sessions.size,
         });
       },
@@ -176,11 +175,8 @@ export class SessionManager {
     transport.onclose = () => {
       if (session !== null) this.detach(session, "transport_closed");
     };
-    transport.onerror = (error: Error) => {
-      this.logger.warn("session_transport_error", {
-        sessionId: session?.id ?? undefined,
-        error: error.message,
-      });
+    transport.onerror = () => {
+      this.logger.warn("session_transport_error", { code: "transport_failed" });
     };
 
     try {
@@ -196,9 +192,7 @@ export class SessionManager {
       session.closed = true;
       session.initializing = false;
       await transport.close().catch(() => undefined);
-      this.logger.error("session_open_failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.logger.error("session_open_failed", { code: "transport_failed" });
       throw error;
     }
     return { ok: true, session };
@@ -241,7 +235,6 @@ export class SessionManager {
     if (session.closed) return;
     session.closed = true;
     this.logger.info("session_closed", {
-      sessionId: session.id ?? undefined,
       reason,
       ageMs: this.now() - session.createdAt,
     });
@@ -254,11 +247,8 @@ export class SessionManager {
     if (wasClosed) return;
     try {
       await session.server.close();
-    } catch (error) {
-      this.logger.debug("session_close_failed", {
-        sessionId: session.id ?? undefined,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch {
+      this.logger.debug("session_close_failed", { code: "transport_failed" });
       await session.transport.close().catch(() => undefined);
     }
   }

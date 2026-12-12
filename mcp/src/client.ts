@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from "node:crypto";
+import { JOURNAL_SESSION_HEADER } from "@janosik/shared";
 import { setTimeout as sleep } from "node:timers/promises";
 /**
  * HTTP client for a Janosik instance. Two transports under one roof:
@@ -13,6 +15,10 @@ import { setTimeout as sleep } from "node:timers/promises";
  * accepts alongside a session JWT (TASK-36.1).
  */
 
+import {
+  toolRequestContext,
+  type DiagnosticScope,
+} from "./http-tool-lifecycle.js";
 import type {
   ActivityFeedPage,
   AgentRunDto,
@@ -23,6 +29,7 @@ import type {
   ApprovalRequestDto,
   AttachmentDto,
   AuthMeResponseDto,
+  OwnJournalResult,
   BoardAction,
   BoardAggregate,
   BoardCardDetailDto,
@@ -208,6 +215,9 @@ interface RequestOptions {
   raw?: boolean;
   /** Recovery verifies the requested session through its own route. */
   skipAgentSession?: boolean;
+  diagnosticScope?: DiagnosticScope;
+  /** A nested lookup can report its final refusal without owning the tool on success. */
+  onDiagnosticResponse?: (headers: Headers, status: number) => void;
   /** Caller cancellation, including an optional end-to-end wait deadline. */
   signal?: AbortSignal;
   /** Override the JSON request budget (long-polls hold up to 60 s). */
@@ -264,10 +274,62 @@ export class JanosikClient {
    */
   private readonly agentSessions = new Map<string, string>();
 
+  private readonly journalScopes = new Map<string, DiagnosticScope>();
+  private readonly connectionScope: DiagnosticScope;
+  private selectedJournalScope: DiagnosticScope;
+
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
-  ) {}
+  ) {
+    this.connectionScope = this.newDiagnosticScope();
+    this.selectedJournalScope = this.connectionScope;
+  }
+
+  private newDiagnosticScope(): DiagnosticScope {
+    const proof = randomBytes(32).toString("base64url");
+    return {
+      proof,
+      owner: createHmac("sha256", this.token).update(proof).digest("hex"),
+    };
+  }
+
+  diagnosticScope(): DiagnosticScope {
+    return this.selectedJournalScope;
+  }
+
+  private adoptSession(
+    boardId: string,
+    sessionId: string,
+    scope: DiagnosticScope,
+  ): void {
+    this.agentSessions.set(boardId, sessionId);
+    this.journalScopes.set(boardId, scope);
+    this.selectedJournalScope = scope;
+  }
+
+  async findOwnLogs(
+    requestId: string,
+    signal: AbortSignal,
+    boardId?: string,
+  ): Promise<OwnJournalResult> {
+    const scope =
+      boardId === undefined
+        ? this.diagnosticScope()
+        : this.journalScopes.get(boardId);
+    if (!scope) return { records: [] };
+    const path = `/agent-diagnostics/logs?${new URLSearchParams({ requestId })}`;
+    const read = (diagnosticScope: DiagnosticScope) =>
+      this.request<OwnJournalResult>(path, { signal, diagnosticScope });
+    const result = await read(scope);
+    if (
+      boardId === undefined &&
+      scope !== this.connectionScope &&
+      result.records.length === 0
+    )
+      return read(this.connectionScope);
+    return result;
+  }
 
   /** The session attached to requests for `boardId`, if any. */
   agentSessionFor(boardId: string): string | null {
@@ -288,6 +350,21 @@ export class JanosikClient {
    *   write; command bodies additionally keep their `commandId`.
    */
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    options.signal?.throwIfAborted();
+    const resource = /^\/(cards|comments|attachments)\/([^/?]+)/.exec(path);
+    const route = {
+      boardId:
+        resource &&
+        options.diagnosticScope === undefined &&
+        this.agentSessions.size > 0
+          ? await this.resolveResourceBoard(
+              resource[1],
+              resource[2],
+              options.signal,
+            )
+          : boardIdOfPath(path),
+      isResource: resource !== null,
+    };
     const keyedWrite =
       options.headers?.["Idempotency-Key"] !== undefined &&
       (options.method ?? "GET") !== "GET";
@@ -303,7 +380,7 @@ export class JanosikClient {
     for (;;) {
       options.signal?.throwIfAborted();
       try {
-        return await this.send<T>(path, options);
+        return await this.send<T>(path, options, route);
       } catch (error) {
         options.signal?.throwIfAborted();
         if (error instanceof UnknownWriteOutcomeError) unknownOutcome = error;
@@ -333,7 +410,49 @@ export class JanosikClient {
     }
   }
 
-  private async send<T>(path: string, options: RequestOptions): Promise<T> {
+  private async resolveResourceBoard(
+    kind: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const tracker = toolRequestContext.getStore();
+    let response: { headers: Headers; status: number } | undefined;
+    const context = await this.request<{ boardId: string }>(
+      `/${kind}/${id}/board-context`,
+      {
+        signal,
+        diagnosticScope: this.connectionScope,
+        onDiagnosticResponse: (headers, status) => {
+          response = { headers, status };
+        },
+      },
+    ).catch((error: unknown) => {
+      tracker?.routeTo(this.connectionScope);
+      if (response)
+        tracker?.upstreamResponse(
+          response.headers,
+          response.status,
+          this.connectionScope,
+        );
+      throw error;
+    });
+    if (typeof context?.boardId !== "string" || context.boardId === "") {
+      tracker?.routeTo(this.connectionScope);
+      throw new Error(
+        "The server did not resolve the resource's board context",
+      );
+    }
+    return context.boardId;
+  }
+
+  private async send<T>(
+    path: string,
+    options: RequestOptions,
+    { boardId, isResource } = {
+      boardId: boardIdOfPath(path),
+      isResource: false,
+    },
+  ): Promise<T> {
     const {
       method = "GET",
       body,
@@ -352,27 +471,7 @@ export class JanosikClient {
       ...extra,
     };
     if (approvalId !== undefined) headers["X-Approval-Id"] = approvalId;
-    let boardId = boardIdOfPath(path);
-    // Card/comment/attachment IDs do not encode their board. Resolve it via
-    // the server's access guard whenever sessions exist; never guess from a
-    // different open board or silently drop a session on lookup failure.
-    if (boardId === null && method !== "GET" && this.agentSessions.size > 0) {
-      const match =
-        /^\/(cards|comments|attachments)\/([^/]+)(?:\/comments|\/attachments)?$/.exec(
-          path,
-        );
-      if (match) {
-        const context = await this.request<{ boardId: string }>(
-          `/${match[1]}/${match[2]}/board-context`,
-        );
-        if (typeof context.boardId !== "string" || context.boardId === "") {
-          throw new Error(
-            "The server did not resolve the resource's board context",
-          );
-        }
-        boardId = context.boardId;
-      }
-    }
+    const tracker = toolRequestContext.getStore();
     const agentSessionId =
       boardId === null || options.skipAgentSession
         ? undefined
@@ -380,6 +479,16 @@ export class JanosikClient {
     if (agentSessionId !== undefined) {
       headers["X-Agent-Session"] = agentSessionId;
     }
+    const scope =
+      options.diagnosticScope ??
+      (boardId !== null && agentSessionId !== undefined
+        ? this.journalScopes.get(boardId)
+        : undefined) ??
+      (isResource || boardId !== null ? this.connectionScope : undefined) ??
+      tracker?.defaultScope ??
+      this.diagnosticScope();
+    if (!options.onDiagnosticResponse) tracker?.routeTo(scope);
+    headers[JOURNAL_SESSION_HEADER] = scope.proof;
     let payload: string | FormData | undefined;
     if (form) {
       payload = form;
@@ -401,6 +510,7 @@ export class JanosikClient {
         method,
         headers,
         body: payload,
+        redirect: "error",
         signal:
           options.signal === undefined
             ? requestTimeout
@@ -412,6 +522,10 @@ export class JanosikClient {
       }
       throw error;
     }
+
+    if (options.onDiagnosticResponse)
+      options.onDiagnosticResponse(response.headers, response.status);
+    else tracker?.upstreamResponse(response.headers, response.status, scope);
 
     if (!response.ok) {
       const error = new ApiError(
@@ -1225,9 +1339,18 @@ export class JanosikClient {
     const headers = idempotencyHeaders(idempotencyKey);
     const session = await this.request<AgentSessionDto>(
       apiPath`/boards/${boardId}/agent-sessions`,
-      { method: "POST", body, ...(headers !== undefined ? { headers } : {}) },
+      {
+        method: "POST",
+        body,
+        ...(headers !== undefined ? { headers } : {}),
+      },
     );
-    this.agentSessions.set(boardId, session.id);
+    const scope =
+      (this.agentSessions.get(boardId) === session.id &&
+        this.journalScopes.get(boardId)) ||
+      this.newDiagnosticScope();
+    this.adoptSession(boardId, session.id, scope);
+    toolRequestContext.getStore()?.setTerminalScope(scope);
     return session;
   }
 
@@ -1280,7 +1403,11 @@ export class JanosikClient {
         "This connection attached another session while the request was in flight. Inspect the active session before retrying.",
       );
     }
-    this.agentSessions.set(boardId, sessionId);
+    const diagnosticScope =
+      (current === sessionId ? this.journalScopes.get(boardId) : undefined) ??
+      this.newDiagnosticScope();
+    this.adoptSession(boardId, sessionId, diagnosticScope);
+    toolRequestContext.getStore()?.setTerminalScope(diagnosticScope);
     return session;
   }
 
@@ -1296,6 +1423,10 @@ export class JanosikClient {
     );
     if (this.agentSessions.get(boardId) === session.id) {
       this.agentSessions.delete(boardId);
+      if (this.selectedJournalScope === this.journalScopes.get(boardId)) {
+        this.selectedJournalScope = this.connectionScope;
+      }
+      this.journalScopes.delete(boardId);
     }
     return session;
   }

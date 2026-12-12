@@ -495,9 +495,13 @@ export function MastersPage() {
         {list.loading ? (
           <EntityListSkeleton columns={9} testId="admin-masters-skeleton" />
         ) : list.errorStatus === 403 ? (
-          <ForbiddenState />
+          <ForbiddenState requestId={list.errorRequestId} />
         ) : list.error ? (
-          <ErrorState onRetry={list.reload} />
+          <ErrorState
+            onRetry={list.reload}
+            requestId={list.errorRequestId}
+            status={list.errorStatus ?? undefined}
+          />
         ) : list.items.length === 0 ? (
           <EmptyState />
         ) : (

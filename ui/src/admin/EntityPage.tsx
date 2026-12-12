@@ -581,7 +581,10 @@ export function EntityPage<E extends AdminEntity>({
             testId={`admin-${config.entity}-skeleton`}
           />
         ) : list.errorStatus === 403 ? (
-          <ForbiddenState onBack={() => navigate("/admin")} />
+          <ForbiddenState
+            onBack={() => navigate("/admin")}
+            requestId={list.errorRequestId}
+          />
         ) : rejectedFilter && rejectedName ? (
           <EmptyState
             announce
@@ -622,7 +625,8 @@ export function EntityPage<E extends AdminEntity>({
         ) : list.error ? (
           <ErrorState
             onRetry={list.reload}
-            reference={`${config.entity}:${new Date().toISOString().slice(0, 19)}`}
+            requestId={list.errorRequestId}
+            status={list.errorStatus ?? undefined}
           />
         ) : list.items.length === 0 ? (
           filterSurface ? (

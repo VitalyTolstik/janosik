@@ -1,3 +1,10 @@
+import { JournalService } from "@/common/journal.service";
+import {
+  jobTrace,
+  recordJob,
+  runJob,
+  type JobTrace,
+} from "@/ops/queue-journal";
 import { Injectable, Logger, Optional } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
@@ -22,6 +29,7 @@ export const MAIL_QUEUE = QUEUE_NAMES.mail;
 export const MAIL_JOB = "send";
 
 export interface MailJob {
+  trace?: JobTrace;
   to: string;
   subject: string;
   text: string;
@@ -41,6 +49,7 @@ export class MailQueueService {
     @Optional()
     @InjectQueue(MAIL_QUEUE)
     private readonly queue?: Queue<MailJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   get usingRedis(): boolean {
@@ -49,27 +58,29 @@ export class MailQueueService {
 
   /** Queue one letter; resolves once accepted (not delivered). */
   async enqueue(job: MailJob): Promise<void> {
+    const trace = jobTrace();
+    job = { ...job, trace };
     if (this.queue) {
       try {
         await this.queue.add(MAIL_JOB, job, DEFAULT_JOB_OPTIONS);
+        recordJob(this.journal, MAIL_QUEUE, trace, "job_queued");
         return;
-      } catch (error) {
-        this.logger.warn(
-          `BullMQ enqueue failed, falling back to in-process: ${
-            error instanceof Error ? error.message : "unknown"
-          }`,
-        );
+      } catch {
+        this.logger.warn({ event: "mail_queue_fallback" });
       }
     }
     this.pending.push(job);
+    recordJob(this.journal, MAIL_QUEUE, trace, "job_queued");
     await this.drain();
   }
 
   /** Delivers one letter through the live transport (worker + fallback). */
-  async deliver(job: MailJob): Promise<void> {
+  async deliver(job: MailJob): Promise<boolean> {
     try {
-      await this.mailer.send(job);
+      const { to, subject, text, html } = job;
+      const sent = await this.mailer.send({ to, subject, text, html });
       this.processed += 1;
+      return sent;
     } catch (error) {
       this.failed += 1;
       throw error;
@@ -94,15 +105,18 @@ export class MailQueueService {
         const job = this.pending.shift();
         if (!job) continue;
         try {
-          await this.deliver(job);
-        } catch (error) {
+          await runJob(
+            this.journal,
+            MAIL_QUEUE,
+            job.trace ?? jobTrace(),
+            () => this.deliver(job),
+            false,
+            (sent) => (sent ? "job_completed" : "job_skipped"),
+          );
+        } catch {
           // Best-effort in log/self-host mode: a failed letter must not fail
           // the caller. In Redis mode the worker owns retries instead.
-          this.logger.warn(
-            `Mail to ${job.to} failed: ${
-              error instanceof Error ? error.message : "unknown"
-            }`,
-          );
+          this.logger.warn({ event: "mail_queue_delivery_failed" });
         }
       }
     } finally {

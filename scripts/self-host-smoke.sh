@@ -74,7 +74,7 @@ PY
 (cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T postgres createdb -U janosik janosik)
 (cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U janosik janosik < "$test_dir/backup.sql" > /dev/null)
 (cd "$JANOSIK_INSTALL_DIR" && docker run --rm --volumes-from "$(docker compose ps -aq app)" -v "$test_dir:/out" alpine sh -c 'find /data/uploads -mindepth 1 -delete && tar xzf /out/uploads.tar.gz -C /data/uploads')
-(cd "$JANOSIK_INSTALL_DIR" && docker compose start app && docker compose up -d --wait --wait-timeout 240)
+(cd "$JANOSIK_INSTALL_DIR" && docker compose start app && docker compose up -d --wait --wait-timeout 240 app)
 (cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T app sh -c 'test "$(cat /data/uploads/.smoke-marker)" = backup-marker')
 python3 - <<'PY'
 import json, os, urllib.request

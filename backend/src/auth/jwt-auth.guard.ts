@@ -1,12 +1,14 @@
+import { createHmac } from "node:crypto";
 import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  SetMetadata,
   UnauthorizedException,
 } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
 import type { Response } from "express";
-import { API_TOKEN_PREFIX } from "@janosik/shared";
+import { API_TOKEN_PREFIX, JOURNAL_SESSION_HEADER } from "@janosik/shared";
 import { assertTokenNotPaused } from "@/auth/agent-pause";
 import { PAT_FORBIDDEN_MESSAGE } from "@/auth/auth-principal";
 import {
@@ -26,6 +28,9 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** SSE stream routes re-check the token fresh on connect (TASK-200.5). */
 const SSE_PATH = /\/events\/?$/;
+
+const FRESH_API_TOKEN = Symbol("fresh-api-token");
+export const RequireFreshApiToken = () => SetMetadata(FRESH_API_TOKEN, true);
 
 /**
  * TASK-166.3 human-only pause routes. These are checked here, before the
@@ -125,9 +130,25 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
     // immediately, so they bypass the 10–30 s PAT cache. Plain reads reuse it.
     const fresh =
       WRITE_METHODS.has((request.method ?? "GET").toUpperCase()) ||
-      SSE_PATH.test(path);
+      SSE_PATH.test(path) ||
+      Reflect.getMetadata(FRESH_API_TOKEN, context.getHandler()) === true;
     const { user, tokenId, tokenName, identity, scope } =
       await this.apiTokens.authenticate(raw, { fresh });
+    const journalSession = request.headers[JOURNAL_SESSION_HEADER];
+    const journalOwner =
+      typeof journalSession === "string" &&
+      /^[A-Za-z0-9_-]{43}$/.test(journalSession)
+        ? createHmac("sha256", raw).update(journalSession).digest("hex")
+        : undefined;
+    request.user = user;
+    request.auth = {
+      via: "pat",
+      apiTokenId: tokenId,
+      apiTokenName: tokenName,
+      tokenIdentity: identity,
+      journalOwner,
+      tokenScope: scope,
+    };
     // Per-token budget first, so an abusive token is counted even when the
     // request is then refused on scope grounds (TASK-157). TASK-166.10: the
     // same count now carries the headers and a precise Retry-After, so a
@@ -168,14 +189,6 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
     ) {
       assertPatScopeAllows(request.method, scope);
     }
-    request.user = user;
-    request.auth = {
-      via: "pat",
-      apiTokenId: tokenId,
-      apiTokenName: tokenName,
-      tokenIdentity: identity,
-      tokenScope: scope,
-    };
     return true;
   }
 }

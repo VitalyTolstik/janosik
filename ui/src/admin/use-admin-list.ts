@@ -80,6 +80,7 @@ export interface AdminListState<T> {
   /** HTTP status of the failed request (`null` when the last answer was ok). */
   errorStatus: number | null;
   errorBody?: unknown;
+  errorRequestId?: string;
   /** Increments when an automatic page clamp must replace the history entry. */
   historyReplaceToken: number;
   reload: () => void;
@@ -95,6 +96,7 @@ interface ListResult<T> {
   error: boolean;
   errorStatus?: number | null;
   errorBody?: unknown;
+  errorRequestId?: string;
 }
 
 export function useAdminList<T>(
@@ -247,6 +249,8 @@ export function useAdminList<T>(
           error: true,
           errorStatus: status,
           errorBody: error instanceof ApiError ? error.body : undefined,
+          errorRequestId:
+            error instanceof ApiError ? error.requestId : undefined,
         });
       });
     return () => {
@@ -385,6 +389,8 @@ export function useAdminList<T>(
     errorStatus:
       filterError === undefined ? (result?.errorStatus ?? null) : null,
     errorBody: result?.key === requestKey ? result.errorBody : undefined,
+    errorRequestId:
+      result?.key === requestKey ? result.errorRequestId : undefined,
     historyReplaceToken,
     reload,
   };

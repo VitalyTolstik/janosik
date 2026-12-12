@@ -49,4 +49,8 @@ export class UpdateUserTokenDto {
   @IsOptional()
   @IsBoolean()
   trustedCi?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  journalRead?: boolean;
 }

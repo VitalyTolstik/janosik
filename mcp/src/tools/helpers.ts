@@ -7,6 +7,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { z } from "zod";
 
+import { toolRequestContext } from "../http-tool-lifecycle.js";
 import type { Config } from "../config.js";
 import { describeError, errorStructuredContent } from "../errors.js";
 import {
@@ -129,6 +130,8 @@ export function defineTool<S extends z.ZodRawShape>(
     args: z.infer<z.ZodObject<S>>,
     { signal }: { signal: AbortSignal },
   ): Promise<ToolResult> => {
+    const tracker = toolRequestContext.getStore();
+    if (tracker) tracker.handlerStarted = true;
     try {
       return await handler(args, signal);
     } catch (error) {

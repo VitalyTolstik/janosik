@@ -14,12 +14,22 @@
 # Backup and restore (database + uploads):
 # https://github.com/VitalyTolstik/janosik/blob/main/site/src/content/docs/docs/runbooks.md
 
+# The journal volume has its own 100 MiB × 10 retention. Keep the console
+# logs of each container bounded as well for use with docker compose logs.
+x-console-logging: &console-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
     image: ${JANOSIK_IMAGE:-ghcr.io/vitalytolstik/janosik}:${JANOSIK_TAG:-latest}
     # Uncomment to build the image from this checkout instead of pulling:
     # build: .
     restart: unless-stopped
+    logging: *console-logging
+    networks: [default, journal]
     depends_on:
       postgres:
         condition: service_healthy
@@ -27,6 +37,10 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      JANOSIK_JOURNAL_URL: http://log-journal:4318
+      JANOSIK_JOURNAL_WRITE_TOKEN_FILE: /data/journal-auth/write/token
+      JANOSIK_JOURNAL_READ_TOKEN_FILE: /data/journal-auth/read/token
+      JANOSIK_JOURNAL_MANAGE_TOKEN_FILE: /data/journal-auth/manage/token
       PORT: "3000"
       # One origin for the site, the app and the API: the image serves all
       # three. The marketing site owns `/`, the app lives under `/app/`.
@@ -127,6 +141,9 @@ services:
       - "${APP_BIND_ADDRESS:-0.0.0.0}:${PORT:-3000}:3000"
     volumes:
       - janosik-uploads:/data/uploads
+      - janosik-journal-write:/data/journal-auth/write:ro
+      - janosik-journal-read:/data/journal-auth/read:ro
+      - janosik-journal-manage:/data/journal-auth/manage:ro
     # The image ships the same probe; declared here too so `docker compose ps`
     # shows the app's health alongside postgres/redis. It checks the API
     # readiness probe and the site root (the baked marketing site).
@@ -154,6 +171,8 @@ services:
     #   dockerfile: mcp/Dockerfile
     profiles: ["mcp"]
     restart: unless-stopped
+    logging: *console-logging
+    networks: [default, journal]
     # Above JANOSIK_MCP_HTTP_SHUTDOWN_GRACE_MS + 1 s so Docker does not
     # SIGKILL the drain window. Raise both together if you increase the grace.
     stop_grace_period: 20s
@@ -165,8 +184,12 @@ services:
     # sessions.
     mem_limit: ${JANOSIK_MCP_MEM_LIMIT:-2048m}
     cpus: ${JANOSIK_MCP_CPUS:-2.0}
+    volumes:
+      - janosik-journal-mcp:/data/journal-auth/mcp:ro
     environment:
+      JANOSIK_JOURNAL_MCP_TOKEN_FILE: /data/journal-auth/mcp/token
       JANOSIK_URL: http://app:3000
+      JANOSIK_JOURNAL_URL: http://log-journal:4318
       JANOSIK_APP_BASE: /app
       JANOSIK_MCP_HTTP_HOST: 0.0.0.0
       JANOSIK_MCP_HTTP_PORT: "8080"
@@ -219,9 +242,47 @@ services:
       retries: 3
       start_period: 30s
 
+  # Start and monitor the collector separately from API readiness
+  # (use up --wait app, or up --wait proxy with the scale overlay).
+  log-journal:
+    image: ${JANOSIK_IMAGE:-ghcr.io/vitalytolstik/janosik}:${JANOSIK_TAG:-latest}
+    entrypoint: ["node", "/app/log-journal/server.mjs"]
+    command: []
+    user: node
+    restart: unless-stopped
+    logging: *console-logging
+    networks: [journal]
+    read_only: true
+    mem_limit: 128m
+    cpus: 0.5
+    environment:
+      NODE_OPTIONS: --max-old-space-size=64
+      JANOSIK_JOURNAL_WRITE_TOKEN_FILE: /data/journal-auth/write/token
+      JANOSIK_JOURNAL_MCP_TOKEN_FILE: /data/journal-auth/mcp/token
+      JANOSIK_JOURNAL_READ_TOKEN_FILE: /data/journal-auth/read/token
+      JANOSIK_JOURNAL_MANAGE_TOKEN_FILE: /data/journal-auth/manage/token
+    volumes:
+      - janosik-journal:/data/journal
+      - janosik-journal-write:/data/journal-auth/write
+      - janosik-journal-mcp:/data/journal-auth/mcp
+      - janosik-journal-read:/data/journal-auth/read
+      - janosik-journal-manage:/data/journal-auth/manage
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4318/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *console-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -248,6 +309,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *console-logging
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -256,7 +318,16 @@ services:
     volumes:
       - janosik-redisdata:/data
 
+networks:
+  journal:
+    internal: true
+
 volumes:
+  janosik-journal:
+  janosik-journal-write:
+  janosik-journal-mcp:
+  janosik-journal-read:
+  janosik-journal-manage:
   janosik-pgdata:
   janosik-redisdata:
   janosik-uploads:

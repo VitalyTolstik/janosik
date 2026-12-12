@@ -1,3 +1,6 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
+import { AgentFailureCodes } from "./AgentFailureCodes";
 import { CardReference } from "@/components/board/CardReference";
 import { cardPath } from "@/utils/card-nav";
 import { useEffect, useMemo, useState } from "react";
@@ -97,7 +100,7 @@ export function AgentDetailPage({
     );
   }
 
-  if (state.error && state.rows.length === 0) {
+  if (state.error && group === undefined) {
     return (
       <Surface className="flex flex-1 items-center justify-center p-6">
         <div
@@ -108,6 +111,8 @@ export function AgentDetailPage({
           <p className="text-ui-body font-medium text-[color:var(--agent-tone-danger)]">
             {t("agents.error.title")}
           </p>
+          <SupportCode requestId={state.requestId} />
+          <AgentFailureCodes boards={state.boards} codes={state.failureCodes} />
           <Button
             variant="outline"
             size="sm"
@@ -584,6 +589,7 @@ function EmbeddedAgentDetail({
   const [confirm, setConfirm] = useState<"pause" | "resume" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionRequestId, setActionRequestId] = useState<string>();
 
   const boardTitle = (boardId: string) =>
     state.boards.find((board) => board.id === boardId)?.title ?? boardId;
@@ -597,13 +603,15 @@ function EmbeddedAgentDetail({
     if (confirm === null || !ownToken) return;
     setBusy(true);
     setError(null);
+    setActionRequestId(undefined);
     try {
       if (confirm === "pause") await api.pauseToken(tokenId);
       else await api.resumeToken(tokenId);
       state.reload();
       setConfirm(null);
-    } catch {
+    } catch (error) {
       setError(t("agents.error.title"));
+      setActionRequestId(failureRequestId(error));
     } finally {
       setBusy(false);
     }
@@ -622,6 +630,11 @@ function EmbeddedAgentDetail({
             className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
           >
             <span className="min-w-0 flex-1">{t("agents.error.stale")}</span>
+            <SupportCode requestId={state.requestId} />
+            <AgentFailureCodes
+              boards={state.boards}
+              codes={state.failureCodes}
+            />
             <Button
               variant="outline"
               size="sm"
@@ -741,6 +754,10 @@ function EmbeddedAgentDetail({
               className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
             >
               <span className="min-w-0 flex-1">{t("agents.error.stale")}</span>
+              <AgentFailureCodes
+                boards={state.boards}
+                codes={runs.failureCodes}
+              />
               <Button
                 variant="outline"
                 size="sm"
@@ -930,6 +947,7 @@ function EmbeddedAgentDetail({
         onConfirm={() => void applyTokenAction()}
         busy={busy}
         error={error}
+        requestId={actionRequestId}
         testId="agent-detail-pause-dialog"
         confirmTestId="agent-detail-pause-confirm"
         cancelTestId="agent-detail-pause-cancel"

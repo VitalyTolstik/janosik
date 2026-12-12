@@ -48,12 +48,8 @@ export class SecurityAuditService {
           details: event.details ?? undefined,
         },
       });
-    } catch (error) {
-      this.logger.warn(
-        `Unable to write security audit ${event.action}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      this.logger.warn({ event: "security_audit_write_failed" });
     }
   }
 }

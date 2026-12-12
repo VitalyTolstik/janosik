@@ -17,6 +17,7 @@ describe("setupApp trust proxy", () => {
     ({
       set: jest.fn(),
       use: jest.fn(),
+      get: jest.fn(() => ({ use: jest.fn() })),
       useBodyParser: jest.fn(),
       setGlobalPrefix: jest.fn(),
       useGlobalPipes: jest.fn(),

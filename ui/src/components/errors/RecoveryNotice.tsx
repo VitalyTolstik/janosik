@@ -20,6 +20,7 @@ export function RecoveryNotice({
   title,
   detail,
   actions,
+  children,
   className,
   testId,
 }: {
@@ -27,6 +28,7 @@ export function RecoveryNotice({
   title: string;
   detail?: string;
   actions?: ReactNode;
+  children?: ReactNode;
   className?: string;
   testId?: string;
 }) {
@@ -56,6 +58,7 @@ export function RecoveryNotice({
           ) : null}
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+        {children}
       </div>
     </div>
   );

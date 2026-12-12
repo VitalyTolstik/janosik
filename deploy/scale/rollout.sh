@@ -58,6 +58,11 @@ compose=(docker compose -f docker-compose.yml -f docker-compose.scale.yml)
 echo "janosik: pulling the API/proxy images"
 "${compose[@]}" pull
 
+echo "janosik: starting the log journal"
+if ! "${compose[@]}" up -d --wait --wait-timeout 15 --no-deps log-journal; then
+  echo "janosik: log journal unavailable; the API rollout will continue" >&2
+fi
+
 if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
   echo "janosik: applying migrations once (one-shot job)"
   "${compose[@]}" run --rm migrate

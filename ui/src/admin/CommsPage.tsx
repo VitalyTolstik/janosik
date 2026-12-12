@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye } from "lucide-react";
@@ -72,6 +73,7 @@ export function CommsPage() {
   const { admin } = useAdminAuth();
   const isOwner = admin?.role === "OWNER";
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [templates, setTemplates] = useState<AdminEmailTemplateDto[]>([]);
 
   const [creating, setCreating] = useState(false);
@@ -110,7 +112,10 @@ export function CommsPage() {
         );
         setPhase("ready");
       })
-      .catch(() => setPhase("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setPhase("error");
+      });
   }, []);
 
   useEffect(() => {
@@ -189,6 +194,7 @@ export function CommsPage() {
   if (phase === "error") {
     return (
       <ErrorState
+        requestId={loadRequestId}
         onRetry={() => {
           setPhase("loading");
           load();

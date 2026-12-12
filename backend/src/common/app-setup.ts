@@ -10,6 +10,8 @@ import { env } from "@/config/env";
 import { apiErrorEnvelope } from "./api-error";
 import { frontendCspDirectives } from "./csp";
 import { requestContext } from "./request-context";
+import { markRequestLog } from "./request-log";
+import { RequestLogMiddleware } from "./request-log.middleware";
 
 /** JSON body cap for every route that is not import/commands. */
 export const DEFAULT_JSON_LIMIT = "256kb";
@@ -40,6 +42,8 @@ export function setupApp(
   // Trace context first (TASK-153): every later middleware, guard and query
   // runs with the request id available for logs.
   app.use(requestContext);
+  const logs = app.get(RequestLogMiddleware);
+  app.use(logs.use.bind(logs));
   // Reverse-proxy trust (TASK-91): with N trusted hops Express resolves
   // `req.ip` from the rightmost X-Forwarded-For entry it can vouch for, so
   // the throttler, the IP allowlist and the audit log see the real client.
@@ -100,6 +104,7 @@ export function setupApp(
       // TASK-166: an oversized body is a machine-readable 413, not a generic
       // parser error. Other parser failures keep their normal path.
       if (error.type === "entity.too.large") {
+        markRequestLog(res, { code: "payload_too_large" });
         res.status(413).json(
           apiErrorEnvelope(413, {
             code: "payload_too_large",
@@ -109,6 +114,9 @@ export function setupApp(
           }),
         );
         return;
+      }
+      if (error.type === "entity.parse.failed") {
+        markRequestLog(res, { code: "validation_failed" });
       }
       next(error);
     });

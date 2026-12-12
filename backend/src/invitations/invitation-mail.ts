@@ -1,3 +1,4 @@
+import { currentRequestId } from "@/common/request-context";
 import { Prisma, type Role } from "@prisma/client";
 import { appBasePath } from "@/common/ui-base";
 import { env } from "@/config/env";
@@ -124,6 +125,7 @@ export async function stageInvitationMail(
       {
         id,
         kind: "invitation",
+        requestId: currentRequestId(),
         userId: recipient.id,
         boardIds: [invitation.boardId],
         message: { to: recipient.email, ...letter },

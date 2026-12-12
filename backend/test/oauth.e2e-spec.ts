@@ -3,6 +3,7 @@ import { Test } from "@nestjs/testing";
 import { argon2id, hash as argonHash } from "argon2";
 import request from "supertest";
 import { AppModule } from "@/app.module";
+import { RequestLogService } from "@/common/request-log";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { wipeAll } from "./support/wipe";
@@ -228,6 +229,16 @@ describe("OAuth (e2e)", () => {
       .set("Cookie", setStateCookie(start))
       .redirects(0)
       .expect(302);
+    expect(
+      app
+        .get(RequestLogService)
+        .recentEntries()
+        .find((entry) => entry.requestId === callback.headers["x-request-id"]),
+    ).toMatchObject({
+      journalEvent: "oauth.callback",
+      code: "oauth_completed",
+      status: 302,
+    });
     expect(callback.headers.location).toBe(`http://localhost:5173${UI_BASE}`);
     const refreshRow = (callback.headers["set-cookie"] as unknown as string[])
       .find((cookie) => cookie.startsWith("refresh_token="))
@@ -354,7 +365,11 @@ describe("OAuth (e2e)", () => {
         ])
         .expect(302);
 
-      const error = code === undefined ? "&authError=oauth_failed" : "";
+      const error =
+        code === undefined
+          ? "&authError=oauth_failed&authRequestId=" +
+            callback.headers["x-request-id"]
+          : "";
       const expected = `${encodedLink}${error}#details`;
       expect(callback.headers.location).toBe(
         `http://localhost:5173${expected}`,
@@ -392,7 +407,7 @@ describe("OAuth (e2e)", () => {
       `oauth_return_to=${encodeURIComponent(UI_BASE)}`,
     );
     expect(callback.headers.location).toBe(
-      `http://localhost:5173${UI_BASE}?authError=oauth_failed`,
+      `http://localhost:5173${UI_BASE}?authError=oauth_failed&authRequestId=${callback.headers["x-request-id"]}`,
     );
   });
 
@@ -418,11 +433,22 @@ describe("OAuth (e2e)", () => {
       .redirects(0)
       .expect(302);
     expect(res.headers.location).toBe(
-      `http://localhost:5173${UI_BASE}?authError=oauth_failed`,
+      `http://localhost:5173${UI_BASE}?authError=oauth_failed&authRequestId=${res.headers["x-request-id"]}`,
     );
     await expect(
       prisma.user.findUnique({ where: { email: "vera2@gmail.com" } }),
     ).resolves.toBeNull();
+    expect(
+      app
+        .get(RequestLogService)
+        .recentEntries()
+        .find((entry) => entry.requestId === res.headers["x-request-id"]),
+    ).toMatchObject({
+      journalEvent: "oauth.callback",
+      code: "oauth_failed",
+      journalLevel: "warn",
+      status: 302,
+    });
   });
 
   it("runs the Yandex round trip (default_email, real_name)", async () => {

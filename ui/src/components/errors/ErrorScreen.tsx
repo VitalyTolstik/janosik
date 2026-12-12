@@ -1,5 +1,39 @@
 import { AlertCircle, ArrowLeft, RotateCcw } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { useRouteError } from "react-router-dom";
+import {
+  failureDiagnostics,
+  type FailureDiagnostics,
+} from "@/utils/failure-diagnostics";
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
+import { SupportDiagnostics } from "./SupportDiagnostics";
+
+export function RouteErrorScreen() {
+  const error = useRouteError();
+  const [incident, setIncident] = useState<{
+    error: unknown;
+    requestId: string;
+  }>();
+  useEffect(() => {
+    const failure = failureDiagnostics(error);
+    if (failure.kind === "browser" && !failure.requestId) {
+      const requestId = recordBrowserIncident("browser.route");
+      if (requestId) queueMicrotask(() => setIncident({ error, requestId }));
+    }
+  }, [error]);
+  const failure = failureDiagnostics(error);
+  return (
+    <ErrorScreen
+      failure={{
+        ...failure,
+        requestId:
+          failure.requestId ??
+          (incident?.error === error ? incident?.requestId : undefined),
+      }}
+    />
+  );
+}
 
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -9,9 +43,11 @@ import { APP_BASE } from "@/utils/app-path";
 export function ErrorScreen({
   recovery,
   confirmation,
+  failure = { kind: "browser" },
 }: {
   recovery?: ReactNode;
   confirmation?: ReactNode;
+  failure?: FailureDiagnostics;
 }) {
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -89,6 +125,7 @@ export function ErrorScreen({
                 </a>
               </Button>
             </div>
+            <SupportDiagnostics failure={failure} />
             {recovery}
           </>
         )}

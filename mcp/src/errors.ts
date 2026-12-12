@@ -417,6 +417,14 @@ export function errorStructuredContent(
     };
   }
   if (error instanceof Error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      return {
+        ok: false,
+        code: error.name === "TimeoutError" ? "tool_timeout" : "tool_cancelled",
+        retryable: false,
+        message: error.message,
+      };
+    }
     if (isTransientNetworkError(error)) {
       return {
         ok: false,
@@ -453,6 +461,9 @@ function withErrorMeta(message: string, body: Record<string, unknown>): string {
 function describeApiErrorBody(error: ApiError): string {
   const body = asRecord(error.body);
   const code = typeof body.code === "string" ? body.code : undefined;
+  if (code === "journal_access_denied") {
+    return "Ask the key owner to open Account → API keys → Edit, enable Read own diagnostic logs, and save. This allows support-code lookup only for this MCP connection.";
+  }
   if (isRateLimited(error)) {
     const retryAfter =
       typeof body.retryAfter === "number"

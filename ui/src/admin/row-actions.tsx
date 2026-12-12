@@ -65,13 +65,17 @@ export function RowActions({
         reload();
       }
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        toast.error(t("admin.common.forbidden"));
-      } else if (error instanceof ApiError && error.status === 0) {
-        toast.error(t("admin.common.offline"));
-      } else {
-        toast.error(t("admin.common.actionFailed"));
-      }
+      const status = error instanceof ApiError ? error.status : undefined;
+      const message = t(
+        status === 403
+          ? "admin.common.forbidden"
+          : status === 0
+            ? "admin.common.offline"
+            : "admin.common.actionFailed",
+      );
+      const requestId = error instanceof ApiError ? error.requestId : undefined;
+      if (requestId) toast.error(message, { supportCode: requestId });
+      else toast.error(message);
     } finally {
       setBusy(false);
       setPending(null);

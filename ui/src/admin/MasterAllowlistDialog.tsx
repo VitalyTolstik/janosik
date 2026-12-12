@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useState } from "react";
 import type { AdminMasterRowDto } from "@janosik/shared";
 import { ApiError } from "@/api/client";
@@ -62,6 +64,7 @@ function MasterAllowlistForm({
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState<string>();
 
   useEffect(() => {
     let active = true;
@@ -73,8 +76,11 @@ function MasterAllowlistForm({
           setPhase("ready");
         }
       })
-      .catch(() => {
-        if (active) setPhase("error");
+      .catch((cause: unknown) => {
+        if (active) {
+          setPhase("error");
+          setRequestId(failureRequestId(cause));
+        }
       });
     return () => {
       active = false;
@@ -85,6 +91,7 @@ function MasterAllowlistForm({
     setBusy(true);
     onBusyChange(true);
     setError(null);
+    setRequestId(undefined);
     try {
       await adminApi.updateMasterAllowlist(master.id, {
         ipAllowlist: value.trim() || null,
@@ -92,6 +99,7 @@ function MasterAllowlistForm({
       toast.success(t("admin.masters.allowlist.saved"));
       onClose();
     } catch (cause) {
+      setRequestId(failureRequestId(cause));
       setError(
         cause instanceof ApiError && cause.status === 400
           ? t(
@@ -140,6 +148,9 @@ function MasterAllowlistForm({
         <p role="alert" className="text-ui-label text-(--agent-tone-danger)">
           {error}
         </p>
+      ) : null}
+      {phase === "error" || error ? (
+        <SupportCode requestId={requestId} />
       ) : null}
       <DialogFooter>
         <Button

@@ -1,3 +1,11 @@
+import { JournalService } from "@/common/journal.service";
+import {
+  jobTrace,
+  recordJob,
+  runJob,
+  type JobTrace,
+  type JobOutcome,
+} from "@/ops/queue-journal";
 import { spawn } from "node:child_process";
 import { rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -74,6 +82,7 @@ export const TRANSCODE_JOB = "transcode";
 
 export interface TranscodeJob extends AttributedJob {
   attachmentId: string;
+  trace?: JobTrace;
 }
 
 @Injectable()
@@ -93,6 +102,7 @@ export class TranscodeService implements OnModuleInit {
     @Optional()
     @InjectQueue(TRANSCODE_QUEUE)
     private readonly queue?: Queue<TranscodeJob>,
+    @Optional() private readonly journal?: JournalService,
   ) {}
 
   /** True when the BullMQ/Redis backend is active. */
@@ -113,14 +123,15 @@ export class TranscodeService implements OnModuleInit {
           this.logger.log(`Re-queued ${rows.length} pending video encode(s)`);
         }
       })
-      .catch((error: unknown) => {
-        this.logger.error(`Boot recovery failed: ${String(error)}`);
+      .catch(() => {
+        this.logger.error({ event: "transcode_boot_recovery_failed" });
       });
   }
 
   /** Queue one attachment for encoding; safe to call twice for the same id. */
   enqueue(attachmentId: string, source?: JobAttribution): void {
     const attribution = jobAttribution(source);
+    const trace = jobTrace();
     logQueueJob(TRANSCODE_QUEUE, TRANSCODE_JOB, attribution);
     if (this.queue) {
       // Deterministic id: a second enqueue for the same attachment is a no-op
@@ -130,30 +141,40 @@ export class TranscodeService implements OnModuleInit {
           TRANSCODE_JOB,
           {
             attachmentId,
+            trace,
             ...(attribution !== undefined ? { attribution } : {}),
           },
           { ...DEFAULT_JOB_OPTIONS, jobId: attachmentId },
         )
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `BullMQ enqueue failed, falling back to in-process: ${
-              error instanceof Error ? error.message : "unknown"
-            }`,
-          );
-          this.enqueueInProcess(attachmentId);
+        .then(() =>
+          recordJob(this.journal, TRANSCODE_QUEUE, trace, "job_queued"),
+        )
+        .catch(() => {
+          this.logger.warn({ event: "transcode_queue_fallback" });
+          this.enqueueInProcess(attachmentId, trace);
         });
       return;
     }
-    this.enqueueInProcess(attachmentId);
+    this.enqueueInProcess(attachmentId, trace);
   }
 
-  private enqueueInProcess(attachmentId: string): void {
+  private enqueueInProcess(attachmentId: string, trace: JobTrace): void {
     if (this.queued.has(attachmentId)) return;
     this.queued.add(attachmentId);
+    recordJob(this.journal, TRANSCODE_QUEUE, trace, "job_queued");
     this.chain = this.chain
-      .then(() => this.process(attachmentId))
-      .catch((error: unknown) => {
-        this.logger.error(`Encode of ${attachmentId} failed: ${String(error)}`);
+      .then(async () => {
+        await runJob(
+          this.journal,
+          TRANSCODE_QUEUE,
+          trace,
+          () => this.process(attachmentId),
+          false,
+          (outcome) => outcome,
+        );
+      })
+      .catch(() => {
+        this.logger.error({ event: "transcode_job_failed" });
       })
       .finally(() => {
         this.queued.delete(attachmentId);
@@ -169,7 +190,7 @@ export class TranscodeService implements OnModuleInit {
   async process(
     attachmentId: string,
     retry?: { attemptsMade: number; attempts: number },
-  ): Promise<void> {
+  ): Promise<JobOutcome> {
     const row = await this.prisma.attachment.findFirst({
       where: { id: attachmentId, deletedAt: null },
       select: {
@@ -182,7 +203,7 @@ export class TranscodeService implements OnModuleInit {
       },
     });
     // Deleted (or already finished by a previous boot's queue) meanwhile.
-    if (!row || row.transcodeStatus !== "pending") return;
+    if (!row || row.transcodeStatus !== "pending") return "job_skipped";
 
     const original = this.storage.attachmentPath(row.storedName);
     const tmpOutput = path.join(
@@ -202,11 +223,10 @@ export class TranscodeService implements OnModuleInit {
           where: { id: row.id, deletedAt: null, transcodeStatus: "pending" },
           data: { transcodeStatus: "done" },
         });
-        if (updated.count > 0) {
-          this.processed += 1;
-          this.publish(row);
-        }
-        return;
+        if (updated.count === 0) return "job_skipped";
+        this.processed += 1;
+        this.publish(row);
+        return "job_skipped";
       }
 
       // A poster-quality re-encode: swap the blob, update the metadata —
@@ -228,7 +248,7 @@ export class TranscodeService implements OnModuleInit {
       // The loser of a race with delete/remove: drop the fresh MP4 too.
       if (updated.count === 0) {
         await rm(finalPath, { force: true });
-        return;
+        return "job_skipped";
       }
       await rm(original, { force: true });
       this.processed += 1;
@@ -236,6 +256,7 @@ export class TranscodeService implements OnModuleInit {
         `Encoded ${row.id}: ${(size / 1024 / 1024).toFixed(1)} MB mp4`,
       );
       this.publish(row);
+      return "job_completed";
     } catch (error) {
       await rm(tmpOutput, { force: true });
       // TASK-87: while BullMQ still has attempts left, leave the row

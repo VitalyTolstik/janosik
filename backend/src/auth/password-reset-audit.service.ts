@@ -24,11 +24,8 @@ export class PasswordResetAuditService {
         },
         update: { eventCount: { increment: 1 }, lastOccurredAt: now },
       });
-    } catch (error) {
-      this.logger.error(
-        "Unable to record password recovery security event",
-        error,
-      );
+    } catch {
+      this.logger.error({ event: "password_reset_audit_write_failed" });
     }
   }
 }

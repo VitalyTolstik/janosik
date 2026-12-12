@@ -135,7 +135,10 @@ export function BoardDetailPage() {
   const t = useAdminT();
   const toast = useToast();
   const [detail, setDetail] = useState<AdminBoardDetailDto | null>(null);
-  const [error, setError] = useState<number | null>(null);
+  const [error, setError] = useState<{
+    status: number;
+    requestId?: string;
+  } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState("MEMBER");
@@ -163,7 +166,12 @@ export function BoardDetailPage() {
         if (active) setDetail(page);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof ApiError ? cause.status : 500);
+        if (active)
+          setError(
+            cause instanceof ApiError
+              ? { status: cause.status, requestId: cause.requestId }
+              : { status: 500 },
+          );
       });
     return () => {
       active = false;
@@ -173,7 +181,11 @@ export function BoardDetailPage() {
   if (error !== null) {
     return (
       <div className="p-4">
-        <ErrorState onRetry={load} status={error} />
+        <ErrorState
+          onRetry={load}
+          status={error.status}
+          requestId={error.requestId}
+        />
       </div>
     );
   }

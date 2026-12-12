@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Info, Paintbrush, X } from "lucide-react";
 import {
@@ -248,6 +250,9 @@ export function CardFieldsPanel({
   const [coverOpen, setCoverOpen] = useState(false);
   const [busy, setBusy] = useState<FieldKey | null>(null);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [requestIds, setRequestIds] = useState<
+    Partial<Record<FieldKey, string>>
+  >({});
   const mountedRef = useRef(true);
   const cardIdRef = useRef(card.id);
   cardIdRef.current = card.id;
@@ -372,6 +377,7 @@ export function CardFieldsPanel({
       mountedRef.current && cardIdRef.current === capturedCardId;
     setBusy(field);
     clearError(field);
+    setRequestIds((previous) => ({ ...previous, [field]: undefined }));
     // Clear only after the busy guard passed and the request is starting; a
     // busy/cap refusal leaves the previous keyed toast untouched.
     if (options?.toastKey) toast.clear(options.toastKey);
@@ -395,6 +401,10 @@ export function CardFieldsPanel({
     } catch (cause) {
       if (current()) {
         if (options?.toastKey) toast.clear(options.toastKey);
+        setRequestIds((previous) => ({
+          ...previous,
+          [field]: failureRequestId(cause),
+        }));
         setErrors((previous) => ({
           ...previous,
           [field]: errorText(cause, field),
@@ -647,6 +657,13 @@ export function CardFieldsPanel({
               </Button>
             </div>
           </Field>
+          <SupportCode
+            requestId={
+              titleValidation === null && errors.title
+                ? requestIds.title
+                : undefined
+            }
+          />
           {titleValidation !== null || errors.title !== undefined ? (
             <p
               role="alert"
@@ -664,6 +681,9 @@ export function CardFieldsPanel({
             label={t("admin.cards.fields.assignee")}
             error={errors.assignee}
           >
+            <SupportCode
+              requestId={errors.assignee ? requestIds.assignee : undefined}
+            />
             {boardStatus("assignee")}
             <select
               id="admin-card-assignee"
@@ -697,6 +717,7 @@ export function CardFieldsPanel({
 
         <div data-testid="admin-card-field-due">
           <Field label={t("admin.cards.fields.due")} error={errors.due}>
+            <SupportCode requestId={errors.due ? requestIds.due : undefined} />
             <div className="flex flex-wrap items-center gap-2">
               <div className="min-w-0 flex-1">
                 <DateTimeField
@@ -757,6 +778,9 @@ export function CardFieldsPanel({
             label={t("admin.cards.fields.priority")}
             error={errors.priority}
           >
+            <SupportCode
+              requestId={errors.priority ? requestIds.priority : undefined}
+            />
             <div className="flex items-center gap-2">
               <PriorityIcon
                 className={cn(
@@ -787,6 +811,9 @@ export function CardFieldsPanel({
 
         <div data-testid="admin-card-field-cover">
           <Field label={t("admin.cards.fields.cover")} error={errors.cover}>
+            <SupportCode
+              requestId={errors.cover ? requestIds.cover : undefined}
+            />
             <div className="flex items-center gap-2">
               <span
                 aria-hidden

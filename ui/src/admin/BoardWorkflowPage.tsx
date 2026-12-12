@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useBlocker, useParams } from "react-router-dom";
 import { ArrowLeft, Workflow } from "lucide-react";
@@ -59,6 +60,7 @@ function BoardWorkflowEditorPage({ boardId }: { boardId: string }) {
   const toast = useToast();
   const [board, setBoard] = useState<BoardAggregate | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const blocker = useBlocker(
@@ -84,7 +86,10 @@ function BoardWorkflowEditorPage({ boardId }: { boardId: string }) {
         setBoard(next);
         setState("ready");
       })
-      .catch(() => setState("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setState("error");
+      });
   }, [boardId]);
 
   useEffect(() => {
@@ -120,7 +125,7 @@ function BoardWorkflowEditorPage({ boardId }: { boardId: string }) {
 
   if (state === "loading") return <BoardEditorSkeleton />;
   if (state === "error" || board === null) {
-    return <ErrorState onRetry={load} />;
+    return <ErrorState requestId={loadRequestId} onRetry={load} />;
   }
 
   return (

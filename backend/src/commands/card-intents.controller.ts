@@ -32,6 +32,7 @@ import { requestAttribution } from "@/auth/request-attribution";
 import { CurrentUser } from "@/auth/current-user.decorator";
 import { BoardRoles } from "@/common/board-roles.decorator";
 import { CurrentMembership } from "@/common/current-membership.decorator";
+import { markRequestLog } from "@/common/request-log";
 import { MembershipGuard } from "@/common/membership.guard";
 import { CardIntentsService } from "./card-intents.service";
 import {
@@ -79,6 +80,7 @@ export class CardIntentsController {
     @Body() dto: ClaimCardIntentDto,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CardClaimIntentResponse> {
+    markRequestLog(res, { commandId: dto.commandId, action: "card.claim" });
     const response = await this.intents.claim(boardId, cardId, dto, {
       actorId: user.id,
       actorType: actorTypeOf(principal),
@@ -106,6 +108,7 @@ export class CardIntentsController {
     @Body() dto: MoveCardIntentDto,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CardMoveIntentResponse> {
+    markRequestLog(res, { commandId: dto.commandId, action: "card.move" });
     const response = await this.intents.move(boardId, cardId, dto, {
       actorId: user.id,
       actorType: actorTypeOf(principal),
@@ -132,6 +135,7 @@ export class CardIntentsController {
     @Body() dto: PatchCardIntentDto,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CardIntentResponse> {
+    markRequestLog(res, { commandId: dto.commandId, action: "card.patch" });
     const response = await this.intents.patch(boardId, cardId, dto, {
       actorId: user.id,
       actorType: actorTypeOf(principal),

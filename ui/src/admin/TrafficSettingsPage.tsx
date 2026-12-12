@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AdminThrottleSettingsDto,
@@ -30,6 +31,7 @@ export function TrafficSettingsPage() {
   const isOwner = admin?.role === "OWNER";
 
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [settings, setSettings] = useState<AdminThrottleSettingsDto | null>(
     null,
   );
@@ -46,7 +48,10 @@ export function TrafficSettingsPage() {
         setDraft(String(value.limit));
         setPhase("ready");
       })
-      .catch(() => setPhase("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setPhase("error");
+      });
   }, []);
 
   useEffect(() => {
@@ -103,7 +108,8 @@ export function TrafficSettingsPage() {
 
   if (phase === "loading")
     return <SettingsSkeleton testId="admin-traffic-skeleton" panels={2} />;
-  if (phase === "error") return <ErrorState onRetry={retry} />;
+  if (phase === "error")
+    return <ErrorState requestId={loadRequestId} onRetry={retry} />;
 
   const perSecond = traffic?.perSecond ?? new Array<number>(60).fill(0);
 

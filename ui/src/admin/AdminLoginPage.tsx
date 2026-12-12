@@ -1,3 +1,4 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -22,12 +23,14 @@ import { useAdminT } from "./admin-i18n";
 import { useAdminAuth } from "./AdminAuthContext";
 import { fieldError } from "./validation";
 
-type ErrorKind = "invalid" | "totp" | "locked" | "disabled" | "ip" | "offline";
+type ErrorKind =
+  "invalid" | "totp" | "locked" | "disabled" | "ip" | "offline" | "unavailable";
 
 interface LoginError {
   kind: ErrorKind;
   title: string;
   body?: string;
+  requestId?: string;
 }
 
 /**
@@ -145,11 +148,20 @@ export function AdminLoginPage() {
           });
           return;
         }
+        if (cause.status >= 500) {
+          setError({
+            kind: "unavailable",
+            title: t("admin.login.unavailable"),
+            requestId: cause.requestId,
+          });
+          return;
+        }
         if (cause.status === 0) {
           setError({
             kind: "offline",
             title: t("admin.login.offline"),
             body: t("admin.login.offlineBody"),
+            requestId: cause.requestId,
           });
           return;
         }
@@ -230,7 +242,7 @@ export function AdminLoginPage() {
                 className="flex gap-2 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-ui-body text-(--agent-tone-danger)"
               >
                 <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                <div>
+                <div className="min-w-0 space-y-2">
                   <p id={errorTitleId} data-testid="admin-login-error">
                     {error.title}
                   </p>
@@ -239,6 +251,7 @@ export function AdminLoginPage() {
                       {error.body}
                     </p>
                   ) : null}
+                  <SupportCode requestId={error.requestId} />
                 </div>
               </div>
             ) : null}

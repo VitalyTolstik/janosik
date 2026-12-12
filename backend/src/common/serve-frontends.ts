@@ -4,6 +4,8 @@ import { Logger } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import { inlineScriptHashes } from "./csp";
+import { currentRequestId } from "./request-context";
+import { markRequestLog } from "./request-log";
 
 /**
  * Serve the built frontends from the API process (TASK-38b, TASK-123). One
@@ -83,19 +85,30 @@ export function serveFrontends(
       "X-Robots-Tag": "noindex, nofollow",
     });
     res.vary("Accept-Language");
-    res
-      .status(503)
-      .sendFile(
-        path.join(recoveryRoot, russian ? "gateway-ru.html" : "gateway.html"),
-        (error) => {
-          if (error && !res.headersSent)
+    markRequestLog(res, {
+      code: "service_unavailable",
+      action: "frontend.gateway",
+    });
+    const requestId = currentRequestId() ?? "";
+    fs.readFile(
+      path.join(recoveryRoot, russian ? "gateway-ru.html" : "gateway.html"),
+      "utf8",
+      (error, html) => {
+        if (error) {
+          if (res.headersSent) next(error);
+          else
             res
               .status(503)
               .type("text")
               .send("Janosik is temporarily unavailable");
-          else if (error) next(error);
-        },
-      );
+          return;
+        }
+        res
+          .status(503)
+          .type("html")
+          .send(html.replace('{{placeholder "http.request.uuid"}}', requestId));
+      },
+    );
   };
 
   if (siteRoot !== null) {

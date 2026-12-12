@@ -26,6 +26,19 @@
 	# The proxy is intentionally a plain HTTP container; TLS is either an
 	# outer proxy or this Caddyfile changed to a real domain.
 	auto_https off
+	log default {
+		exclude http.log.error
+	}
+	log proxy_local {
+		level WARN
+		include http.log.access.janosik_proxy
+		output stdout
+		format filter {
+			request delete
+			resp_headers delete
+			user_id delete
+		}
+	}
 	# Behind an outer TLS proxy, add only that proxy's exact network here so
 	# Caddy preserves the client IP and X-Forwarded-Proto. Do not trust every
 	# private address: direct LAN clients could then spoof X-Forwarded-For.
@@ -45,10 +58,11 @@
 		default 'self'
 	}
 	rewrite * {janosik_gateway_file}
+	templates
 	header {
 		Cache-Control "no-store"
 		+Vary Accept-Language
-		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-vkmUrwpVmbXBYKkbVjODsdJXX1rDN9UJjg7YZhyG3kM='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
+		Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'sha256-nzZc4K/YMENCuaHpld5JEY/EGG0bADaAlAGOfLvW26Y='; base-uri 'none'; frame-ancestors {janosik_gateway_frame_ancestors}"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		X-Robots-Tag "noindex, nofollow"
@@ -57,6 +71,26 @@
 }
 
 :8080 {
+	log janosik_proxy {
+		level WARN
+		output net udp/log-journal:5514 {
+			dial_timeout 200ms
+			soft_start
+		}
+		format filter {
+			request delete
+			resp_headers delete
+			user_id delete
+		}
+	}
+	log_append <request_id {http.request.uuid}
+	@asset path /app/assets/* /_astro/*
+	log_append @asset <asset 1
+	@health path /healthz
+	log_skip @health
+	header ?X-Request-Id {http.request.uuid}
+	log_append response_id {http.response.header.X-Request-Id}
+
 	# Compress site/app assets. The API negotiates gzip/Brotli itself for
 	# large board reads and streams SSE; excluding /api/ keeps both semantics,
 	# and avoids any compression wrapper around event-stream frames.
@@ -69,6 +103,9 @@
 	}
 
 	route {
+		request_body {
+			max_size 30MB
+		}
 		handle /_janosik/gateway.css {
 			root * /etc/janosik-errors
 			rewrite * /gateway.css
@@ -81,6 +118,7 @@
 		@sse path /api/v1/boards/*/events* /api/v1/share/*/events*
 		handle @sse {
 			reverse_proxy app:3000 {
+				header_up X-Request-Id {http.request.uuid}
 				flush_interval -1
 				lb_policy round_robin
 				lb_try_duration 10s
@@ -102,6 +140,7 @@
 		@uploads path /api/v1/cards/*/attachments /api/v1/users/*/avatar /api/v1/boards/import /api/v1/attachments/*/content /api/v1/attachments/*/thumbnail /api/v1/attachments/*/poster
 		handle @uploads {
 			reverse_proxy app:3000 {
+				header_up X-Request-Id {http.request.uuid}
 				lb_policy round_robin
 				lb_try_duration 10s
 				lb_try_interval 250ms
@@ -122,6 +161,7 @@
 		handle /healthz {
 			rewrite * /api/v1/health/ready
 			reverse_proxy app:3000 {
+				header_up X-Request-Id {http.request.uuid}
 				lb_policy round_robin
 				lb_try_duration 5s
 				lb_try_interval 250ms
@@ -138,6 +178,7 @@
 		# Normal API and static/frontend requests: 90 s covers the 60 s ready
 		# long-poll and no longer hides a stuck call for an hour.
 		reverse_proxy app:3000 {
+			header_up X-Request-Id {http.request.uuid}
 			lb_policy round_robin
 			lb_try_duration 10s
 			lb_try_interval 250ms
@@ -149,6 +190,11 @@
 				write_timeout 90s
 				keepalive 30s
 				keepalive_idle_conns 64
+			}
+			@missingAsset status 404
+			handle_response @missingAsset {
+				log_level @asset WARN
+				copy_response
 			}
 			@gatewayStatus status 500 502 503 504
 			handle_response @gatewayStatus {
@@ -162,7 +208,9 @@
 		}
 	}
 
-	handle_errors 500 502 503 504 {
+	handle_errors 413 500 502 503 504 {
+		header X-Request-Id {http.request.uuid}
+		log_level WARN
 		handle @appDocument {
 			import janosik_gateway
 		}

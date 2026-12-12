@@ -1,3 +1,4 @@
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useState } from "react";
 import {
   Link,
@@ -80,6 +81,7 @@ export function BoardContentPage() {
 
   const [board, setBoard] = useState<BoardAggregate | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [loadRequestId, setLoadRequestId] = useState<string>();
   const [selectedColumnId, setSelectedColumnId] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState("");
   const [newCard, setNewCard] = useState("");
@@ -110,7 +112,10 @@ export function BoardContentPage() {
           (current) => current ?? next.columns[0]?.id ?? null,
         );
       })
-      .catch(() => setState("error"));
+      .catch((error: unknown) => {
+        setLoadRequestId(failureRequestId(error));
+        setState("error");
+      });
   }, [boardId, setSelectedColumnId]);
 
   useEffect(() => {
@@ -184,7 +189,8 @@ export function BoardContentPage() {
   );
 
   if (state === "loading") return <BoardEditorSkeleton />;
-  if (state === "error" || board === null) return <ErrorState onRetry={load} />;
+  if (state === "error" || board === null)
+    return <ErrorState requestId={loadRequestId} onRetry={load} />;
 
   const selected = board.columns.find(
     (column) => column.id === selectedColumnId,

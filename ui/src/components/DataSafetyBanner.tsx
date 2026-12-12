@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { recordBrowserIncident } from "@/utils/browser-diagnostics";
+import { useEffect, useState } from "react";
 import { Download, HardDrive, ShieldAlert, TriangleAlert } from "lucide-react";
 
 import { useToast } from "@/components/Toast";
@@ -31,6 +33,20 @@ export function DataSafetyBanner() {
   const { boards, dataIssue, dismissDataIssue } = useBoard();
   const [backupsOpen, setBackupsOpen] = useState(false);
 
+  const kind = dataIssue?.kind;
+  const [diagnostic, setDiagnostic] = useState<{
+    kind: typeof kind;
+    requestId?: string;
+  }>();
+  useEffect(() => {
+    if (kind === "corrupt-load" || kind === "save-blocked") {
+      const requestId = recordBrowserIncident("browser.local_storage", {
+        deduplicate: false,
+      });
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- record only committed error states
+      setDiagnostic({ kind, requestId });
+    }
+  }, [kind]);
   if (dataIssue === null) return null;
 
   const handleDownloadBackup = () => {
@@ -120,7 +136,13 @@ export function DataSafetyBanner() {
                 label: t("safety.dismiss"),
               }
         }
-      />
+      >
+        <SupportCode
+          requestId={
+            kind === diagnostic?.kind ? diagnostic?.requestId : undefined
+          }
+        />
+      </Notice>
       <BackupDialog open={backupsOpen} onOpenChange={setBackupsOpen} />
     </>
   );

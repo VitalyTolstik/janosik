@@ -1,8 +1,8 @@
+import { currentRequestId } from "@/common/request-context";
 import {
   Body,
   Controller,
   Get,
-  Logger,
   Param,
   Post,
   Query,
@@ -13,6 +13,7 @@ import { IsString, MaxLength, MinLength } from "class-validator";
 import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import type { AuthOAuthProvidersResponse } from "@janosik/shared";
+import { markRequestLog } from "@/common/request-log";
 import { env } from "@/config/env";
 import { cookieSecure } from "@/config/security";
 import { REFRESH_COOKIE } from "@/auth/auth.types";
@@ -45,8 +46,6 @@ class OAuthLinkDto {
  */
 @Controller("auth/oauth")
 export class OAuthController {
-  private readonly logger = new Logger(OAuthController.name);
-
   constructor(
     private readonly oauth: OAuthService,
     private readonly auth: AuthService,
@@ -149,14 +148,17 @@ export class OAuthController {
         ...this.refreshCookieOptions(),
         maxAge: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
       });
-      if (target.searchParams.has("authError"))
-        target.searchParams.delete("authError");
+      target.searchParams.delete("authError");
+      target.searchParams.delete("authRequestId");
+      markRequestLog(res, { code: "oauth_completed" });
       res.redirect(302, target.href);
-    } catch (cause) {
-      this.logger.warn(
-        `OAuth callback (${provider}) failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-      );
+    } catch {
+      markRequestLog(res, { code: "oauth_failed", journalLevel: "warn" });
       target.searchParams.set("authError", "oauth_failed");
+      target.searchParams.delete("authRequestId");
+      const requestId = currentRequestId();
+      if (requestId) target.searchParams.set("authRequestId", requestId);
+      res.setHeader("Referrer-Policy", "no-referrer");
       res.redirect(302, target.href);
     }
   }

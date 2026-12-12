@@ -29,6 +29,13 @@ case "${DATABASE_URL:-}" in
     ;;
 esac
 
+boot_event() {
+  node /app/log-journal/boot.mjs "$1" || true
+}
+
+export JANOSIK_BOOT_ID
+JANOSIK_BOOT_ID="$(cat /proc/sys/kernel/random/uuid)"
+
 migrate_only="${MIGRATE_ONLY:-false}"
 migrate_on_boot="${MIGRATE_ON_BOOT:-true}"
 
@@ -41,27 +48,32 @@ if [ "$migrate_only" != "true" ] && [ "${ALLOW_REGISTRATION:-true}" = "true" ]; 
 fi
 
 if [ "$migrate_only" = "true" ] || [ "$migrate_on_boot" = "true" ]; then
-  echo "janosik: applying database migrations"
+  boot_event migrations_started
   # `prisma` is a runtime dependency of the backend image, so this never hits
   # the network. It retries a few times in case postgres is still warming up
   # despite the compose healthcheck.
   attempts=0
-  until npx prisma migrate deploy; do
+  until npx prisma migrate deploy >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 10 ]; then
-      echo "janosik: migrations failed after $attempts attempts" >&2
+      boot_event migrations_failed
       exit 1
     fi
-    echo "janosik: database not ready, retrying ($attempts/10)…" >&2
+    if [ "$attempts" -eq 1 ]; then boot_event migrations_retry; fi
     sleep 3
   done
+  boot_event migrations_completed
 
   # TASK card-keys: a large Card table defers Card_issueKey_key to a
   # CONCURRENTLY build. Run it after the metadata migration (the column
   # exists) and before any API replica starts. Idempotent on every boot;
   # skipped cleanly when the column/table is absent on an older schema.
-  echo "janosik: ensuring concurrently-built indexes"
-  node scripts/db-indexes.cjs
+  boot_event indexes_started
+  if ! node scripts/db-indexes.cjs >/dev/null 2>&1; then
+    boot_event indexes_failed
+    exit 1
+  fi
+  boot_event indexes_completed
 fi
 
 if [ "$migrate_only" = "true" ]; then

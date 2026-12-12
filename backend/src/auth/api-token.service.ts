@@ -419,6 +419,9 @@ export class ApiTokenService {
           ...(dto.readOnly !== undefined ? { readOnly } : {}),
           ...(dto.scopePreset !== undefined ? { scopePreset } : {}),
           ...(dto.trustedCi !== undefined ? { trustedCi } : {}),
+          ...(typeof dto.journalRead === "boolean"
+            ? { journalRead: dto.journalRead }
+            : {}),
           ...(rateLimitPerMinute !== undefined ? { rateLimitPerMinute } : {}),
         },
       });
@@ -440,6 +443,7 @@ export class ApiTokenService {
           readOnly: token.readOnly,
           scopePreset: readScopePreset(token.scopePreset),
           trustedCi: token.trustedCi,
+          journalRead: token.journalRead,
           rateLimitPerMinute: token.rateLimitPerMinute,
         },
         after: {
@@ -448,6 +452,7 @@ export class ApiTokenService {
           readOnly: updated.readOnly,
           scopePreset: readScopePreset(updated.scopePreset),
           trustedCi: updated.trustedCi,
+          journalRead: updated.journalRead,
           rateLimitPerMinute: updated.rateLimitPerMinute,
         },
       },
@@ -886,6 +891,7 @@ function toUserTokenDto(token: ApiToken): UserTokenDto {
     rateLimitPerMinute: token.rateLimitPerMinute,
     scopePreset,
     trustedCi: token.trustedCi,
+    ...(token.journalRead ? { journalRead: true } : {}),
     individualPausedAt,
     individualPausedBy: token.individualPausedBy,
     individualPausedReason: token.individualPausedReason,
@@ -906,6 +912,7 @@ export function toTokenIdentity(token: ApiToken): ApiTokenIdentityDto {
     name: token.name,
     scopePreset,
     trustedCi: token.trustedCi,
+    ...(token.journalRead ? { journalRead: true } : {}),
     effectiveTokenScope: token.readOnly ? "observer" : scopePreset,
     boardId: token.boardId,
     readOnly: token.readOnly,

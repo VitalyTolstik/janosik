@@ -151,7 +151,7 @@ export class MaintenanceService {
           // needs moving) must not stop retention/token cleanup that follows.
           const message =
             error instanceof Error ? error.message : String(error);
-          this.logger.error(`maintenance ${name} failed: ${message}`);
+          this.logger.error({ event: "maintenance_stage_failed", stage: name });
           results.push({
             job: name,
             removed: 0,
@@ -164,9 +164,11 @@ export class MaintenanceService {
     const outcome = await this.dispatch(job);
     const removed = typeof outcome === "number" ? outcome : outcome.removed;
     const detail = typeof outcome === "number" ? undefined : outcome.detail;
-    this.logger.log(
-      `maintenance ${job}: removed ${removed}${detail ? ` (${detail})` : ""}`,
-    );
+    this.logger.log({
+      event: "maintenance_stage_completed",
+      stage: job,
+      removed,
+    });
     return [{ job, removed, ...(detail !== undefined ? { detail } : {}) }];
   }
 
@@ -1855,14 +1857,9 @@ export class MaintenanceService {
           cutoff,
         );
         if (deleted) removed += 1;
-      } catch (error) {
-        // One broken account must not abort the whole sweep; it is retried
-        // on the next run and the failure is visible in the log.
-        this.logger.error(
-          `Account deletion sweep failed for ${userId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      } catch {
+        // The next sweep retries the account.
+        this.logger.error({ event: "account_deletion_sweep_failed" });
       }
     }
     return removed;
@@ -1913,12 +1910,8 @@ export class MaintenanceService {
           cutoff,
         );
         if (deleted) removed += 1;
-      } catch (error) {
-        this.logger.error(
-          `Unverified-account sweep failed for ${candidate.id}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      } catch {
+        this.logger.error({ event: "unverified_account_sweep_failed" });
       }
     }
     return removed;

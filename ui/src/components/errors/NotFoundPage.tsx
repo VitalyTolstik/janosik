@@ -46,6 +46,7 @@ export function NotFoundPage({ variant = "page" }: NotFoundPageProps) {
       actionLabel={t("notFound.back")}
       actionIcon={Archive}
       onRetry={goToBoards}
+      failure={{ kind: "missing" }}
       illustration={
         <div className="service-fallback-board-art" aria-hidden="true">
           <div className="service-fallback-board-outline" />

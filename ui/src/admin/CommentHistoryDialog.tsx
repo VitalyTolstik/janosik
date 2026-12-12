@@ -1,3 +1,8 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import {
+  failureDiagnostics,
+  failureRequestId,
+} from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
@@ -191,7 +196,8 @@ export function AdminCommentHistoryDialog({
     null,
   );
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderError, setOlderError] = useState(false);
+  const [olderError, setOlderError] = useState<{ requestId?: string }>();
+  const [requestId, setRequestId] = useState<string>();
   // A close or a newer first page invalidates every in-flight response.
   const seqRef = useRef(0);
   const endRef = useRef<HTMLParagraphElement | null>(null);
@@ -212,7 +218,7 @@ export function AdminCommentHistoryDialog({
     setReason(null);
     setStatus("loading");
     setLoadingOlder(false);
-    setOlderError(false);
+    setOlderError(undefined);
   }, []);
 
   const loadFirst = useCallback(async () => {
@@ -222,7 +228,7 @@ export function AdminCommentHistoryDialog({
     setNextCursor(null);
     setReason(null);
     setLoadingOlder(false);
-    setOlderError(false);
+    setOlderError(undefined);
     try {
       const page = await adminApi.listCommentRevisions(
         comment.id,
@@ -243,6 +249,7 @@ export function AdminCommentHistoryDialog({
         return;
       }
       setStatus("error");
+      setRequestId(failureRequestId(error));
     }
   }, [closeDialog, comment.id, reset]);
 
@@ -267,7 +274,7 @@ export function AdminCommentHistoryDialog({
     if (cursor === null || loadingOlder) return;
     const seq = seqRef.current;
     setLoadingOlder(true);
-    setOlderError(false);
+    setOlderError(undefined);
     try {
       const page = await adminApi.listCommentRevisions(
         comment.id,
@@ -294,7 +301,7 @@ export function AdminCommentHistoryDialog({
         closeDialog();
         return;
       }
-      setOlderError(true);
+      setOlderError(failureDiagnostics(error));
     } finally {
       if (seq === seqRef.current) setLoadingOlder(false);
     }
@@ -374,6 +381,7 @@ export function AdminCommentHistoryDialog({
               className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-body"
             >
               <span>{t("admin.comments.history.loadError")}</span>
+              <SupportCode requestId={requestId} />
               <Button
                 type="button"
                 variant="outline"
@@ -437,6 +445,7 @@ export function AdminCommentHistoryDialog({
                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui-label"
                 >
                   <span>{t("admin.comments.history.olderError")}</span>
+                  <SupportCode requestId={olderError.requestId} />
                   <Button
                     type="button"
                     variant="outline"

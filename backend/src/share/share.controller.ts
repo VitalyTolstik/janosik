@@ -13,11 +13,10 @@ import {
   Query,
   Res,
   ServiceUnavailableException,
-  Sse,
   UseGuards,
 } from "@nestjs/common";
 import type { Response } from "express";
-import { Observable } from "rxjs";
+import { Observable, type Subscription } from "rxjs";
 import type { ShareRow } from "./share.service";
 import type {
   AttachmentDto,
@@ -31,6 +30,9 @@ import {
   type InternalCommandEvent,
   RealtimeService,
 } from "@/realtime/realtime.service";
+import { SseConnection, SseFrameStore } from "@/realtime/sse-frames";
+import { markRequestLog } from "@/common/request-log";
+import { env } from "@/config/env";
 import { sseTiming } from "@/realtime/sse-timing";
 import { StorageService } from "@/attachments/storage.service";
 import { FeatureFlagsService } from "@/ops/feature-flags.service";
@@ -306,6 +308,8 @@ export function sanitizePublicFrame(
 @UseGuards(ShareThrottlerGuard)
 export class ShareController {
   private readonly logger = new Logger(ShareController.name);
+  // Public and member projections must never share sequence-keyed bytes.
+  private readonly publicFrames = new SseFrameStore();
 
   constructor(
     private readonly shares: ShareService,
@@ -332,13 +336,13 @@ export class ShareController {
    * misses a move.
    */
   @UseGuards(ShareAccessGuard, RealtimeFlagGuard)
-  @Sse(":token/events")
+  @Get(":token/events")
   @Header("X-Robots-Tag", "noindex, nofollow")
   events(
     @CurrentShare() share: ShareRow,
+    @Res() res: Response,
     @Query("since") since?: string,
-    @Res({ passthrough: true }) res?: Response,
-  ): Observable<MessageEvent> {
+  ): void {
     // Parse before reserving: a bad `since` 400s without leaking the slot
     // (TASK-147 follow-up).
     const sinceSeq = parseSince(since);
@@ -351,12 +355,50 @@ export class ShareController {
     }
     const admission = this.realtime.reserveSubscriber(boardId, null);
     if (!admission.ok) {
-      res?.setHeader("Retry-After", "5");
+      markRequestLog(res, { code: "stream_capacity", journalLevel: "warn" });
+      res.setHeader("Retry-After", "5");
       throw new ServiceUnavailableException({
         message: `Too many live streams (${admission.reason} limit ${admission.limit})`,
       });
     }
-    return this.stream(share, boardId, sinceSeq, admission.release);
+    const owner: { subscription?: Subscription } = {};
+    const connection = new SseConnection(res, {
+      frames: this.publicFrames,
+      maxBufferBytes: env.SSE_MAX_BUFFER_BYTES,
+      slowCloseMs: env.SSE_SLOW_CLOSE_MS,
+      onSlowConsumer: (info) => {
+        markRequestLog(res, { code: "slow_consumer", journalLevel: "warn" });
+        this.realtime.noteSlowSubscriber(boardId, info);
+      },
+      onClose: () => owner.subscription?.unsubscribe(),
+    });
+    let setupFailed = false;
+    let setupError: unknown;
+    owner.subscription = this.stream(
+      share,
+      boardId,
+      sinceSeq,
+      admission.release,
+      () => connection.open(),
+    ).subscribe({
+      next: (message) => connection.write(message.data),
+      error: (error: unknown) => {
+        if (!connection.responseStarted) {
+          setupFailed = true;
+          setupError = error;
+          return;
+        }
+        markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
+        connection.end();
+      },
+      complete: () => connection.end(),
+    });
+    if (connection.isClosed || setupFailed) owner.subscription.unsubscribe();
+    if (setupFailed) {
+      connection.dispose();
+      admission.release();
+      throw setupError;
+    }
   }
 
   private stream(
@@ -364,6 +406,7 @@ export class ShareController {
     boardId: string,
     since: number,
     release: () => void,
+    onOpen: () => void,
   ): Observable<MessageEvent> {
     return new Observable<MessageEvent>((subscriber) => {
       // M11: the owner can turn comments off while this stream is connected.
@@ -396,6 +439,7 @@ export class ShareController {
         sequencer.offer(event as InternalCommandEvent);
       });
 
+      onOpen();
       sequencer.start();
 
       // B-6: a revoked/expired share, a disabled public-sharing switch or a
@@ -442,11 +486,7 @@ export class ShareController {
       if (error instanceof HttpException) {
         return { allowed: false, includeComments: false };
       }
-      this.logger.warn(
-        `Share stream check failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      this.logger.warn({ event: "share_stream_access_check_failed" });
       return { allowed: true, includeComments };
     }
   }

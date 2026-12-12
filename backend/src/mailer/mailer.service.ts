@@ -46,13 +46,9 @@ export class MailerService {
             password: env.SMTP_PASS,
           });
     if (this.transporter === null) {
-      this.logger.warn(
-        "SMTP_HOST is not set — outgoing emails are logged to the server log, never sent. Configure SMTP_* in backend/.env or the Email service page in the master panel to enable delivery.",
-      );
+      this.logger.warn({ event: "smtp_disabled" });
     } else {
-      this.logger.log(
-        `SMTP transport ready: ${env.SMTP_HOST}:${env.SMTP_PORT}`,
-      );
+      this.logger.log({ event: "smtp_configured" });
     }
   }
 
@@ -83,13 +79,9 @@ export class MailerService {
     this.transporter =
       config === null ? null : MailerService.buildTransport(config);
     if (config === null) {
-      this.logger.warn(
-        "Mail transport disabled — outgoing emails are logged to the server log, never sent.",
-      );
+      this.logger.warn({ event: "smtp_disabled" });
     } else {
-      this.logger.log(
-        `SMTP transport ready: ${config.host}:${config.port} (configured from the master panel)`,
-      );
+      this.logger.log({ event: "smtp_configured" });
     }
   }
 
@@ -111,7 +103,7 @@ export class MailerService {
       // withheld as well. Dev/e2e keep the full line for introspection.
       this.logger.log(
         env.NODE_ENV === "production"
-          ? `[mail suppressed] to=${email.to} subject withheld (no SMTP configured)`
+          ? { event: "mail_suppressed", code: "smtp_disabled" }
           : `[mail suppressed] to=${email.to} subject="${email.subject}"\n${email.text}`,
       );
       // E2E tests use the outbox as their accepting transport.
@@ -126,7 +118,9 @@ export class MailerService {
       return true;
     } catch (cause) {
       this.logger.error(
-        `Failed to send email to ${email.to}: ${String(cause)}`,
+        env.NODE_ENV === "production"
+          ? { event: "mail_failed" }
+          : `Failed to send email to ${email.to}: ${String(cause)}`,
       );
       throw cause;
     }

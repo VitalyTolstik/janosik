@@ -409,6 +409,7 @@ model ApiToken {
   // effective observer. Legacy rows are backfilled by the 166.1 migration.
   scopePreset            String    @default("worker")
   trustedCi              Boolean   @default(false)
+  journalRead            Boolean   @default(false)
   // Two independent pause sources (TASK-166): resume-all clears only the
   // stop-all stamp; an individual pause survives it.
   individualPausedAt     DateTime?
@@ -1356,6 +1357,7 @@ model NotificationMail {
   message       Json?
   userId        String?
   boardIds      String[]             @default([])
+  requestId     String?
   attempts      Int                  @default(0)
   nextAttemptAt DateTime             @default(now())
   finishedAt    DateTime?

@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureDiagnostics } from "@/utils/failure-diagnostics";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
@@ -337,16 +339,39 @@ function PublicAttachments({
 }) {
   const { t } = useI18n();
   const [items, setItems] = useState<AttachmentDto[] | null>(null);
+  const [error, setError] = useState<{ requestId?: string }>();
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
     fetchPublicAttachments(token, cardId)
       .then((list) => active && setItems(list))
-      .catch(() => active && setItems([]));
+      .catch((cause: unknown) => {
+        if (active) setError(failureDiagnostics(cause));
+      });
     return () => {
       active = false;
     };
-  }, [token, cardId]);
+  }, [token, cardId, retry]);
 
+  if (error)
+    return (
+      <div className="space-y-2">
+        <p role="alert" className="text-ui-label text-destructive">
+          {t("share.public.attachmentsLoadError")}
+        </p>
+        <SupportCode requestId={error.requestId} />
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center text-ui-body font-medium text-primary hover:underline"
+          onClick={() => {
+            setError(undefined);
+            setRetry((value) => value + 1);
+          }}
+        >
+          {t("share.public.retry")}
+        </button>
+      </div>
+    );
   if (items === null) return <PublicAttachmentsSkeleton />;
   if (items.length === 0) return null;
   return (
@@ -437,8 +462,8 @@ function PublicComments({
   const [items, setItems] = useState<CommentDto[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-  const [initialError, setInitialError] = useState(false);
+  const [loadError, setLoadError] = useState<{ requestId?: string }>();
+  const [initialError, setInitialError] = useState<{ requestId?: string }>();
   const [reloadKey, setReloadKey] = useState(0);
   const memberIds = useMemo(
     () => new Set(members.map((member) => member.userId)),
@@ -452,11 +477,11 @@ function PublicComments({
         setItems(page.items);
         setNextCursor(page.nextCursor);
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         if (!active) return;
         setItems([]);
         setNextCursor(null);
-        setInitialError(true);
+        setInitialError(failureDiagnostics(cause));
       });
     return () => {
       active = false;
@@ -464,7 +489,7 @@ function PublicComments({
   }, [token, cardId, reloadKey]);
 
   const retryInitial = () => {
-    setInitialError(false);
+    setInitialError(undefined);
     setItems(null);
     setReloadKey((value) => value + 1);
   };
@@ -472,15 +497,15 @@ function PublicComments({
   const loadOlder = async () => {
     if (nextCursor === null || loadingMore) return;
     setLoadingMore(true);
-    setLoadError(false);
+    setLoadError(undefined);
     try {
       const page = await fetchPublicComments(token, cardId, nextCursor, 50);
       setItems((current) =>
         current === null ? current : [...current, ...page.items],
       );
       setNextCursor(page.nextCursor);
-    } catch {
-      setLoadError(true);
+    } catch (cause) {
+      setLoadError(failureDiagnostics(cause));
     } finally {
       setLoadingMore(false);
     }
@@ -494,6 +519,7 @@ function PublicComments({
         <p role="alert" className="text-ui-label text-destructive">
           {t("share.public.commentsInitialError")}
         </p>
+        <SupportCode requestId={initialError.requestId} />
         <button
           type="button"
           data-testid="public-comments-retry"
@@ -550,9 +576,12 @@ function PublicComments({
       {nextCursor !== null || loadError ? (
         <div className="space-y-1">
           {loadError ? (
-            <p role="alert" className="text-ui-label text-destructive">
-              {t("share.public.commentsLoadError")}
-            </p>
+            <>
+              <p role="alert" className="text-ui-label text-destructive">
+                {t("share.public.commentsLoadError")}
+              </p>
+              <SupportCode requestId={loadError.requestId} />
+            </>
           ) : null}
           <button
             type="button"

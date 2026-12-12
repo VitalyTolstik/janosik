@@ -248,9 +248,7 @@ export class AuthService {
             },
           });
         });
-        this.logger.warn(
-          `Bootstrap account created for ${user.email}; set ALLOW_BOOTSTRAP_USER=false`,
-        );
+        this.logger.warn({ event: "bootstrap_account_created" });
       } else {
         user = await createUser(autoVerify ? new Date() : null);
       }
@@ -267,10 +265,8 @@ export class AuthService {
       // Best-effort: the account exists either way, and the verification
       // gate offers a resend — a transient SMTP hiccup must not fail the
       // registration itself.
-      await this.issueEmailVerificationCode(user, locale).catch((error) => {
-        this.logger.warn(
-          `Verification email for ${user.email} failed: ${String(error)}`,
-        );
+      await this.issueEmailVerificationCode(user, locale).catch(() => {
+        this.logger.warn({ event: "verification_email_failed" });
       });
     }
     return this.startSession(user);
@@ -346,8 +342,8 @@ export class AuthService {
         to: user.email,
         ...passwordResetEmail(code, locale),
       })
-      .catch((error: unknown) =>
-        this.logger.warn(`Password recovery delivery failed: ${String(error)}`),
+      .catch(() =>
+        this.logger.warn({ event: "password_recovery_delivery_failed" }),
       );
     return false;
   }
@@ -448,15 +444,17 @@ export class AuthService {
     if (stored.revokedAt) {
       const revokedAgo = Date.now() - stored.revokedAt.getTime();
       if (revokedAgo <= REFRESH_REUSE_GRACE_MS) {
-        this.logger.log(
-          `Refresh token race for user ${stored.userId} (revoked ${Math.round(revokedAgo / 1000)}s ago) — rejecting without session revocation`,
-        );
+        this.logger.log({
+          event: "refresh_token_race",
+          revokedAgoMs: revokedAgo,
+        });
         throw new UnauthorizedException("Refresh token race detected");
       }
       await this.revokeAllSessions(stored.userId);
-      this.logger.warn(
-        `Refresh token reuse detected for user ${stored.userId}: all sessions revoked`,
-      );
+      this.logger.warn({
+        event: "refresh_token_reused",
+        sessionsRevoked: true,
+      });
       throw new UnauthorizedException("Refresh token reuse detected");
     }
     if (stored.expiresAt.getTime() <= Date.now()) {

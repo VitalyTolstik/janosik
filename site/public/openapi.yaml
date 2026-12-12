@@ -3703,6 +3703,65 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /agent-diagnostics/logs:
+    get:
+      operationId: findOwnDiagnosticLogs
+      tags: [Account]
+      summary: Look up a support code from the current MCP connection
+      description: |
+        Requires a personal API token with explicit own-log access. MCP supplies
+        an independent session secret for each connection. A lookup returns at
+        most 50 events and includes no instance metadata or global counters.
+        Unknown support codes and codes outside the current connection both
+        return an empty list.
+      security: [personalApiToken: []]
+      parameters:
+        - name: requestId
+          in: query
+          required: true
+          schema: { type: string, maxLength: 128 }
+        - name: X-Janosik-Journal-Session
+          in: header
+          required: true
+          description: The connection's private random identifier, generated and retained by MCP.
+          schema: { type: string, minLength: 43, maxLength: 43 }
+      responses:
+        "200":
+          description: Sanitized events attributable to this connection.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records]
+                properties:
+                  records:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [time, source, level, event]
+                      properties:
+                        time:
+                          {
+                            type: integer,
+                            description: Collector timestamp in Unix milliseconds.,
+                          }
+                        source: { type: string, enum: [api, mcp] }
+                        level:
+                          { type: string, enum: [debug, info, warn, error] }
+                        event: { type: string }
+                        requestId: { type: string }
+                        upstreamRequestId: { type: string }
+                        commandId: { type: string }
+                        runId: { type: string }
+                        code: { type: string }
+                        status: { type: integer }
+                        durationMs: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /users/me/tokens/{tokenId}:
     parameters:
       - $ref: "#/components/parameters/TokenId"
@@ -3713,7 +3772,7 @@ paths:
       summary: Edit a personal API token
       description: |
         Browser session owner only. The owner can edit `name`, `scopePreset`,
-        `boardId`, `rateLimitPerMinute`, `readOnly` and `trustedCi`. Omitted fields
+        `boardId`, `rateLimitPerMinute`, `readOnly`, `trustedCi` and `journalRead`. Omitted fields
         keep their value. Use `null` to clear `boardId` or `rateLimitPerMinute`.
         The validation whitelist strips `expiresAt` and other unknown fields.
         Every change is audited and the response contains metadata only.
@@ -8658,6 +8717,9 @@ components:
           paused,
         ]
       properties:
+        journalRead:
+          type: boolean
+          description: Explicit permission to read events from this key's current MCP connection. Defaults to false.
         id:
           type: string
         name:
@@ -8732,6 +8794,9 @@ components:
           effectiveTokenScope,
         ]
       properties:
+        journalRead:
+          type: boolean
+          description: Explicit permission to read events from this key's current MCP connection. Defaults to false.
         id:
           type: string
         name:
@@ -8799,6 +8864,9 @@ components:
       type: object
       description: Unknown fields such as `expiresAt` are stripped by the server.
       properties:
+        journalRead:
+          type: boolean
+          description: Explicit permission to read events from this key's current MCP connection. Defaults to false.
         name:
           type: string
           maxLength: 50

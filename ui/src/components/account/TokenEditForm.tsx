@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useState, type FormEvent } from "react";
 import { Check, ChevronDown, KeyRound, Loader2 } from "lucide-react";
 import {
@@ -77,6 +79,7 @@ export function TokenEditForm({
   const [scopePreset, setScopePreset] = useState<ScopePreset>(
     token.scopePreset,
   );
+  const [journalRead, setJournalRead] = useState(token.journalRead === true);
   const [trustedCi, setTrustedCi] = useState(
     token.trustedCi && !token.readOnly && token.scopePreset !== "observer",
   );
@@ -87,6 +90,7 @@ export function TokenEditForm({
   const [rateError, setRateError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState<string>();
 
   const trustedCiDisabled = readOnly || scopePreset === "observer";
 
@@ -116,12 +120,16 @@ export function TokenEditForm({
     setRateError(false);
     setSaving(true);
     setError(null);
+    setRequestId(undefined);
     try {
       const updated = await api.updateToken(token.id, {
         name: name.trim(),
         boardId: boardId === "" ? null : boardId,
         scopePreset,
         trustedCi,
+        ...(journalRead !== (token.journalRead === true)
+          ? { journalRead }
+          : {}),
         readOnly,
         rateLimitPerMinute:
           rate !== null && Number.isInteger(rate) ? rate : null,
@@ -129,6 +137,7 @@ export function TokenEditForm({
       toast.success(t("account.tokens.editSavedToast"));
       onSaved(updated);
     } catch (reason) {
+      setRequestId(failureRequestId(reason));
       setError(errorMessage(reason, t));
     } finally {
       setSaving(false);
@@ -276,6 +285,30 @@ export function TokenEditForm({
         </label>
       </div>
 
+      <div className="flex items-start gap-2">
+        <Checkbox
+          id="token-edit-journal-read"
+          aria-describedby="token-edit-journal-hint"
+          checked={journalRead}
+          onCheckedChange={setJournalRead}
+          className="mt-0.5"
+        />
+        <div className="space-y-0.5">
+          <label
+            htmlFor="token-edit-journal-read"
+            className="cursor-pointer text-ui-body"
+          >
+            {t("account.tokens.journalReadLabel")}
+          </label>
+          <p
+            id="token-edit-journal-hint"
+            className="text-ui-meta text-muted-foreground"
+          >
+            {t("account.tokens.journalReadHint")}
+          </p>
+        </div>
+      </div>
+
       <div className="space-y-1.5">
         <label
           htmlFor="token-edit-rate"
@@ -314,13 +347,16 @@ export function TokenEditForm({
       </p>
 
       {error !== null ? (
-        <p
-          role="alert"
-          data-testid="token-edit-error"
-          className="rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-label text-danger"
-        >
-          {error}
-        </p>
+        <div className="min-w-0 space-y-2">
+          <p
+            role="alert"
+            data-testid="token-edit-error"
+            className="rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-label text-danger"
+          >
+            {error}
+          </p>
+          <SupportCode requestId={requestId} />
+        </div>
       ) : null}
 
       <div className="flex flex-wrap justify-end gap-2">

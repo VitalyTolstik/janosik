@@ -1,3 +1,5 @@
+import { SupportCode } from "@/components/errors/SupportDiagnostics";
+import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   Suspense,
@@ -13,7 +15,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { FileQuestion, Layers } from "lucide-react";
 import { epicOf, formatEpicIssueKey, type Epic } from "@janosik/shared";
 
-import { api, isApiEnabled } from "@/api/client";
+import { api, ApiError, isApiEnabled } from "@/api/client";
 import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
 import { DndBoard } from "@/components/board/DndBoard";
 import { useEpicCollapse } from "@/hooks/use-epic-collapse";
@@ -938,8 +940,12 @@ export function BoardSection() {
   const knownCard = board && hasCard(board, cardParam);
   const closedCard = useRef<string | null>(null);
   const [nestedAttempt, setNestedAttempt] = useState(0);
-  const [nestedFailureKey, setNestedFailureKey] = useState<string | null>(null);
-  const nestedFailure = !openCardId && nestedFailureKey === location.key;
+  const [nestedError, setNestedError] = useState<{
+    key: string;
+    requestId?: string;
+    missing: boolean;
+  }>();
+  const nestedFailure = !openCardId && nestedError?.key === location.key;
   // One nested screen owns the return focus. A single record (instead of one
   // state per screen) makes it impossible for a comment and an attachment
   // return target to race after Back.
@@ -978,14 +984,25 @@ export function BoardSection() {
       );
     };
     if (serverMode) {
-      void loadCardDetail(boardId, cardParam)
+      void loadCardDetail(boardId, cardParam, { reportNotFound: true })
         .then((card) => {
           if (card === null) reportMissing();
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (cancelled) return;
-          if (routedWorkspace) setNestedFailureKey(location.key);
-          else toast.error(t("sync.loadFailed"));
+          const requestId = failureRequestId(error);
+          const missing =
+            error instanceof ApiError &&
+            (error.status === 403 ||
+              error.status === 404 ||
+              error.status === 410);
+          if (routedWorkspace)
+            setNestedError({ key: location.key, requestId, missing });
+          else {
+            const message = t(missing ? "card.notFound" : "sync.loadFailed");
+            if (requestId) toast.error(message, { supportCode: requestId });
+            else toast.error(message);
+          }
         });
     } else {
       reportMissing();
@@ -1114,7 +1131,16 @@ export function BoardSection() {
     </div>
   );
   const savedViewsMenu = (
-    <SavedViewsMenuBoundary fallback={savedViewsUnavailable}>
+    <SavedViewsMenuBoundary
+      fallback={savedViewsUnavailable}
+      onFailure={(requestId) => {
+        if (requestId)
+          toast.error(t("savedViews.unavailable"), {
+            key: "saved-views-chunk",
+            supportCode: requestId,
+          });
+      }}
+    >
       <Suspense fallback={SAVED_VIEWS_FALLBACK}>
         <SavedViewsMenu
           userId={savedViewsUserId}
@@ -1295,12 +1321,17 @@ export function BoardSection() {
           compact
           resetKey={cardParam ? `card:${cardParam}` : "closed"}
           onReset={closeCard}
-          onError={() => {
+          onError={(failure) => {
             // The compact fallback renders in the board page; on mobile that
             // page is inert behind the panel, so close the route instead of
             // leaving an empty outlet with no way out. Defer past the error
             // commit so the close navigation is not swallowed by recovery.
-            if (cardParam) window.setTimeout(closeCard, 0);
+            if (cardParam) {
+              toast.error(t("card.loadError"), {
+                supportCode: failure?.requestId,
+              });
+              window.setTimeout(closeCard, 0);
+            }
           }}
         >
           <CardDialog
@@ -1344,21 +1375,32 @@ export function BoardSection() {
           >
             {nestedFailure ? (
               <RecoveryNotice
-                kind="connection"
-                title={t("card.loadError")}
-                actions={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setNestedFailureKey(null);
-                      setNestedAttempt((value) => value + 1);
-                    }}
-                  >
-                    {t("sync.retry")}
-                  </Button>
+                kind={nestedError?.missing ? "missing" : "connection"}
+                title={t(
+                  nestedError?.missing ? "card.notFound" : "card.loadError",
+                )}
+                detail={
+                  nestedError?.missing
+                    ? t("recovery.missingItemHint")
+                    : undefined
                 }
-              />
+                actions={
+                  nestedError?.missing ? undefined : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setNestedError(undefined);
+                        setNestedAttempt((value) => value + 1);
+                      }}
+                    >
+                      {t("sync.retry")}
+                    </Button>
+                  )
+                }
+              >
+                <SupportCode requestId={nestedError?.requestId} />
+              </RecoveryNotice>
             ) : (
               <p role="status" className="text-sm text-muted-foreground">
                 {t("card.loading")}
@@ -1385,7 +1427,12 @@ export function BoardSection() {
             compact
             resetKey={`attachment:${attachmentId}`}
             onReset={closeAttachment}
-            onError={() => window.setTimeout(closeAttachment, 0)}
+            onError={(failure) => {
+              toast.error(t("card.loadError"), {
+                supportCode: failure?.requestId,
+              });
+              window.setTimeout(closeAttachment, 0);
+            }}
           >
             <AttachmentPanel
               key={`${openCardId}:${attachmentId}`}
