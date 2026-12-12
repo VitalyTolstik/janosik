@@ -238,7 +238,7 @@ describe("CardComments", () => {
     server.seedComments("card-1", [comment({ text: "Old note" })]);
     renderComments(server);
 
-    expect(await screen.findByText("Old note")).toBeInTheDocument();
+    expect(await screen.findByTestId("comment")).toHaveTextContent("Old note");
 
     // The composer is lazy (MDXEditor chunk), so it resolves a tick later.
     const input = await screen.findByTestId("comment-input");
@@ -445,8 +445,11 @@ describe("CardComments", () => {
       comment({ text: "Stuck on the schema", kind: "blocker" }),
     ]);
     renderComments(server);
-    expect(await screen.findByText("Stuck on the schema")).toBeInTheDocument();
-    expect(screen.getByTestId("comment-kind-badge")).toHaveTextContent(
+    // Suspense swaps the temporary text node for CommentBody. The row
+    // stays mounted, so check both the text and the badge within that row.
+    const row = await screen.findByTestId("comment");
+    expect(within(row).getByText("Stuck on the schema")).toBeInTheDocument();
+    expect(within(row).getByTestId("comment-kind-badge")).toHaveTextContent(
       /blocker/i,
     );
   });
