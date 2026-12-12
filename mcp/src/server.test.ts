@@ -4699,6 +4699,35 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("does not poll twice when the last approval sleep wakes before the wall clock advances", async () => {
+    const client = await connect();
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const fetch = vi.fn(async () =>
+      respond({
+        id: "apr-1",
+        boardId: "b1",
+        status: "pending",
+        expiresAt: start + 20,
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const result = await client.callTool({
+        name: "janosik_wait_for_decision",
+        arguments: { boardId: "b1", approvalId: "apr-1", timeoutSeconds: 1 },
+      });
+      expect(result.structuredContent).toMatchObject({
+        approval: { id: "apr-1", status: "pending" },
+        waited: false,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+      await client.close();
+    }
+  });
+
   it.each(["markdown", "json"])(
     "preserves a terminal decision for an oversized plan in %s",
     async (response_format) => {
