@@ -32,6 +32,7 @@ it("reports expired and evicted incidents while delivering retained occurrence t
   );
   const { recordBrowserIncident } = await import("./browser-diagnostics");
 
+  window.history.replaceState({}, "", "/board/private?card=secret");
   const firstTime = now;
   const ids = Array.from({ length: 17 }, () => {
     const code = recordBrowserIncident("browser.network");
@@ -39,15 +40,18 @@ it("reports expired and evicted incidents while delivering retained occurrence t
     return code;
   });
   expect(post).not.toHaveBeenCalled();
+  window.history.replaceState({}, "", "/");
   online = true;
   window.dispatchEvent(new Event("online"));
   await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(17));
   const sent = post.mock.calls.map(([, request]) =>
     JSON.parse(String(request.body)),
   );
+  expect(JSON.stringify(sent)).not.toMatch(/secret|private/);
   expect(sent[0]).toMatchObject({ event: "journal.dropped", dropped: 2 });
   expect(sent[1]).toMatchObject({
     requestId: ids[1],
+    section: "board",
     occurredAt: firstTime + 11_000,
   });
   await vi.waitFor(() => expect(sessionStorage.getItem(storageKey)).toBeNull());
@@ -56,6 +60,7 @@ it("reports expired and evicted incidents while delivering retained occurrence t
 it("shares an incident across boundaries for the same error and separates independent crashes", async () => {
   vi.resetModules();
   vi.stubEnv("PROD", true);
+  vi.stubEnv("BASE_URL", "/app/");
   let online = false;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
   const post = vi.fn(
@@ -64,6 +69,7 @@ it("shares an incident across boundaries for the same error and separates indepe
   );
   vi.stubGlobal("fetch", post);
   const { recordBrowserIncident } = await import("./browser-diagnostics");
+  window.history.replaceState({}, "", "/app/s/secret-token");
   const cardError = new Error("card");
   const attachmentError = new Error("attachment");
   const card = recordBrowserIncident("browser.react", { cause: cardError });
@@ -74,6 +80,7 @@ it("shares an incident across boundaries for the same error and separates indepe
     cause: "unexpected",
     deduplicate: false,
   });
+  window.history.replaceState({}, "", "/");
   expect(card).toMatch(/^web_/);
   expect(attachment).toMatch(/^web_/);
   expect(attachment).not.toBe(card);
@@ -85,6 +92,8 @@ it("shares an incident across boundaries for the same error and separates indepe
   online = true;
   window.dispatchEvent(new Event("online"));
   await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(String(post.mock.calls[0][1].body)).section).toBe("share");
+  expect(JSON.stringify(post.mock.calls)).not.toContain("secret-token");
   expect(
     post.mock.calls.map(
       ([, request]) => JSON.parse(String(request.body)).requestId,

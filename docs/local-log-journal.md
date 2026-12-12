@@ -49,3 +49,69 @@ Page URLs, credentials, error text and stack traces stay out of these reports. F
 
 Run the actual-size SQLite rotation check with
 `JANOSIK_TEST_FULL_JOURNAL=1 node --test log-journal/store.test.mjs`.
+
+
+## Diagnosing an incident
+
+Use the support code in the administrator journal. For example, a request to
+read a card by internal ID can contain a board key such as `JC-129`. A scoped
+404 now identifies the attempted lookup, the key and the board when available.
+The operator can resolve the key on that board and supply the internal ID.
+This result says nothing about whether a particular card exists elsewhere.
+Historical records without these fields cannot be reconstructed.
+
+A row shows the event, HTTP status, observed outcome and suggested action.
+A failed transfer can follow HTTP 200. An unconfirmed write requires a state
+check before submitting it again. The diagnostic copy includes the explanation
+and the displayed identifiers. Use **Find by run ID** or **Find by command ID**
+on a row for an exact match on that field. Use **Events around this time** for
+a five-minute window on either side. Neighboring records are outside the
+confirmed chain.
+
+The support lookup follows one explicit MCP-to-API hop for up to eight distinct
+upstream IDs per page, prioritizing failed responses. Missing or truncated
+links, unavailable indexes on full older files, and expired page cursors are
+reported separately. An exact match on a command or run ID does not prove a
+shared user session. Connection-scoped MCP reads never expand related records,
+return admin context or expose collector health.
+
+The collector validates new context fields again when reading stored records.
+The allowed fields are typed board or card references, bounded issue keys,
+a lookup reason, an actor category, command preconditions and counts, retry
+delay in seconds, job attempts, and a coarse browser section. The section
+stays with an offline incident. Its URL and query parameters are omitted.
+Local stdio publication requires a configured `JANOSIK_JOURNAL_URL` and the
+dedicated MCP publisher credential file on a protected install. It is off
+by default. The sender caps a batch at 32 records and 24 KiB of UTF-8 data.
+
+A current storage or proxy intake failure is visible on the next successful
+administrator read. The collector reports its own faults and recoveries in the
+process log to avoid recursive writes. A failed API bootstrap also attempts a
+bounded diagnostic delivery when the collector is reachable. Configuration
+failures before initialization, unreported client incidents, delivery gaps
+and expired files are outside the searchable history.
+
+## Verification scope
+
+The EP-16 contract tests scan 236 distinct static controller method/path pairs,
+94 MCP tool identifiers including optional tools, 81 public API error codes,
+55 board actions, 11 browser incident types and all four levels. They also
+check lifecycle, queue and gateway codes. The tests exercise both languages.
+These are catalog checks. Runtime coverage uses representative generated
+incidents, including delayed browser delivery, transfers, queue retries,
+proxy rejection, storage outages, credential separation and rotation.
+
+From the repository root with the workspace dependencies installed, run
+
+```sh
+npm test -w ui -- src/admin/journal-coverage.test.ts src/admin/journal-diagnosis.test.ts src/admin/JournalPage.test.tsx src/utils/browser-diagnostics.test.ts
+npm test -w shared -- src/log-journal.test.ts
+npm test -w mcp
+JANOSIK_TEST_FULL_JOURNAL=1 node --test log-journal/store.test.mjs
+```
+
+With a dedicated backend test database, also run the journal HTTP,
+card-intent, workflow, request log, readiness and queue tests. The HTTP tests
+reset the test database. The real-size rotation fixture occupies SQLite pages
+with padding and uses regular appends to trigger rotation. It checks lookup,
+eviction and restart without filling a live journal.

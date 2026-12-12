@@ -18,7 +18,44 @@ export type JournalLevel = "debug" | "info" | "warn" | "error";
 
 export const JOURNAL_SESSION_HEADER = "x-janosik-journal-session";
 
+/** Admin-only, bounded facts. Never store raw paths or request bodies. */
+export type JournalCardLookup =
+  | { reason: "key_as_id" | "key_not_found"; key?: string }
+  | { reason: "id_not_found"; id?: string }
+  | { reason: "invalid_key" };
+
+export const BROWSER_SECTIONS = [
+  "board",
+  "admin",
+  "share",
+  "account",
+  "auth",
+  "app",
+] as const;
+export type BrowserSection = (typeof BROWSER_SECTIONS)[number];
+export function browserSection(value: unknown): BrowserSection | undefined {
+  return BROWSER_SECTIONS.find((section) => value === section);
+}
+
+export interface JournalContext {
+  section?: BrowserSection;
+  cardId?: string;
+  expectedVersion?: number;
+  batchSize?: number;
+  operation?: "byKey" | "byId" | "cardsList";
+  attempt?: number;
+  maxAttempts?: number;
+  actor?: "human" | "agent" | "admin" | "anonymous";
+  boardId?: string;
+  cardLookup?: JournalCardLookup;
+  retryAfter?: number;
+  currentVersion?: number;
+  limit?: number;
+  current?: number;
+}
+
 export interface JournalEntry {
+  context?: JournalContext;
   source: JournalSource;
   level: JournalLevel;
   event: string;
@@ -41,7 +78,7 @@ export interface JournalRecord extends JournalEntry {
   time: number;
 }
 
-export type OwnJournalRecord = Omit<JournalRecord, "id" | "owner">;
+export type OwnJournalRecord = Omit<JournalRecord, "id" | "owner" | "context">;
 export interface OwnJournalResult {
   records: OwnJournalRecord[];
 }
@@ -55,7 +92,14 @@ export interface JournalFile {
   active: boolean;
 }
 
+export type JournalFault =
+  "write" | "read" | "retention" | "proxy_starting" | "proxy_address";
 export interface JournalPage {
+  faults?: JournalFault[];
+  linked?: JournalRecord[];
+  incompleteLinks?: boolean;
+  unindexed?: boolean;
+  cursorExpired?: boolean;
   records: JournalRecord[];
   nextCursor: string | null;
   rejected: number;
@@ -72,6 +116,7 @@ export interface JournalPage {
 }
 
 export interface JournalQuery {
+  match?: "runId" | "commandId";
   requestId?: string;
   level?: JournalLevel;
   source?: JournalSource;
@@ -90,6 +135,9 @@ export function supportRequestId(value: unknown): string | undefined {
 
 const QUEUE_LIMIT = 256;
 const BATCH_LIMIT = 32;
+// Match the collector ingress limit, including JSON punctuation.
+const MAX_BATCH_BYTES = 24 * 1024;
+const encoder = new TextEncoder();
 const TIMEOUT_MS = 1500;
 const BACKOFF_MS = 5000;
 
@@ -166,20 +214,38 @@ export class JournalTransport {
         this.lossReport = { id: crypto.randomUUID(), count: this.pendingLoss };
       }
       const report = this.lossReport;
-      const batch: (JournalEntry & { lossId?: string })[] = this.queue.splice(
-        0,
-        BATCH_LIMIT - (report ? 1 : 0),
-      );
-      const entries = batch.length;
+      const batch: string[] = [];
+      let bytes = 2;
       if (report) {
-        batch.unshift({
+        const marker = JSON.stringify({
           source: this.source,
           event: "journal.dropped",
           level: "warn",
           dropped: report.count,
           lossId: report.id,
         });
+        batch.push(marker);
+        bytes += marker.length;
       }
+      let consumed = 0;
+      for (const row of this.queue) {
+        if (batch.length === BATCH_LIMIT) break;
+        const encoded = JSON.stringify(row);
+        const size = encoder.encode(encoded).byteLength;
+        if (size + 2 > MAX_BATCH_BYTES) {
+          this.pendingLoss++;
+          consumed++;
+          continue;
+        }
+        const nextBytes = bytes + size + (batch.length ? 1 : 0);
+        if (nextBytes > MAX_BATCH_BYTES) break;
+        batch.push(encoded);
+        bytes = nextBytes;
+        consumed++;
+      }
+      this.queue.splice(0, consumed);
+      if (!batch.length) continue;
+      const entries = batch.length - (report ? 1 : 0);
       try {
         const response = await fetch(this.endpoint!, {
           method: "POST",
@@ -188,7 +254,7 @@ export class JournalTransport {
             ...(await this.auth?.()),
           },
           redirect: "error",
-          body: JSON.stringify(batch),
+          body: "[" + batch.join(",") + "]",
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (!response.ok) {

@@ -62,6 +62,79 @@ function codeField(value) {
   );
 }
 
+const OBJECT_ID =
+  /^(?:c[a-z0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+
+function safeContext(input) {
+  const raw = input.context;
+  if (!raw || typeof raw !== "object") return;
+  if (
+    input.source === "browser" &&
+    ["board", "admin", "share", "account", "auth", "app"].includes(raw.section)
+  )
+    return { section: raw.section };
+  if (input.source !== "api") return;
+  const context = {};
+  if (["human", "admin", "agent", "anonymous"].includes(raw.actor))
+    context.actor = raw.actor;
+  if (typeof raw.boardId === "string" && OBJECT_ID.test(raw.boardId))
+    context.boardId = raw.boardId;
+  if (typeof raw.cardId === "string" && OBJECT_ID.test(raw.cardId))
+    context.cardId = raw.cardId;
+  for (const field of [
+    "expectedVersion",
+    "batchSize",
+    "currentVersion",
+    "retryAfter",
+    "limit",
+    "current",
+  ]) {
+    if (Number.isSafeInteger(raw[field]) && raw[field] >= 0)
+      context[field] = raw[field];
+  }
+  if (
+    input.event === "cards.get" &&
+    ["byKey", "byId", "cardsList"].includes(raw.operation)
+  )
+    context.operation = raw.operation;
+  if (input.event.startsWith("queue.")) {
+    for (const field of ["attempt", "maxAttempts"]) {
+      if (Number.isSafeInteger(raw[field]) && raw[field] > 0)
+        context[field] = raw[field];
+    }
+  }
+  const lookup = raw.cardLookup;
+  if (
+    lookup &&
+    input.event === "cards.get" &&
+    input.code === "not_found" &&
+    input.status === 404
+  ) {
+    const { reason, key, id } = lookup;
+    if (
+      reason === "invalid_key" ||
+      (key === undefined &&
+        (reason === "key_not_found" || reason === "key_as_id"))
+    )
+      context.cardLookup = { reason };
+    if (reason === "id_not_found") {
+      context.cardLookup = { reason };
+      if (typeof id === "string" && OBJECT_ID.test(id))
+        context.cardLookup.id = id;
+    }
+    if (
+      (reason === "key_as_id" || reason === "key_not_found") &&
+      typeof key === "string" &&
+      /^[A-Z0-9]{1,12}-[0-9]{1,16}$/.test(key)
+    ) {
+      const number = Number(key.split("-")[1]);
+      if (Number.isSafeInteger(number) && number > 0)
+        context.cardLookup = { reason, key };
+    }
+  }
+  return Object.keys(context).length ? context : undefined;
+}
+
 export function sanitizeRecord(input, receivedAt) {
   if (
     !input ||
@@ -77,6 +150,8 @@ export function sanitizeRecord(input, receivedAt) {
     level: input.level,
     event: input.event,
   };
+  const context = safeContext(input);
+  if (context) record.context = context;
   if (typeof input.owner === "string" && OWNER.test(input.owner))
     record.owner = input.owner;
   if (codeField(input.code)) record.code = input.code;
@@ -93,9 +168,11 @@ export function sanitizeRecord(input, receivedAt) {
   }
   if (
     typeof input.runId === "string" &&
-    /^(?:c[a-z0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{16})$/i.test(
-      input.runId,
-    )
+    (OBJECT_ID.test(input.runId) ||
+      /^[a-f0-9]{16}$/i.test(input.runId) ||
+      (input.source === "api" &&
+        input.event.startsWith("queue.") &&
+        /^[a-f0-9]{32}$/.test(input.runId)))
   )
     record.runId = input.runId;
   const commandId = commandReference(input.commandId);
@@ -142,6 +219,7 @@ export function sanitizeRecord(input, receivedAt) {
 
 export function parseQuery(params) {
   const requestId = params.get("requestId") || undefined;
+  const match = params.get("match") ?? undefined;
   const owner = params.get("owner") ?? undefined;
   const level = params.get("level") || undefined;
   const source = params.get("source") || undefined;
@@ -157,6 +235,10 @@ export function parseQuery(params) {
       ? undefined
       : /^(\d{1,10}):(\d{1,10})$/.exec(cursorValue);
   if (
+    (match !== undefined &&
+      (!["runId", "commandId"].includes(match) ||
+        !requestId ||
+        owner !== undefined)) ||
     (requestId !== undefined && !isIdentifier(requestId)) ||
     (owner !== undefined && (!OWNER.test(owner) || !requestId)) ||
     (level !== undefined && !LEVELS.has(level)) ||
@@ -167,7 +249,7 @@ export function parseQuery(params) {
     cursor === null
   )
     return null;
-  return { requestId, owner, level, source, since, until, cursor };
+  return { requestId, match, owner, level, source, since, until, cursor };
 }
 
 function receiptBounds({ source, since, until }) {
@@ -212,6 +294,19 @@ class Segment {
         PRAGMA temp_store=MEMORY; PRAGMA cache_size=-512;
         PRAGMA max_page_count=${Math.floor(maxBytes / PAGE_BYTES)};`);
       this.db.exec(SCHEMA);
+      // A retained segment may already be full. Never evict history just to
+      // add indexes. The original request ID search remains available.
+      this.hasRelatedIndex = true;
+      try {
+        this.db.exec(`
+          CREATE INDEX IF NOT EXISTS entries_run_id ON entries(json_extract(record, '$.runId'))
+            WHERE json_extract(record, '$.runId') IS NOT NULL;
+          CREATE INDEX IF NOT EXISTS entries_command_id ON entries(json_extract(record, '$.commandId'))
+            WHERE json_extract(record, '$.commandId') IS NOT NULL;`);
+      } catch (error) {
+        if (error.errcode !== 13) throw error;
+        this.hasRelatedIndex = false;
+      }
       const stored = this.db.prepare("SELECT created_at FROM metadata").get();
       this.createdAt = stored?.created_at ?? now;
       if (!stored) this.db.prepare("INSERT INTO metadata VALUES (?)").run(now);
@@ -324,8 +419,22 @@ class Segment {
       bindings.push(cursorId);
     }
     if (query.requestId !== undefined) {
-      where.push("(request_id = ? OR upstream_id = ?)");
-      bindings.push(query.requestId, query.requestId);
+      if (query.upstreamOnly && query.owner === undefined) {
+        where.push(
+          "request_id = ? AND source = 'api' AND json_extract(record, '$.status') IS NOT NULL",
+        );
+        bindings.push(query.requestId);
+      } else if (query.match && query.owner === undefined) {
+        where.push(
+          query.match === "runId"
+            ? "json_extract(record, '$.runId') = ?"
+            : "json_extract(record, '$.commandId') = ?",
+        );
+        bindings.push(query.requestId);
+      } else {
+        where.push("(request_id = ? OR upstream_id = ?)");
+        bindings.push(query.requestId, query.requestId);
+      }
       if (query.owner !== undefined) {
         where.push("json_extract(record, '$.owner') = ?");
         bindings.push(query.owner);
@@ -372,7 +481,7 @@ class Segment {
         bindings.push(value);
       }
     }
-    const sql = `SELECT id, record FROM entries ${where.length ? "WHERE " + where.join(" AND ") : ""}
+    const sql = `SELECT id, record FROM entries ${query.upstreamOnly ? "INDEXED BY entries_request" : ""} ${where.length ? "WHERE " + where.join(" AND ") : ""}
       ORDER BY id DESC LIMIT ?`;
     return this.db
       .prepare(sql)
@@ -582,6 +691,7 @@ export class JournalStore {
     const row = query.cursor ? Number(query.cursor[2]) : undefined;
     for (const segment of this.segments.toReversed()) {
       if (segment.number > file) continue;
+      if (query.match && !segment.hasRelatedIndex) continue;
       if (segment.lastAt === null) continue;
       if (query.requestId === undefined) {
         if (bounds.since > segment.lastAt) break;
@@ -600,7 +710,51 @@ export class JournalStore {
     const more = records.length > LIMIT;
     if (more) records.pop();
     if (query.owner !== undefined) {
-      return { records: records.map(({ id: _id, ...record }) => record) };
+      return {
+        records: records.map(
+          ({ id: _id, context: _context, ...record }) => record,
+        ),
+      };
+    }
+    // One hop only. Follow explicit MCP -> API IDs, never timestamps or another
+    // session's command. Keep the primary cursor independent of enrichment.
+    const linked = [];
+    let incompleteLinks = false;
+    if (query.requestId && !query.match) {
+      const known = new Set(records.map((r) => r.id));
+      const upstream = new Set(
+        records
+          .filter(
+            (r) =>
+              r.source === "mcp" &&
+              r.requestId === query.requestId &&
+              r.upstreamRequestId &&
+              r.upstreamRequestId !== query.requestId,
+          )
+          .reverse()
+          .sort((a, b) => Number(b.status >= 400) - Number(a.status >= 400))
+          .map((r) => r.upstreamRequestId),
+      );
+      incompleteLinks = upstream.size > 8;
+      for (const requestId of [...upstream].slice(0, 8)) {
+        let found = false;
+        for (const segment of this.segments.toReversed()) {
+          const row = segment.query(
+            { requestId, upstreamOnly: true },
+            {},
+            undefined,
+            1,
+          )[0];
+          if (!row) continue;
+          if (!known.has(row.id)) {
+            linked.push(row);
+            known.add(row.id);
+          }
+          found = true;
+          break;
+        }
+        if (!found) incompleteLinks = true;
+      }
     }
     const files = this.segments.toReversed().map((segment) => ({
       name: segment.name,
@@ -618,6 +772,16 @@ export class JournalStore {
     );
     return {
       records,
+      ...(linked.length ? { linked } : {}),
+      ...(incompleteLinks ? { incompleteLinks } : {}),
+      ...(query.match &&
+      this.segments.some((segment) => !segment.hasRelatedIndex)
+        ? { unindexed: true }
+        : {}),
+      ...(query.cursor &&
+      !this.segments.some((segment) => segment.number === file)
+        ? { cursorExpired: true }
+        : {}),
       nextCursor: more ? records.at(-1).id : null,
       transportDropped: this.segments.reduce(
         (totals, segment) => {

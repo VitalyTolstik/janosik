@@ -144,11 +144,12 @@ export function installToolTracking(
     const tracker =
       scoped ??
       new ToolTracker(
-        (headers, status) => {
+        (headers, status, owner) => {
           const id = supportRequestId(headers.get("x-request-id"));
           if (id) {
             upstreamRequestId = id;
             logger?.info("upstream_response", {
+              journalOwner: owner,
               requestId,
               upstreamRequestId: id,
               status,
@@ -209,7 +210,7 @@ export function installToolTracking(
           requestId,
           code,
           upstreamRequestId,
-          journalOwner: scoped ? tracker.owner : undefined,
+          journalOwner: tracker.owner,
           durationMs: Date.now() - started,
         });
       } finally {

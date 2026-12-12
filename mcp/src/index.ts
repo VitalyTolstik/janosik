@@ -6,10 +6,10 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { ConfigError, USAGE, loadConfig } from "./config.js";
-import { createLogger } from "./http-log.js";
+import { journalLogger } from "./journal-logger.js";
 import { createServer } from "./server.js";
 
-const logger = createLogger();
+const { logger, journal } = journalLogger(process.env);
 
 async function main(): Promise<void> {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -25,6 +25,7 @@ async function main(): Promise<void> {
       logger.error("configuration_invalid", {
         hint: "Check JANOSIK_URL, JANOSIK_TOKEN and enabled toolsets. Run with --help for options.",
       });
+      await journal.flush();
       process.exit(1);
     }
     throw error;
@@ -38,8 +39,9 @@ async function main(): Promise<void> {
   // Close cleanly when the client (or a shell) stops us, so the transport
   // releases stdin/stdout instead of being killed mid-frame.
   const shutdown = (signal: NodeJS.Signals): void => {
-    void server.close().finally(() => {
+    void server.close().finally(async () => {
       logger.info("stdio_stopped", { signal });
+      await journal.flush();
       process.exit(0);
     });
   };
@@ -49,7 +51,8 @@ async function main(): Promise<void> {
 
 process.on("unhandledRejection", () => logger.error("unhandled_rejection"));
 
-main().catch(() => {
+main().catch(async () => {
   logger.error("stdio_start_failed");
+  await journal.flush();
   process.exit(1);
 });

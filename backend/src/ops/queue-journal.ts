@@ -7,6 +7,7 @@ import type { QueueName } from "./queue-core";
 export interface JobTrace {
   runId: string;
   requestId?: string;
+  context?: { attempt: number; maxAttempts: number };
 }
 
 export type JobOutcome =
@@ -40,7 +41,9 @@ export function recordJob(
 ): void {
   journal?.push({
     event: `queue.${queue}`,
-    ...trace,
+    runId: trace.runId,
+    requestId: trace.requestId,
+    context: trace.context,
     code,
     durationMs,
     level:
@@ -94,7 +97,13 @@ export function runQueuedJob<T>(
   return runJob(
     journal,
     queue,
-    job.data.trace ?? persistedJobTrace(queue, job.id),
+    {
+      ...(job.data.trace ?? persistedJobTrace(queue, job.id)),
+      context: {
+        attempt: job.attemptsMade + 1,
+        maxAttempts: Math.max(1, job.opts.attempts ?? 1),
+      },
+    },
     work,
     job.attemptsMade + 1 < (job.opts.attempts ?? 1),
     outcome,

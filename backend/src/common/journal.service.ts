@@ -129,6 +129,7 @@ export class JournalService
     if (!url) throw new ServiceUnavailableException("Journal unavailable");
     for (const name of [
       "requestId",
+      "match",
       "source",
       "level",
       "since",

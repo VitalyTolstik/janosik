@@ -103,6 +103,56 @@ describe("Diagnostic journal HTTP contracts", () => {
     await app?.close();
   });
 
+  it("describes scoped card misses without changing public errors or logging raw input", async () => {
+    const { body: board } = await server()
+      .post("/api/v1/boards")
+      .set(bearer(user))
+      .send({ title: "Journal board" })
+      .expect(201);
+    const id = randomUUID();
+    for (const [path, lookup, conditional] of [
+      ["JC-129", { reason: "key_as_id", key: "JC-129" }, false],
+      ["JC-129", { reason: "key_as_id", key: "JC-129" }, true],
+      [id, { reason: "id_not_found", id }, false],
+      ["jnk_private", { reason: "id_not_found" }, false],
+      ["by-key/jc-129", { reason: "key_not_found", key: "JC-129" }, false],
+      [
+        "by-key/JC-00000000000000000000000129",
+        { reason: "key_not_found" },
+        false,
+      ],
+      ["by-key/jnk_private", { reason: "invalid_key" }, false],
+    ] as const) {
+      const req = server()
+        .get(`/api/v1/boards/${board.id}/cards/${path}`)
+        .set(bearer(user));
+      if (conditional) req.set("If-None-Match", "*");
+      const { body } = await req.expect(404);
+      expect(body.code).toBe("not_found");
+      expect(body).not.toHaveProperty("context");
+      expect(JSON.stringify(body)).not.toMatch(/JC-129|jnk_private|key_as_id/);
+      const event = push.mock.calls.find(
+        ([row]) => row.requestId === body.requestId,
+      )?.[0];
+      expect(event).toMatchObject({
+        event: "cards.get",
+        status: 404,
+        code: "not_found",
+        context: { actor: "human", boardId: board.id, cardLookup: lookup },
+      });
+      expect(JSON.stringify(event)).not.toContain("jnk_private");
+    }
+    const { body } = await server()
+      .get("/api/v1/boards/missing/cards/JC-129")
+      .set(bearer(user))
+      .expect(404);
+    const denied = push.mock.calls.find(
+      ([row]) => row.requestId === body.requestId,
+    )?.[0];
+    expect(denied.context).not.toHaveProperty("cardLookup");
+    expect(denied.context).not.toHaveProperty("boardId", "missing");
+  });
+
   it("only exposes retention changes to instance admins", async () => {
     const url = "/api/v1/admin/observability/logs/retention";
     await server()
@@ -237,6 +287,7 @@ describe("Diagnostic journal HTTP contracts", () => {
       event: "browser.chunk",
       release: "0.3.0",
       url: "https://example.test/secret?token=private",
+      section: "admin",
       stack: "private details",
     };
     const endpoint = "/api/v1/browser-diagnostics";
@@ -255,6 +306,7 @@ describe("Diagnostic journal HTTP contracts", () => {
       requestId,
       event: "browser.chunk",
       release: "0.3.0",
+      context: { section: "admin" },
       level: "warn",
     });
     await server()

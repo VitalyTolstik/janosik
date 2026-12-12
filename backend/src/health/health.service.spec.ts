@@ -2,6 +2,7 @@ import { HttpException } from "@nestjs/common";
 import { describe, expect, it, jest } from "@jest/globals";
 
 import type { PrismaService } from "@/common/prisma/prisma.service";
+import type { JournalService } from "@/common/journal.service";
 import { HealthService } from "./health.service";
 
 /**
@@ -84,4 +85,43 @@ describe("HealthService", () => {
     ]);
     expect(checkRedis).toHaveBeenCalledTimes(1);
   });
+});
+
+it("reports one dependency loss and recovery per service with no connection details", async () => {
+  const push = jest.fn();
+  let down = true;
+  const prisma = {
+    ping: async () => {
+      if (down) throw new Error("private");
+    },
+    logError: jest.fn(),
+  } as unknown as PrismaService;
+  const service = new HealthService(prisma, {
+    push,
+  } as unknown as JournalService);
+  jest
+    .spyOn(
+      service as unknown as { checkRedis: () => Promise<string> },
+      "checkRedis",
+    )
+    .mockImplementation(async () => (down ? "down" : "up"));
+  const now = jest.spyOn(Date, "now");
+  try {
+    now.mockReturnValue(10000);
+    await expect(service.ready()).rejects.toThrow();
+    now.mockReturnValue(40000);
+    await expect(service.ready()).rejects.toThrow();
+    down = false;
+    now.mockReturnValue(70000);
+    await expect(service.ready()).resolves.toMatchObject({ status: "ok" });
+    expect(push.mock.calls.map(([r]) => r.event + " " + r.code)).toEqual([
+      "runtime.db dependency_unavailable",
+      "runtime.redis dependency_unavailable",
+      "runtime.db dependency_recovered",
+      "runtime.redis dependency_recovered",
+    ]);
+    expect(JSON.stringify(push.mock.calls)).not.toContain("private");
+  } finally {
+    now.mockRestore();
+  }
 });

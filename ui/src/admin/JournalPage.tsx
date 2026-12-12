@@ -30,6 +30,8 @@ import { useHour12, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { adminApi } from "./admin-client";
 import { useAdminT } from "./admin-i18n";
+import { labels } from "./journal-catalog";
+import { JournalSummary } from "./JournalSummary";
 import { JournalRecordRow } from "./JournalRecordRow";
 import { JournalStorage } from "./JournalStorage";
 import { PageHeader, Panel } from "./ui";
@@ -68,7 +70,11 @@ type Filters = {
   source: JournalSource | "";
   range?: TimeRange;
 };
-type Criteria = { code: string; filters: Filters };
+type Criteria = {
+  code: string;
+  filters: Filters;
+  match?: JournalQuery["match"];
+};
 
 const DEFAULT_CRITERIA: Criteria = {
   code: "",
@@ -92,24 +98,30 @@ export function JournalPage({
   const [page, setPage] = useState<Page>();
   const [busy, setBusy] = useState(true);
   const [unavailable, setUnavailable] = useState<{
+    invalidCursor?: boolean;
     cursor?: string;
     requestId?: string;
   }>();
   const [invalidCode, setInvalidCode] = useState(false);
+  const savedList = useRef<{
+    page: Page;
+    query: JournalQuery;
+    rowId: string;
+  }>();
   const recordsHeading = useRef<HTMLHeadingElement>(null);
   const generation = useRef(0);
   const activeQuery = useRef<JournalQuery>({});
   const activeCriteria = useRef(DEFAULT_CRITERIA);
 
   const load = useCallback(
-    async ({ code, filters }: Criteria, cursor?: string) => {
+    async ({ code, filters, match }: Criteria, cursor?: string) => {
       const current = ++generation.current;
       setBusy(true);
       setUnavailable(undefined);
       const query: JournalQuery = cursor
         ? { ...activeQuery.current, cursor }
         : code
-          ? { requestId: code }
+          ? { requestId: code, ...(match ? { match } : {}) }
           : {
               since:
                 filters.range?.since ??
@@ -126,13 +138,28 @@ export function JournalPage({
         if (!cursor) activeQuery.current = query;
         setPage((previous) =>
           cursor && previous
-            ? { ...result, records: [...previous.records, ...result.records] }
+            ? {
+                ...result,
+                records: [...previous.records, ...result.records],
+                linked: [
+                  ...new Map(
+                    [...(previous.linked ?? []), ...(result.linked ?? [])].map(
+                      (r) => [r.id, r],
+                    ),
+                  ).values(),
+                ],
+                incompleteLinks:
+                  previous.incompleteLinks || result.incompleteLinks,
+                cursorExpired: previous.cursorExpired || result.cursorExpired,
+                unindexed: previous.unindexed || result.unindexed,
+              }
             : result,
         );
       } catch (error) {
         if (current !== generation.current) return;
         if (
           code &&
+          !cursor &&
           error instanceof Error &&
           "status" in error &&
           error.status === 400
@@ -140,7 +167,12 @@ export function JournalPage({
           setInvalidCode(true);
         } else {
           setUnavailable({
-            cursor,
+            ...(cursor &&
+            error instanceof Error &&
+            "status" in error &&
+            error.status === 400
+              ? { invalidCursor: true }
+              : { cursor }),
             requestId: failureRequestId(error),
           });
         }
@@ -168,16 +200,34 @@ export function JournalPage({
     void load(next);
   }
 
-  function findCode(code: string) {
+  function findCode(code: string, match?: JournalQuery["match"]) {
     setDraftCode(code);
     const invalid = Boolean(code && !supportRequestId(code));
     setInvalidCode(invalid);
-    if (!invalid) apply({ ...criteria, code });
+    if (invalid) return;
+    if (!code && savedList.current) {
+      const saved = savedList.current;
+      savedList.current = undefined;
+      const browse = { code: "", filters: criteria.filters };
+      generation.current++;
+      activeCriteria.current = browse;
+      activeQuery.current = saved.query;
+      setCriteria(browse);
+      setPage(saved.page);
+      setBusy(false);
+      setUnavailable(undefined);
+      requestAnimationFrame(() =>
+        document.getElementById("journal-entry-" + saved.rowId)?.focus(),
+      );
+      return;
+    }
+    apply({ ...criteria, code, match });
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    findCode(draftCode.trim());
+    const code = draftCode.trim();
+    findCode(code, code === criteria.code ? criteria.match : undefined);
   }
 
   function submitRange(event: FormEvent) {
@@ -227,9 +277,13 @@ export function JournalPage({
   }
 
   function updateFilters(filters: Filters) {
+    savedList.current = undefined;
     apply({ code: "", filters });
   }
 
+  const visibleRecords = page?.linked?.length
+    ? [...page.records, ...page.linked].sort((a, b) => b.time - a.time)
+    : (page?.records ?? []);
   const formatter = new Intl.DateTimeFormat(lang, {
     dateStyle: "short",
     timeStyle: "medium",
@@ -349,7 +403,7 @@ export function JournalPage({
                   aria-live="polite"
                 >
                   {t("admin.journal.loaded", {
-                    count: number.format(page.records.length),
+                    count: number.format(visibleRecords.length),
                   })}
                 </span>
               ) : null}
@@ -372,7 +426,15 @@ export function JournalPage({
                   {criteria.code}
                 </code>
                 <span className="text-muted-foreground">
-                  {t("admin.journal.allRetainedScope")}
+                  {criteria.match
+                    ? t(
+                        criteria.match === "runId"
+                          ? "admin.journal.id.run"
+                          : "admin.journal.id.command",
+                      ) +
+                      " · " +
+                      labels("byScope", lang)
+                    : t("admin.journal.allRetainedScope")}
                 </span>
               </div>
               <Button
@@ -517,6 +579,37 @@ export function JournalPage({
             </form>
           ) : null}
         </div>
+        {criteria.code && page && visibleRecords.length > 1 ? (
+          <JournalSummary records={visibleRecords} />
+        ) : null}
+        {page?.faults?.length ? (
+          <div
+            role="alert"
+            className="space-y-1 border-b border-border p-3 text-ui-body"
+          >
+            {page.faults.map((fault) => (
+              <p key={fault}>
+                {labels("fault." + fault, lang) ??
+                  labels("unavailableHelp", lang)}
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {page?.incompleteLinks && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("incompleteLinks", lang)}
+          </p>
+        )}
+        {page?.unindexed && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("incomplete", lang)}
+          </p>
+        )}
+        {page?.cursorExpired && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("cursorHelp", lang)}
+          </p>
+        )}
         {hasLoss ? (
           <div
             role="status"
@@ -530,6 +623,7 @@ export function JournalPage({
               <p className="font-medium text-(--chip-warning)">
                 {t("admin.journal.partial")}
               </p>
+              <p>{labels("gap", lang)}</p>
               {apiLost > 0 ? (
                 <p>
                   {t("admin.journal.apiRecordsMissing", {
@@ -581,7 +675,16 @@ export function JournalPage({
                 aria-hidden
               />
               <div className="min-w-0 space-y-2">
-                <p>{t("admin.journal.unavailable")}</p>
+                <p>
+                  {unavailable.invalidCursor
+                    ? labels("cursorHelp", lang)
+                    : t("admin.journal.unavailable")}
+                </p>
+                {!unavailable.invalidCursor && (
+                  <p className="text-ui-meta text-muted-foreground">
+                    {labels("unavailableHelp", lang)}
+                  </p>
+                )}
                 {page ? (
                   <p className="text-ui-meta text-muted-foreground">
                     {t("admin.journal.previousResults")}
@@ -627,6 +730,11 @@ export function JournalPage({
                     : "admin.journal.tryFilters",
                 )}
               </p>
+              {criteria.code && (
+                <p className="mt-1 text-ui-meta text-muted-foreground">
+                  {labels("missingHelp", lang)}
+                </p>
+              )}
               {criteria.code && page.storage.oldestAt !== null ? (
                 <p className="mt-1 text-ui-meta text-muted-foreground">
                   {t("admin.journal.availableRange")}{" "}
@@ -641,7 +749,7 @@ export function JournalPage({
         ) : null}
         {page?.records.length ? (
           <ul className="divide-y divide-border" aria-busy={busy}>
-            {page.records.map((record) => (
+            {visibleRecords.map((record) => (
               <JournalRecordRow
                 key={record.id}
                 record={record}
@@ -654,8 +762,14 @@ export function JournalPage({
                 }
                 activeCode={criteria.code}
                 onNearby={showNearby}
-                onFind={(code) => {
-                  findCode(code);
+                onFind={(code, match) => {
+                  if (!criteria.code)
+                    savedList.current = {
+                      page,
+                      query: activeQuery.current,
+                      rowId: record.id,
+                    };
+                  findCode(code, match);
                   recordsHeading.current?.focus();
                 }}
                 busy={busy}

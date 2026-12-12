@@ -115,7 +115,13 @@ export function createJournalServer(
           json(
             res,
             200,
-            query.owner !== undefined ? page : { ...page, rejected },
+            query.owner !== undefined
+              ? page
+              : {
+                  ...page,
+                  rejected,
+                  ...(faults.size ? { faults: [...faults] } : {}),
+                },
           );
         } catch {
           noteFault("read", true);

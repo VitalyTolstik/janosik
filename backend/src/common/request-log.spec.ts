@@ -1,6 +1,8 @@
 import type { Response } from "express";
 import {
   buildRequestLogEntry,
+  markRequestLog,
+  commandContext,
   isHeldReadyPoll,
   operationOf,
   sanitizeRequestPath,
@@ -244,4 +246,31 @@ describe("buildRequestLogEntry", () => {
     expect(anonymous.actorType).toBe("anonymous");
     expect(anonymous.actorId).toBeUndefined();
   });
+});
+
+it("keeps typed preconditions on command errors and takes retry delay from the actual response", () => {
+  const id = "56b434ca-c123-48fb-b60c-a8508457d730";
+  const res = response(409);
+  markRequestLog(res, {
+    action: "card.move",
+    context: commandContext(id, { ["card:" + id]: 6 }),
+  });
+  markRequestLog(
+    res,
+    { code: "version_conflict", context: { currentVersion: 7 } },
+    true,
+  );
+  expect(buildRequestLogEntry(request(), res, 0)).toMatchObject({
+    action: "card.move",
+    code: "version_conflict",
+    context: { cardId: id, expectedVersion: 6, currentVersion: 7 },
+  });
+  expect(commandContext("not-a-safe-id")).toEqual({});
+  expect(
+    buildRequestLogEntry(request(), response(429, { "Retry-After": "42" }), 0)
+      .context?.retryAfter,
+  ).toBe(42);
+  expect(
+    buildRequestLogEntry(request(), response(503), 0).context?.retryAfter,
+  ).toBeUndefined();
 });

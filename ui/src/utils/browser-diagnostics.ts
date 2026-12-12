@@ -1,10 +1,40 @@
 import {
   BROWSER_JOURNAL_EVENTS,
   type BrowserJournalEvent,
+  browserSection,
+  type BrowserSection,
 } from "@janosik/shared";
+import { APP_BASE } from "./app-path";
 import { version } from "../../package.json";
 
+function currentSection(): BrowserSection {
+  const { pathname } = window.location;
+  const path = (
+    pathname.startsWith(APP_BASE)
+      ? pathname.slice(APP_BASE.length)
+      : pathname.slice(1)
+  ).split("/")[0];
+  if (path === "s") return "share";
+  if (
+    path === "board" &&
+    new URLSearchParams(window.location.search).has("account")
+  )
+    return "account";
+  if (
+    [
+      "login",
+      "register",
+      "forgot-password",
+      "reset-password",
+      "verify-email",
+    ].includes(path)
+  )
+    return "auth";
+  return browserSection(path) ?? "app";
+}
+
 type Incident = {
+  section?: BrowserSection;
   requestId: string;
   event: BrowserJournalEvent;
   release: string;
@@ -15,7 +45,7 @@ const STORAGE_KEY = "janosik-browser-diagnostics";
 const MAX_PENDING = 16;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const eventNames = new Set<string>(BROWSER_JOURNAL_EVENTS);
-const recent = new Map<BrowserJournalEvent, { id: string; at: number }>();
+const recent = new Map<string, { id: string; at: number }>();
 const causeIds = new WeakMap<object, Map<BrowserJournalEvent, string>>();
 type DropReport = { lossId: string; dropped: number };
 
@@ -71,7 +101,16 @@ function restorePending() {
     const { incidents, dropped, report } = state as Record<string, unknown>;
     return {
       incidents: Array.isArray(incidents)
-        ? incidents.filter(validIncident).slice(-MAX_PENDING)
+        ? incidents
+            .filter(validIncident)
+            .slice(-MAX_PENDING)
+            .map(({ event, requestId, section, release, queuedAt }) => ({
+              event,
+              requestId,
+              section: browserSection(section),
+              release,
+              queuedAt,
+            }))
         : [],
       dropped: readCount(dropped),
       report: readReport(report),
@@ -147,7 +186,9 @@ export function recordBrowserIncident(
     const existing = codes.get(event);
     if (existing) return existing;
   }
-  const previous = recent.get(event);
+  const section = currentSection();
+  const group = section + "." + event;
+  const previous = recent.get(group);
   const now = Date.now();
   if (!codes && deduplicate && previous && now - previous.at < 10_000)
     return previous.id;
@@ -155,13 +196,13 @@ export function recordBrowserIncident(
   if (!id) return undefined;
   const requestId = `web_${id}`;
   if (codes) codes.set(event, requestId);
-  else recent.set(event, { id: requestId, at: now });
+  else recent.set(group, { id: requestId, at: now });
   expirePending(now);
   if (pending.length === MAX_PENDING) {
     pending.splice(pending[0] === sendingIncident ? 1 : 0, 1);
     markDropped();
   }
-  pending.push({ requestId, event, release: version, queuedAt: now });
+  pending.push({ requestId, event, section, release: version, queuedAt: now });
   persistPending();
   void flushBrowserIncidents();
   return requestId;
@@ -189,6 +230,7 @@ async function flushBrowserIncidents(): Promise<void> {
         event: next.event,
         release: next.release,
         occurredAt: next.queuedAt,
+        section: browserSection(next.section),
       };
   if (!payload) return;
   inFlight = true;

@@ -10,7 +10,11 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { Throttle } from "@nestjs/throttler";
-import { BROWSER_JOURNAL_EVENTS, type JournalEntry } from "@janosik/shared";
+import {
+  BROWSER_JOURNAL_EVENTS,
+  browserSection,
+  type JournalEntry,
+} from "@janosik/shared";
 import { JournalService } from "./journal.service";
 
 const events = new Set<string>(BROWSER_JOURNAL_EVENTS);
@@ -69,7 +73,9 @@ export class BrowserDiagnosticsController {
       body.occurredAt <= now + 5 * 60 * 1000
         ? body.occurredAt
         : undefined;
+    const section = browserSection(body.section);
     const entry: Omit<JournalEntry, "source"> = {
+      ...(section ? { context: { section } } : {}),
       event: body.event,
       requestId: body.requestId,
       release: body.release,

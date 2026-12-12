@@ -36,7 +36,7 @@ import {
   normalizeIdempotencyKey,
 } from "@/common/idempotency.service";
 import { MembershipGuard } from "@/common/membership.guard";
-import { markRequestLog } from "@/common/request-log";
+import { commandContext, markRequestLog } from "@/common/request-log";
 import { env } from "@/config/env";
 import { sseHardLimitBytes } from "@/realtime/sse-frames";
 import { CommandsService } from "./commands.service";
@@ -84,6 +84,7 @@ export class CommandsController {
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CommandResponse> {
     markRequestLog(res, {
+      context: commandContext(dto.action.cardId, dto.ifMatchVersions),
       commandId: dto.commandId,
       action: commandLogAction(dto.action.type, "commands.create"),
     });
@@ -157,6 +158,10 @@ export class CommandsController {
   ): Promise<CommandBatchResponse> {
     const single = dto.commands.length === 1 ? dto.commands[0] : undefined;
     markRequestLog(res, {
+      context: {
+        batchSize: dto.commands.length,
+        ...commandContext(single?.action.cardId, single?.ifMatchVersions),
+      },
       commandId: single?.commandId,
       action: commandLogAction(single?.action.type, "commands.batch"),
     });

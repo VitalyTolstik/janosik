@@ -2,6 +2,8 @@ import { Injectable, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import { isJournalTransfer, journalOperation } from "./journal-operation";
+import type { JournalContext } from "@janosik/shared";
+import { journalObjectId } from "./card-lookup-miss";
 import { JournalService } from "./journal.service";
 import { env } from "@/config/env";
 import type {
@@ -33,6 +35,7 @@ export interface RequestLogEntry {
   commandId?: string;
   action?: string;
   code?: string;
+  context?: JournalContext;
   journalEvent?: string;
   journalOwner?: string;
   journalLevel?: "info" | "warn" | "error";
@@ -59,6 +62,7 @@ export interface LoggedRequest extends Request, RateLimitedRequest {
 }
 
 type ResponseDiagnostics = {
+  context?: JournalContext;
   commandId?: string;
   action?: string;
   code?: string;
@@ -72,18 +76,53 @@ export function markRequestLog(
   fields: ResponseDiagnostics,
   fallback = false,
 ): void {
-  if (response)
-    responseDiagnostics.set(response, {
-      ...fields,
-      ...responseDiagnostics.get(response),
-      ...(fallback ? {} : fields),
-    });
+  if (!response) return;
+  const previous = responseDiagnostics.get(response);
+  const [base, next] = fallback ? [fields, previous] : [previous, fields];
+  responseDiagnostics.set(response, {
+    ...base,
+    ...next,
+    ...(base?.context || next?.context
+      ? { context: { ...base?.context, ...next?.context } }
+      : {}),
+  });
+}
+
+/** Only persist a typed card reference and its own precondition, never the action. */
+export function commandContext(
+  target: unknown,
+  versions?: Record<string, number>,
+): JournalContext {
+  const cardId =
+    typeof target === "string" ? journalObjectId(target) : undefined;
+  if (!cardId) return {};
+  const expectedVersion = versions?.["card:" + cardId];
+  return {
+    cardId,
+    ...(typeof expectedVersion === "number" &&
+    Number.isSafeInteger(expectedVersion) &&
+    expectedVersion >= 0
+      ? { expectedVersion }
+      : {}),
+  };
 }
 
 export function isFrontendRecovery(response: object): boolean {
   return responseDiagnostics.get(response)?.action === "frontend.gateway";
 }
 
+function cardReadOperation(template: unknown): JournalContext["operation"] {
+  switch (template) {
+    case "/api/v1/boards/:id/cards/:cardId":
+      return "byId";
+    case "/api/v1/boards/:id/cards/by-key/:issueKey":
+      return "byKey";
+    case "/api/v1/boards/:id/cards":
+      return "cardsList";
+    default:
+      return undefined;
+  }
+}
 const MAX_RECENT = 200;
 const SHARE_TOKEN_PATH = /(\/share\/)[^/?#]+/;
 const BOARD_PATH = /^\/api\/v1\/(?:admin\/)?boards\/([^/]+?)(?:\/|$)/;
@@ -196,6 +235,26 @@ export function buildRequestLogEntry(
     actorType,
     ...responseDiagnostics.get(response),
   };
+  const cardOperation =
+    entry.method === "GET" ? cardReadOperation(request.route?.path) : undefined;
+  if (
+    request.boardMembership?.boardId ||
+    entry.context ||
+    cardOperation ||
+    entry.status >= 400 ||
+    entry.code ||
+    disconnected ||
+    entry.journalLevel
+  ) {
+    const retry = String(response.getHeader("Retry-After") ?? "");
+    entry.context = {
+      ...entry.context,
+      operation: cardOperation,
+      actor: actorType,
+      boardId: journalObjectId(request.boardMembership?.boardId),
+      retryAfter: /^\d{1,8}$/.test(retry) ? Number(retry) : undefined,
+    };
+  }
   entry.journalEvent = journalOperation(request.route?.path, entry.method);
   if (isJournalTransfer(entry.journalEvent) && !entry.code) {
     if (disconnected) {
@@ -323,6 +382,7 @@ export class RequestLogService {
       !(entry.status < 400 && entry.path.startsWith("/api/v1/health"))
     ) {
       this.journal?.push({
+        context: entry.context,
         level,
         event,
         requestId: entry.requestId,

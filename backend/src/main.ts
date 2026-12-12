@@ -56,7 +56,7 @@ async function bootstrap(): Promise<void> {
   });
 }
 
-void bootstrap().catch((error: unknown) => {
+void bootstrap().catch(async (error: unknown) => {
   if (env.NODE_ENV !== "production") console.error(error);
   else
     console.error(
@@ -67,5 +67,16 @@ void bootstrap().catch((error: unknown) => {
         runId: process.env.JANOSIK_BOOT_ID,
       }),
     );
+  // Bootstrap can fail before the DI container exists. Keep stderr as the
+  // fallback and send only fixed metadata using the bounded transport.
+  const journal = new JournalService();
+  journal.push({
+    event: "runtime.api",
+    code: "api_start_failed",
+    level: "error",
+    release: process.env.GIT_COMMIT,
+    runId: process.env.JANOSIK_BOOT_ID,
+  });
+  await journal.flush().catch(() => undefined);
   process.exit(1);
 });

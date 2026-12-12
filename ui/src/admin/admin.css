@@ -330,9 +330,9 @@
     width: var(--admin-sidebar-sheet-width);
     transform: translateX(-102%);
     transition: transform 180ms ease;
-    box-shadow: 24px 0 60px rgb(0 0 0 / 0.35);
   }
   .admin-app[data-mobile-open="true"] .admin-sidebar {
+    box-shadow: 24px 0 60px rgb(0 0 0 / 0.35);
     transform: translateX(0);
   }
   .admin-main {
