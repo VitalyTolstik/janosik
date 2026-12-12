@@ -264,7 +264,6 @@ export function CommentHistoryDialog({
           // previously loaded body on screen after the server refuses it.
           markGone();
           setRequestId(failureRequestId(error));
-          setRequestId(failureRequestId(error));
           return;
         }
         statusRef.current = "error";
