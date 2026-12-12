@@ -45,6 +45,7 @@ export function JournalRecordRow({
     t,
     lang,
   );
+  const fallbackEvent = event === labels("service", lang);
   const status = record.status;
   const occurredAt = record.occurredAt ?? record.time;
   const source =
@@ -117,6 +118,11 @@ export function JournalRecordRow({
             <span className="min-w-0 text-ui-body font-medium [overflow-wrap:anywhere]">
               {event}
             </span>
+            {fallbackEvent && (
+              <code className="min-w-0 text-ui-meta text-muted-foreground [overflow-wrap:anywhere]">
+                {record.event}
+              </code>
+            )}
             {record.level !== "info" ? (
               <Badge
                 variant={
@@ -189,7 +195,7 @@ export function JournalRecordRow({
                 </dd>
               </div>
             ))}
-            {event !== record.event ? (
+            {!fallbackEvent && event !== record.event ? (
               <div className="min-w-0">
                 <dt className="text-muted-foreground">
                   {t("admin.journal.eventType")}
