@@ -90,14 +90,16 @@ test.describe("comment edit history at 390 px", () => {
     const trigger = row.getByTestId("comment-edited");
     await expect(trigger).toBeVisible();
     const triggerBox = await trigger.boundingBox();
+    // Chromium can report 43.999996 for a 44px target at a fractional offset.
+    const minTouchTarget = 44 - 0.0001;
     expect(
       triggerBox?.width ?? 0,
       "edited trigger width",
-    ).toBeGreaterThanOrEqual(44);
+    ).toBeGreaterThanOrEqual(minTouchTarget);
     expect(
       triggerBox?.height ?? 0,
       "edited trigger height",
-    ).toBeGreaterThanOrEqual(44);
+    ).toBeGreaterThanOrEqual(minTouchTarget);
 
     await trigger.click();
     const dialog = commentHistory(page);
