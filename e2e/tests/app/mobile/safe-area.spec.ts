@@ -1,7 +1,11 @@
 import { type Locator, type Page } from "@playwright/test";
 
 import { expect, test, type BoardFixture } from "@/fixtures/board.js";
-import { expectNoPageOverflow } from "@/helpers/touch.js";
+import {
+  expectInsideViewport,
+  expectNoOwnOverflow,
+  expectNoPageOverflow,
+} from "@/helpers/touch.js";
 
 /**
  * TASK-177.18 (U-07): mobile safe-area opt-in and card-label readability.
@@ -14,11 +18,14 @@ import { expectNoPageOverflow } from "@/helpers/touch.js";
  * they can never sit on top of a label chip. 1440 px is the desktop control.
  */
 
-async function seededCard(page: Page, board: BoardFixture) {
+async function seededCard(page: Page, board: BoardFixture, dueDate?: number) {
   const todo = await board.column("Todo");
   const labelId = await board.label("Design", "blue");
   const cardId = await board.card(todo, "Safe-area card");
   await board.command({ type: "SET_CARD_LABEL", cardId, labelId, on: true });
+  if (dueDate !== undefined) {
+    await board.command({ type: "SET_CARD_DUE_DATE", cardId, dueDate });
+  }
   await board.open(page);
 
   const title = page
@@ -89,6 +96,77 @@ async function expectOutsideActions(
     ).toBe(false);
   }
 }
+
+test.describe("Labelled card deadlines", () => {
+  test.use({ timezoneId: "UTC", reducedMotion: "reduce" });
+
+  test.describe("touch", () => {
+    test.use({ hasTouch: true, isMobile: true });
+    for (const lang of ["en", "ru"]) {
+      test(`keeps the full deadline clear of the touch menu (${lang})`, async ({
+        board,
+        page,
+      }) => {
+        await page.emulateMedia({
+          colorScheme: lang === "ru" ? "dark" : "light",
+        });
+        const { card, labels, chip } = await seededCard(
+          page,
+          board,
+          Date.UTC(2030, 11, 19, 23, 45),
+        );
+        if (lang === "ru") await page.goto(new URL("?lng=ru", page.url()).href);
+        const badge = card.getByTestId("card-due-badge");
+        const menu = card.getByTestId("board-card-actions");
+        await expect(badge).toHaveText(
+          lang === "ru" ? /19 дек\.? · 23:45/ : /Dec 19 · 11:45\s?PM/,
+        );
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [320, 375, 390, 480, 640, 768]) {
+          await test.step(`${width} px`, async () => {
+            await page.setViewportSize({ width, height: 844 });
+            await expectLabelInsideLane(labels, chip);
+            await expectInsideViewport(badge, "deadline");
+            await expectNoOwnOverflow(badge, "deadline");
+            const [date, button] = await Promise.all([
+              badge.boundingBox(),
+              menu.boundingBox(),
+            ]);
+            if (!date || !button) throw new Error("Missing deadline or menu");
+            expect(date.x + date.width).toBeLessThanOrEqual(button.x);
+            expect(button.width).toBeGreaterThanOrEqual(44);
+            expect(button.height).toBeGreaterThanOrEqual(44);
+            // The right end of the time used to open the menu.
+            await badge.tap({
+              position: { x: date.width - 4, y: date.height / 2 },
+              trial: true,
+            });
+          });
+        }
+        await menu.tap();
+        await expect(page.getByTestId("card-context-menu")).toBeVisible();
+      });
+    }
+  });
+
+  test("keeps the full deadline clear of desktop actions at 1440 px", async ({
+    page,
+    board,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { card, labels, chip } = await seededCard(
+      page,
+      board,
+      Date.UTC(2030, 11, 19, 23, 45),
+    );
+    await card.hover();
+    await expectLabelInsideLane(labels, chip);
+    const badge = card.getByTestId("card-due-badge");
+    await expect(badge).toHaveText(/Dec 19 · 11:45\s?PM/);
+    await expectNoOwnOverflow(badge, "desktop deadline");
+    await badge.click({ trial: true });
+  });
+});
 
 test.describe("390 px touch", () => {
   test.use({

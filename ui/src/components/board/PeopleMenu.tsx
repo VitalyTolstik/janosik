@@ -163,7 +163,7 @@ export function PeopleMenu() {
       </Tooltip>
       <DropdownMenuContent
         align="start"
-        className="w-64"
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 overflow-y-auto overscroll-contain"
         onCloseAutoFocus={(event) => {
           const selection = pendingSelection.current;
           if (selection === null) return;
@@ -253,7 +253,7 @@ function PeoplePresenceRow({
   return (
     <DropdownMenuItem
       data-testid="people-presence-row"
-      className="max-lg:h-11"
+      className="max-lg:min-h-11"
       onSelect={() => onOpen(person.id)}
     >
       <UserAvatar
@@ -264,7 +264,7 @@ function PeoplePresenceRow({
         avatarPath={person.avatarPath ?? member?.avatarPath}
         size="sm"
       />
-      <span className="min-w-0 flex-1 break-words" title={name}>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" title={name}>
         <BreakableText text={name} />
       </span>
       {isMe ? (

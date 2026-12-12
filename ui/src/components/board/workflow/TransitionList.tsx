@@ -107,7 +107,7 @@ export function TransitionList({
         role="list"
         aria-label={heading}
         onKeyDown={onKeyDown}
-        className="flex flex-col gap-[3px]"
+        className="@container/transitions flex flex-col gap-[3px]"
         data-testid={`${testIdPrefix}-rules`}
       >
         {destinations.map((column) => {
@@ -160,15 +160,15 @@ export function TransitionList({
                 onClick={() => {
                   if (transition) onSelect(transition.id);
                 }}
-                className="flex min-w-0 flex-1 items-center gap-[7px] rounded-md px-[7px] py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover max-md:gap-1.5"
+                className="grid min-w-0 flex-1 grid-cols-[7px_minmax(0,1fr)] items-center gap-x-[7px] gap-y-1 rounded-md px-[7px] py-2 text-left @min-[420px]/transitions:flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
               >
                 <ColumnDot color={accent} size={7} />
-                <span className="shrink-0 whitespace-nowrap text-ui-label font-semibold leading-4 text-foreground">
+                <span className="min-w-0 text-ui-label font-semibold leading-4 text-foreground [overflow-wrap:anywhere] @min-[420px]/transitions:max-w-1/2">
                   {column.title}
                 </span>{" "}
                 <span
                   className={cn(
-                    "shrink-0 rounded-[3px] px-1 py-px text-ui-micro leading-4",
+                    "col-start-2 max-w-full shrink-0 justify-self-start rounded-[3px] px-1 py-px text-ui-micro leading-4 [overflow-wrap:anywhere]",
                     direction === "forward"
                       ? "bg-success/15 text-(--chip-green)"
                       : "bg-warning/15 text-(--chip-warning)",
@@ -176,7 +176,7 @@ export function TransitionList({
                 >
                   {directionLabel}
                 </span>{" "}
-                <span className="ml-auto hidden min-w-0 truncate text-right text-ui-meta leading-4 text-muted-foreground md:block">
+                <span className="ml-auto hidden min-w-0 truncate text-right text-ui-meta leading-4 text-muted-foreground @min-[420px]/transitions:block">
                   {transition ? (
                     <>
                       {summary}
@@ -203,7 +203,7 @@ export function TransitionList({
                     column: column.title,
                   })}
                   data-testid={`${testIdPrefix}-row-switch-${column.id}`}
-                  className="max-lg:before:absolute max-lg:before:-inset-[13px] max-lg:before:rounded-full max-lg:before:content-['']"
+                  className="max-lg:before:absolute max-lg:before:-inset-x-[7px] max-lg:before:-inset-y-[13px] max-lg:before:rounded-full max-lg:before:content-['']"
                   onCheckedChange={(checked) =>
                     onToggle(transition.id, checked)
                   }

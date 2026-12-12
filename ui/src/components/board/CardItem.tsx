@@ -292,6 +292,9 @@ function CardItemView({
   // the labels row. Reserve its lane there so no chip sits under the control.
   const showEmptyAssignee = canAssignHere && card.assigneeId === undefined;
 
+  const showCardActions =
+    !!onClick && !readOnly && !isDragging && !selectionMode;
+
   function cardFace(open: (anchor?: Element | null) => void) {
     return (
       <article
@@ -371,13 +374,7 @@ function CardItemView({
           (selectionMode || selected) && "pl-9 max-lg:pl-12",
           selected &&
             "border-primary/70 bg-primary/5 ring-1 ring-inset ring-primary/40",
-          onClick &&
-            !readOnly &&
-            !isDragging &&
-            !selectionMode &&
-            (compact
-              ? "no-hover:pr-12"
-              : "no-hover:[&_[data-testid=card-title]]:pr-11"),
+          compact && showCardActions && "no-hover:pr-12",
           entering && "animate-card-in",
           isDragging && "opacity-40",
           isCursor && "border-primary ring-2 ring-primary/60",
@@ -643,7 +640,13 @@ function CardItemView({
             {/* First two lines: the title. A labelled card keeps the due badge
           beside it so the label chips get a full-width line of their own;
           unlabelled cards keep the original second due row. */}
-            <div className="flex min-h-10 shrink-0 items-start gap-2">
+            <div
+              className={cn(
+                "flex min-h-10 shrink-0 items-start gap-2",
+                // The touch menu reaches into both the title and due badge row.
+                showCardActions && "no-hover:pr-11",
+              )}
+            >
               {/* `overflow-wrap:anywhere` (not just break-words) so a pasted URL
             can't blow out the tile's intrinsic width. The full text stays in
             the accessibility tree and a native `title` tooltip surfaces it,
@@ -811,7 +814,7 @@ function CardItemView({
             ) : null}
           </>
         )}
-        {onClick && !readOnly && !isDragging && !selectionMode ? (
+        {showCardActions ? (
           <button
             type="button"
             data-testid="board-card-actions"
