@@ -518,6 +518,7 @@ const TOUCH_PREFIXES = new Set([
   "board",
   "column",
   "card",
+  "epic",
   "label",
   "checklist",
   "checklistItem",

@@ -350,6 +350,79 @@ describe("useUndoHistory — keyboard shortcuts (T-1)", () => {
 });
 
 describe("useUndoHistory — overlapping presses in server mode", () => {
+  it.each(["undo", "redo"] as const)(
+    "never transfers queued %s to a newly active board",
+    async (direction) => {
+      const { boardReducer } = await import("@janosik/shared");
+      let active = "b-1";
+      let boards = [makeBoard(), { ...makeBoard(), id: "b-2" }];
+      const getBoard = (id: string) => boards.find((b) => b.id === id)!;
+      const apply = (action: BoardAction) => {
+        boards = boardReducer(boards, action);
+      };
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let delayed = false;
+      const send = vi.fn(async (_id: string, _action: BoardAction) => {
+        if (delayed) await gate;
+        return { ok: true as const, versions: {}, seq: 1 };
+      });
+      const { result } = renderHook(() =>
+        useUndoHistory({
+          getBoard,
+          getActiveBoardId: () => active,
+          apply,
+          send,
+        }),
+      );
+      act(() => {
+        for (const id of ["b-1", "b-2"]) {
+          for (const [index, title] of ["One", "Two"].entries()) {
+            const before = getBoard(id);
+            const action = { ...renameBoard(title, index + 1), boardId: id };
+            apply(action);
+            result.current.record(id, before, action);
+          }
+        }
+      });
+      if (direction === "redo") {
+        // Both stacks must actually have redo entries at the time of the
+        // switch, otherwise reading the wrong stack could silently pass.
+        for (const id of ["b-1", "b-2"]) {
+          active = id;
+          await act(async () => {
+            result.current.undo();
+          });
+          await act(async () => {
+            result.current.undo();
+          });
+        }
+        send.mockClear();
+      }
+      active = "b-1";
+      delayed = true;
+      act(() => {
+        result.current[direction]();
+        result.current[direction]();
+        active = "b-2";
+      });
+      await act(async () => {
+        release();
+        await gate;
+      });
+      expect(send.mock.calls.map(([id]) => id)).toEqual(["b-1"]);
+      expect(getBoard("b-2").title).toBe(
+        direction === "undo" ? "Two" : "Alpha",
+      );
+      await act(async () => {
+        result.current[direction]();
+      });
+      expect(getBoard("b-2").title).toBe("One");
+    },
+  );
+
   it("serializes undo runs: the next press waits for the previous answer", async () => {
     const { boardReducer } = await import("@janosik/shared");
     const state = { current: makeBoard() };

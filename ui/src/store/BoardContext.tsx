@@ -1404,14 +1404,19 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         const settledBoard = stateRef.current.find(
           (entry) => entry.id === boardId,
         );
+        // A restore uses the row actually deleted, which can be newer
+        // than the optimistic inverse even when the detail was loaded.
         if (
-          settledBoard !== undefined &&
-          affectsBlockedFacts(settledBoard, action)
+          action.type === "RESTORE_EPIC" ||
+          (settledBoard !== undefined &&
+            affectsBlockedFacts(settledBoard, action))
         ) {
           refetchWantedRef.current.add(boardId);
           drainRefetchRef.current(boardId);
         }
       } else if (outcome.uncertainCommandId === undefined) {
+        if (outcome.failure.kind === "version")
+          refetchWantedRef.current.add(boardId);
         realtimeRef.current?.settled(boardId);
       }
       if (outcome.ok || outcome.uncertainCommandId === undefined) {
@@ -2218,6 +2223,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       };
       let stale = false;
       switch (action.type) {
+        case "RESTORE_EPIC":
+          // Catch-up may replay the original optimistic payload.
+          stale = true;
+          break;
         case "DELETE_CARD":
         case "ARCHIVE_CARD":
         case "UNARCHIVE_CARD":
@@ -2735,6 +2744,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           ) {
             showFailure(outcome.failure, scoped.type);
           }
+          if (
+            scoped.type === "UNARCHIVE_CARD" &&
+            outcome.failure.kind === "version"
+          )
+            scheduleRefetch(boardId);
           realtimeRef.current?.settled(boardId);
           drainRefetch(boardId);
         }
@@ -2800,6 +2814,17 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         const result = runDispatch(next, opts);
         return result === undefined ? true : result;
       };
+      // A quick undo must wait for the originating write's version. Once
+      // enqueued the inverse would otherwise carry an empty or old guard.
+      if (
+        serverMode &&
+        (action.type === "UPDATE_EPIC" ||
+          action.type === "SET_EPIC_STATUS" ||
+          action.type === "ADD_EPIC" ||
+          action.type === "DELETE_EPIC")
+      ) {
+        return runDispatch(action, opts, beginHistoryGate(boardId));
+      }
       // Rolling-deploy fallback: an older server has no response preimage,
       // so snapshot the deprecated read just before sending. On a new server
       // the locked response snapshot overwrites this seed. The undo gate is

@@ -489,6 +489,13 @@ export function textEntityKey(
   const id = (key: string): string | null =>
     typeof record[key] === "string" ? (record[key] as string) : null;
   switch (action.type) {
+    case "UPDATE_EPIC":
+    case "DELETE_EPIC":
+    case "SET_EPIC_STATUS":
+      return `epic:${action.epicId}`;
+    case "RESTORE_EPIC":
+    case "ADD_EPIC":
+      return `epic:${action.epic.id}`;
     case "UPDATE_CARD": {
       const cardId = id("cardId");
       return cardId === null ? null : `card:${cardId}`;
