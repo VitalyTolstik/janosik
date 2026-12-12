@@ -1098,6 +1098,32 @@ describe("Agent runs and rollback (e2e)", () => {
     await retireColumn(columnId);
   });
 
+  it("allows an admin to revert a member agent's cross-column recovery", async () => {
+    const source = await createColumn("Archive source");
+    const target = await createColumn("Restore here");
+    const cardId = await createCard(source);
+    await command("ARCHIVE_CARD", { cardId }).expect(200);
+    const original = (await aggregate()).cards[cardId];
+    const agent = await createToken("restore-agent", memberSession, "worker");
+    const response = await batch(
+      [
+        { action: { type: "UNARCHIVE_CARD", cardId, columnId: target } },
+        { action: { type: "UPDATE_CARD", cardId, title: "Now active" } },
+      ],
+      { token: agent.token },
+    ).expect(200);
+    const runId = (response.body as CommandBatchResponse).runId!;
+    expect((await preview(runId).expect(200)).body.canRevert).toBe(true);
+    await revert(runId).expect(200);
+    expect((await aggregate()).cards[cardId]).toMatchObject({
+      title: original.title,
+      archivedAt: original.archivedAt,
+      archivedFromColumnId: source,
+    });
+    await retireColumn(target);
+    await retireColumn(source);
+  });
+
   it("blocks a revert on a later edit and applies nothing", async () => {
     const columnId = await createColumn("Conflict");
     const cardId = randomUUID();

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -6,9 +7,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { api } from "@/api/client";
 import { BoardSection } from "@/components/BoardSection";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
@@ -19,7 +22,8 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { I18nProvider } from "@/i18n";
-import { BoardProvider } from "@/store/BoardContext";
+import { BoardProvider, useBoard } from "@/store/BoardContext";
+import { FakeServer } from "@/test/fake-server";
 
 /**
  * Render test for the main board: with an empty localStorage the app falls
@@ -42,7 +46,7 @@ function RouteProbe() {
   );
 }
 
-function renderBoard(initialRoute = "/") {
+function renderBoard(initialRoute = "/", probe?: ReactNode) {
   return render(
     <ThemeProvider>
       <BoardBackgroundProvider>
@@ -62,6 +66,7 @@ function renderBoard(initialRoute = "/") {
                       <BoardSection />
                     </BoardWorkspace>
                     <RouteProbe />
+                    {probe}
                   </BoardProvider>
                 </MemoryRouter>
               </TooltipProvider>
@@ -140,10 +145,143 @@ function boardWithDueCard(): string {
   ]);
 }
 
+async function fillLabeledDraft(view: string) {
+  if (view === "table") {
+    await openTableView();
+    fireEvent.click(screen.getByTestId("table-add-card"));
+  } else if (view === "day") {
+    await openCalendarView();
+    fireEvent.click(
+      document.querySelector(`[data-date="${todayKey()}"]`) as Element,
+    );
+  } else {
+    fireEvent.click(
+      document.querySelector('[data-composer-trigger="col-1"]') as Element,
+    );
+  }
+  const input = screen.getByPlaceholderText(/Enter a title for this card/);
+  const picker = within(
+    screen.getByTestId(
+      view === "board" ? "composer-labels" : `${view}-composer-labels`,
+    ),
+  );
+  fireEvent.change(input, { target: { value: "Keep my draft" } });
+  fireEvent.click(picker.getByRole("button", { name: "Design" }));
+  fireEvent.click(picker.getByRole("button", { name: "Urgent" }));
+  return input;
+}
+
+describe("card creation with a stale label on the server", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
+    api.clearAccessToken();
+    api.onAuthLost = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each(["board", "table", "day"])(
+    "keeps the %s draft after a delayed 400 and retries only the available labels",
+    async (view) => {
+      const server = new FakeServer(JSON.parse(boardWithLabels()));
+      vi.stubGlobal("fetch", server.handle);
+      renderBoard("/board/board-view");
+      await screen.findByText("Dated card", {}, { timeout: 15_000 });
+      const input = await fillLabeledDraft(view);
+      const send = api.sendCommand.bind(api);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const commands = vi
+        .spyOn(api, "sendCommand")
+        .mockImplementationOnce(async (...args) => {
+          await gate;
+          return send(...args);
+        });
+      server.advanceRevision("board-view", (board) => ({
+        ...board,
+        labels: board.labels.filter((label) => label.id !== "l-design"),
+      }));
+      server.failNextCommand(400, { field: "action.labelIds[0]" });
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() => expect(commands).toHaveBeenCalledTimes(1));
+      expect(input).toHaveValue("Keep my draft");
+      expect(screen.queryByTestId("toast")).toBeNull();
+      expect(screen.queryByDisplayValue("Keep my draft")).toBe(input);
+      await act(async () => release());
+      expect(await screen.findByTestId("toast")).toHaveTextContent(
+        /label is no longer available/,
+      );
+      expect(input).toHaveValue("Keep my draft");
+      expect(input).toBeInTheDocument();
+      expect(commands).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("The server rejected the change")).toBeNull();
+      expect(
+        screen.queryByText("Keep my draft", { ignore: "textarea" }),
+      ).toBeNull();
+
+      fireEvent.keyDown(input, { key: "Enter" });
+      const actions = () =>
+        commands.mock.calls.map(([, request]) => request.action);
+      await waitFor(() =>
+        expect(actions()).toHaveLength(view === "day" ? 3 : 2),
+      );
+      const retry = actions()[1];
+      expect(retry).toMatchObject({
+        type: "ADD_CARD",
+        title: "Keep my draft",
+        labelIds: ["l-urgent"],
+      });
+      if (view === "day" && retry.type === "ADD_CARD") {
+        expect(actions()[2]).toMatchObject({
+          type: "SET_CARD_DUE_DATE",
+          cardId: retry.newCardId,
+        });
+      } else {
+        await waitFor(() => expect(input).toHaveValue(""));
+      }
+    },
+  );
+});
+
 describe("BoardSection", () => {
   beforeEach(() => {
     localStorage.clear();
   });
+
+  it.each(["board", "table", "day"])(
+    "keeps the %s draft when a selected label disappears before submission",
+    async (view) => {
+      localStorage.setItem("janosik-boards", boardWithLabels());
+      let state!: ReturnType<typeof useBoard>;
+      function CaptureBoard() {
+        state = useBoard();
+        return null;
+      }
+      renderBoard("/", <CaptureBoard />);
+      const input = await fillLabeledDraft(view);
+      act(() => state.deleteLabel("l-design"));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByTestId("toast")).toHaveTextContent(
+        /label is no longer available/,
+      );
+      expect(input).toHaveValue("Keep my draft");
+      const created = () =>
+        Object.values(state.board?.cards ?? {}).filter(
+          (card) => card.title === "Keep my draft",
+        );
+      expect(created()).toHaveLength(0);
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(created()).toMatchObject([{ labelIds: ["l-urgent"] }]);
+    },
+  );
 
   it("runs filter, view and density commands against the mounted board", async () => {
     localStorage.setItem("janosik-boards", boardWithDueCard());

@@ -1373,6 +1373,7 @@
   "composer.addShort": "Карточка",
   "composer.addLabel": "Карточка — добавить карточку",
   "composer.hint": "Enter — добавить, Shift+Enter — новая строка",
+  "composer.labelUnavailable": "Одна из выбранных меток больше недоступна. Проверьте оставшиеся метки и добавьте карточку ещё раз.",
   "composer.placeholder": "Введите название карточки…",
   "composer.submit": "Добавить",
   "data.archiveTitle": "Архив карточек",

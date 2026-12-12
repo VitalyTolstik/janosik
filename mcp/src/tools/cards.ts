@@ -15,6 +15,7 @@ import {
   CLAIM_LEASE_MIN_MS,
   DEFAULT_CARD_PRIORITY,
   LIMITS,
+  newCardLabelError,
   privateCardPath,
   READY_WORK_CROSS_BOARD_MAX_MS,
   READY_WORK_CROSS_BOARD_MIN_MS,
@@ -200,8 +201,15 @@ export function registerCardTools(
         labelIds: z
           .array(idSchema)
           .max(LIMITS.labelsPerCard)
+          .superRefine((ids, context) => {
+            const problem = newCardLabelError(ids);
+            if (problem)
+              context.addIssue({ code: "custom", message: problem.message });
+          })
           .optional()
-          .describe("Label ids to attach immediately."),
+          .describe(
+            "Unique label ids from this board, in display order. An unavailable label cancels creation.",
+          ),
         position: z
           .number()
           .int()
@@ -596,7 +604,16 @@ export function registerCardTools(
           .optional()
           .describe("Zero-based insert position in the destination column."),
         expectedVersion: expectedVersionSchema,
-        commandId: commandIdSchema.optional(),
+        // The targeted /move endpoint accepts a narrower id than a batch.
+        commandId: commandIdSchema
+          .regex(
+            /^[A-Za-z0-9_-]+$/,
+            "commandId must use only letters, digits, _ or -",
+          )
+          .describe(
+            "Idempotency key for this move (1–64 characters, A-Z, a-z, 0-9, _ or -). Reuse it for retries.",
+          )
+          .optional(),
         approvalId: approvalIdSchema,
       },
       annotations: WRITE,

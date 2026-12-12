@@ -201,6 +201,22 @@ describe("boardReducer — cards", () => {
     expect(card?.labelIds).toEqual(["label-urgent", "label-later"]);
   });
 
+  it.each([
+    ["duplicate", ["label-urgent", "label-urgent"]],
+    ["unavailable", ["label-urgent", "gone"]],
+  ] as const)("rejects the entire create for a %s label", (_, labelIds) => {
+    const board = freshBoard();
+    const after = reduceBoard(board, {
+      type: "ADD_CARD",
+      columnId: "col-done",
+      newCardId: "new-card",
+      title: "Ship it",
+      labelIds: [...labelIds],
+    });
+    expect(after).toBe(board);
+    expect(after.cards["new-card"]).toBeUndefined();
+  });
+
   it("creates a card without labels when labelIds is omitted", () => {
     const board = reduceBoard(freshBoard(), {
       type: "ADD_CARD",

@@ -193,9 +193,8 @@ export interface CardReadModelMeta {
    */
   reverseLinksStale?: boolean;
   /**
-   * Board `atSeq` of the read that produced this detail card. A page or
-   * summary from an older (or equal) revision must not overwrite its link
-   * facts; pages do not carry a per-card revision, so this is the guard.
+   * Board `atSeq` of the summary, page or detail read that supplied these
+   * facts. A newer read can restore an earlier `updatedAt` through undo.
    */
   factsAtSeq?: number;
 }

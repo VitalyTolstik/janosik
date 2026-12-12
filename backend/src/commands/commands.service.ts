@@ -26,6 +26,7 @@ import { Prisma, Role } from "@prisma/client";
 import type { ApprovalRequest, Board as BoardRow } from "@prisma/client";
 import type {
   ActorType,
+  AddCardAction,
   Board,
   BoardAction,
   BoardScopedAction,
@@ -49,6 +50,7 @@ import {
   isCardLinkType,
   LIMITS,
   MAX_COMMAND_BYTES,
+  newCardLabelError,
   readBoardWorkflow,
   workflowReferenceError,
   wouldCloseBlocksCycle,
@@ -141,6 +143,100 @@ export {
   actionFingerprint,
 } from "./command-validation";
 
+/** Capture both ends from the reducer state, independent of the wire payload. */
+function archiveSnapshot(before: Board, after: Board, action: BoardAction) {
+  if (action.type !== "ARCHIVE_CARD" && action.type !== "UNARCHIVE_CARD")
+    return;
+  const archiving = action.type === "ARCHIVE_CARD";
+  const archived = cardOf(archiving ? after : before, action.cardId);
+  const activeColumn = (archiving ? before : after).columns.find((c) =>
+    c.cardIds.includes(action.cardId),
+  );
+  if (!archived?.archivedFromColumnId || !activeColumn) return;
+  return {
+    inverse: action.inverse === true,
+    edge: {
+      from: archived.archivedFromColumnId,
+      to: activeColumn.id,
+      archivedAt: archived.archivedAt,
+    },
+  };
+}
+
+/**
+ * Only the latest outstanding recovery by this actor is an undo candidate.
+ * Cancel exact opposite pairs so a second Ctrl+Z can undo the prior recovery.
+ * Never search past a different actor, a recreated card or a missing snapshot.
+ */
+async function matchesUnarchive(
+  tx: Prisma.TransactionClient,
+  boardId: string,
+  actorId: string,
+  cardId: string,
+  expected: { from: string; to: string; archivedAt?: number },
+): Promise<boolean> {
+  const events = await tx.command.findMany({
+    where: {
+      boardId,
+      touches: { has: `card:${cardId}` },
+      type: {
+        in: [
+          "UNARCHIVE_CARD",
+          "ARCHIVE_CARD",
+          "RESTORE_CARD",
+          "RESTORE_COLUMN_CARDS",
+          "RESTORE_COLUMN",
+          "ADD_CARD",
+          "DUPLICATE_CARD",
+        ],
+      },
+    },
+    orderBy: { seq: "desc" },
+    // The UI stores 50 steps, each of which can have a compensating action.
+    take: 101,
+    select: { id: true, actorId: true, type: true },
+  });
+  const snapshots = await commandDetailMap(
+    tx,
+    boardId,
+    events
+      .filter((e) => e.type === "UNARCHIVE_CARD" || e.type === "ARCHIVE_CARD")
+      .map((e) => e.id),
+  );
+  const pending: Array<{ type: string; edge: string }> = [];
+  for (const event of events) {
+    if (
+      event.actorId !== actorId ||
+      (event.type !== "UNARCHIVE_CARD" && event.type !== "ARCHIVE_CARD")
+    )
+      return false;
+    const data = snapshots.get(event.id);
+    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+    const record = data.archive;
+    if (
+      !record ||
+      typeof record !== "object" ||
+      Array.isArray(record) ||
+      !record.edge
+    )
+      return false;
+    const edge = stableStringify(record.edge);
+    const undo = pending.at(-1);
+    if (undo && undo.type !== event.type && undo.edge === edge) {
+      pending.pop();
+    } else if (record.inverse === true) {
+      pending.push({ type: event.type, edge });
+    } else {
+      return (
+        !undo &&
+        event.type === "UNARCHIVE_CARD" &&
+        edge === stableStringify(expected)
+      );
+    }
+  }
+  return false;
+}
+
 /** The frozen human display detail stored with a command, if present. */
 function commandDetail(details: Prisma.JsonValue | null): string | undefined {
   if (typeof details !== "object" || details === null || Array.isArray(details))
@@ -200,6 +296,19 @@ function isCommandIdConflict(error: unknown): boolean {
   return (
     candidate.code === "P2002" ||
     (candidate.code === "P2010" && candidate.meta?.code === "23505")
+  );
+}
+
+/** A rejected ADD_CARD has the same field-level error in previews and live batches. */
+function cardCreationError(
+  board: Board,
+  action: AddCardAction,
+): BadRequestException {
+  return new BadRequestException(
+    newCardLabelError(action.labelIds, board.labels) ?? {
+      message: "Card was not created; check the column and card ids",
+      field: "action.newCardId",
+    },
   );
 }
 
@@ -1274,6 +1383,8 @@ export class CommandsService {
             board: running,
             exemptRestoreLimits: options.exemptRestoreLimits === true,
             exemptClaimGuard: options.exemptClaimGuard === true,
+            trustedRevert:
+              options.run?.kind === "revert" && options.guard !== undefined,
             ...(options.intentFingerprint !== undefined
               ? { intentFingerprint: options.intentFingerprint }
               : {}),
@@ -1694,6 +1805,7 @@ export class CommandsService {
       entry.action,
       params.actorRole,
       currentVersion,
+      params.actorId,
     );
     this.assertWorkflowReferences(board, entry.action);
     this.assertNoWipConflict(board, entry.action, currentVersion);
@@ -1707,10 +1819,7 @@ export class CommandsService {
       stableStringify(board) === stableStringify(after) &&
       entry.action.type === "ADD_CARD"
     ) {
-      throw new BadRequestException({
-        message: "Card was not created; check the column and card ids",
-        field: "action.newCardId",
-      });
+      throw cardCreationError(board, entry.action);
     }
   }
 
@@ -1812,6 +1921,7 @@ export class CommandsService {
       board: Board;
       exemptRestoreLimits?: boolean;
       exemptClaimGuard?: boolean;
+      trustedRevert?: boolean;
       /** TASK-200.7 stable intent hash stored beside the display details. */
       intentFingerprint?: string;
     },
@@ -1878,6 +1988,8 @@ export class CommandsService {
       action,
       actorRole,
       currentVersion,
+      actorId,
+      params.trustedRevert,
     );
     this.assertWorkflowReferences(board, action);
     this.assertNoWipConflict(
@@ -1910,10 +2022,7 @@ export class CommandsService {
     // command row so the whole batch rolls back. A genuine commandId replay
     // is handled above and never reaches this branch.
     if (!changed && action.type === "ADD_CARD") {
-      throw new BadRequestException({
-        message: "Card was not created; check the column and card ids",
-        field: "action.newCardId",
-      });
+      throw cardCreationError(board, action);
     }
     // Freeze the display diff while both aggregates are in hand (TASK-37)
     // — the history feed reads it back; the payload stays a pure action.
@@ -1921,10 +2030,14 @@ export class CommandsService {
     // TASK-200.7 stores the targeted-intent fingerprint in the display
     // snapshot; TASK-200.11 keeps that snapshot in the partitioned side table
     // and shares one clock with the command partition key.
+    const archive = changed ? archiveSnapshot(board, after, action) : undefined;
     const storedDetails =
-      details !== null || params.intentFingerprint !== undefined
+      details !== null ||
+      params.intentFingerprint !== undefined ||
+      archive !== undefined
         ? {
             ...(details ?? {}),
+            ...(archive ? { archive } : {}),
             ...(params.intentFingerprint !== undefined
               ? { intentFingerprint: params.intentFingerprint }
               : {}),
@@ -3064,11 +3177,40 @@ export class CommandsService {
     action: BoardAction,
     actorRole: Role,
     currentVersion: number,
+    actorId: string,
+    trustedRevert = false,
   ): Promise<void> {
     let fromColumnId: string | undefined;
     let toColumnId: string | undefined;
     let card = "cardId" in action ? cardOf(board, action.cardId) : undefined;
 
+    if (
+      action.type === "ARCHIVE_CARD" &&
+      action.archivedFromColumnId !== undefined
+    ) {
+      if (!card || card.archivedAt !== undefined) return;
+      const current = board.columns.find((column) =>
+        column.cardIds.includes(action.cardId),
+      );
+      if (current?.id === action.archivedFromColumnId) return;
+      // RunsService builds the inverse from its own preimage and revalidates
+      // under the board lock. An ordinary client has to prove the origin.
+      if (trustedRevert) return;
+      if (
+        !current ||
+        !(await matchesUnarchive(tx, boardId, actorId, action.cardId, {
+          from: action.archivedFromColumnId,
+          to: current.id,
+          archivedAt: action.archivedAt,
+        }))
+      ) {
+        throw new ConflictException({
+          conflict: "version",
+          currentVersion,
+        } satisfies ConflictError);
+      }
+      return;
+    }
     if (action.type === "MOVE_CARD") {
       if (!card || card.archivedAt !== undefined) return;
       const from = board.columns.find((column) =>

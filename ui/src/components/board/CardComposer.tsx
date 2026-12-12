@@ -2,6 +2,8 @@ import { Plus } from "lucide-react";
 import { useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { useI18n } from "@/i18n";
+import { useComposerLabels } from "@/hooks/use-composer-labels";
+import type { CardSubmission } from "@/store/BoardContext";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -17,7 +19,11 @@ import { cn } from "@/lib/utils";
 
 interface CardComposerProps {
   /** Called with the trimmed title and the labels picked before adding. */
-  onSubmit: (title: string, labelIds?: string[], atIndex?: number) => void;
+  onSubmit: (
+    title: string,
+    labelIds?: string[],
+    atIndex?: number,
+  ) => CardSubmission | void;
   /** Board labels to offer inline — picked before the card is created. */
   labels?: Label[];
   placeholder?: string;
@@ -63,34 +69,28 @@ export function CardComposer({
   const { t } = useI18n();
   const [composing, setComposing] = useState(defaultComposing);
   const [title, setTitle] = useState("");
-  const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
+  const { selectedLabels, toggleLabel, submit, pending, clearLabels } =
+    useComposerLabels(labels);
   // The composer's own region — blur inside it (label chips, buttons) is
   // not a cancel, only focus leaving the whole composer is.
   const rootRef = useRef<HTMLDivElement>(null);
 
   const reset = () => {
     setTitle("");
-    setSelectedLabels([]);
+    clearLabels();
     setComposing(false);
     onClose?.();
   };
 
   const commit = () => {
     const trimmed = title.trim();
-    if (trimmed) {
-      // Keep the 2-arg call for plain appends (assert-friendly for tests).
-      if (atIndex === undefined) onSubmit(trimmed, selectedLabels);
-      else onSubmit(trimmed, selectedLabels, atIndex);
-    }
-    setTitle("");
-    setSelectedLabels([]);
-  };
-
-  const toggleLabel = (labelId: string) => {
-    setSelectedLabels((prev) =>
-      prev.includes(labelId)
-        ? prev.filter((id) => id !== labelId)
-        : [...prev, labelId],
+    if (!trimmed) return;
+    submit(
+      () =>
+        atIndex === undefined
+          ? onSubmit(trimmed, selectedLabels)
+          : onSubmit(trimmed, selectedLabels, atIndex),
+      () => setTitle(""),
     );
   };
 
@@ -107,6 +107,7 @@ export function CardComposer({
     // Blur fires when focus moves to a label chip or an action button
     // inside the composer — that must NOT close it. Only reset when focus
     // leaves the composer entirely (relatedTarget outside or null).
+    if (pending) return;
     const next = event.relatedTarget;
     if (next && rootRef.current?.contains(next as Node)) return;
     reset();
@@ -153,6 +154,7 @@ export function CardComposer({
         name="card-composer"
         aria-label={inputLabel}
         value={title}
+        readOnly={pending}
         maxLength={LIMITS.cardTitle}
         onChange={(event) => setTitle(event.target.value)}
         onKeyDown={handleKeyDown}
@@ -173,12 +175,13 @@ export function CardComposer({
         labels={labels}
         selected={selectedLabels}
         onToggle={toggleLabel}
+        disabled={pending}
       />
       <div className="flex items-center gap-2">
         <Button
           size="sm"
           onClick={commit}
-          disabled={!title.trim()}
+          disabled={pending || !title.trim()}
           // Keep focus in the textarea so its onBlur (reset) never fires
           // before the click lands.
           onMouseDown={(event) => event.preventDefault()}
@@ -189,10 +192,7 @@ export function CardComposer({
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => {
-            setComposing(false);
-            onClose?.();
-          }}
+          onClick={reset}
           className="h-7 text-ui-label text-muted-foreground hover:text-foreground"
           onMouseDown={(event) => event.preventDefault()}
         >

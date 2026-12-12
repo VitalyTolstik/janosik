@@ -250,6 +250,50 @@ describe("read-model adapters (TASK-200.9)", () => {
     expect(next.cards["c-1"].readModel?.detailLoaded).toBe(true);
   });
 
+  it("orders undo and late reads by sequence even when timestamps run backwards", () => {
+    const previous = boardFromSummary(summary());
+    const edited = cardFromDetail({
+      boardId: "b-1",
+      columnId: "col-1",
+      card: {
+        id: "c-1",
+        title: "Renamed",
+        description: "Edited body",
+        labelIds: [],
+        createdAt: 10,
+        updatedAt: 30,
+      },
+      version: 1,
+      linkCount: 0,
+      blocked: false,
+      incomingLinks: [],
+      seq: 7,
+      atSeq: 7,
+      aggregateRevision: 9,
+    });
+    previous.cards["c-1"] = edited;
+    const undone = boardFromSummary(summary({ seq: 8, atSeq: 8 }), previous);
+    expect(undone.cards["c-1"]).toMatchObject({
+      title: "c-1",
+      updatedAt: 20,
+      readModel: { detailLoaded: false, factsAtSeq: 8 },
+    });
+    expect(undone.cards["c-1"].description).toBeUndefined();
+
+    // The pre-undo response carries a larger timestamp but an older sequence.
+    const lateDetail = readModelReducer([undone], {
+      type: "HYDRATE_CARDS",
+      boardId: "b-1",
+      cards: [edited],
+    });
+    expect(lateDetail[0]).toBe(undone);
+    const lateSummary = summary();
+    lateSummary.columns[0].cards[0].updatedAt = 30;
+    expect(boardFromSummary(lateSummary, undone).cards["c-1"]).toBe(
+      undone.cards["c-1"],
+    );
+  });
+
   it("drops cards the new summary no longer contains (deleted elsewhere)", () => {
     const previous = boardFromSummary(summary());
     const next = boardFromSummary(
@@ -398,7 +442,7 @@ describe("read-model adapters (TASK-200.9)", () => {
   it("replaces cached detail when summary link facts changed", () => {
     const detail: Card = {
       id: "c-1",
-      title: "Cached detail",
+      title: "c-1",
       description: "body",
       labelIds: [],
       createdAt: 10,
@@ -461,7 +505,7 @@ describe("read-model adapters (TASK-200.9)", () => {
   it("hydrate replaces stale detail on the same link-fact change", () => {
     const detail: Card = {
       id: "c-1",
-      title: "Cached detail",
+      title: "c-1",
       description: "body",
       labelIds: [],
       createdAt: 10,
@@ -629,7 +673,7 @@ describe("read-model adapters (TASK-200.9)", () => {
           cardIds: ["c-1"],
           cards: [
             summaryCard("c-1", {
-              title: "Summary body",
+              title: "Full body",
               updatedAt: 20,
               linkCount: 1,
             }),
@@ -657,7 +701,7 @@ describe("read-model adapters (TASK-200.9)", () => {
       columnId: "col-1",
       card: {
         id: "c-1",
-        title: "Cached detail",
+        title: "c-1",
         description: "body",
         labelIds: [],
         createdAt: 10,
@@ -729,7 +773,7 @@ describe("read-model adapters (TASK-200.9)", () => {
           columnId: "col-1",
           card: {
             id: "c-1",
-            title: "Cached detail",
+            title: "c-1",
             description: "body",
             labelIds: [],
             createdAt: 10,
@@ -861,7 +905,7 @@ describe("read-model adapters (TASK-200.9)", () => {
   it("keeps a full-aggregate card on same-stamp hydration", () => {
     const full: Card = {
       id: "c-1",
-      title: "Full body",
+      title: "c-1",
       description: "full aggregate text",
       labelIds: [],
       createdAt: 10,

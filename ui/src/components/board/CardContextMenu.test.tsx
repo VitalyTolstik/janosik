@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -279,6 +280,37 @@ describe("card context menu (right-click)", () => {
     expect(dayButton).toBeDefined();
     fireEvent.click(dayButton as HTMLElement);
     expect(await screen.findByTestId("card-due-badge")).toBeInTheDocument();
+  });
+
+  it("lets the keyboard edit and confirm a deadline inside the submenu", async () => {
+    const user = userEvent.setup();
+    await openMenuOnBoard();
+    act(() => screen.getByTestId("ctx-due-trigger").focus());
+    await user.keyboard("{ArrowRight}");
+    const trigger = await screen.findByTestId("due-date-time");
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    await user.keyboard("{Enter}");
+    const hours = screen.getByRole("listbox", { name: "Hours" });
+    const minutes = screen.getByRole("listbox", { name: "Minutes" });
+    expect(within(hours).getByRole("option", { selected: true })).toHaveFocus();
+    await user.keyboard("{Home}{ArrowDown}{Tab}");
+    expect(
+      within(minutes).getByRole("option", { selected: true }),
+    ).toHaveFocus();
+    await user.keyboard("{End}{ArrowUp}");
+    expect(within(minutes).getByRole("option", { name: "58" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => {
+      const [board]: Board[] = JSON.parse(
+        localStorage.getItem("janosik-boards")!,
+      );
+      expect(board.cards["c-1"].dueDate).toBe(
+        new Date(DUE).setHours(1, 58, 0, 0),
+      );
+    });
   });
 
   it("links another card through the search submenu", async () => {

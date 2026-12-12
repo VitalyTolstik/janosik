@@ -408,7 +408,7 @@ function ColumnViewBody({
       onClose={() => setInlineAnchor(undefined)}
       onSubmit={(title, labelIds, at) => {
         revealRow.current = key;
-        addCard(column.id, title, labelIds, at);
+        return addCard(column.id, title, labelIds, at);
       }}
     />
   );
@@ -494,7 +494,7 @@ function ColumnViewBody({
               }
               onSubmit={(title, labelIds) => {
                 revealRow.current = row.key;
-                addCard(
+                return addCard(
                   column.id,
                   title,
                   labelIds,

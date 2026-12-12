@@ -413,6 +413,105 @@ describe("Commands batch API (e2e)", () => {
     );
   });
 
+  it("requires distinct current labels and rolls back a delete earlier in the batch", async () => {
+    const boardId = await createBoard("Create with labels");
+    const columnId = randomUUID();
+    const cardId = randomUUID();
+    await addColumn(boardId, columnId, "Todo");
+    const first = randomUUID();
+    const second = randomUUID();
+    await postBatch(
+      boardId,
+      [first, second].map((id) =>
+        item(
+          scoped(boardId, {
+            type: "ADD_LABEL",
+            label: { id, name: id, color: "red" },
+          }),
+        ),
+      ),
+    ).expect(200);
+    const create = (labelIds: string[]) =>
+      item(
+        scoped(boardId, {
+          type: "ADD_CARD",
+          newCardId: cardId,
+          columnId,
+          title: "Labeled card",
+          labelIds,
+        }),
+      );
+    const before = await getAggregate(boardId);
+    const seq = await boardSeq(boardId);
+    const duplicate = await server()
+      .post(`/api/v1/boards/${boardId}/commands`)
+      .set(auth(adminToken))
+      .send(create([first, first]))
+      .expect(400);
+    expect(duplicate.body.field).toBe("action.labelIds");
+    expect(duplicate.body.message).toMatch(/unique/i);
+
+    const remove = item(
+      scoped(boardId, { type: "DELETE_LABEL", labelId: first }),
+    );
+    const add = create([second, first]);
+    const missing = await postBatch(boardId, [
+      remove,
+      add,
+      item(
+        scoped(boardId, {
+          type: "UPDATE_CARD",
+          cardId,
+          description: "Follow-up",
+        }),
+      ),
+    ]).expect(400);
+    expect(missing.body.field).toBe("action.labelIds[1]");
+    expect(missing.body.message).toMatch(/label is unavailable/i);
+    expect(await getAggregate(boardId)).toEqual(before);
+    expect(await boardSeq(boardId)).toBe(seq);
+    expect(await prisma.card.count({ where: { id: cardId } })).toBe(0);
+    expect(await prisma.cardLabel.count({ where: { cardId } })).toBe(0);
+
+    const created = await postBatch(boardId, [add]).expect(200);
+    expect((await getAggregate(boardId)).cards[cardId]?.labelIds).toEqual([
+      second,
+      first,
+    ]);
+    await postBatch(boardId, [remove]).expect(200);
+    // The original request still replays after its label was deleted.
+    const replay = await postBatch(boardId, [add]).expect(200);
+    expect(replay.body.results).toEqual(created.body.results);
+    expect((await getAggregate(boardId)).cards[cardId]?.labelIds).toEqual([
+      second,
+    ]);
+  });
+
+  it("accepts 64-character command ids and refuses longer ids before creating a card", async () => {
+    const boardId = await createBoard("Command id bound");
+    const columnId = randomUUID();
+    const cardId = randomUUID();
+    await addColumn(boardId, columnId, "Todo");
+    const create = scoped(boardId, {
+      type: "ADD_CARD",
+      columnId,
+      newCardId: cardId,
+      title: "Once",
+    });
+    const seq = await boardSeq(boardId);
+    for (const length of [65, 128]) {
+      await postBatch(boardId, [
+        item(create, { commandId: `create.${cardId}`.padEnd(length, "x") }),
+      ]).expect(400);
+    }
+    expect(await boardSeq(boardId)).toBe(seq);
+    expect(await prisma.card.count({ where: { id: cardId } })).toBe(0);
+    await postBatch(boardId, [
+      item(create, { commandId: `create.${cardId}`.padEnd(64, "x") }),
+    ]).expect(200);
+    expect((await getAggregate(boardId)).cards[cardId]?.title).toBe("Once");
+  });
+
   it("replays a batch idempotently: same seqs, no new commands", async () => {
     const boardId = await createBoard("Idempotent board");
     const columnId = randomUUID();

@@ -65,6 +65,7 @@ import {
 import { useToast } from "@/components/Toast";
 import { formatDateOnly, useI18n } from "@/i18n";
 import { useCardLabels } from "@/hooks/use-card-labels";
+import { useComposerLabels } from "@/hooks/use-composer-labels";
 import { useTouchDrag } from "@/hooks/use-touch-drag";
 import {
   cardHref,
@@ -80,7 +81,11 @@ import { userAvatarVar, userLabel } from "@/utils/avatar";
 import { isColumnFull } from "@janosik/shared";
 import { cn } from "@/lib/utils";
 import { createId } from "@/utils/id";
-import { useBoard, useBoardAccess } from "@/store/BoardContext";
+import {
+  useBoard,
+  useBoardAccess,
+  type CardSubmission,
+} from "@/store/BoardContext";
 import { useCardSelection } from "@/store/board-selection";
 import {
   LABEL_COLOR_CHIP,
@@ -1452,7 +1457,11 @@ function TableCardComposer({
     wipLimit?: number;
   }[];
   labels?: Label[];
-  onSubmit: (columnId: string, title: string, labelIds?: string[]) => void;
+  onSubmit: (
+    columnId: string,
+    title: string,
+    labelIds?: string[],
+  ) => CardSubmission;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
@@ -1462,15 +1471,12 @@ function TableCardComposer({
   const [columnId, setColumnId] = useState(
     (columns.find((col) => !col.full) ?? columns[0])?.id ?? "",
   );
-  const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
-
-  const toggleLabel = (labelId: string) => {
-    setSelectedLabels((prev) =>
-      prev.includes(labelId)
-        ? prev.filter((id) => id !== labelId)
-        : [...prev, labelId],
-    );
-  };
+  const {
+    selectedLabels,
+    toggleLabel,
+    pending,
+    submit: submitCard,
+  } = useComposerLabels(labels);
 
   const selected = columns.find((col) => col.id === columnId);
   // The reducer refuses an add into a full column — the composer says so
@@ -1479,9 +1485,10 @@ function TableCardComposer({
   const submit = () => {
     const trimmed = title.trim();
     if (!trimmed || !columnId || selectedFull) return;
-    onSubmit(columnId, trimmed, selectedLabels);
-    setTitle("");
-    setSelectedLabels([]);
+    submitCard(
+      () => onSubmit(columnId, trimmed, selectedLabels),
+      () => setTitle(""),
+    );
   };
 
   return (
@@ -1490,6 +1497,7 @@ function TableCardComposer({
         autoFocus
         name="table-composer"
         value={title}
+        readOnly={pending}
         maxLength={LIMITS.cardTitle}
         data-testid="table-composer-input"
         placeholder={t("composer.placeholder")}
@@ -1507,6 +1515,7 @@ function TableCardComposer({
             size="sm"
             className="h-7 w-full justify-start text-ui-body"
             data-testid="table-composer-column"
+            disabled={pending}
           >
             {selected?.title ?? "—"}
           </Button>
@@ -1540,13 +1549,14 @@ function TableCardComposer({
         labels={labels}
         selected={selectedLabels}
         onToggle={toggleLabel}
+        disabled={pending}
         testId="table-composer-labels"
       />
       <div className="flex items-center gap-2">
         <Button
           size="sm"
           className="h-7 flex-1 text-ui-label"
-          disabled={!title.trim() || selectedFull}
+          disabled={pending || !title.trim() || selectedFull}
           title={
             selectedFull
               ? t("limits.columnFull", { limit: LIMITS.cardsPerColumn })

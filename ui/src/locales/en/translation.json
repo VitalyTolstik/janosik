@@ -1311,6 +1311,7 @@
   "composer.addShort": "Card",
   "composer.addLabel": "Card — add a card",
   "composer.hint": "Enter to add, Shift+Enter for a new line",
+  "composer.labelUnavailable": "A selected label is no longer available. Review the remaining labels and submit the card again.",
   "composer.placeholder": "Enter a title for this card…",
   "composer.submit": "Add card",
   "data.archiveTitle": "Card archive",

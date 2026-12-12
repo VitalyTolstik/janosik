@@ -1,6 +1,8 @@
 import {
   boardEpicProgress,
   boardReducer,
+  isOlderCardRead,
+  sameCardStamp,
   workflowDoneColumnIds,
   type Board,
   type BoardAction,
@@ -159,7 +161,10 @@ export function cardChecklistProgress(card: Card): {
 }
 
 /** Convert one summary/page card to the frontend model. */
-export function cardFromSummary(dto: BoardCardSummaryDto): Card {
+export function cardFromSummary(
+  dto: BoardCardSummaryDto,
+  atSeq?: number,
+): Card {
   return {
     id: dto.id,
     ...(dto.issueKey !== undefined ? { issueKey: dto.issueKey } : {}),
@@ -199,6 +204,7 @@ export function cardFromSummary(dto: BoardCardSummaryDto): Card {
       linkCount: dto.linkCount,
       blocked: dto.blocked,
       detailLoaded: false,
+      ...(atSeq !== undefined ? { factsAtSeq: atSeq } : {}),
     },
   };
 }
@@ -300,6 +306,13 @@ export function boardFromSummary(
       if (existing !== undefined) cards[id] = existing;
       continue;
     }
+    if (
+      existing !== undefined &&
+      isOlderCardRead(existing, incoming.updatedAt, summary.atSeq)
+    ) {
+      cards[id] = existing;
+      continue;
+    }
     // Link facts live on the summary and, unlike the card's text, are not
     // stamped onto the target card's `updatedAt`: a foreign link change can
     // arrive with an identical stamp. Never let cached detail freeze them,
@@ -312,20 +325,11 @@ export function boardFromSummary(
     if (
       existing !== undefined &&
       hasCardDetail(existing) &&
-      existing.updatedAt >= incoming.updatedAt
+      sameCardStamp(existing, incoming)
     ) {
       // Full-aggregate cards (create/import/legacy) have no readModel but a
       // complete body; keep it rather than returning to a loading skeleton.
       if (existing.readModel === undefined) {
-        cards[id] = existing;
-        continue;
-      }
-      // A page/summary from an older board revision must not overwrite a
-      // detail read that already saw newer facts for the same card stamp.
-      if (
-        existing.readModel.factsAtSeq !== undefined &&
-        summary.atSeq < existing.readModel.factsAtSeq
-      ) {
         cards[id] = existing;
         continue;
       }
@@ -346,7 +350,7 @@ export function boardFromSummary(
       cards[id] = existing;
       continue;
     }
-    cards[id] = cardFromSummary(incoming);
+    cards[id] = cardFromSummary(incoming, summary.atSeq);
   }
 
   const epics = summary.epics?.length

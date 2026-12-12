@@ -8,7 +8,7 @@ import {
   deleteCardsAttention,
 } from "@/notifications/mention-attention";
 import { restoreTargetMissing } from "./restore-targets";
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type {
   Board,
@@ -564,12 +564,13 @@ async function upsertCard(
   });
 }
 
-/** Replace a card's label links; unknown labels are ignored (reducer does the same). */
+/** Restores may contain stale references. An explicit create must attach every requested label. */
 async function writeCardLabels(
   tx: Tx,
   boardId: string,
   cardId: string,
   labelIds: string[],
+  options: { requireAll?: boolean } = {},
 ): Promise<void> {
   await tx.cardLabel.deleteMany({ where: { cardId } });
   for (const [position, labelId] of labelIds.entries()) {
@@ -579,6 +580,11 @@ async function writeCardLabels(
     });
     if (label) {
       await tx.cardLabel.create({ data: { cardId, labelId, position } });
+    } else if (options.requireAll) {
+      throw new BadRequestException({
+        field: `action.labelIds[${position}]`,
+        message: "Label is unavailable on this board. Choose an existing label",
+      });
     }
   }
 }
@@ -1156,7 +1162,9 @@ async function writeAction(tx: Tx, ctx: WriteContext): Promise<string[]> {
         ctx.actorId,
         { issued: ctx.issuedCardKeys, restoreOnly: action.redo },
       );
-      await writeCardLabels(tx, boardId, card.id, card.labelIds);
+      await writeCardLabels(tx, boardId, card.id, card.labelIds, {
+        requireAll: true,
+      });
       await writeCardPositions(tx, column.id, column.cardIds);
       return [
         boardTouch,
@@ -1879,7 +1887,8 @@ async function writeCardAction(
           archivedAt: card.archivedAt
             ? new Date(card.archivedAt)
             : new Date(ctx.at),
-          archivedFromColumnId: sourceColumn?.id ?? null,
+          archivedFromColumnId:
+            card.archivedFromColumnId ?? sourceColumn?.id ?? null,
           lastActorId: actorId,
           updatedAt: new Date(card.updatedAt),
           version: { increment: 1 },

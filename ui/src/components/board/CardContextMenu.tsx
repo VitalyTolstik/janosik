@@ -833,8 +833,13 @@ function LabelsSub({
 
 function DueSub({ cardId, dueDate }: { cardId: string; dueDate?: number }) {
   const { t } = useI18n();
+  const [autoFocusTime, setAutoFocusTime] = useState(false);
   return (
-    <ContextMenuSub>
+    <ContextMenuSub
+      onOpenChange={(open, { event }) => {
+        if (open) setAutoFocusTime(event.type === "keydown");
+      }}
+    >
       <ContextMenuSubTrigger data-testid="ctx-due-trigger">
         <CalendarClock />
         {t("dueDate.label")}
@@ -843,10 +848,13 @@ function DueSub({ cardId, dueDate }: { cardId: string; dueDate?: number }) {
         className="w-auto p-2"
         data-testid="ctx-due-content"
       >
-        {/* DueDatePickerContent is the dialog's own editor — the calendar,
-            the time panel and the remove button all dispatch on their own. */}
-        <div className="relative">
-          <DueDatePickerContent cardId={cardId} dueDate={dueDate} />
+        <div className="grid" onKeyDown={stopInputKeys}>
+          <DueDatePickerContent
+            cardId={cardId}
+            dueDate={dueDate}
+            inSubmenu
+            autoFocusTime={autoFocusTime}
+          />
         </div>
       </ContextMenuSubContent>
     </ContextMenuSub>

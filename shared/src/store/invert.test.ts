@@ -326,6 +326,7 @@ const PLANS: Record<BoardAction["type"], Plan> = {
       index: 1,
       at: AT,
     },
+    { type: "UNARCHIVE_CARD", cardId: "c-arch", columnId: "col-b", at: AT },
     { type: "UNARCHIVE_CARD", cardId: "c-arch", at: AT },
   ],
   ARCHIVE_COLUMN_CARDS: [

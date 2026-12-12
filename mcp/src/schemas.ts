@@ -125,16 +125,20 @@ export const expectedVersionSchema = z
       "so they pin only the tailored card versions and retry only that card.",
   );
 
+export const commandIdSchema = z
+  .string()
+  .min(1)
+  .max(64, "commandId must be at most 64 characters")
+  .describe(
+    "Idempotency key for this exact command (1–64 characters). " +
+      "Reuse the value shown in the approval plan when repeating an approved action.",
+  );
+
 /**
  * TASK-166.5 approval id. A destructive write that answered
  * `409 approval_required` is repeated with the id of the approved request;
  * sent as `X-Approval-Id`.
  */
-export const commandIdSchema = idSchema.describe(
-  "Idempotency key for this exact command. Reuse the value shown in the " +
-    "approval plan when repeating an approved action.",
-);
-
 export const approvalIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,128}$/)

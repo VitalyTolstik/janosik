@@ -2450,6 +2450,94 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("advertises a 64-character commandId and enforces it before calling the API", async () => {
+    const client = await connect();
+    const name = "janosik_create_card";
+    const { tools } = await client.listTools();
+    const tool = tools.find((entry) => entry.name === name);
+    expect(tool?.inputSchema.properties?.commandId).toMatchObject({
+      minLength: 1,
+      maxLength: 64,
+      description: expect.stringContaining("64"),
+    });
+    const args = { boardId: "b1", columnId: "col1", title: "T" };
+    for (const length of [65, 128]) {
+      const result = await client.callTool({
+        name,
+        arguments: { ...args, commandId: "x".repeat(length) },
+      });
+      expect(result.isError).toBe(true);
+      expect(firstText(result)).toMatch(/commandId must be at most 64/);
+    }
+    expect(calls).toHaveLength(0);
+
+    const move = await client.callTool({
+      name: "janosik_move_card",
+      arguments: { boardId: "b1", cardId: "c1", commandId: "move.1" },
+    });
+    expect(move.isError).toBe(true);
+    expect(firstText(move)).toContain("commandId must use only");
+    expect(calls).toHaveLength(0);
+
+    const commandId = "create.1".padEnd(64, "x");
+    const result = await client.callTool({
+      name,
+      arguments: { ...args, commandId },
+    });
+    expect(result.structuredContent).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ commands: [{ commandId }] });
+    await client.close();
+  });
+
+  it("rejects duplicate labelIds before any create_card requests", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "janosik_create_card",
+      arguments: {
+        boardId: "b1",
+        columnId: "col1",
+        title: "T",
+        assigneeId: "user-1",
+        labelIds: ["label-1", "label-1"],
+      },
+    });
+    expect(result.isError).toBe(true);
+    expect(firstText(result)).toMatch(/label ids must be unique/i);
+    expect(calls).toHaveLength(0);
+    await client.close();
+  });
+
+  it("surfaces the label rejected by the atomic create batch", async () => {
+    const client = await connect();
+    const failure = {
+      field: "action.labelIds[1]",
+      message: "Label is unavailable on this board. Choose an existing label",
+    };
+    const api = vi.fn(async () => respond(failure, 400));
+    vi.stubGlobal("fetch", api);
+    const result = await client.callTool({
+      name: "janosik_create_card",
+      arguments: {
+        boardId: "b1",
+        columnId: "col1",
+        title: "T",
+        labelIds: ["live", "deleted"],
+        description: "Follow-up edit",
+      },
+    });
+    expect(api).toHaveBeenCalledOnce();
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      ok: false,
+      status: 400,
+      ...failure,
+    });
+    expect(firstText(result)).toContain(failure.field);
+    expect(firstText(result)).toContain(failure.message);
+    await client.close();
+  });
+
   it("maps a WIP conflict to an actionable error result", async () => {
     const client = await connect();
     const result = await client.callTool({
