@@ -19,20 +19,18 @@ test("card details adapt to desktop and mobile without losing actions", async ({
   );
   await expect(sidebar.getByTestId("card-dates")).toContainText("Created");
   const title = dialog.getByRole("textbox", { name: "Title" });
-  const copy = dialog.getByTestId("card-copy-link");
-  const keyRow = dialog.getByTestId("card-issue-key-row");
-  const key = dialog.getByTestId("card-issue-key");
+  const header = dialog.locator(".workspace-panel-header");
+  const copy = header.getByTestId("card-copy-link");
+  const key = header.getByRole("heading", { name: /^[A-Z0-9]+-[0-9]+$/ });
   expect(await title.evaluate((el) => el.scrollHeight)).toBeLessThanOrEqual(48);
-  // The title is focused on open, so focus-within already reveals the copy
-  // button; blur it first or the hover assertion would pass vacuously.
-  await page.getByTestId("card-dates").click();
-  await expect(copy.locator("..")).toHaveCSS("opacity", "0");
-  await keyRow.hover();
-  await expect(copy.locator("..")).toHaveCSS("opacity", "1");
+  await expect(copy).toHaveCSS("opacity", "1");
+  await expect(
+    dialog.getByText((await key.textContent())!, { exact: true }),
+  ).toHaveCount(1);
   const titleBox = await title.boundingBox();
   const keyBox = await key.boundingBox();
   const copyBox = await copy.boundingBox();
-  // The only copy affordance sits beside the key, above the title.
+  // The copy button sits beside the key, above the editable title.
   expect(copyBox!.x).toBeGreaterThanOrEqual(keyBox!.x + keyBox!.width);
   expect(copyBox!.y).toBeLessThan(titleBox!.y);
 

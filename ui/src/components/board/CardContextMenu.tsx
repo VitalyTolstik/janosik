@@ -93,7 +93,7 @@ import { hasCardDetail, unhydratedEpicProgress } from "@/store/read-model";
 import { moveTargetBlockReason } from "@/utils/workflow";
 import { WorkflowRulesDialog } from "@/components/board/WorkflowRulesDialog";
 import { userLabel } from "@/utils/avatar";
-import { cardPath, namedCardLink } from "@/utils/card-nav";
+import { cardPath } from "@/utils/card-nav";
 import { copyText } from "@/utils/clipboard";
 import { PRIORITY_META, PRIORITY_ORDER } from "@/utils/priority";
 import { LINK_TYPE_OPTIONS, wouldCreateCycle } from "@/utils/links";
@@ -298,12 +298,10 @@ function CardContextMenuBody({
 
   const card = board?.cards[cardId];
   const copy = useCallback(
-    (value: string, keyOnly = false) => {
+    (value: string) => {
       void copyText(value).then((ok) => {
-        if (ok)
-          toast.success(t(keyOnly ? "card.keyCopied" : "card.linkCopied"));
-        else
-          toast.error(t(keyOnly ? "card.keyCopyError" : "card.linkCopyError"));
+        if (ok) toast.success(t("card.linkCopied"));
+        else toast.error(t("card.linkCopyError"));
       });
     },
     [toast, t],
@@ -577,14 +575,6 @@ function CardContextMenuBody({
       ) : null}
 
       <ContextMenuSeparator />
-      {card.issueKey && (
-        <ContextMenuItem
-          onClick={() => copy(card.issueKey!, true)}
-          data-testid="ctx-copy-key"
-        >
-          {t("card.copyKey")}
-        </ContextMenuItem>
-      )}
       <ContextMenuItem
         onClick={() =>
           copy(appShareUrl(cardPath(boardId, card.id, card.issueKey)))
@@ -594,12 +584,6 @@ function CardContextMenuBody({
         {/* Jira-style: the chain link is tilted, not horizontal. */}
         <Link2 className="-rotate-45" />
         {t("card.copyLink")}
-      </ContextMenuItem>
-      <ContextMenuItem
-        onClick={() => copy(namedCardLink(boardId, card))}
-        data-testid="ctx-copy-named-link"
-      >
-        {t("card.copyNamedLink")}
       </ContextMenuItem>
       <ContextMenuItem
         onClick={() =>

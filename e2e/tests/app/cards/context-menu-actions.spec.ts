@@ -9,24 +9,20 @@ test("context menu opens the card, copies its link and opens a new tab", async (
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await contextCard.openMenu();
-  await page.getByTestId("ctx-copy-link").click();
+  const menu = page.getByTestId("card-context-menu");
+  await expect(
+    menu.getByRole("menuitem", { name: "Copy card key" }),
+  ).toHaveCount(0);
+  await expect(
+    menu.getByRole("menuitem", { name: "Copy link with title" }),
+  ).toHaveCount(0);
+  await menu.getByTestId("ctx-copy-link").click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const url = new URL(copied);
   expect(url.pathname).toContain("/board/" + board.id);
   const issueKey = url.searchParams.get("cardKey");
   expect(issueKey).toMatch(/^[A-Z0-9]+-[0-9]+$/);
 
-  await contextCard.openMenu();
-  await page.getByTestId("ctx-copy-key").click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(issueKey);
-
-  await contextCard.openMenu();
-  await page.getByTestId("ctx-copy-named-link").click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`[${issueKey} · Context task](${copied}#janosik-private-reference)`);
   await contextCard.openMenu();
   const popupPromise = page.waitForEvent("popup");
   await page.getByTestId("ctx-open-new-tab").click();

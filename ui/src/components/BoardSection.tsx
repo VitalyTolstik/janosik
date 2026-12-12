@@ -13,7 +13,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FileQuestion, Layers } from "lucide-react";
-import { epicOf, formatEpicIssueKey, type Epic } from "@janosik/shared";
+import { epicOf, type Epic } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
@@ -78,10 +78,10 @@ import { useBoardMembersList } from "@/store/board-live";
 import { unhydratedEpicProgress } from "@/store/read-model";
 import { CardSelectionProvider } from "@/store/board-selection";
 import { boardBackgroundById } from "@/types/board-background";
-import { cardReferenceTitle, hasCard } from "@/utils/card-nav";
-import type { EpicCopyAction, EpicSurfaceHandler } from "@/utils/epic-actions";
+import { hasCard } from "@/utils/card-nav";
+import type { EpicSurfaceHandler } from "@/utils/epic-actions";
 import { appShareUrl } from "@/utils/app-path";
-import { copyText, privateMarkdownLink } from "@/utils/clipboard";
+import { copyText } from "@/utils/clipboard";
 import { createId } from "@/utils/id";
 import {
   filterCardIds,
@@ -751,30 +751,13 @@ export function BoardSection() {
   );
 
   const copyEpicLink = useCallback(
-    async (epicId: string, action: EpicCopyAction = "copy-link") => {
+    async (epicId: string) => {
       if (!board) return false;
       const epic = epicOf(board, epicId);
-      const key =
-        epic?.issueNumber === undefined
-          ? undefined
-          : formatEpicIssueKey(epic.issueNumber);
       const url = appShareUrl(routes.epic(board.id, epicId, epic?.issueNumber));
-      const keyOnly = action === "copy-key";
-      const value = keyOnly
-        ? key
-        : action === "copy-named-link" && epic
-          ? privateMarkdownLink(
-              [key, cardReferenceTitle(epic.title, key)]
-                .filter(Boolean)
-                .join(" · "),
-              url,
-            )
-          : url;
-      if (value === undefined) return false;
-      const copied = await copyText(value);
-      if (copied)
-        toast.success(t(keyOnly ? "epic.keyCopied" : "epic.linkCopied"));
-      else toast.error(t(keyOnly ? "epic.keyCopyError" : "epic.linkCopyError"));
+      const copied = await copyText(url);
+      if (copied) toast.success(t("epic.linkCopied"));
+      else toast.error(t("epic.linkCopyError"));
       return copied;
     },
     [board, t, toast],
@@ -797,12 +780,8 @@ export function BoardSection() {
         return;
       }
       if (boardId === undefined || epicId === null) return;
-      if (
-        action === "copy-link" ||
-        action === "copy-key" ||
-        action === "copy-named-link"
-      ) {
-        void copyEpicLink(epicId, action);
+      if (action === "copy-link") {
+        void copyEpicLink(epicId);
         return;
       }
       if (action === "open-new-tab") {

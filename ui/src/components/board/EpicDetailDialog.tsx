@@ -76,7 +76,6 @@ import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
 import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
 import { userLabel } from "@/utils/avatar";
-import type { EpicCopyAction } from "@/utils/epic-actions";
 import type { BacklogEpic } from "@/utils/backlog-rows";
 
 // The card detail uses the same lazy MDX viewer; keep the editor out of the
@@ -131,7 +130,7 @@ interface EpicDetailDialogProps {
   onPromptHandled?: () => void;
   onReturnFocus: () => void;
   onOpenChange: (open: boolean) => void;
-  onCopyLink: (epicId: string, action?: EpicCopyAction) => Promise<boolean>;
+  onCopyLink: (epicId: string) => Promise<boolean>;
   onCardOpen: (cardId: string) => void;
   historyKey: string;
   returnCardId?: string;
@@ -408,6 +407,10 @@ export function EpicDetailDialog({
     setEditing(true);
   };
 
+  const handleCopyLink = () => {
+    void onCopyLink(epic.id).then(setCopyResult);
+  };
+
   const actionsMenu =
     readOnly || editing ? null : (
       <DropdownMenu modal={false}>
@@ -441,19 +444,9 @@ export function EpicDetailDialog({
             confirmCancelRef.current?.focus({ preventScroll: true });
           }}
         >
-          {epic.issueNumber !== undefined && (
-            <DropdownMenuItem
-              onSelect={() => void onCopyLink(epic.id, "copy-key")}
-            >
-              <Copy className="text-muted-foreground" aria-hidden />
-              {t("epic.copyKey")}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onSelect={() => void onCopyLink(epic.id, "copy-named-link")}
-          >
+          <DropdownMenuItem onSelect={handleCopyLink}>
             <Copy className="text-muted-foreground" aria-hidden />
-            {t("epic.copyNamedLink")}
+            {t("epic.copyLink")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -494,48 +487,45 @@ export function EpicDetailDialog({
       </DropdownMenu>
     );
 
-  const meta = (
-    <>
-      <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2">
-        <div className="group/key inline-flex shrink-0 items-center gap-1">
-          <span className="text-ui-meta text-muted-foreground">{code}</span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t("epic.copyLink")}
-                onClick={() => void onCopyLink(epic.id).then(setCopyResult)}
-                className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover/key:opacity-100 focus-visible:opacity-100 no-hover:size-11 no-hover:opacity-100"
-              >
-                <Copy aria-hidden className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
-          </Tooltip>
-        </div>
-        <span
-          className={cn(
-            "rounded-full border px-1.5 text-ui-micro font-semibold",
-            epic.status === "completed"
-              ? "border-border bg-muted text-muted-foreground"
-              : "border-(--epic-border) bg-(--epic-surface) text-(--epic-ink)",
-          )}
+  const copyLink = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t("epic.copyLink")}
+          onClick={handleCopyLink}
+          className="size-7 shrink-0 text-muted-foreground no-hover:-my-2 no-hover:size-11"
         >
-          {t(
-            epic.status === "completed"
-              ? "epic.statusCompleted"
-              : "epic.statusActive",
-          )}
-        </span>
-      </div>
-      <span role="status" className="sr-only">
-        {copyResult === null
-          ? null
-          : t(copyResult ? "epic.linkCopied" : "epic.linkCopyError")}
-      </span>
-    </>
+          <Copy aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
+    </Tooltip>
+  );
+  const status = (
+    <span
+      className={cn(
+        "rounded-full border px-1.5 text-ui-micro font-semibold",
+        epic.status === "completed"
+          ? "border-border bg-muted text-muted-foreground"
+          : "border-(--epic-border) bg-(--epic-surface) text-(--epic-ink)",
+      )}
+    >
+      {t(
+        epic.status === "completed"
+          ? "epic.statusCompleted"
+          : "epic.statusActive",
+      )}
+    </span>
+  );
+  const copyStatus = (
+    <span role="status" className="sr-only">
+      {copyResult === null
+        ? null
+        : t(copyResult ? "epic.linkCopied" : "epic.linkCopyError")}
+    </span>
   );
 
   const metadata = (
@@ -901,7 +891,8 @@ export function EpicDetailDialog({
     return (
       <WorkspacePanel
         id="epics"
-        title={t("epic.field")}
+        title={code}
+        titleAction={copyLink}
         subtitle={board.title}
         icon={Layers}
         role="dialog"
@@ -933,7 +924,8 @@ export function EpicDetailDialog({
           <h3 className="mb-2 text-ui-title font-semibold wrap-anywhere">
             {epic.title}
           </h3>
-          {meta}
+          <div className="flex min-h-7 items-center">{status}</div>
+          {copyStatus}
           {metadata}
           {progress}
           <div className="mt-4 min-w-0">{content}</div>
@@ -962,7 +954,14 @@ export function EpicDetailDialog({
       >
         <header className="relative shrink-0 border-b border-border px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 max-sm:pt-[max(2.25rem,env(safe-area-inset-top))]">
           <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-2 pr-20">
-            {meta}
+            <div className="inline-flex items-center gap-1">
+              <span className="text-ui-title font-bold tracking-[-0.02em]">
+                {code}
+              </span>
+              {copyLink}
+            </div>
+            {status}
+            {copyStatus}
           </div>
           {actionsMenu}
           <DialogTitle className="mt-1.5 break-words text-ui-title leading-tight">
