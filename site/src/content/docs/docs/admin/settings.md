@@ -515,8 +515,14 @@ every translation, not just the source text. Row actions:
   and Commit.
 - The frontend panel describes the app build serving the panel: App version,
   Build, Commit, Theme, Service worker, Display and Connection.
-- The jobs panel shows Transcode (pending/done/failed), Realtime
-  (boards/clients) and the Demo runner (on or off).
+- **SSE connections** separates open streams, active boards, presence sessions
+  and slow streams dropped since startup. Each API process keeps its own last
+  hour of minute samples. Choose **Refresh** to update the snapshot. Drag the
+  marker or use the arrow keys to inspect a point on the chart.
+- In **Logs**, expand an uncaught JavaScript error or an unhandled promise
+  rejection to compare the UI version and build across incidents. Events from
+  older clients may include only the version.
+- The jobs panel shows Transcode (pending/done/failed) and the Demo runner (on or off).
 - A queues grid shows each queue's name, pending, done and failed counts and
   its backend (`redis` or `memory`).
 - The `Biggest tables` table lists up to 12 tables with row counts and sizes.
