@@ -556,7 +556,19 @@ describe("H1 header: People + Board menu", () => {
     expect(rows[0]).toHaveTextContent("Admin");
     expect(rows[1]).toHaveTextContent("Boris");
 
-    await userEvent.click(rows[1]!);
+    await userEvent.click(within(rows[0]!).getByText("Admin", { exact: true }));
+    const ownProfile = await screen.findByTestId("user-profile-dialog");
+    expect(ownProfile).toBeVisible();
+    expect(
+      within(ownProfile).getByTestId("user-profile-name"),
+    ).toHaveTextContent("Admin");
+    await closeDialog(ownProfile);
+    await waitFor(() => expect(people).toHaveFocus());
+
+    await userEvent.click(people);
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /Boris/ }),
+    );
     expect(await screen.findByTestId("user-profile-dialog")).toBeVisible();
     expect(screen.getByTestId("user-profile-name")).toHaveTextContent("Boris");
     await closeDialog(screen.getByTestId("user-profile-dialog"));
