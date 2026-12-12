@@ -26,6 +26,7 @@ import { setupApp } from "@/common/app-setup";
 import { ApiExceptionFilter } from "@/common/api-exception.filter";
 import { JournalHistoryService } from "@/common/journal-history.service";
 import { outboundHttp, outboundSmtp } from "@/common/journal-outbound";
+import * as tracking from "@/common/throttle-tracker";
 import { JournalService } from "@/common/journal.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { serveFrontends } from "@/common/serve-frontends";
@@ -402,26 +403,42 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
 
   it("accounts for each browser event, API error, malformed input, unknown routes, static files and protocol methods", async () => {
     for (const event of manifest.browser) {
+      const release =
+        event === "browser.javascript"
+          ? "0.3.0-janosik-aaaa0001"
+          : event === "browser.unhandled_rejection"
+            ? "0.3.0-janosik-aaaa0002"
+            : "0.3.0";
       const requestId = "web_" + randomUUID();
       const attemptId = randomUUID(),
         operationId = randomUUID();
-      const response = await server()
-        .post(prefix + "browser-diagnostics")
-        .set("Sec-Fetch-Site", "same-origin")
-        .send({
-          event,
-          requestId,
-          release: "0.3.0",
-          attemptId,
-          operationId,
-          requestType: "asset",
-          section: "app",
-          ignored: marker,
-        });
+      // The registry has more events than the per-browser minute budget.
+      // Give each probe its own synthetic browser, keeping rate limits intact.
+      const browser = jest
+        .spyOn(tracking, "principalTracker")
+        .mockReturnValueOnce("fixture:" + requestId);
+      let response: request.Response;
+      try {
+        response = await server()
+          .post(prefix + "browser-diagnostics")
+          .set("Sec-Fetch-Site", "same-origin")
+          .send({
+            event,
+            requestId,
+            release,
+            attemptId,
+            operationId,
+            requestType: "asset",
+            section: "app",
+            ignored: marker,
+          });
+      } finally {
+        browser.mockRestore();
+      }
       audit.check(
         event,
         response.status === 204,
-        "browser delivery not acknowledged",
+        `browser delivery not acknowledged (HTTP ${response.status})`,
       );
       capture(event + " receipt", response, "diagnostics.post", {
         method: "POST",
@@ -433,8 +450,13 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
           requestId,
           event,
           source: "browser",
-          release: "0.3.0",
-          level: ["browser.react", "browser.route"].includes(event)
+          release,
+          level: [
+            "browser.react",
+            "browser.route",
+            "browser.javascript",
+            "browser.unhandled_rejection",
+          ].includes(event)
             ? "error"
             : "warn",
           context: {

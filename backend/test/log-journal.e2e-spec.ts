@@ -14,6 +14,8 @@ import {
   type JournalHistoryRecord,
   JOURNAL_SESSION_HEADER,
 } from "@janosik/shared";
+import { RealtimeService } from "@/realtime/realtime.service";
+import { PresenceService } from "@/realtime/presence.service";
 import { AppModule } from "@/app.module";
 import { setupApp } from "@/common/app-setup";
 import { JournalService } from "@/common/journal.service";
@@ -241,6 +243,34 @@ describe("Diagnostic journal HTTP contracts", () => {
     expect(
       (await history.list({ kind: "card", value: old })).records,
     ).toHaveLength(0);
+  });
+
+  it("separates active SSE from presence in the admin snapshot", async () => {
+    const realtime = app.get(RealtimeService);
+    const presence = jest
+      .spyOn(app.get(PresenceService), "totalSessions")
+      .mockReturnValue(7);
+    const stream = realtime.reserveUserSubscriber("snapshot");
+    try {
+      expect(stream.ok).toBe(true);
+      const snapshot = () =>
+        server()
+          .get("/api/v1/admin/observability")
+          .set(bearer(admin))
+          .expect(200);
+      const live = await snapshot();
+      expect(live.body.jobs.realtime).toMatchObject({
+        clients: 1,
+        presenceSessions: 7,
+        sampledAt: expect.any(Number),
+        samples: expect.any(Array),
+      });
+      if (stream.ok) stream.release();
+      expect((await snapshot()).body.jobs.realtime.clients).toBe(0);
+    } finally {
+      if (stream.ok) stream.release();
+      presence.mockRestore();
+    }
   });
 
   it("measures PostgreSQL history independently of the SQLite collector", async () => {

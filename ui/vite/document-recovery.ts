@@ -85,6 +85,8 @@ export function offlineDocument(russian: boolean) {
 const startupDiagnosticsScript = `(function () {
   var recovery = document.getElementById("janosik-document-recovery");
   var release = "${release}";
+  var build = document.querySelector('meta[name="janosik-build"]');
+  if (release && build && /^janosik-[0-9a-f]{8}$/.test(build.content)) release += "-" + build.content;
   var requestId;
   var key = "janosik-startup-diagnostics";
   function save(item) {

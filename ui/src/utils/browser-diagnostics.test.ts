@@ -177,3 +177,85 @@ it("keeps auth failures on root and profile links separate from a real profile u
   );
   window.history.replaceState({}, "", "/");
 });
+
+it("reports uncaught runtime failures once per burst without exposing thrown data or duplicating React", async () => {
+  vi.resetModules();
+  vi.stubEnv("PROD", true);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const { installGlobalDiagnostics, recordBrowserIncident } =
+    await import("./browser-diagnostics");
+  const target = new EventTarget() as Window;
+  const dispose = installGlobalDiagnostics(target);
+  const caught = new Error("private-react");
+  const fail = (error: unknown) =>
+    target.dispatchEvent(
+      new ErrorEvent("error", {
+        error,
+        message: "private-message",
+        filename: "https://private-url",
+        cancelable: true,
+      }),
+    );
+  expect(fail(caught)).toBe(true);
+  recordBrowserIncident("browser.react", { cause: caught });
+  target.dispatchEvent(new Event("error"));
+  const rejection = (reason: unknown) =>
+    target.dispatchEvent(
+      Object.assign(new Event("unhandledrejection", { cancelable: true }), {
+        reason,
+      }),
+    );
+  const cause = new Error("private-error");
+  fail(cause);
+  fail(new Error("private-other"));
+  rejection(cause);
+  await Promise.resolve();
+  const events = () =>
+    JSON.parse(sessionStorage.getItem("janosik-browser-diagnostics")!)
+      .incidents;
+  expect(events().map((i: { event: string }) => i.event)).toEqual([
+    "browser.react",
+    "browser.javascript",
+  ]);
+  expect(
+    rejection(
+      new Proxy(
+        { secret: "private-reason" },
+        {
+          get() {
+            throw new Error("never read");
+          },
+        },
+      ),
+    ),
+  ).toBe(true);
+  rejection("private-string");
+  await Promise.resolve();
+  expect(events()).toHaveLength(3);
+  expect(events()[2].event).toBe("browser.unhandled_rejection");
+  expect(JSON.stringify(events())).not.toContain("private");
+  dispose();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+  fail(new Error());
+  rejection("private");
+  await Promise.resolve();
+  expect(events()).toHaveLength(3);
+});
+
+it("freezes the document asset stamp at startup and rejects malformed build tags", async () => {
+  const tag = document.createElement("meta");
+  tag.name = "janosik-build";
+  tag.content = "janosik-bce12004";
+  document.head.appendChild(tag);
+  try {
+    vi.resetModules();
+    const app = await import("./browser-diagnostics");
+    tag.content = "janosik-secret-url";
+    expect(app.clientRelease).toMatch(/-janosik-bce12004$/);
+    vi.resetModules();
+    const older = await import("./browser-diagnostics");
+    expect(older.clientRelease).toMatch(/^\d+\.\d+\.\d+$/);
+  } finally {
+    tag.remove();
+  }
+});

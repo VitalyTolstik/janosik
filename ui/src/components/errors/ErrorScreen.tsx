@@ -14,7 +14,7 @@ export function RouteErrorScreen() {
   useEffect(() => {
     const failure = failureDiagnostics(error);
     if (failure.kind === "browser" && !failure.requestId)
-      recordBrowserIncident("browser.route");
+      recordBrowserIncident("browser.route", { cause: error });
   }, [error]);
   return <ErrorScreen />;
 }

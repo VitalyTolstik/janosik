@@ -132,7 +132,11 @@ export function stampServiceWorkerSource(
   base = "/",
 ): string {
   return source
-    .replace("__CLIENT_RELEASE__", () => readAppVersion())
+    .replace("__CLIENT_RELEASE__", () =>
+      /^janosik-[0-9a-f]{8}$/.test(version)
+        ? `${readAppVersion()}-${version}`
+        : readAppVersion(),
+    )
     .replace("__OFFLINE_SCRIPT_HASH__", () => recoveryScriptHash)
     .replace('"__OFFLINE_DOCUMENT_EN__"', () =>
       JSON.stringify(offlineDocument(false)),
@@ -154,6 +158,7 @@ export function serviceWorkerPlugin(): Plugin {
   return {
     name: "janosik:service-worker",
     apply: "build",
+    enforce: "post",
     configResolved(config) {
       base = config.base;
       root = config.root;
@@ -170,6 +175,19 @@ export function serviceWorkerPlugin(): Plugin {
         readFileSync(path.join(root, "index.html"), "utf8"),
         startupRecoveryMarkup(),
       ]);
+      // Stamp after hashing, so incident reports, the worker and version.json
+      // refer to exactly the same assets, including a cached document.
+      const html = bundle["index.html"];
+      if (
+        html?.type !== "asset" ||
+        typeof html.source !== "string" ||
+        !html.source.includes("</head>")
+      )
+        this.error("Cannot stamp the UI build into index.html");
+      html.source = html.source.replace(
+        "</head>",
+        `<meta name="janosik-build" content="${version}" /></head>`,
+      );
       const precacheAssets = entryAssetNames(bundle as Bundle, base);
       this.emitFile({
         type: "asset",

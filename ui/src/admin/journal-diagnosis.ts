@@ -48,6 +48,11 @@ const EVENT_LABELS = new Map<string, AdminMessageKey>([
   ["boards.events", "admin.journal.event.boards.events"],
   ["share.events", "admin.journal.event.share.events"],
   ["inbox.events", "admin.journal.event.inbox.events"],
+  ["browser.javascript", "admin.journal.event.browser.javascript"],
+  [
+    "browser.unhandled_rejection",
+    "admin.journal.event.browser.unhandled_rejection",
+  ],
   ["browser.react", "admin.journal.event.browser.react"],
   ["browser.route", "admin.journal.event.browser.route"],
   ["browser.chunk", "admin.journal.event.browser.chunk"],

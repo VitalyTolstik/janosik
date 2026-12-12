@@ -1057,6 +1057,14 @@ export const hints = dictionary({
 });
 
 export const events = dictionary({
+  "browser.javascript": [
+    "Проверьте обработчики действий и таймеры в указанном разделе. Сравните частоту сбоев до и после обновления сборки.",
+    "Check event handlers and timers in this section. Compare failures before and after the build changed.",
+  ],
+  "browser.unhandled_rejection": [
+    "Проверьте обработку ошибок асинхронных действий в этом разделе и соседние события сети для той же сборки.",
+    "Check error handling in asynchronous actions for this section and nearby network events for the same build.",
+  ],
   "browser.react": [
     "Не удалось отрисовать интерфейс. Сверьте версию приложения и повторите последнее действие после обновления страницы.",
     "Rendering failed. Check the app version and try the last action again after refreshing.",

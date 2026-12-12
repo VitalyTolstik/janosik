@@ -16,6 +16,7 @@ import {
 } from "@/hooks/use-client-state";
 import { useAppVersion } from "@/utils/app-version";
 import { Badge, ErrorState, PageHeader, Panel, Table, Td, Th } from "./ui";
+import { RealtimePanel } from "./RealtimePanel";
 import { SettingsSkeleton } from "./skeletons";
 
 /** Localised labels for the "frontend" panel's enumerated states. */
@@ -81,7 +82,9 @@ function ObservabilitySummary() {
   const serviceWorker = useServiceWorkerStatus();
   const standalone = useStandalone();
   const online = useOnline();
-  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [phase, setPhase] = useState<
+    "loading" | "ready" | "refreshing" | "error"
+  >("loading");
   const [loadRequestId, setLoadRequestId] = useState<string>();
   const [data, setData] = useState<AdminObservabilityDto | null>(null);
 
@@ -151,6 +154,14 @@ function ObservabilitySummary() {
         </div>
       </Panel>
 
+      <RealtimePanel
+        data={data.jobs.realtime}
+        refreshing={phase === "refreshing"}
+        onRefresh={() => {
+          setPhase("refreshing");
+          fetchData();
+        }}
+      />
       <Panel className="p-4" data-testid="admin-observability-frontend">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-ui-heading font-medium">
@@ -206,14 +217,10 @@ function ObservabilitySummary() {
         <h2 className="mb-3 text-ui-heading font-medium">
           {t("admin.observability.jobs")}
         </h2>
-        <div className="grid grid-cols-2 gap-3 text-ui-body sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 text-ui-body">
           <Field
             label={t("admin.observability.jobs.transcode")}
             value={`${data.jobs.transcode.pending} / ${data.jobs.transcode.done} / ${data.jobs.transcode.failed}`}
-          />
-          <Field
-            label={t("admin.observability.jobs.realtime")}
-            value={`${data.jobs.realtime.boards} / ${data.jobs.realtime.clients} / ${data.jobs.realtime.slowDrops}`}
           />
           <Field
             label={t("admin.observability.jobs.demo")}
