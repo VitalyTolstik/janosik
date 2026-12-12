@@ -10,7 +10,7 @@
 # Run:    see docker-compose.yml (app + postgres + redis).
 
 # ---------------------------------------------------------------- build ----
-FROM node:24-bookworm-slim AS dependencies
+FROM node:25-bookworm-slim AS dependencies
 WORKDIR /app
 
 # openssl must be present when `prisma generate` runs, so the generated query
@@ -62,7 +62,7 @@ COPY --from=backend-build /app/node_modules/.prisma ./node_modules/.prisma
 RUN npm prune --omit=dev && mkdir -p backend/node_modules
 
 # -------------------------------------------------------------- runtime ----
-FROM node:24-bookworm-slim AS runtime
+FROM node:25-bookworm-slim AS runtime
 ENV NODE_ENV=production
 # Bound the V8 old-space heap (TASK-140): a live-stream surge then triggers GC
 # instead of the container being OOM-killed (which drops *every* connection at
