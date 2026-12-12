@@ -50,6 +50,9 @@ export function JournalRecordRow({
     request,
     result: response,
   } = journalDetails(input);
+  const uiBuild = record.release?.match(
+    /^(\d+\.\d+\.\d+)-(janosik-[0-9a-f]{8})$/,
+  );
   const [copyResult, setCopyResult] = useState<{
     field: string;
     success: boolean;
@@ -333,7 +336,17 @@ export function JournalRecordRow({
                   {t("admin.journal.release")}
                 </dt>
                 <dd>
-                  <code>{record.release}</code>
+                  <code>{uiBuild?.[1] ?? record.release}</code>
+                </dd>
+              </div>
+            ) : null}
+            {uiBuild ? (
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <dt className="text-muted-foreground">
+                  {t("admin.observability.frontend.build")}
+                </dt>
+                <dd>
+                  <code>{uiBuild[2]}</code>
                 </dd>
               </div>
             ) : null}

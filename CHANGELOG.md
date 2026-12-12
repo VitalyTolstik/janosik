@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- JC-440 separates open SSE streams and presence sessions in admin observability, adds a per-process hourly chart and records uncaught browser errors and unhandled promise rejections with the UI build identifier.
+
 - Human card keys (`JC-001`): a unique board prefix, a per-board counter and a
   server-assigned immutable `Card.issueKey`. Keys appear as small text above
   the title on the board tile and in the card dialog, are searchable exactly

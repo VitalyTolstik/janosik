@@ -868,3 +868,47 @@ it.each(["user", "token", "session", "admin"])(
     );
   },
 );
+
+it("shows the recorded build for distinct releases without guessing a legacy build", async () => {
+  const versions = [
+    "0.3.0-janosik-11111111",
+    "0.3.0-janosik-22222222",
+    "0.3.0",
+  ];
+  vi.spyOn(adminApi, "getJournal").mockResolvedValue({
+    ...page,
+    records: versions.map((release, i) => ({
+      id: "1:" + (i + 1),
+      time: Date.UTC(2026, 11, 11) + i,
+      source: "browser",
+      level: "error",
+      event: i === 0 ? "browser.javascript" : "browser.unhandled_rejection",
+      release,
+    })),
+  });
+  const user = userEvent.setup();
+  render(
+    <I18nProvider>
+      <MemoryRouter>
+        <JournalPage canChangeRetention />
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+  const events = await screen.findByRole("region", { name: "Events" });
+  await within(events).findByText("Uncaught JavaScript error");
+  expect(
+    within(events).getAllByText("Unhandled promise rejection"),
+  ).toHaveLength(2);
+  const items = within(events).getAllByRole("listitem");
+  expect(items).toHaveLength(3);
+  for (const [i, row] of items.entries()) {
+    await user.click(
+      within(row).getByText(
+        i === 0 ? "Uncaught JavaScript error" : "Unhandled promise rejection",
+      ),
+    );
+    expect(within(row).getByText("0.3.0")).toBeVisible();
+    if (i === 2) expect(within(row).queryByText("Build")).toBeNull();
+    else expect(within(row).getByText(versions[i].slice(6))).toBeVisible();
+  }
+});

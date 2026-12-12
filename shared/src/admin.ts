@@ -1815,7 +1815,12 @@ export interface AdminObservabilityDto {
     demo: { running: boolean; boardId: string | null };
     realtime: {
       boards: number;
+      /** Open SSE streams (board, public share and inbox) on this API process. */
       clients: number;
+      /** Absent on older servers, where clients also counted presence. */
+      presenceSessions?: number;
+      sampledAt?: number;
+      samples?: Array<{ at: number; active: number }>;
       /** TASK-200.13: slow SSE readers dropped instead of buffered. */
       slowDrops: number;
     };

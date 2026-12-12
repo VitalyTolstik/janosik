@@ -3,8 +3,8 @@ import {
   supportRequestId,
   type BrowserSection,
 } from "@janosik/shared";
-import { version } from "../../package.json";
 import {
+  clientRelease,
   currentSection,
   diagnosticsEnabled,
   newBrowserId,
@@ -125,7 +125,7 @@ export function clientFetch(
   headers.set("X-Attempt-Id", attempt.attemptId);
   headers.set("X-Client-Section", attempt.section);
   headers.set("X-Client-Request", attempt.requestType);
-  headers.set("X-Client-Release", version);
+  headers.set("X-Client-Release", clientRelease);
   let pending: Promise<Response>;
   try {
     pending = fetchImpl(url, { ...init, headers, mode: "same-origin" });

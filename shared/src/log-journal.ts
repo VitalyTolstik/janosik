@@ -1,6 +1,8 @@
 export const JOURNAL_SOURCES = ["api", "mcp", "browser", "proxy"] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const BROWSER_JOURNAL_EVENTS = [
+  "browser.javascript",
+  "browser.unhandled_rejection",
   "browser.react",
   "browser.route",
   "browser.chunk",

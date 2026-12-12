@@ -99,10 +99,14 @@ export class BrowserDiagnosticsController {
       requestId: body.requestId,
       release: body.release,
       ...(occurredAt === undefined ? {} : { occurredAt }),
-      level:
-        body.event === "browser.react" || body.event === "browser.route"
-          ? "error"
-          : "warn",
+      level: [
+        "browser.react",
+        "browser.route",
+        "browser.javascript",
+        "browser.unhandled_rejection",
+      ].includes(body.event)
+        ? "error"
+        : "warn",
     };
     // The browser keeps an incident until the collector acknowledges its ID.
     if (!(await this.journal.writeBrowserRecord(entry)))

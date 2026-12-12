@@ -157,8 +157,9 @@ export class ObservabilityService {
         demo: { running: demo.running, boardId: demo.boardId },
         realtime: {
           boards: this.realtime.activeBoards,
-          clients:
-            this.realtime.subscriberCount + this.presence.totalSessions(),
+          clients: this.realtime.subscriberCount,
+          presenceSessions: this.presence.totalSessions(),
+          ...this.realtime.sseHistory(),
           slowDrops: this.realtime.slowSubscriberDrops,
         },
         queues,

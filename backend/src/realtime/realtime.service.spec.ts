@@ -165,3 +165,40 @@ describe("RealtimeService connection logging", () => {
     );
   });
 });
+
+it("samples board, share and inbox streams once per minute, including idle periods", async () => {
+  jest.useFakeTimers();
+  const realtime = new RealtimeService({ redisUrl: "" });
+  try {
+    realtime.onModuleInit();
+    expect(realtime.sseHistory().samples).toEqual([]);
+    const streams = [
+      realtime.reserveSubscriber("b", "u"),
+      realtime.reserveSubscriber("b", null),
+      realtime.reserveUserSubscriber("u"),
+    ];
+    expect(realtime.subscriberCount).toBe(3);
+    jest.advanceTimersByTime(60_000);
+    const first = { at: Date.now(), active: 3 };
+    for (const stream of streams) {
+      if (!stream.ok) throw new Error("Expected admission");
+      stream.release();
+      stream.release();
+    }
+    expect(realtime.subscriberCount).toBe(0);
+    jest.advanceTimersByTime(60_000);
+    expect(realtime.sseHistory()).toEqual({
+      sampledAt: Date.now(),
+      samples: [first, { at: Date.now(), active: 0 }],
+    });
+    jest.advanceTimersByTime(59 * 60_000);
+    const { samples } = realtime.sseHistory();
+    expect(samples).toHaveLength(60);
+    expect(samples.every((s) => s.active === 0)).toBe(true);
+    jest.setSystemTime(Date.now() + 3_600_001);
+    expect(realtime.sseHistory().samples).toEqual([]);
+  } finally {
+    await realtime.onModuleDestroy();
+    jest.useRealTimers();
+  }
+});
