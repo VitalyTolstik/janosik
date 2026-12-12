@@ -7,7 +7,7 @@ import request from "supertest";
 import type { BoardAction, CommentDto } from "@janosik/shared";
 
 import { AppModule } from "@/app.module";
-import { ADMIN_JWT_AUDIENCE, ADMIN_TOKEN_TYPE } from "@/admin/admin.types";
+import { testAdminAccess } from "./support/admin-session";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { securityStamp } from "@/auth/security-stamp";
 import { env } from "@/config/env";
@@ -67,10 +67,7 @@ describe("Public share comment SSE (TASK-185.6, e2e)", () => {
         passwordHash: "unused",
       },
     });
-    masterToken = await jwt.signAsync(
-      { sub: master.id, typ: ADMIN_TOKEN_TYPE },
-      { audience: ADMIN_JWT_AUDIENCE },
-    );
+    masterToken = await testAdminAccess(prisma, jwt, master.id);
   });
 
   afterAll(async () => {

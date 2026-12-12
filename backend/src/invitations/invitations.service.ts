@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   ConflictException,
   ForbiddenException,
@@ -123,6 +124,7 @@ export class InvitationsService {
       undefined,
       { lockUserId: userId },
     );
+    noteFacts({ phase: accepted ? "accepted" : "expired" });
     if (!accepted) throw new ConflictException("Invitation has expired");
     // The board's open member lists refresh right away: the invitee is a
     // member from this moment (TASK-36).
@@ -173,6 +175,7 @@ export class InvitationsService {
         },
       });
     });
+    noteFacts({ phase: "declined" });
     this.realtime.publishUser(userId, {
       type: "invitation.resolved",
       id: invitation.id,
@@ -201,6 +204,13 @@ export class InvitationsService {
       // Someone else's or unknown invitation — 404 either way, no probing.
       throw new NotFoundException("Invitation not found");
     }
+    noteEntity("invitation", invitation.id, "target", invitation.boardId);
+    noteEntity("member", invitation.id, "target", invitation.boardId);
+    noteEntity("board", invitation.boardId, "scope", invitation.boardId);
+    noteFacts({
+      role: invitation.role?.toLowerCase() as "member" | "admin" | "viewer",
+      expires: invitation.expiresAt !== null,
+    });
     return invitation;
   }
 }

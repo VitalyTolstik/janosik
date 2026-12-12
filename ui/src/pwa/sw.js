@@ -38,6 +38,7 @@ const CACHE_PREFIX = "janosik-";
  */
 const BASE = "__BASE__";
 const APP_SHELL_URL = BASE;
+const RELEASE = "__CLIENT_RELEASE__";
 
 /*
  * The build stamps the hashed entry assets here (vite/sw-plugin.ts); it stays
@@ -111,23 +112,66 @@ function isStaticShellAsset(url) {
   );
 }
 
+async function precacheFailure(attempt) {
+  const row = self.crypto?.randomUUID
+    ? {
+        ...attempt,
+        requestId: "web_" + self.crypto.randomUUID(),
+        event: "browser.pwa_precache",
+        section: "app",
+        release: RELEASE,
+        queuedAt: Date.now(),
+      }
+    : undefined;
+  if (row) await storeIncident(row);
+  const clients = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  for (const client of clients) {
+    if (new URL(client.url).pathname.startsWith(BASE)) {
+      client.postMessage(
+        row
+          ? { type: "JANOSIK_DIAGNOSTIC", row }
+          : { type: "JANOSIK_PRECACHE_FAILED" },
+      );
+    }
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_VERSION)
-      .then((cache) => cache.addAll([APP_SHELL_URL, ...PRECACHE_ASSETS]))
-      .catch(async () => {
-        // Runtime caching still applies after a failed precache.
-        const clients = await self.clients.matchAll({
-          type: "window",
-          includeUncontrolled: true,
-        });
-        for (const client of clients) {
-          if (new URL(client.url).pathname.startsWith(BASE)) {
-            client.postMessage({ type: "JANOSIK_PRECACHE_FAILED" });
-          }
-        }
-      }),
+      .then(
+        (cache) => {
+          const operation = self.crypto?.randomUUID?.();
+          // Keep the exact failed attempts. A single addAll rejection cannot
+          // distinguish a failed shell from a missing build asset.
+          return Promise.all(
+            [APP_SHELL_URL, ...PRECACHE_ASSETS].map(async (path) => {
+              const attempt = startAttempt(
+                path === APP_SHELL_URL ? "document" : "asset",
+                operation,
+              );
+              try {
+                await cache.add(
+                  attempt
+                    ? new Request(new URL(path, self.location.origin), {
+                        headers: attemptHeaders(attempt),
+                        mode: "same-origin",
+                      })
+                    : path,
+                );
+              } catch {
+                await precacheFailure(attempt);
+              }
+            }),
+          );
+        },
+        () => precacheFailure(),
+      )
+      .catch(() => {}),
     // No unconditional `skipWaiting` (TASK-151, C5): a deploy used to take
     // over open tabs at once, and an old tab asking for its lazy chunk got
     // the new deploy's `index.html` (200) instead of the chunk → SyntaxError
@@ -140,10 +184,134 @@ self.addEventListener("install", (event) => {
 /** Apply a waiting update on the page's request. */
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  if (event.data?.type === "JANOSIK_DIAGNOSTICS_PENDING" && event.source) {
+    event.waitUntil(drainIncidents(event.source));
+  }
+  if (
+    event.data?.type === "JANOSIK_DIAGNOSTICS_ACK" &&
+    typeof event.data.id === "string" &&
+    incidentId.test(event.data.id)
+  ) {
+    event.waitUntil(
+      caches
+        .open(META_CACHE)
+        .then((cache) => cache.delete(PENDING_PREFIX + event.data.id))
+        .catch(() => {}),
+    );
+  }
 });
 
 const META_CACHE = "janosik-meta";
 const ACTIVE_KEY = self.location.origin + BASE + "__active__";
+
+const PENDING_PREFIX = self.location.origin + BASE + "__incident__/";
+const incidentId = /^web_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
+function startAttempt(requestType, operationId = self.crypto?.randomUUID?.()) {
+  if (!operationId) return;
+  return {
+    operationId,
+    attemptId: self.crypto.randomUUID(),
+    requestType,
+    section: "app",
+  };
+}
+
+function attemptHeaders(attempt, existing) {
+  const headers = new Headers(existing);
+  headers.set("X-Operation-Id", attempt.operationId);
+  headers.set("X-Attempt-Id", attempt.attemptId);
+  headers.set("X-Client-Release", RELEASE);
+  headers.set("X-Client-Request", attempt.requestType);
+  headers.set("X-Client-Section", attempt.section);
+  return headers;
+}
+
+function readNetwork(request, attempt) {
+  // A no-cors request cannot carry non-safelisted headers. Keep its browser
+  // semantics, especially for image assets. Never rewrite a URL or token.
+  if (!attempt || request.mode === "no-cors") return fetch(request);
+  return fetch(request, {
+    headers: attemptHeaders(attempt, request.headers),
+    mode: "same-origin",
+  });
+}
+
+// A failed navigation can occur before a page exists. Keep only bounded
+// facts under a random key until a page confirms the collector's 204.
+async function pendingKeys(cache) {
+  return (await cache.keys()).filter(
+    (key) =>
+      key.url.startsWith(PENDING_PREFIX) &&
+      incidentId.test(key.url.slice(PENDING_PREFIX.length)),
+  );
+}
+
+async function drainIncidents(client) {
+  try {
+    const cache = await caches.open(META_CACHE);
+    for (const key of await pendingKeys(cache)) {
+      const row = await (await cache.match(key))?.json();
+      if (!row || Date.now() - row.queuedAt > 86400000) await cache.delete(key);
+      else client.postMessage({ type: "JANOSIK_DIAGNOSTIC", row });
+    }
+  } catch {
+    // Recovery must also work in private windows without CacheStorage.
+  }
+}
+
+// A batch of failed assets can arrive concurrently. Serialize eviction so
+// the private metadata cache always stays bounded to 16 pending entries.
+let storing = Promise.resolve();
+function storeIncident(row) {
+  storing = storing.then(async () => {
+    try {
+      const cache = await caches.open(META_CACHE);
+      const old = await pendingKeys(cache);
+      for (const key of old.slice(0, Math.max(0, old.length - 15)))
+        await cache.delete(key);
+      await cache.put(
+        PENDING_PREFIX + row.requestId,
+        new Response(JSON.stringify(row)),
+      );
+    } catch {
+      // A live page can still queue the incident when storage is full.
+    }
+  });
+  return storing;
+}
+
+function rememberInterruption(event, attempt, cached) {
+  if (!attempt) return;
+  const row = {
+    ...attempt,
+    event: "browser.network",
+    release: RELEASE,
+    queuedAt: Date.now(),
+    requestId: "web_" + self.crypto.randomUUID(),
+    result: cached
+      ? "cached"
+      : event.request.signal?.aborted
+        ? "cancelled"
+        : self.navigator?.onLine === false
+          ? "offline"
+          : "no_response",
+  };
+  event.waitUntil(
+    (async () => {
+      await storeIncident(row);
+      const id = event.resultingClientId || event.clientId;
+      if (id) {
+        try {
+          const client = await self.clients.get(id);
+          client?.postMessage({ type: "JANOSIK_DIAGNOSTIC", row });
+        } catch {
+          // A navigation can close the receiving tab before this resolves.
+        }
+      }
+    })(),
+  );
+}
 
 /** The cache name the currently active deploy recorded (TASK-156). */
 function readActiveVersion() {
@@ -254,8 +422,9 @@ self.addEventListener("fetch", (event) => {
   if (isApiOrStream(request, url)) return;
 
   if (request.mode === "navigate") {
+    const attempt = startAttempt("document");
     event.respondWith(
-      fetch(request)
+      readNetwork(request, attempt)
         .then((response) => {
           // An error page must not become the cached app shell.
           if (response.ok) {
@@ -272,8 +441,11 @@ self.addEventListener("fetch", (event) => {
           caches
             .open(CACHE_VERSION)
             .then((cache) => cache.match(APP_SHELL_URL))
-            .then((cached) => cached || offlineNavigation(request, url))
-            .catch(() => offlineNavigation(request, url)),
+            .catch(() => undefined)
+            .then((cached) => {
+              rememberInterruption(event, attempt, Boolean(cached));
+              return cached || offlineNavigation(request, url);
+            }),
         ),
     );
     return;
@@ -285,7 +457,8 @@ self.addEventListener("fetch", (event) => {
     caches.open(CACHE_VERSION).then((cache) =>
       matchShellAsset(request).then((cached) => {
         if (cached) return cached;
-        return fetch(request)
+        const attempt = startAttempt("asset");
+        return readNetwork(request, attempt)
           .then((response) => {
             if (!response.ok) return response;
             // A 200 answer that is (or may be) the SPA's HTML must not be
@@ -298,7 +471,10 @@ self.addEventListener("fetch", (event) => {
             event.waitUntil(cache.put(request, response.clone()));
             return response;
           })
-          .catch(() => offlineResponse());
+          .catch(() => {
+            rememberInterruption(event, attempt, false);
+            return offlineResponse();
+          });
       }),
     ),
   );

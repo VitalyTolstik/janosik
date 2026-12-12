@@ -108,6 +108,7 @@ describe("App boot gate", () => {
     ).toBeInTheDocument();
     expect(screen.queryByTestId("app-boot-skeleton")).toBeNull();
     expect(screen.queryByTestId("login-submit")).toBeNull();
+    expect(screen.queryByTestId("app-boot-unavailable")).toBeNull();
     expect(hasSessionHint()).toBe(true);
   });
 
@@ -168,6 +169,8 @@ describe("App boot gate", () => {
     const panel = await screen.findByTestId("app-boot-unavailable");
     expect(panel).toHaveTextContent("Can't reach the server");
     expect(panel).toHaveTextContent("Check your connection and try again.");
+    expect(panel.querySelector("details, summary, code")).toBeNull();
+    expect(panel.innerHTML).not.toMatch(/app version|support code|web_/i);
     expect(screen.getByTestId("app-boot-retry")).toHaveTextContent("Retry");
     expect(screen.queryByTestId("login-submit")).toBeNull();
     // Transport failures keep the hint: the session may still be valid.
@@ -178,7 +181,10 @@ describe("App boot gate", () => {
     setSessionHint(true);
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
       if (pathOf(input).endsWith("/auth/refresh")) {
-        return json({ message: "down" }, 500);
+        return Response.json(
+          { message: "raw-error", requestId: "boot-body-id" },
+          { status: 500, headers: { "X-Request-Id": "boot-header-id" } },
+        );
       }
       return json({ message: "down" }, 500);
     });
@@ -189,6 +195,12 @@ describe("App boot gate", () => {
       await screen.findByText("The server is temporarily unavailable"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("login-submit")).toBeNull();
+    expect(screen.getByTestId("app-boot-retry")).toBeEnabled();
+    const panel = screen.getByTestId("app-boot-unavailable");
+    expect(panel.querySelector("details, summary, code")).toBeNull();
+    expect(panel.innerHTML).not.toMatch(
+      /boot-header-id|boot-body-id|raw-error|app version|support code/i,
+    );
     expect(hasSessionHint()).toBe(true);
   });
 });

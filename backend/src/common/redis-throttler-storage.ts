@@ -1,3 +1,5 @@
+import { bootId, release, parentContext } from "@/common/journal-runtime";
+import { randomUUID as journalId } from "node:crypto";
 import { Logger } from "@nestjs/common";
 import type { ThrottlerStorage } from "@nestjs/throttler";
 import type Redis from "ioredis";
@@ -65,17 +67,29 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     this.journal = journal;
   }
 
-  private noteState(degraded: boolean): void {
+  private noteState(degraded: boolean, started: number): void {
     if (this.degraded === degraded) return;
     this.degraded = degraded;
     const event = {
       event: "runtime.redis_throttle",
       code: degraded ? "dependency_unavailable" : "dependency_recovered",
-      release: process.env.GIT_COMMIT,
-      runId: process.env.JANOSIK_BOOT_ID,
+      release,
+      runId: bootId,
+      requestId: journalId(),
+      context: {
+        ...parentContext(),
+        stage: "service" as const,
+        dependency: "redis" as const,
+        bootId,
+      },
     };
     this.logger[degraded ? "warn" : "log"](event);
-    this.journal?.push({ ...event, level: degraded ? "warn" : "info" });
+    this.journal?.push({
+      ...event,
+      durationMs: Date.now() - started,
+      context: { ...event.context, backend: degraded ? "fallback" : "redis" },
+      level: degraded ? "warn" : "info",
+    });
   }
 
   async increment(
@@ -90,6 +104,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     isBlocked: boolean;
     timeToBlockExpire: number;
   }> {
+    const started = Date.now();
     const base = `${PREFIX}${throttlerName}:${key}`;
     let reply: [number, number, number, number];
     try {
@@ -102,9 +117,9 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
         String(limit),
         String(Math.max(1, blockDuration)),
       )) as [number, number, number, number];
-      this.noteState(false);
+      this.noteState(false, started);
     } catch {
-      this.noteState(true);
+      this.noteState(true, started);
       return this.fallback.increment(
         key,
         ttl,

@@ -24,6 +24,7 @@ import type { AuthUser } from "@/auth/auth.types";
 import { TokenScope } from "@/auth/token-scope.decorator";
 import { CurrentMembership } from "@/common/current-membership.decorator";
 import { MembershipGuard } from "@/common/membership.guard";
+import { markRequestLog } from "@/common/request-log";
 import { RunsService } from "./runs.service";
 import { RevertRunDto, RunListQueryDto } from "./dto/run.dto";
 
@@ -63,13 +64,25 @@ export class RunsController {
   @Post(":runId/revert/preview")
   @HttpCode(HttpStatus.OK)
   @TokenScope("observer")
-  preview(
+  async preview(
     @Param("id") boardId: string,
     @Param("runId") runId: string,
     @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @CurrentMembership() membership: BoardMember,
+    @Res({ passthrough: true }) res?: Response,
   ): Promise<RevertPreviewDto> {
-    return this.runs.preview(boardId, runId, membership.role, principal);
+    markRequestLog(res, {
+      action: "runs.revert_preview",
+      context: { mode: "preview" },
+    });
+    const result = await this.runs.preview(
+      boardId,
+      runId,
+      membership.role,
+      principal,
+    );
+    markRequestLog(res, { context: { canRevert: result.canRevert } });
+    return result;
   }
 
   @UseGuards(MembershipGuard)
@@ -89,7 +102,7 @@ export class RunsController {
     // dedicated `/preview` route above is the friendlier alias. A preview
     // writes nothing and carries no run header.
     if (dto.dryRun === true) {
-      return this.runs.preview(boardId, runId, membership.role, principal);
+      return this.preview(boardId, runId, principal, membership, res);
     }
     const detail = await this.runs.revert(
       boardId,

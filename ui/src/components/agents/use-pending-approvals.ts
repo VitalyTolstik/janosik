@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type {
   AgentsOverviewApprovalItem,
@@ -55,7 +54,6 @@ export interface PendingApprovalsSnapshot {
   loadingMore: boolean;
   /** A network/server failure. Last-known data stays visible as stale. */
   error: boolean;
-  requestId?: string;
   /** Confirmed 403/404: the scope is not readable, so no Retry trap. */
   forbidden: boolean;
   stale: boolean;
@@ -231,7 +229,6 @@ async function load(key: string): Promise<void> {
         loading: false,
         refreshing: false,
         error: true,
-        requestId: failureRequestId(error),
         stale: entry.snapshot.refreshedAt !== null,
       };
     }
@@ -275,7 +272,6 @@ async function loadMorePage(key: string): Promise<void> {
         ...entry.snapshot,
         loadingMore: false,
         error: true,
-        requestId: failureRequestId(error),
         stale: entry.snapshot.refreshedAt !== null,
       };
     }

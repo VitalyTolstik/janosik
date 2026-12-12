@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -241,6 +242,8 @@ export class PlansService {
     this.assertTransportSize(params.dto.commands.length);
     const build = this.buildPlan(boardId, actorId, params.dto.commands);
     const planHash = approvalPlanHash(build.plan);
+    noteEntity("plan", planHash, "target", boardId);
+    noteFacts({ batchSize: build.commands.length });
     const supplied = params.dto.planHash.toLowerCase();
     if (supplied !== planHash) {
       throw new ConflictException({
@@ -283,6 +286,8 @@ export class PlansService {
           : {}),
       },
     );
+    noteEntity("run", applied.runId, "destination", boardId);
+    noteFacts({ phase: "applied" });
     return { runId: applied.runId, results: applied.results, planHash };
   }
 

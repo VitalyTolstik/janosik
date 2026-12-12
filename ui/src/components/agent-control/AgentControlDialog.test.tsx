@@ -1016,9 +1016,18 @@ describe("agent control (TASK-166.14)", () => {
 
     const boardStatus = await screen.findByTestId("board-pause-status");
     expect(boardStatus).toHaveAttribute("data-paused", "false");
+    const liveStatus = screen.getByTestId("live-status-card");
+    expect(liveStatus).toHaveTextContent(
+      "Pausing blocks new changes by all agents on this board.",
+    );
+    expect(liveStatus).not.toHaveTextContent(/403|agent_paused/);
 
     await userEvent.click(screen.getByTestId("live-status-pause"));
-    expect(await screen.findByTestId("board-pause-dialog")).toBeInTheDocument();
+    const dialog = await screen.findByTestId("board-pause-dialog");
+    expect(dialog).toHaveTextContent(
+      "No agent can make new changes on this board while paused.",
+    );
+    expect(dialog).not.toHaveTextContent(/403|agent_paused/);
     await userEvent.type(
       screen.getByTestId("board-pause-reason"),
       "Release freeze",
@@ -1030,6 +1039,9 @@ describe("agent control (TASK-166.14)", () => {
     expect(await screen.findByTestId("board-pause-status")).toHaveAttribute(
       "data-paused",
       "true",
+    );
+    expect(screen.getByTestId("live-status-card")).toHaveTextContent(
+      "Agents cannot make new changes on this board while paused.",
     );
 
     await userEvent.click(screen.getByTestId("live-status-resume"));

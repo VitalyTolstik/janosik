@@ -1,3 +1,4 @@
+import { noteFacts } from "@/common/journal-entities";
 import {
   Controller,
   Delete,
@@ -136,6 +137,7 @@ export class AttachmentsController {
           return { body: attachment, status: 201, resourceId: attachment.id };
         },
       });
+      if (outcome.replayed) noteFacts({ change: "replayed" });
       return outcome.body;
     } finally {
       // A bad Idempotency-Key, a replay, a conflict or a hashing failure never

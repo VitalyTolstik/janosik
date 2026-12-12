@@ -31,7 +31,6 @@ export type PolicySaveErrorKind =
 export interface PolicySaveError {
   kind: PolicySaveErrorKind;
   version?: number;
-  requestId?: string;
 }
 
 export type PolicySaveOutcome = "saved" | "conflict" | "error" | "invalid";
@@ -89,16 +88,15 @@ function isVersionConflict(error: unknown): boolean {
 }
 
 function errorOf(error: unknown): PolicySaveError {
-  const requestId = error instanceof ApiError ? error.requestId : undefined;
   if (error instanceof ApiError) {
-    if (error.offline) return { kind: "offline", requestId };
-    if (error.code === "pat_forbidden") return { kind: "pat", requestId };
+    if (error.offline) return { kind: "offline" };
+    if (error.code === "pat_forbidden") return { kind: "pat" };
     if (error.code === "scope_denied" || error.status === 403) {
-      return { kind: "forbidden", requestId };
+      return { kind: "forbidden" };
     }
-    if (isVersionConflict(error)) return { kind: "conflict", requestId };
+    if (isVersionConflict(error)) return { kind: "conflict" };
   }
-  return { kind: "generic", requestId };
+  return { kind: "generic" };
 }
 
 /**

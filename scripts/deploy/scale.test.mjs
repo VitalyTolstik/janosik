@@ -23,6 +23,7 @@ import test from "node:test";
  *
  * Prepare the syntax images once:
  *   docker pull nginx:1.27-alpine && docker pull caddy:2-alpine
+ *   docker pull node:24-alpine
  */
 
 const root = path.resolve(import.meta.dirname, "..", "..");
@@ -234,6 +235,7 @@ test(
     assert.equal(proxy.ports[0].published, "3000");
     assert.equal(proxy.ports[0].target, 8080);
     assert.equal(proxy.depends_on.app.condition, "service_healthy");
+    assert.equal(proxy.depends_on["log-journal"].condition, "service_started");
     assert.deepEqual(Object.keys(proxy.networks).sort(), [
       "default",
       "journal-proxy",
@@ -505,6 +507,8 @@ test(
         "--rm",
         "--add-host",
         "app:127.0.0.1",
+        "--add-host",
+        "journal-proxy-ingress:127.0.0.1",
         "-v",
         `${path.join(root, "deploy", "scale", "nginx-main.conf")}:/etc/nginx/nginx.conf:ro`,
         "-v",
@@ -537,6 +541,8 @@ test(
         "--rm",
         "--add-host",
         "app:127.0.0.1",
+        "--add-host",
+        "journal-proxy-ingress:127.0.0.1",
         "-v",
         `${path.join(root, "deploy", "scale", "Caddyfile")}:/etc/caddy/Caddyfile:ro`,
         image,
@@ -563,9 +569,135 @@ test("every gateway CSP allows its localized recovery script", () => {
     const html = readFileSync(path.join(root, "deploy/errors", file), "utf8");
     const script = /<script>([\s\S]+?)<\/script>/i.exec(html)?.[1];
     assert.ok(script, file);
+    assert.doesNotMatch(html, /support-code|clipboard|http\.request\.uuid/i);
+    assert.match(html, /class="retry"/);
     const digest = createHash("sha256").update(script).digest("base64");
     for (const proxy of proxies) {
       assert.ok(proxy.includes(`script-src 'sha256-${digest}'`), file);
     }
   }
+});
+
+for (const variant of ["nginx", "caddy", "static"]) {
+  test(
+    "journal matches responses through " + variant,
+    { skip: !dockerDaemon },
+    (t) => {
+      const image =
+        variant === "caddy" ? "caddy:2-alpine" : "nginx:1.27-alpine";
+      const probe = "node:24-alpine";
+      if (
+        spawnSync("docker", ["image", "inspect", image, probe], {
+          stdio: "ignore",
+        }).status !== 0
+      )
+        return t.skip("Missing local probe or proxy image");
+      const mount = (source, target) => [
+        "-v",
+        path.join(root, source) + ":" + target + ":ro",
+      ];
+      const config =
+        variant === "caddy"
+          ? [...mount("deploy/scale/Caddyfile", "/etc/caddy/Caddyfile"), image]
+          : variant === "nginx"
+            ? [
+                ...mount(
+                  "deploy/scale/nginx-main.conf",
+                  "/etc/nginx/nginx.conf",
+                ),
+                ...mount(
+                  "deploy/scale/nginx.conf",
+                  "/etc/nginx/conf.d/default.conf",
+                ),
+                image,
+              ]
+            : [
+                ...mount("deploy/nginx.conf", "/etc/nginx/conf.d/default.conf"),
+                image,
+                "sh",
+                "-ec",
+                `
+          echo 'map $uri $janosik_csp { default "default-src self"; }
+                map $uri $janosik_share_csp { default "default-src self"; }' > /etc/nginx/janosik-csp.conf
+          cd /usr/share/nginx
+          mkdir -p html/docs html-app/assets
+          echo document > html/docs/index.html
+          echo shell > html-app/index.html
+          echo js > html-app/assets/main.js
+          echo image > html-app/assets/icon.png
+          exec nginx -g 'daemon off;'
+        `,
+              ];
+      const command = (...args) =>
+        execFileSync("docker", args, {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          timeout: 30000,
+        }).trim();
+      const id = command(
+        "run",
+        "-d",
+        "--network",
+        "none",
+        "--add-host",
+        "app:127.0.0.1",
+        "--add-host",
+        "journal-proxy-ingress:127.0.0.1",
+        ...mount("deploy/errors", "/etc/janosik-errors"),
+        ...config,
+      );
+      try {
+        command(
+          "run",
+          "--rm",
+          "--network",
+          "container:" + id,
+          ...mount("scripts/deploy/proxy-probe.mjs", "/probe/probe.mjs"),
+          ...mount("log-journal/proxy.mjs", "/probe/proxy.mjs"),
+          probe,
+          "node",
+          "/probe/probe.mjs",
+          variant,
+        );
+        assert.doesNotMatch(
+          command("logs", id),
+          /private|X-Test|query=|\/api\/v1/i,
+        );
+      } finally {
+        command("rm", "-f", id);
+      }
+    },
+  );
+}
+
+test("bootstrap logs migration attempts and refuses arbitrary boot metadata", () => {
+  const read = (code, bootId) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          path.join(root, "log-journal/boot.mjs"),
+          code,
+          "2",
+          String(Math.floor(Date.now() / 1000) - 3),
+        ],
+        {
+          encoding: "utf8",
+          env: { JANOSIK_BOOT_ID: bootId, GIT_COMMIT: "private" },
+        },
+      ),
+    );
+  const bootId = "077e05dc-937a-4879-9b96-b7e21c96237f";
+  const retry = read("migrations_retry", bootId);
+  const completed = read("migrations_completed", bootId);
+  assert.equal(retry.context.bootId, bootId);
+  assert.equal(retry.context.attempt, 2);
+  assert.equal(retry.context.delayMs, 3000);
+  assert.equal(retry.context.dependency, "migration");
+  assert.ok(completed.durationMs >= 3000);
+  assert.notEqual(retry.requestId, completed.requestId);
+  assert.equal(read("indexes_failed", bootId).context.dependency, "index");
+  const early = read("api_start_failed", "private");
+  assert.equal(early.level, "error");
+  assert.doesNotMatch(JSON.stringify(early), /private/);
 });

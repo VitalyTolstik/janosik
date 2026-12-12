@@ -37,6 +37,7 @@ import {
   isCardLinkType,
   LIMITS,
 } from "@janosik/shared";
+import { CardLookupMiss } from "@/common/card-lookup-miss";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import {
   EPIC_HEADER_SELECT,
@@ -627,7 +628,7 @@ export class BoardReadModelService {
       where: { id: cardId, column: { boardId }, deletedAt: null },
       select: { id: true },
     });
-    if (card === null) throw new NotFoundException("Card not found");
+    if (card === null) throw new CardLookupMiss("id", cardId);
   }
 
   async resolveCardIssueKey(
@@ -636,14 +637,14 @@ export class BoardReadModelService {
   ): Promise<{ cardId: string }> {
     const issueKey = key.trim().toUpperCase();
     if (cardIssueKeyNumber(issueKey) === null) {
-      throw new NotFoundException("Card not found");
+      throw new CardLookupMiss("key", issueKey);
     }
 
     const card = await this.prisma.card.findFirst({
       where: { issueKey, column: { boardId }, deletedAt: null },
       select: { id: true },
     });
-    if (card === null) throw new NotFoundException("Card not found");
+    if (card === null) throw new CardLookupMiss("key", issueKey);
     return { cardId: card.id };
   }
 
@@ -926,7 +927,7 @@ export class BoardReadModelService {
       where: { id: cardId, column: { boardId }, deletedAt: null },
       include: CARD_DETAIL_INCLUDE,
     });
-    if (card === null) throw new NotFoundException("Card not found");
+    if (card === null) throw new CardLookupMiss("id", cardId);
     return card;
   }
 

@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useState, type FormEvent } from "react";
 import type { OAuthProviderDto } from "@janosik/shared";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
@@ -72,14 +70,13 @@ export function SecuritySection() {
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [providers, setProviders] = useState<OAuthProviderDto[]>([]);
   const [linking, setLinking] = useState(false);
   useEffect(() => {
     let alive = true;
     void api
-      .listOAuthProviders()
+      .listOAuthProviders("account")
       .then((result) => {
         if (alive) setProviders(result.providers);
       })
@@ -104,12 +101,10 @@ export function SecuritySection() {
   const linkProvider = async (provider: string) => {
     setLinking(true);
     setError(null);
-    setRequestId(undefined);
     try {
       const { redirectUrl } = await api.startOAuthLink(provider, current);
       window.location.assign(redirectUrl);
     } catch (cause) {
-      setRequestId(failureRequestId(cause));
       setError(
         cause instanceof ApiError && cause.status === 401
           ? t("account.security.wrongCurrent")
@@ -138,7 +133,6 @@ export function SecuritySection() {
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
-    setRequestId(undefined);
     try {
       const oauthProof =
         user?.hasPassword === false ? await oauthProofToken() : undefined;
@@ -153,7 +147,6 @@ export function SecuritySection() {
       setConfirm("");
       toast.success(t("account.security.changed"));
     } catch (cause) {
-      setRequestId(failureRequestId(cause));
       const code =
         cause instanceof ApiError
           ? (cause.body as { code?: unknown } | null)?.code
@@ -243,7 +236,6 @@ export function SecuritySection() {
             >
               {validationError ?? error}
             </p>
-            <SupportCode requestId={validationError ? undefined : requestId} />
           </div>
         ) : null}
 

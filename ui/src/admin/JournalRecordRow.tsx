@@ -1,135 +1,16 @@
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { ChevronDown, Clock, Copy, Search } from "lucide-react";
 import { supportRequestId, type JournalRecord } from "@janosik/shared";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/utils/clipboard";
-import { useAdminT, type AdminMessageKey } from "./admin-i18n";
+import { entityName, labels } from "./journal-catalog";
+import { journalDetails } from "./journal-details";
+import type { JournalCriteria } from "./journal-read";
+import { useI18n } from "@/i18n";
+import { journalDiagnosis } from "./journal-diagnosis";
+import { useAdminT } from "./admin-i18n";
 import { Badge } from "./ui";
-
-const move = "admin.journal.move";
-const EVENT_LABELS = new Map<string, AdminMessageKey>([
-  ["move_card", move],
-  ["card.move", move],
-  ["janosik_move_card", move],
-  ["add_card", "admin.journal.event.addCard"],
-  ["janosik_create_card", "admin.journal.event.addCard"],
-  ["card.patch", "admin.journal.event.patchCard"],
-  ["janosik_update_card", "admin.journal.event.patchCard"],
-  ["card.claim", "admin.journal.event.claimCard"],
-  ["janosik_claim_card", "admin.journal.event.claimCard"],
-  ["commands.create", "admin.journal.event.command"],
-  ["commands.batch", "admin.journal.event.batch"],
-  ["run_applied", "admin.journal.event.runApplied"],
-  ["run_reverted", "admin.journal.event.runReverted"],
-  ["approval_created", "admin.journal.event.approvalCreated"],
-  ["approval_decided", "admin.journal.event.approvalDecided"],
-  ["agent_paused", "admin.journal.event.agentPaused"],
-  ["agent_resumed", "admin.journal.event.agentResumed"],
-  ["journal.dropped", "admin.journal.event.dropped"],
-  ["http_request", "admin.journal.event.gatewayRequest"],
-  ["upstream_response", "admin.journal.event.upstream"],
-  ["auth_failed", "admin.journal.event.authFailed"],
-  ["auth.login", "admin.journal.event.auth.login"],
-  ["auth.register", "admin.journal.event.auth.register"],
-  ["auth.refresh", "admin.journal.event.auth.refresh"],
-  ["auth.logout", "admin.journal.event.auth.logout"],
-  ["oauth.start", "admin.journal.event.oauth.start"],
-  ["oauth.callback", "admin.journal.event.oauth.callback"],
-  ["oauth.link", "admin.journal.event.oauth.link"],
-  ["attachments.download", "admin.journal.event.attachments.download"],
-  ["admin.download", "admin.journal.event.admin.download"],
-  ["share.download", "admin.journal.event.share.download"],
-  ["boards.events", "admin.journal.event.boards.events"],
-  ["share.events", "admin.journal.event.share.events"],
-  ["inbox.events", "admin.journal.event.inbox.events"],
-  ["browser.react", "admin.journal.event.browser.react"],
-  ["browser.route", "admin.journal.event.browser.route"],
-  ["browser.chunk", "admin.journal.event.browser.chunk"],
-  ["browser.network", "admin.journal.event.browser.network"],
-  ["browser.timeout", "admin.journal.event.browser.timeout"],
-  ["browser.unavailable", "admin.journal.event.browser.unavailable"],
-  ["browser.local_storage", "admin.journal.event.browser.localStorage"],
-  ["browser.startup", "admin.journal.event.browser.startup"],
-  ["browser.pwa_registration", "admin.journal.event.browser.pwa_registration"],
-  ["browser.pwa_update", "admin.journal.event.browser.pwa_update"],
-  ["browser.pwa_precache", "admin.journal.event.browser.pwa_precache"],
-  ["runtime.api", "admin.journal.event.runtime.api"],
-  ["runtime.deploy", "admin.journal.event.runtime.deploy"],
-  ["runtime.db", "admin.journal.event.runtime.db"],
-  ["runtime.redis", "admin.journal.event.runtime.redis"],
-  ["runtime.redis_throttle", "admin.journal.event.runtime.redis_throttle"],
-  ["runtime.redis_realtime", "admin.journal.event.runtime.redis_realtime"],
-  ["runtime.redis_subscribe", "admin.journal.event.runtime.redis_subscribe"],
-  ["runtime.redis_connection", "admin.journal.event.runtime.redis_connection"],
-  ["proxy.gateway", "admin.journal.event.proxy.gateway"],
-  ["frontend.gateway", "admin.journal.event.proxy.gateway"],
-  ["proxy.asset", "admin.journal.event.proxy.asset"],
-  ["queue.exports", "admin.journal.event.queue.exports"],
-  ["queue.transcode", "admin.journal.event.queue.transcode"],
-  ["queue.media", "admin.journal.event.queue.media"],
-  ["queue.mail", "admin.journal.event.queue.mail"],
-  ["queue.broadcast", "admin.journal.event.queue.broadcast"],
-  ["queue.maintenance", "admin.journal.event.queue.maintenance"],
-  ["queue.demo", "admin.journal.event.queue.demo"],
-  ["queue.comms", "admin.journal.event.queue.comms"],
-]);
-
-const RESULT_LABELS = new Map<string, AdminMessageKey>([
-  ["version_conflict", "admin.journal.versionConflict"],
-  ["oauth_completed", "admin.journal.code.oauth_completed"],
-  ["oauth_failed", "admin.journal.code.oauth_failed"],
-  ["transfer_failed", "admin.journal.code.transfer_failed"],
-  ["transfer_completed", "admin.journal.code.transfer_completed"],
-  ["client_disconnected", "admin.journal.code.client_disconnected"],
-  ["slow_consumer", "admin.journal.code.slow_consumer"],
-  ["stream_capacity", "admin.journal.code.stream_capacity"],
-  ["tool_completed", "admin.journal.code.tool_completed"],
-  ["tool_rejected", "admin.journal.code.tool_rejected"],
-  ["tool_cancelled", "admin.journal.code.tool_cancelled"],
-  ["tool_timeout", "admin.journal.code.tool_timeout"],
-  ["unknown_tool", "admin.journal.code.unknown_tool"],
-  ["network_error", "admin.journal.code.network_error"],
-  ["job_queued", "admin.journal.code.job_queued"],
-  ["job_started", "admin.journal.code.job_started"],
-  ["job_completed", "admin.journal.code.job_completed"],
-  ["job_retry", "admin.journal.code.job_retry"],
-  ["job_failed", "admin.journal.code.job_failed"],
-  ["job_skipped", "admin.journal.code.job_skipped"],
-  ["job_partial_failure", "admin.journal.code.job_partial_failure"],
-  ["dependency_unavailable", "admin.journal.code.dependency_unavailable"],
-  ["dependency_recovered", "admin.journal.code.dependency_recovered"],
-  ["gateway_timeout", "admin.journal.code.gateway_timeout"],
-  ["gateway_failed", "admin.journal.code.gateway_failed"],
-  ["asset_missing", "admin.journal.code.asset_missing"],
-  ["workflow_conflict", "admin.journal.code.workflowConflict"],
-  ["limit_exceeded", "admin.journal.code.limitExceeded"],
-  ["validation_failed", "admin.journal.code.validationFailed"],
-  ["bad_request", "admin.journal.code.validationFailed"],
-  ["payload_too_large", "admin.journal.code.payloadTooLarge"],
-  ["unauthorized", "admin.journal.code.unauthorized"],
-  ["forbidden", "admin.journal.code.forbidden"],
-  ["not_found", "admin.journal.code.notFound"],
-  ["approval_required", "admin.journal.code.approvalRequired"],
-  ["rate_limited", "admin.journal.code.rateLimited"],
-  ["board_read_busy", "admin.journal.code.boardBusy"],
-  ["board_read_timeout", "admin.journal.code.boardTimeout"],
-  ["service_unavailable", "admin.journal.code.unavailable"],
-  ["internal_error", "admin.journal.code.internalError"],
-]);
-
-const EVENT_FAMILIES = new Map<string, AdminMessageKey>([
-  ["boards", "admin.journal.family.boards"],
-  ["cards", "admin.journal.family.cards"],
-  ["epics", "admin.journal.family.epics"],
-  ["comments", "admin.journal.family.comments"],
-  ["attachments", "admin.journal.family.attachments"],
-  ["board_shares", "admin.journal.family.board_shares"],
-  ["share", "admin.journal.family.share"],
-  ["admin", "admin.journal.family.admin"],
-  ["auth", "admin.journal.family.auth"],
-  ["auth.password", "admin.journal.family.auth.password"],
-  ["auth.email", "admin.journal.family.auth.email"],
-]);
 
 const IDENTIFIERS = [
   ["requestId", "admin.journal.id.request"],
@@ -139,8 +20,11 @@ const IDENTIFIERS = [
 ] as const;
 
 export function JournalRecordRow({
-  record,
+  record: input,
+  object,
   date,
+  onHistory,
+  detailsExpired,
   receivedDate,
   activeCode,
   onFind,
@@ -148,39 +32,76 @@ export function JournalRecordRow({
   busy,
 }: {
   record: JournalRecord;
+  object?: JournalCriteria["object"];
+  onHistory: (object: NonNullable<JournalCriteria["object"]>) => void;
+  detailsExpired: boolean;
   date: string;
   receivedDate?: string;
   activeCode: string;
-  onFind: (code: string) => void;
+  onFind: (code: string, match?: "commandId" | "runId") => void;
   onNearby: (time: number) => void;
   busy: boolean;
 }) {
   const t = useAdminT();
+  const {
+    record,
+    entities,
+    http,
+    request,
+    result: response,
+  } = journalDetails(input);
   const [copyResult, setCopyResult] = useState<{
     field: string;
     success: boolean;
   }>();
-  const eventKey = EVENT_LABELS.get(record.event);
-  const method = /^([a-z_.]+)\.(get|post|put|patch|delete|head|options)$/.exec(
-    record.event,
+  const { lang } = useI18n();
+  const { event, result, why, hint, facts, next } = journalDiagnosis(
+    record,
+    t,
+    lang,
   );
-  const family = method && EVENT_FAMILIES.get(method[1]);
-  const toolName = record.event.startsWith("tool.janosik_")
-    ? record.event.slice(5)
+  // An authenticated request can carry user, token and session links together.
+  const actorKind =
+    record.context?.actor &&
+    {
+      human: "user",
+      admin: "admin",
+      agent: "token",
+      anonymous: undefined,
+    }[record.context.actor];
+  const actor = entities.find(
+    (entity) => entity.role === "actor" && entity.kind === actorKind,
+  );
+  // A raw ID or a historical issue key may be opaque here. The history API
+  // pins the matched reference first, ahead of other links of the same kind.
+  const matches =
+    object &&
+    entities.filter(
+      (entity) =>
+        entity.kind === object.kind &&
+        (!object.boardId || object.boardId === entity.boardId),
+    );
+  const subject =
+    matches?.find(
+      (entity) =>
+        entity.ref === object?.value.replace(/^id:/, "") ||
+        entity.key === object?.value.toUpperCase(),
+    ) ?? matches?.[0];
+  const target =
+    (subject?.role !== "actor" ? subject : undefined) ??
+    entities.find((entity) => entity.role === "target") ??
+    entities.find((entity) => entity.role !== "actor");
+  const actorLabel = record.context?.actor
+    ? labels(record.context.actor, lang)
     : undefined;
-  const event = eventKey
-    ? t(eventKey)
-    : toolName
-      ? t("admin.journal.event.tool", { tool: toolName })
-      : family && method
-        ? `${t(family)} · ${method[2].toUpperCase()}`
-        : method?.[1] === "http"
-          ? t("admin.journal.event.apiRequest", {
-              method: method[2].toUpperCase(),
-            })
-          : record.event;
-  const codeKey = record.code && RESULT_LABELS.get(record.code);
-  const result = codeKey ? t(codeKey) : record.code;
+  const details = [
+    { title: labels(http ? "sent" : "context", lang) ?? "JSON", json: request },
+    {
+      title: labels(http ? "response" : "result", lang) ?? "JSON",
+      json: response,
+    },
+  ];
+  const fallbackEvent = event === labels("service", lang);
   const status = record.status;
   const occurredAt = record.occurredAt ?? record.time;
   const source =
@@ -188,18 +109,15 @@ export function JournalRecordRow({
       ? t(`admin.journal.source.${record.source}`)
       : record.source.toUpperCase();
   const relativeCode = supportRequestId(
-    record.upstreamRequestId ?? record.requestId,
+    record.upstreamRequestId && record.upstreamRequestId !== activeCode
+      ? record.upstreamRequestId
+      : record.requestId,
   );
   const canFind = relativeCode && relativeCode !== activeCode;
-  const explanation =
-    record.code === "version_conflict"
-      ? t(
-          eventKey === move
-            ? "admin.journal.moveConflictExplanation"
-            : "admin.journal.conflictExplanation",
-        )
+  const historyRequestId =
+    record.source === "api" && !("outcome" in input)
+      ? record.requestId
       : undefined;
-
   async function copyDiagnostics() {
     const values = [
       new Date(occurredAt).toISOString(),
@@ -210,7 +128,11 @@ export function JournalRecordRow({
       t(`admin.journal.level.${record.level}`),
       event === record.event ? record.event : `${event} (${record.event})`,
       status === undefined ? null : `HTTP ${status}`,
+      result,
       record.code,
+      why,
+      hint,
+      ...facts.map(([key, value]) => key + " " + value),
       record.release
         ? `${t("admin.journal.release")}: ${record.release}`
         : null,
@@ -222,14 +144,32 @@ export function JournalRecordRow({
         record[key] ? `${key}: ${record[key]}` : null,
       ),
     ];
-    const success = await copyText(values.filter(Boolean).join(" · "));
+    const success = await copyText(
+      [
+        values.filter(Boolean).join(" · "),
+        ...details
+          .filter((detail) => detail.json)
+          .map((detail) => detail.title + "\n" + detail.json),
+      ].join("\n"),
+    );
     setCopyResult({ field: "diagnostics", success });
   }
 
   return (
     <li className="min-w-0">
-      <details className="group">
-        <summary className="grid min-w-0 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-3 hover:bg-hover/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4 lg:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_minmax(10rem,1.5fr)_auto] [&::-webkit-details-marker]:hidden">
+      <details
+        className="group"
+        open={
+          !!activeCode &&
+          (!!record.context?.cardLookup ||
+            (record.requestId === activeCode &&
+              (record.level === "warn" || record.level === "error")))
+        }
+      >
+        <summary
+          id={"journal-entry-" + record.id}
+          className="grid min-w-0 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-3 hover:bg-hover/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4 lg:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_minmax(10rem,1.5fr)_auto] [&::-webkit-details-marker]:hidden"
+        >
           <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:col-auto lg:row-auto">
             <time
               className="text-ui-meta text-muted-foreground tabular-nums"
@@ -245,6 +185,22 @@ export function JournalRecordRow({
             <span className="min-w-0 text-ui-body font-medium [overflow-wrap:anywhere]">
               {event}
             </span>
+            {fallbackEvent && (
+              <code className="min-w-0 text-ui-meta text-muted-foreground [overflow-wrap:anywhere]">
+                {record.event}
+              </code>
+            )}
+            {target && (
+              <span className="min-w-0 basis-full text-ui-meta [overflow-wrap:anywhere]">
+                {entityName(target.kind, lang)} · {target.key ?? target.ref}
+              </span>
+            )}
+            {actor || actorLabel || target ? (
+              <span className="min-w-0 basis-full text-ui-meta text-muted-foreground [overflow-wrap:anywhere]">
+                {[actorLabel, actor?.ref].filter(Boolean).join(" · ") ||
+                  labels("unknownActor", lang)}
+              </span>
+            ) : null}
             {record.level !== "info" ? (
               <Badge
                 variant={
@@ -263,9 +219,9 @@ export function JournalRecordRow({
             {status !== undefined ? (
               <Badge
                 variant={
-                  status >= 500
+                  status >= 500 || record.level === "error"
                     ? "danger"
-                    : status >= 400
+                    : status >= 400 || record.level === "warn"
                       ? "warning"
                       : "neutral"
                 }
@@ -285,11 +241,39 @@ export function JournalRecordRow({
           />
         </summary>
         <div className="space-y-3 border-t border-border/70 bg-background/60 p-3 sm:px-4">
-          {explanation ? (
-            <p className="max-w-prose text-ui-body">{explanation}</p>
+          {why || hint ? (
+            <div className="space-y-1.5 border-l-2 border-primary/60 pl-3 text-ui-body [overflow-wrap:anywhere]">
+              {why && <p>{why}</p>}
+              {hint && (
+                <div className="space-y-0.5">
+                  <p className="text-ui-meta font-semibold text-muted-foreground">
+                    {next}
+                  </p>
+                  <p>{hint}</p>
+                </div>
+              )}
+            </div>
           ) : null}
           <dl className="flex flex-wrap gap-x-5 gap-y-2 text-ui-meta">
-            {event !== record.event ? (
+            {facts.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="[overflow-wrap:anywhere]">
+                  {value === record.context?.boardId ||
+                  value === record.context?.cardId ? (
+                    <Link
+                      className="text-primary underline underline-offset-2"
+                      to={`/admin/${value === record.context?.boardId ? "boards" : "cards"}/${encodeURIComponent(value)}`}
+                    >
+                      {value}
+                    </Link>
+                  ) : (
+                    value
+                  )}
+                </dd>
+              </div>
+            ))}
+            {!fallbackEvent && event !== record.event ? (
               <div className="min-w-0">
                 <dt className="text-muted-foreground">
                   {t("admin.journal.eventType")}
@@ -344,7 +328,7 @@ export function JournalRecordRow({
               </div>
             ) : null}
             {record.release ? (
-              <div>
+              <div className="min-w-0 [overflow-wrap:anywhere]">
                 <dt className="text-muted-foreground">
                   {t("admin.journal.release")}
                 </dt>
@@ -362,6 +346,93 @@ export function JournalRecordRow({
               </div>
             ) : null}
           </dl>
+          {entities.length > 0 && (
+            <dl className="grid min-w-0 gap-2 text-ui-meta sm:grid-cols-2">
+              {entities.map(({ kind, ref, role, key, boardId }, index) => (
+                <div key={index} className="min-w-0">
+                  <dt className="text-muted-foreground">
+                    {labels("role." + role, lang)} · {entityName(kind, lang)}
+                  </dt>
+                  <dd>
+                    <button
+                      className="max-w-full cursor-pointer text-left text-primary underline underline-offset-2 [overflow-wrap:anywhere] disabled:opacity-50"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onHistory({ kind, value: ref, boardId })}
+                    >
+                      {[key, ref].filter(Boolean).join(" · ")}
+                    </button>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {detailsExpired && (
+            <p className="text-ui-meta">{labels("expiredDetails", lang)}</p>
+          )}
+          <div className="grid min-w-0 items-start gap-2 text-ui-meta lg:grid-cols-2">
+            {details.map(({ title, json }, index) => (
+              <details
+                key={title}
+                className="min-w-0 rounded-md border border-border"
+              >
+                <summary className="cursor-pointer rounded-md p-2.5 font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring">
+                  {title}
+                </summary>
+                <div className="space-y-2 border-t border-border p-2.5">
+                  {json ? (
+                    <>
+                      <p className="text-muted-foreground">
+                        {labels(
+                          index && record.status === 204
+                            ? "noBody"
+                            : index &&
+                                record.status === undefined &&
+                                (record.context?.response === "disconnected" ||
+                                  record.code === "network_error" ||
+                                  record.code === "tool_timeout")
+                              ? "noResponse"
+                              : http
+                                ? "hidden"
+                                : "metadata",
+                          lang,
+                        )}
+                      </p>
+                      <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        {json}
+                      </pre>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("admin.journal.copyId", { label: title })}
+                        onClick={async () =>
+                          setCopyResult({
+                            field: "json" + index,
+                            success: await copyText(json),
+                          })
+                        }
+                      >
+                        <Copy aria-hidden />
+                        {t("admin.journal.copy")}
+                      </Button>
+                      {copyResult?.field === "json" + index && (
+                        <p role="status">
+                          {t(
+                            copyResult.success
+                              ? "admin.journal.copied"
+                              : "admin.journal.copyFailed",
+                          )}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>{labels("noDetails", lang)}</p>
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
           {IDENTIFIERS.some(([key]) => record[key]) ? (
             <dl className="divide-y divide-border/60 rounded-md border border-border/70">
               {IDENTIFIERS.map(([key, labelKey]) => {
@@ -448,6 +519,36 @@ export function JournalRecordRow({
               <Clock aria-hidden />
               {t("admin.journal.nearby")}
             </Button>
+            {(["commandId", "runId"] as const).map((field) => {
+              const value = supportRequestId(record[field]);
+              return value && value !== activeCode ? (
+                <Button
+                  key={field}
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onFind(value, field)}
+                >
+                  <Search aria-hidden />
+                  {labels(field === "commandId" ? "byCommand" : "byRun", lang)}
+                </Button>
+              ) : null;
+            })}
+            {historyRequestId && (
+              <Button
+                size="sm"
+                variant="outline"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  onHistory({ kind: "request", value: historyRequestId })
+                }
+              >
+                <Search aria-hidden />
+                {labels("requestObjects", lang)}
+              </Button>
+            )}
             {canFind ? (
               <Button
                 size="sm"

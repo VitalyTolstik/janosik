@@ -38,12 +38,21 @@ function readOrCreateToken(file) {
 }
 
 export function createJournalAuthorization(files) {
+  const roles = ["write", "mcp", "read", "manage"];
+  if (
+    roles.some(
+      (role) => typeof files?.[role] !== "string" || !files[role].trim(),
+    )
+  )
+    throw new Error("Missing journal credentials file");
   const tokens = new Map();
-  for (const [role, file] of Object.entries(files)) {
-    if (!file) throw new Error("Missing journal credentials file");
+  const used = new Set();
+  for (const role of roles) {
+    const file = files[role];
     const token = readOrCreateToken(file);
-    if (!tokenPattern.test(token))
+    if (!tokenPattern.test(token) || used.has(token))
       throw new Error("Invalid journal credential");
+    used.add(token);
     chmodSync(file, 0o600);
     tokens.set(role, Buffer.from(token, "hex"));
   }
@@ -53,6 +62,7 @@ export function createJournalAuthorization(files) {
     if (typeof value !== "string" || !value.startsWith("Bearer ")) return false;
     const token = value.slice(7);
     return (
+      tokens.has(role) &&
       tokenPattern.test(token) &&
       timingSafeEqual(Buffer.from(token, "hex"), tokens.get(role))
     );

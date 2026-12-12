@@ -1,10 +1,8 @@
 /** The tile and Epics list dispatch to the same board actions. */
-export type EpicCopyAction = "copy-link" | "copy-key" | "copy-named-link";
-
 export type EpicSurfaceAction =
   | "open"
   | "open-new-tab"
-  | EpicCopyAction
+  | "copy-link"
   | "edit"
   | "complete"
   | "reopen"

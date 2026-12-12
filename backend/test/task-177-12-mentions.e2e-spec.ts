@@ -12,6 +12,8 @@ import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { notificationMailId } from "@/mailer/notification-delivery.service";
 import { AccountDeletionService } from "@/users/account-deletion.service";
+import { JwtService } from "@nestjs/jwt";
+import { testAdminAccess } from "./support/admin-session";
 import { wipeAll } from "./support/wipe";
 
 const OWNER_EMAIL = "mention-owner@example.com";
@@ -370,6 +372,35 @@ describe("Comment mentions (TASK-177.12, e2e)", () => {
 
     await waitFor(async () => (await mentionRow(doomedId, member.id)) === null);
     expect(await mentionRow(survivorId, member.id)).not.toBeNull();
+  });
+
+  it("drops the inbox entry and its staged letter when a master bulk deletes the comment", async () => {
+    const master = await prisma.adminUser.create({
+      data: {
+        email: "master-mentions@example.test",
+        displayName: "Master",
+        role: "OWNER",
+        passwordHash: "unused",
+      },
+    });
+    const token = await testAdminAccess(prisma, app.get(JwtService), master.id);
+    const post = await createComment(
+      `Review ${mentionMarkdown("Member", member.id)}`,
+    ).expect(201);
+    const id = (post.body as CommentDto).id;
+    const row = await waitForRow(id, member.id);
+    expect(row.attentionMailId).toBeTruthy();
+    await server()
+      .post("/api/v1/admin/entities/comments/bulk")
+      .set(auth(token))
+      .send({ ids: [id], action: "delete" })
+      .expect(201);
+    expect(await mentionRow(id, member.id)).toBeNull();
+    expect(
+      await prisma.notificationMail.findUnique({
+        where: { id: row.attentionMailId! },
+      }),
+    ).toBeNull();
   });
 
   it("reconciles the mention diff under the board lock on concurrent edits", async () => {

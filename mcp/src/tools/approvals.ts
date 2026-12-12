@@ -290,10 +290,15 @@ export function registerApprovalTools(
       let approval = await client.getApproval(boardId, approvalId, { signal });
       try {
         while (approval.status === "pending") {
-          const left = Math.min(deadline, approval.expiresAt) - Date.now();
+          const until = Math.min(deadline, approval.expiresAt);
+          const left = until - Date.now();
           if (left <= 0) break;
-          await sleep(Math.min(2000, left), undefined, { signal });
-          if (Date.now() >= Math.min(deadline, approval.expiresAt)) break;
+          const pause = Math.min(2000, left);
+          await sleep(pause, undefined, { signal });
+          signal.throwIfAborted();
+          // A timer can wake a fraction early. The final slice consumes
+          // the remaining budget even if the wall clock still trails it.
+          if (pause === left || Date.now() >= until) break;
           approval = await client.getApproval(boardId, approvalId, { signal });
         }
       } catch (error) {

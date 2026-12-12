@@ -168,28 +168,20 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await listPage.close();
 
   await name.click({ button: "right" });
-  await page.getByRole("button", { name: copyLabel.en, exact: true }).click();
+  const menu = page.getByRole("dialog", { name: `Cards in ${title}` });
+  await expect(menu.getByRole("button", { name: "Copy epic key" })).toHaveCount(
+    0,
+  );
+  await expect(
+    menu.getByRole("button", { name: "Copy link with title" }),
+  ).toHaveCount(0);
+  await menu.getByRole("button", { name: copyLabel.en, exact: true }).click();
   await expect(page.getByTestId("toast")).toContainText(success.en);
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(epicKeyUrl);
   await expect(page).toHaveURL(filteredBoard);
   await expect(tile.getByTestId("epic-tile-menu")).toBeFocused();
-
-  await name.click({ button: "right" });
-  await page
-    .getByRole("button", { name: "Copy epic key", exact: true })
-    .click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(epicKey);
-  await name.click({ button: "right" });
-  await page
-    .getByRole("button", { name: "Copy link with title", exact: true })
-    .click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`[${epicKey} · ${title}](${epicKeyUrl}#janosik-private-reference)`);
 
   const newTab = context.waitForEvent("page");
   await name.click({ button: "middle" });
@@ -210,14 +202,17 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await page.reload();
   await expect(detail.getByText(description)).toBeVisible();
 
-  const copy = detail.getByRole("button", { name: copyLabel.en });
+  const header = detail.locator(".workspace-panel-header");
+  await expect(header.getByRole("heading", { name: "EP-1" })).toBeVisible();
+  const body = detail.locator('[data-workspace-scroll="self"]');
+  await expect(body.getByText("Active", { exact: true })).toBeVisible();
+  await expect(body.getByText("Anna Smith")).toBeVisible();
+  await expect(body.getByText("No dates", { exact: true })).toBeVisible();
+  await expect(detail.getByText("EP-1", { exact: true })).toHaveCount(1);
+  const copy = header.getByRole("button", { name: copyLabel.en });
   await page.mouse.move(0, 0);
-  await expect(copy).toHaveCSS("opacity", "0");
-  await detail.getByText("EP-1", { exact: true }).hover();
   await expect(copy).toHaveCSS("opacity", "1");
-  await page.mouse.move(0, 0);
-  // The panel header owns the first tab stops (actions, close); the key-row
-  // copy button is still reachable without a pointer.
+  // The header copy button remains reachable without a pointer.
   for (let step = 0; step < 10; step++) {
     if (await copy.evaluate((element) => element === document.activeElement))
       break;
@@ -229,6 +224,18 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   await page.evaluate(() => navigator.clipboard.writeText("before copy"));
   await page.keyboard.press("Enter");
   await expect(detail.getByRole("status")).toHaveText(success.en);
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(epicKeyUrl);
+  await page.evaluate(() => navigator.clipboard.writeText("before menu copy"));
+  await header.getByTestId("epic-detail-actions").click();
+  const detailMenu = page.getByRole("menu");
+  await expect(detailMenu.getByRole("menuitem", { name: /^Copy / })).toHaveText(
+    [copyLabel.en],
+  );
+  await detailMenu
+    .getByRole("menuitem", { name: copyLabel.en, exact: true })
+    .click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(epicKeyUrl);

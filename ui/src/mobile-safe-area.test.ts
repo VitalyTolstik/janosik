@@ -142,26 +142,22 @@ describe("mobile safe areas (TASK-177.18)", () => {
     expect(agentControlCss).toContain(
       "padding-right: env(safe-area-inset-right)",
     );
-    // Card-dialog header: the close button and the ⋮ menu both respect the
-    // status bar/notch. Mobile close is 44 px with a 12 px inset (+4 px gap
-    // → 3rem). From `md` to `lg` the close is also 44 px: 16 px inset + 44 px
-    // + 8 px gap = 68 px (→ 3.25rem), which clears the 32 px trigger instead
-    // of overlapping it; at `lg` the close returns to 32 px (16 + 32 + 4 = 52
-    // px → 2.25rem). The mobile 32 px trigger drops 6 px so both icons share
-    // a centre line.
-    expect(cardDialog).toContain(
-      "right-[calc(max(0.75rem,env(safe-area-inset-right))_+_3rem)]",
+    // The full card header now places both controls in the padded flow.
+    // The separate loading shell still uses an inset absolute close button.
+    const header = cardDialog.slice(
+      cardDialog.lastIndexOf('className="card-details-dialog'),
+      cardDialog.lastIndexOf("{cardHeading}"),
     );
-    expect(cardDialog).toContain(
-      "md:right-[calc(max(1rem,env(safe-area-inset-right))_+_3.25rem)]",
+    expect(dialog).toContain("pt-[max(1.5rem,env(safe-area-inset-top))]");
+    expect(dialog).toContain("pr-[max(1.5rem,env(safe-area-inset-right))]");
+    expect(header).toContain("hideClose");
+    expect(header).toMatch(
+      /<div className="flex shrink-0 items-center gap-1">\s*\{cardActionsMenu\}\s*<DialogClose asChild>/,
     );
-    expect(cardDialog).toContain(
-      "lg:right-[calc(max(1rem,env(safe-area-inset-right))_+_2.25rem)]",
+    expect(header).toContain(
+      'className="size-8 text-muted-foreground max-lg:size-11"',
     );
-    expect(cardDialog).toContain(
-      "top-[calc(max(0.75rem,env(safe-area-inset-top))_+_0.375rem)]",
-    );
-    expect(cardDialog).toContain("md:top-[max(1rem,env(safe-area-inset-top))]");
+    expect(header).toContain('data-testid="dialog-close"');
     expect(cardDialog).toContain(
       'closeClassName="right-[max(0.75rem,env(safe-area-inset-right))]',
     );

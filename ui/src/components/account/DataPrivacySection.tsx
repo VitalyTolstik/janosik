@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Database, Download, ShieldAlert, Trash2 } from "lucide-react";
 
@@ -32,9 +30,7 @@ export function DataPrivacySection() {
   const [sendingCode, setSendingCode] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [exportRequestId, setExportRequestId] = useState<string>();
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteRequestId, setDeleteRequestId] = useState<string>();
   const exportKey = user ? `janosik:account-export:${user.id}` : null;
   // Bumped whenever a newer export starts; a slow initial lookup must not
   // replace the row the user just requested.
@@ -121,7 +117,6 @@ export function DataPrivacySection() {
     const epoch = ++exportEpoch.current;
     setExporting(true);
     setExportError(null);
-    setExportRequestId(undefined);
     try {
       const row = await api.requestAccountExport();
       if (epoch !== exportEpoch.current) return;
@@ -163,11 +158,9 @@ export function DataPrivacySection() {
           setExportRow(row);
         } catch (statusFailure) {
           if (epoch !== exportEpoch.current) return;
-          setExportRequestId(failureRequestId(statusFailure));
           setExportError(exportErrorMessage(statusFailure, t));
         }
       } else {
-        setExportRequestId(failureRequestId(cause));
         setExportError(exportErrorMessage(cause, t));
       }
     } finally {
@@ -179,7 +172,6 @@ export function DataPrivacySection() {
     if (!exportRow) return;
     const attemptedId = exportRow.id;
     setExportError(null);
-    setExportRequestId(undefined);
     try {
       const blob = await api.downloadAccountExport(attemptedId);
       downloadBlob(`janosik-account-${attemptedId}.json`, blob);
@@ -193,7 +185,6 @@ export function DataPrivacySection() {
         );
         return;
       }
-      setExportRequestId(failureRequestId(cause));
       setExportError(t("account.data.downloadFailed"));
     }
   };
@@ -201,7 +192,6 @@ export function DataPrivacySection() {
   const requestCode = async () => {
     setSendingCode(true);
     setDeleteError(null);
-    setDeleteRequestId(undefined);
     try {
       await api.requestAccountDeletionCode({
         oauthProof: await oauthProofToken(),
@@ -209,7 +199,6 @@ export function DataPrivacySection() {
       setCodeSent(true);
       toast.success(t("account.data.codeSent"));
     } catch (cause) {
-      setDeleteRequestId(failureRequestId(cause));
       setDeleteError(requestCodeError(cause, t));
     } finally {
       setSendingCode(false);
@@ -221,7 +210,6 @@ export function DataPrivacySection() {
     if (!canDelete) return;
     setDeleting(true);
     setDeleteError(null);
-    setDeleteRequestId(undefined);
     try {
       await api.deleteAccount({
         confirmEmail: confirmEmail.trim(),
@@ -235,7 +223,6 @@ export function DataPrivacySection() {
       toast.success(t("account.data.deleteScheduled"));
       await logout();
     } catch (cause) {
-      setDeleteRequestId(failureRequestId(cause));
       setDeleteError(
         cause instanceof ApiError && cause.status === 401
           ? emailCodeFlow
@@ -328,7 +315,6 @@ export function DataPrivacySection() {
             >
               {exportError}
             </p>
-            <SupportCode requestId={exportRequestId} />
           </div>
         ) : null}
       </div>
@@ -421,7 +407,6 @@ export function DataPrivacySection() {
             >
               {deleteError}
             </p>
-            <SupportCode requestId={deleteRequestId} />
           </div>
         ) : null}
         <div className="flex justify-end">
@@ -448,20 +433,17 @@ function requestCodeError(
   cause: unknown,
   t: (key: MessageKey) => string,
 ): string {
-  if (!(cause instanceof ApiError)) return t("account.data.genericError");
+  if (!(cause instanceof ApiError)) return t("account.data.requestCodeFailed");
   if (cause.status === 429) return t("account.data.rateLimited");
   if (cause.status === 401) return t("account.data.oauthProofFailed");
-  const body = cause.body as { message?: unknown } | null;
-  return typeof body?.message === "string"
-    ? body.message
-    : t("account.data.genericError");
+  return t("account.data.requestCodeFailed");
 }
 
 function exportErrorMessage(
   cause: unknown,
   t: (key: MessageKey) => string,
 ): string {
-  if (!(cause instanceof ApiError)) return t("account.data.genericError");
+  if (!(cause instanceof ApiError)) return t("account.data.exportFailed");
   if (cause.code === "export_in_progress") {
     return t("account.data.exportInProgress");
   }
@@ -469,8 +451,5 @@ function exportErrorMessage(
     return t("account.data.exportTooLarge");
   }
   if (cause.status === 429) return t("account.data.rateLimited");
-  const body = cause.body as { message?: unknown } | null;
-  return typeof body?.message === "string"
-    ? body.message
-    : t("account.data.genericError");
+  return t("account.data.exportFailed");
 }

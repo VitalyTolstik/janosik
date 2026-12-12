@@ -329,3 +329,40 @@ describe("AdminApiClient", () => {
     ]);
   });
 });
+
+it("retains a journal Retry-After even when a gateway returns HTML", async () => {
+  const { fetchImpl } = makeFetch(
+    () =>
+      new Response("<html>", {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      }),
+  );
+  const client = new AdminApiClient({ fetchImpl });
+  const start = Date.now();
+  const error = await client.getJournal({}).catch((error) => error);
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error.status).toBe(429);
+  expect(error.retryAt).toBeGreaterThanOrEqual(start + 60_000);
+  expect(error.retryAt).toBeLessThanOrEqual(Date.now() + 60_000);
+});
+
+it("sends a bounded object history search only to the master endpoint", async () => {
+  const { fetchImpl, calls } = makeFetch(() =>
+    json({ records: [], nextCursor: null, boards: [], incomplete: false }),
+  );
+  const client = new AdminApiClient({ fetchImpl, baseUrl: "/api/v1" });
+  await client.getJournalHistory({
+    kind: "card",
+    value: "JC-129",
+    boardId: "board",
+    mode: "changes",
+    source: "api",
+    cursor: "12",
+    until: undefined,
+  });
+  expect(calls[0].url).toBe(
+    "/api/v1/admin/observability/logs/history?kind=card&value=JC-129&boardId=board&mode=changes&source=api&cursor=12",
+  );
+  expect(calls[0].method).toBe("GET");
+});

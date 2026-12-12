@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { useRef, useState, type FormEvent } from "react";
 import {
   Activity,
@@ -833,13 +832,7 @@ export function ApprovalMetaRow({
   );
 }
 
-export function ApprovalDetailError({
-  onRetry,
-  requestId,
-}: {
-  onRetry: () => void;
-  requestId?: string;
-}) {
+export function ApprovalDetailError({ onRetry }: { onRetry: () => void }) {
   const { t } = useI18n();
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 text-ui-body text-muted-foreground">
@@ -848,7 +841,6 @@ export function ApprovalDetailError({
         aria-hidden
       />
       <p>{t("agentControl.approvals.detailError")}</p>
-      <SupportCode requestId={requestId} />
       <Button
         type="button"
         size="sm"

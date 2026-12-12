@@ -61,6 +61,11 @@ describe("ErrorBoundary", () => {
     renderCrashed();
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
     expect(screen.getByTestId("error-reset")).toBeInTheDocument();
+    const panel = screen.getByTestId("app-error-screen");
+    expect(panel.querySelector("details, summary, code")).toBeNull();
+    expect(panel.innerHTML).not.toMatch(/boom|app version|support code|web_/i);
+    expect(screen.getByRole("button", { name: "Reload page" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Go to boards" })).toBeVisible();
     expect(
       document.querySelector(".group .janosik-feather"),
     ).toBeInTheDocument();

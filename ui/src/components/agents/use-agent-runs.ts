@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoardRole, RunSummaryDto } from "@janosik/shared";
 
@@ -43,7 +42,6 @@ interface RunsSnapshot {
   hasMore: boolean;
   error: boolean;
   errorBoardIds: string[];
-  failureCodes: Record<string, string>;
   revokedBoardIds: string[];
   lastLoadedAt: number | null;
 }
@@ -56,7 +54,6 @@ export interface AgentRunsState {
   /** At least one board failed; the last known rows stay (stale marker). */
   error: boolean;
   errorBoardIds: string[];
-  failureCodes: Record<string, string>;
   /** Boards that answered 403/404: their rows are gone, not stale. */
   revokedBoardIds: string[];
   staleBoardIds: string[];
@@ -143,7 +140,6 @@ export function useAgentRuns(
       board: RunBoardScope;
       page: BoardPage | null;
       failure: "stale" | "revoked" | null;
-      requestId?: string;
     }> = new Array(scopedBoards.length);
     let index = 0;
     async function worker(): Promise<void> {
@@ -168,7 +164,6 @@ export function useAgentRuns(
             board,
             page: previous.get(board.id) ?? null,
             failure: revokedStatus(error) ? "revoked" : "stale",
-            requestId: failureRequestId(error),
           };
         }
       }
@@ -179,11 +174,9 @@ export function useAgentRuns(
     if (request !== generation.current) return;
     const rowsById = new Map<string, AgentRunRow>();
     const errorBoardIds: string[] = [];
-    const failureCodes: Record<string, string> = {};
     const revokedBoardIds: string[] = [];
     for (const result of results) {
       if (result === undefined) continue;
-      if (result.requestId) failureCodes[result.board.id] = result.requestId;
       if (result.failure === "revoked") {
         revokedBoardIds.push(result.board.id);
         continue;
@@ -202,7 +195,6 @@ export function useAgentRuns(
       hasMore,
       error: errorBoardIds.length > 0,
       errorBoardIds,
-      failureCodes,
       revokedBoardIds,
       lastLoadedAt: errorBoardIds.length === 0 ? Date.now() : null,
     });
@@ -240,7 +232,7 @@ export function useAgentRuns(
         rows: AgentRunRow[];
         cursor: string | null;
       } | null> = new Array(pending.length);
-      const nextFailures: Record<string, string | undefined> = {};
+      const nextFailures = new Set<string>();
       let index = 0;
       async function worker(): Promise<void> {
         while (index < pending.length) {
@@ -263,8 +255,8 @@ export function useAgentRuns(
                   ? (rows[rows.length - 1]?.id ?? null)
                   : null,
             };
-          } catch (error) {
-            nextFailures[boardId] = failureRequestId(error);
+          } catch {
+            nextFailures.add(boardId);
             results[current] = null;
           }
         }
@@ -295,14 +287,10 @@ export function useAgentRuns(
       pagesRef.current = { key: filterKey, pages };
       setSnapshot((current) => {
         const failedBoards = new Set(current?.errorBoardIds);
-        const failureCodes = { ...current?.failureCodes };
         for (const [boardId] of pending) {
-          if (Object.hasOwn(nextFailures, boardId)) failedBoards.add(boardId);
+          if (nextFailures.has(boardId)) failedBoards.add(boardId);
           else if (results.some((result) => result?.boardId === boardId))
             failedBoards.delete(boardId);
-          const requestId = nextFailures[boardId];
-          if (requestId) failureCodes[boardId] = requestId;
-          else delete failureCodes[boardId];
         }
         return {
           key: filterKey,
@@ -310,7 +298,6 @@ export function useAgentRuns(
           hasMore: [...pages.values()].some((page) => page.cursor !== null),
           error: failedBoards.size > 0,
           errorBoardIds: [...failedBoards],
-          failureCodes,
           revokedBoardIds: current?.revokedBoardIds ?? [],
           lastLoadedAt: current?.lastLoadedAt ?? null,
         };
@@ -336,7 +323,6 @@ export function useAgentRuns(
     error: current?.error ?? false,
     errorBoardIds: current?.errorBoardIds ?? [],
     revokedBoardIds: current?.revokedBoardIds ?? [],
-    failureCodes: current?.failureCodes ?? {},
     staleBoardIds: current?.errorBoardIds ?? [],
     hasMore: current?.hasMore ?? false,
     total: current?.rows.length ?? 0,

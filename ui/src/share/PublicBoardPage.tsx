@@ -1,11 +1,4 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import {
-  failureDiagnostics,
-  failureRequestId,
-  timeoutDiagnostics,
-  unavailableDiagnostics,
-  type FailureDiagnostics,
-} from "@/utils/failure-diagnostics";
+import { unavailableDiagnostics } from "@/utils/failure-diagnostics";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Lock } from "lucide-react";
@@ -80,11 +73,10 @@ function PublicBoardContent({ token }: { token: string }) {
   const [dto, setDto] = useState<PublicBoardDto | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [status, setStatus] = useState<PageStatus>("loading");
-  const [failure, setFailure] = useState<FailureDiagnostics>();
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const loadOperation = useRef({});
   const [reconnecting, setReconnecting] = useState(false);
-  const [streamRequestId, setStreamRequestId] = useState<string>();
   // A live update or resync can remove the open card. Close its workspace
   // panel as part of the same render so the mobile board stays interactive.
   if (
@@ -135,11 +127,11 @@ function PublicBoardContent({ token }: { token: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset before the token's payload is fetched
     setStatus("loading");
     const deadline = window.setTimeout(() => {
-      controller.abort();
-      setFailure(timeoutDiagnostics());
+      controller.abort(new DOMException("Share timeout", "TimeoutError"));
       setStatus("error");
     }, 10_000);
-    fetchPublicBoard(token, controller.signal)
+    const operation = loadOperation.current;
+    fetchPublicBoard(token, controller.signal, operation)
       .then((data) => {
         if (controller.signal.aborted) return;
         setDto(data);
@@ -148,7 +140,7 @@ function PublicBoardContent({ token }: { token: string }) {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setFailure(unavailableDiagnostics(error));
+        unavailableDiagnostics(error, operation);
         setStatus(
           error instanceof ApiError && error.maintenance
             ? "maintenance"
@@ -214,7 +206,6 @@ function PublicBoardContent({ token }: { token: string }) {
         // transient failure keeps the live board and its stream going.
         const status = refusedStatus((error as { status?: number }).status);
         if (status === "gone" || status === "missing") {
-          setFailure(failureDiagnostics(error));
           setStatus(status);
         }
       } finally {
@@ -224,12 +215,11 @@ function PublicBoardContent({ token }: { token: string }) {
       }
     };
     const connection = new BoardRealtime({
-      open: async (_boardId, since, signal) => {
+      open: async (_boardId, since, signal, operation) => {
         try {
-          return await openPublicEvents(token, since, signal);
+          return await openPublicEvents(token, since, signal, operation);
         } catch (error) {
           if (!signal.aborted) {
-            setStreamRequestId(failureRequestId(error));
             setReconnecting(true);
           }
           throw error;
@@ -237,7 +227,6 @@ function PublicBoardContent({ token }: { token: string }) {
       },
       onConnected: () => {
         setReconnecting(false);
-        setStreamRequestId(undefined);
       },
       onDisconnected: () => {
         if (!controller.signal.aborted) setReconnecting(true);
@@ -256,8 +245,7 @@ function PublicBoardContent({ token }: { token: string }) {
       // the reconnect is refused) or a deleted board must not leave the page
       // silently frozen — drop to the same "unavailable" state as a failed
       // initial load.
-      onFatal: (_boardId, status, error) => {
-        setFailure(failureDiagnostics(error));
+      onFatal: (_boardId, status) => {
         setStatus(refusedStatus(status));
       },
     });
@@ -307,7 +295,6 @@ function PublicBoardContent({ token }: { token: string }) {
       <div className="flex min-h-dvh flex-col bg-background text-foreground">
         <WorkspaceUnavailable
           reason="maintenance"
-          failure={failure}
           onRetry={() => setReloadKey((key) => key + 1)}
         />
       </div>
@@ -323,7 +310,6 @@ function PublicBoardContent({ token }: { token: string }) {
             <PublicBoardSkeleton />
           ) : (
             <ShareUnavailable
-              failure={failure}
               variant={
                 status === "gone"
                   ? "gone"
@@ -348,9 +334,7 @@ function PublicBoardContent({ token }: { token: string }) {
           testId="public-share-reconnecting"
           title={t("recovery.livePaused")}
           detail={t("recovery.liveHint")}
-        >
-          <SupportCode requestId={streamRequestId} />
-        </RecoveryNotice>
+        />
       ) : null}
       <ShareBoardProvider board={board} members={members}>
         <BoardWorkspace

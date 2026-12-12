@@ -1,3 +1,4 @@
+import { dependencyState } from "@/common/journal-runtime";
 import type { Logger } from "@nestjs/common";
 
 /** One reconciliation at a time, without making process startup wait on Redis. */
@@ -10,6 +11,7 @@ export class ReconcileLoop {
   constructor(
     private readonly logger: Logger,
     private readonly reconcile: () => Promise<void>,
+    private readonly scope = "reconcile",
   ) {}
 
   start(intervalMs: number): void {
@@ -20,8 +22,11 @@ export class ReconcileLoop {
 
   run(): Promise<void> {
     if (this.stopped) return Promise.resolve();
+    const started = Date.now();
     this.running ??= this.reconcile()
+      .then(() => dependencyState("queue", false, started, this.scope))
       .catch(() => {
+        dependencyState("queue", true, started, this.scope);
         this.logger.warn({ event: "reconciliation_failed" });
       })
       .finally(() => {

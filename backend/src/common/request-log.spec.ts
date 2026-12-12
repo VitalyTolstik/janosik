@@ -1,11 +1,20 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
 import type { Response } from "express";
+import type { JournalHistoryService } from "./journal-history.service";
+import { requestContext } from "./request-context";
+import { RequestLogMiddleware } from "./request-log.middleware";
 import {
   buildRequestLogEntry,
+  markRequestLog,
+  commandContext,
+  failureVersions,
   isHeldReadyPoll,
   operationOf,
   sanitizeRequestPath,
   toRequestLogLine,
   type LoggedRequest,
+  type RequestLogService,
 } from "./request-log";
 import { markBackpressure } from "./traffic.service";
 
@@ -16,6 +25,7 @@ function response(
   const values = new Map(Object.entries(headers));
   return {
     statusCode: status,
+    headersSent: true,
     getHeader: (name: string) => values.get(name),
   } as unknown as Response;
 }
@@ -74,6 +84,96 @@ describe("operationOf", () => {
     );
   });
 });
+
+it("does not invent an HTTP success before the first response headers", () => {
+  const req = request({
+    method: "POST",
+    originalUrl: "/api/v1/boards/board-1/commands/batch",
+  });
+  const res = Object.assign(response(200, { "x-request-id": "pending" }), {
+    headersSent: false,
+  });
+  const entry = buildRequestLogEntry(req, res, 0, 10, true);
+  expect(entry).toMatchObject({
+    requestId: "pending",
+    status: 0,
+    code: "client_disconnected",
+    context: { response: "disconnected" },
+  });
+  expect(entry.operation).toBeUndefined();
+  expect(JSON.parse(toRequestLogLine(entry))).not.toHaveProperty("status");
+  expect(buildRequestLogEntry(req, response(200), 0, 10, true).status).toBe(
+    200,
+  );
+});
+
+it.each([
+  { headersSent: false, finished: false, status: 0 },
+  { headersSent: true, finished: false, status: 503 },
+  { headersSent: true, finished: true, status: 503 },
+])(
+  "logs the actual frontend recovery response ($headersSent, $finished)",
+  ({ headersSent, finished, status }) => {
+    const attemptId = randomUUID();
+    const req = Object.assign(
+      request({
+        originalUrl: "/app/s/private-link",
+        headers: { "x-attempt-id": attemptId },
+      }),
+      {
+        get: (name: string) =>
+          name === "x-attempt-id" ? attemptId : undefined,
+      },
+    );
+    const headers = new Map<string, string>();
+    const get = (name: string) => headers.get(name);
+    const res = Object.assign(new EventEmitter(), {
+      statusCode: headersSent ? 503 : 200,
+      headersSent,
+      writableFinished: finished,
+      setHeader: (name: string, value: string) => headers.set(name, value),
+      getHeader: get,
+      get,
+    }) as unknown as Response;
+    const record = jest.fn(),
+      finish = jest.fn();
+    const middleware = new RequestLogMiddleware(
+      { record } as unknown as RequestLogService,
+      {
+        durable: true,
+        begin: jest.fn(),
+        finish,
+      } as unknown as JournalHistoryService,
+    );
+    requestContext(req, res, () =>
+      middleware.use(req, res, () => {
+        markRequestLog(res, {
+          action: "frontend.static",
+          context: { stage: "static", route: "app" },
+        });
+        markRequestLog(res, {
+          action: "frontend.gateway",
+          code: "service_unavailable",
+        });
+        if (finished) res.emit("finish");
+        res.emit("close");
+      }),
+    );
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(finish).toHaveBeenCalledTimes(1);
+    const entry = record.mock.calls[0][0];
+    expect(finish.mock.calls[0][1]).toBe(entry);
+    expect(entry).toMatchObject({
+      status,
+      requestId: get("x-request-id"),
+      path: "/_janosik/gateway",
+      action: "frontend.gateway",
+      code: headersSent ? "service_unavailable" : "client_disconnected",
+      context: { attemptId, response: finished ? "complete" : "disconnected" },
+    });
+    expect(toRequestLogLine(entry)).not.toContain("private-link");
+  },
+);
 
 describe("buildRequestLogEntry", () => {
   it("carries attribution and no request content", () => {
@@ -227,7 +327,8 @@ describe("buildRequestLogEntry", () => {
   it("marks admin and anonymous callers without inventing ids", () => {
     const admin = buildRequestLogEntry(
       request({
-        originalUrl: "/api/v1/admin/metrics",
+        originalUrl: "/api/v1/AdMiN/metrics/",
+        adminSession: { adminId: "admin-1", familyId: "family-1" },
         user: { id: "admin-1" },
       }),
       response(200),
@@ -236,6 +337,17 @@ describe("buildRequestLogEntry", () => {
     expect(admin).toMatchObject({ actorType: "admin", actorId: "admin-1" });
     expect(admin.apiTokenId).toBeUndefined();
 
+    const user = buildRequestLogEntry(
+      request({
+        originalUrl: "/api/v1/admin/metrics",
+        user: { id: "user-1" },
+        auth: { via: "jwt", impersonatedBy: "admin-1" },
+      }),
+      response(401),
+      Date.now(),
+    );
+    expect(user).toMatchObject({ actorType: "admin", actorId: "admin-1" });
+
     const anonymous = buildRequestLogEntry(
       request({ originalUrl: "/api/v1/health" }),
       response(200),
@@ -243,5 +355,102 @@ describe("buildRequestLogEntry", () => {
     );
     expect(anonymous.actorType).toBe("anonymous");
     expect(anonymous.actorId).toBeUndefined();
+  });
+});
+
+it("keeps typed preconditions on command errors and takes retry delay from the actual response", () => {
+  const id = "56b434ca-c123-48fb-b60c-a8508457d730";
+  const res = response(409);
+  markRequestLog(res, {
+    action: "card.move",
+    context: commandContext(id, { ["card:" + id]: 6 }),
+  });
+  markRequestLog(
+    res,
+    { code: "version_conflict", context: { currentVersion: 7 } },
+    true,
+  );
+  expect(buildRequestLogEntry(request(), res, 0)).toMatchObject({
+    action: "card.move",
+    code: "version_conflict",
+    context: { cardId: id, expectedVersion: 6, currentVersion: 7 },
+  });
+  expect(commandContext("not-a-safe-id")).toEqual({});
+  expect(
+    buildRequestLogEntry(request(), response(429, { "Retry-After": "42" }), 0)
+      .context?.retryAfter,
+  ).toBe(42);
+  expect(
+    buildRequestLogEntry(request(), response(503), 0).context?.retryAfter,
+  ).toBeUndefined();
+});
+
+it("separates the board sequence from the selected card version", () => {
+  const id = "56b434ca-c123-48fb-b60c-a8508457d730";
+  const res = response(409);
+  markRequestLog(res, { context: commandContext(id, { ["card:" + id]: 5 }) });
+  expect(
+    failureVersions(res, 983, { ["card:" + id]: 6, ["column:" + id]: 8 }),
+  ).toEqual({ currentVersion: 6, boardVersion: 983 });
+  expect(failureVersions(res, 983, { ["column:" + id]: 8 })).toEqual({
+    boardVersion: 983,
+  });
+});
+it("does not grant actor status from the admin URL or expose unregistered routes", () => {
+  const entry = buildRequestLogEntry(
+    request({
+      originalUrl: "/api/v1/admin/users",
+      route: { path: "/api/v1/admin/users" },
+    }),
+    response(401),
+    0,
+  );
+  expect(entry.context).toMatchObject({
+    actor: "anonymous",
+    method: "GET",
+    route: "admin/users",
+  });
+  expect(
+    buildRequestLogEntry(
+      request({ route: { path: "/api/v1/admin/private-input" } }),
+      response(404),
+      0,
+    ).context?.route,
+  ).toBeUndefined();
+});
+it("identifies a preview even when the revert endpoint answers 200", () => {
+  const res = response(200);
+  markRequestLog(res, {
+    action: "runs.revert_preview",
+    context: { mode: "preview", canRevert: false },
+  });
+  const entry = buildRequestLogEntry(
+    request({
+      method: "POST",
+      originalUrl: "/api/v1/boards/board/runs/run/revert",
+    }),
+    res,
+    0,
+  );
+  expect(entry.operation).toBeUndefined();
+  expect(entry.action).toBe("runs.revert_preview");
+  expect(entry.context?.canRevert).toBe(false);
+});
+
+it("classifies a personal download using the actual transfer result", () => {
+  const logged = request({
+    route: { path: "/api/v1/users/me/export/:id/download" },
+  });
+  const res = response(200);
+  expect(buildRequestLogEntry(logged, res, 0).code).toBe("transfer_completed");
+  expect(buildRequestLogEntry(logged, res, 0, 1, true).code).toBe(
+    "client_disconnected",
+  );
+  markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
+  expect(buildRequestLogEntry(logged, res, 0, 1, true)).toMatchObject({
+    status: 200,
+    code: "transfer_failed",
+    journalLevel: "error",
+    context: { response: "failed" },
   });
 });

@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
@@ -229,9 +228,7 @@ function RecentlyDeletedContent({
         const message = t(
           cause.status === 410 ? "deleted.expired" : "deleted.stale",
         );
-        const requestId = failureRequestId(cause);
-        if (requestId) toast.error(message, { supportCode: requestId });
-        else toast.error(message);
+        toast.error(message);
         pendingFocusRef.current = nextFocus;
         await load();
       } else if (cause instanceof ApiError && cause.code === "column_deleted") {

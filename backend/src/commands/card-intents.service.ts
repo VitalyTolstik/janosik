@@ -1,3 +1,10 @@
+import { replayCommand, commitCommandBatch } from "@/common/journal-commands";
+import { currentJournalCapture } from "@/common/request-context";
+import {
+  JournalLinks,
+  storedCommandLinks,
+  noteEntity,
+} from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -50,6 +57,7 @@ export interface CardIntentActor {
 
 /** A stored command, narrowed to what an intent replay needs. */
 interface StoredIntentCommand {
+  touches: string[];
   boardId: string;
   actorId: string;
   payload: Prisma.JsonValue;
@@ -258,6 +266,7 @@ export class CardIntentsService {
     });
     const card = loaded.cards[0];
     if (card === undefined) throw new NotFoundException("Card not found");
+    noteEntity("card", card.id, "target", boardId, card.issueKey ?? undefined);
     const archived = aggregateArchived(loaded.board, cardId);
     const source = loaded.board.columns.find((column) =>
       column.cardIds.includes(cardId),
@@ -360,6 +369,7 @@ export class CardIntentsService {
     const loaded = await this.load(boardId, cardId, {});
     const card = loaded.cards[0];
     if (card === undefined) throw new NotFoundException("Card not found");
+    noteEntity("card", card.id, "target", boardId, card.issueKey ?? undefined);
     if (
       dto.expectedDescription !== undefined &&
       (card.description ?? "") !== dto.expectedDescription
@@ -519,6 +529,7 @@ export class CardIntentsService {
       select: {
         boardId: true,
         actorId: true,
+        touches: true,
         payload: true,
         result: true,
         runId: true,
@@ -559,6 +570,15 @@ export class CardIntentsService {
     }
     const result = asRecord(row.result);
     if (result === null || typeof result.seq !== "number") return null;
+    const capture = currentJournalCapture();
+    if (capture) {
+      replayCommand(type, commandId);
+      storedCommandLinks(new JournalLinks(capture.entities), boardId, {
+        ...row,
+        id: commandId,
+      });
+      commitCommandBatch();
+    }
     return {
       action: payload,
       response: {

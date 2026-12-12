@@ -1,3 +1,4 @@
+import { noteFacts } from "@/common/journal-entities";
 import {
   Injectable,
   BadRequestException,
@@ -144,6 +145,7 @@ export class EmailSettingsService implements OnModuleInit {
       where: { id: SETTINGS_ID },
     });
 
+    noteFacts({ versionBefore: rowBefore?.updatedAt?.getTime() ?? 0 });
     let username: string;
     let from: string;
     let passwordEnc: string | null;
@@ -222,6 +224,11 @@ export class EmailSettingsService implements OnModuleInit {
       },
     });
 
+    noteFacts({
+      versionAfter: row?.updatedAt?.getTime(),
+      change: rowBefore ? "updated" : "created",
+      changedFields: ["email"],
+    });
     if (input.enabled && (sandbox || passwordEnc !== null)) {
       this.mailer.reconfigure(this.toConfig(row), row.from);
     } else {

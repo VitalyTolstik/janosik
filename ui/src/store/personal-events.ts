@@ -1,3 +1,4 @@
+import { clientFetch, failureCode } from "@/utils/client-transport";
 import type { UserSseEvent } from "@janosik/shared";
 import { ApiError, api, apiBaseUrl } from "@/api/client";
 import { parseEventStream } from "@/store/realtime";
@@ -29,6 +30,7 @@ const listeners = new Set<Listener>();
 let controller: AbortController | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let generation = 0;
+let operation = {};
 let attempt = 0;
 
 /** Subscribe one surface. The returned function removes it. */
@@ -41,6 +43,7 @@ export function subscribePersonalEvents(
   if (listeners.size === 1) {
     attempt = 0;
     generation += 1;
+    operation = {};
     void connect(generation);
   }
   return () => {
@@ -77,7 +80,7 @@ async function connect(run: number): Promise<void> {
   try {
     let response = await request(signal);
     if (response.status === 401) {
-      await api.refreshSession().catch(() => null);
+      await api.refreshSession(operation).catch(() => null);
       if (signal.aborted || run !== generation) return;
       response = await request(signal);
     }
@@ -111,15 +114,19 @@ async function connect(run: number): Promise<void> {
 
 function request(signal: AbortSignal): Promise<Response> {
   const token = api.getAccessToken();
-  return fetch(`${apiBaseUrl()}/users/me/events`, {
-    headers: {
-      Accept: "text/event-stream",
-      ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+  return clientFetch(
+    `${apiBaseUrl()}/users/me/events`,
+    {
+      headers: {
+        Accept: "text/event-stream",
+        ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+      },
+      credentials: "include",
+      signal,
     },
-    credentials: "include",
-    signal,
-  }).catch(() => {
-    throw new ApiError(0, null);
+    { operation, requestType: "stream" },
+  ).catch((error: unknown) => {
+    throw new ApiError(0, null, undefined, false, failureCode(error));
   });
 }
 

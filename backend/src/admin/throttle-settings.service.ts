@@ -1,3 +1,5 @@
+import { currentJournalCapture } from "@/common/request-context";
+import { noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   Injectable,
@@ -87,10 +89,22 @@ export class ThrottleSettingsService implements OnModuleInit, OnModuleDestroy {
         field: "limit",
       });
     }
+    if (currentJournalCapture()) {
+      const previous = await this.prisma.throttleSettings
+        .findUnique({ where: { id: SETTINGS_ID }, select: { updatedAt: true } })
+        .catch(() => undefined);
+      if (previous !== undefined)
+        noteFacts({ versionBefore: previous?.updatedAt?.getTime() ?? 0 });
+    }
     const row = await this.prisma.throttleSettings.upsert({
       where: { id: SETTINGS_ID },
       create: { id: SETTINGS_ID, limit, updatedBy },
       update: { limit, updatedBy },
+    });
+    noteFacts({
+      versionAfter: row?.updatedAt?.getTime(),
+      change: "updated",
+      changedFields: ["throttle"],
     });
     setThrottleLimit(row.limit);
     // TASK-200.12: the local setter above covers this replica; the control

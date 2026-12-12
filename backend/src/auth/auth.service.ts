@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -261,6 +262,8 @@ export class AuthService {
       }
       throw error;
     }
+    noteEntity("user", user.id, "target");
+    noteFacts({ change: "created" });
     if (user.emailVerifiedAt === null) {
       // Best-effort: the account exists either way, and the verification
       // gate offers a resend — a transient SMTP hiccup must not fail the
@@ -273,6 +276,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto): Promise<AuthResult> {
+    noteFacts({ authMethod: "password" });
     // B-8: per-account backoff on top of the per-IP throttler.
     await this.loginBackoff.assertNotLocked(dto.email);
     const user = await this.prisma.user.findUnique({
@@ -299,6 +303,7 @@ export class AuthService {
     // Moderation block (TASK-36): the master can disable an account; the
     // password stays correct but no session may be started.
     if (user.disabledAt !== null) {
+      noteFacts({ phase: "blocked" });
       throw new ForbiddenException("Account is disabled");
     }
     return this.startSession(user);
@@ -308,6 +313,7 @@ export class AuthService {
     email: string,
     locale: MailLocale,
   ): Promise<boolean> {
+    noteFacts({ authMethod: "code", phase: "requested" });
     if (!this.mailer.enabled) {
       throw new ServiceUnavailableException("Password recovery is unavailable");
     }
@@ -335,8 +341,19 @@ export class AuthService {
         },
         data: { tokenHash, expiresAt },
       });
-      if (replaced.count === 0) return true;
+      if (replaced.count === 0) {
+        noteFacts({ change: "unchanged" });
+        return true;
+      }
     }
+    // This table has no surrogate key. Scope the code generation without
+    // storing either credential hash or relating an anonymous requester to a user.
+    noteEntity(
+      "authCode",
+      "reset/" + user.id + "/" + expiresAt.getTime(),
+      "target",
+    );
+    noteFacts({ authMethod: "code", phase: "issued", channel: "email" });
     void this.mailQueue
       .enqueue({
         to: user.email,
@@ -354,6 +371,15 @@ export class AuthService {
       where: { tokenHash },
       include: { user: true },
     });
+    noteFacts({ authMethod: "code" });
+    if (candidate && candidate.user.email === dto.email) {
+      noteEntity(
+        "authCode",
+        "reset/" + candidate.userId + "/" + candidate.expiresAt.getTime(),
+        "target",
+      );
+      if (candidate.expiresAt <= new Date()) noteFacts({ phase: "expired" });
+    }
     if (
       !candidate ||
       candidate.expiresAt <= new Date() ||
@@ -404,6 +430,13 @@ export class AuthService {
     });
     // Password reset revokes every PAT in the same transaction; the cached
     // resolutions must go before the response, on every replica.
+    noteEntity("user", candidate.userId, "target");
+    noteFacts({
+      change: "updated",
+      phase: "redeemed",
+      affected: revokedTokenIds.length,
+    });
+    for (const id of revokedTokenIds) noteEntity("token", id, "target");
     this.hotPathCache.invalidatePat();
     await this.securityAudit.record({
       userId: candidate.userId,
@@ -441,7 +474,13 @@ export class AuthService {
     // locked the owner out of ALL their tabs (live incident 2026-09-23),
     // so a revocation younger than the grace window is answered with a
     // plain 401: the affected tab re-authenticates, the rest survive.
+
+    noteEntity("session", stored.id, "source");
+    noteEntity("session", stored.familyId, "parent");
+    noteFacts({ authMethod: "refresh" });
+
     if (stored.revokedAt) {
+      noteFacts({ phase: "revoked" });
       const revokedAgo = Date.now() - stored.revokedAt.getTime();
       if (revokedAgo <= REFRESH_REUSE_GRACE_MS) {
         this.logger.log({
@@ -458,6 +497,7 @@ export class AuthService {
       throw new UnauthorizedException("Refresh token reuse detected");
     }
     if (stored.expiresAt.getTime() <= Date.now()) {
+      noteFacts({ phase: "expired" });
       throw new UnauthorizedException("Refresh token expired");
     }
     // A disabled account cannot keep a session alive either (TASK-36).
@@ -530,6 +570,9 @@ export class AuthService {
     if (!stored) {
       return;
     }
+    noteEntity("session", stored.id, "target");
+    noteEntity("session", stored.familyId, "parent");
+    noteEntity("user", stored.userId, "target");
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${stored.userId} FOR UPDATE`;
       await tx.refreshToken.updateMany({
@@ -543,6 +586,7 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
     });
+    noteFacts({ phase: "revoked" });
   }
 
   /**
@@ -623,6 +667,8 @@ export class AuthService {
       });
       return revoked.tokenIds;
     });
+    noteEntity("user", userId, "target");
+    noteFacts({ change: "updated", affected: revokedTokenIds.length });
     this.hotPathCache.invalidatePat();
     await this.securityAudit.record({
       userId,
@@ -697,7 +743,7 @@ export class AuthService {
         throw new ConflictException("Email is already registered");
       }
       await tx.emailChangeCode.deleteMany({ where: { userId } });
-      await tx.emailChangeCode.create({
+      const issued = await tx.emailChangeCode.create({
         data: {
           userId,
           newEmail: dto.newEmail,
@@ -705,6 +751,8 @@ export class AuthService {
           expiresAt,
         },
       });
+      noteEntity("authCode", issued?.id, "target");
+      noteFacts({ phase: "issued", channel: "email" });
     });
     const message = await this.emailTemplates.emailChangeEmail(
       code,
@@ -737,6 +785,11 @@ export class AuthService {
       where: { userId },
       orderBy: { createdAt: "desc" },
     });
+    noteEntity("authCode", stored?.id, "target");
+    noteFacts({ authMethod: "code" });
+    if (stored?.consumedAt) noteFacts({ phase: "redeemed" });
+    else if (stored && stored.expiresAt.getTime() <= Date.now())
+      noteFacts({ phase: "expired" });
     if (
       !stored ||
       stored.consumedAt !== null ||
@@ -761,6 +814,7 @@ export class AuthService {
       (timingSafeEqual(Buffer.from(presented), Buffer.from(stored.codeHash)) ||
         this.hashToken(dto.code) === stored.codeHash);
     if (!matches) {
+      noteFacts({ phase: "rejected" });
       // 6 digits over a 15-minute window stay safe because wrong guesses
       // burn the code after a handful of tries.
       await this.prisma.emailChangeCode.deleteMany({
@@ -842,6 +896,7 @@ export class AuthService {
       },
       { audience: USER_JWT_AUDIENCE },
     );
+    noteFacts({ change: "updated", phase: "verified" });
     return { accessToken, user: { ...toAuthUser(updated), authMethod } };
   }
 
@@ -891,6 +946,11 @@ export class AuthService {
       where: { userId },
       orderBy: { createdAt: "desc" },
     });
+    noteEntity("authCode", stored?.id, "target");
+    noteFacts({ authMethod: "code" });
+    if (stored?.consumedAt) noteFacts({ phase: "redeemed" });
+    else if (stored && stored.expiresAt.getTime() <= Date.now())
+      noteFacts({ phase: "expired" });
     if (
       !stored ||
       stored.consumedAt !== null ||
@@ -915,6 +975,7 @@ export class AuthService {
       (timingSafeEqual(Buffer.from(presented), Buffer.from(stored.codeHash)) ||
         this.hashToken(dto.code) === stored.codeHash);
     if (!matches) {
+      noteFacts({ phase: "rejected" });
       await this.prisma.emailVerificationCode.deleteMany({
         where: { id: stored.id, attempts: { gte: EMAIL_VERIFY_MAX_ATTEMPTS } },
       });
@@ -945,6 +1006,7 @@ export class AuthService {
       });
       return next;
     });
+    noteFacts({ change: "updated", phase: "verified" });
     return { user: toAuthUser(updated) };
   }
 
@@ -963,13 +1025,15 @@ export class AuthService {
     await this.prisma.emailVerificationCode.deleteMany({
       where: { userId: user.id },
     });
-    await this.prisma.emailVerificationCode.create({
+    const issued = await this.prisma.emailVerificationCode.create({
       data: {
         userId: user.id,
         codeHash: this.hashToken(`email-verify:${user.id}:${code}`),
         expiresAt,
       },
     });
+    noteEntity("authCode", issued?.id, "target");
+    noteFacts({ phase: "issued", channel: "email" });
     const message = await this.emailTemplates.verificationEmail(
       code,
       EMAIL_VERIFY_TTL_MS / 60_000,
@@ -1067,7 +1131,7 @@ export class AuthService {
       (authMethod === "oauth"
         ? `${OAUTH_REFRESH_PREFIX}${authTime ?? 0}_`
         : "") + randomBytes(48).toString("base64url");
-    await tx.refreshToken.create({
+    const issued = await tx.refreshToken.create({
       data: {
         tokenHash: this.hashToken(token),
         userId,
@@ -1075,6 +1139,10 @@ export class AuthService {
         expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * DAY_MS),
       },
     });
+    noteEntity("session", issued?.id, "destination");
+    noteEntity("session", familyId, "parent");
+    noteEntity("user", userId, "target");
+    noteFacts({ authMethod, phase: "issued" });
     return token;
   }
 

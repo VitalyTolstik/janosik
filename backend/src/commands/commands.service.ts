@@ -1,4 +1,20 @@
 import {
+  beginCommand,
+  replayCommand,
+  finishCommand,
+  noteCommandChecks,
+  noteCommandSequence,
+  runCommandTransaction,
+} from "@/common/journal-commands";
+import { rememberRemoval, replayRemovals } from "@/common/journal-replay";
+import { currentJournalCapture } from "@/common/request-context";
+import { requestKey, persistCommand } from "@/common/journal-history.service";
+import {
+  commandLinks,
+  JournalLinks,
+  storedCommandLinks,
+} from "@/common/journal-entities";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -933,7 +949,8 @@ export class CommandsService {
       options.run?.kind ?? (prepared.length > 1 ? "batch" : "single");
     const clientRunId = options.run?.clientRunId ?? options.clientRunId ?? null;
 
-    const applied = await this.boardWrite.run(
+    const applied = await runCommandTransaction(
+      this.boardWrite,
       boardId,
       async (
         tx,
@@ -985,9 +1002,11 @@ export class CommandsService {
         const existingRows = await tx.command.findMany({
           where: { id: { in: prepared.map((entry) => entry.dto.commandId) } },
           select: {
+            seq: true,
             id: true,
             boardId: true,
             payload: true,
+            touches: true,
             result: true,
             runId: true,
           },
@@ -1173,9 +1192,33 @@ export class CommandsService {
         const events: InternalCommandEvent[] = [];
         const touchedCards = new Set<string>();
         const touchedColumns = new Set<string>();
+        const historyKey = requestKey();
+        const original = running;
+        const capture = currentJournalCapture();
+        const historyLinks = new JournalLinks();
+        const removed = historyKey
+          ? await replayRemovals(tx, boardId, existingRows)
+          : undefined;
+        let changed = false;
         for (const entry of prepared) {
           const existing = existingById.get(entry.dto.commandId);
           if (existing) {
+            replayCommand(entry.action.type, existing.id);
+            if (historyKey) {
+              const replay = new JournalLinks();
+              storedCommandLinks(
+                replay,
+                boardId,
+                existing,
+                removed?.get(existing.id),
+              );
+              // A later rejection can roll back fresh writes, never an
+              // earlier command already confirmed by its stored result.
+              for (const [key, ref] of replay.refs) {
+                historyLinks.refs.set(key, ref);
+                capture?.entities.set(key, ref);
+              }
+            }
             // A replay of an existing `commandId` publishes nothing — that
             // `seq` already went out on the stream.
             responses.push({
@@ -1184,6 +1227,14 @@ export class CommandsService {
             });
             continue;
           }
+          const step = beginCommand(
+            original,
+            entry.action,
+            entry.dto.commandId,
+            entry.dto.ifMatchVersions,
+            running,
+            entry.dto.ifMatch,
+          );
           if (running === null) {
             throw new NotFoundException("Board not found");
           }
@@ -1243,6 +1294,33 @@ export class CommandsService {
               createdAt: outcome.createdAt,
             });
           }
+          if (historyKey) {
+            commandLinks(
+              historyLinks,
+              running,
+              outcome.board,
+              outcome.touches,
+              entry.action,
+              entry.dto.commandId,
+              outcome.response.runId,
+            );
+            finishCommand(
+              step,
+              entry.action,
+              running,
+              outcome.board,
+              outcome.touches,
+              outcome.response.versions,
+            );
+            rememberRemoval(
+              step,
+              entry.action,
+              running,
+              outcome.touches,
+              outcome.response.seq,
+            );
+            changed ||= outcome.touches.length > 0;
+          }
           responses.push(outcome.response);
           running = outcome.board;
           for (const touched of outcome.touches) {
@@ -1277,6 +1355,15 @@ export class CommandsService {
           });
         }
 
+        if (historyKey) {
+          await persistCommand(
+            tx,
+            historyKey,
+            historyLinks,
+            boardId,
+            changed ? "changed" : fresh.length === 0 ? "replayed" : "accepted",
+          );
+        }
         if (runId !== null && fresh.length > 0) {
           const seqs = responses.map((response) => response.seq);
           await tx.agentRun.update({
@@ -1772,7 +1859,9 @@ export class CommandsService {
       boardId,
       dto.ifMatchVersions,
       currentVersion,
+      action,
     );
+    noteCommandSequence(dto.ifMatch, currentVersion);
     if (dto.ifMatch !== undefined && dto.ifMatch !== currentVersion) {
       throw new ConflictException({
         conflict: "version",
@@ -1941,11 +2030,12 @@ export class CommandsService {
     if (updated.count !== 1) {
       throw new Error("Command row disappeared during apply");
     }
+    const nextBoard = withEpicIssueNumbers(persisted, issuedEpicNumbers);
     return {
       response,
       touches,
       prevSeq: currentVersion,
-      board: withEpicIssueNumbers(persisted, issuedEpicNumbers),
+      board: nextBoard,
       createdAt,
     };
   }
@@ -3145,6 +3235,7 @@ export class CommandsService {
     boardId: string,
     preconditions: Record<string, number> | undefined,
     currentVersion: number,
+    action?: BoardAction,
   ): Promise<void> {
     if (!preconditions) return;
     const entries = Object.entries(preconditions);
@@ -3178,6 +3269,7 @@ export class CommandsService {
       ids.set(match[2], expected);
     }
     const versions = await entityVersions(tx, boardId, wanted);
+    if (action) noteCommandChecks(action, wanted, versions);
     // TASK-200.7: answer with the versions this command pinned (and the board
     // seq above), so a client can retry only the entity it touched instead of
     // re-reading the whole board. A missing entity is left out: there is no

@@ -1,3 +1,4 @@
+import { dependencyState } from "@/common/journal-runtime";
 import {
   HttpException,
   HttpStatus,
@@ -76,6 +77,7 @@ export class LoginBackoffService implements OnModuleDestroy {
     const key = this.key(email);
     const now = Date.now();
     if (this.redis !== null) {
+      const started = Date.now();
       try {
         await this.redis.eval(
           `
@@ -95,8 +97,10 @@ export class LoginBackoffService implements OnModuleDestroy {
           LOGIN_MAX_LOCK_MS,
           FAILURE_WINDOW_MS,
         );
+        dependencyState("redis", false, started, "login-write");
         return;
       } catch {
+        dependencyState("redis", true, started, "login-write");
         this.warn();
       }
     }
@@ -122,7 +126,11 @@ export class LoginBackoffService implements OnModuleDestroy {
   async reset(email: string): Promise<void> {
     const key = this.key(email);
     this.memory.delete(key);
-    await this.redis?.del(key).catch(() => undefined);
+    const started = Date.now();
+    await this.redis?.del(key).then(
+      () => dependencyState("redis", false, started, "login-reset"),
+      () => dependencyState("redis", true, started, "login-reset"),
+    );
   }
 
   private key(email: string): string {
@@ -132,10 +140,14 @@ export class LoginBackoffService implements OnModuleDestroy {
 
   private async read(key: string): Promise<FailureState | null> {
     if (this.redis !== null) {
+      const started = Date.now();
       try {
         const raw = await this.redis.get(key);
-        return raw === null ? null : (JSON.parse(raw) as FailureState);
+        const parsed = raw === null ? null : (JSON.parse(raw) as FailureState);
+        dependencyState("redis", false, started, "login-read");
+        return parsed;
       } catch {
+        dependencyState("redis", true, started, "login-read");
         this.warn();
       }
     }

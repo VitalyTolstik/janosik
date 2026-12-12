@@ -1,3 +1,5 @@
+import { currentJournalCapture } from "@/common/request-context";
+import { noteFacts } from "@/common/journal-entities";
 import {
   ForbiddenException,
   Injectable,
@@ -116,6 +118,13 @@ export class FeatureFlagsService {
     if (patch.perUser !== undefined) {
       data.perUser = patch.perUser === null ? {} : patch.perUser;
     }
+    if (currentJournalCapture()) {
+      const previous = await this.prisma.featureFlag
+        .findUnique({ where: { key }, select: { updatedAt: true } })
+        .catch(() => undefined);
+      if (previous !== undefined)
+        noteFacts({ versionBefore: previous?.updatedAt?.getTime() ?? 0 });
+    }
     const row = await this.prisma.featureFlag.upsert({
       where: { key },
       create: {
@@ -125,6 +134,11 @@ export class FeatureFlagsService {
         updatedBy,
       },
       update: data,
+    });
+    noteFacts({
+      versionAfter: row?.updatedAt?.getTime(),
+      change: "updated",
+      changedFields: ["features"],
     });
     // The toggle must beat the cached row on this node and every replica.
     this.hotPathCache.invalidateFlags(key);

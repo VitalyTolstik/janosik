@@ -463,15 +463,24 @@ so there is no MCP apply tool.
 | Tool | Purpose |
 | --- | --- |
 | `janosik_whoami` | Read token identity, scope and pause state. |
-| `janosik_find_own_logs` | Look up a support code from this MCP connection, with up to 50 entries. The key owner can enable **Read own diagnostic logs** in the API-key editor. |
+| `janosik_find_own_logs` | Look up a support code from this MCP connection, with up to 50 entries per page. Pass `nextCursor` as `cursor` with the same code and board to continue. The key owner can enable **Read own diagnostic logs** in the API-key editor. |
 
 The journal result contains no instance-wide counters or records from other
 connections. Use the same connection while diagnosing a call. Pass an optional `boardId` to look up events in another active board session belonging to this connection. The HTTP
 gateway provides a support code in `X-Request-Id` and the tool result metadata
 `janosik/requestId`. Stdio writes structured diagnostics to stderr and keeps
-stdout for MCP messages. In stdio, `janosik/requestId` is the latest
-upstream support code when available. `janosik/localRequestId` identifies
-the terminal entry in local stderr even when the API was unreachable.
+stdout for MCP messages. In stdio, `janosik/requestId` identifies the latest
+API response only when it belongs to the same diagnostic session as the
+result. A session change can leave this field empty. `janosik/localRequestId`
+identifies the call across its API attempts and its final SDK result, including
+local refusals before any API request.
+
+The private administrator journal groups the tool's requests under one
+`X-Operation-Id`. Each wire attempt gets a separate `X-Attempt-Id`, sent
+only to the configured Janosik API. A command retry keeps its original
+command ID. Free-form command IDs are represented by a digest in the journal.
+A confirmed HTTP status can appear alongside an interrupted response if the
+connection closed before the client finished reading the body.
 
 ### Paginating a large board
 

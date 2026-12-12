@@ -1,3 +1,4 @@
+import { clientFetch, readBody } from "@/utils/client-transport";
 import { useEffect, useState } from "react";
 
 /**
@@ -22,9 +23,13 @@ let pending: Promise<AppVersion | null> | null = null;
 
 /** Fetch (at most once) the app version manifest; `null` when unavailable. */
 export function loadAppVersion(): Promise<AppVersion | null> {
-  pending ??= fetch(MANIFEST_PATH, { cache: "no-store" })
+  pending ??= clientFetch(
+    MANIFEST_PATH,
+    { cache: "no-store" },
+    { section: "admin", requestType: "asset" },
+  )
     .then((response) =>
-      response.ok ? (response.json() as Promise<AppVersion>) : null,
+      response.ok ? (readBody(response, "json") as Promise<AppVersion>) : null,
     )
     .catch(() => null);
   return pending;

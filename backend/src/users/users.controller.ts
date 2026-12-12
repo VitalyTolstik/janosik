@@ -18,6 +18,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
+import { markRequestLog } from "@/common/request-log";
 import { createReadStream } from "node:fs";
 import type {
   CreateUserTokenResponse,
@@ -160,7 +161,18 @@ export class UsersController {
       "Content-Disposition",
       `attachment; filename="${filename.replace(/["\\]/g, "")}"`,
     );
-    return new StreamableFile(createReadStream(absPath));
+    const stream = createReadStream(absPath);
+    stream.once("error", () => {
+      if (!res.destroyed)
+        markRequestLog(res, { code: "transfer_failed", journalLevel: "error" });
+    });
+    return new StreamableFile(stream)
+      .setErrorLogger(() => undefined)
+      .setErrorHandler(() => {
+        if (res.destroyed) return;
+        if (!res.headersSent) res.status(500).end();
+        else res.destroy();
+      });
   }
 
   /**

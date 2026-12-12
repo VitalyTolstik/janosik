@@ -1,3 +1,6 @@
+import { BoardCascadeJournal } from "@/common/board-cascade-journal";
+import { noteEntity, noteFacts } from "@/common/journal-entities";
+import { noteMembership } from "@/common/journal-domains";
 import {
   BadRequestException,
   ConflictException,
@@ -275,6 +278,7 @@ export class BoardsService {
         select: { agentPolicyVersion: true, agentPolicy: true },
       });
       if (current === null) throw new NotFoundException("Board not found");
+      noteFacts({ versionBefore: current.agentPolicyVersion });
       if (current.agentPolicyVersion !== dto.version) {
         throw this.policyConflict(current.agentPolicyVersion);
       }
@@ -335,6 +339,11 @@ export class BoardsService {
       };
     });
 
+    noteFacts({
+      change: policy === null ? "restored" : "updated",
+      versionAfter: result.nextVersion,
+      changedFields: ["policy"],
+    });
     await this.securityAudit.record({
       userId: actorId,
       actorId,
@@ -1421,9 +1430,19 @@ export class BoardsService {
       throw beforeWrite(new NotFoundException("Board not found"));
     }
     const ownerId = board.members[0]?.userId ?? actorId;
-    await this.boardWrite.run(
+    const cascade = await this.boardWrite.run(
       boardId,
       async (tx) => {
+        // The first deletion stamp identifies the exact subtree for restore.
+        // Rechecking under the board lock also covers simultaneous admin requests.
+        const current = await tx.board.findUnique({
+          where: { id: boardId },
+          select: { deletedAt: true },
+        });
+        if (!current) throw new NotFoundException("Board not found");
+        if (current.deletedAt)
+          throw new ConflictException("Board is already deleted");
+        const journal = new BoardCascadeJournal(boardId);
         if (
           requireEmpty &&
           (await tx.boardMember.count({
@@ -1449,48 +1468,80 @@ export class BoardsService {
         const checklistIds = checklists.map((checklist) => checklist.id);
 
         if (checklistIds.length > 0) {
-          await tx.checklistItem.updateMany({
-            where: { checklistId: { in: checklistIds }, deletedAt: null },
-            data: { deletedAt: now },
-          });
-          await tx.checklist.updateMany({
-            where: { id: { in: checklistIds } },
-            data: { deletedAt: now },
-          });
+          journal.record(
+            "item",
+            await tx.checklistItem.updateManyAndReturn({
+              select: { id: true },
+              where: { checklistId: { in: checklistIds }, deletedAt: null },
+              data: { deletedAt: now },
+            }),
+          );
+          journal.record(
+            "checklist",
+            await tx.checklist.updateManyAndReturn({
+              select: { id: true },
+              where: { id: { in: checklistIds } },
+              data: { deletedAt: now },
+            }),
+          );
         }
         // Card links (TASK-46) carry `deletedAt` like every other child and
         // must be flagged with them, or the purge job would leave the rows
         // behind after the board itself is gone.
-        await tx.cardLink.updateMany({
-          where: { boardId, deletedAt: null },
-          data: { deletedAt: now },
-        });
-        if (cardIds.length > 0) {
-          await tx.card.updateMany({
-            where: { id: { in: cardIds } },
+        journal.record(
+          "link",
+          await tx.cardLink.updateManyAndReturn({
+            select: { id: true },
+            where: { boardId, deletedAt: null },
             data: { deletedAt: now },
-          });
+          }),
+        );
+        if (cardIds.length > 0) {
+          journal.record(
+            "card",
+            await tx.card.updateManyAndReturn({
+              select: { id: true, issueKey: true },
+              where: { id: { in: cardIds } },
+              data: { deletedAt: now },
+            }),
+          );
         }
-        await tx.column.updateMany({
-          where: { boardId, deletedAt: null },
-          data: { deletedAt: now },
-        });
-        await tx.label.updateMany({
-          where: { boardId, deletedAt: null },
-          data: { deletedAt: now },
-        });
-        await tx.epic.updateMany({
-          where: { boardId, deletedAt: null },
-          data: { deletedAt: now, version: { increment: 1 } },
-        });
+        journal.record(
+          "column",
+          await tx.column.updateManyAndReturn({
+            select: { id: true },
+            where: { boardId, deletedAt: null },
+            data: { deletedAt: now },
+          }),
+        );
+        journal.record(
+          "label",
+          await tx.label.updateManyAndReturn({
+            select: { id: true },
+            where: { boardId, deletedAt: null },
+            data: { deletedAt: now },
+          }),
+        );
+        journal.record(
+          "epic",
+          await tx.epic.updateManyAndReturn({
+            select: { id: true, issueNumber: true },
+            where: { boardId, deletedAt: null },
+            data: { deletedAt: now, version: { increment: 1 } },
+          }),
+        );
         // A live share of a deleted board is dead by definition — revoke it so
         // the master panel shows an explicit "revoked" instead of a link that
         // silently answers 410. Snapshot shares deliberately survive the board
         // (a frozen copy), so they are left untouched.
-        await tx.boardShare.updateMany({
-          where: { boardId, mode: "live", revokedAt: null },
-          data: { revokedAt: now },
-        });
+        journal.record(
+          "share",
+          await tx.boardShare.updateManyAndReturn({
+            select: { id: true },
+            where: { boardId, mode: "live", revokedAt: null },
+            data: { revokedAt: now },
+          }),
+        );
         await tx.board.update({
           where: { id: boardId },
           data: { deletedAt: now },
@@ -1514,12 +1565,14 @@ export class BoardsService {
             details: { boardTitle: board.title },
           },
         });
+        return journal;
       },
       pauseGateFor(principal, attribution.agentSessionId, {
         action: "board.delete",
         approvalApplied,
       }),
     );
+    cascade.committed("deleted");
     // TASK-200.5: the board row is now soft-deleted. Open SSE streams keep
     // only a membership snapshot, so clear it on this node and every replica;
     // their next keep-alive sees `board.deletedAt` and closes.
@@ -1555,6 +1608,8 @@ export class BoardsService {
       include: { user: true },
       orderBy: { createdAt: "asc" },
     });
+    for (const member of members)
+      noteEntity("member", member.id, "returned", boardId);
     return members.map(toMemberDto);
   }
 
@@ -1652,6 +1707,7 @@ export class BoardsService {
             if (user.emailVerifiedAt === null || user.disabledAt !== null) {
               return null;
             }
+            noteMembership(invitation, true);
             return stageInvitationMail(tx, {
               invitation,
               boardTitle: invitation.board.title,
@@ -1676,6 +1732,7 @@ export class BoardsService {
                 existing.expiresAt !== null &&
                 existing.expiresAt.getTime() <= Date.now();
               if (!expired) {
+                noteMembership(existing);
                 throw new ConflictException("User is already a board member");
               }
               const revived = await tx.boardMember.update({
@@ -1805,6 +1862,7 @@ export class BoardsService {
     // the same feed row and is reconciled by the normal list/poll refresh; a
     // failed or rolled-back transaction never publishes. The address must be
     // verified: an unverified account cannot see the invitation list either.
+    if (changed) noteFacts({ change: "created", phase: "pending" });
     if (changed !== null && user.emailVerifiedAt !== null) {
       this.realtime.publishUser(user.id, {
         type: "invitation.created",
@@ -1855,6 +1913,7 @@ export class BoardsService {
           },
         });
         if (!member) throw new NotFoundException("Board member not found");
+        noteMembership(member);
         const role = dto.role ?? member.role;
         const demoting =
           member.acceptedAt !== null &&
@@ -1961,6 +2020,14 @@ export class BoardsService {
     if (!updated.accepted && (updated.roleChanged || updated.expiryChanged)) {
       void this.delivery.kick();
     }
+    noteFacts({
+      change:
+        updated.roleChanged || updated.expiryChanged ? "updated" : "unchanged",
+      changedFields: [
+        ...(updated.roleChanged ? ["role" as const] : []),
+        ...(updated.expiryChanged ? ["expiry" as const] : []),
+      ],
+    });
     return toMemberDto(updated.row);
   }
 
@@ -1985,6 +2052,7 @@ export class BoardsService {
           include: { user: true },
         });
         if (!member) throw new NotFoundException("Board member not found");
+        noteMembership(member);
         const removingAdmin =
           member.acceptedAt !== null && member.role === Role.ADMIN;
         if (removingAdmin) {
@@ -2019,6 +2087,7 @@ export class BoardsService {
         approvalApplied,
       }),
     );
+    noteFacts({ change: "deleted" });
     // An accepted member has an open SSE stream: tell it the membership is
     // gone so it stops following the board (the endpoint closes that
     // stream), instead of leaving a ghost that only notices on reconnect.
@@ -2066,6 +2135,7 @@ export class BoardsService {
       if (!member || member.acceptedAt === null) {
         return null;
       }
+      noteMembership(member);
       if (member.role === Role.ADMIN) {
         await this.assertNotLastAdmin(tx, boardId, userId, "leave");
       }
@@ -2089,6 +2159,7 @@ export class BoardsService {
       return member;
     });
     if (member === null) return;
+    noteFacts({ change: "deleted" });
     // `left` is deliberate: another tab must say "You left the board", not
     // "access revoked", while an admin removal keeps `removed`.
     this.realtime.publish(boardId, {

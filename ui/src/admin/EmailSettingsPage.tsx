@@ -215,9 +215,7 @@ export function EmailSettingsPage() {
         cause instanceof ApiError && cause.messageText
           ? cause.messageText
           : t("admin.common.error");
-      const requestId = failureRequestId(cause);
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -237,9 +235,7 @@ export function EmailSettingsPage() {
         cause instanceof ApiError && cause.messageText
           ? cause.messageText
           : t("admin.common.error");
-      const requestId = failureRequestId(cause);
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      toast.error(message);
     } finally {
       setTesting(false);
     }

@@ -1,6 +1,12 @@
+import { recordHistoryEvent } from "@/common/journal-history.service";
+import { inWorker, jobTrace, workerTrace } from "@/ops/queue-journal";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import { AccountDeletionService } from "./account-deletion.service";
 import { ConflictException } from "@nestjs/common";
+
+jest.mock("@/common/journal-history.service", () => ({
+  recordHistoryEvent: jest.fn(),
+}));
 
 function makePrisma() {
   return {
@@ -105,6 +111,67 @@ describe("AccountDeletionService orphan-board reaper (TASK-166.6)", () => {
         }),
       }),
     );
+  });
+
+  it("isolates failed cleanup audits and counts only committed board deletions", async () => {
+    const prisma = makePrisma();
+    const history = jest.mocked(recordHistoryEvent);
+    history.mockClear();
+    prisma.securityAuditLog.create
+      .mockRejectedValueOnce(new Error("private marker"))
+      .mockRejectedValueOnce(new Error("private recovery"));
+    const boards = { deleteBoard: jest.fn().mockResolvedValue(undefined) };
+    const service = new AccountDeletionService(
+      prisma,
+      {} as never,
+      boards as never,
+      { invalidatePat: jest.fn() } as never,
+    );
+    for (const i of [1, 2, 3, 4]) {
+      const inline = i % 2 === 1;
+      if (inline) {
+        boards.deleteBoard
+          .mockRejectedValueOnce(new Error("busy"))
+          .mockRejectedValueOnce(new Error("busy"));
+      }
+      const trace = workerTrace(jobTrace(), "memory");
+      trace.workerId = "req-" + i;
+      trace.context!.attemptId = "attempt-" + i;
+      trace.refs!.push({ kind: "board", role: "target", id: "other" });
+      const result = await inWorker(trace, () =>
+        inline
+          ? service.cleanupOrphanBoards("user-1", ["board-2"])
+          : service.reapOrphanBoards(),
+      );
+      expect(result).toBe(inline ? 0 : 1);
+      expect(trace.refs!.map((ref) => ref.id)).toEqual(
+        inline ? ["other"] : ["other", "board-1"],
+      );
+    }
+    expect(prisma.securityAuditLog.deleteMany).toHaveBeenCalledTimes(2);
+    expect(history).toHaveBeenCalledTimes(4);
+    for (const [index, [event, refs]] of history.mock.calls.entries()) {
+      expect(event).toMatchObject({
+        event: "audit.write",
+        code: index < 2 ? "audit_gap" : "audit_recovered",
+        level: index < 2 ? "error" : "info",
+        context: {
+          dependency: "audit",
+          stage: "audit",
+          count: 1,
+          parentRequestId: "req-" + (index + 1),
+          parentAttemptId: "attempt-" + (index + 1),
+        },
+      });
+      const id = index % 2 === 0 ? "board-2" : "board-1";
+      expect(refs).toContainEqual({
+        kind: "board",
+        role: "target",
+        id,
+        boardId: id,
+      });
+    }
+    expect(JSON.stringify(history.mock.calls)).not.toMatch(/private|other/);
   });
 
   it("keeps the marker when deletion still fails", async () => {

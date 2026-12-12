@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   memo,
@@ -22,6 +20,7 @@ import {
   Plus,
   SquareKanban,
   Trash2,
+  X,
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
@@ -78,6 +77,7 @@ import { Button } from "@/components/ui/button";
 import { SkeletonRegion } from "@/components/ui/skeleton";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -101,7 +101,7 @@ import {
 } from "@/utils/workflow";
 import { createId } from "@/utils/id";
 import { appShareUrl } from "@/utils/app-path";
-import { cardPath, namedCardLink } from "@/utils/card-nav";
+import { cardPath } from "@/utils/card-nav";
 import { copyText } from "@/utils/clipboard";
 import { cn } from "@/lib/utils";
 import { canEditCardTaskSpec } from "@/utils/card-permissions";
@@ -250,7 +250,6 @@ export function CardDialog({
   const [missingDetailFor, setMissingDetailFor] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<{
     cardId: string;
-    requestId?: string;
     missing?: boolean;
   }>();
   const detailErrorFor = detailError?.cardId;
@@ -1000,7 +999,6 @@ export function CardDialog({
         if (!cancelled)
           setDetailError({
             cardId,
-            requestId: failureRequestId(error),
             missing:
               error instanceof ApiError &&
               (error.status === 403 || error.status === 404),
@@ -1025,11 +1023,7 @@ export function CardDialog({
 
   // Every early state keeps the same surface as the loaded card: the panel
   // may not collapse to a centered modal or to an empty outlet.
-  const emptyPanel = (
-    title: string,
-    description: string,
-    requestId?: string,
-  ) =>
+  const emptyPanel = (title: string, description: string) =>
     inPanel ? (
       <WorkspacePanel
         id="card"
@@ -1055,9 +1049,7 @@ export function CardDialog({
               {t("recovery.backToBoard")}
             </Button>
           }
-        >
-          <SupportCode requestId={requestId} />
-        </RecoveryNotice>
+        />
       </WorkspacePanel>
     ) : (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1066,7 +1058,6 @@ export function CardDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <SupportCode requestId={requestId} />
         </DialogContent>
       </Dialog>
     );
@@ -1085,9 +1076,7 @@ export function CardDialog({
           {t("sync.retry")}
         </Button>
       }
-    >
-      <SupportCode requestId={detailError?.requestId} />
-    </RecoveryNotice>
+    />
   );
   const detailErrorSurface = () =>
     inPanel ? (
@@ -1156,11 +1145,7 @@ export function CardDialog({
   if (!card) {
     if (detailErrorFor === cardId) {
       if (detailError?.missing)
-        return emptyPanel(
-          t("card.notFound"),
-          t("recovery.missingItemHint"),
-          detailError.requestId,
-        );
+        return emptyPanel(t("card.notFound"), t("recovery.missingItemHint"));
       return detailErrorSurface();
     }
     // A direct link may point at a card outside the loaded summary page; the
@@ -1172,6 +1157,9 @@ export function CardDialog({
       : loadingSurface();
   }
 
+  const cardUrl = appShareUrl(cardPath(board.id, card.id, card.issueKey));
+  const copyLink = <CopyCardLinkButton key={card.id} url={cardUrl} />;
+
   // The summary is enough to frame the surface (title/close), but every
   // editor below expects its own fields. Keep the sections out until the
   // single detail read lands so an empty uncontrolled editor can never
@@ -1182,6 +1170,7 @@ export function CardDialog({
         <WorkspacePanel
           id="card"
           title={card.issueKey ?? t("card.detailsTitle")}
+          titleAction={copyLink}
           subtitle={board.title}
           icon={SquareKanban}
           role="dialog"
@@ -1290,11 +1279,10 @@ export function CardDialog({
 
   // The same actions menu serves both surfaces: floating in the dialog
   // header and inline in the workspace-panel header.
-  const cardUrl = appShareUrl(cardPath(board.id, card.id, card.issueKey));
-  const copy = async (value: string, keyOnly = false) => {
-    const ok = await copyText(value);
-    if (ok) toast.success(t(keyOnly ? "card.keyCopied" : "card.linkCopied"));
-    else toast.error(t(keyOnly ? "card.keyCopyError" : "card.linkCopyError"));
+  const copyLinkFromMenu = async () => {
+    const ok = await copyText(cardUrl);
+    if (ok) toast.success(t("card.linkCopied"));
+    else toast.error(t("card.linkCopyError"));
   };
   const cardActionsMenu = (
     <DropdownMenu>
@@ -1309,21 +1297,9 @@ export function CardDialog({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        {card.issueKey && (
-          <DropdownMenuItem onSelect={() => void copy(card.issueKey!, true)}>
-            <Copy className="h-4 w-4" />
-            {t("card.copyKey")}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={() => void copy(cardUrl)}>
+        <DropdownMenuItem onSelect={() => void copyLinkFromMenu()}>
           <Copy className="h-4 w-4" />
           {t("card.copyLink")}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => void copy(namedCardLink(board.id, card))}
-        >
-          <Copy className="h-4 w-4" />
-          {t("card.copyNamedLink")}
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => window.open(cardUrl, "_blank", "noopener,noreferrer")}
@@ -1386,22 +1362,6 @@ export function CardDialog({
         />
       ) : null}
       <div className="space-y-1.5">
-        {/* Card details header: only the key + title (owner's call).
-                  The copy-link action lives on this row — hover/focus only —
-                  and nowhere else in the dialog. */}
-        <div
-          data-testid="card-issue-key-row"
-          className="group/key flex min-h-6 w-fit max-w-full items-center gap-1 text-ui-micro font-semibold tracking-wide text-muted-foreground"
-        >
-          {card.issueKey ? (
-            <span data-testid="card-issue-key" className="select-all">
-              {card.issueKey}
-            </span>
-          ) : null}
-          <span className="opacity-100 transition-opacity no-hover:opacity-100 sm:opacity-0 sm:group-hover/key:opacity-100 sm:group-focus-within/key:opacity-100">
-            <CopyCardLinkButton key={card.id} url={cardUrl} />
-          </span>
-        </div>
         <label htmlFor="card-title-input" className="sr-only">
           {t("card.titleLabel")}
         </label>
@@ -1502,7 +1462,6 @@ export function CardDialog({
           </div>
         ) : null}
       </div>
-
       <div className="space-y-1.5 pl-2">
         <span className="sr-only">{t("card.labelLabel")}</span>
         <div className="flex flex-wrap items-center gap-2">
@@ -1897,6 +1856,7 @@ export function CardDialog({
         <WorkspacePanel
           id="card"
           title={card.issueKey ?? t("card.detailsTitle")}
+          titleAction={copyLink}
           subtitle={board.title}
           icon={SquareKanban}
           role="dialog"
@@ -1953,7 +1913,7 @@ export function CardDialog({
         >
           <DialogContent
             className="card-details-dialog h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] gap-0 overflow-hidden sm:max-w-5xl"
-            closeClassName="right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center md:h-11 md:w-11 lg:h-8 lg:w-8"
+            hideClose
             onEscapeKeyDown={(event) => {
               // The inline task-spec editor owns Escape: keep the dialog and
               // its staged draft open. Radix runs this on document capture, so
@@ -1987,17 +1947,43 @@ export function CardDialog({
               opener.focus();
             }}
           >
-            <DialogHeader className="shrink-0 pr-16 text-left">
+            <DialogHeader className="shrink-0 pr-0 text-left">
               <DialogTitle className="sr-only">
                 {t("card.detailsTitle")}
               </DialogTitle>
               <DialogDescription className="sr-only">
                 {t("card.detailsSubtitle")}
               </DialogDescription>
-              {/* The mobile close is 44 px while this 32 px trigger is not:
-                offset the top by 6 px so both icons share a centre line. */}
-              <div className="absolute right-[calc(max(0.75rem,env(safe-area-inset-right))_+_3rem)] top-[calc(max(0.75rem,env(safe-area-inset-top))_+_0.375rem)] md:right-[calc(max(1rem,env(safe-area-inset-right))_+_3.25rem)] md:top-[max(1rem,env(safe-area-inset-top))] lg:right-[calc(max(1rem,env(safe-area-inset-right))_+_2.25rem)]">
-                {cardActionsMenu}
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  data-testid="card-issue-key-row"
+                  className="flex min-w-0 items-center gap-1 text-ui-title font-bold tracking-[-0.02em]"
+                >
+                  {card.issueKey ? (
+                    <span
+                      data-testid="card-issue-key"
+                      className="min-w-0 wrap-anywhere"
+                    >
+                      {card.issueKey}
+                    </span>
+                  ) : null}
+                  {copyLink}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {cardActionsMenu}
+                  <DialogClose asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground max-lg:size-11"
+                      aria-label={t("common.close")}
+                      data-testid="dialog-close"
+                    >
+                      <X aria-hidden />
+                    </Button>
+                  </DialogClose>
+                </div>
               </div>
               {cardHeading}
             </DialogHeader>
@@ -2067,9 +2053,7 @@ export function CardDialog({
 }
 
 /**
- * Copies the address-bar URL (TASK-37). Every open path — click included —
- * keeps `?card=<id>` in sync (BoardSection), so the current URL is always
- * a deep link that reopens this exact card.
+ * Copies the shareable card URL and shows confirmation next to the key.
  */
 function CopyCardLinkButton({ url }: { url: string }) {
   const { t } = useI18n();
@@ -2103,17 +2087,21 @@ function CopyCardLinkButton({ url }: { url: string }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
+          type="button"
           variant="ghost"
           size="icon"
-          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground no-hover:h-11 no-hover:w-11"
+          className="size-7 shrink-0 text-muted-foreground no-hover:-my-2 no-hover:size-11"
           aria-label={t(copied ? "card.linkCopied" : "card.copyLink")}
           data-testid="card-copy-link"
           onClick={() => void handleCopy()}
         >
           {copied ? (
-            <Check className="card-copy-success h-3.5 w-3.5 text-primary" />
+            <Check
+              aria-hidden
+              className="card-copy-success size-4 text-primary"
+            />
           ) : (
-            <Copy className="h-3.5 w-3.5" />
+            <Copy aria-hidden />
           )}
         </Button>
       </TooltipTrigger>

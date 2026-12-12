@@ -1,3 +1,23 @@
+if (expect.getState().testPath?.endsWith("journal-coverage.e2e-spec.ts")) {
+  // The production transport, credentials policy, delivery queue and SQL are all
+  // live. Change only the destination, which must be local to this test.
+  jest.doMock("@/config/env", () => {
+    const actual =
+      jest.requireActual<typeof import("@/config/env")>("@/config/env");
+    return {
+      ...actual,
+      env: {
+        ...actual.env,
+        get QUEUES_DASHBOARD() {
+          return process.env.JOURNAL_TEST_QUEUE_TICKET === "1";
+        },
+        get JANOSIK_JOURNAL_URL() {
+          return process.env.JOURNAL_TEST_ENDPOINT ?? "";
+        },
+      },
+    };
+  });
+}
 import { MailerService } from "@/mailer/mailer.service";
 
 /**
@@ -21,4 +41,31 @@ if (process.env.NODE_ENV === "test") {
  */
 if (process.env.NODE_ENV === "test") {
   process.env.E2E_AUTO_VERIFY = "1";
+}
+
+// Compare real user, agent and operator scenarios with PostgreSQL in CI.
+// The standalone journal suite has a stricter, dual-store observer of its own.
+const testPath = expect.getState().testPath;
+if (
+  process.env.JOURNAL_COVERAGE_DIR &&
+  testPath &&
+  !/journal-(?:coverage|load)\.e2e-spec\.ts$/.test(testPath)
+) {
+  const { watchRequests } = jest.requireActual<
+    typeof import("./support/journal-requests")
+  >("./support/journal-requests");
+  const observe = watchRequests(testPath);
+  jest.doMock("@/common/app-setup", () => {
+    const actual =
+      jest.requireActual<typeof import("@/common/app-setup")>(
+        "@/common/app-setup",
+      );
+    return {
+      ...actual,
+      setupApp(...args: Parameters<typeof actual.setupApp>) {
+        observe(args[0]);
+        actual.setupApp(...args);
+      },
+    };
+  });
 }

@@ -11,6 +11,9 @@ import type { PrismaService } from "@/common/prisma/prisma.service";
  * application.
  */
 const TABLES = [
+  "JournalDelivery",
+  "JournalRelation",
+  "JournalAttempt",
   "AdminAuditLog",
   "AdminRefreshToken",
   "AdminUser",
@@ -69,7 +72,7 @@ function isRetryableTruncateError(error: unknown): boolean {
 }
 
 export async function wipeAll(
-  prisma: Pick<PrismaService, "$executeRawUnsafe">,
+  prisma: Pick<PrismaService, "$executeRawUnsafe" | "journalRegistry">,
 ): Promise<void> {
   const statement =
     `TRUNCATE TABLE ${TABLES.map((table) => `"${table}"`).join(", ")} ` +
@@ -78,7 +81,7 @@ export async function wipeAll(
   for (let attempt = 0; ; attempt++) {
     try {
       await prisma.$executeRawUnsafe(statement);
-      return;
+      break;
     } catch (error) {
       const retryDelay = RETRY_DELAYS_MS.at(attempt);
       if (retryDelay === undefined || !isRetryableTruncateError(error)) {
@@ -87,4 +90,10 @@ export async function wipeAll(
       await delay(retryDelay);
     }
   }
+  // The singleton survives truncation. Its cursor refers to the previous
+  // suite's temporary collector, and its backlog to the now-empty outbox.
+  await prisma.journalRegistry.update({
+    where: { id: 1 },
+    data: { checkpoint: "0:0:0", gap: false, queued: 0, rejected: 0n },
+  });
 }

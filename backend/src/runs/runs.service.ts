@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -568,6 +569,9 @@ export class RunsService {
       at: Date.now(),
     });
 
+    noteEntity("run", runId, "source", boardId);
+    noteEntity("run", revertRunId, "destination", boardId);
+    noteFacts({ phase: "applied" });
     return this.get(boardId, revertRunId, role, principal);
   }
 
@@ -576,6 +580,13 @@ export class RunsService {
       where: { id: runId, boardId },
     });
     if (run === null) throw new NotFoundException("Run not found");
+    noteEntity("run", run.id, "target", boardId);
+    noteEntity("plan", run.planHash, "parent", boardId);
+    noteEntity("approval", run.approvalId, "parent", boardId);
+    noteEntity("run", run.revertsRunId, "source", boardId);
+    noteEntity("token", run.apiTokenId, "source", boardId);
+    noteEntity("session", run.agentSessionId, "source", boardId);
+    noteFacts({ batchSize: run.commandCount });
     return run;
   }
 
@@ -951,6 +962,7 @@ export class RunsService {
     conflicts: RevertConflictDto[] = [],
     context: { runId?: string; currentVersion?: number } = {},
   ): ConflictException {
+    noteFacts({ canRevert: false, phase: "blocked" });
     return new ConflictException({
       message,
       code: "run_conflict",
@@ -964,6 +976,7 @@ export class RunsService {
   }
 
   private async expired(runId: string): Promise<ConflictException> {
+    noteFacts({ canRevert: false, phase: "expired" });
     const retentionDays =
       (await this.ops.retentionDays()) ?? env.PURGE_AFTER_DAYS;
     return new ConflictException({

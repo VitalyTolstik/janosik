@@ -1,3 +1,4 @@
+import { noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   Injectable,
@@ -91,6 +92,11 @@ export class CommentRevisionsService {
         });
         const hasMore = rows.length > limit;
         const page = hasMore ? rows.slice(0, limit) : rows;
+        noteFacts({
+          revision: page[0]?.revisionNumber,
+          count: page.length,
+          hasMore,
+        });
         const last = page[page.length - 1];
         const reason =
           comment.historyIncompleteReason as CommentHistoryIncompleteReason | null;

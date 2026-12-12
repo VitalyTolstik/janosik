@@ -1,3 +1,4 @@
+import { setReturnedLinks, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   Body,
@@ -19,6 +20,7 @@ import {
   StreamableFile,
   UseGuards,
 } from "@nestjs/common";
+import { markRequestLog } from "@/common/request-log";
 import type { Request, Response } from "express";
 import { type BoardMember, Role } from "@prisma/client";
 import type {
@@ -370,6 +372,10 @@ export class BoardsController {
         return { body: withStarter!, status: 201, resourceId: board.id };
       },
     });
+    noteFacts({
+      variant: template ? "starter" : "blank",
+      change: outcome.replayed ? "replayed" : "created",
+    });
     return outcome.body;
   }
 
@@ -381,11 +387,20 @@ export class BoardsController {
     @Body() body: unknown,
     @Query("dryRun") dryRun?: string,
     @Headers("idempotency-key") rawKey?: string,
+    @Res({ passthrough: true }) res?: Response,
   ): Promise<BoardAggregate[] | BoardImportPreviewDto> {
     assertAccountWidePreset(principal, "board.import");
     const preview = dryRun === "1" || dryRun === "true";
     if (preview) {
-      return this.boards.previewImport(user.id, body);
+      markRequestLog(res, {
+        action: "boards.import_preview",
+        context: { mode: "preview" },
+      });
+      const result = await this.boards.previewImport(user.id, body);
+      markRequestLog(res, {
+        context: { count: result.boards, withinLimit: result.withinLimit },
+      });
+      return result;
     }
     assertPatMayCreateBoard(principal);
     const outcome = await this.idempotency.run({
@@ -401,6 +416,10 @@ export class BoardsController {
           resourceId: boards[0]?.id ?? null,
         };
       },
+    });
+    noteFacts({
+      change: outcome.replayed ? "replayed" : "imported",
+      count: outcome.body.length,
     });
     return outcome.body;
   }
@@ -892,6 +911,7 @@ export class BoardsController {
       res.setHeader("Content-Encoding", result.encoding);
     }
     res.setHeader("Content-Length", String(result.body.byteLength));
+    setReturnedLinks(res, result.links);
     res.status(200).end(result.body);
   }
 
@@ -926,6 +946,7 @@ export class BoardsController {
       res.setHeader("Content-Encoding", result.encoding);
     }
     res.setHeader("Content-Length", String(result.body.byteLength));
+    setReturnedLinks(res, result.links);
     res.status(200).end(result.body);
   }
 
@@ -1047,6 +1068,7 @@ export class BoardsController {
         operation: "board.delete",
       });
     }
+    noteFacts({ change: "deleted" });
     return { status: "ok" };
   }
 

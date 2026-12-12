@@ -1,3 +1,4 @@
+import { attemptFor } from "@/utils/client-transport";
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import { supportRequestId } from "@janosik/shared";
 import { ApiError } from "@/api/client";
@@ -23,20 +24,30 @@ export function failureDiagnostics(error: unknown): FailureDiagnostics {
   return { kind: "browser" };
 }
 
-export function timeoutDiagnostics(): FailureDiagnostics {
+export function timeoutDiagnostics(operation?: object): FailureDiagnostics {
   return {
     kind: "timeout",
-    requestId: recordBrowserIncident("browser.timeout", { deduplicate: false }),
+    requestId: recordBrowserIncident("browser.timeout", {
+      deduplicate: false,
+      ...(operation && attemptFor(operation)),
+      result: "timeout",
+    }),
   };
 }
 
-export function unavailableDiagnostics(error: unknown): FailureDiagnostics {
+export function unavailableDiagnostics(
+  error: unknown,
+  operation?: object,
+): FailureDiagnostics {
   const failure = failureDiagnostics(error);
   if (!(error instanceof ApiError) || error.status !== 503 || failure.requestId)
     return failure;
-  return { kind: "browser", requestId: missingServiceCode() };
+  return { kind: "browser", requestId: missingServiceCode(operation) };
 }
 
-export function missingServiceCode(): string | undefined {
-  return recordBrowserIncident("browser.unavailable", { deduplicate: false });
+export function missingServiceCode(operation?: object): string | undefined {
+  return recordBrowserIncident("browser.unavailable", {
+    deduplicate: false,
+    ...(operation && attemptFor(operation)),
+  });
 }

@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   ForbiddenException,
   HttpException,
@@ -7,12 +8,13 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { AdminUser } from "@prisma/client";
+import type { AdminUser, Prisma } from "@prisma/client";
 import { verify as argonVerify } from "argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { env } from "@/config/env";
 import { AdminLoginDto } from "@/auth/dto/login.dto";
+import { lockAdmin, revokeAdminSessions } from "./admin-session";
 import { isIpAllowed, SecurityService } from "./security.service";
 import { SecurityEventsService } from "./security-events.service";
 import type { SecurityEventReason } from "./security-events.service";
@@ -72,97 +74,75 @@ export class AdminAuthService {
       admin.lockedUntil !== null &&
       admin.lockedUntil.getTime() > Date.now()
     ) {
-      await this.auditLoginFailed(admin.email, admin.id, "locked", context.ip);
-      throw new HttpException(
-        {
-          message: "Account is temporarily locked",
-          code: "login_backoff",
-          retryAfter: Math.max(
-            1,
-            Math.ceil((admin.lockedUntil.getTime() - Date.now()) / 1000),
-          ),
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      return this.rejectLocked(admin, admin.lockedUntil, context.ip);
     }
 
     const valid = await argonVerify(admin.passwordHash, dto.password);
-    if (!valid) {
-      await this.registerFailedLogin(admin, "wrong_password", context.ip);
+    // Keep expensive password verification outside the lock. Re-read all
+    // mutable gates under the lock shared by factor changes and revocations.
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockAdmin(tx, admin.id);
+      const current = await tx.adminUser.findUnique({
+        where: { id: admin.id },
+      });
+      if (!current || current.passwordHash !== admin.passwordHash)
+        throw new UnauthorizedException("Invalid credentials");
+      if (current.lockedUntil && current.lockedUntil.getTime() > Date.now())
+        return { lockedUntil: current.lockedUntil };
+      if (!valid)
+        return this.registerFailedLogin(tx, current, "wrong_password");
+      if (current.disabledAt !== null) return "disabled";
+      if (!isIpAllowed(current.ipAllowlist, context.ip ?? null))
+        return "ip_not_allowed";
+
+      let lastTotpStep: number | null = null;
+      if (current.totpEnabled) {
+        noteFacts({ authMethod: "totp" });
+        lastTotpStep = this.security.freshTotpStep(current, dto.totpCode);
+        if (lastTotpStep === null)
+          return this.registerFailedLogin(tx, current, "invalid_2fa");
+      }
+      const updated = await tx.adminUser.update({
+        where: { id: admin.id },
+        data: {
+          failedLogins: 0,
+          lockedUntil: null,
+          lastLoginAt: new Date(),
+          lastTotpStep,
+        },
+      });
+      const audit = await tx.adminAuditLog.create({
+        data: {
+          adminId: current.id,
+          adminEmail: current.email,
+          action: "admin.login",
+          details: { ip: context.ip ?? null },
+        },
+      });
+      noteEntity("audit", audit.id, "target");
+      return this.startSession(tx, updated, context);
+    });
+    if (typeof result !== "string") {
+      if ("lockedUntil" in result)
+        return this.rejectLocked(admin, result.lockedUntil, context.ip);
+      return result;
+    }
+    await this.auditLoginFailed(admin.email, admin.id, result, context.ip);
+    if (result === "wrong_password")
       throw new UnauthorizedException("Invalid credentials");
-    }
-
-    if (admin.disabledAt !== null) {
-      await this.auditLoginFailed(dto.email, admin.id, "disabled", context.ip);
-      throw new ForbiddenException("Account is disabled");
-    }
-
-    // IP allowlist (TASK-65): a source outside the master's list is refused
-    // after the password check, so an attacker never learns the list without
-    // a valid password.
-    if (!(await this.security.isIpAllowed(admin.id, context.ip ?? null))) {
-      await this.auditLoginFailed(
-        dto.email,
-        admin.id,
-        "ip_not_allowed",
-        context.ip,
-      );
-      throw new ForbiddenException({
-        message: "Sign-in from this IP is not allowed",
-        code: "ip_not_allowed",
+    if (result === "invalid_2fa") {
+      noteFacts({ phase: "rejected" });
+      throw new UnauthorizedException({
+        message: "A valid two-factor code is required",
+        code: "totp_required",
       });
     }
-
-    // Two-factor (TASK-65): when enabled, the password alone is not enough.
-    // `code: "totp_required"` lets the login screen know it must reveal the
-    // one-time-code field (as opposed to a plain wrong-password 401).
-    // TASK-147 (B18): a wrong code feeds the same lockout as a wrong password
-    // — otherwise a valid password plus unlimited 6-digit guesses is open —
-    // and a code is single-use (SecurityService replays reject it).
-    const totpSecret = await this.security.requiredSecret(admin.id);
-    if (totpSecret) {
-      const codeValid = dto.totpCode
-        ? this.security.verifyCode(totpSecret, dto.totpCode, admin.id)
-        : false;
-      if (!codeValid) {
-        await this.registerFailedLogin(admin, "invalid_2fa", context.ip);
-        throw new UnauthorizedException({
-          message: "A valid two-factor code is required",
-          code: "totp_required",
-        });
-      }
-    }
-
-    const accepted = await this.prisma.adminUser.updateMany({
-      where: {
-        id: admin.id,
-        disabledAt: null,
-        passwordHash: admin.passwordHash,
-        OR: [{ lockedUntil: null }, { lockedUntil: { lte: new Date() } }],
-      },
-      data: {
-        failedLogins: 0,
-        lockedUntil: null,
-        lastLoginAt: new Date(),
-      },
+    if (result === "disabled")
+      throw new ForbiddenException("Account is disabled");
+    throw new ForbiddenException({
+      message: "Sign-in from this IP is not allowed",
+      code: "ip_not_allowed",
     });
-    if (accepted.count !== 1)
-      throw new HttpException(
-        "Account is temporarily locked",
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    const updated = await this.prisma.adminUser.findUniqueOrThrow({
-      where: { id: admin.id },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        adminId: admin.id,
-        adminEmail: admin.email,
-        action: "admin.login",
-        details: { ip: context.ip ?? null },
-      },
-    });
-    return this.startSession(updated, context);
   }
 
   async refresh(
@@ -174,7 +154,7 @@ export class AdminAuthService {
     }
     const stored = await this.prisma.adminRefreshToken.findUnique({
       where: { tokenHash: this.hashToken(rawToken) },
-      include: { admin: true },
+      include: { admin: { select: { email: true } } },
     });
     if (!stored) {
       await this.auditLoginFailed(
@@ -186,7 +166,11 @@ export class AdminAuthService {
       );
       throw new UnauthorizedException("Invalid refresh token");
     }
+    noteEntity("session", stored.id, "source");
+    noteEntity("session", stored.familyId, "parent");
+    noteFacts({ authMethod: "refresh" });
     if (stored.revokedAt) {
+      noteFacts({ phase: "revoked" });
       const revokedAgo = Date.now() - stored.revokedAt.getTime();
       if (revokedAgo <= ADMIN_REFRESH_REUSE_GRACE_MS) {
         this.logger.log(
@@ -203,8 +187,8 @@ export class AdminAuthService {
         );
         throw new UnauthorizedException("Refresh token race detected");
       }
-      await this.revokeAllSessions(stored.adminId);
-      await this.prisma.adminAuditLog.create({
+      await revokeAdminSessions(this.prisma, stored.adminId);
+      const audit = await this.prisma.adminAuditLog.create({
         data: {
           adminId: stored.adminId,
           adminEmail: stored.admin.email,
@@ -212,6 +196,7 @@ export class AdminAuthService {
           details: { reason: "refresh token reuse" },
         },
       });
+      noteEntity("audit", audit?.id, "target");
       this.logger.warn(
         `Admin refresh token reuse detected for ${stored.adminId}: all sessions revoked`,
       );
@@ -224,59 +209,49 @@ export class AdminAuthService {
       );
       throw new UnauthorizedException("Refresh token reuse detected");
     }
-    if (stored.expiresAt.getTime() <= Date.now()) {
-      await this.auditLoginFailed(
-        stored.admin.email,
-        stored.adminId,
-        "refresh_expired",
-        context.ip,
-        "refresh",
-      );
+    const session = await this.prisma.$transaction(async (tx) => {
+      await lockAdmin(tx, stored.adminId);
+      const current = await tx.adminUser.findUnique({
+        where: { id: stored.adminId },
+      });
+      if (!current) return "refresh_invalid";
+      if (stored.expiresAt.getTime() <= Date.now()) return "refresh_expired";
+      if (current.disabledAt) {
+        await tx.adminRefreshToken.updateMany({
+          where: { adminId: current.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        return "disabled";
+      }
+      if (!isIpAllowed(current.ipAllowlist, context.ip ?? null))
+        return "ip_not_allowed";
+      const rotated = await tx.adminRefreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      // A losing rotation must not revoke the winner or another login.
+      if (!rotated.count) return "refresh_race";
+      return this.startSession(tx, current, context, stored.familyId);
+    });
+    if (typeof session !== "string") return session;
+    await this.auditLoginFailed(
+      stored.admin.email,
+      session === "refresh_invalid" ? null : stored.adminId,
+      session,
+      context.ip,
+      "refresh",
+    );
+    if (session === "disabled")
+      throw new ForbiddenException("Account is disabled");
+    if (session === "ip_not_allowed")
+      throw new ForbiddenException("Sign-in from this IP is not allowed");
+    if (session === "refresh_expired") {
+      noteFacts({ phase: "expired" });
       throw new UnauthorizedException("Refresh token expired");
     }
-    if (stored.admin.disabledAt !== null) {
-      await this.revokeAllSessions(stored.adminId);
-      await this.auditLoginFailed(
-        stored.admin.email,
-        stored.adminId,
-        "disabled",
-        context.ip,
-        "refresh",
-      );
-      throw new ForbiddenException("Account is disabled");
-    }
-    // The allowlist gates session renewal too (not only the password login):
-    // a refresh cookie carried off an allowed network cannot mint tokens.
-    if (!isIpAllowed(stored.admin.ipAllowlist, context.ip ?? null)) {
-      await this.auditLoginFailed(
-        stored.admin.email,
-        stored.adminId,
-        "ip_not_allowed",
-        context.ip,
-        "refresh",
-      );
-      throw new ForbiddenException("Sign-in from this IP is not allowed");
-    }
-    const rotated = await this.prisma.adminRefreshToken.updateMany({
-      where: { id: stored.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    if (rotated.count === 0) {
-      // Same sub-second concurrent-refresh race as the user contour
-      // (TASK-156): reject this loser without nuking every session.
-      this.logger.log(
-        `Concurrent admin refresh race for ${stored.adminId} — rejecting without session revocation`,
-      );
-      await this.auditLoginFailed(
-        stored.admin.email,
-        stored.adminId,
-        "refresh_race",
-        context.ip,
-        "refresh",
-      );
+    if (session === "refresh_race")
       throw new UnauthorizedException("Refresh token race detected");
-    }
-    return this.startSession(stored.admin, context);
+    throw new UnauthorizedException("Invalid refresh token");
   }
 
   /** Idempotent: absent/stale/unknown cookies still end in 200. */
@@ -286,58 +261,66 @@ export class AdminAuthService {
     }
     const stored = await this.prisma.adminRefreshToken.findUnique({
       where: { tokenHash: this.hashToken(rawToken) },
-      include: { admin: true },
+      include: { admin: { select: { email: true } } },
     });
-    if (!stored || stored.revokedAt !== null) {
-      return;
-    }
-    await this.prisma.adminRefreshToken.update({
-      where: { id: stored.id },
-      data: { revokedAt: new Date() },
+    if (!stored) return;
+    noteEntity("session", stored.id, "target");
+    noteEntity("session", stored.familyId, "parent");
+    noteEntity("admin", stored.adminId, "target");
+    // A concurrent refresh may already have rotated this exact cookie.
+    const revoked = await this.prisma.$transaction(async (tx) => {
+      await lockAdmin(tx, stored.adminId);
+      return tx.adminRefreshToken.updateMany({
+        where: {
+          adminId: stored.adminId,
+          familyId: stored.familyId,
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
     });
-    await this.prisma.adminAuditLog.create({
+    if (!revoked.count) return;
+    const audit = await this.prisma.adminAuditLog.create({
       data: {
         adminId: stored.adminId,
         adminEmail: stored.admin.email,
         action: "admin.logout",
       },
     });
+    noteEntity("audit", audit.id, "target");
   }
 
   private async startSession(
+    tx: Prisma.TransactionClient,
     admin: AdminUser,
-    context: { ip?: string | null; userAgent?: string | null } = {},
+    context: { ip?: string | null; userAgent?: string | null },
+    familyId?: string,
   ): Promise<AdminSessionResult> {
-    const accessToken = await this.jwtService.signAsync(
-      { sub: admin.id, typ: ADMIN_TOKEN_TYPE },
-      { audience: ADMIN_JWT_AUDIENCE },
-    );
-    const refreshToken = await this.issueRefreshToken(admin.id, context);
-    return { accessToken, refreshToken, admin: this.toPrincipal(admin) };
-  }
-
-  private async issueRefreshToken(
-    adminId: string,
-    context: { ip?: string | null; userAgent?: string | null } = {},
-  ): Promise<string> {
-    const token = randomBytes(48).toString("base64url");
-    await this.prisma.adminRefreshToken.create({
+    const refreshToken = randomBytes(48).toString("base64url");
+    const issued = await tx.adminRefreshToken.create({
       data: {
-        tokenHash: this.hashToken(token),
-        adminId,
+        tokenHash: this.hashToken(refreshToken),
+        adminId: admin.id,
+        familyId,
         expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * DAY_MS),
         ip: context.ip ?? null,
         userAgent: context.userAgent ?? null,
       },
     });
-    return token;
-  }
-
-  private async revokeAllSessions(adminId: string): Promise<void> {
-    await this.prisma.adminRefreshToken.updateMany({
-      where: { adminId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    const accessToken = await this.jwtService.signAsync(
+      { sub: admin.id, typ: ADMIN_TOKEN_TYPE, sid: issued.familyId },
+      { audience: ADMIN_JWT_AUDIENCE },
+    );
+    noteEntity("session", issued.id, "destination");
+    noteEntity("session", issued.familyId, "parent");
+    noteEntity("admin", admin.id, "target");
+    noteFacts({ phase: "issued" });
+    return {
+      accessToken,
+      refreshToken,
+      familyId: issued.familyId,
+      admin: this.toPrincipal(admin),
+    };
   }
 
   private hashToken(rawToken: string): string {
@@ -377,14 +360,43 @@ export class AdminAuthService {
    * guessed TOTP codes cannot outlast the brute-force budget.
    */
   private async registerFailedLogin(
+    tx: Prisma.TransactionClient,
     admin: AdminUser,
-    reason: SecurityEventReason,
+    reason: "wrong_password" | "invalid_2fa",
+  ) {
+    // The account is locked. Commit the counter before the caller emits
+    // its 401, including when another replica is waiting to sign in.
+    const failedLogins = admin.failedLogins + 1;
+    await tx.adminUser.update({
+      where: { id: admin.id },
+      data: {
+        failedLogins,
+        lockedUntil:
+          failedLogins >= ADMIN_MAX_FAILED_LOGINS
+            ? new Date(Date.now() + ADMIN_LOCKOUT_MS)
+            : null,
+      },
+    });
+    return reason;
+  }
+
+  private async rejectLocked(
+    admin: AdminUser,
+    lockedUntil: Date,
     ip?: string | null,
-  ): Promise<void> {
-    const until = new Date(Date.now() + ADMIN_LOCKOUT_MS);
-    await this.prisma
-      .$executeRaw`UPDATE "AdminUser" SET "failedLogins" = "failedLogins" + 1, "lockedUntil" = CASE WHEN "failedLogins" + 1 >= ${ADMIN_MAX_FAILED_LOGINS} THEN ${until} ELSE "lockedUntil" END WHERE "id" = ${admin.id}`;
-    await this.auditLoginFailed(admin.email, admin.id, reason, ip);
+  ): Promise<never> {
+    await this.auditLoginFailed(admin.email, admin.id, "locked", ip);
+    throw new HttpException(
+      {
+        message: "Account is temporarily locked",
+        code: "login_backoff",
+        retryAfter: Math.max(
+          1,
+          Math.ceil((lockedUntil.getTime() - Date.now()) / 1000),
+        ),
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
 
   /** Equal-cost path for unknown emails (see class docs). */

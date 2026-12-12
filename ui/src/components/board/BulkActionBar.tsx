@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   Archive,
   Check,
@@ -59,14 +57,12 @@ interface StepResult {
   /** False when the card was already in the requested state. */
   changed?: boolean;
   reason?: string;
-  requestId?: string;
 }
 
 interface Failure {
   cardId: string;
   title: string;
   reason?: string;
-  requestId?: string;
 }
 
 interface RunResult {
@@ -422,15 +418,8 @@ export function BulkActionBar() {
 
   const runAction = useCallback(
     async (action: BoardAction): Promise<StepResult> => {
-      let requestId: string | undefined;
-      const outcome = dispatch(action, {
-        silentFailure: true,
-        onFailure: (failure) => {
-          requestId = failure.requestId;
-        },
-      });
-      const ok = outcome === undefined || (await outcome);
-      return { ok, requestId };
+      const outcome = dispatch(action, { silentFailure: true });
+      return { ok: outcome === undefined || (await outcome) };
     },
     [dispatch],
   );
@@ -458,18 +447,14 @@ export function BulkActionBar() {
         let result: StepResult;
         try {
           result = await step(cardId, done);
-        } catch (error) {
-          result = {
-            ok: false,
-            requestId: failureRequestId(error),
-          };
+        } catch {
+          result = { ok: false };
         }
         if (!result.ok) {
           cardFailures.push({
             cardId,
             title,
             reason: result.reason ?? t("bulk.rejected"),
-            requestId: result.requestId,
           });
         } else if (result.changed !== false) {
           changed += 1;
@@ -1468,7 +1453,6 @@ export function BulkActionBar() {
                     {failure.reason}
                   </span>
                 ) : null}
-                <SupportCode requestId={failure.requestId} />
               </li>
             ))}
           </ul>

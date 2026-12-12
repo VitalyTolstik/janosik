@@ -213,6 +213,16 @@
   }
 }
 
+@media (max-width: 360px) {
+  .workspace-panel-header[data-title-action] {
+    gap: 4px;
+  }
+
+  .workspace-panel-header[data-title-action] .workspace-panel-icon {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .board-workspace,
   .board-workspace-outlet {

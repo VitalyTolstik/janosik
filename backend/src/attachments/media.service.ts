@@ -1,7 +1,9 @@
 import { JournalService } from "@/common/journal.service";
 import {
   jobTrace,
-  recordJob,
+  wireTrace,
+  enqueueJob,
+  jobTarget,
   runJob,
   type JobTrace,
   type JobOutcome,
@@ -128,6 +130,14 @@ export class MediaService implements OnModuleInit {
   enqueue(attachmentId: string, source?: JobAttribution): void {
     const attribution = jobAttribution(source);
     const trace = jobTrace();
+    trace.refs = [
+      {
+        kind: "attachment",
+        id: attachmentId,
+        role: "target",
+        boardId: source?.boardId,
+      },
+    ];
     logQueueJob(MEDIA_QUEUE, MEDIA_JOB, attribution);
     if (this.queue) {
       void this.queue
@@ -135,25 +145,65 @@ export class MediaService implements OnModuleInit {
           MEDIA_JOB,
           {
             attachmentId,
-            trace,
+            trace: wireTrace(trace),
             ...(attribution !== undefined ? { attribution } : {}),
           },
           { ...DEFAULT_JOB_OPTIONS, jobId: attachmentId },
         )
-        .then(() => recordJob(this.journal, MEDIA_QUEUE, trace, "job_queued"))
-        .catch(() => {
-          this.logger.warn({ event: "media_queue_fallback" });
-          this.enqueueInProcess(attachmentId, trace);
-        });
+        .then(
+          async () => {
+            // BullMQ returns the submitted data even if jobId already existed.
+            // Compare against the accepted trace before reporting a duplicate.
+            const existing = await this.queue
+              ?.getJob?.(attachmentId)
+              .catch(() => undefined);
+            const accepted = existing?.data.trace?.runId;
+            if (accepted && accepted !== trace.runId) {
+              trace.refs?.push({ kind: "run", id: accepted, role: "parent" });
+              enqueueJob(
+                this.journal,
+                MEDIA_QUEUE,
+                trace,
+                "redis",
+                "job_duplicate",
+              );
+            } else enqueueJob(this.journal, MEDIA_QUEUE, trace, "redis");
+          },
+          () => {
+            enqueueJob(
+              this.journal,
+              MEDIA_QUEUE,
+              trace,
+              "fallback",
+              "job_fallback",
+            );
+            this.logger.warn({ event: "media_queue_fallback" });
+            this.enqueueInProcess(attachmentId, trace);
+          },
+        );
       return;
     }
     this.enqueueInProcess(attachmentId, trace);
   }
 
   private enqueueInProcess(attachmentId: string, trace: JobTrace): void {
-    if (this.queued.has(attachmentId)) return;
+    if (this.queued.has(attachmentId)) {
+      enqueueJob(
+        this.journal,
+        MEDIA_QUEUE,
+        trace,
+        trace.context?.backend ?? "memory",
+        "job_duplicate",
+      );
+      return;
+    }
     this.queued.add(attachmentId);
-    recordJob(this.journal, MEDIA_QUEUE, trace, "job_queued");
+    enqueueJob(
+      this.journal,
+      MEDIA_QUEUE,
+      trace,
+      trace.context?.backend ?? "memory",
+    );
     this.chain = this.chain
       .then(async () => {
         await runJob(
@@ -195,6 +245,17 @@ export class MediaService implements OnModuleInit {
         posterName: true,
       },
     });
+    if (row)
+      jobTarget(
+        { kind: "board", id: row.boardId, role: "scope" },
+        { kind: "card", id: row.cardId, role: "parent", boardId: row.boardId },
+        {
+          kind: "attachment",
+          id: row.id,
+          role: "target",
+          boardId: row.boardId,
+        },
+      );
     if (!row) return "job_skipped";
 
     const isImage = row.mimeType.startsWith("image/");

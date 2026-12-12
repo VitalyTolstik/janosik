@@ -99,6 +99,7 @@ import { ExportsService } from "./exports.service";
 import { AttachmentsService } from "@/attachments/attachments.service";
 import { StorageService } from "@/attachments/storage.service";
 import { CurrentAdmin } from "./current-admin.decorator";
+import type { AdminSessionRequest } from "./admin-session";
 import type { AdminPrincipal } from "./admin.types";
 import { AdminBoardCommandDto } from "./dto/admin-board-command.dto";
 import { AdminCreateBoardDto } from "./dto/admin-create-board.dto";
@@ -685,7 +686,7 @@ export class AdminController {
     @CurrentAdmin() admin: AdminPrincipal,
   ): Promise<AdminExportRowDto> {
     this.admin.assertOwner(admin);
-    const row = await this.exports.request(id, admin.email);
+    const row = await this.exports.request(id, admin.email, admin.id);
     await this.admin.audit(admin, "data.export_queued", "user", id, {
       exportId: row.id,
       status: row.status,
@@ -987,6 +988,7 @@ export class AdminController {
   @Post("queue-ticket")
   @HttpCode(HttpStatus.OK)
   async queueTicket(
+    @Req() req: Request & AdminSessionRequest,
     @CurrentAdmin() admin: AdminPrincipal,
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ ok: true }> {
@@ -999,7 +1001,11 @@ export class AdminController {
       );
     }
     const ticket = await this.jwt.signAsync(
-      { sub: admin.id, typ: ADMIN_QUEUES_TOKEN_TYPE },
+      {
+        sub: admin.id,
+        typ: ADMIN_QUEUES_TOKEN_TYPE,
+        sid: req.adminSession?.familyId,
+      },
       {
         secret: env.JWT_SECRET,
         audience: ADMIN_QUEUES_JWT_AUDIENCE,

@@ -1,4 +1,5 @@
 import { ConflictException } from "@nestjs/common";
+import { mentionMarkdown } from "@janosik/shared";
 import { Prisma } from "@prisma/client";
 import type { EmailTemplateService } from "@/ops/email-template.service";
 import type { NotificationDeliveryService } from "@/mailer/notification-delivery.service";
@@ -69,6 +70,7 @@ function makePrisma(admins: RecipientFixture[]) {
   };
   const prisma = {
     notificationMail,
+    $executeRaw: jest.fn(),
     $transaction: async (work: (tx: PrismaService) => Promise<unknown>) =>
       work(prisma),
     board: {
@@ -94,7 +96,14 @@ function makePrisma(admins: RecipientFixture[]) {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    comment: { findFirst: jest.fn().mockResolvedValue({ id: "comment-1" }) },
+    comment: {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "comment-1",
+        text: ["mentioned-1", "mentioned-2"]
+          .map((id) => mentionMarkdown(id, id))
+          .join(" "),
+      }),
+    },
     agentSession: { findUnique: jest.fn().mockResolvedValue(null) },
     attentionNotification,
   } as unknown as PrismaService & {
@@ -463,6 +472,32 @@ describe("AttentionService", () => {
     expect(rows[0]!.body).toContain("Ping @Bob");
     expect(mail.create).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    "drops a removed mention under the board lock (mail %s)",
+    async (notifyMentions) => {
+      const { prisma, rows } = makePrisma([
+        recipient("mentioned-1", { notifyMentions }),
+      ]);
+      const { service, mail } = makeService(prisma);
+      (prisma.comment.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ id: "comment-1" })
+        .mockResolvedValueOnce({ text: "Removed" });
+      await service.notifyCommentMention({
+        boardId: "board-1",
+        cardId: "card-1",
+        commentId: "comment-1",
+        authorId: "author",
+        actorName: "Alice",
+        mentionedUserIds: ["mentioned-1"],
+        excerpt: "Ping @Bob",
+      });
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.comment.findFirst).toHaveBeenCalledTimes(2);
+      expect(rows).toHaveLength(0);
+      expect(mail.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not let the operational attention switch silence mention mail (INBOX-08)", async () => {
     const { prisma, rows } = makePrisma([

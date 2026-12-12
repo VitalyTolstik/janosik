@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { currentRequestId } from "@/common/request-context";
 import {
   BadRequestException,
@@ -44,10 +45,7 @@ import {
 } from "@/mailer/templates";
 import { EmailTemplateService } from "@/ops/email-template.service";
 import { RealtimeService } from "@/realtime/realtime.service";
-import {
-  deleteCommentMentionAttentionForUsers,
-  escapeLikePrefix,
-} from "./mention-attention";
+import { escapeLikePrefix } from "./mention-attention";
 
 /** Default/maximum page size of the in-app attention inbox. */
 const DEFAULT_LIMIT = 50;
@@ -509,30 +507,6 @@ export class AttentionService {
           ...(input.actorName !== null ? { authorName: input.actorName } : {}),
         },
       });
-      // The fan-out is post-commit. A concurrent edit may have replaced the
-      // text after our under-lock diff: re-read once and withdraw any row for
-      // an id the committed text no longer carries.
-      const live = await this.prisma.comment.findFirst({
-        where: {
-          id: input.commentId,
-          deletedAt: null,
-          cardId: input.cardId,
-          card: {
-            deletedAt: null,
-            column: { boardId: input.boardId, deletedAt: null },
-          },
-        },
-        select: { text: true },
-      });
-      const liveIds = new Set(extractMentionUserIds(live?.text ?? ""));
-      const staleIds = input.mentionedUserIds.filter((id) => !liveIds.has(id));
-      if (staleIds.length > 0) {
-        await deleteCommentMentionAttentionForUsers(
-          this.prisma,
-          input.commentId,
-          staleIds,
-        );
-      }
     } catch {
       this.warn("comment mention");
     }
@@ -1032,6 +1006,12 @@ export class AttentionService {
       },
       data: { readAt: new Date() },
     });
+    if (explicit) noteEntity("board", boardId, "scope", boardId);
+    noteFacts({
+      channel: "inbox",
+      scope: explicit ? "board" : "all",
+      affected: result.count,
+    });
     // Counts are the remaining unread badges for the same board scope, not
     // the selected category: the other tabs must stay accurate after a
     // scoped "mark all read".
@@ -1139,6 +1119,19 @@ export class AttentionService {
       // A board the user left must not resurface through a read-by-id call.
       throw this.notFound(id);
     }
+    noteEntity(
+      "notification",
+      existing.id,
+      "target",
+      existing.boardId ?? undefined,
+    );
+    noteEntity(
+      "card",
+      existing.cardId,
+      "parent",
+      existing.boardId ?? undefined,
+    );
+    noteFacts({ scope: "single", channel: "inbox" });
     return existing;
   }
 
@@ -1204,6 +1197,11 @@ export class AttentionService {
         notifyMentions: true,
       },
     });
+    noteFacts(
+      Object.keys(data).length
+        ? { change: "updated", changedFields: ["notifications"] }
+        : { change: "unchanged" },
+    );
     return user;
   }
 
@@ -1268,17 +1266,45 @@ export class AttentionService {
         createdAt: Date;
       } | null = null;
       try {
-        if (attentionMailId === null) {
+        if (attentionMailId === null && input.type !== "comment.mention") {
           createdRow = await this.prisma.attentionNotification.create({ data });
         } else {
-          const message = await this.templates
-            .attentionEmail(input.type, input.emailVars(locale), locale)
-            .catch(() => {
-              this.warn(`attention template ${input.type}`);
-              return letter;
-            });
+          const message =
+            attentionMailId === null
+              ? null
+              : await this.templates
+                  .attentionEmail(input.type, input.emailVars(locale), locale)
+                  .catch(() => {
+                    this.warn(`attention template ${input.type}`);
+                    return letter;
+                  });
           createdRow = await this.prisma.$transaction(async (tx) => {
+            // Fan-out follows the comment transaction. A later edit may
+            // already have removed this mention and cleared its outbox row.
+            if (input.type === "comment.mention") {
+              if (!input.boardId || !input.commentId || !input.cardId)
+                return null;
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.boardId}, 0))`;
+              const current = await tx.comment.findFirst({
+                where: {
+                  id: input.commentId,
+                  cardId: input.cardId,
+                  deletedAt: null,
+                  card: {
+                    deletedAt: null,
+                    column: { boardId: input.boardId, deletedAt: null },
+                  },
+                },
+                select: { text: true },
+              });
+              if (
+                !current ||
+                !extractMentionUserIds(current.text).includes(recipient.id)
+              )
+                return null;
+            }
             const created = await tx.attentionNotification.create({ data });
+            if (attentionMailId === null || message === null) return created;
             await tx.notificationMail.create({
               data: {
                 id: attentionMailId,
@@ -1303,6 +1329,18 @@ export class AttentionService {
         continue;
       }
       if (createdRow === null) continue;
+      noteEntity(
+        "notification",
+        createdRow.id,
+        "destination",
+        input.boardId ?? undefined,
+      );
+      noteEntity(
+        "email",
+        attentionMailId,
+        "destination",
+        input.boardId ?? undefined,
+      );
       created += 1;
       if (!streamContextResolved) {
         streamContextResolved = true;

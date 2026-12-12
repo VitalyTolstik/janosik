@@ -9,6 +9,11 @@ import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
 import { ExpressAdapter } from "@bull-board/express";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { env } from "@/config/env";
+import {
+  liveAdminSession,
+  type AdminSessionRequest,
+  type AdminTokenPayload,
+} from "@/admin/admin-session";
 import { isIpAllowed } from "@/admin/security.service";
 import { QUEUE_NAMES, queuesEnabled } from "@/ops/queue-core";
 import {
@@ -101,7 +106,7 @@ export class QueuesBoardService implements OnModuleInit {
 
   /** Ticket cookie or admin Bearer token; must be an OWNER master. */
   private async authorize(
-    req: Request,
+    req: Request & AdminSessionRequest,
     res: Response,
     next: NextFunction,
   ): Promise<void> {
@@ -121,22 +126,24 @@ export class QueuesBoardService implements OnModuleInit {
       // TASK-90: a cookie ticket carries the queues-only audience/typ and is
       // useless on `/admin/*`; a Bearer token is a real admin access token.
       const payload = ticket
-        ? await this.jwt.verifyAsync<{ sub: string; typ?: string }>(ticket, {
+        ? await this.jwt.verifyAsync<AdminTokenPayload>(ticket, {
             secret: env.JWT_SECRET,
             audience: ADMIN_QUEUES_JWT_AUDIENCE,
           })
-        : await this.jwt.verifyAsync<{ sub: string; typ?: string }>(bearer!, {
+        : await this.jwt.verifyAsync<AdminTokenPayload>(bearer!, {
             secret: env.JWT_SECRET,
             audience: ADMIN_JWT_AUDIENCE,
           });
       const expectedTyp = ticket ? ADMIN_QUEUES_TOKEN_TYPE : ADMIN_TOKEN_TYPE;
       if (payload.typ !== expectedTyp) throw new Error("wrong token type");
-      const admin = await this.prisma.adminUser.findUnique({
-        where: { id: payload.sub },
-      });
-      if (!admin || !queueDashboardOwner(admin, req.ip ?? null)) {
+      const session = await liveAdminSession(this.prisma, payload);
+      if (!session || !queueDashboardOwner(session.admin, req.ip ?? null)) {
         throw new Error("not an allowed owner");
       }
+      req.adminSession = {
+        adminId: session.admin.id,
+        familyId: session.familyId,
+      };
       next();
     } catch {
       res.status(401).json({ message: "Queue dashboard access denied" });

@@ -1,3 +1,4 @@
+import { auditWrite } from "@/common/journal-runtime";
 import { Injectable, Logger } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
@@ -13,17 +14,19 @@ export class PasswordResetAuditService {
       .update(JSON.stringify([action, ip, Math.floor(now.getTime() / 60_000)]))
       .digest("hex");
     try {
-      await this.prisma.adminAuditLog.upsert({
-        where: { aggregateKey },
-        create: {
-          aggregateKey,
-          adminEmail: "system",
-          action: `user.password_reset_${action}`,
-          details: { ip },
-          lastOccurredAt: now,
-        },
-        update: { eventCount: { increment: 1 }, lastOccurredAt: now },
-      });
+      await auditWrite("password_reset_audit", () =>
+        this.prisma.adminAuditLog.upsert({
+          where: { aggregateKey },
+          create: {
+            aggregateKey,
+            adminEmail: "system",
+            action: `user.password_reset_${action}`,
+            details: { ip },
+            lastOccurredAt: now,
+          },
+          update: { eventCount: { increment: 1 }, lastOccurredAt: now },
+        }),
+      );
     } catch {
       this.logger.error({ event: "password_reset_audit_write_failed" });
     }

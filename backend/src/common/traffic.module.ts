@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { RequestLogMiddleware } from "./request-log.middleware";
 import { BrowserDiagnosticsController } from "./browser-diagnostics.controller";
+import { JournalHistoryService } from "./journal-history.service";
 import { JournalService } from "./journal.service";
 import { RequestLogService } from "./request-log";
 import { TrafficMiddleware } from "./traffic.middleware";
@@ -25,12 +26,18 @@ import { TrafficService } from "./traffic.service";
 @Module({
   controllers: [BrowserDiagnosticsController],
   providers: [
+    JournalHistoryService,
     JournalService,
     TrafficService,
     RequestLogService,
     RequestLogMiddleware,
   ],
-  exports: [JournalService, TrafficService, RequestLogService],
+  exports: [
+    JournalHistoryService,
+    JournalService,
+    TrafficService,
+    RequestLogService,
+  ],
 })
 export class TrafficModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

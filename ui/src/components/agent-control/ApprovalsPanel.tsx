@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Inbox, RefreshCw, Search } from "lucide-react";
@@ -268,11 +267,6 @@ export function ApprovalsPanel({
             onRetry={() => void reload()}
             testId="agent-approvals-error-card"
             retryTestId="agent-approvals-retry"
-            requestId={
-              filter === "decided"
-                ? (current?.decidedRequestId ?? current?.pendingRequestId)
-                : (current?.pendingRequestId ?? current?.decidedRequestId)
-            }
           />
         </div>
       </div>
@@ -487,16 +481,6 @@ export function ApprovalsPanel({
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                 {t("agentControl.retry")}
               </Button>
-              <SupportCode
-                requestId={
-                  filter !== "decided" ? current?.pendingRequestId : undefined
-                }
-              />
-              <SupportCode
-                requestId={
-                  filter !== "needs" ? current?.decidedRequestId : undefined
-                }
-              />
             </div>
           ) : null}
           {!loadingList && !listError && filtered.length === 0 ? (

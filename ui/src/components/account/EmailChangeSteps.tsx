@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   useEffect,
   useRef,
@@ -52,7 +50,6 @@ export function EmailChangeSteps({
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const resendTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -71,7 +68,6 @@ export function EmailChangeSteps({
     setPassword("");
     setCode("");
     setError(null);
-    setRequestId(undefined);
     setBusy(false);
     onExit?.();
   };
@@ -113,7 +109,6 @@ export function EmailChangeSteps({
     const epoch = ++requestEpoch.current;
     setBusy(true);
     setError(null);
-    setRequestId(undefined);
     try {
       await api.requestEmailChange(newEmail.trim(), password);
       if (epoch !== requestEpoch.current) return false;
@@ -123,7 +118,6 @@ export function EmailChangeSteps({
       return true;
     } catch (cause) {
       if (epoch !== requestEpoch.current) return false;
-      setRequestId(failureRequestId(cause));
       setError(mapRequestError(cause));
       return false;
     } finally {
@@ -135,7 +129,6 @@ export function EmailChangeSteps({
     event.preventDefault();
     if (busy) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
-      setRequestId(undefined);
       setError(t("account.email.error.invalidEmail"));
       return;
     }
@@ -148,7 +141,6 @@ export function EmailChangeSteps({
     const epoch = ++requestEpoch.current;
     setBusy(true);
     setError(null);
-    setRequestId(undefined);
     try {
       const response = await api.confirmEmailChange(code);
       // The server has already changed the identity and rotated the session:
@@ -158,7 +150,6 @@ export function EmailChangeSteps({
       if (epoch === requestEpoch.current) onDone?.();
     } catch (cause) {
       if (epoch !== requestEpoch.current) return;
-      setRequestId(failureRequestId(cause));
       if (cause instanceof ApiError && cause.status === 409) {
         setError(t("account.email.error.taken"));
       } else if (cause instanceof ApiError && cause.status === 429) {
@@ -179,7 +170,6 @@ export function EmailChangeSteps({
     setStep("form");
     setCode("");
     setError(null);
-    setRequestId(undefined);
   };
 
   const errorNotice =
@@ -192,7 +182,6 @@ export function EmailChangeSteps({
         >
           {error}
         </p>
-        <SupportCode requestId={requestId} />
       </div>
     ) : null;
 

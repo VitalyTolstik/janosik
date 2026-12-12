@@ -7,19 +7,14 @@
  * The stdio entry point (`dist/index.js`) is unchanged for desktop clients.
  */
 
-import {
-  journalEndpoint,
-  JournalTransport,
-  supportRequestId,
-} from "@janosik/shared";
+import { journalLogger } from "./journal-logger.js";
 import { realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ConfigError } from "./config.js";
 import { HTTP_USAGE, loadGatewayConfig } from "./http-config.js";
-import { createLogger, type Logger } from "./http-log.js";
+import { type Logger } from "./http-log.js";
 import { createHttpGateway, type HttpGateway } from "./http-server.js";
 import { readVersion } from "./version.js";
 
@@ -43,60 +38,19 @@ export async function main(
   } catch (error) {
     if (error instanceof ConfigError) {
       startupError(error.message);
+      const { logger, journal } = journalLogger(env, undefined, "http");
+      logger.error("configuration_invalid");
+      await journal.flush();
       throw error;
     }
     throw error;
   }
 
-  const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
-  let token: string | undefined;
-  const journal = new JournalTransport(
-    endpoint,
-    "mcp",
-    async (): Promise<Record<string, string>> => {
-      const file = env.JANOSIK_JOURNAL_MCP_TOKEN_FILE;
-      if (!file) return {};
-      if (!token) {
-        const current = (await readFile(file, "utf8")).trim();
-        if (!/^[a-f0-9]{64}$/.test(current))
-          throw new Error("Missing journal credential");
-        token = current;
-      }
-      return { Authorization: `Bearer ${token}` };
-    },
+  const { logger, journal } = journalLogger(
+    env,
+    loaded.config.logLevel,
+    "http",
   );
-  const logger = createLogger({
-    level: loaded.config.logLevel,
-    onEntry: endpoint
-      ? (level, event, fields) => {
-          if (
-            event === "http_request" &&
-            fields.route === "health" &&
-            typeof fields.status === "number" &&
-            fields.status < 400
-          )
-            return;
-          journal.push({
-            level,
-            event,
-            requestId: supportRequestId(fields.requestId),
-            owner:
-              typeof fields.journalOwner === "string"
-                ? fields.journalOwner
-                : undefined,
-            upstreamRequestId: supportRequestId(fields.upstreamRequestId),
-            runId: supportRequestId(fields.runId),
-            code: typeof fields.code === "string" ? fields.code : undefined,
-            status:
-              typeof fields.status === "number" ? fields.status : undefined,
-            durationMs:
-              typeof fields.durationMs === "number"
-                ? fields.durationMs
-                : undefined,
-          });
-        }
-      : undefined,
-  });
   if (loaded.ignoredSharedToken) {
     logger.warn("shared_token_env_ignored", {
       variable: "JANOSIK_TOKEN",
@@ -109,7 +63,13 @@ export async function main(
     logger,
     version: readVersion(),
   });
-  await gateway.listen();
+  try {
+    await gateway.listen();
+  } catch (error) {
+    logger.error("server_failed", { code: "server_failed" });
+    await journal.flush();
+    throw error;
+  }
 
   let shuttingDown = false;
   const shutdown = (signal: NodeJS.Signals, log: Logger): void => {

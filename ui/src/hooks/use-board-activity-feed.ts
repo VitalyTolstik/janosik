@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { ActivityFeedPage, ActivitySseEvent } from "@janosik/shared";
 
@@ -18,7 +17,6 @@ type Snapshot = {
   page: FeedPage | null;
   size: number;
   error: boolean;
-  requestId?: string;
   deleted: ReadonlyMap<string, number>;
 };
 const INITIAL: Snapshot = {
@@ -254,15 +252,13 @@ class ActivityFeed {
           page,
           size,
           error: false,
-          requestId: undefined,
         });
       })
-      .catch((error: unknown) =>
+      .catch(() =>
         this.publish({
           ...this.snapshot,
           size,
           error: true,
-          requestId: failureRequestId(error),
         }),
       )
       .finally(() => {

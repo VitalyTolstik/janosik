@@ -1,12 +1,5 @@
 import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -17,29 +10,26 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import {
-  JOURNAL_SOURCES,
-  supportRequestId,
-  type JournalLevel,
-  type JournalPage as Page,
-  type JournalQuery,
-  type JournalSource,
-} from "@janosik/shared";
+import { JOURNAL_SOURCES } from "@janosik/shared";
 import { Button } from "@/components/ui/button";
 import { useHour12, useI18n } from "@/i18n";
-import { cn } from "@/lib/utils";
-import { adminApi } from "./admin-client";
+import { JournalSearch } from "./JournalSearch";
+import { useJournal } from "./use-journal";
+import {
+  controlClass,
+  DEFAULT_CRITERIA,
+  type JournalCriteria,
+  type JournalFilters as Filters,
+} from "./journal-read";
 import { useAdminT } from "./admin-i18n";
+import { entityName, labels } from "./journal-catalog";
+import { JournalSummary } from "./JournalSummary";
 import { JournalRecordRow } from "./JournalRecordRow";
+import { JournalHistoryCapacity } from "./JournalHistoryCapacity";
 import { JournalStorage } from "./JournalStorage";
 import { PageHeader, Panel } from "./ui";
 
 const LEVELS = ["debug", "info", "warn", "error"] as const;
-const controlClass =
-  "mt-1 h-10 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-ui-body text-foreground focus-visible:outline-2 focus-visible:outline-ring";
-
-type TimeRange = { since: string; until: string };
-
 function localDateTime(timestamp: number): string {
   const date = new Date(timestamp);
   return new Date(timestamp - date.getTimezoneOffset() * 60_000)
@@ -62,19 +52,6 @@ function readLocalTime(value: string, previous: string | undefined): number {
     : NaN;
 }
 
-type Filters = {
-  period: string;
-  level: JournalLevel | "";
-  source: JournalSource | "";
-  range?: TimeRange;
-};
-type Criteria = { code: string; filters: Filters };
-
-const DEFAULT_CRITERIA: Criteria = {
-  code: "",
-  filters: { period: "60", level: "", source: "" },
-};
-
 export function JournalPage({
   canChangeRetention,
 }: {
@@ -83,105 +60,62 @@ export function JournalPage({
   const t = useAdminT();
   const { lang } = useI18n();
   const hour12 = useHour12();
-  const [draftCode, setDraftCode] = useState("");
+  const {
+    criteria,
+    page,
+    health,
+    historyCapacity,
+    busy,
+    loading,
+    remaining,
+    unavailable,
+    load,
+    position,
+    back,
+    retentionChanged,
+  } = useJournal();
   const [customPeriod, setCustomPeriod] = useState(false);
   const [rangeDraft, setRangeDraft] = useState({ since: "", until: "" });
   const [invalidRange, setInvalidRange] = useState(false);
   const [nearby, setNearby] = useState(false);
-  const [criteria, setCriteria] = useState(DEFAULT_CRITERIA);
-  const [page, setPage] = useState<Page>();
-  const [busy, setBusy] = useState(true);
-  const [unavailable, setUnavailable] = useState<{
-    cursor?: string;
-    requestId?: string;
-  }>();
-  const [invalidCode, setInvalidCode] = useState(false);
   const recordsHeading = useRef<HTMLHeadingElement>(null);
-  const generation = useRef(0);
-  const activeQuery = useRef<JournalQuery>({});
-  const activeCriteria = useRef(DEFAULT_CRITERIA);
+  const ambiguous =
+    !!criteria.object &&
+    !criteria.object.boardId &&
+    (page?.boards?.length ?? 0) > 1;
 
-  const load = useCallback(
-    async ({ code, filters }: Criteria, cursor?: string) => {
-      const current = ++generation.current;
-      setBusy(true);
-      setUnavailable(undefined);
-      const query: JournalQuery = cursor
-        ? { ...activeQuery.current, cursor }
-        : code
-          ? { requestId: code }
-          : {
-              since:
-                filters.range?.since ??
-                (filters.period
-                  ? String(Date.now() - Number(filters.period) * 60_000)
-                  : undefined),
-              until: filters.range?.until,
-              level: filters.level || undefined,
-              source: filters.source || undefined,
-            };
-      try {
-        const result = await adminApi.getJournal(query);
-        if (current !== generation.current) return;
-        if (!cursor) activeQuery.current = query;
-        setPage((previous) =>
-          cursor && previous
-            ? { ...result, records: [...previous.records, ...result.records] }
-            : result,
-        );
-      } catch (error) {
-        if (current !== generation.current) return;
-        if (
-          code &&
-          error instanceof Error &&
-          "status" in error &&
-          error.status === 400
-        ) {
-          setInvalidCode(true);
-        } else {
-          setUnavailable({
-            cursor,
-            requestId: failureRequestId(error),
-          });
-        }
-      } finally {
-        if (current === generation.current) setBusy(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    const mount = generation.current;
-    queueMicrotask(() => {
-      if (mount === generation.current) void load(DEFAULT_CRITERIA);
+  function syncRange(next: JournalCriteria) {
+    const range = next.filters.range;
+    setCustomPeriod(!!range);
+    setRangeDraft(
+      range
+        ? {
+            since: localDateTime(Number(range.since)),
+            until: localDateTime(Number(range.until)),
+          }
+        : { since: "", until: "" },
+    );
+    setInvalidRange(false);
+    setNearby(false);
+  }
+  function search(next: JournalCriteria, rowId?: string) {
+    const origin = rowId ? position(rowId) : undefined;
+    const returnTo = criteria.object
+      ? "history"
+      : criteria.code
+        ? "matches"
+        : "events";
+    void load({
+      criteria: origin ? { ...next, returnTo } : next,
+      origin,
+      newSearch: true,
+      onSuccess: () => syncRange(next),
     });
-    return () => {
-      generation.current += 1;
-    };
-  }, [load]);
-
-  function apply(next: Criteria) {
-    activeCriteria.current = next;
-    setCriteria(next);
-    setPage(undefined);
-    void load(next);
-  }
-
-  function findCode(code: string) {
-    setDraftCode(code);
-    const invalid = Boolean(code && !supportRequestId(code));
-    setInvalidCode(invalid);
-    if (!invalid) apply({ ...criteria, code });
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    findCode(draftCode.trim());
   }
 
   function submitRange(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     const since = readLocalTime(
       rangeDraft.since,
       criteria.filters.range?.since,
@@ -215,21 +149,27 @@ export function JournalPage({
     setCustomPeriod(true);
     setInvalidRange(false);
     setNearby(true);
-    setDraftCode("");
-    setInvalidCode(false);
-    updateFilters({
-      period: "custom",
-      level: "",
-      source: "",
-      range: { since: String(since), until: String(until) },
+    void load({
+      criteria: {
+        code: "",
+        filters: {
+          period: "custom",
+          level: "",
+          source: "",
+          range: { since: String(since), until: String(until) },
+        },
+      },
     });
     recordsHeading.current?.focus();
   }
 
   function updateFilters(filters: Filters) {
-    apply({ code: "", filters });
+    void load({ criteria: { ...criteria, filters } });
   }
 
+  const visibleRecords = page?.linked?.length
+    ? [...page.records, ...page.linked].sort((a, b) => b.time - a.time)
+    : (page?.records ?? []);
   const formatter = new Intl.DateTimeFormat(lang, {
     dateStyle: "short",
     timeStyle: "medium",
@@ -238,11 +178,17 @@ export function JournalPage({
   const date = (timestamp: number | null) =>
     timestamp === null ? "—" : formatter.format(timestamp);
   const number = new Intl.NumberFormat(lang);
-  const apiLost = page?.transportDropped?.api ?? 0;
-  const mcpLost = page?.transportDropped?.mcp ?? 0;
-  const rejected = page?.rejected ?? 0;
-  const browserLost = page?.transportDropped?.browser ?? 0;
-  const hasLoss = apiLost > 0 || mcpLost > 0 || browserLost > 0 || rejected > 0;
+  const apiLost = health?.transportDropped?.api ?? 0;
+  const mcpLost = health?.transportDropped?.mcp ?? 0;
+  const rejected = health?.rejected ?? 0;
+  const browserLost = health?.transportDropped?.browser ?? 0;
+  const proxyLost = health?.transportDropped?.proxy ?? 0;
+  const hasLoss =
+    proxyLost > 0 ||
+    apiLost > 0 ||
+    mcpLost > 0 ||
+    browserLost > 0 ||
+    rejected > 0;
 
   return (
     <div
@@ -261,72 +207,24 @@ export function JournalPage({
           </Button>
         }
       />
-      <Panel className="p-3 sm:p-4">
-        <form
-          noValidate
-          className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
-          onSubmit={submit}
-        >
-          <div className="min-w-0">
-            <label
-              htmlFor="journal-support-code"
-              className="text-ui-label font-medium"
-            >
-              {t("admin.journal.supportCode")}
-            </label>
-            <input
-              id="journal-support-code"
-              className={cn(controlClass, "font-mono placeholder:font-sans")}
-              value={draftCode}
-              maxLength={256}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder={t("admin.journal.pasteCode")}
-              aria-describedby={
-                invalidCode ? "journal-invalid-code" : "journal-search-hint"
-              }
-              aria-invalid={invalidCode || undefined}
-              onChange={(event) => {
-                setDraftCode(event.target.value);
-                setInvalidCode(false);
-              }}
-            />
-          </div>
-          <Button
-            className="h-10"
-            type="submit"
-            disabled={busy || !draftCode.trim()}
-          >
-            <Search aria-hidden />
-            {t("admin.journal.search")}
-          </Button>
-          {invalidCode ? (
-            <p
-              id="journal-invalid-code"
-              role="alert"
-              className="text-ui-meta text-(--agent-tone-danger) sm:col-span-2"
-            >
-              {t("admin.journal.invalid")}
-            </p>
-          ) : (
-            <p
-              id="journal-search-hint"
-              className="text-ui-meta text-muted-foreground sm:col-span-2"
-            >
-              {t("admin.journal.exactHint")}
-            </p>
-          )}
-        </form>
-      </Panel>
-      {page?.storage ? (
+      <JournalSearch
+        key={JSON.stringify([criteria.match, criteria.code, criteria.object])}
+        criteria={criteria}
+        busy={busy}
+        onSearch={(next) => search(next)}
+      />
+      {health ? (
         <JournalStorage
-          storage={page.storage}
+          storage={health.storage}
           canChangeRetention={canChangeRetention}
           date={date}
-          onSaved={() => void load(activeCriteria.current)}
+          disabled={busy}
+          onSaved={retentionChanged}
         />
       ) : null}
+      {historyCapacity !== undefined && (
+        <JournalHistoryCapacity sample={historyCapacity} date={date} />
+      )}
       <Panel className="min-w-0" aria-labelledby="journal-records-title">
         <div className="space-y-3 border-b border-border p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -337,19 +235,21 @@ export function JournalPage({
                 tabIndex={-1}
                 className="text-ui-body font-semibold"
               >
-                {t(
-                  criteria.code
-                    ? "admin.journal.matches"
-                    : "admin.journal.events",
-                )}
+                {criteria.object
+                  ? labels("history", lang)
+                  : t(
+                      criteria.code
+                        ? "admin.journal.matches"
+                        : "admin.journal.events",
+                    )}
               </h2>
-              {page && page.records.length > 0 ? (
+              {!ambiguous && page && page.records.length > 0 ? (
                 <span
                   className="text-ui-meta text-muted-foreground"
                   aria-live="polite"
                 >
                   {t("admin.journal.loaded", {
-                    count: number.format(page.records.length),
+                    count: number.format(visibleRecords.length),
                   })}
                 </span>
               ) : null}
@@ -359,20 +259,38 @@ export function JournalPage({
               variant="outline"
               type="button"
               disabled={busy}
-              onClick={() => void load(criteria)}
+              onClick={() => void load({ criteria })}
             >
               <RefreshCw aria-hidden />
               {t("admin.journal.refresh")}
             </Button>
           </div>
-          {criteria.code ? (
+          {criteria.code || criteria.object ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 p-2.5 text-ui-meta">
               <div className="min-w-0">
                 <code className="block [overflow-wrap:anywhere]">
-                  {criteria.code}
+                  {criteria.object
+                    ? [
+                        entityName(criteria.object.kind, lang),
+                        criteria.object.value,
+                        criteria.object.boardId,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : criteria.code}
                 </code>
                 <span className="text-muted-foreground">
-                  {t("admin.journal.allRetainedScope")}
+                  {criteria.object
+                    ? null
+                    : criteria.match
+                      ? t(
+                          criteria.match === "runId"
+                            ? "admin.journal.id.run"
+                            : "admin.journal.id.command",
+                        ) +
+                        " · " +
+                        labels("byScope", lang)
+                      : t("admin.journal.allRetainedScope")}
                 </span>
               </div>
               <Button
@@ -380,18 +298,47 @@ export function JournalPage({
                 variant="outline"
                 type="button"
                 disabled={busy}
-                onClick={() => findCode("")}
+                onClick={() => syncRange(back())}
               >
                 <ArrowLeft aria-hidden />
-                {t("admin.journal.backToEvents")}
+                {criteria.returnTo === "history"
+                  ? labels("backHistory", lang)
+                  : criteria.returnTo === "matches"
+                    ? labels("backMatches", lang)
+                    : t("admin.journal.backToEvents")}
               </Button>
             </div>
-          ) : (
+          ) : null}
+          {ambiguous && (
+            <fieldset disabled={busy} className="grid min-w-0 gap-2">
+              <legend className="mb-2 text-ui-body">
+                {labels("chooseBoard", lang)}
+              </legend>
+              {page?.boards?.map((boardId) => (
+                <Button
+                  key={boardId}
+                  variant="outline"
+                  type="button"
+                  className="h-auto min-h-10 min-w-0 whitespace-normal [overflow-wrap:anywhere]"
+                  onClick={() =>
+                    criteria.object &&
+                    search({
+                      ...criteria,
+                      object: { ...criteria.object, boardId },
+                    })
+                  }
+                >
+                  <code className="min-w-0">{boardId}</code>
+                </Button>
+              ))}
+            </fieldset>
+          )}
+          {!criteria.code && !ambiguous && (
             <fieldset
               disabled={busy}
-              className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3"
+              className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2"
             >
-              <label className="col-span-2 min-w-0 text-ui-meta font-medium sm:col-span-1">
+              <label className="min-w-0 text-ui-meta font-medium">
                 {t("admin.journal.period")}
                 <select
                   className={controlClass}
@@ -461,18 +408,41 @@ export function JournalPage({
                   ))}
                 </select>
               </label>
+              {criteria.object && (
+                <label className="min-w-0 text-ui-meta font-medium">
+                  {labels("mode", lang)}
+                  <select
+                    className={controlClass}
+                    value={criteria.filters.mode ?? ""}
+                    onChange={(event) =>
+                      updateFilters({
+                        ...criteria.filters,
+                        mode: (event.target.value ||
+                          undefined) as Filters["mode"],
+                      })
+                    }
+                  >
+                    <option value="">{labels("allModes", lang)}</option>
+                    {(["changes", "reads", "failures"] as const).map((mode) => (
+                      <option key={mode} value={mode}>
+                        {labels(mode, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </fieldset>
           )}
-          {!criteria.code && customPeriod ? (
+          {!criteria.code && !ambiguous && customPeriod ? (
             <form noValidate onSubmit={submitRange} className="space-y-2">
               <fieldset
                 disabled={busy}
-                className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+                className="flex min-w-0 flex-wrap items-end gap-2"
               >
                 {(["since", "until"] as const).map((field) => (
                   <label
                     key={field}
-                    className="min-w-0 text-ui-meta font-medium"
+                    className="min-w-0 flex-[1_1_18rem] text-ui-meta font-medium"
                   >
                     {t(`admin.journal.range.${field}`)}
                     <input
@@ -481,7 +451,10 @@ export function JournalPage({
                       required
                       aria-invalid={invalidRange || undefined}
                       aria-describedby="journal-range-zone"
-                      className={controlClass}
+                      className={
+                        controlClass +
+                        " px-1 text-[13px] scheme-light dark:scheme-dark"
+                      }
                       value={rangeDraft[field]}
                       onChange={(event) => {
                         setRangeDraft({
@@ -517,6 +490,80 @@ export function JournalPage({
             </form>
           ) : null}
         </div>
+        {criteria.code && page && visibleRecords.length > 1 ? (
+          <JournalSummary records={visibleRecords} />
+        ) : null}
+        {health?.faults?.length ? (
+          <div
+            role="alert"
+            className="space-y-1 border-b border-border p-3 text-ui-body"
+          >
+            {health.faults.map((fault) => (
+              <p key={fault}>
+                {labels("fault." + fault, lang) ??
+                  labels("unavailableHelp", lang)}
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {criteria.object &&
+          page?.observedSince !== undefined &&
+          Number.isSafeInteger(page.observedSince) &&
+          page.observedSince > 0 &&
+          page.observedSince <= 8640000000000000 && (
+            <p className="p-3 text-ui-body text-muted-foreground">
+              {labels("historySince", lang)} {date(page.observedSince)}
+            </p>
+          )}
+        {criteria.object &&
+          page?.pendingDeliveries !== undefined &&
+          page.pendingDeliveries > 0 && (
+            <p role="status" className="p-3 text-ui-body">
+              {labels("historyDelivery", lang)}{" "}
+              {number.format(page.pendingDeliveries)}
+            </p>
+          )}
+        {criteria.object &&
+          page?.pendingDeliveries !== undefined &&
+          page.pendingDeliveries >= 52429 && (
+            <p role="alert" className="p-3 text-ui-body">
+              {labels("historyBacklog", lang)}
+            </p>
+          )}
+        {criteria.object &&
+          page?.rejectedDeliveries !== undefined &&
+          page.rejectedDeliveries > 0 && (
+            <p role="alert" className="p-3 text-ui-body">
+              {labels("historyRejected", lang)}{" "}
+              {number.format(page.rejectedDeliveries)}
+            </p>
+          )}
+        {page?.incomplete && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("historyIncomplete", lang)}
+          </p>
+        )}
+        {page?.incompleteLinks && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("incompleteLinks", lang)}
+          </p>
+        )}
+        {page?.unindexed && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("incomplete", lang)}
+          </p>
+        )}
+        {page?.cursorExpired && (
+          <p role="status" className="p-3 text-ui-body">
+            {labels("rotated", lang)}
+          </p>
+        )}
+        {!!health?.proxyDuplicates && (
+          <p role="status" className="p-3 text-ui-meta">
+            {labels("duplicates", lang)} ·{" "}
+            {number.format(health.proxyDuplicates)}
+          </p>
+        )}
         {hasLoss ? (
           <div
             role="status"
@@ -530,6 +577,7 @@ export function JournalPage({
               <p className="font-medium text-(--chip-warning)">
                 {t("admin.journal.partial")}
               </p>
+              <p>{labels("gap", lang)}</p>
               {apiLost > 0 ? (
                 <p>
                   {t("admin.journal.apiRecordsMissing", {
@@ -544,6 +592,11 @@ export function JournalPage({
                   })}
                 </p>
               ) : null}
+              {proxyLost > 0 && (
+                <p>
+                  {labels("proxyLost", lang)} · {number.format(proxyLost)}
+                </p>
+              )}
               {browserLost > 0 ? (
                 <p>
                   {t("admin.journal.browserRecordsMissing", {
@@ -561,7 +614,7 @@ export function JournalPage({
             </div>
           </div>
         ) : null}
-        {busy && !page ? (
+        {loading && !page ? (
           <p
             role="status"
             className="flex items-center gap-2 p-4 text-ui-body text-muted-foreground"
@@ -572,8 +625,10 @@ export function JournalPage({
         ) : null}
         {unavailable ? (
           <div
+            id="journal-read-error"
+            tabIndex={-1}
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 text-ui-body sm:px-4"
+            className="scroll-my-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 text-ui-body sm:px-4"
           >
             <div className="flex items-start gap-2">
               <AlertCircle
@@ -581,7 +636,27 @@ export function JournalPage({
                 aria-hidden
               />
               <div className="min-w-0 space-y-2">
-                <p>{t("admin.journal.unavailable")}</p>
+                <p>
+                  {unavailable.kind === "limited"
+                    ? t("admin.journal.code.rateLimited")
+                    : unavailable.kind === "denied"
+                      ? labels("denied", lang)
+                      : unavailable.kind === "expired"
+                        ? labels("cursorHelp", lang)
+                        : unavailable.kind === "invalid"
+                          ? labels("invalid", lang)
+                          : t("admin.journal.unavailable")}
+                </p>
+                {remaining > 0 ? (
+                  <p className="text-ui-meta text-muted-foreground tabular-nums">
+                    {labels("wait", lang)} {number.format(remaining)}{" "}
+                    {labels("seconds", lang)}
+                  </p>
+                ) : unavailable.kind === "unavailable" ? (
+                  <p className="text-ui-meta text-muted-foreground">
+                    {labels("unavailableHelp", lang)}
+                  </p>
+                ) : null}
                 {page ? (
                   <p className="text-ui-meta text-muted-foreground">
                     {t("admin.journal.previousResults")}
@@ -600,14 +675,20 @@ export function JournalPage({
               size="sm"
               variant="outline"
               type="button"
-              onClick={() => void load(criteria, unavailable.cursor)}
+              disabled={busy}
+              onClick={() => void load(unavailable.request)}
             >
               {t("admin.common.retry")}
             </Button>
           </div>
         ) : null}
-        {page?.records.length === 0 && !unavailable && !busy ? (
-          <div className="flex items-start gap-2 p-4 text-ui-body">
+        {!ambiguous && page?.records.length === 0 && !unavailable && !busy ? (
+          <div
+            id="journal-empty"
+            tabIndex={-1}
+            role="status"
+            className="scroll-my-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex items-start gap-2 p-4 text-ui-body"
+          >
             <Search
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
               aria-hidden
@@ -627,24 +708,37 @@ export function JournalPage({
                     : "admin.journal.tryFilters",
                 )}
               </p>
-              {criteria.code && page.storage.oldestAt !== null ? (
+              {criteria.code && (
+                <p className="mt-1 text-ui-meta text-muted-foreground">
+                  {labels("missingHelp", lang)}
+                </p>
+              )}
+              {criteria.historyTime !== undefined &&
+                health?.storage.oldestAt != null &&
+                criteria.historyTime < health.storage.oldestAt && (
+                  <p className="mt-1 text-ui-meta">
+                    {labels("expiredDetails", lang)}
+                  </p>
+                )}
+              {criteria.code && health && health.storage.oldestAt !== null ? (
                 <p className="mt-1 text-ui-meta text-muted-foreground">
                   {t("admin.journal.availableRange")}{" "}
                   <span className="tabular-nums">
-                    {date(page.storage.oldestAt)} –{" "}
-                    {date(page.storage.latestAt)}
+                    {date(health.storage.oldestAt)} –{" "}
+                    {date(health.storage.latestAt)}
                   </span>
                 </p>
               ) : null}
             </div>
           </div>
         ) : null}
-        {page?.records.length ? (
+        {!ambiguous && page?.records.length ? (
           <ul className="divide-y divide-border" aria-busy={busy}>
-            {page.records.map((record) => (
+            {visibleRecords.map((record) => (
               <JournalRecordRow
                 key={record.id}
                 record={record}
+                object={criteria.object}
                 date={date(record.occurredAt ?? record.time)}
                 receivedDate={
                   record.occurredAt !== undefined &&
@@ -654,23 +748,47 @@ export function JournalPage({
                 }
                 activeCode={criteria.code}
                 onNearby={showNearby}
-                onFind={(code) => {
-                  findCode(code);
-                  recordsHeading.current?.focus();
+                onFind={(code, match) => {
+                  search(
+                    {
+                      code,
+                      match,
+                      filters: criteria.filters,
+                      historyTime: criteria.object ? record.time : undefined,
+                    },
+                    record.id,
+                  );
                 }}
+                onHistory={(object) =>
+                  search(
+                    {
+                      object,
+                      code: "",
+                      filters: { ...DEFAULT_CRITERIA.filters, period: "" },
+                    },
+                    record.id,
+                  )
+                }
+                detailsExpired={
+                  !!criteria.object &&
+                  health?.storage.oldestAt != null &&
+                  record.time < health.storage.oldestAt
+                }
                 busy={busy}
               />
             ))}
           </ul>
         ) : null}
-        {page?.nextCursor ? (
+        {!ambiguous && page?.nextCursor ? (
           <div className="border-t border-border p-3">
             <Button
               size="sm"
               variant="outline"
               type="button"
               disabled={busy}
-              onClick={() => void load(criteria, page.nextCursor ?? undefined)}
+              onClick={() =>
+                void load({ criteria, cursor: page.nextCursor ?? undefined })
+              }
             >
               <ArrowDown aria-hidden />
               {t("admin.journal.more")}

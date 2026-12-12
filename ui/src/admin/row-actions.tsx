@@ -73,9 +73,7 @@ export function RowActions({
             ? "admin.common.offline"
             : "admin.common.actionFailed",
       );
-      const requestId = error instanceof ApiError ? error.requestId : undefined;
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      toast.error(message);
     } finally {
       setBusy(false);
       setPending(null);

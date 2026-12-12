@@ -1,4 +1,11 @@
 import {
+  bootId,
+  release,
+  parentContext,
+  dependencyState,
+} from "@/common/journal-runtime";
+import { randomUUID as journalId } from "node:crypto";
+import {
   Injectable,
   Logger,
   Optional,
@@ -307,6 +314,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   publishInvalidation(event: CacheInvalidation): void {
     this.emitInvalidation(event);
     if (this.publisher === null) return;
+    const started = Date.now();
     void this.publisher
       .publish(
         CHANNEL_INVALIDATE,
@@ -317,8 +325,14 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         }),
       )
       .then(
-        () => this.noteRemotePublish(false),
-        () => this.noteRemotePublish(true),
+        () => {
+          dependencyState("cache", false, started, "publish");
+          this.noteRemotePublish(false);
+        },
+        () => {
+          dependencyState("cache", true, started, "publish");
+          this.noteRemotePublish(true);
+        },
       );
   }
 
@@ -346,16 +360,20 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   private emitInvalidation(event: CacheInvalidation): void {
+    const started = Date.now();
+    let failed = false;
     for (const listener of this.invalidationListeners) {
       try {
         listener(event);
       } catch {
+        failed = true;
         this.logger.warn({
           event: "cache_invalidation_listener_failed",
           kind: event.kind,
         });
       }
     }
+    dependencyState("cache", failed, started, "listener");
   }
 
   /**
@@ -428,8 +446,15 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     const event = {
       event: eventName,
       code: failed ? "dependency_unavailable" : "dependency_recovered",
-      release: process.env.GIT_COMMIT,
-      runId: process.env.JANOSIK_BOOT_ID,
+      release,
+      runId: bootId,
+      requestId: journalId(),
+      context: {
+        ...parentContext(),
+        stage: "service" as const,
+        dependency: "redis" as const,
+        bootId,
+      },
     };
     this.logger[failed ? "warn" : "log"](event);
     this.journal?.push({ ...event, level: failed ? "warn" : "info" });

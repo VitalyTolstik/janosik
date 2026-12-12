@@ -30,3 +30,5 @@ export * from "./announcements";
 export * from "./mentions";
 export * from "./private-links";
 export * from "./log-journal";
+export * from "./journal-routes";
+export * from "./journal-facts";

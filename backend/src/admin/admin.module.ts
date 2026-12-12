@@ -14,6 +14,7 @@ import { RealtimeModule } from "@/realtime/realtime.module";
 import { ShareModule } from "@/share/share.module";
 import { AdminAuthController } from "./admin-auth.controller";
 import { AdminAuthService } from "./admin-auth.service";
+import { JournalCapacityService } from "./journal-capacity.service";
 import { AdminJournalController } from "./admin-journal.controller";
 import { AdminController } from "./admin.controller";
 import { AdminJwtAuthGuard } from "./admin-jwt-auth.guard";
@@ -83,6 +84,7 @@ import { ThrottleSettingsService } from "./throttle-settings.service";
     CommsService,
     SecurityService,
     SecurityEventsService,
+    JournalCapacityService,
     ObservabilityService,
   ],
   exports: [ExportsService],

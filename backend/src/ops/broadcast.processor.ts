@@ -24,8 +24,12 @@ export class BroadcastProcessor extends WorkerHost {
     job: Job<BroadcastJob | NotificationMailJob>,
   ): Promise<unknown> {
     if ("deliveryId" in job.data) {
-      return this.notifications.deliver(job.data.deliveryId);
+      return this.notifications.deliver(
+        job.data.deliveryId,
+        "broadcast",
+        "redis",
+      );
     }
-    return this.broadcasts.deliver(job.data, job.id);
+    return this.broadcasts.deliver(job.data, job.id, job);
   }
 }

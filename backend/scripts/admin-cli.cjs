@@ -150,15 +150,16 @@ async function changePassword(args) {
   const password = await readPassword();
   assertPassword(password);
   const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-  // Re-keying also kills every existing session and clears any lockout.
+  // Lock the account first, as login and rotation do. The following update
+  // then sees every session issued before this password change.
   await prisma.$transaction([
-    prisma.adminRefreshToken.updateMany({
-      where: { adminId: admin.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    }),
     prisma.adminUser.update({
       where: { id: admin.id },
       data: { passwordHash, failedLogins: 0, lockedUntil: null },
+    }),
+    prisma.adminRefreshToken.updateMany({
+      where: { adminId: admin.id, revokedAt: null },
+      data: { revokedAt: new Date() },
     }),
   ]);
   await audit("admin.password_changed", admin.id, admin.email, {

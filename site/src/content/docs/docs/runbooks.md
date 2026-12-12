@@ -15,21 +15,29 @@ This procedure uses the bundled Compose PostgreSQL and `/data/uploads`; for an
 external database or storage, adapt it to that provider. Run from the Compose
 directory on a Linux host. Use a maintenance window: stop **all** app replicas,
 workers and external writers so the database and files describe the same point.
-Record the image tag, Compose file and configuration alongside the pair.
+Record the image tag, Compose file and configuration alongside the backup.
+For the bundled diagnostic journal include the complete `janosik-journal`
+volume in the same maintenance window. PostgreSQL holds its checkpoint,
+index and pending deliveries. SQLite holds the rotating detail. Save
+`retention.json` with all segments so that limits and recent receipts match.
 Drain or record pending jobs before stopping writers. This procedure does not
 back up Redis queues; restoring a database against a different queue state can
 lose or replay pending work. Plan queue recovery for the installation; do not
 blindly connect restored data to a live production Redis.
 
 1. Stop writers, then dump the database and archive uploads. Replace the
-   filenames with a unique backup identifier and keep the pair together.
+   filenames with a unique backup identifier and keep the entire set together.
+   Pause MCP and any gateway senders too. Stop the collector last.
    The database credentials come from the running PostgreSQL container.
 
    ```bash
    docker compose stop app
+   docker compose stop log-journal
    docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backup.sql
    docker run --rm --volumes-from "$(docker compose ps -aq app):ro" -v "$PWD:/out" \
      alpine tar czf /out/uploads.tar.gz -C /data/uploads .
+   docker run --rm --volumes-from "$(docker compose ps -aq log-journal):ro" -v "$PWD:/out" \
+     alpine tar czf /out/journal.tar.gz -C /data/journal .
    ```
 
    Check the exit status of **each** command; discard a partial dump/archive
@@ -37,8 +45,10 @@ blindly connect restored data to a live production Redis.
    before resuming writers. This example assumes one app container; for multiple
    replicas, identify and archive the shared uploads storage explicitly.
 
-2. Resume the application with `docker compose start app`, check
-   `/api/v1/health/ready`, and store both files off-host with a protected copy
+2. Start the collector with `docker compose start log-journal` and check its
+   health. Resume the application with `docker compose start app`, then MCP
+   and gateway traffic. Check `/api/v1/health/ready` and store all three
+   files off-host with a protected copy
    of `.env` and the matching Compose file. Encrypt and restrict access: the
    dump, uploads and configuration contain sensitive data. Record the time,
    version, filenames and command results. A successful archive is not a
@@ -49,25 +59,27 @@ blindly connect restored data to a live production Redis.
 **Risky:** this replaces the target database and all target uploads. The
 following uses PostgreSQL 16 in the bundled stack and the database superuser
 created by its image. Never point it at production for a drill. For production,
-first take a fresh **pair** using Backup above; keep it and the current image,
+first take a fresh **backup set** using Backup above; keep it and the current image,
 Compose file and configuration for rollback. Recreating the database removes
 objects absent from the dump as well as existing data. All writers and other
 database connections must be stopped.
 
-1. Choose the matching `backup.sql` and `uploads.tar.gz` from the same
-   backup. Check the archive is readable with `tar tzf uploads.tar.gz > /dev/null`.
+1. Choose `backup.sql`, `uploads.tar.gz` and `journal.tar.gz` from one backup.
+   Verify each archive with `tar tzf` before restoring anything.
    Use the application image and Compose version recorded with that backup.
    Review Redis queue state before starting workers; reconcile pending work
    according to your recovery plan.
-2. Stop every app replica and worker. For the bundled single-app stack:
+2. Pause gateway and MCP traffic. Stop all replicas and workers, then the
+   collector. For the bundled single-app stack
 
    ```bash
    docker compose stop app
+   docker compose stop log-journal
    ```
 
 3. **Risky:** recreate the configured database, then load the dump. A failure
    leaves the database incomplete; keep the app stopped and investigate or
-   restore the pre-restore pair.
+   restore the complete pre-restore backup.
 
    ```bash
    docker compose exec -T postgres sh -c 'dropdb --if-exists --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
@@ -82,11 +94,19 @@ database connections must be stopped.
      sh -c 'find /data/uploads -mindepth 1 -delete && tar xzf /out/uploads.tar.gz -C /data/uploads'
    ```
 
-   If extraction fails, keep the app stopped and restore the pre-restore pair.
-5. Start the matching app version: `docker compose up -d app`. Check readiness,
-   logs, sign-in, representative boards and attachment downloads. To undo a
-   failed restore, repeat this procedure with the fresh pre-restore database
-   **and** uploads pair and its matching image/configuration.
+   If extraction fails, keep the stack stopped and restore the prior backup.
+5. Restore the complete journal archive into an **empty** replacement journal
+   volume mounted at `/data/journal`. Keep the prior volume for rollback.
+   Preserve file ownership and mode. Never overlay individual SQLite files
+   on another backup. Provision the four distinct credential mounts separately.
+6. Start `docker compose up -d --wait --no-deps log-journal`, then
+   `docker compose up -d app`. Verify readiness, sign-in, representative boards
+   and attachment downloads. Check the journal limit, a known incident and
+   the outbox before resuming MCP and gateway traffic. If the saved position
+   differs from retained contents, the reader rescans available entries and
+   marks history incomplete. Investigate the backup set before relying on
+   it. Missing details cannot be reconstructed by clearing the warning.
+   For rollback restore all three artifacts and the matching image and config.
 
 ## Restore drill
 
@@ -95,7 +115,8 @@ uploads volume, ports and configuration. Block access to production services
 and outbound email/OAuth or other integrations; a copied database can contain
 live credentials and scheduled work. Never reuse production volumes or point
 the drill at production PostgreSQL. Provision the recorded image and Compose
-version, then run Restore against the isolated stack using a copied backup pair.
+version, then run Restore against the isolated stack using a copied backup set
+and dedicated journal and credential volumes.
 
 Record the backup timestamp, image version, operator, duration and result.
 Verify readiness, sign-in, representative board/card data and several
@@ -105,11 +126,11 @@ repeat the drill. Protect and remove the isolated copy under your data policy.
 
 ## Upgrade rollback
 
-Before upgrading, capture the consistent backup pair, previous image tag,
+Before upgrading, capture the consistent backup set, previous image tag,
 Compose file and configuration. If the upgrade fails, stop all writers. Prisma
 migrations run forward on startup; simply switching back to the old image may
 not be compatible with the migrated database. Restore the **pre-upgrade
-database and uploads together** using Restore and the previous image/Compose
+database, uploads and journal together** using Restore and the previous image/Compose
 configuration, then verify readiness, board data and files before reopening
 traffic. Writes made after the backup are lost: communicate the recovery point
 and keep the failed deployment's data separately if needed for investigation.

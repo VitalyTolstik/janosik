@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
   ForbiddenException,
@@ -133,13 +134,15 @@ export class AccountDataService {
     // (one live hashed code per user, attempts, TTL, single use), and the
     // account must be verified before this path is reachable.
     await this.prisma.emailVerificationCode.deleteMany({ where: { userId } });
-    await this.prisma.emailVerificationCode.create({
+    const issued = await this.prisma.emailVerificationCode.create({
       data: {
         userId,
         codeHash: this.codeHash(userId, code),
         expiresAt,
       },
     });
+    noteEntity("authCode", issued?.id, "target");
+    noteFacts({ phase: "issued", channel: "email" });
     const message = accountDeletionCodeEmail(
       code,
       DELETE_CODE_TTL_MS / 60_000,
@@ -213,6 +216,7 @@ export class AccountDataService {
     // The outer transaction owns the credential check; invalidate only after
     // the disable/token revocation rows are committed.
     this.accountDeletion.invalidatePatCache();
+    noteFacts({ phase: "pending" });
     return { status: "scheduled", deleteAfter: deleteAfter.getTime() };
   }
 
@@ -250,6 +254,9 @@ export class AccountDataService {
       where: { userId, consumedAt: null },
       orderBy: { createdAt: "desc" },
     });
+    noteEntity("authCode", stored?.id, "target");
+    if (stored && stored.expiresAt.getTime() <= Date.now())
+      noteFacts({ phase: "expired" });
     if (!stored || stored.expiresAt.getTime() <= Date.now()) {
       throw new BadRequestException("No pending account-deletion code");
     }
@@ -291,6 +298,8 @@ export class AccountDataService {
       // Do not reveal another account's export id.
       throw new NotFoundException("Export not found");
     }
+    noteEntity("export", row.id, "target");
+    noteFacts({ exportType: "personal" });
     return row;
   }
 

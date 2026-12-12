@@ -1,3 +1,7 @@
+import {
+  offlineDocument,
+  startupRecoveryMarkup,
+} from "../../vite/document-recovery";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -65,6 +69,9 @@ function createCaches(seed: Record<string, Record<string, FakeResponse>> = {}) {
       store.set(name, cache);
     }
     return {
+      keys: async () => [...cache.keys()].map((url) => ({ url })),
+      delete: async (request: string | { url: string }) =>
+        cache.delete(typeof request === "string" ? request : request.url),
       put: (request: string | { url: string }, value: FakeResponse) => {
         cache.set(typeof request === "string" ? request : request.url, value);
         return Promise.resolve();
@@ -115,6 +122,7 @@ interface FakeEvent {
     headers?: FakeHeaders;
   };
   data?: unknown;
+  source?: unknown;
   respondWith: (value: Promise<FakeResponse>) => void;
   waitUntil: (value: Promise<unknown>) => void;
 }
@@ -154,6 +162,7 @@ function loadWorker(
     type: string,
     request?: FakeEvent["request"],
     data?: unknown,
+    source?: unknown,
   ) => {
     const listener = listeners.get(type);
     if (!listener) throw new Error(`no ${type} listener registered`);
@@ -162,13 +171,15 @@ function loadWorker(
     listener({
       request,
       data,
+      source,
       respondWith: (value) => {
         responded = value;
         pending.push(value);
       },
       waitUntil: (value) => pending.push(value),
     });
-    await Promise.all(pending);
+    // A worker can extend the fetch event until respondWith settles.
+    for (let i = 0; i < pending.length; i++) await pending[i];
     return responded ? await responded : undefined;
   };
 
@@ -182,6 +193,7 @@ function FakeResponseCtor(
   init?: { status?: number },
 ) {
   this.body = body;
+  this.json = async () => JSON.parse(body);
   this.status = init?.status ?? 200;
   this.ok = this.status === 200;
 }
@@ -202,6 +214,88 @@ describe("service worker", () => {
 
   beforeEach(() => {
     caches = createCaches();
+  });
+
+  it("keeps a cache fallback without the private URL through worker restart until the page confirms it", async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new Error("not connected"));
+    const first = loadWorker(caches.api, fetchImpl);
+    await first.dispatch("install");
+    Object.assign(first.self, { crypto, navigator: { onLine: false } });
+    const nav = await first.dispatch("fetch", {
+      ...navigation,
+      url: ORIGIN + "/s/private?q=secret",
+    });
+    expect(nav?.body).toBe("shell");
+    const headers = new Headers(fetchImpl.mock.calls[0][1].headers);
+    expect(headers.get("X-Client-Request")).toBe("document");
+    const second = loadWorker(caches.api, vi.fn());
+    const client = { postMessage: vi.fn() };
+    const drain = () =>
+      second.dispatch(
+        "message",
+        undefined,
+        { type: "JANOSIK_DIAGNOSTICS_PENDING" },
+        client,
+      );
+    await drain();
+    const row = client.postMessage.mock.calls[0][0].row;
+    expect(row).toMatchObject({
+      result: "cached",
+      requestType: "document",
+      event: "browser.network",
+      attemptId: headers.get("X-Attempt-Id"),
+      operationId: headers.get("X-Operation-Id"),
+    });
+    expect(JSON.stringify(row)).not.toMatch(/secret|private/);
+    await drain();
+    expect(client.postMessage.mock.calls[1][0].row).toEqual(row);
+    await second.dispatch("message", undefined, {
+      type: "JANOSIK_DIAGNOSTICS_ACK",
+      id: row.requestId,
+    });
+    await drain();
+    expect(client.postMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("persists each failed precache attempt without an open client until restart", async () => {
+    const failed = vi.fn().mockRejectedValue(new Error("secret"));
+    const first = loadWorker(
+      {
+        ...caches.api,
+        open: async (name: string) => {
+          const cache = await caches.api.open(name);
+          return name === VERSION ? { ...cache, add: failed } : cache;
+        },
+      },
+      vi.fn(),
+      [ENTRY_ASSET],
+    );
+    Object.assign(first.self, {
+      crypto,
+      clients: { matchAll: async () => [] },
+    });
+    await first.dispatch("install");
+    expect(failed).toHaveBeenCalledTimes(2);
+    const client = { postMessage: vi.fn() };
+    const second = loadWorker(caches.api, vi.fn());
+    await second.dispatch(
+      "message",
+      undefined,
+      { type: "JANOSIK_DIAGNOSTICS_PENDING" },
+      client,
+    );
+    expect(client.postMessage).toHaveBeenCalledTimes(2);
+    for (const [index, [request]] of failed.mock.calls.entries()) {
+      expect(request.mode).toBe("same-origin");
+      const row = client.postMessage.mock.calls[index][0].row;
+      expect(row).toMatchObject({
+        event: "browser.pwa_precache",
+        requestType: index === 0 ? "document" : "asset",
+        operationId: request.headers.get("X-Operation-Id"),
+        attemptId: request.headers.get("X-Attempt-Id"),
+      });
+      expect(JSON.stringify(row)).not.toContain("secret");
+    }
   });
 
   it("precaches the app shell and the entry assets on install", async () => {
@@ -586,4 +680,56 @@ describe("cacheVersionFrom", () => {
       cacheVersionFrom(["a.js", "b.js"]),
     );
   });
+});
+
+describe("standalone recovery pages", () => {
+  it.each([
+    startupRecoveryMarkup(),
+    offlineDocument(false),
+    offlineDocument(true),
+  ])("keeps retry links and no diagnostic UI in either language", (html) => {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const main = doc.querySelector("main")!;
+    expect(main.querySelector('article[lang="en"] a')?.textContent).toContain(
+      "Try again",
+    );
+    expect(main.querySelector('article[lang="ru"] a')?.textContent).toContain(
+      "Повторить",
+    );
+    expect(main.querySelector("details, summary, code, button")).toBeNull();
+    expect(main.outerHTML).not.toMatch(
+      /data-release|app version|версия приложения|support code|код для поддержки|web_|requestId/i,
+    );
+    expect(html).not.toContain("clipboard");
+  });
+});
+
+it("hands an undelivered startup incident to the app after the next successful navigation", async () => {
+  sessionStorage.clear();
+  const doc = new DOMParser().parseFromString(
+    startupRecoveryMarkup(),
+    "text/html",
+  );
+  const script = doc.querySelector("script")!.textContent!;
+  const post = vi.fn().mockRejectedValue(new Error("no response"));
+  const events = new EventTarget();
+  const evaluate = new Function("document", "window", "fetch", script);
+  evaluate(doc, events, post);
+  const target = document.createElement("script");
+  target.src = "/app/assets/private.js?token=secret";
+  target.type = "module";
+  const event = new Event("error");
+  Object.defineProperty(event, "target", { get: () => target });
+  events.dispatchEvent(event);
+  events.dispatchEvent(event);
+  expect(post).toHaveBeenCalledTimes(1);
+  const stored = sessionStorage.getItem("janosik-startup-diagnostics")!;
+  expect(stored).not.toMatch(/secret|private/);
+  const row = JSON.parse(stored)[0];
+  expect(row).toMatchObject({
+    requestId: JSON.parse(post.mock.calls[0][1].body).requestId,
+    event: "browser.startup",
+    requestType: "asset",
+  });
+  sessionStorage.clear();
 });

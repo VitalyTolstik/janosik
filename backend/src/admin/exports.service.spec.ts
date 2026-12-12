@@ -1,6 +1,6 @@
 import { GoneException } from "@nestjs/common";
 import { PayloadTooLargeException } from "@nestjs/common";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PrismaService } from "@/common/prisma/prisma.service";
@@ -161,6 +161,41 @@ describe("ExportsService retry (TASK-148)", () => {
     );
   });
 
+  it("records the skipped board count without copying export warnings into the journal", async () => {
+    const prisma = makePrisma();
+    (prisma.dataExport.findMany as jest.Mock).mockResolvedValue([]);
+    (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
+      filename: "private.json",
+      data: { warnings: [{ boardId: "private", reason: "private reason" }] },
+    });
+    const dir = await mkdtemp(join(tmpdir(), "journal-export-"));
+    const push = jest.fn();
+    try {
+      const storage = {
+        ensureDirs: async () => {},
+        attachmentPath: (name: string) => join(dir, name),
+      } as unknown as StorageService;
+      const service = new ExportsService(
+        prisma,
+        adminMock,
+        storage,
+        undefined,
+        { push } as never,
+      );
+      await expect(service.build("exp-1")).resolves.toBe("job_partial_failure");
+      expect(push).toHaveBeenCalledWith({
+        event: "exports.partial",
+        level: "warn",
+        code: "job_partial_failure",
+        runId: "exp-1",
+        context: { skipped: 1 },
+      });
+      expect(JSON.stringify(push.mock.calls)).not.toContain("private");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("answers 410 when the ready artifact file is missing", async () => {
     const prisma = makePrisma();
     (prisma.dataExport.findUnique as jest.Mock).mockResolvedValue({
@@ -201,4 +236,46 @@ describe("ExportsService retry (TASK-148)", () => {
       PayloadTooLargeException,
     );
   });
+});
+
+it("does not pass the admin as a user to a legacy export worker", async () => {
+  const count = () => Promise.resolve(1001);
+  const row = {
+    id: "export",
+    userId: "owner",
+    status: "pending",
+    createdAt: new Date(),
+    expiresAt: new Date(),
+  };
+  const prisma = {
+    user: {
+      findUnique: async () => ({ id: "owner", email: "owner@example.com" }),
+    },
+    command: { count },
+    comment: { count },
+    activity: { count },
+    dataExport: {
+      findUnique: async () => row,
+      findFirst: async () => null,
+      create: async () => row,
+    },
+    $executeRaw: jest.fn(),
+    $transaction: (query: Promise<number>[] | ((tx: unknown) => unknown)) =>
+      Array.isArray(query) ? Promise.all(query) : query(prisma),
+  };
+  const add = jest.fn().mockResolvedValue({});
+  const service = new ExportsService(
+    prisma as unknown as PrismaService,
+    adminMock,
+    storageMock,
+    { add } as never,
+  );
+  await service.request("owner", "admin@example.com", "operator");
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(add.mock.calls[0][1]).toMatchObject({
+    exportUserId: "owner",
+    exportAdminId: "operator",
+    attribution: { actorType: "admin" },
+  });
+  expect(add.mock.calls[0][1].attribution).not.toHaveProperty("actorId");
 });

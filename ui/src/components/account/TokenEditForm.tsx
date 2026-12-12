@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useState, type FormEvent } from "react";
 import { Check, ChevronDown, KeyRound, Loader2 } from "lucide-react";
 import {
@@ -90,7 +88,6 @@ export function TokenEditForm({
   const [rateError, setRateError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
 
   const trustedCiDisabled = readOnly || scopePreset === "observer";
 
@@ -120,7 +117,6 @@ export function TokenEditForm({
     setRateError(false);
     setSaving(true);
     setError(null);
-    setRequestId(undefined);
     try {
       const updated = await api.updateToken(token.id, {
         name: name.trim(),
@@ -137,7 +133,6 @@ export function TokenEditForm({
       toast.success(t("account.tokens.editSavedToast"));
       onSaved(updated);
     } catch (reason) {
-      setRequestId(failureRequestId(reason));
       setError(errorMessage(reason, t));
     } finally {
       setSaving(false);
@@ -355,7 +350,6 @@ export function TokenEditForm({
           >
             {error}
           </p>
-          <SupportCode requestId={requestId} />
         </div>
       ) : null}
 

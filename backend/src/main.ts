@@ -7,12 +7,14 @@ import { assertBootSecurity } from "@/config/security";
 import { AppModule } from "@/app.module";
 import { assertAllBoardPrefixesReserved } from "@/cards/board-prefix-reservation";
 import { setupApp } from "@/common/app-setup";
+import { bootId, bootstrapFailures, release } from "@/common/journal-runtime";
 import { JournalService } from "@/common/journal.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { serveFrontends } from "@/common/serve-frontends";
 import { prepareRuntimeSite } from "@/common/runtime-site";
 import { appBasePrefix } from "@/common/ui-base";
 
+const started = Date.now();
 async function bootstrap(): Promise<void> {
   const logger = new ConsoleLogger({ json: env.NODE_ENV === "production" });
   Logger.overrideLogger(logger);
@@ -51,21 +53,20 @@ async function bootstrap(): Promise<void> {
     event: "runtime.api",
     level: "info",
     code: "api_started",
-    release: process.env.GIT_COMMIT,
-    runId: process.env.JANOSIK_BOOT_ID,
+    release,
+    runId: bootId,
+    context: { stage: "service", dependency: "runtime", bootId },
+    durationMs: Date.now() - started,
   });
 }
 
-void bootstrap().catch((error: unknown) => {
-  if (env.NODE_ENV !== "production") console.error(error);
-  else
-    console.error(
-      JSON.stringify({
-        event: "runtime.api",
-        code: "api_start_failed",
-        release: process.env.GIT_COMMIT,
-        runId: process.env.JANOSIK_BOOT_ID,
-      }),
-    );
+void bootstrap().catch(async (error: unknown) => {
+  // DI and the DB-backed history can both be unavailable at this point.
+  const journal = new JournalService();
+  for (const entry of bootstrapFailures(error, started)) {
+    console.error(JSON.stringify(entry));
+    journal.push(entry);
+  }
+  await journal.flush().catch(() => undefined);
   process.exit(1);
 });

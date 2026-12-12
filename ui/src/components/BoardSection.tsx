@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
   lazy,
   Suspense,
@@ -13,7 +11,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FileQuestion, Layers } from "lucide-react";
-import { epicOf, formatEpicIssueKey, type Epic } from "@janosik/shared";
+import { epicOf, type Epic } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { FilterBar, FilterExtras } from "@/components/board/FilterBar";
@@ -78,10 +76,10 @@ import { useBoardMembersList } from "@/store/board-live";
 import { unhydratedEpicProgress } from "@/store/read-model";
 import { CardSelectionProvider } from "@/store/board-selection";
 import { boardBackgroundById } from "@/types/board-background";
-import { cardReferenceTitle, hasCard } from "@/utils/card-nav";
-import type { EpicCopyAction, EpicSurfaceHandler } from "@/utils/epic-actions";
+import { hasCard } from "@/utils/card-nav";
+import type { EpicSurfaceHandler } from "@/utils/epic-actions";
 import { appShareUrl } from "@/utils/app-path";
-import { copyText, privateMarkdownLink } from "@/utils/clipboard";
+import { copyText } from "@/utils/clipboard";
 import { createId } from "@/utils/id";
 import {
   filterCardIds,
@@ -751,30 +749,13 @@ export function BoardSection() {
   );
 
   const copyEpicLink = useCallback(
-    async (epicId: string, action: EpicCopyAction = "copy-link") => {
+    async (epicId: string) => {
       if (!board) return false;
       const epic = epicOf(board, epicId);
-      const key =
-        epic?.issueNumber === undefined
-          ? undefined
-          : formatEpicIssueKey(epic.issueNumber);
       const url = appShareUrl(routes.epic(board.id, epicId, epic?.issueNumber));
-      const keyOnly = action === "copy-key";
-      const value = keyOnly
-        ? key
-        : action === "copy-named-link" && epic
-          ? privateMarkdownLink(
-              [key, cardReferenceTitle(epic.title, key)]
-                .filter(Boolean)
-                .join(" · "),
-              url,
-            )
-          : url;
-      if (value === undefined) return false;
-      const copied = await copyText(value);
-      if (copied)
-        toast.success(t(keyOnly ? "epic.keyCopied" : "epic.linkCopied"));
-      else toast.error(t(keyOnly ? "epic.keyCopyError" : "epic.linkCopyError"));
+      const copied = await copyText(url);
+      if (copied) toast.success(t("epic.linkCopied"));
+      else toast.error(t("epic.linkCopyError"));
       return copied;
     },
     [board, t, toast],
@@ -797,12 +778,8 @@ export function BoardSection() {
         return;
       }
       if (boardId === undefined || epicId === null) return;
-      if (
-        action === "copy-link" ||
-        action === "copy-key" ||
-        action === "copy-named-link"
-      ) {
-        void copyEpicLink(epicId, action);
+      if (action === "copy-link") {
+        void copyEpicLink(epicId);
         return;
       }
       if (action === "open-new-tab") {
@@ -942,7 +919,6 @@ export function BoardSection() {
   const [nestedAttempt, setNestedAttempt] = useState(0);
   const [nestedError, setNestedError] = useState<{
     key: string;
-    requestId?: string;
     missing: boolean;
   }>();
   const nestedFailure = !openCardId && nestedError?.key === location.key;
@@ -990,18 +966,15 @@ export function BoardSection() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          const requestId = failureRequestId(error);
           const missing =
             error instanceof ApiError &&
             (error.status === 403 ||
               error.status === 404 ||
               error.status === 410);
-          if (routedWorkspace)
-            setNestedError({ key: location.key, requestId, missing });
+          if (routedWorkspace) setNestedError({ key: location.key, missing });
           else {
             const message = t(missing ? "card.notFound" : "sync.loadFailed");
-            if (requestId) toast.error(message, { supportCode: requestId });
-            else toast.error(message);
+            toast.error(message);
           }
         });
     } else {
@@ -1133,13 +1106,9 @@ export function BoardSection() {
   const savedViewsMenu = (
     <SavedViewsMenuBoundary
       fallback={savedViewsUnavailable}
-      onFailure={(requestId) => {
-        if (requestId)
-          toast.error(t("savedViews.unavailable"), {
-            key: "saved-views-chunk",
-            supportCode: requestId,
-          });
-      }}
+      onFailure={() =>
+        toast.error(t("savedViews.unavailable"), { key: "saved-views-chunk" })
+      }
     >
       <Suspense fallback={SAVED_VIEWS_FALLBACK}>
         <SavedViewsMenu
@@ -1321,15 +1290,13 @@ export function BoardSection() {
           compact
           resetKey={cardParam ? `card:${cardParam}` : "closed"}
           onReset={closeCard}
-          onError={(failure) => {
+          onError={() => {
             // The compact fallback renders in the board page; on mobile that
             // page is inert behind the panel, so close the route instead of
             // leaving an empty outlet with no way out. Defer past the error
             // commit so the close navigation is not swallowed by recovery.
             if (cardParam) {
-              toast.error(t("card.loadError"), {
-                supportCode: failure?.requestId,
-              });
+              toast.error(t("card.loadError"));
               window.setTimeout(closeCard, 0);
             }
           }}
@@ -1398,9 +1365,7 @@ export function BoardSection() {
                     </Button>
                   )
                 }
-              >
-                <SupportCode requestId={nestedError?.requestId} />
-              </RecoveryNotice>
+              />
             ) : (
               <p role="status" className="text-sm text-muted-foreground">
                 {t("card.loading")}
@@ -1427,10 +1392,8 @@ export function BoardSection() {
             compact
             resetKey={`attachment:${attachmentId}`}
             onReset={closeAttachment}
-            onError={(failure) => {
-              toast.error(t("card.loadError"), {
-                supportCode: failure?.requestId,
-              });
+            onError={() => {
+              toast.error(t("card.loadError"));
               window.setTimeout(closeAttachment, 0);
             }}
           >

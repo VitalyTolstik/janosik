@@ -526,7 +526,7 @@ describe("BoardProvider in server mode", () => {
     expect(screen.getByTestId("can-undo").textContent).toBe("false");
   });
 
-  it("explains a refused move and offers its server request ID", async () => {
+  it("explains how to retry a refused move without exposing its request ID", async () => {
     const board = seedBoard();
     board.columns.push({
       id: "col-2",
@@ -578,9 +578,13 @@ describe("BoardProvider in server mode", () => {
         "The board changed during the move. Refresh the board and try again.",
       ),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Copy support code" }));
-    await screen.findByRole("button", { name: "Support code copied" });
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(requestId);
+    const toast = screen.getByTestId("toast");
+    expect(toast.innerHTML).not.toContain(requestId);
+    expect(toast.querySelector("code, details")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /copy support code/i }),
+    ).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
     expect(server.boards.get("b-1")?.columns[0].cardIds).toEqual(["c-1"]);
   });
 

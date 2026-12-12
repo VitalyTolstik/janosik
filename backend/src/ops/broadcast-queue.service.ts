@@ -25,16 +25,35 @@ export class BroadcastQueueService {
     @Optional() private readonly journal?: JournalService,
   ) {}
 
-  async deliver(job: BroadcastJob, id?: string): Promise<{ sent: number }> {
+  async deliver(
+    job: BroadcastJob,
+    id?: string,
+    worker?: {
+      attemptsMade: number;
+      opts: { attempts?: number };
+      timestamp: number;
+    },
+  ): Promise<{ sent: number }> {
+    const attempt = (worker?.attemptsMade ?? 0) + 1;
+    const maxAttempts = worker?.opts.attempts ?? 1;
     return runJob(
       this.journal,
       BROADCAST_QUEUE,
-      persistedJobTrace(BROADCAST_QUEUE, id),
+      {
+        ...persistedJobTrace(BROADCAST_QUEUE, id),
+        queuedAt: worker?.timestamp,
+        context: {
+          backend: worker ? "redis" : undefined,
+          trigger: "legacy",
+          attempt,
+          maxAttempts,
+        },
+      },
       async () => {
         const sent = await this.mailer.send(job);
         return { sent: sent ? 1 : 0 };
       },
-      false,
+      attempt < maxAttempts,
       (result) => (result.sent ? "job_completed" : "job_skipped"),
     );
   }

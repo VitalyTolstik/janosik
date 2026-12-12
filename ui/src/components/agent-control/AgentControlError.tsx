@@ -1,4 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,14 +15,12 @@ export function AgentControlError({
   onRetry,
   testId,
   retryTestId,
-  requestId,
 }: {
   title: string;
   body: string;
   onRetry: () => void;
   testId?: string;
   retryTestId?: string;
-  requestId?: string;
 }) {
   const { t } = useI18n();
   return (
@@ -43,7 +40,6 @@ export function AgentControlError({
         <p className="m-0 mb-2 text-ui-body leading-[1.5] text-muted-foreground">
           {body}
         </p>
-        <SupportCode requestId={requestId} />
         <Button
           type="button"
           size="sm"

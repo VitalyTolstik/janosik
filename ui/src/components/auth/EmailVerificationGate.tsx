@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import OTPInput from "react-otp-input";
 import { Loader2, LogOut, MailCheck } from "lucide-react";
@@ -28,7 +26,6 @@ export function EmailVerificationGate() {
 
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [changingEmail, setChangingEmail] = useState(false);
@@ -60,12 +57,10 @@ export function EmailVerificationGate() {
     if (busy || code.length !== CODE_LENGTH) return;
     setBusy(true);
     setError(null);
-    setRequestId(undefined);
     try {
       const { user: verified } = await api.verifyEmail(code);
       updateUser(verified);
     } catch (cause) {
-      setRequestId(failureRequestId(cause));
       if (cause instanceof ApiError && cause.status === 429) {
         setError(t("auth.verifyEmail.error.tooMany"));
       } else if (cause instanceof ApiError && cause.status === 400) {
@@ -82,13 +77,11 @@ export function EmailVerificationGate() {
     if (busy) return;
     setBusy(true);
     setError(null);
-    setRequestId(undefined);
     try {
       await api.resendEmailVerification();
       setCode("");
       setResendIn(RESEND_COOLDOWN_SECONDS);
     } catch (cause) {
-      setRequestId(failureRequestId(cause));
       if (cause instanceof ApiError && cause.status === 429) {
         setError(t("auth.verifyEmail.error.tooMany"));
       } else if (cause instanceof ApiError && cause.status === 503) {
@@ -192,7 +185,6 @@ export function EmailVerificationGate() {
                   >
                     {error}
                   </p>
-                  <SupportCode requestId={requestId} />
                 </div>
               ) : null}
 

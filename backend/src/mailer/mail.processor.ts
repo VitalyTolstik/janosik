@@ -30,7 +30,7 @@ export class MailProcessor extends WorkerHost {
 
   async process(job: Job<MailJob | NotificationMailJob>): Promise<unknown> {
     if ("deliveryId" in job.data) {
-      return this.notifications.deliver(job.data.deliveryId);
+      return this.notifications.deliver(job.data.deliveryId, "mail", "redis");
     }
     return runQueuedJob(
       this.journal,

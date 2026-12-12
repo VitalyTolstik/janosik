@@ -1,3 +1,4 @@
+import { boardResponseLinks, type JournalLinks } from "./journal-entities";
 /**
  * TASK-200.6: the cooperating read path for `GET /boards/:id`.
  *
@@ -159,6 +160,7 @@ export interface BoardReadDeps {
 }
 
 export interface BoardReadResponse {
+  links?: JournalLinks;
   status: 200 | 304;
   body: Buffer;
   encoding: ContentEncoding;
@@ -469,6 +471,7 @@ export class BoardReadService implements OnModuleDestroy {
       return {
         status: 200,
         body: encoded.body,
+        links: boardResponseLinks(body, request.boardId),
         encoding: encoded.encoding,
         etag: boardReadEtag({
           boardId: request.boardId,

@@ -1,4 +1,3 @@
-import { currentRequestId } from "@/common/request-context";
 import {
   Body,
   Controller,
@@ -156,8 +155,6 @@ export class OAuthController {
       markRequestLog(res, { code: "oauth_failed", journalLevel: "warn" });
       target.searchParams.set("authError", "oauth_failed");
       target.searchParams.delete("authRequestId");
-      const requestId = currentRequestId();
-      if (requestId) target.searchParams.set("authRequestId", requestId);
       res.setHeader("Referrer-Policy", "no-referrer");
       res.redirect(302, target.href);
     }

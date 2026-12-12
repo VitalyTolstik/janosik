@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { currentRequestId } from "@/common/request-context";
 import { randomUUID } from "node:crypto";
 import {
@@ -254,6 +255,17 @@ export class CommsService {
       },
       sendNow ? PUBLISH_TRANSACTION_OPTIONS : undefined,
     );
+    noteEntity("announcement", row.id, "target");
+    noteFacts({
+      channel: "announcement",
+      scope: "bulk",
+      recipients: letters.length,
+      versionAfter: row.version,
+      ...(row.sourceLocale === "en" || row.sourceLocale === "ru"
+        ? { language: row.sourceLocale }
+        : {}),
+    });
+    for (const letter of letters) noteEntity("email", letter.id, "destination");
     if (sendNow) void this.delivery.kick();
     return this.toAnnouncement(row);
   }
@@ -272,6 +284,8 @@ export class CommsService {
       include: { translations: true },
     });
     if (!exists) throw new NotFoundException("Announcement not found");
+    noteEntity("announcement", exists.id, "target");
+    noteFacts({ versionBefore: exists.version });
     if (dto.version !== undefined && dto.version !== exists.version) {
       throw new ConflictException({
         statusCode: 409,
@@ -633,6 +647,17 @@ export class CommsService {
       sendNow ? PUBLISH_TRANSACTION_OPTIONS : undefined,
     );
 
+    noteEntity("announcement", row.id, "target");
+    noteFacts({
+      channel: "announcement",
+      scope: "bulk",
+      recipients: letters.length,
+      versionAfter: row.version,
+      ...(row.sourceLocale === "en" || row.sourceLocale === "ru"
+        ? { language: row.sourceLocale }
+        : {}),
+    });
+    for (const letter of letters) noteEntity("email", letter.id, "destination");
     if (sendNow) void this.delivery.kick();
     return {
       announcement: this.toAnnouncement(row),
@@ -648,6 +673,7 @@ export class CommsService {
     await this.prisma.announcement.delete({ where: { id } }).catch(() => {
       throw new NotFoundException("Announcement not found");
     });
+    noteEntity("announcement", id, "target");
   }
 
   /**
@@ -753,6 +779,8 @@ export class CommsService {
     if (!row || !this.isAddressedTo(row, email)) {
       throw new NotFoundException("Announcement not found");
     }
+    noteEntity("announcement", row.id, "target");
+    noteFacts({ channel: "announcement", revision: row.version });
     if (version !== row.version) {
       throw new ConflictException({
         statusCode: 409,
@@ -1149,6 +1177,7 @@ export class CommsService {
       )
       .join("")}</div>`;
     try {
+      noteFacts({ channel: "email", scope: "single", recipients: 1 });
       await this.mailer.send({ to, subject, text: body, html });
       return { ok: true, error: null };
     } catch (error) {
@@ -1169,6 +1198,7 @@ export class CommsService {
     updatedBy: string,
   ): Promise<AdminEmailTemplateDto> {
     const row = await this.templates.update(key, patch, updatedBy);
+    noteEntity("template", row.key, "target");
     const catalog = await this.templates.list();
     const label = catalog.find((entry) => entry.key === key)?.label ?? key;
     return { ...row, label };
@@ -1176,6 +1206,9 @@ export class CommsService {
 
   /** Drop the override so the built-in letter takes over again. */
   async resetTemplate(key: string): Promise<AdminEmailTemplateDto> {
-    return this.templates.reset(key);
+    const reset = await this.templates.reset(key);
+    noteEntity("template", key, "target");
+    noteFacts({ change: "restored" });
+    return reset;
   }
 }

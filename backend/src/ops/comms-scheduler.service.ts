@@ -1,5 +1,11 @@
 import { JournalService } from "@/common/journal.service";
-import { persistedJobTrace, runJob } from "./queue-journal";
+import { execution } from "@/common/journal-runtime";
+import {
+  persistedJobTrace,
+  runJob,
+  jobTarget,
+  recordJob,
+} from "./queue-journal";
 import { randomUUID } from "node:crypto";
 import {
   Injectable,
@@ -60,8 +66,10 @@ export interface CommsJob {
 @Injectable()
 export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CommsSchedulerService.name);
-  private readonly schedules = new ReconcileLoop(this.logger, () =>
-    this.applySchedule(),
+  private readonly schedules = new ReconcileLoop(
+    this.logger,
+    () => this.applySchedule(),
+    "comms",
   );
   private readonly timers = new Map<
     CommsJobKind,
@@ -164,11 +172,31 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
   async run(
     kind: CommsJobKind,
     runId: string = randomUUID(),
+    worker?: {
+      attemptsMade: number;
+      opts: { attempts?: number };
+      timestamp: number;
+    },
   ): Promise<{ sent: number }> {
+    const attempt = (worker?.attemptsMade ?? 0) + 1;
+    const maxAttempts = worker?.opts.attempts ?? 1;
+    const trace = {
+      ...persistedJobTrace(COMMS_QUEUE, runId),
+      queuedAt: worker?.timestamp ?? Date.now(),
+      context: {
+        backend: worker ? ("redis" as const) : ("memory" as const),
+        trigger: "scheduler" as const,
+        attempt,
+        maxAttempts,
+        job: kind,
+      },
+    };
+    if (attempt === 1)
+      recordJob(this.journal, COMMS_QUEUE, trace, "job_queued");
     return runJob(
       this.journal,
       COMMS_QUEUE,
-      persistedJobTrace(COMMS_QUEUE, runId),
+      trace,
       async () => {
         const sent =
           kind === "digest"
@@ -178,7 +206,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
         this.logger.log(`comms ${kind}: ${sent} letter(s) queued`);
         return { sent };
       },
-      false,
+      attempt < maxAttempts,
       (result) => (result.sent ? "job_completed" : "job_skipped"),
     );
   }
@@ -272,6 +300,7 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
                 {
                   id,
                   kind: "digest",
+                  requestId: execution.getStore()?.requestId,
                   userId: user.id,
                   boardIds: [board.id],
                   message: { to: user.email, ...message },
@@ -293,6 +322,11 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
                 throw new ConcurrentMailReservation();
             }
           });
+          jobTarget(
+            { kind: "email", id, role: "returned" },
+            { kind: "board", id: board.id, role: "scope" },
+            { kind: "user", id: user.id, role: "target" },
+          );
           sent += 1;
         } catch (error) {
           if (!(error instanceof ConcurrentMailReservation)) throw error;
@@ -427,12 +461,29 @@ export class CommsSchedulerService implements OnModuleInit, OnModuleDestroy {
             data: {
               id: notificationMailId("reminder", userId, ...keys),
               kind: "reminder",
+              requestId: execution.getStore()?.requestId,
               userId,
               boardIds: [...new Set(fresh.map((item) => item.boardId))],
               message: { to: email, ...message },
             },
           });
         });
+        jobTarget(
+          {
+            kind: "email",
+            id: notificationMailId("reminder", userId, ...keys),
+            role: "returned",
+          },
+          { kind: "user", id: userId, role: "target" },
+        );
+        for (const item of fresh)
+          jobTarget({
+            kind: "card",
+            id: item.cardId,
+            role: "target",
+            boardId: item.boardId,
+            key: item.issueKey ?? undefined,
+          });
         sent += 1;
       } catch (error) {
         if (!(error instanceof ConcurrentMailReservation)) throw error;

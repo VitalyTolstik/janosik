@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -345,10 +343,7 @@ export function RunDetail({
   const [preview, setPreview] = useState<RevertPreviewDto | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<unknown>(null);
-  const [actionError, setActionError] = useState<{
-    message: string;
-    requestId?: string;
-  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [hashCopied, setHashCopied] = useState(false);
@@ -463,10 +458,7 @@ export function RunDetail({
       onChanged?.(updated);
     } catch (error) {
       // Keep the key: the commit may have succeeded with a lost response.
-      setActionError({
-        message: runErrorText(error, t),
-        requestId: failureRequestId(error),
-      });
+      setActionError(runErrorText(error, t));
       setConfirmOpen(false);
       setRevision((value) => value + 1);
     } finally {
@@ -512,7 +504,6 @@ export function RunDetail({
         <p className="max-w-[32ch] text-ui-body leading-[1.5] text-muted-foreground">
           {t("agents.runs.detailErrorBody")}
         </p>
-        <SupportCode requestId={failureRequestId(detailError)} />
         <Button
           variant="outline"
           size="sm"
@@ -840,7 +831,6 @@ export function RunDetail({
                 }
               >
                 <p>{runErrorText(previewError, t)}</p>
-                <SupportCode requestId={failureRequestId(previewError)} />
                 {previewUnavailable ? null : (
                   <Button
                     size="sm"
@@ -985,8 +975,7 @@ export function RunDetail({
               data-testid="agent-run-action-error"
               className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-body text-[color:var(--agent-tone-danger)]"
             >
-              <p>{actionError.message}</p>
-              <SupportCode requestId={actionError.requestId} />
+              <p>{actionError}</p>
             </div>
           ) : null}
         </Section>

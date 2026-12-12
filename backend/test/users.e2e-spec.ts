@@ -303,6 +303,17 @@ describe("Users API (e2e)", () => {
     });
 
     it("lists the token without the plaintext", async () => {
+      // Give the revoked fixture a distinct, older timestamp even when
+      // the test host clock is corrected between the two creations.
+      const older = await prisma.apiToken.updateMany({
+        where: {
+          userId: profileId,
+          name: "dies with rotation",
+          revokedAt: { not: null },
+        },
+        data: { createdAt: new Date("2000-01-01T00:00:00Z") },
+      });
+      expect(older.count).toBe(1);
       const res = await server()
         .get("/api/v1/users/me/tokens")
         .set(auth(profileToken))
@@ -311,7 +322,10 @@ describe("Users API (e2e)", () => {
       expect(tokens).toHaveLength(2); // "CI" + the revoked "dies with rotation"
       expect(tokens[0].id).toBe(tokenId);
       expect(JSON.stringify(res.body)).not.toContain("jnk_");
-      expect(res.body[0].tokenHash).toBeUndefined();
+      for (const token of tokens) {
+        expect(token).not.toHaveProperty("tokenHash");
+        expect(token).not.toHaveProperty("token");
+      }
     });
 
     it("authenticates /auth/me and a board route as its owner", async () => {

@@ -25,6 +25,7 @@ import {
 interface WorkspacePanelProps {
   id: string;
   title: string;
+  titleAction?: ReactNode;
   icon: LucideIcon;
   subtitle?: ReactNode;
   /** Accessible name when the visible title is an identifier (card key). */
@@ -61,6 +62,7 @@ interface WorkspacePanelProps {
 export function WorkspacePanel({
   id,
   title,
+  titleAction,
   icon: Icon,
   subtitle,
   ariaLabel,
@@ -302,7 +304,10 @@ export function WorkspacePanel({
           panel never duplicates the app banner/contentinfo. `display: contents`
           keeps the header/footer as direct flex items of the panel. */}
       <section className="workspace-panel-scope">
-        <header className="workspace-panel-header">
+        <header
+          className="workspace-panel-header"
+          data-title-action={titleAction ? "" : undefined}
+        >
           {canGoBack ? (
             <Button
               type="button"
@@ -319,16 +324,24 @@ export function WorkspacePanel({
             <Icon size={17} strokeWidth={1.8} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2
-              id={titleId}
-              ref={titleRef}
-              tabIndex={-1}
-              className="text-ui-title font-bold tracking-[-0.02em] wrap-anywhere outline-none"
-            >
-              {title}
-            </h2>
+            <div className={cn(titleAction && "flex items-center gap-1")}>
+              <h2
+                id={titleId}
+                ref={titleRef}
+                tabIndex={-1}
+                className="min-w-0 text-ui-title font-bold tracking-[-0.02em] wrap-anywhere outline-none"
+              >
+                {title}
+              </h2>
+              {titleAction}
+            </div>
             {subtitle !== undefined ? (
-              <div className="mt-0.5 text-ui-meta text-muted-foreground">
+              <div
+                className={cn(
+                  "mt-0.5 text-ui-meta text-muted-foreground",
+                  titleAction && "truncate",
+                )}
+              >
                 {subtitle}
               </div>
             ) : null}

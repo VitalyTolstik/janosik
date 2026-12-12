@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   Check,
   CircleX,
-  Copy,
   Info,
   X,
   type LucideIcon,
@@ -21,8 +20,6 @@ import {
 import { clampToastTopBase } from "@/components/announcements/announcement-layout";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { copyText } from "@/utils/clipboard";
-import { supportRequestId } from "@janosik/shared";
 
 /**
  * Lightweight toast notifications — a fixed top-right stack of surface cards
@@ -47,8 +44,6 @@ export interface ToastOptions {
   /** Opt-in key: one visible toast per key (TASK-182.1). */
   key?: string;
   title?: string;
-  /** A diagnostic code from the server. Keep it available until dismissal. */
-  supportCode?: string;
 }
 
 export interface ToastApi {
@@ -167,18 +162,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = ++nextIdRef.current;
       // Newest first: the stack grows downward and the newest toast owns the
       // top-right corner without moving the older ones on hover.
-      const supportCode = supportRequestId(options?.supportCode);
       setToasts((prev) => [
-        { id, message, variant, key, title: options?.title, supportCode },
+        { id, message, variant, key, title: options?.title },
         ...prev,
       ]);
-      if (!supportCode) {
-        const timer = window.setTimeout(() => {
-          timersRef.current.delete(id);
-          remove(id);
-        }, DISMISS_AFTER_MS);
-        timersRef.current.set(id, timer);
-      }
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        remove(id);
+      }, DISMISS_AFTER_MS);
+      timersRef.current.set(id, timer);
       if (key !== undefined) {
         keyedRef.current.set(key, id);
         toastKeysRef.current.set(id, key);
@@ -394,9 +386,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <p className="mt-1 break-words text-ui-label leading-relaxed text-muted-foreground">
                   {item.message}
                 </p>
-                {item.supportCode ? (
-                  <ToastSupportCode code={item.supportCode} />
-                ) : null}
               </div>
               <button
                 type="button"
@@ -411,31 +400,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         })}
       </div>
     </ToastContext.Provider>
-  );
-}
-
-function ToastSupportCode({ code }: { code: string }) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState<boolean>();
-
-  return (
-    <div className="mt-2">
-      <button
-        type="button"
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border px-2 text-start text-ui-label font-medium text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring max-lg:min-h-11"
-        onClick={async () => setCopied(await copyText(code))}
-      >
-        {copied ? (
-          <Check className="size-3.5 shrink-0" aria-hidden />
-        ) : (
-          <Copy className="size-3.5 shrink-0" aria-hidden />
-        )}
-        {t(copied ? "toast.supportCodeCopied" : "toast.copySupportCode")}
-      </button>
-      <code className="mt-1 block select-all break-all text-ui-micro">
-        {code}
-      </code>
-    </div>
   );
 }
 

@@ -327,7 +327,12 @@ describe("AgentDetailPage", () => {
 
     await screen.findByTestId("agent-detail-info");
     await userEvent.click(screen.getByTestId("agent-detail-pause"));
-    expect(screen.getByTestId("agent-detail-pause-dialog")).toBeVisible();
+    const dialog = screen.getByTestId("agent-detail-pause-dialog");
+    expect(dialog).toBeVisible();
+    expect(dialog).toHaveTextContent(
+      "Agents using this key cannot make new changes while paused.",
+    );
+    expect(dialog).not.toHaveTextContent(/403|agent_paused/);
     await userEvent.click(screen.getByTestId("agent-detail-pause-confirm"));
 
     await waitFor(() =>

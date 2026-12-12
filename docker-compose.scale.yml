@@ -149,6 +149,10 @@ services:
     depends_on:
       app:
         condition: service_healthy
+      # nginx resolves its UDP syslog destination once at startup. Do not
+      # gate the application or the proxy on the collector's storage health.
+      log-journal:
+        condition: service_started
     ports:
       - "${APP_BIND_ADDRESS:-0.0.0.0}:${PORT:-3000}:8080"
     volumes:

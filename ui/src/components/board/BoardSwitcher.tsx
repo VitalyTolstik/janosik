@@ -1,5 +1,3 @@
-import { SupportCode } from "@/components/errors/SupportDiagnostics";
-import { failureDiagnostics } from "@/utils/failure-diagnostics";
 import {
   Fragment,
   useCallback,
@@ -314,9 +312,7 @@ function BoardSwitcherPanel({
   const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
     null,
   );
-  const [invitationsError, setInvitationsError] = useState<{
-    requestId?: string;
-  }>();
+  const [invitationsError, setInvitationsError] = useState(false);
   const invitationRequest = useRef(0);
   // Stable identity for the cross-surface invitation-change signal.
   const invitationChangeSource = useMemo(() => ({}), []);
@@ -334,12 +330,12 @@ function BoardSwitcherPanel({
       const next = await api.listInvitations();
       if (request !== invitationRequest.current) return;
       setInvitations(next);
-      setInvitationsError(undefined);
-    } catch (error) {
+      setInvitationsError(false);
+    } catch {
       if (request !== invitationRequest.current) return;
       // Keep the last confirmed list, if any. A failed refresh must not
       // replace a real count with zero, and must not close the switcher.
-      setInvitationsError(failureDiagnostics(error));
+      setInvitationsError(true);
     }
   }, [serverMode]);
 
@@ -1050,7 +1046,6 @@ function BoardSwitcherPanel({
               <RefreshCw size={13} className="shrink-0" aria-hidden />
             </button>
           )}
-          <SupportCode requestId={invitationsError?.requestId} />
         </div>
       ) : null}
 

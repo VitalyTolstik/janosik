@@ -10,7 +10,13 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { Throttle } from "@nestjs/throttler";
-import { BROWSER_JOURNAL_EVENTS, type JournalEntry } from "@janosik/shared";
+import {
+  BROWSER_JOURNAL_EVENTS,
+  browserSection,
+  journalFacts,
+  type JournalContext,
+  type JournalEntry,
+} from "@janosik/shared";
 import { JournalService } from "./journal.service";
 
 const events = new Set<string>(BROWSER_JOURNAL_EVENTS);
@@ -69,7 +75,26 @@ export class BrowserDiagnosticsController {
       body.occurredAt <= now + 5 * 60 * 1000
         ? body.occurredAt
         : undefined;
+    const section = browserSection(body.section);
+    const { operationId, attemptId, requestType, result, responseRequestId } =
+      journalFacts(body as JournalContext);
+    const context = {
+      section,
+      operationId,
+      attemptId,
+      requestType,
+      result,
+      responseRequestId,
+    };
     const entry: Omit<JournalEntry, "source"> = {
+      ...(Object.values(context).some(Boolean) ? { context } : {}),
+      ...(responseRequestId &&
+      typeof body.status === "number" &&
+      Number.isInteger(body.status) &&
+      body.status >= 100 &&
+      body.status <= 599
+        ? { status: body.status }
+        : {}),
       event: body.event,
       requestId: body.requestId,
       release: body.release,
@@ -79,11 +104,8 @@ export class BrowserDiagnosticsController {
           ? "error"
           : "warn",
     };
-    if (body.event === "browser.startup") {
-      if (!(await this.journal.writeBrowserRecord(entry)))
-        throw new ServiceUnavailableException("Journal unavailable");
-    } else {
-      this.journal.recordBrowser(entry);
-    }
+    // The browser keeps an incident until the collector acknowledges its ID.
+    if (!(await this.journal.writeBrowserRecord(entry)))
+      throw new ServiceUnavailableException("Journal unavailable");
   }
 }

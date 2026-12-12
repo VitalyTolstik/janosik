@@ -1,3 +1,4 @@
+import { clientFetch } from "@/utils/client-transport";
 import { useEffect, useRef } from "react";
 import type {
   AgentSseEvent,
@@ -31,7 +32,7 @@ export function useAgentSessionEvents(
   boardIds: readonly string[],
   onEvent: AgentEventHandler | undefined,
   enabled = true,
-  onAccessLost?: (boardId: string, status?: number, requestId?: string) => void,
+  onAccessLost?: (boardId: string, status?: number) => void,
 ): void {
   const { agentControl } = useBoardLive();
   const handlerRef = useRef(onEvent);
@@ -81,16 +82,14 @@ async function followAgents(
   handlerRef: { current: AgentEventHandler | undefined },
   onApproval: (event: ApprovalSseEvent) => void,
   accessLostRef: {
-    current:
-      | ((boardId: string, status?: number, requestId?: string) => void)
-      | undefined;
+    current: ((boardId: string, status?: number) => void) | undefined;
   },
 ): Promise<void> {
   let attempt = 0;
   while (!signal.aborted) {
     try {
       const token = api.getAccessToken();
-      const response = await fetch(
+      const response = await clientFetch(
         `${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/events?presence=0&since=${LIVE_ONLY_SINCE}`,
         {
           headers: {
@@ -100,19 +99,16 @@ async function followAgents(
           credentials: "include",
           signal,
         },
+        { section: "board", requestType: "stream", operation: signal },
       );
       if (response.status === 401) {
-        const restored = await api.refreshSession();
+        const restored = await api.refreshSession(signal);
         if (restored === null && api.getAccessToken() === null) return;
         continue;
       }
       // Revoke cached rows as soon as the server confirms lost access.
       if (response.status === 403 || response.status === 404) {
-        accessLostRef.current?.(
-          boardId,
-          response.status,
-          response.headers.get("x-request-id") ?? undefined,
-        );
+        accessLostRef.current?.(boardId, response.status);
         return;
       }
       if (!response.ok || response.body === null) {

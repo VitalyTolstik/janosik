@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Play, Square } from "lucide-react";
 
@@ -149,9 +148,7 @@ export function AgentActionDialog({
               ? "agents.toast.offline"
               : "agents.toast.failed",
       );
-      const requestId = failureRequestId(error);
-      if (requestId) toast.error(message, { supportCode: requestId });
-      else toast.error(message);
+      toast.error(message);
     } finally {
       setBusy(false);
     }

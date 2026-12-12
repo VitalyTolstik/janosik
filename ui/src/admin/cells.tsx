@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useToast } from "@/components/Toast";
 import { createElement, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -540,13 +539,8 @@ export function AttachmentDownloadButton({
             anchor.click();
             URL.revokeObjectURL(url);
           })
-          .catch((error: unknown) => {
-            const requestId = failureRequestId(error);
-            if (requestId)
-              toast.error(t("admin.common.actionFailed"), {
-                supportCode: requestId,
-              });
-            else toast.error(t("admin.common.actionFailed"));
+          .catch(() => {
+            toast.error(t("admin.common.actionFailed"));
           });
       }}
       className="inline-flex items-center text-muted-foreground transition-colors hover:text-foreground"

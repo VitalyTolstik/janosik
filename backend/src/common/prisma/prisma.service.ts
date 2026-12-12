@@ -68,7 +68,17 @@ export class PrismaService
   }
 
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    // Import after construction to keep Nest's Prisma provider out of the
+    // static dependency cycle with history persistence.
+    const { serviceLifecycle } = await import("../journal-runtime");
+    const started = Date.now();
+    try {
+      await this.$connect();
+      serviceLifecycle("postgres", "dependency_ready", started);
+    } catch (error) {
+      serviceLifecycle("postgres", "dependency_unavailable", started);
+      throw error;
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

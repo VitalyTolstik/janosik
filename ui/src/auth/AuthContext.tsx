@@ -61,7 +61,6 @@ export interface AuthValue {
   user: AuthUserDto | null;
   /** Set only while `status === "unavailable"`. */
   bootError?: BootError | null;
-  bootRequestId?: string;
   sessionExpired?: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (
@@ -129,7 +128,6 @@ export function AuthProvider({
   );
   const [user, setUser] = useState<AuthUserDto | null>(null);
   const [bootError, setBootError] = useState<BootError | null>(null);
-  const [bootRequestId, setBootRequestId] = useState<string>();
   const [sessionExpired, setSessionExpired] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
   const bootTimerRef = useRef<number | null>(null);
@@ -156,6 +154,7 @@ export function AuthProvider({
      * says the server actually refused it; transport/5xx failures keep a
      * clear offline state instead of pretending the user signed out.
      */
+    const bootOperation = {};
     let timedOut = false;
     const settleBoot = (session: AuthResponseDto | null): void => {
       if (cancelled) return;
@@ -174,10 +173,8 @@ export function AuthProvider({
       if (failure && failure !== "anonymous") {
         if (timedOut) return;
         setBootError(failure);
-        setBootRequestId(
-          api.getRefreshRequestId() ??
-            (failure === "server" ? missingServiceCode() : undefined),
-        );
+        if (failure === "server" && !api.getRefreshRequestId())
+          missingServiceCode(bootOperation);
         setStatus("unavailable");
         return;
       }
@@ -211,7 +208,7 @@ export function AuthProvider({
       if (cancelled) return;
       timedOut = true;
       setBootError("timeout");
-      setBootRequestId(timeoutDiagnostics().requestId);
+      timeoutDiagnostics(bootOperation);
       setStatus("unavailable");
     }, bootTimeoutMs);
 
@@ -275,11 +272,11 @@ export function AuthProvider({
           api.setImpersonating(false);
           api.clearAccessToken();
           setImpersonating(false);
-          void api.refreshSession().then(settleBoot);
+          void api.refreshSession(bootOperation).then(settleBoot);
         });
       return stop;
     }
-    void api.refreshSession().then(settleBoot);
+    void api.refreshSession(bootOperation).then(settleBoot);
     return stop;
   }, [serverMode, bootTimeoutMs, clearBootTimer]);
 
@@ -407,7 +404,6 @@ export function AuthProvider({
       status,
       user,
       bootError,
-      bootRequestId,
       sessionExpired,
       login,
       register,
@@ -421,7 +417,6 @@ export function AuthProvider({
       status,
       user,
       bootError,
-      bootRequestId,
       sessionExpired,
       login,
       register,

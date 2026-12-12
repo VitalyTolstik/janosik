@@ -1,7 +1,7 @@
 import { JournalService } from "@/common/journal.service";
 import {
   jobTrace,
-  recordJob,
+  enqueueJob,
   runJob,
   type JobTrace,
 } from "@/ops/queue-journal";
@@ -63,14 +63,20 @@ export class MailQueueService {
     if (this.queue) {
       try {
         await this.queue.add(MAIL_JOB, job, DEFAULT_JOB_OPTIONS);
-        recordJob(this.journal, MAIL_QUEUE, trace, "job_queued");
+        enqueueJob(this.journal, MAIL_QUEUE, trace, "redis");
         return;
       } catch {
+        enqueueJob(this.journal, MAIL_QUEUE, trace, "fallback", "job_fallback");
         this.logger.warn({ event: "mail_queue_fallback" });
       }
     }
     this.pending.push(job);
-    recordJob(this.journal, MAIL_QUEUE, trace, "job_queued");
+    enqueueJob(
+      this.journal,
+      MAIL_QUEUE,
+      trace,
+      trace.context?.backend ?? "memory",
+    );
     await this.drain();
   }
 

@@ -1,3 +1,4 @@
+import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { stripPrivateReferences } from "./private-reference";
 import {
   BadRequestException,
@@ -218,6 +219,8 @@ export class ShareService {
       { action: "share.create", approvalApplied },
       mode === "snapshot",
     );
+    noteFacts({ change: "created" });
+    this.noteShare(row, "destination");
     return this.toDto(row);
   }
 
@@ -306,10 +309,12 @@ export class ShareService {
     await rollbackOnThrow(() => this.assertPublicSharingEnabled());
     const row = await this.requireShare(shareId);
     if (row.mode !== "snapshot") {
+      noteFacts({ phase: "rejected" });
       throw beforeWrite(
         new BadRequestException("Only a snapshot share can be refreshed"),
       );
     }
+    this.noteShare(row, "source");
     const boardId = this.boardIdOf(row);
     const updated = await this.lifecycleTransaction(
       boardId,
@@ -345,6 +350,8 @@ export class ShareService {
       { action: "share.update", approvalApplied },
       true,
     );
+    noteFacts({ change: "updated" });
+    this.noteShare(updated, "destination");
     return this.toDto(updated);
   }
 
@@ -417,6 +424,8 @@ export class ShareService {
       { action: "share.update", approvalApplied },
       row.mode === "snapshot",
     );
+    noteFacts({ change: "updated" });
+    this.noteShare(updated, "destination");
     return this.toDto(updated);
   }
 
@@ -457,6 +466,11 @@ export class ShareService {
         }),
       { action: "share.revoke", approvalApplied },
     );
+    noteFacts({
+      change: row.revokedAt ? "unchanged" : "updated",
+      phase: "revoked",
+    });
+    this.noteShare(updated, "destination");
     return this.toDto(updated);
   }
 
@@ -498,6 +512,7 @@ export class ShareService {
         }),
       { action: "share.delete", approvalApplied },
     );
+    noteFacts({ change: "deleted" });
   }
 
   private lifecycleTransaction<T>(
@@ -525,6 +540,28 @@ export class ShareService {
     return this.prisma.$transaction(work);
   }
 
+  private noteShare(
+    row: ShareRow,
+    role: "target" | "source" | "destination" | "scope",
+  ) {
+    const board = row.boardId ?? undefined;
+    noteEntity("share", row.id, role, board);
+    if (row.mode === "snapshot") {
+      const generation = (row.snapshotTakenAt ?? row.createdAt)?.getTime();
+      if (generation !== undefined) {
+        noteEntity("snapshot", row.id + "/" + generation, role, board);
+        noteFacts({ revision: row.snapshotVersion ?? undefined });
+      }
+    }
+    const flags = effectiveShareFlags(row);
+    noteFacts({
+      variant: row.mode === "snapshot" ? "snapshot" : "live",
+      comments: flags.effectiveIncludeComments,
+      attachments: flags.effectiveIncludeAttachments,
+      expires: row.expiresAt !== null,
+    });
+  }
+
   /** The share row a board-owner operation targets, or 404. */
   async requireShare(shareId: string): Promise<ShareRow> {
     const row = await this.prisma.boardShare.findUnique({
@@ -548,6 +585,7 @@ export class ShareService {
         new ForbiddenException("Share does not belong to this board"),
       );
     }
+    this.noteShare(row, "target");
     return row;
   }
 
@@ -567,10 +605,15 @@ export class ShareService {
       where: { token },
       select: SHARE_METADATA_SELECT,
     });
+    if (row) {
+      this.noteShare(row, "scope");
+      if (row.revokedAt) noteFacts({ phase: "revoked" });
+    }
     if (!row || row.revokedAt !== null) {
       throw new NotFoundException("Not found");
     }
     if (row.expiresAt !== null && row.expiresAt.getTime() <= Date.now()) {
+      noteFacts({ phase: "expired" });
       throw new NotFoundException("Not found");
     }
     return row;
@@ -752,6 +795,12 @@ export class ShareService {
         select: { metadata: true, storedName: true },
       });
       if (!item?.metadata) throw new NotFoundException("Not found");
+      noteEntity(
+        "attachment",
+        attachmentId,
+        "target",
+        share.boardId ?? undefined,
+      );
       return {
         meta: item.metadata as unknown as AttachmentDto,
         storedName: item.storedName,
@@ -768,6 +817,13 @@ export class ShareService {
       if (meta.createdAt > cutoff.getTime())
         throw new NotFoundException("Not found");
     }
+    noteEntity(
+      "attachment",
+      attachmentId,
+      "target",
+      share.boardId ?? undefined,
+    );
+    noteEntity("card", meta.cardId, "parent", share.boardId ?? undefined);
     return { meta: toPublicAttachment(meta), storedName };
   }
 

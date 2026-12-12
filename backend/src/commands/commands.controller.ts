@@ -1,3 +1,4 @@
+import { commandRef, noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   Body,
   Controller,
@@ -36,7 +37,11 @@ import {
   normalizeIdempotencyKey,
 } from "@/common/idempotency.service";
 import { MembershipGuard } from "@/common/membership.guard";
-import { markRequestLog } from "@/common/request-log";
+import {
+  commandContext,
+  commandResult,
+  markRequestLog,
+} from "@/common/request-log";
 import { env } from "@/config/env";
 import { sseHardLimitBytes } from "@/realtime/sse-frames";
 import { CommandsService } from "./commands.service";
@@ -84,6 +89,7 @@ export class CommandsController {
     @Res({ passthrough: true }) res?: Response,
   ): Promise<CommandResponse> {
     markRequestLog(res, {
+      context: commandContext(dto.action.cardId, dto.ifMatchVersions),
       commandId: dto.commandId,
       action: commandLogAction(dto.action.type, "commands.create"),
     });
@@ -95,6 +101,12 @@ export class CommandsController {
         principal,
         ...(approvalId !== undefined ? { approvalId } : {}),
       });
+      if (dto.action.type === "DUPLICATE_CARD") {
+        // A REST replay bypasses apply(). Its transport ID is not evidence
+        // of a persisted command. Only attest to the ID accepted by apply.
+        res?.setHeader("X-Journal-Command", commandRef(dto.commandId));
+      }
+      commandResult(res, dto.action.cardId ?? dto.action.newCardId, response);
       // TASK-166.7/166.10: the structured request log attributes an operation
       // to its run from this response header; no run means no header.
       if (response.runId !== undefined && response.runId !== null) {
@@ -132,6 +144,24 @@ export class CommandsController {
         };
       },
     });
+    if (outcome.replayed) {
+      // A refused attempt retains its command ID for diagnostics. A successful
+      // REST replay, however, must never claim to have applied the retry ID.
+      markRequestLog(res, { commandId: undefined });
+      // The REST key covers both card IDs, but not commandId or timestamps.
+      // A reducer no-op returns no version for a new card.
+      noteFacts({ change: "replayed" });
+      const copy = outcome.resourceId;
+      if (
+        copy &&
+        copy === action.newCardId &&
+        Number.isSafeInteger(outcome.body.versions?.["card:" + copy])
+      ) {
+        noteEntity("card", action.cardId, "source", id);
+        noteEntity("card", copy, "target", id);
+      }
+      commandResult(res, action.cardId, outcome.body);
+    }
     return outcome.body;
   }
 
@@ -157,6 +187,10 @@ export class CommandsController {
   ): Promise<CommandBatchResponse> {
     const single = dto.commands.length === 1 ? dto.commands[0] : undefined;
     markRequestLog(res, {
+      context: {
+        batchSize: dto.commands.length,
+        ...commandContext(single?.action.cardId, single?.ifMatchVersions),
+      },
       commandId: single?.commandId,
       action: commandLogAction(single?.action.type, "commands.batch"),
     });

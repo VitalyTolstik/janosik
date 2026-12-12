@@ -1,4 +1,3 @@
-import { failureRequestId } from "@/utils/failure-diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AgentSessionDto,
@@ -31,8 +30,6 @@ export interface AgentSessionsState {
   refreshing: boolean;
   error: boolean;
   errorStatus: number | null;
-  requestId?: string;
-  failureCodes: Record<string, string>;
   /** The caller's own token/session names (a PAT gets `null`). */
   isAgentToken: boolean;
   reload: () => void;
@@ -59,8 +56,6 @@ export function useAgentSessions(): AgentSessionsState {
   const [me, setMe] = useState<AuthMeResponseDto | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [error, setError] = useState(false);
-  const [requestId, setRequestId] = useState<string>();
-  const [failureCodes, setFailureCodes] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const [boardLoadedAt, setBoardLoadedAt] = useState<Record<string, number>>(
@@ -104,7 +99,6 @@ export function useAgentSessions(): AgentSessionsState {
         let failures = 0;
         let firstFailureStatus: number | null = null;
         const failed = new Set<string>();
-        const codes: Record<string, string> = {};
         const revoked = new Set<string>();
         for (const [index, result] of results.entries()) {
           if (result.status === "fulfilled") {
@@ -112,8 +106,6 @@ export function useAgentSessions(): AgentSessionsState {
           } else {
             failures += 1;
             const status = statusOf(result.reason);
-            const requestId = failureRequestId(result.reason);
-            if (requestId) codes[visibleBoards[index].id] = requestId;
             if (status === 403 || status === 404) {
               revoked.add(visibleBoards[index].id);
             } else {
@@ -156,8 +148,6 @@ export function useAgentSessions(): AgentSessionsState {
         });
         setError(failures > 0);
         setErrorStatus(firstFailureStatus);
-        setRequestId(undefined);
-        setFailureCodes(codes);
         if (failures === 0) setLastLoadedAt(Date.now());
       } catch (error) {
         if (request !== generation.current) return;
@@ -168,8 +158,6 @@ export function useAgentSessions(): AgentSessionsState {
         );
         setStaleBoardIds([...failedBoards.current]);
         setErrorStatus(statusOf(error));
-        setRequestId(failureRequestId(error));
-        setFailureCodes({});
       } finally {
         if (request === generation.current) {
           inFlight.current = false;
@@ -225,7 +213,6 @@ export function useAgentSessions(): AgentSessionsState {
           [boardId]: Date.now(),
         }));
         failedBoards.current.delete(boardId);
-        setFailureCodes(({ [boardId]: _resolved, ...remaining }) => remaining);
         setStaleBoardIds([...failedBoards.current]);
         if (failedBoards.current.size === 0 && !boardListFailed.current) {
           setError(false);
@@ -257,10 +244,6 @@ export function useAgentSessions(): AgentSessionsState {
         }
         setStaleBoardIds([...failedBoards.current]);
         setErrorStatus(status);
-        const requestId = failureRequestId(error);
-        setFailureCodes(({ [boardId]: _previous, ...remaining }) =>
-          requestId ? { ...remaining, [boardId]: requestId } : remaining,
-        );
       }
     },
     [serverMode],
@@ -294,29 +277,23 @@ export function useAgentSessions(): AgentSessionsState {
   }, [load]);
 
   // Keep live updates for a bounded number of boards; polling covers the rest.
-  const handleAccessLost = useCallback(
-    (boardId: string, status = 403, requestId?: string) => {
-      // Invalidate in-flight fan-outs so they cannot restore revoked rows.
-      generation.current += 1;
-      inFlight.current = false;
-      setRefreshing(false);
-      summaryRef.current = summaryRef.current.filter(
-        (board) => board.id !== boardId,
-      );
-      setSummaries(summaryRef.current);
-      setSessions(
-        (current) =>
-          current?.filter((row) => row.boardId !== boardId) ?? current,
-      );
-      failedBoards.current.delete(boardId);
-      setStaleBoardIds([...failedBoards.current]);
-      setError(true);
-      setErrorStatus(status);
-      if (requestId)
-        setFailureCodes((codes) => ({ ...codes, [boardId]: requestId }));
-    },
-    [],
-  );
+  const handleAccessLost = useCallback((boardId: string, status = 403) => {
+    // Invalidate in-flight fan-outs so they cannot restore revoked rows.
+    generation.current += 1;
+    inFlight.current = false;
+    setRefreshing(false);
+    summaryRef.current = summaryRef.current.filter(
+      (board) => board.id !== boardId,
+    );
+    setSummaries(summaryRef.current);
+    setSessions(
+      (current) => current?.filter((row) => row.boardId !== boardId) ?? current,
+    );
+    failedBoards.current.delete(boardId);
+    setStaleBoardIds([...failedBoards.current]);
+    setError(true);
+    setErrorStatus(status);
+  }, []);
 
   const liveBoards = useMemo(
     () => summaries.slice(0, 4).map((board) => board.id),
@@ -379,8 +356,6 @@ export function useAgentSessions(): AgentSessionsState {
     refreshing,
     error,
     errorStatus,
-    requestId,
-    failureCodes,
     isAgentToken: me?.token != null,
     reload,
     refreshBoard,

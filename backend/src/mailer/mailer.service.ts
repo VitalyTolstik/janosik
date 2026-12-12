@@ -1,8 +1,10 @@
+import { outboundSmtp } from "@/common/journal-outbound";
 import { Injectable, Logger } from "@nestjs/common";
 import { createTransport, type Transporter } from "nodemailer";
 import { env } from "@/config/env";
 import type { SentEmail, SmtpConfig } from "./mail.types";
 
+const SMTP_SOCKET_TIMEOUT_MS = 20_000;
 const OUTBOX_LIMIT = 50;
 
 /**
@@ -10,7 +12,7 @@ const OUTBOX_LIMIT = 50;
  *
  * - transport configured → real SMTP via nodemailer (the de-facto Node
  *   standard) with STARTTLS/implicit TLS as configured;
- * - not configured → emails are written to the server log and kept in an
+ * - not configured → the server logs suppression and keeps emails in an
  *   in-memory `outbox` (a console-backend, like Rails' letter_opener for
  *   development). Self-hosters get a bootable system without any mail
  *   setup; e2e tests read codes from `outbox` instead of an inbox.
@@ -61,7 +63,7 @@ export class MailerService {
       // Keeps a misconfigured host from hanging sends for a minute.
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
-      socketTimeout: 20_000,
+      socketTimeout: SMTP_SOCKET_TIMEOUT_MS,
       auth:
         config.username === ""
           ? undefined
@@ -97,31 +99,25 @@ export class MailerService {
     if (this.transporter === null) {
       this.outbox.push(email);
       if (this.outbox.length > OUTBOX_LIMIT) this.outbox.shift();
-      // TASK-147 (B19): in production the log must never carry a message body
-      // — sign-in and e-mail-change codes are in there. The *subject* carries
-      // the code too (`templates.ts`: "confirmation code 123456"), so it is
-      // withheld as well. Dev/e2e keep the full line for introspection.
-      this.logger.log(
-        env.NODE_ENV === "production"
-          ? { event: "mail_suppressed", code: "smtp_disabled" }
-          : `[mail suppressed] to=${email.to} subject="${email.subject}"\n${email.text}`,
-      );
+      this.logger.log({ event: "mail_suppressed", code: "smtp_disabled" });
+      await outboundSmtp(undefined, SMTP_SOCKET_TIMEOUT_MS);
       // E2E tests use the outbox as their accepting transport.
       return env.NODE_ENV === "test";
     }
     try {
-      await this.transporter.sendMail({
-        from: this.fromAddress,
-        ...email,
-        messageId,
-      });
+      const transport = this.transporter;
+      await outboundSmtp(
+        () =>
+          transport.sendMail({
+            from: this.fromAddress,
+            ...email,
+            messageId,
+          }),
+        SMTP_SOCKET_TIMEOUT_MS,
+      );
       return true;
     } catch (cause) {
-      this.logger.error(
-        env.NODE_ENV === "production"
-          ? { event: "mail_failed" }
-          : `Failed to send email to ${email.to}: ${String(cause)}`,
-      );
+      this.logger.error({ event: "mail_failed" });
       throw cause;
     }
   }

@@ -8,7 +8,12 @@ import { adminApi } from "./admin-client";
 import { useAdminT } from "./admin-i18n";
 import { Badge, Panel } from "./ui";
 
-type RetentionOperation = { id: string; picked: number; expected: number };
+type RetentionOperation = {
+  id: string;
+  picked: number;
+  expected: number;
+  revision?: string;
+};
 const operationKey = "janosik-journal-retention-operation";
 
 function readOperation(): RetentionOperation | undefined {
@@ -19,7 +24,8 @@ function readOperation(): RetentionOperation | undefined {
     if (
       typeof value?.id === "string" &&
       Number.isInteger(value.picked) &&
-      Number.isInteger(value.expected)
+      Number.isInteger(value.expected) &&
+      (value.revision === undefined || typeof value.revision === "string")
     )
       return value;
   } catch {
@@ -42,10 +48,12 @@ export function JournalStorage({
   date,
   onSaved,
   canChangeRetention,
+  disabled,
 }: {
   storage: JournalPage["storage"];
   date: (value: number | null) => string;
-  onSaved: () => void;
+  onSaved: (segmentMiB?: number) => void;
+  disabled: boolean;
   canChangeRetention: boolean;
 }) {
   const t = useAdminT();
@@ -78,20 +86,28 @@ export function JournalStorage({
       const retry =
         operation?.picked === picked
           ? operation
-          : { id: createId(), picked, expected: storedMiB };
+          : {
+              id: createId(),
+              picked,
+              expected: storedMiB,
+              revision: storage.retentionRevision,
+            };
       remember(retry);
       await adminApi.updateJournalRetention(
         retry.picked,
         retry.expected,
         retry.id,
+        retry.revision,
       );
       remember();
+      setDraftLimit(undefined);
       setResult("saved");
-      onSaved();
+      onSaved(picked);
     } catch (error) {
       setResult("saveError");
       if (error instanceof Error && "status" in error && error.status === 409) {
         remember();
+        setDraftLimit(undefined);
         onSaved();
       }
     } finally {
@@ -140,7 +156,7 @@ export function JournalStorage({
                   {t("admin.journal.retention.fileLimit")}
                   <select
                     className="h-10 rounded-md border border-input bg-background px-2 text-ui-body"
-                    disabled={pending}
+                    disabled={pending || disabled}
                     value={picked}
                     onChange={(event) => {
                       remember();
@@ -162,7 +178,9 @@ export function JournalStorage({
                   size="sm"
                   className="h-10"
                   type="button"
-                  disabled={pending || (!operation && picked === storedMiB)}
+                  disabled={
+                    pending || disabled || (!operation && picked === storedMiB)
+                  }
                   onClick={() => void saveLimit()}
                 >
                   {t("admin.journal.retention.save")}

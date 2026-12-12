@@ -1,4 +1,4 @@
-import { recordBrowserIncident } from "@/utils/browser-diagnostics";
+import { clientFetch, readBody, failureCode } from "@/utils/client-transport";
 import { supportRequestId } from "@janosik/shared";
 import type {
   ActivityFeedPage,
@@ -39,6 +39,7 @@ import type {
   BoardStarterLocale,
   BoardSummary,
   BoardTemplateSelection,
+  BrowserSection,
   CommandRequest,
   CommandResponse,
   CommentDto,
@@ -108,8 +109,6 @@ const KEEPALIVE_MAX_BYTES = 32 * 1024;
 
 /** Error thrown for any non-2xx answer, a transport failure, or bad JSON. */
 export class ApiError extends Error {
-  private readonly localRequestId?: string;
-
   constructor(
     /** HTTP status, or `0` when the request never reached the server. */
     readonly status: number,
@@ -127,9 +126,6 @@ export class ApiError extends Error {
   ) {
     super(message ?? ApiError.describe(status, body));
     this.name = "ApiError";
-    if (this.offline && !this.requestId) {
-      this.localRequestId = recordBrowserIncident("browser.network");
-    }
   }
 
   /** True when the request failed before any HTTP answer (offline). */
@@ -177,8 +173,7 @@ export class ApiError extends Error {
     const body = this.body as { requestId?: unknown } | null;
     return (
       supportRequestId(this.responseRequestId) ??
-      supportRequestId(body?.requestId) ??
-      this.localRequestId
+      supportRequestId(body?.requestId)
     );
   }
 
@@ -224,6 +219,9 @@ export interface ApiClientOptions {
 }
 
 interface RequestInitLike {
+  /** Opaque operation identity, kept off the wire. */
+  operation?: object;
+  section?: BrowserSection;
   method?: string;
   body?: unknown;
   /**
@@ -338,6 +336,27 @@ export class ApiClient {
    * and bounce the user back to the login screen.
    */
   private sessionEpoch = 0;
+  // Bounded by count and lifetime of this session. A resent command may be
+  // reconstructed from the queue, so object identity alone is insufficient.
+  private readonly commandOperations = new Map<string, object>();
+  private commandEpoch = 0;
+
+  private commandOperation(boardId: string, commandId: string): object {
+    if (this.commandEpoch !== this.sessionEpoch) {
+      this.commandOperations.clear();
+      this.commandEpoch = this.sessionEpoch;
+    }
+    const key = JSON.stringify([boardId, commandId]);
+    const prior = this.commandOperations.get(key);
+    if (prior) return prior;
+    const token = {};
+    if (this.commandOperations.size >= 64) {
+      const oldest = this.commandOperations.keys().next().value;
+      if (oldest !== undefined) this.commandOperations.delete(oldest);
+    }
+    this.commandOperations.set(key, token);
+    return token;
+  }
   /**
    * True while a master "view as" session is active (TASK-85). A refresh
    * would send the *master's* httpOnly cookie and silently upgrade the tab
@@ -384,6 +403,7 @@ export class ApiClient {
   ): Promise<AuthResponseDto> {
     return withInteractiveAuthLock(async () => {
       const response = await this.request<AuthResponseDto>("/auth/register", {
+        section: "auth",
         method: "POST",
         body: { email, password, displayName },
         auth: false,
@@ -399,6 +419,7 @@ export class ApiClient {
   async login(email: string, password: string): Promise<AuthResponseDto> {
     return withInteractiveAuthLock(async () => {
       const response = await this.request<AuthResponseDto>("/auth/login", {
+        section: "auth",
         method: "POST",
         body: { email, password },
         auth: false,
@@ -412,6 +433,7 @@ export class ApiClient {
 
   async requestPasswordReset(email: string): Promise<void> {
     await this.request("/auth/password/reset/request", {
+      section: "auth",
       method: "POST",
       body: { email },
       auth: false,
@@ -424,6 +446,7 @@ export class ApiClient {
     newPassword: string,
   ): Promise<void> {
     await this.request("/auth/password/reset/confirm", {
+      section: "auth",
       method: "POST",
       body: { email, code, newPassword },
       auth: false,
@@ -502,11 +525,13 @@ export class ApiClient {
    * sign-in screen should render. A failure means "no buttons", never an
    * error state: password login must stay fully functional without it.
    */
-  async listOAuthProviders(): Promise<AuthOAuthProvidersResponse> {
+  async listOAuthProviders(
+    section?: "auth" | "account",
+  ): Promise<AuthOAuthProvidersResponse> {
     try {
       const body = await this.request<AuthOAuthProvidersResponse>(
         "/auth/oauth/providers",
-        { auth: false },
+        { auth: false, section },
       );
       // Defensive against a newer/older backend that answers differently.
       return {
@@ -539,10 +564,11 @@ export class ApiClient {
    * login must never depend on this call, and the server still enforces the
    * flag, so a false positive only shows a form that would then 403.
    */
-  async authConfig(): Promise<AuthConfigResponse> {
+  async authConfig(section?: "auth"): Promise<AuthConfigResponse> {
     try {
       const body = await this.request<AuthConfigResponse>("/auth/config", {
         auth: false,
+        section,
       });
       return {
         allowRegistration: body?.allowRegistration !== false,
@@ -591,7 +617,7 @@ export class ApiClient {
     const response = await this.requestRaw(
       `/users/me/export/${encodeURIComponent(exportId)}/download`,
     );
-    return response.blob().catch(() => {
+    return readBody(response, "blob").catch(() => {
       throw new ApiError(
         0,
         null,
@@ -623,6 +649,7 @@ export class ApiClient {
   /** `PATCH /users/me` — display name / avatar color (TASK-36.1). */
   updateProfile(patch: UpdateProfileRequest): Promise<AuthUserDto> {
     return this.request<AuthUserDto>("/users/me", {
+      section: "account",
       method: "PATCH",
       body: patch,
     });
@@ -652,6 +679,7 @@ export class ApiClient {
     oauthProof?: string,
   ): Promise<{ status: "ok" }> {
     return this.request<{ status: "ok" }>("/auth/password", {
+      section: "account",
       method: "POST",
       body: {
         currentPassword,
@@ -668,6 +696,7 @@ export class ApiClient {
    */
   verifyEmail(code: string): Promise<{ user: AuthUserDto }> {
     return this.request<{ user: AuthUserDto }>("/auth/verify-email", {
+      section: "auth",
       method: "POST",
       body: { code },
     });
@@ -681,6 +710,7 @@ export class ApiClient {
     return this.request<{ expiresAt: number; queued: boolean }>(
       "/auth/verify-email/resend",
       {
+        section: "auth",
         method: "POST",
         body: {},
       },
@@ -979,7 +1009,7 @@ export class ApiClient {
   getTransientRefreshError(): ApiError | null {
     switch (this.refreshFailure) {
       case "offline":
-        return new ApiError(0, null);
+        return new ApiError(0, null, undefined, false, this.refreshRequestId);
       case "server":
         return new ApiError(503, null, undefined, false, this.refreshRequestId);
       case "rateLimited":
@@ -1002,16 +1032,18 @@ export class ApiClient {
    * asks precisely to learn whether a session exists, and the login screen
    * is the answer, not an error).
    */
-  refreshSession(): Promise<AuthResponseDto | null> {
+  refreshSession(operation?: object): Promise<AuthResponseDto | null> {
     if (this.refreshPromise === null) {
-      this.refreshPromise = this.runRefresh().finally(() => {
+      this.refreshPromise = this.runRefresh(operation).finally(() => {
         this.refreshPromise = null;
       });
     }
     return this.refreshPromise;
   }
 
-  private async runRefresh(): Promise<AuthResponseDto | null> {
+  private async runRefresh(
+    operation?: object,
+  ): Promise<AuthResponseDto | null> {
     this.refreshFailure = null;
     this.refreshRequestId = undefined;
     // A view-as tab must never rotate into the master session (TASK-85).
@@ -1023,6 +1055,8 @@ export class ApiClient {
     try {
       const response = await withRefreshLock(() =>
         this.request<AuthResponseDto>("/auth/refresh", {
+          operation,
+          section: "auth",
           method: "POST",
           body: {},
           auth: false,
@@ -1064,9 +1098,11 @@ export class ApiClient {
       templateDate?: string;
       templateUtcOffsetMinutes?: number;
     },
+    operation?: object,
   ): Promise<BoardAggregate> {
     return this.requestIdempotent<BoardAggregate>("/boards", {
       method: "POST",
+      operation,
       body: { title, ...options },
       headers: { "Idempotency-Key": createId() },
     });
@@ -1077,10 +1113,14 @@ export class ApiClient {
    * `projection=full` for clients that declare the read model; internal
    * callers (admin, export, old-server fallback) ask for it here.
    */
-  getBoard(boardId: string): Promise<BoardAggregate> {
+  getBoard(boardId: string, operation?: object): Promise<BoardAggregate> {
     return this.request<BoardAggregate>(
       `/boards/${encodeURIComponent(boardId)}?projection=full`,
-      { headers: { "X-Janosik-Read-Model": "full" } },
+      {
+        operation,
+        section: "board",
+        headers: { "X-Janosik-Read-Model": "full" },
+      },
     );
   }
 
@@ -1091,10 +1131,15 @@ export class ApiClient {
    */
   async getBoardSnapshot(
     boardId: string,
+    operation?: object,
   ): Promise<{ board: BoardAggregate; seq: number }> {
     const { data, headers } = await this.requestWithHeaders<BoardAggregate>(
       `/boards/${encodeURIComponent(boardId)}?projection=full`,
-      { headers: { "X-Janosik-Read-Model": "full" } },
+      {
+        operation,
+        section: "board",
+        headers: { "X-Janosik-Read-Model": "full" },
+      },
     );
     const header = headers.get("X-Board-Seq");
     // No header = an older/proxied server with no baseline; a present but
@@ -1115,13 +1160,18 @@ export class ApiClient {
   getBoardSummary(
     boardId: string,
     opts: { limit?: number } = {},
+    operation?: object,
   ): Promise<BoardReadSummaryDto> {
     const params = new URLSearchParams();
     if (opts.limit !== undefined) params.set("limit", String(opts.limit));
     const query = params.toString();
     return this.request<BoardReadSummaryDto>(
       `/boards/${encodeURIComponent(boardId)}/summary${query === "" ? "" : `?${query}`}`,
-      { headers: { "X-Janosik-Read-Model": "v1" } },
+      {
+        operation,
+        section: "board",
+        headers: { "X-Janosik-Read-Model": "v1" },
+      },
     );
   }
 
@@ -1134,6 +1184,7 @@ export class ApiClient {
       cursor?: string;
       limit?: number;
     },
+    operation?: object,
   ): Promise<BoardCardPageDto> {
     const params = new URLSearchParams();
     if (opts.columnId !== undefined) params.set("columnId", opts.columnId);
@@ -1143,7 +1194,11 @@ export class ApiClient {
     const query = params.toString();
     return this.request<BoardCardPageDto>(
       `/boards/${encodeURIComponent(boardId)}/cards${query === "" ? "" : `?${query}`}`,
-      { headers: { "X-Janosik-Read-Model": "v1" } },
+      {
+        operation,
+        section: "board",
+        headers: { "X-Janosik-Read-Model": "v1" },
+      },
     );
   }
 
@@ -1187,10 +1242,15 @@ export class ApiClient {
   getBoardCardDetail(
     boardId: string,
     cardId: string,
+    operation?: object,
   ): Promise<BoardCardDetailDto> {
     return this.request<BoardCardDetailDto>(
       `/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}`,
-      { headers: { "X-Janosik-Read-Model": "v1" } },
+      {
+        operation,
+        section: "board",
+        headers: { "X-Janosik-Read-Model": "v1" },
+      },
     );
   }
 
@@ -1264,7 +1324,7 @@ export class ApiClient {
     const response = await this.requestRaw(
       `/boards/${encodeURIComponent(boardId)}/export`,
     );
-    return response.text();
+    return readBody(response, "text");
   }
 
   /** `GET /boards/:id/deleted` — Recently deleted (TASK-177.7). */
@@ -1354,6 +1414,8 @@ export class ApiClient {
     return this.request<CommandResponse>(`/boards/${boardId}/commands`, {
       method: "POST",
       body: request,
+      operation: this.commandOperation(boardId, request.commandId),
+      section: "board",
       keepalive: bytes <= KEEPALIVE_MAX_BYTES,
     });
   }
@@ -1637,11 +1699,15 @@ export class ApiClient {
    * Fetch an attachment blob (binary — skips the JSON parse) so the caller
    * can save it; the endpoint sends `Content-Disposition: attachment`.
    */
-  async fetchAttachment(attachmentId: string): Promise<Blob> {
+  async fetchAttachment(
+    attachmentId: string,
+    operation?: object,
+  ): Promise<Blob> {
     const response = await this.requestRaw(
       `/attachments/${encodeURIComponent(attachmentId)}/content`,
+      operation,
     );
-    return response.blob().catch(() => {
+    return readBody(response, "blob").catch(() => {
       throw new ApiError(
         0,
         null,
@@ -1660,13 +1726,15 @@ export class ApiClient {
     attachmentId: string,
     kind: "thumbnail" | "poster",
   ): Promise<Blob> {
+    const operation = {};
     try {
       const response = await this.requestRaw(
         `/attachments/${encodeURIComponent(attachmentId)}/${kind}`,
+        operation,
       );
-      return await response.blob();
+      return await readBody(response, "blob");
     } catch {
-      return this.fetchAttachment(attachmentId);
+      return this.fetchAttachment(attachmentId, operation);
     }
   }
 
@@ -1675,6 +1743,7 @@ export class ApiClient {
     const form = new FormData();
     form.append("file", file, file.name);
     return this.request<AuthUserDto>("/users/me/avatar", {
+      section: "account",
       method: "PATCH",
       form,
     });
@@ -1691,7 +1760,7 @@ export class ApiClient {
     const response = await this.requestRaw(
       version ? `${base}?v=${encodeURIComponent(version)}` : base,
     );
-    return response.blob();
+    return readBody(response, "blob");
   }
 
   /** Newest-first history of one card (TASK-28 feed, diffs TASK-37). */
@@ -1858,7 +1927,10 @@ export class ApiClient {
    * 401-refresh-retry, but the response body is handed over untouched
    * instead of being parsed as JSON.
    */
-  private async requestRaw(path: string): Promise<Response> {
+  private async requestRaw(
+    path: string,
+    operation: object = {},
+  ): Promise<Response> {
     const send = (): Promise<Response> => {
       const base = this.options.baseUrl ?? apiBaseUrl();
       const headers: Record<string, string> = {};
@@ -1866,10 +1938,14 @@ export class ApiClient {
         headers.Authorization = `Bearer ${this.accessToken}`;
       }
       const fetchImpl = this.options.fetchImpl ?? fetch;
-      return fetchImpl(`${base}${path}`, {
-        headers,
-        credentials: "include",
-      });
+      return clientFetch(
+        `${base}${path}`,
+        {
+          headers,
+          credentials: "include",
+        },
+        { operation, requestType: "file", fetchImpl },
+      );
     };
     try {
       let response = await send();
@@ -1881,7 +1957,7 @@ export class ApiClient {
           this.onAuthLost?.();
           throw new ApiError(401, null);
         }
-        const restored = await this.refreshSession();
+        const restored = await this.refreshSession(operation);
         if (restored !== null || this.accessToken !== null) {
           response = await send();
         } else {
@@ -1901,7 +1977,7 @@ export class ApiClient {
       return response;
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      throw new ApiError(0, null);
+      throw new ApiError(0, null, undefined, false, failureCode(error));
     }
   }
 
@@ -1925,7 +2001,7 @@ export class ApiClient {
           this.onAuthLost?.();
           throw error;
         }
-        const restored = await this.refreshSession();
+        const restored = await this.refreshSession(init.operation ?? init);
         // `null` with a token present means the refresh was superseded by a
         // login/register (see `sessionEpoch`) — retry with that token.
         if (restored !== null || this.accessToken !== null) {
@@ -1959,15 +2035,24 @@ export class ApiClient {
     // treating the former as "offline" (TASK-86).
     let pending: Promise<Response>;
     try {
-      pending = fetchImpl(`${base}${path}`, {
-        method: init.method ?? "GET",
-        headers,
-        body:
-          init.form ??
-          (init.body === undefined ? undefined : JSON.stringify(init.body)),
-        credentials: "include",
-        keepalive: init.keepalive === true,
-      });
+      pending = clientFetch(
+        `${base}${path}`,
+        {
+          method: init.method ?? "GET",
+          headers,
+          body:
+            init.form ??
+            (init.body === undefined ? undefined : JSON.stringify(init.body)),
+          credentials: "include",
+          keepalive: init.keepalive === true,
+        },
+        {
+          fetchImpl,
+          operation: init.operation ?? init,
+          section: init.section,
+          requestType: init.form ? "file" : "json",
+        },
+      );
     } catch (error) {
       throw new ApiError(
         0,
@@ -1979,20 +2064,20 @@ export class ApiClient {
     let response: Response;
     try {
       response = await pending;
-    } catch {
-      throw new ApiError(0, null);
+    } catch (error) {
+      throw new ApiError(0, null, undefined, false, failureCode(error));
     }
 
     let text: string;
     try {
-      text = await response.text();
-    } catch {
+      text = await readBody(response, "text");
+    } catch (error) {
       throw new ApiError(
         0,
         null,
         undefined,
         false,
-        response.headers.get("x-request-id"),
+        response.headers.get("x-request-id") ?? failureCode(error),
       );
     }
     let parsed: unknown = undefined;

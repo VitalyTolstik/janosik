@@ -117,7 +117,7 @@ export class DeletedItemsService {
           isInline: false,
           descriptionEmbed: false,
           descriptionDetached: false,
-          card: { deletedAt: null, column: { deletedAt: null } },
+          card: { deletedAt: null, column: { boardId, deletedAt: null } },
         },
         select: {
           id: true,

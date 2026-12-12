@@ -16,6 +16,7 @@ import {
 } from "node:http";
 import { isIP, type AddressInfo } from "node:net";
 
+import { supportRequestId } from "@janosik/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   CancelledNotificationSchema,
@@ -39,7 +40,9 @@ import type { GatewayConfig } from "./http-config.js";
 import type { Logger } from "./http-log.js";
 import {
   ToolTracker,
+  httpLevel,
   installToolTracking,
+  recordMessage,
   toolRequestContext,
 } from "./http-tool-lifecycle.js";
 import {
@@ -377,6 +380,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
   let closePromise: Promise<void> | null = null;
   let readinessCache: { at: number; ok: boolean } | null = null;
   let readinessInFlight: Promise<boolean> | null = null;
+  let dependencyDown = false;
 
   function originAllowed(origin: string | undefined): boolean {
     if (origin === undefined || origin === "") return true;
@@ -396,7 +400,66 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     };
   }
 
-  async function runReadinessProbe(): Promise<boolean> {
+  /** Log each actual fetch once, even if a single flight has many waiters. */
+  async function probeApi(
+    url: string,
+    options: RequestInit,
+    requestId: string,
+    stage: "readiness" | "authentication",
+    attempt = 1,
+  ): Promise<Response> {
+    const started = Date.now();
+    let response: Response | undefined;
+    const attemptId = randomUUID();
+    try {
+      response = await fetchImpl(url, options);
+      return response;
+    } finally {
+      const code = response
+        ? response.status === 429
+          ? "rate_limited"
+          : undefined
+        : options.signal?.aborted
+          ? "gateway_timeout"
+          : "network_error";
+      logger[response ? httpLevel(response.status, code) : "error"](
+        "upstream_response",
+        {
+          requestId,
+          upstreamRequestId: supportRequestId(
+            response?.headers.get("x-request-id"),
+          ),
+          status: response?.status,
+          code,
+          durationMs: Date.now() - started,
+          context: {
+            transport: "http",
+            stage,
+            attempt,
+            mode: "read",
+            operationId: requestId,
+            attemptId,
+            protocol: "http",
+            dependency: "api",
+            maxAttempts:
+              stage === "readiness" ? 1 : config.authValidationAttempts,
+            timeoutMs:
+              stage === "readiness"
+                ? config.readinessTimeoutMs
+                : config.authValidateTimeoutMs,
+            response: response ? "complete" : "failed",
+            result: response
+              ? undefined
+              : options.signal?.aborted
+                ? "timeout"
+                : "no_response",
+          },
+        },
+      );
+    }
+  }
+
+  async function runReadinessProbe(requestId: string): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(),
@@ -405,12 +468,17 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     timer.unref?.();
     let ok = false;
     try {
-      const response = await fetchImpl(config.readinessUrl, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        redirect: "manual",
-        signal: controller.signal,
-      });
+      const response = await probeApi(
+        config.readinessUrl,
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          redirect: "manual",
+          signal: controller.signal,
+        },
+        requestId,
+        "readiness",
+      );
       ok = response.ok;
       await response.body?.cancel().catch(() => undefined);
     } catch {
@@ -423,18 +491,17 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
   }
 
   /** One upstream probe at a time, shared by concurrent `/ready` callers. */
-  async function probeReadiness(force = false): Promise<boolean> {
+  async function probeReadiness(requestId: string): Promise<boolean> {
     if (closing) return false;
     const now = Date.now();
     if (
-      !force &&
       readinessCache !== null &&
       now - readinessCache.at < config.readinessCacheMs
     ) {
       return readinessCache.ok;
     }
     if (readinessInFlight !== null) return readinessInFlight;
-    const probe = runReadinessProbe();
+    const probe = runReadinessProbe(requestId);
     readinessInFlight = probe;
     try {
       return await probe;
@@ -522,7 +589,11 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
    * a cheap read (`/api/v1/auth/me`) and prevents fabricated keys from
    * consuming the global session pool. The token itself is never logged.
    */
-  async function validateTokenOnce(token: string): Promise<TokenValidation> {
+  async function validateTokenOnce(
+    token: string,
+    requestId: string,
+    attempt: number,
+  ): Promise<TokenValidation> {
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(),
@@ -530,15 +601,21 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     );
     timer.unref?.();
     try {
-      const response = await fetchImpl(config.authValidateUrl, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
+      const response = await probeApi(
+        config.authValidateUrl,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+          redirect: "manual",
+          signal: controller.signal,
         },
-        redirect: "manual",
-        signal: controller.signal,
-      });
+        requestId,
+        "authentication",
+        attempt,
+      );
       const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
       await response.body?.cancel().catch(() => undefined);
       if (response.ok) return { ok: true };
@@ -572,8 +649,9 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
   /** One or two bounded retries, honouring a small API `Retry-After`. */
   async function validateTokenWithRetry(
     token: string,
+    requestId: string,
   ): Promise<TokenValidation> {
-    let result = await validateTokenOnce(token);
+    let result = await validateTokenOnce(token, requestId, 1);
     for (
       let attempt = 1;
       attempt < config.authValidationAttempts;
@@ -583,7 +661,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
       const delayMs = Math.max(0, (result.retryAfter ?? 0) * 1_000);
       if (delayMs > config.authValidationMaxDelayMs) return result;
       if (delayMs > 0) await sleep(delayMs);
-      result = await validateTokenOnce(token);
+      result = await validateTokenOnce(token, requestId, attempt + 1);
     }
     return result;
   }
@@ -594,7 +672,25 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     const started = Date.now();
     const method = req.method ?? "GET";
     const path = pathnameOf(req.url);
-    let logLevel: "debug" | "info" | "warn" = "info";
+    // A client may disconnect after uploading a complete request. Capture the
+    // real transfer boundary even if the SDK keeps the tool alive afterwards.
+    const transfer = new Promise<{
+      finished: boolean;
+      status?: number;
+      durationMs: number;
+    }>((resolve) => {
+      const settle = () => {
+        res.off("finish", settle);
+        res.off("close", settle);
+        resolve({
+          finished: res.writableFinished,
+          status: res.headersSent ? res.statusCode : undefined,
+          durationMs: Date.now() - started,
+        });
+      };
+      res.once("finish", settle);
+      res.once("close", settle);
+    });
     let logCode: string | undefined;
 
     try {
@@ -602,7 +698,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         throw new GatewayHttpError(400, "bad_request", "Invalid request URL.");
       }
       if (path === "/health") {
-        logLevel = "debug";
         if (method !== "GET") {
           sendJson(
             res,
@@ -612,6 +707,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           );
           return;
         }
+        if (closing) logCode = "shutting_down";
         sendJson(
           res,
           closing ? 503 : 200,
@@ -639,7 +735,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         return;
       }
       if (path === "/ready") {
-        logLevel = "debug";
         if (method !== "GET") {
           sendJson(
             res,
@@ -649,8 +744,18 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           );
           return;
         }
-        const upstreamReady = await probeReadiness();
+        const upstreamReady = await probeReadiness(requestId);
         const ready = upstreamReady && !closing;
+        if (closing) {
+          logCode = "shutting_down";
+        } else {
+          if (!ready)
+            logCode = dependencyDown
+              ? "service_unavailable"
+              : "dependency_unavailable";
+          else if (dependencyDown) logCode = "dependency_recovered";
+          dependencyDown = !ready;
+        }
         sendJson(
           res,
           ready ? 200 : 503,
@@ -668,7 +773,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
       }
       const origin = headerString(req.headers.origin);
       if (!originAllowed(origin)) {
-        logLevel = "warn";
         logger.warn("origin_rejected", { requestId, origin: "present" });
         throw new GatewayHttpError(
           403,
@@ -721,7 +825,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
 
       const token = bearerToken(req.headers.authorization);
       if (token === null) {
-        logLevel = "warn";
         logger.warn("auth_failed", {
           requestId,
           reason:
@@ -755,8 +858,8 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         // `/auth/me`.
         const tokenHash = fingerprintToken(token);
         if (!manager.hasCapacity()) {
-          logLevel = "warn";
           logger.warn("session_limit_reached", { requestId, scope: "global" });
+          logCode = "session_limit";
           sessionLimitResponse(res, "session_limit");
           return;
         }
@@ -764,11 +867,11 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           config.maxSessionsPerToken > 0 &&
           manager.countForToken(tokenHash) >= config.maxSessionsPerToken
         ) {
-          logLevel = "warn";
           logger.warn("session_limit_reached", {
             requestId,
             scope: "token",
           });
+          logCode = "token_limit";
           sessionLimitResponse(res, "token_limit");
           return;
         }
@@ -780,7 +883,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           const ipDecision = ipInitLimiter?.take(ipAddress);
           if (ipDecision !== undefined && !ipDecision.ok) {
             bodySlot.release();
-            logLevel = "warn";
             logger.warn("initialize_rate_limited", { requestId, scope: "ip" });
             initializeRateLimited(res, ipDecision.retryAfterSeconds);
             return;
@@ -788,7 +890,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           const tokenDecision = tokenInitLimiter?.take(tokenHash);
           if (tokenDecision !== undefined && !tokenDecision.ok) {
             bodySlot.release();
-            logLevel = "warn";
             logger.warn("initialize_rate_limited", {
               requestId,
               scope: "token",
@@ -798,7 +899,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           }
           if (negativeTokens.has(tokenHash)) {
             bodySlot.release();
-            logLevel = "warn";
             logger.warn("auth_validation_cached", { requestId });
             unauthorized(res);
             return;
@@ -826,10 +926,11 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
             );
           }
 
+          recordMessage(logger, body, requestId);
           let validation: TokenValidation;
           try {
             validation = await authValidation.run(tokenHash, async () => {
-              const result = await validateTokenWithRetry(token);
+              const result = await validateTokenWithRetry(token, requestId);
               if (!result.ok && result.reason === "invalid") {
                 negativeTokens.set(tokenHash);
               }
@@ -837,7 +938,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
             });
           } catch (error) {
             if (!(error instanceof SingleFlightCapacityError)) throw error;
-            logLevel = "warn";
             logger.warn("auth_validation_busy", { requestId });
             throw new GatewayHttpError(
               503,
@@ -847,7 +947,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
             );
           }
           if (!validation.ok) {
-            logLevel = "warn";
             logger.warn("auth_validation_failed", {
               requestId,
               reason: validation.reason,
@@ -882,9 +981,8 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
               { "Retry-After": retryAfter },
             );
           }
-          const opened = await manager.open(token);
+          const opened = await manager.open(token, requestId);
           if (!opened.ok) {
-            logLevel = "warn";
             if (opened.reason === "closed") {
               throw new GatewayHttpError(
                 503,
@@ -893,6 +991,7 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
                 { "Retry-After": RETRY_AFTER_SHUTDOWN },
               );
             }
+            logCode = opened.reason;
             sessionLimitResponse(res, opened.reason);
             return;
           }
@@ -931,7 +1030,6 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
       }
       session = found;
       if (!sessionMatchesToken(session, token)) {
-        logLevel = "warn";
         logger.warn("session_token_mismatch", { requestId });
         throw new GatewayHttpError(
           403,
@@ -993,21 +1091,8 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
           );
         }
         if (method === "POST") {
-          const tracker = new ToolTracker(
-            (headers, status, owner) => {
-              const upstreamRequestId = headers.get("x-request-id");
-              if (!upstreamRequestId) return;
-              logger.info(tracker.toolName ?? "upstream_response", {
-                requestId,
-                upstreamRequestId,
-                journalOwner: owner,
-                runId: headers.get("x-run-id") ?? undefined,
-                status,
-              });
-            },
-            requestId,
-            logger,
-          );
+          recordMessage(logger, body, requestId, session.server);
+          const tracker = new ToolTracker(requestId, logger, "http");
           await toolRequestContext.run(tracker, async () => {
             try {
               await session.transport.handleRequest(req, res, body);
@@ -1039,14 +1124,17 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         res.statusCode < 300 &&
         !session.closed
       ) {
-        await manager.close(session, "client_delete");
+        await manager.close(session, "client_delete", requestId);
       }
     } catch (error) {
       if (
         error instanceof ClientBodyAbortError ||
         error instanceof BodyReadTimeoutError
       ) {
-        logLevel = "debug";
+        logCode =
+          error instanceof ClientBodyAbortError
+            ? "client_disconnected"
+            : "request_timeout";
         if (error instanceof ClientBodyAbortError) {
           logger.debug("body_read_aborted", { requestId });
         }
@@ -1086,21 +1174,45 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
         });
       }
     } finally {
-      if (!res.headersSent && !res.writableEnded) {
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
         res.end();
       }
-      logger[logLevel]("http_request", {
+      const { finished, status, durationMs } = await transfer;
+      if (!finished) logCode ??= "client_disconnected";
+      if (status === 401) logCode ??= "unauthorized";
+      if (status === 405) logCode ??= "method_not_allowed";
+      if (status === 429) logCode ??= "rate_limited";
+      const event =
+        path === "/ready"
+          ? "mcp_ready"
+          : path === "/health"
+            ? "mcp_health"
+            : "http_request";
+      const level =
+        status === undefined || (!finished && status < 500)
+          ? "warn"
+          : httpLevel(status, logCode);
+      logger[level](event, {
         requestId,
         method: MCP_METHODS.has(method) ? method : "other",
         route:
           path === config.path
             ? "mcp"
-            : path === "/health" || path === "/ready"
-              ? "health"
-              : "other",
-        status: res.statusCode,
+            : event === "http_request"
+              ? "other"
+              : "health",
+        context: {
+          transport: "http",
+          stage: "gateway",
+          response: finished
+            ? "complete"
+            : logCode === "client_disconnected"
+              ? "disconnected"
+              : "failed",
+        },
+        status,
         code: logCode,
-        durationMs: Date.now() - started,
+        durationMs,
       });
     }
   }
@@ -1126,6 +1238,12 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
   });
   server.on("clientError", (_error, socket) => {
     if (socket.writable) {
+      logger.warn("http_request", {
+        requestId: randomUUID(),
+        status: 400,
+        code: "bad_request",
+        context: { transport: "http", stage: "gateway" },
+      });
       socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
     }
   });

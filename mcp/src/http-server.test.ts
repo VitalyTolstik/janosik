@@ -47,6 +47,7 @@ interface Upstream {
   url: string;
   calls: UpstreamCall[];
   ready: boolean;
+  boardStatuses: number[];
   readyCalls: number;
   readyDelayMs: number;
   onReadyWorkClose?: () => void;
@@ -87,6 +88,7 @@ async function startUpstream(): Promise<Upstream> {
     url: "",
     calls: [],
     ready: true,
+    boardStatuses: [],
     readyCalls: 0,
     readyDelayMs: 0,
     authCalls: 0,
@@ -97,6 +99,7 @@ async function startUpstream(): Promise<Upstream> {
     const path = new URL(req.url ?? "/", "http://upstream.invalid").pathname;
     const authorization = req.headers.authorization;
     state.calls.push({ method: req.method ?? "GET", path, authorization });
+    res.setHeader("x-request-id", "api-" + state.calls.length);
     if (path === "/api/v1/health/ready") {
       state.readyCalls += 1;
       const respond = () =>
@@ -160,6 +163,11 @@ async function startUpstream(): Promise<Upstream> {
       return;
     }
     if (path === "/api/v1/boards" && req.method === "GET") {
+      const status = state.boardStatuses.shift();
+      if (status && status >= 400) {
+        json(res, status, { message: "private" });
+        return;
+      }
       const title =
         authorization === `Bearer ${ALPHA}`
           ? "Alpha board"
@@ -686,6 +694,140 @@ describe("MCP Streamable HTTP gateway", () => {
     });
   });
 
+  it("separates gateway, SDK, readiness and all API attempts by support code", async () => {
+    const upstream = await startUpstream();
+    cleanup.push(() => upstream.close());
+    const running = await startGateway(upstream);
+    const rows = (headers: Headers) =>
+      running.logs
+        .map((line) => JSON.parse(line))
+        .filter((row) => row.requestId === headers.get("x-request-id"));
+    for (const [ready, level, code] of [
+      [true, "info", undefined],
+      [false, "error", "dependency_unavailable"],
+      [true, "info", "dependency_recovered"],
+    ] as const) {
+      upstream.ready = ready;
+      const response = await fetch(running.url + "/ready");
+      await response.json();
+      const events = rows(response.headers);
+      expect(events).toMatchObject([
+        {
+          event: "upstream_response",
+          level,
+          status: response.status,
+          context: { stage: "readiness" },
+        },
+        {
+          event: "mcp_ready",
+          level,
+          status: response.status,
+          context: { stage: "gateway" },
+        },
+      ]);
+      expect(events[1].code).toBe(code);
+    }
+    const missing = await fetch(running.url + "/private");
+    await missing.json();
+    expect(rows(missing.headers)).toMatchObject([
+      { level: "warn", status: 404, code: "not_found" },
+    ]);
+
+    const token = "jnk_retry_secret";
+    const { sessionId, response } = await initializeRaw(running, token);
+    expect(
+      rows(response.headers).filter((row) => row.event === "upstream_response"),
+    ).toMatchObject([
+      {
+        status: 429,
+        level: "warn",
+        context: { stage: "authentication", attempt: 1 },
+      },
+      {
+        status: 200,
+        level: "info",
+        context: { stage: "authentication", attempt: 2 },
+      },
+    ]);
+    const call = (
+      id: number,
+      name: string,
+      args: Record<string, unknown> = {},
+    ) =>
+      rpc(
+        running,
+        token,
+        {
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: args },
+        },
+        sessionId,
+      );
+    for (const [name, args, code] of [
+      [
+        "janosik_get_board",
+        { boardId: "private", cursor: "private" },
+        "invalid_cursor",
+      ],
+      [
+        "janosik_plan_changes",
+        {
+          boardId: "private",
+          previewId: "cb66860a-ff19-4186-8ca1-39fc16871b8b",
+          section: "commands",
+        },
+        "preview_unavailable",
+      ],
+      ["private_unknown_tool", {}, "unknown_tool"],
+    ] as const) {
+      const local = await call(4, name, args);
+      expect(rows(local.headers)).toMatchObject([
+        { event: "mcp_call", context: { transport: "http", stage: "message" } },
+        { code, level: "warn", context: { stage: "sdk", current: 0 } },
+        { event: "http_request", status: 200 },
+      ]);
+    }
+    upstream.boardStatuses.push(404, 500, 429, 200);
+    for (const [status, level] of [
+      [404, "warn"],
+      [500, "error"],
+      [429, "warn"],
+    ] as const) {
+      const result = await call(status, "janosik_list_boards");
+      expect(toolResult(result)._meta).toMatchObject({
+        "janosik/requestId": result.headers.get("x-request-id"),
+      });
+      const events = rows(result.headers);
+      expect(events[1]).toMatchObject({
+        status,
+        level,
+        event: "upstream_response",
+        upstreamRequestId: expect.stringMatching(/^api-/),
+        context: { stage: "api", tool: "janosik_list_boards", attempt: 1 },
+      });
+      if (status === 429) {
+        expect(events[2]).toMatchObject({
+          level: "info",
+          status: 200,
+          context: { attempt: 2 },
+        });
+        expect(events[3]).toMatchObject({
+          code: "tool_completed",
+          context: { stage: "sdk", current: 2 },
+        });
+      }
+      expect(events.at(-1)).toMatchObject({
+        event: "http_request",
+        status: 200,
+        level: "info",
+      });
+    }
+    expect(running.logs.join("")).not.toContain("private");
+    expect(running.logs.join("")).not.toContain(sessionId);
+  });
+
   it("works with the official Streamable HTTP client", async () => {
     const upstream = await startUpstream();
     cleanup.push(() => upstream.close());
@@ -975,6 +1117,31 @@ describe("MCP Streamable HTTP gateway", () => {
       sessionId,
     );
     expect(recovered.status).toBe(200);
+    const disconnected = running.logs
+      .map((line) => JSON.parse(line))
+      .filter(
+        (row) =>
+          row.event === "http_request" && row.code === "client_disconnected",
+      );
+    expect(disconnected).toHaveLength(12);
+    expect(new Set(disconnected.map((row) => row.requestId)).size).toBe(12);
+    for (const row of disconnected) {
+      expect(row).toMatchObject({
+        level: "warn",
+        context: { stage: "gateway", response: "disconnected" },
+      });
+      // This test uses the SDK's SSE transport, which writes the status first.
+      expect(row.status).toBe(200);
+    }
+    const completed = running.logs
+      .map((line) => JSON.parse(line))
+      .filter(
+        (row) =>
+          row.event === "tool.slow_abort" && row.code === "tool_completed",
+      );
+    expect(new Set(completed.map((row) => row.requestId))).toEqual(
+      new Set(disconnected.map((row) => row.requestId)),
+    );
   });
 
   it("reserves the session body gate from a cross-IP initialize flood", async () => {
@@ -1183,7 +1350,24 @@ describe("MCP Streamable HTTP gateway", () => {
     );
     expect(cancellation.status).toBe(202);
     await vi.waitFor(() => expect(upstreamClosed).toBe(true));
-    expect((await pending).events).toEqual([]);
+    const cancelled = await pending;
+    expect(cancelled.events).toEqual([]);
+    const logged = running.logs.map((line) => JSON.parse(line));
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        requestId: cancellation.headers.get("x-request-id"),
+        event: "mcp_cancel",
+        upstreamRequestId: cancelled.headers.get("x-request-id"),
+      }),
+    );
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        requestId: cancelled.headers.get("x-request-id"),
+        event: "tool.janosik_wait_for_work",
+        code: "tool_cancelled",
+      }),
+    );
+    expect(running.logs.join("")).not.toContain("Test cancelled the wait");
     await waitForBodyReads(running, (stats) => stats.session.active === 0);
   });
 
