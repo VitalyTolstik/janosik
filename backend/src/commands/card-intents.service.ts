@@ -1,6 +1,10 @@
 import { replayCommand, commitCommandBatch } from "@/common/journal-commands";
 import { currentJournalCapture } from "@/common/request-context";
-import { JournalLinks, storedCommandLinks } from "@/common/journal-entities";
+import {
+  JournalLinks,
+  storedCommandLinks,
+  noteEntity,
+} from "@/common/journal-entities";
 import {
   BadRequestException,
   ConflictException,
@@ -262,6 +266,7 @@ export class CardIntentsService {
     });
     const card = loaded.cards[0];
     if (card === undefined) throw new NotFoundException("Card not found");
+    noteEntity("card", card.id, "target", boardId, card.issueKey ?? undefined);
     const archived = aggregateArchived(loaded.board, cardId);
     const source = loaded.board.columns.find((column) =>
       column.cardIds.includes(cardId),
@@ -364,6 +369,7 @@ export class CardIntentsService {
     const loaded = await this.load(boardId, cardId, {});
     const card = loaded.cards[0];
     if (card === undefined) throw new NotFoundException("Card not found");
+    noteEntity("card", card.id, "target", boardId, card.issueKey ?? undefined);
     if (
       dto.expectedDescription !== undefined &&
       (card.description ?? "") !== dto.expectedDescription

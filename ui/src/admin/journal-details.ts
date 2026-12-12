@@ -3,7 +3,7 @@ import {
   JOURNAL_CHECK_KINDS,
   JOURNAL_STEP_CHECKS_LIMIT,
   type JournalVersionCheck,
-  JOURNAL_ROUTES,
+  isJournalRoute,
   journalFacts,
   isBoardActionType,
   type JournalStep,
@@ -15,7 +15,6 @@ import {
   type JournalHistoryRecord,
 } from "@janosik/shared";
 
-const routes = new Set(JOURNAL_ROUTES);
 const objectId =
   /^(?:c[a-z0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|ref_[a-f0-9]{40})$/i;
 const issueKey = /^[A-Z0-9]{1,12}-[0-9]{1,18}$/;
@@ -157,7 +156,7 @@ export function historyOutcome(record: JournalRecord) {
 
 export function journalRoute(context?: JournalContext) {
   const route = context?.method + " " + context?.route;
-  return routes.has(route) ? route : undefined;
+  return isJournalRoute(context?.method, context?.route) ? route : undefined;
 }
 
 /** Never stringify a server DTO, even when copying just one half of a record. */

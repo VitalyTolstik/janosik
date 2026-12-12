@@ -5,14 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proxyEvents } from "../../log-journal/proxy.mjs";
 import { JournalStore } from "../../log-journal/store.mjs";
+import { createJournalAuthorization } from "../../log-journal/auth.mjs";
 import { createJournalServer } from "../../log-journal/server.mjs";
 
 if (!process.send) throw new Error("Run from the journal contract suite");
 const dir = mkdtempSync(join(tmpdir(), "janosik-journal-ci-"));
 const store = new JournalStore(dir);
-const server = createJournalServer(store);
+const files = Object.fromEntries(
+  ["write", "mcp", "read", "manage"].map((role) => [role, join(dir, role)]),
+);
+const server = createJournalServer(store, {
+  authorize: createJournalAuthorization(files),
+});
 server.listen(0, "127.0.0.1", () =>
-  process.send({ url: "http://127.0.0.1:" + server.address().port }),
+  process.send({ url: "http://127.0.0.1:" + server.address().port, files }),
 );
 // Only the datagram transport is bypassed. Use the live packet decoder
 // and per-proxy deduplication, then query the records over the read API.

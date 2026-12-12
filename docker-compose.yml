@@ -38,6 +38,7 @@ services:
     environment:
       NODE_ENV: production
       JANOSIK_JOURNAL_URL: http://log-journal:4318
+      JANOSIK_JOURNAL_HISTORY_BUDGET_MIB: ${JANOSIK_JOURNAL_HISTORY_BUDGET_MIB:-10240}
       JANOSIK_JOURNAL_WRITE_TOKEN_FILE: /data/journal-auth/write/token
       JANOSIK_JOURNAL_READ_TOKEN_FILE: /data/journal-auth/read/token
       JANOSIK_JOURNAL_MANAGE_TOKEN_FILE: /data/journal-auth/manage/token

@@ -4,7 +4,7 @@ import {
   finishCommand,
   noteCommandChecks,
   noteCommandSequence,
-  commitCommandBatch,
+  runCommandTransaction,
 } from "@/common/journal-commands";
 import { rememberRemoval, replayRemovals } from "@/common/journal-replay";
 import { currentJournalCapture } from "@/common/request-context";
@@ -949,7 +949,8 @@ export class CommandsService {
       options.run?.kind ?? (prepared.length > 1 ? "batch" : "single");
     const clientRunId = options.run?.clientRunId ?? options.clientRunId ?? null;
 
-    const applied = await this.boardWrite.run(
+    const applied = await runCommandTransaction(
+      this.boardWrite,
       boardId,
       async (
         tx,
@@ -1194,7 +1195,6 @@ export class CommandsService {
         const historyKey = requestKey();
         const original = running;
         const capture = currentJournalCapture();
-        if (capture) capture.steps.length = 0;
         const historyLinks = new JournalLinks();
         const removed = historyKey
           ? await replayRemovals(tx, boardId, existingRows)
@@ -1360,6 +1360,7 @@ export class CommandsService {
             tx,
             historyKey,
             historyLinks,
+            boardId,
             changed ? "changed" : fresh.length === 0 ? "replayed" : "accepted",
           );
         }
@@ -1441,7 +1442,6 @@ export class CommandsService {
       pauseGateFor(options.principal, attribution.agentSessionId),
     );
 
-    commitCommandBatch();
     // TASK-200.10: the transaction committed, so the final in-memory
     // aggregate is now the truth at `finalRevision`. Publish nothing before
     // this point: a failed batch throws above and never reaches the store.

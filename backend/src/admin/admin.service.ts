@@ -1,3 +1,5 @@
+import { BoardCascadeJournal } from "@/common/board-cascade-journal";
+import { lockAdmin, revokeAdminSessions } from "./admin-session";
 import { adminEntityKind, noteMembership } from "@/common/journal-domains";
 import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
@@ -783,14 +785,6 @@ export class AdminService {
       }
     }
 
-    if (dto.disabled === true) {
-      // Blocking is immediate: no live refresh token outlives the block.
-      await this.prisma.adminRefreshToken.updateMany({
-        where: { adminId: masterId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-    }
-
     const data: Prisma.AdminUserUpdateInput = {};
     if (dto.displayName !== undefined) data.displayName = dto.displayName;
     if (dto.disabled !== undefined) {
@@ -805,11 +799,21 @@ export class AdminService {
       data.failedLogins = 0;
       data.lockedUntil = null;
     }
+    // Take the account lock before revoking cookies, just like password reset.
     const updated =
       Object.keys(data).length > 0
-        ? await this.prisma.adminUser.update({
-            where: { id: masterId },
-            data,
+        ? await this.prisma.$transaction(async (tx) => {
+            const row = await tx.adminUser.update({
+              where: { id: masterId },
+              data,
+            });
+            if (dto.disabled === true) {
+              await tx.adminRefreshToken.updateMany({
+                where: { adminId: masterId, revokedAt: null },
+                data: { revokedAt: new Date() },
+              });
+            }
+            return row;
           })
         : target;
 
@@ -875,10 +879,7 @@ export class AdminService {
     if (!target) {
       throw new NotFoundException("Master account not found");
     }
-    const revoked = await this.prisma.adminRefreshToken.updateMany({
-      where: { adminId: masterId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    const revoked = await revokeAdminSessions(this.prisma, masterId);
     await this.audit(admin, "admin.sessions_revoked", "admin", masterId, {
       email: target.email,
       revoked: revoked.count,
@@ -1197,6 +1198,7 @@ export class AdminService {
           const card = await tx.card.findUnique({
             where: { id: action.cardId },
             select: {
+              issueKey: true,
               id: true,
               deletedAt: true,
               archivedAt: true,
@@ -1212,6 +1214,13 @@ export class AdminService {
           ) {
             throw new NotFoundException("Card not found");
           }
+          noteEntity(
+            "card",
+            card.id,
+            "target",
+            boardId,
+            card.issueKey ?? undefined,
+          );
           // Do not reject a soft-deleted source column here. DELETE_COLUMN
           // repoints archived cards to the board's internal soft-deleted
           // orphan column, and those cards must keep their field editing
@@ -2959,14 +2968,12 @@ export class AdminService {
         throw new ConflictException("The last owner cannot be demoted");
       }
     }
-    await this.prisma.$transaction([
-      // The account is going away, so its refresh tokens must go too — a
-      // revoke-only left rows that blocked the FK-bound delete (500).
-      this.prisma.adminRefreshToken.deleteMany({
-        where: { adminId: masterId },
-      }),
-      this.prisma.adminUser.delete({ where: { id: masterId } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize with issuance so no new cookie can block the FK delete.
+      await lockAdmin(tx, masterId);
+      await tx.adminRefreshToken.deleteMany({ where: { adminId: masterId } });
+      await tx.adminUser.delete({ where: { id: masterId } });
+    });
     await this.audit(admin, "user.demoted", "admin", masterId, {
       email: master.email,
     });
@@ -3394,7 +3401,8 @@ export class AdminService {
         // board went down carry a different stamp and stay deleted. Live
         // shares revoked by the board delete are revived; snapshot shares
         // were never touched.
-        await this.boardWrite.run(id, async (tx) => {
+        const cascade = await this.boardWrite.run(id, async (tx) => {
+          const journal = new BoardCascadeJournal(id);
           const board = await tx.board.findUnique({
             where: { id },
             select: { deletedAt: true },
@@ -3417,41 +3425,73 @@ export class AdminService {
           ) {
             await catchUpCardIssueKeys(tx, id);
           }
-          await tx.checklistItem.updateMany({
-            where: {
-              ...stale,
-              checklist: { card: { column: { boardId: id } } },
-            },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
-          await tx.checklist.updateMany({
-            where: { ...stale, card: { column: { boardId: id } } },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
-          await tx.cardLink.updateMany({
-            where: { boardId: id, ...stale },
-            data: { deletedAt: null },
-          });
-          await tx.card.updateMany({
-            where: { ...stale, column: { boardId: id } },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
-          await tx.column.updateMany({
-            where: { boardId: id, ...stale },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
-          await tx.label.updateMany({
-            where: { boardId: id, ...stale },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
-          await tx.epic.updateMany({
-            where: { boardId: id, ...stale },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
-          await tx.boardShare.updateMany({
-            where: { boardId: id, revokedAt: stamp },
-            data: { revokedAt: null },
-          });
+          journal.record(
+            "item",
+            await tx.checklistItem.updateManyAndReturn({
+              select: { id: true },
+              where: {
+                ...stale,
+                checklist: { card: { column: { boardId: id } } },
+              },
+              data: { deletedAt: null, version: { increment: 1 } },
+            }),
+          );
+          journal.record(
+            "checklist",
+            await tx.checklist.updateManyAndReturn({
+              select: { id: true },
+              where: { ...stale, card: { column: { boardId: id } } },
+              data: { deletedAt: null, version: { increment: 1 } },
+            }),
+          );
+          journal.record(
+            "link",
+            await tx.cardLink.updateManyAndReturn({
+              select: { id: true },
+              where: { boardId: id, ...stale },
+              data: { deletedAt: null },
+            }),
+          );
+          journal.record(
+            "card",
+            await tx.card.updateManyAndReturn({
+              select: { id: true, issueKey: true },
+              where: { ...stale, column: { boardId: id } },
+              data: { deletedAt: null, version: { increment: 1 } },
+            }),
+          );
+          journal.record(
+            "column",
+            await tx.column.updateManyAndReturn({
+              select: { id: true },
+              where: { boardId: id, ...stale },
+              data: { deletedAt: null, version: { increment: 1 } },
+            }),
+          );
+          journal.record(
+            "label",
+            await tx.label.updateManyAndReturn({
+              select: { id: true },
+              where: { boardId: id, ...stale },
+              data: { deletedAt: null, version: { increment: 1 } },
+            }),
+          );
+          journal.record(
+            "epic",
+            await tx.epic.updateManyAndReturn({
+              select: { id: true, issueNumber: true },
+              where: { boardId: id, ...stale },
+              data: { deletedAt: null, version: { increment: 1 } },
+            }),
+          );
+          journal.record(
+            "share",
+            await tx.boardShare.updateManyAndReturn({
+              select: { id: true },
+              where: { boardId: id, revokedAt: stamp },
+              data: { revokedAt: null },
+            }),
+          );
           // TASK-147 (B5): `RESTORE_CARD` drops an assignee who is no
           // longer an active member — a board restore must not resurrect
           // one either. One membership set, one bulk write (the restore
@@ -3472,7 +3512,9 @@ export class AdminService {
             where: { id },
             data: { deletedAt: null, version: { increment: 1 } },
           });
+          return journal;
         });
+        cascade.committed("restored");
         return;
       }
       case "cards": {
@@ -3625,6 +3667,7 @@ export class AdminService {
             where: { id, deletedAt: null },
             data: { deletedAt: when },
           });
+          if (updated.count) await deleteCommentMentionAttention(tx, id);
           return updated.count > 0;
         });
         if (removed) {

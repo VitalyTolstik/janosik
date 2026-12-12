@@ -237,14 +237,18 @@ export function commandLinks(
           !prev ||
           !next ||
           ("checklistId" in action && action.checklistId === check.id) ||
-          action.type === "RESTORE_CHECKLIST"
+          (action.type === "RESTORE_CHECKLIST" &&
+            (check.id === action.checklist.id ||
+              prev.checklists?.findIndex((list) => list.id === check.id) !==
+                next.checklists?.findIndex((list) => list.id === check.id)))
         ) {
           links.add("checklist", check.id, "parent", boardId);
           if (
             !prev ||
             !next ||
             action.type === "DELETE_CHECKLIST" ||
-            action.type === "RESTORE_CHECKLIST"
+            (action.type === "RESTORE_CHECKLIST" &&
+              action.checklist.id === check.id)
           )
             for (const item of check.items)
               links.add("item", item.id, "target", boardId);
@@ -391,6 +395,36 @@ const rootTypes: ReadonlyMap<string, Kind> = new Map([
   ["users/me/tokens", "token"],
 ]);
 
+/** Use the authenticated principal, even if a command executes as a board owner. */
+export function actorLinks(
+  links: JournalLinks,
+  req: LoggedRequest,
+  actor: Pick<RequestLogEntry, "actorType" | "actorId">,
+  board?: string,
+) {
+  links.add(
+    actor.actorType === "admin" ? "admin" : "user",
+    actor.actorId,
+    "actor",
+    board,
+  );
+  links.add("token", req.auth?.apiTokenId, "actor", board);
+  links.add(
+    "session",
+    req.agentSession?.id ?? req.auth?.agentSessionId,
+    "actor",
+    board,
+  );
+  if (req.auth?.impersonatedBy) links.add("user", req.user?.id, "scope", board);
+  links.add(
+    "session",
+    req.adminSession?.familyId ?? req.auth?.sessionFamilyId,
+    "actor",
+    board,
+  );
+  return actor.actorType;
+}
+
 export function requestLinks(
   req: LoggedRequest,
   entry: RequestLogEntry,
@@ -407,19 +441,8 @@ export function requestLinks(
     entry.status < 400 &&
     entry.code !== "client_disconnected" &&
     entry.code !== "transfer_failed";
-  links.add(
-    entry.actorType === "admin" ? "admin" : "user",
-    entry.actorId,
-    "actor",
-  );
+  actorLinks(links, req, entry, board);
   links.add("board", board, "scope", board);
-  links.add("token", req.auth?.apiTokenId, "actor");
-  links.add(
-    "session",
-    req.agentSession?.id ?? req.auth?.agentSessionId,
-    "actor",
-    board,
-  );
   if (!confirmed) {
     // A matched version comes from the authenticated server-side entity map.
     if (board && entry.context?.currentVersion !== undefined)
@@ -622,6 +645,49 @@ export function responseLinks(request: LoggedRequest, value: unknown) {
           result.add(kind, token.slice(pos + 1), "returned", board);
       }
     }
+  }
+  if (
+    route === "boards/:id/labels/:labelId/assignments" ||
+    route === "boards/:id/deleted"
+  ) {
+    if (
+      request.method !== "GET" ||
+      !board ||
+      (request.params?.id !== undefined && request.params.id !== board)
+    )
+      return result;
+    if (
+      route === "boards/:id/labels/:labelId/assignments" &&
+      Array.isArray(value)
+    ) {
+      for (const assignment of value) {
+        const row = object(assignment);
+        if (row && (row.boardId === undefined || row.boardId === board))
+          result.add("card", row.cardId, "returned", board);
+      }
+    }
+    if (route === "boards/:id/deleted") {
+      const items = object(value)?.items;
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          const row = object(item);
+          if (!row || (row.boardId !== undefined && row.boardId !== board))
+            continue;
+          const type = row.type;
+          if (
+            type === "cards" ||
+            type === "columns" ||
+            type === "comments" ||
+            type === "attachments"
+          ) {
+            result.add(collections[type]!, row.id, "returned", board);
+            if (type === "comments" || type === "attachments")
+              result.add("card", row.cardId, "parent", board);
+          }
+        }
+      }
+    }
+    return result;
   }
   if (route === "boards/:id/search/cards") {
     const results = Array.isArray(value) ? value : object(value)?.results;

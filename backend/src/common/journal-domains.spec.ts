@@ -259,6 +259,7 @@ describe("verified domain history", () => {
     });
     expect(JSON.stringify(log)).not.toContain("private");
     const acting = request("users/me");
+    acting.user = { id: "u" } as LoggedRequest["user"];
     acting.auth = {
       via: "jwt",
       impersonatedBy: "a",
@@ -267,15 +268,18 @@ describe("verified domain history", () => {
     const links = refsOf(
       requestLinks(
         acting,
-        { ...entry("users/me", 200), actorId: "u", actorType: "human" },
+        { ...entry("users/me", 200), actorId: "a", actorType: "admin" },
         new JournalLinks(),
       ),
     );
-    expect(links.map((r) => r.kind).sort()).toEqual([
-      "admin",
-      "session",
-      "user",
-    ]);
+    expect(links).toHaveLength(3);
+    expect(links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "admin", role: "actor" }),
+        expect.objectContaining({ kind: "session", role: "actor" }),
+        expect.objectContaining({ kind: "user", role: "scope" }),
+      ]),
+    );
   });
 
   it("does not identify the owner of a submitted email address on a refused login", async () => {

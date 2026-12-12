@@ -989,10 +989,11 @@ export class AdminApiClient {
     segmentMiB: number,
     expectedSegmentMiB: number,
     operationId: string,
+    expectedRevision?: string,
   ): Promise<{ ok: true }> {
     return this.request("/admin/observability/logs/retention", {
       method: "PUT",
-      body: { segmentMiB, expectedSegmentMiB, operationId },
+      body: { segmentMiB, expectedSegmentMiB, operationId, expectedRevision },
     });
   }
 

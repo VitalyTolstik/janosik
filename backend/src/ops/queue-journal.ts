@@ -204,6 +204,10 @@ export function recordJob(
           ? "request"
           : "scheduler"),
   };
+  if (queue === "exports") {
+    const actor = trace.refs?.find((ref) => ref.role === "actor");
+    if (actor) context.actor = actor.kind === "admin" ? "admin" : "human";
+  }
   if (code === "job_skipped" || code === "job_duplicate") context.skipped ??= 1;
   if (code === "job_completed") context.count ??= 1;
   if (code === "job_failed" || code === "job_retry") context.count ??= 0;
@@ -329,7 +333,9 @@ interface QueuedData {
   attachmentId?: string;
   exportId?: string;
   runId?: string;
-  attribution?: { actorId?: string; boardId?: string };
+  exportUserId?: string;
+  exportAdminId?: string;
+  attribution?: { actorId?: string; actorType?: string; boardId?: string };
   kind?: string;
 }
 
@@ -380,7 +386,29 @@ export function runQueuedJob<T>(
       role: "target",
       boardId: attribution?.boardId,
     });
-  if (attribution?.actorId)
+  if (queue === "exports") {
+    // Older jobs used the data owner as their only "actor". Treat that
+    // value as a target only; the true initiator cannot be reconstructed.
+    const user = job.data.exportUserId ?? attribution?.actorId;
+    if (user) trace.refs!.push({ kind: "user", id: user, role: "target" });
+    if (job.data.exportUserId) {
+      if (attribution?.actorType === "admin" && job.data.exportAdminId)
+        trace.refs!.push({
+          kind: "admin",
+          id: job.data.exportAdminId,
+          role: "actor",
+        });
+      else if (
+        attribution?.actorType === "human" &&
+        attribution.actorId === job.data.exportUserId
+      )
+        trace.refs!.push({
+          kind: "user",
+          id: job.data.exportUserId,
+          role: "actor",
+        });
+    }
+  } else if (attribution?.actorId)
     trace.refs!.push({ kind: "user", id: attribution.actorId, role: "actor" });
   if (attribution?.boardId)
     trace.refs!.push({ kind: "board", id: attribution.boardId, role: "scope" });

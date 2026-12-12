@@ -1,9 +1,10 @@
+import type { AdminSessionRequest } from "@/admin/admin-session";
 import { commandRef } from "./journal-entities";
 import { Injectable, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import { isJournalTransfer, journalOperation } from "./journal-operation";
-import { JOURNAL_ROUTES, type JournalContext } from "@janosik/shared";
+import { isJournalRoute, type JournalContext } from "@janosik/shared";
 import { journalObjectId } from "./card-lookup-miss";
 import { JournalService } from "./journal.service";
 import { env } from "@/config/env";
@@ -59,7 +60,8 @@ export interface RequestLogEntry {
 }
 
 /** Request shape the log reads; attribution is filled by the guards. */
-export interface LoggedRequest extends Request, RateLimitedRequest {
+export interface LoggedRequest
+  extends Request, RateLimitedRequest, AdminSessionRequest {
   auth?: AuthPrincipal;
   agentSession?: AgentSessionContext;
   boardMembership?: { boardId?: string };
@@ -75,7 +77,6 @@ type ResponseDiagnostics = {
   journalLevel?: RequestLogEntry["journalLevel"];
 };
 
-const registered = new Set(JOURNAL_ROUTES);
 const responseDiagnostics = new WeakMap<object, ResponseDiagnostics>();
 
 export function markRequestLog(
@@ -214,6 +215,22 @@ export function operationOf(
   return undefined;
 }
 
+/** Only successful authentication can establish an administrator. */
+export function requestActor(request: LoggedRequest) {
+  const administrator =
+    request.adminSession?.adminId ?? request.auth?.impersonatedBy;
+  const userId = administrator ?? request.user?.id;
+  const actorType: RequestActorType = administrator
+    ? "admin"
+    : request.auth?.via === "pat"
+      ? "agent"
+      : userId !== undefined
+        ? "human"
+        : "anonymous";
+
+  return { actorId: userId, actorType };
+}
+
 /**
  * Build the one structured entry for a finished request.
  *
@@ -231,17 +248,7 @@ export function buildRequestLogEntry(
 ): RequestLogEntry {
   const path = sanitizeRequestPath(request.originalUrl ?? request.url ?? "");
   const auth = request.auth;
-  const isAdmin = /^\/api\/v1\/admin(?:\/|$)/.test(path);
-  const userId = request.user?.id;
-  const actorType: RequestActorType =
-    isAdmin && userId !== undefined
-      ? "admin"
-      : auth?.via === "pat"
-        ? "agent"
-        : userId !== undefined
-          ? "human"
-          : "anonymous";
-
+  const { actorId: userId, actorType } = requestActor(request);
   const sessionId = request.agentSession?.id ?? auth?.agentSessionId;
   const boardId = request.boardMembership?.boardId ?? request.share?.boardId;
   // Node defaults statusCode to 200 even if the client leaves before writeHead.
@@ -279,7 +286,7 @@ export function buildRequestLogEntry(
     method: /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(entry.method)
       ? entry.method
       : "OTHER",
-    ...(route && registered.has(entry.method + " " + route) ? { route } : {}),
+    ...(isJournalRoute(entry.method, route) ? { route } : {}),
     mode:
       entry.context?.mode ??
       (WRITE_METHODS.has(entry.method) ? "write" : "read"),
@@ -309,12 +316,12 @@ export function buildRequestLogEntry(
     entry.path = path;
   else if (
     entry.context.route &&
-    registered.has(entry.method + " " + entry.context.route)
+    isJournalRoute(entry.method, entry.context.route)
   )
     entry.path = "/api/v1/" + entry.context.route;
   else if (
     !path.startsWith("/api/v1/") ||
-    !registered.has(entry.method + " " + path.slice(8))
+    !isJournalRoute(entry.method, path.slice(8))
   )
     entry.path = "/api/[unmatched]";
   if (entry.commandId) entry.commandId = commandRef(entry.commandId);

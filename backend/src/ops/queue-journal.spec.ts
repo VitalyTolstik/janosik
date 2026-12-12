@@ -423,3 +423,54 @@ it.each([false, true])(
     }
   },
 );
+
+it.each(["admin", "human", "legacy"])(
+  "keeps the data owner separate on export retries (%s)",
+  async (mode) => {
+    const target = randomUUID(),
+      admin = randomUUID();
+    const data = {
+      exportId: randomUUID(),
+      ...(mode === "legacy" ? {} : { exportUserId: target }),
+      ...(mode === "admin" ? { exportAdminId: admin } : {}),
+      attribution: {
+        actorType: mode === "admin" ? "admin" : "human",
+        actorId: mode === "admin" ? undefined : target,
+      },
+    };
+    const job = {
+      data,
+      id: "export",
+      attemptsMade: 0,
+      opts: { attempts: 2 },
+    } as unknown as RedisJob;
+    await expect(
+      runQueuedJob(journal, "exports", job, async () => {
+        throw Error("test");
+      }),
+    ).rejects.toThrow("test");
+    await runQueuedJob(
+      journal,
+      "exports",
+      { ...job, attemptsMade: 1 } as RedisJob,
+      async () => true,
+    );
+    expect(events().map((e) => e.code)).toEqual(
+      expect.arrayContaining(["job_retry", "job_started", "job_completed"]),
+    );
+    for (const [, refs] of history.mock.calls) {
+      expect(refs).toContainEqual({ kind: "user", id: target, role: "target" });
+      expect(refs?.filter((ref) => ref.role === "actor")).toEqual(
+        mode === "legacy"
+          ? []
+          : [
+              {
+                kind: mode === "admin" ? "admin" : "user",
+                id: mode === "admin" ? admin : target,
+                role: "actor",
+              },
+            ],
+      );
+    }
+  },
+);

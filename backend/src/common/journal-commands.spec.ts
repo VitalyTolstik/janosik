@@ -6,6 +6,8 @@ import {
   beginCommand,
   finishCommand,
   commitCommandBatch,
+  runCommandTransaction,
+  commandSummary,
   noteCommandChecks,
   noteCommandSequence,
 } from "./journal-commands";
@@ -365,3 +367,48 @@ it.each([undefined, 9])(
     ]);
   },
 );
+
+it("isolates retries and rolls back only the failed transaction in a partial bulk", async () => {
+  await new Promise<void>((resolve, reject) => {
+    requestContext(
+      { headers: {} } as never,
+      { setHeader: jest.fn() } as never,
+      () => {
+        async function testBulk() {
+          let retries = 0;
+          const writer = {
+            async run(_id: string, attempt: (tx: unknown) => Promise<void>) {
+              if (retries++ === 0) await attempt({});
+              return attempt({});
+            },
+          };
+          const key = randomUUID();
+          await runCommandTransaction(writer as never, board.id, async () => {
+            const step = beginCommand(board, update, key);
+            finishCommand(step, update, board, board, ["card:" + second], {
+              ["card:" + second]: 8,
+            });
+          });
+          await expect(
+            runCommandTransaction(writer as never, board.id, async () => {
+              toggle();
+              beginCommand(board, update, randomUUID());
+              throw new Error("refused");
+            }),
+          ).rejects.toThrow("refused");
+          const steps = currentJournalCapture()!.steps;
+          expect(commandSummary(steps, false)).toMatchObject({
+            facts: { change: "updated" },
+            steps: [
+              { command: key, outcome: "changed", version: 8 },
+              { outcome: "rolled_back" },
+              { outcome: "rejected" },
+            ],
+          });
+          expect(steps[1]).not.toHaveProperty("version");
+        }
+        void testBulk().then(resolve, reject);
+      },
+    );
+  });
+});

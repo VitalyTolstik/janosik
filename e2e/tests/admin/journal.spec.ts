@@ -21,6 +21,13 @@ const record = {
   },
 };
 const logs = {
+  historyCapacity: {
+    historyBytes: 4096,
+    queueBytes: 8192,
+    budgetBytes: 1048576,
+    sampledAt: time,
+    change: { since: time - 300000, bytes: 1024 },
+  },
   records: [record],
   nextCursor: null,
   rejected: 0,
@@ -133,6 +140,7 @@ for (const lang of ["en", "ru"]) {
             })
             .press("Enter");
           await expect(entry).toBeFocused();
+          await expect(entry).toBeInViewport();
           await expect(range).toHaveCount(2);
         });
       });
@@ -183,6 +191,14 @@ for (const lang of ["en", "ru"]) {
           return route.fulfill({
             json: {
               records: [
+                ...Array.from({ length: 9 }, (_, i) => ({
+                  ...record,
+                  id: String(i + 1),
+                  outcome: "accepted",
+                  delivery: "sent",
+                  entities: [],
+                  steps: [],
+                })),
                 {
                   ...record,
                   id: "42",
@@ -250,6 +266,8 @@ for (const lang of ["en", "ru"]) {
       await expect(alert).toContainText(
         ru ? "Слишком много запросов" : "Too many requests",
       );
+      await expect(alert).toBeInViewport();
+      await expect(alert).toBeFocused();
       await expect(alert).not.toContainText(/private|disk|диск/);
       const retry = alert.getByRole("button");
       await expect(retry).toBeDisabled();
@@ -264,6 +282,36 @@ for (const lang of ["en", "ru"]) {
         .locator("li > details > summary")
         .filter({ hasText: "JC-129" });
       await expect(row).toBeVisible();
+      for (const width of [320, 375, 500, 669, 768, 1024, 1440, 2560]) {
+        await page.setViewportSize({ width, height: 800 });
+        const fields = panel.locator("select:visible");
+        expect(await fields.count()).toBeGreaterThanOrEqual(4);
+        const clipped = await fields.evaluateAll((nodes) => {
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          return nodes.flatMap((node) => {
+            const select = node as HTMLSelectElement;
+            const style = getComputedStyle(select);
+            ctx.font = style.font;
+            const width =
+              select.clientWidth -
+              parseFloat(style.paddingLeft) -
+              parseFloat(style.paddingRight) -
+              18;
+            return Array.from(select.options)
+              .filter((opt) => !select.closest("form") || opt.selected)
+              .map((opt) => opt.label)
+              .filter((text) => ctx.measureText(text).width > width);
+          });
+        });
+        expect(clipped, "journal filters at " + width).toEqual([]);
+        if (width === 320 || width === 669)
+          await panel
+            .locator("fieldset")
+            .first()
+            .screenshot({
+              path: testInfo.outputPath("filters-" + width + ".png"),
+            });
+      }
       await row.press("Enter");
       await expect(page.locator("html")).toHaveClass(new RegExp(theme));
       await expect(panel).toContainText(
@@ -272,10 +320,11 @@ for (const lang of ["en", "ru"]) {
       await expect(panel).toContainText(
         ru ? "Ожидают отправки в журнал 3" : "Pending delivery to the log 3",
       );
-      await panel
+      const detail = row.locator("..");
+      await detail
         .getByText(ru ? "Что отправили" : "What was sent", { exact: true })
         .press("Enter");
-      await panel
+      await detail
         .getByText(ru ? "Что ответил сервер" : "Server response", {
           exact: true,
         })
@@ -295,7 +344,7 @@ for (const lang of ["en", "ru"]) {
             .evaluate((e) => e.scrollWidth - e.clientWidth),
         ).toBeLessThanOrEqual(1);
       }
-      await panel
+      await detail
         .getByRole("button", {
           name: ru ? "Найти связанные записи" : "Find related records",
         })
@@ -306,6 +355,53 @@ for (const lang of ["en", "ru"]) {
       await expect(back).toBeEnabled();
       await back.press("Enter");
       await expect(row).toBeFocused();
+      await expect(row).toBeInViewport();
+      await page.setViewportSize({ width: 320, height: 640 });
+      await row.scrollIntoViewIfNeeded();
+      if (
+        !(await row.evaluate((summary) =>
+          summary.parentElement?.hasAttribute("open"),
+        ))
+      )
+        await row.press("Enter");
+      await detail
+        .getByRole("button", {
+          name: ru ? "Найти связанные записи" : "Find related records",
+        })
+        .press("Enter");
+      await expect(back).toBeEnabled();
+      await back.press("Enter");
+      await expect(row).toBeFocused();
+      await expect(row).toBeInViewport();
     });
   }
 }
+
+test("a mobile search reveals a failure, then its empty retry", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await operator(page);
+  await page.addInitScript(() => localStorage.setItem("janosik-lang", "en"));
+  let fail = true;
+  await page.route("**/api/v1/admin/observability/logs?*", (route) => {
+    if (!new URL(route.request().url()).searchParams.has("requestId"))
+      return route.fulfill({ json: logs });
+    if (fail)
+      return route.fulfill({ status: 503, json: { code: "unavailable" } });
+    return route.fulfill({ json: { ...logs, records: [] } });
+  });
+  await page.goto(adminPath("settings?tab=observability&view=logs"));
+  const field = page.locator("#journal-support-code");
+  await field.fill("test-lookup-abc");
+  await field.press("Enter");
+  const error = page.locator("#journal-read-error");
+  await expect(error).toBeInViewport();
+  await expect(error.getByRole("button")).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("mobile-error.png") });
+  fail = false;
+  await error.getByRole("button").click();
+  await expect(page.locator("#journal-empty")).toBeInViewport();
+  await expect(page.locator("#journal-empty")).toBeFocused();
+  await expect(field).toHaveValue("test-lookup-abc");
+});

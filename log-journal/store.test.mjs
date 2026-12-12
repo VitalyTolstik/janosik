@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { readFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { request } from "node:http";
@@ -14,6 +15,10 @@ import {
 import { createJournalAuthorization } from "./auth.mjs";
 import { proxyRecord, proxyPacket } from "./proxy.mjs";
 import { createJournalServer } from "./server.mjs";
+
+// Narrow unit fixtures can explicitly supply an authorization policy. The
+// collector contract tests below use four independent real credentials.
+const authorizeTestApi = (_req, role) => role !== "mcp";
 
 function withDirectory(t) {
   const directory = mkdtempSync(join(tmpdir(), "janosik-journal-"));
@@ -96,7 +101,7 @@ test("only admins receive bounded API context, including after reopening a segme
 
 test("collector disconnects retain only the status of sent headers", async (t) => {
   const store = new JournalStore(withDirectory(t));
-  const server = createJournalServer(store);
+  const server = createJournalServer(store, { authorize: authorizeTestApi });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   for (const status of [undefined, 200]) {
@@ -128,7 +133,7 @@ test("collector disconnects retain only the status of sent headers", async (t) =
 test("collector accepts bounded, sanitized JSON and exact cross-source lookup", async (t) => {
   let clock = 100;
   const store = new JournalStore(withDirectory(t), { now: () => clock });
-  const server = createJournalServer(store);
+  const server = createJournalServer(store, { authorize: authorizeTestApi });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}/records`;
@@ -146,10 +151,10 @@ test("collector accepts bounded, sanitized JSON and exact cross-source lookup", 
         headers: { authorization: "Bearer secret" },
         message: "raw-error",
       }),
-      entry("jnk_secret", { source: "mcp", upstreamRequestId: "req-old" }),
+      entry("jnk_secret", { upstreamRequestId: "req-old" }),
       entry("reject", { event: "Bearer secret" }),
     ]),
-    { accepted: 2 },
+    { accepted: 2, rejectedIndices: [2] },
   );
   clock = 200;
   for (let i = 0; i < 2; i++) {
@@ -458,6 +463,28 @@ test("proxy responses link only fresh API requests and remain deduplicated acros
   assert.doesNotMatch(JSON.stringify(store.list({})), /private/);
 });
 
+test("implicit HEAD keeps the registered GET template only", (t) => {
+  const store = new JournalStore(withDirectory(t));
+  t.after(() => store.close());
+  store.append(
+    ["health", "cards/private"].map((route, i) =>
+      entry("head" + i, {
+        event: "health.head",
+        status: 200,
+        context: { method: "HEAD", route },
+      }),
+    ),
+  );
+  assert.equal(
+    store.list({ requestId: "head0" }).records[0].context.route,
+    "health",
+  );
+  assert.equal(
+    store.list({ requestId: "head1" }).records[0].context.route,
+    undefined,
+  );
+});
+
 test("only static route classes survive the collector", (t) => {
   const store = new JournalStore(withDirectory(t));
   t.after(() => store.close());
@@ -487,24 +514,31 @@ test("only static route classes survive the collector", (t) => {
 
 test("the private proxy ingress records a status and rejects unknown shapes", async (t) => {
   const store = new JournalStore(withDirectory(t));
-  const server = createJournalServer(store);
+  const server = createJournalServer(store, {
+    authorize: authorizeTestApi,
+    proxyHost: "127.0.0.1",
+    proxyHttpPort: 0,
+  });
+  const ready = once(server, "proxyListening");
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
+  const proxy = `http://127.0.0.1:${(await ready)[0].port}`;
   const requestId = "f".repeat(32);
+  assert.equal((await fetch(origin + "/proxy-gateway")).status, 404);
   assert.equal(
-    (await fetch(`${origin}/proxy-gateway?id=external&status=502`)).status,
+    (await fetch(`${proxy}/proxy-gateway?id=external&status=502`)).status,
     400,
   );
   assert.equal(
     (
       await fetch(
-        `${origin}/proxy-gateway?id=${requestId}&status=504&path=private&referrer=secret`,
+        `${proxy}/proxy-gateway?id=${requestId}&status=504&path=private&referrer=secret`,
       )
     ).status,
     200,
   );
-  await fetch(`${origin}/proxy-gateway?id=${requestId}&status=504`);
+  await fetch(`${proxy}/proxy-gateway?id=${requestId}&status=504`);
   const page = await (
     await fetch(`${origin}/records?requestId=${requestId}`)
   ).json();
@@ -523,7 +557,7 @@ test("the private proxy ingress records a status and rejects unknown shapes", as
 
 test("a stale retention editor cannot overwrite the current budget", async (t) => {
   const store = new JournalStore(withDirectory(t));
-  const server = createJournalServer(store);
+  const server = createJournalServer(store, { authorize: authorizeTestApi });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}/retention`;
@@ -928,6 +962,7 @@ test("proxy listeners recover after a temporary name resolution failure", async 
     attemptFinished = resolve;
   });
   const server = createJournalServer(new JournalStore(withDirectory(t)), {
+    authorize: authorizeTestApi,
     proxyHost: "journal-proxy-ingress",
     proxyHttpPort: 0,
     proxyPort: 0,
@@ -975,6 +1010,7 @@ test("proxy listeners recover when the first resolved address cannot bind", asyn
     attemptFinished = resolve;
   });
   const server = createJournalServer(new JournalStore(withDirectory(t)), {
+    authorize: authorizeTestApi,
     proxyHost: "journal-proxy-ingress",
     proxyHttpPort: 0,
     proxyPort: 0,
@@ -1286,7 +1322,7 @@ test("reports a write outage to admins only, clears it on recovery and never log
       return { records: [] };
     },
   };
-  const server = createJournalServer(store);
+  const server = createJournalServer(store, { authorize: authorizeTestApi });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = "http://127.0.0.1:" + server.address().port + "/records";
@@ -1327,7 +1363,7 @@ test("new events stay searchable when a legacy unindexed segment gains headroom"
 
 test("collector records every real request locally without a loop or search data", async (t) => {
   const store = new JournalStore(withDirectory(t));
-  const server = createJournalServer(store);
+  const server = createJournalServer(store, { authorize: authorizeTestApi });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = "http://127.0.0.1:" + server.address().port;
@@ -1372,7 +1408,10 @@ test("a delivery receipt binds only accepted records and stays out of agent read
       ]),
     },
   );
-  assert.deepEqual(await response.json(), { accepted: 1 });
+  assert.deepEqual(await response.json(), {
+    accepted: 1,
+    rejectedIndices: [1],
+  });
   const deliveryId = response.headers.get("x-request-id");
   assert.ok(deliveryId && deliveryId !== fake);
   const items = store.list({ requestId }).records;

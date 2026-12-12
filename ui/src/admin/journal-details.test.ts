@@ -192,3 +192,18 @@ it("keeps safe parent request IDs navigable without relaxing object fields", () 
     "a".repeat(32),
   ]);
 });
+
+it("keeps implicit HEAD routes without exposing actual paths", () => {
+  const read = (route: string) =>
+    JSON.parse(
+      journalDetails({
+        ...base,
+        schema: 1,
+        event: "health.head",
+        status: 200,
+        context: { method: "HEAD", route },
+      }).request!,
+    );
+  expect(read("health")).toMatchObject({ method: "HEAD", route: "health" });
+  expect(read("cards/private")).not.toHaveProperty("route");
+});

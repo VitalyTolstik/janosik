@@ -6,7 +6,7 @@ import request from "supertest";
 import type { BoardAction } from "@janosik/shared";
 
 import { AppModule } from "@/app.module";
-import { ADMIN_JWT_AUDIENCE, ADMIN_TOKEN_TYPE } from "@/admin/admin.types";
+import { testAdminAccess } from "./support/admin-session";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { securityStamp } from "@/auth/security-stamp";
 import { env } from "@/config/env";
@@ -84,10 +84,7 @@ describe("Comment revisions API (TASK-185.3, e2e)", () => {
         passwordHash: "unused",
       },
     });
-    adminToken = await jwt.signAsync(
-      { sub: master.id, typ: ADMIN_TOKEN_TYPE },
-      { audience: ADMIN_JWT_AUDIENCE },
-    );
+    adminToken = await testAdminAccess(prisma, jwt, master.id);
 
     owner = await createUser(OWNER_EMAIL, "Owner");
     member = await createUser(MEMBER_EMAIL, "Member");

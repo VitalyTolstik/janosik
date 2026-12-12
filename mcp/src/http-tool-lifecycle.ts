@@ -115,6 +115,7 @@ interface ApiAttempt {
   maxAttempts: number;
   timeoutMs: number;
   commandId?: string;
+  copying?: boolean;
   attempt: number;
   started: number;
   path: string;
@@ -208,6 +209,20 @@ export class ToolTracker {
       if (board && OBJECT_ID.test(board)) context.boardId = board;
       if (card && OBJECT_ID.test(card)) context.cardId = card;
     }
+    let commandId = attempt.commandId;
+    if (attempt.copying) {
+      // Never use a retry's proposed ID to identify a prior REST result.
+      if (
+        commandId &&
+        response?.ok &&
+        !interrupted &&
+        response.headers.get("x-journal-command") === commandId
+      ) {
+        context.commandConfirmed = true;
+      } else {
+        commandId = undefined;
+      }
+    }
     const runId = response?.headers.get("x-run-id");
     const code =
       failure ?? (response?.status === 429 ? "rate_limited" : undefined);
@@ -221,7 +236,7 @@ export class ToolTracker {
       requestId: this.requestId,
       upstreamRequestId,
       status: response?.status,
-      commandId: attempt.commandId,
+      commandId,
       code,
       context,
       durationMs: Date.now() - attempt.started,

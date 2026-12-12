@@ -16,6 +16,7 @@ import { env } from "@/config/env";
 import { cookieSecure } from "@/config/security";
 import { AdminLoginDto } from "@/auth/dto/login.dto";
 import { RefreshToken } from "@/auth/refresh-token.decorator";
+import type { AdminSessionRequest } from "./admin-session";
 import { AdminAuthService } from "./admin-auth.service";
 import { AdminJwtAuthGuard } from "./admin-jwt-auth.guard";
 import { CurrentAdmin } from "./current-admin.decorator";
@@ -40,11 +41,12 @@ export class AdminAuthController {
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: AdminLoginDto,
-    @Req() req: Request,
+    @Req() req: Request & AdminSessionRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AdminAuthResponseDto> {
     const result = await this.adminAuth.login(dto, this.context(req));
     req.user = result.admin;
+    req.adminSession = { adminId: result.admin.id, familyId: result.familyId };
     return this.withRefreshCookie(res, result);
   }
 
@@ -53,7 +55,7 @@ export class AdminAuthController {
   @HttpCode(HttpStatus.OK)
   async refresh(
     @RefreshToken(ADMIN_REFRESH_COOKIE) refreshToken: string | undefined,
-    @Req() req: Request,
+    @Req() req: Request & AdminSessionRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AdminAuthResponseDto> {
     const result = await this.adminAuth.refresh(
@@ -61,6 +63,7 @@ export class AdminAuthController {
       this.context(req),
     );
     req.user = result.admin;
+    req.adminSession = { adminId: result.admin.id, familyId: result.familyId };
     return this.withRefreshCookie(res, result);
   }
 

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { JournalStore } from "../log-journal/store.mjs";
+import { createJournalAuthorization } from "../log-journal/auth.mjs";
 import { createJournalServer } from "../log-journal/server.mjs";
 
 const url = new URL(process.env.TEST_DATABASE_URL || "http://localhost/");
@@ -51,7 +52,12 @@ store.append = (items, ...args) => {
   }
   return append(items, ...args);
 };
-const server = createJournalServer(store);
+const files = Object.fromEntries(
+  ["write", "mcp", "read", "manage"].map((role) => [role, join(dir, role)]),
+);
+const server = createJournalServer(store, {
+  authorize: createJournalAuthorization(files),
+});
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 try {
   const env = {
@@ -64,7 +70,7 @@ try {
     JANOSIK_JOURNAL_URL: "http://127.0.0.1:" + server.address().port,
   };
   for (const role of ["READ", "WRITE", "MANAGE"])
-    delete env["JANOSIK_JOURNAL_" + role + "_TOKEN_FILE"];
+    env["JANOSIK_JOURNAL_" + role + "_TOKEN_FILE"] = files[role.toLowerCase()];
   const child = spawn(
     process.execPath,
     [

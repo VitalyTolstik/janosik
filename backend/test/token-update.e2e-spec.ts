@@ -11,6 +11,7 @@ import { AppModule } from "@/app.module";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import { wipeAll } from "./support/wipe";
 
 const OWNER_EMAIL = "token-edit-owner@example.com";
@@ -147,6 +148,68 @@ describe("API token owner edit (e2e)", () => {
     expect(audit?.details).toMatchObject({
       after: { name: "renamed key", scopePreset: "reviewer" },
     });
+  });
+
+  it("commits journal grants and withdrawals exactly once with the local audit", async () => {
+    const created = await server()
+      .post("/api/v1/users/me/tokens")
+      .set(auth(ownerSession))
+      .send({ name: "journal permission test" })
+      .expect(201);
+    const { apiToken, token } = created.body as CreateUserTokenResponse;
+    const where = { id: apiToken.id };
+    const rows = () =>
+      prisma.securityAuditLog.findMany({
+        where: { action: "token.updated", targetId: apiToken.id },
+        orderBy: { createdAt: "asc" },
+      });
+    const audit = app.get(SecurityAuditService);
+    const original = await prisma.apiToken.findUniqueOrThrow({ where });
+    for (const [index, enabled] of [true, false].entries()) {
+      const change = () =>
+        patch({ journalRead: enabled }, ownerSession, apiToken.id);
+      // A failure after the token update must roll back the entire edit.
+      const fail = jest
+        .spyOn(audit, "recordInTransaction")
+        .mockRejectedValueOnce(new Error("synthetic local write failure"));
+      try {
+        await change().expect(500);
+      } finally {
+        fail.mockRestore();
+      }
+      expect(
+        (await prisma.apiToken.findUniqueOrThrow({ where })).journalRead,
+      ).toBe(!enabled);
+      expect(await rows()).toHaveLength(index);
+
+      // Simulate retry after a lost response. Neither commit depends on
+      // the best-effort audit path, and the second request is a no-op.
+      const bestEffort = jest.spyOn(audit, "record");
+      try {
+        await Promise.all([change().expect(200), change().expect(200)]);
+        expect(bestEffort).not.toHaveBeenCalled();
+      } finally {
+        bestEffort.mockRestore();
+      }
+      expect(
+        (await prisma.apiToken.findUniqueOrThrow({ where })).journalRead,
+      ).toBe(enabled);
+      const events = await rows();
+      expect(events).toHaveLength(index + 1);
+      expect(events[index]).toMatchObject({
+        userId: original.userId,
+        actorId: original.userId,
+        actorType: "human",
+        targetType: "api_token",
+        targetId: apiToken.id,
+        details: {
+          before: { journalRead: !enabled },
+          after: { journalRead: enabled },
+        },
+      });
+      expect(JSON.stringify(events)).not.toContain(token);
+      expect(JSON.stringify(events)).not.toContain(original.tokenHash);
+    }
   });
 
   it("clears the board scope and rate limit with explicit nulls", async () => {

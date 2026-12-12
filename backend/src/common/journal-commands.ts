@@ -12,7 +12,11 @@ import type {
 import {
   currentJournalCapture,
   type CapturedJournalStep,
+  type JournalCapture,
+  withinJournalCapture,
 } from "./request-context";
+import type { BoardWriteService } from "./board-write.service";
+import type { Prisma } from "@prisma/client";
 import { commandRef, noteEntity, entityRef } from "./journal-entities";
 
 // Per-step facts stay local until the batch settles. In particular, a later
@@ -22,6 +26,7 @@ type StepFacts = {
   input: JournalContext;
   result?: JournalContext;
   committed?: boolean;
+  rolledBack?: boolean;
 };
 const stepFacts = new WeakMap<JournalStep, StepFacts>();
 
@@ -39,10 +44,66 @@ export function replayCommand(type: BoardAction["type"], id: string) {
   capture.steps.push(step);
 }
 
+function settleStep(step: CapturedJournalStep, committed: boolean) {
+  const facts = stepFacts.get(step);
+  if (!facts || facts.committed || facts.rolledBack) return;
+  // Large demos may visit thousands of snapshots in one request.
+  facts.original = null;
+  facts.committed = committed;
+  facts.rolledBack = !committed;
+  if (!committed) {
+    delete step.removedLink;
+    if (step.outcome === "changed" || step.outcome === "unchanged")
+      delete step.version;
+    if (step.outcome === "changed") step.outcome = "rolled_back";
+  }
+}
+
 export function commitCommandBatch() {
-  const last = currentJournalCapture()?.steps.at(-1);
-  const facts = last && stepFacts.get(last);
-  if (facts) facts.committed = true;
+  for (const step of currentJournalCapture()?.steps ?? [])
+    settleStep(step, true);
+}
+
+/** A bulk request can run several transactions and catch individual refusals.
+ * Only the final attempt of each transaction contributes to the request.
+ * Carry any intervening refusals into the next committed snapshot in order. */
+export async function runCommandTransaction<T>(
+  writer: BoardWriteService,
+  boardId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  pause?: Parameters<BoardWriteService["run"]>[2],
+) {
+  const parent = currentJournalCapture();
+  if (!parent) return writer.run(boardId, work, pause);
+  let active: JournalCapture | undefined;
+  let previous = 0;
+  function settle(committed: boolean) {
+    if (!active || !parent) return;
+    for (const step of active.steps.slice(previous)) {
+      settleStep(step, committed);
+      parent.steps.push(step);
+    }
+    for (const [k, v] of active.entities) parent.entities.set(k, v);
+    Object.assign(parent.facts, active.facts);
+    if (committed) parent.persistedSteps = parent.steps.length;
+  }
+  try {
+    const result = await writer.run(
+      boardId,
+      (tx) => {
+        const steps = parent.steps.slice(parent.persistedSteps ?? 0);
+        previous = steps.length;
+        active = { ...parent, facts: {}, steps, entities: new Map() };
+        return withinJournalCapture(active, () => work(tx));
+      },
+      pause,
+    );
+    settle(true);
+    return result;
+  } catch (error) {
+    settle(false);
+    throw error;
+  }
 }
 
 function alreadyPresent(
@@ -173,17 +234,23 @@ export function commandSummary(steps: CapturedJournalStep[], failed: boolean) {
   // A failure publishing after commit does not undo a successful transaction.
   // A socket may close while the transaction is still in flight. Its own
   // commit will attach the authoritative steps to the history record.
-  if (!failed && !details?.committed) return;
-  const rollback = failed && !details?.committed;
+  if (!failed && !details?.committed && !details?.rolledBack) return;
+  const rollback = !details?.committed;
   const facts: JournalContext = {
     ...details?.input,
     ...(!rollback && details?.committed ? details.result : {}),
     index: steps.length - 1,
   };
   if (rollback) {
-    facts.change = steps.some((s) => s.outcome === "changed")
-      ? "rolled_back"
-      : "rejected";
+    facts.change = steps.some(
+      (s) => s.outcome === "changed" && stepFacts.get(s)?.committed,
+    )
+      ? "updated"
+      : steps.some(
+            (s) => s.outcome === "changed" || s.outcome === "rolled_back",
+          )
+        ? "rolled_back"
+        : "rejected";
   } else if (
     details?.committed &&
     (last.outcome === "replayed" || last.outcome === "unchanged")
@@ -201,6 +268,7 @@ export function commandSummary(steps: CapturedJournalStep[], failed: boolean) {
       delete copy.removedLink;
       if (
         rollback &&
+        !stepFacts.get(step)?.committed &&
         (copy.outcome === "changed" || copy.outcome === "unchanged")
       ) {
         delete copy.version;

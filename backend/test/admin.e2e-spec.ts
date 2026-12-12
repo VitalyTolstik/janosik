@@ -16,16 +16,15 @@ import { MaintenanceService } from "@/ops/maintenance.service";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { securityStamp } from "@/auth/security-stamp";
 import {
-  ADMIN_JWT_AUDIENCE,
   ADMIN_QUEUES_JWT_AUDIENCE,
   ADMIN_QUEUES_TOKEN_TYPE,
-  ADMIN_TOKEN_TYPE,
 } from "@/admin/admin.types";
 import {
   ADMIN_REFRESH_COOKIE,
   cookieValue,
   findCookie,
 } from "./support/cookies";
+import { testAdminAccess } from "./support/admin-session";
 import { wipeAll } from "./support/wipe";
 
 const ADMIN_EMAIL = "master@example.com";
@@ -569,6 +568,11 @@ describe("Admin API (e2e)", () => {
       where: { action: "admin.sessions_revoked", adminId },
     });
     expect(audit).not.toBeNull();
+    await server()
+      .get("/api/v1/admin/auth/me")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .expect(401);
+    adminToken = await testAdminAccess(prisma, app.get(JwtService), adminId);
   });
 
   describe("content and security pages", () => {
@@ -1685,12 +1689,11 @@ describe("Admin API (e2e)", () => {
         },
       });
       const operatorId = operator.id;
-      const operatorToken = await app
-        .get(JwtService)
-        .signAsync(
-          { sub: operatorId, typ: ADMIN_TOKEN_TYPE },
-          { audience: ADMIN_JWT_AUDIENCE },
-        );
+      const operatorToken = await testAdminAccess(
+        prisma,
+        app.get(JwtService),
+        operatorId,
+      );
       const operatorCommandId = randomUUID();
       await server()
         .post(`/api/v1/admin/boards/${fixture.boardId}/commands`)

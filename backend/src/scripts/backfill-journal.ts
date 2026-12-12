@@ -11,6 +11,7 @@ import {
 const identity = {
   id: true,
   actorId: true,
+  actorType: true,
   boardId: true,
   agentSessionId: true,
   apiTokenId: true,
@@ -33,7 +34,33 @@ async function record(db: PrismaClient, row: Evidence) {
     .slice(0, 32);
   const scope = row.boardId;
   links.add("board", scope, "scope", scope);
-  links.add("user", row.actorId, "actor", scope);
+  // For moderation actorId is the account represented under the board
+  // lock. A legacy row alone cannot establish the administrator's ID.
+  const actor = ["admin", "human", "agent"].includes(row.actorType)
+    ? row.actorType
+    : null;
+  if (actor === "human" || actor === "agent")
+    links.add("user", row.actorId, "actor", scope);
+  // Only a unique board, command and sequence match proves the actual master.
+  // Read the relational ID, never the email or a user-supplied payload.
+  const audits =
+    actor === "admin" && isCommand && Number.isSafeInteger(Number(row.seq))
+      ? await db.adminAuditLog.findMany({
+          where: {
+            action: "board.command",
+            targetType: "board",
+            targetId: scope,
+            AND: [
+              { details: { path: ["commandId"], equals: row.id } },
+              { details: { path: ["seq"], equals: Number(row.seq) } },
+            ],
+          },
+          select: { adminId: true },
+          take: 2,
+        })
+      : [];
+  const adminId = audits.length === 1 ? audits[0].adminId : null;
+  if (adminId) links.add("admin", adminId, "actor", scope);
   links.add("session", row.agentSessionId, "actor", scope);
   links.add("token", row.apiTokenId, "actor", scope);
   links.add("run", row.runId, "parent", scope);
@@ -61,6 +88,7 @@ async function record(db: PrismaClient, row: Evidence) {
         {
           attempt,
           schemaVersion: 0,
+          actor,
           requestId: "",
           event,
           startedAt: row.createdAt,
@@ -71,10 +99,34 @@ async function record(db: PrismaClient, row: Evidence) {
       select: { seq: true },
       skipDuplicates: true,
     });
-    if (!created) return;
+    let sequence = created?.seq;
+    if (!created) {
+      // Repair records written by the previous indexer on the next --apply.
+      // Never modify an HTTP attempt or infer an administrator from its owner.
+      const legacy = await tx.journalAttempt.findFirst({
+        where: { attempt, schemaVersion: 0, event },
+        select: { seq: true, actor: true },
+      });
+      if (!legacy || (legacy.actor === actor && actor !== "admin")) return;
+      sequence = legacy.seq;
+      if (legacy.actor !== actor)
+        await tx.journalAttempt.update({
+          where: { seq: legacy.seq },
+          data: { actor },
+        });
+      if (actor === "admin") {
+        await tx.journalRelation.deleteMany({
+          where: {
+            seq: legacy.seq,
+            kind: { in: audits.length ? ["user", "admin"] : ["user"] },
+            role: "actor",
+          },
+        });
+      }
+    }
     const rows = [...links.refs.values()].map((item) => ({
       ...item,
-      seq: created.seq,
+      seq: sequence,
     }));
     for (let i = 0; i < rows.length; i += 1000)
       await tx.journalRelation.createMany({

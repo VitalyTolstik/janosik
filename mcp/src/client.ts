@@ -559,6 +559,14 @@ export class JanosikClient {
       attemptId: randomUUID(),
       timeoutMs: budget,
       commandId,
+      copying:
+        typeof body === "object" &&
+        body !== null &&
+        "action" in body &&
+        typeof body.action === "object" &&
+        body.action !== null &&
+        "type" in body.action &&
+        body.action.type === "DUPLICATE_CARD",
       path,
       resolvingBoard: options.resolvingBoard,
       mode: options.readOnly ? "preview" : isWrite ? "write" : "read",

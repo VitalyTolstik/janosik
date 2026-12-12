@@ -1108,6 +1108,7 @@ model AdminUser {
   // 6-digit code. `ipAllowlist` is a CSV of IPs/CIDRs; null = unrestricted.
   totpSecretEnc String?
   totpEnabled   Boolean   @default(false)
+  lastTotpStep  Int?      // monotonic, scoped to the current factor
   ipAllowlist   String?
 
   refreshTokens AdminRefreshToken[]
@@ -1116,6 +1117,7 @@ model AdminUser {
 
 model AdminRefreshToken {
   id        String    @id @default(cuid())
+  familyId  String    @default(dbgenerated("(gen_random_uuid())::text")) // stable across rotation
   tokenHash String    @unique // sha256 of the raw token, never the token
   admin     AdminUser @relation(fields: [adminId], references: [id])
   adminId   String
@@ -1126,7 +1128,7 @@ model AdminRefreshToken {
   ip        String?
   userAgent String?
 
-  @@index([adminId])
+  @@index([adminId, familyId, revokedAt])
   @@index([expiresAt]) // dead-session sweep (TASK-148)
   @@index([revokedAt]) // dead-session sweep (TASK-148)
 }
@@ -1400,7 +1402,7 @@ model JournalAttempt {
   @@index([startedAt])
 }
 
-// Rows are removed only after the collector acknowledges the entire batch.
+// Acknowledged rows leave the outbox individually. Failed deliveries remain visible on their attempts.
 model JournalDelivery {
   id String @id @db.Uuid
   attempt JournalAttempt @relation(fields:[id], references:[attempt], onDelete:Cascade)

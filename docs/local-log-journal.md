@@ -24,7 +24,13 @@ large segment stops growing after the limit is lowered and remains readable
 until retention evicts it. The limit persists with the journal volume. The API
 records the owner's intent before applying a change. Retrying the same save
 after an interrupted response recovers the original outcome without applying
-the change again.
+the change again. The collector keeps the latest **128** receipts, including
+conflicts, in `retention.json`. The storage estimate includes this file.
+Each save carries the revision shown when editing began. A successful save
+changes that revision even if the limit subsequently returns to its former
+value. Once the first receipt expires, unknown unversioned saves also get
+HTTP 409. Refresh the settings and review the current limit before submitting
+a new change. Reserve room for a second small file during atomic updates.
 
 Personal keys have no log read capability by default. A key owner can enable
 **Read own diagnostic logs** in the API-key editor. The MCP connection retains a
@@ -56,6 +62,31 @@ Page URLs, credentials, error text and stack traces stay out of these reports. F
 
 Run the actual-size SQLite rotation check with
 `JANOSIK_TEST_FULL_JOURNAL=1 node --test log-journal/store.test.mjs`.
+
+## Collector access and credential rotation
+
+Configure all four `JANOSIK_JOURNAL_{WRITE,MCP,READ,MANAGE}_TOKEN_FILE`
+paths on the collector. Each role requires an independent 32-byte random
+value stored as 64 lowercase hexadecimal characters. The collector generates
+a missing file in a configured, writable directory on first startup. A missing
+path, unreadable file, invalid value or duplicate grant stops startup before
+binding any listeners. The only diagnostic is `journal_credentials_invalid`.
+The API needs the write, read and manage mounts. MCP needs only its own mount.
+
+1. Pause ingress, drain the outbox and stop all publishers, then stop
+   `log-journal`. Keep the old credential set in protected storage for
+   rollback, unless the incident requires its immediate revocation.
+2. Stage four independent replacements in the corresponding credential
+   volumes using the deployment's secret manager. Restrict each file to the
+   collector user (mode 0600). Replace each file atomically within its
+   directory. Keep client mounts read-only and never print file contents.
+3. Start the collector and check its health. Restart the publishers so that
+   replacement mounts are available. The API and MCP read the mounted file
+   for each request. Confirm a fresh API and MCP event appears in the admin
+   journal, check the outbox drains and verify old grants return HTTP 403
+   using a protected test client.
+4. If validation fails, keep ingress paused. Restore the entire previous
+   set only if trusted, or generate a new set, then repeat validation.
 
 ## Object history
 
@@ -114,15 +145,38 @@ the original backup until the counts and example histories have been checked.
 
 An enabled API collector uses a PostgreSQL outbox. The request outcome, its
 references and the pending technical detail are written together. A worker
-leases up to 32 entries for 30 seconds. Only a full acknowledgement releases
-the batch. A retry uses the same event UUID. A committed detail that is still
-retained by SQLite is deduplicated after a lost acknowledgement. Retries back
-off up to 60 seconds. A configured read credential lets the API pull a minimal
+leases up to 32 entries for 30 seconds. A partial response contains the
+accepted count and zero-based `rejectedIndices`. The worker marks the
+corresponding attempts failed, increments the rejection count and releases
+the accepted items as sent in one transaction. When an older collector
+returns only a partial count, the worker probes individual UUIDs. Unknown
+responses and connection failures retry with the same IDs and back off up
+to 60 seconds. SQLite suppresses duplicate details while they are retained.
+
+MCP retains up to 256 queued records in memory and reuses their transport
+IDs on retries. Pending records can be lost when that process exits. An
+explicit refusal increments the sender's rejection counter and produces a
+local `journal_rejected` warning. The collector reports refused entries in
+its own rejection count, suppressing repeats for the last 4,096 rejected
+publisher IDs since startup. These counters describe the same refusals.
+Transport loss markers cover local overflow or excessive record size only.
+
+A configured read credential lets the API pull a minimal
 index of collector-only events, including MCP, browser, proxy and collector
 receipts. The reader advances a shared checkpoint in the same transaction
 as those rows. Pages scan up to 256 entries and normally refresh every 15
-seconds. If rotation overtakes the checkpoint, the history reports a gap.
-The collector records the read locally without publishing it back to itself.
+seconds. Browser incidents use a source-specific identity derived from their
+event and incident ID, so a delayed retry after eviction remains one ledger
+entry. The collector records each read locally without publishing it back.
+
+The initial read checks whether rotation has overtaken the beginning of
+observation. Later reads compare a fingerprint of all entries through the
+saved position, including prior segments. An unprovable legacy position,
+a missing prefix or divergent restored files trigger a rescan of retained
+entries and a persistent incomplete-history warning. Existing index entries
+are preserved. The check cannot reconstruct missing rows. Stop all writers
+and the collector before taking or restoring a matched PostgreSQL dump,
+upload archive and complete journal volume, including `retention.json`.
 
 The admin history warns at 80% of 65,536 queued details. At capacity, the
 attempt remains in PostgreSQL with failed delivery. Check the rejected count,
@@ -228,7 +282,7 @@ From the repository root with the workspace dependencies installed, run
 npm test -w ui -- src/admin/journal-coverage.test.ts src/admin/journal-diagnosis.test.ts src/admin/JournalPage.test.tsx src/utils/browser-diagnostics.test.ts
 npm test -w shared -- src/log-journal.test.ts
 npm test -w mcp
-JANOSIK_TEST_FULL_JOURNAL=1 node --test log-journal/store.test.mjs
+JANOSIK_TEST_FULL_JOURNAL=1 node --test log-journal/*.test.mjs
 ```
 
 With a dedicated backend test database, also run the journal HTTP,
@@ -236,3 +290,20 @@ card-intent, workflow, request log, readiness and queue tests. The HTTP tests
 reset the test database. The real-size rotation fixture occupies SQLite pages
 with padding and uses regular appends to trigger rotation. It checks lookup,
 eviction and restart without filling a live journal.
+
+### PostgreSQL capacity
+
+The admin journal shows the allocated bytes for the history tables and their
+indexes separately from the delivery queue. The SQLite retention control
+does not cap PostgreSQL. Set `JANOSIK_JOURNAL_HISTORY_BUDGET_MIB` to an
+operational budget (default 10240 MiB). The API warns at 80% and at the
+budget, without purging history or rejecting writes. Keep the budget below
+the available volume capacity. Monitor free space on the database host,
+WAL, backups and growth of other applications separately.
+
+Each API process measures every five minutes and keeps up to a day of
+observations in memory. The change shown spans the actual timestamps on
+that replica and starts anew after restart. A failed sample is unavailable,
+not zero usage. Check PostgreSQL capacity and available disk on a warning.
+Provision space before exhaustion. Back up the journal registry with the
+database and verify coordinated restore before any maintenance.

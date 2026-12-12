@@ -1,5 +1,5 @@
 import { proxyContext } from "./proxy.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   mkdirSync,
@@ -16,6 +16,8 @@ import { DatabaseSync } from "node:sqlite";
 export const DEFAULT_SEGMENT_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_SEGMENT_COUNT = 10;
 const MAX_CONFIGURED_SEGMENT_MIB = 1000;
+const RETENTION_RECEIPTS = 128;
+const INITIAL_REVISION = "00000000-0000-0000-0000-000000000000";
 const MIB = 1024 * 1024;
 
 export function isRetentionSize(value) {
@@ -134,6 +136,8 @@ function extendedFacts(raw, source) {
   return out;
 }
 
+const isCopy = (tool) =>
+  tool === "janosik_duplicate_card" || tool === "duplicate_card";
 function safeContext(input) {
   const raw = input.context;
   if (!raw || typeof raw !== "object") return;
@@ -166,7 +170,10 @@ function safeContext(input) {
       transport: raw.transport,
       stage: raw.stage,
     };
-    if (codeField(raw.tool) && /^janosik_[a-z_]+$/.test(raw.tool))
+    if (
+      codeField(raw.tool) &&
+      (/^janosik_[a-z_]+$/.test(raw.tool) || isCopy(raw.tool))
+    )
       context.tool = raw.tool;
     if (["read", "write", "preview"].includes(raw.mode))
       context.mode = raw.mode;
@@ -179,6 +186,14 @@ function safeContext(input) {
     if (Number.isSafeInteger(raw.current) && raw.current >= 0)
       context.current = raw.current;
     if (raw.stage === "api" && input.status >= 200 && input.status < 300) {
+      if (
+        isCopy(context.tool) &&
+        input.event === "upstream_response" &&
+        input.level === "info" &&
+        raw.response === "complete" &&
+        raw.commandConfirmed === true
+      )
+        context.commandConfirmed = true;
       for (const key of ["boardId", "cardId"]) {
         if (typeof raw[key] === "string" && OBJECT_ID.test(raw[key]))
           context[key] = raw[key];
@@ -212,7 +227,8 @@ function safeContext(input) {
     context.method = raw.method;
     if (
       typeof raw.route === "string" &&
-      httpRoutes.has(raw.method + " " + raw.route)
+      (httpRoutes.has(raw.method + " " + raw.route) ||
+        (raw.method === "HEAD" && httpRoutes.has("GET " + raw.route)))
     )
       context.route = raw.route;
   }
@@ -327,6 +343,12 @@ export function sanitizeRecord(input, receivedAt) {
     LOSS_ID.test(input.eventId)
   )
     record.eventId = input.eventId;
+  if (
+    (input.source === "mcp" || input.source === "api") &&
+    typeof input.transportId === "string" &&
+    LOSS_ID.test(input.transportId)
+  )
+    record.transportId = input.transportId;
   if (input.schema === 1) record.schema = 1;
   if (typeof input.deliveryId === "string" && LOSS_ID.test(input.deliveryId))
     record.deliveryId = input.deliveryId;
@@ -364,7 +386,13 @@ export function sanitizeRecord(input, receivedAt) {
   )
     record.runId = input.runId;
   const commandId = commandReference(input.commandId);
-  if (commandId) record.commandId = commandId;
+  if (
+    commandId &&
+    (input.source !== "mcp" ||
+      !isCopy(input.context?.tool) ||
+      context?.commandConfirmed)
+  )
+    record.commandId = commandId;
   if (
     Number.isInteger(input.status) &&
     input.status >= 100 &&
@@ -451,8 +479,26 @@ function receiptBounds({ source, since, until }) {
   };
 }
 
+// Keep a 128-bit content witness inside the existing VARCHAR(60) checkpoint.
+// Every segment remembers the prefix it followed, so normal eviction does not
+// break a newer checkpoint. Rebuild the sparse in-memory index once on open.
+const HASH_BLOCK = 2048;
+export function isHistoryCheckpoint(value) {
+  return (
+    typeof value === "string" &&
+    value.length <= 60 &&
+    /^(?:0:0:0|[1-9]\d{0,9}:[1-9]\d{0,9}:\d{1,15}(?::[\w-]{22})?)$/.test(value)
+  );
+}
+function rowHash(hash, id, record) {
+  hash.update(String(id)).update("\0").update(record).update("\0");
+}
+function fingerprint(hash) {
+  return hash.copy().digest("base64url").slice(0, 22);
+}
+
 const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS metadata (created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS metadata (created_at INTEGER NOT NULL, predecessor TEXT);
   CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY,
     time INTEGER NOT NULL,
@@ -471,7 +517,7 @@ const SCHEMA = `
 `;
 
 class Segment {
-  constructor(directory, number, maxBytes, now) {
+  constructor(directory, number, maxBytes, now, previous) {
     this.number = number;
     this.name = `journal-${String(number).padStart(10, "0")}.sqlite`;
     this.path = join(directory, this.name);
@@ -508,9 +554,29 @@ class Segment {
       } catch (error) {
         if (error.errcode !== 13) throw error;
       }
-      const stored = this.db.prepare("SELECT created_at FROM metadata").get();
+      const stored = this.db.prepare("SELECT * FROM metadata").get();
       this.createdAt = stored?.created_at ?? now;
-      if (!stored) this.db.prepare("INSERT INTO metadata VALUES (?)").run(now);
+      const predecessor = previous?.proof() ?? stored?.predecessor ?? null;
+      this.discontinuity =
+        !!previous &&
+        (previous.number + 1 !== number ||
+          (stored?.predecessor != null && stored.predecessor !== predecessor));
+      if (!stored) {
+        this.db
+          .prepare(
+            "INSERT INTO metadata (created_at, predecessor) VALUES (?,?)",
+          )
+          .run(now, predecessor);
+      }
+      this.lastRow = 0;
+      const seed = [number, this.createdAt, predecessor].join(":");
+      this.blocks = new Map([[0, seed]]);
+      this.hash = createHash("sha256").update(seed);
+      for (const { id, record } of this.db
+        .prepare("SELECT id,record FROM entries ORDER BY id")
+        .iterate()) {
+        this.indexRow(id, record);
+      }
       this.firstAt =
         this.db.prepare("SELECT time FROM entries ORDER BY id LIMIT 1").get()
           ?.time ?? null;
@@ -577,10 +643,13 @@ class Segment {
             AND json_extract(record, '$.event') IN ('proxy.gateway','proxy.asset')
           LIMIT 1`);
       this.hasBrowserIncident = this.db.prepare(
-        "SELECT 1 FROM entries WHERE request_id = ? AND source = 'browser'",
+        "SELECT 1 FROM entries WHERE request_id = ? AND source = 'browser' AND json_extract(record,'$.event')=?",
+      );
+      this.hasTransport = this.db.prepare(
+        "SELECT 1 FROM entries WHERE request_id = ? AND source = ? AND json_extract(record,'$.transportId')=? LIMIT 1",
       );
       this.hasLoss = this.db.prepare(
-        "SELECT 1 FROM entries WHERE request_id = ?",
+        "SELECT 1 FROM entries WHERE request_id = ? AND source = ?",
       );
       // Older segments already have the markers, but no report keys. Read
       // their counts once on open without writing to potentially full files.
@@ -605,24 +674,57 @@ class Segment {
     }
   }
 
+  indexRow(id, record) {
+    rowHash(this.hash, id, record);
+    this.lastRow = id;
+    if (id % HASH_BLOCK === 0) {
+      const digest = fingerprint(this.hash);
+      this.blocks.set(id, digest);
+      this.hash = createHash("sha256").update(digest);
+    }
+  }
+
+  proof(id = this.lastRow) {
+    if (!id || id > this.lastRow) return null;
+    if (id === this.lastRow) return fingerprint(this.hash);
+    const start = id - (id % HASH_BLOCK);
+    const seed = this.blocks.get(start);
+    if (!seed) return null;
+    const hash = createHash("sha256").update(seed);
+    let last = start;
+    for (const row of this.db
+      .prepare("SELECT id,record FROM entries WHERE id>? AND id<=? ORDER BY id")
+      .iterate(start, id)) {
+      rowHash(hash, row.id, row.record);
+      last = row.id;
+    }
+    return last === id ? fingerprint(hash) : null;
+  }
+
   append(records) {
+    const committed = [];
     this.db.exec("BEGIN");
     try {
       for (const { lossKey, ...record } of records) {
-        this.insert.run(
+        const data = JSON.stringify(record);
+        const { lastInsertRowid } = this.insert.run(
           record.time,
           record.level,
           record.source,
-          lossKey ?? record.requestId ?? null,
+          lossKey ??
+            record.requestId ??
+            (record.transportId ? "!transport:" + record.transportId : null),
           record.upstreamRequestId ?? null,
-          JSON.stringify(record),
+          data,
         );
+        committed.push([lastInsertRowid, data]);
       }
       this.db.exec("COMMIT");
     } catch (error) {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
       throw error;
     }
+    for (const [id, data] of committed) this.indexRow(id, data);
     for (const record of records) {
       const eventTime = record.occurredAt ?? record.time;
       this.firstEventAt = Math.min(this.firstEventAt ?? Infinity, eventTime);
@@ -655,6 +757,12 @@ class Segment {
           bindings.push(query.attemptId);
         }
       } else if (query.match && query.owner === undefined) {
+        if (query.match === "commandId") {
+          // A legacy copy attempt may have indexed the proposed command.
+          // Filter before LIMIT so even its presence is not disclosed.
+          where.push(`(source <> 'mcp' OR COALESCE(json_extract(record, '$.context.tool'),'') NOT IN ('janosik_duplicate_card','duplicate_card')
+            OR json_type(record, '$.context.commandConfirmed')='true')`);
+        }
         where.push(
           query.match === "runId"
             ? "json_extract(record, '$.runId') = ?"
@@ -746,9 +854,11 @@ class Segment {
         const {
           owner: _owner,
           eventId: _eventId,
+          transportId: _transportId,
           lossKey: _lossKey,
           ...record
         } = sanitizeRecord(stored, stored.time) ?? {};
+        if (record.context) delete record.context.commandConfirmed;
         return { id: `${this.number}:${row.id}`, ...record };
       });
   }
@@ -785,15 +895,32 @@ export class JournalStore {
     chmodSync(directory, 0o700);
     this.retentionPath = join(directory, "retention.json");
     this.retentionOperations = {};
+    this.retentionBytes = 0;
+    this.retentionRevision = INITIAL_REVISION;
+    this.revisionRequired = false;
     try {
       chmodSync(this.retentionPath, 0o600);
-      const { segmentMiB, operations } = JSON.parse(
-        readFileSync(this.retentionPath, "utf8"),
-      );
-      if (!isRetentionSize(segmentMiB))
+      const data = readFileSync(this.retentionPath, "utf8");
+      const {
+        segmentMiB,
+        operations,
+        revision = INITIAL_REVISION,
+        revisionRequired = false,
+      } = JSON.parse(data);
+      if (
+        !isRetentionSize(segmentMiB) ||
+        !LOSS_ID.test(revision) ||
+        typeof revisionRequired !== "boolean"
+      )
         throw new Error("Invalid journal retention");
       this.maxBytes = segmentMiB * MIB;
       this.retentionOperations = operations ?? {};
+      this.retentionRevision = revision;
+      this.revisionRequired = revisionRequired;
+      this.retentionBytes = Buffer.byteLength(data);
+      // Bound the old append-only format on upgrade, including conflicts.
+      if (Object.keys(this.retentionOperations).length > RETENTION_RECEIPTS)
+        this.writeRetention(segmentMiB, this.retentionOperations, randomUUID());
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -802,9 +929,12 @@ export class JournalStore {
       .filter(Boolean)
       .map((match) => Number(match[1]))
       .sort((a, b) => a - b);
-    this.segments = files.map(
-      (number) => new Segment(directory, number, this.maxBytes, now()),
-    );
+    this.segments = [];
+    for (const number of files) {
+      this.segments.push(
+        new Segment(directory, number, this.maxBytes, now(), this.active),
+      );
+    }
     // A crash before a new segment's first commit must not evict real history.
     if (this.active && this.active.firstAt === null)
       this.segments.pop().remove();
@@ -819,54 +949,101 @@ export class JournalStore {
     for (const segment of this.segments) segment.db.close();
   }
 
-  applyRetention({ segmentMiB, expectedSegmentMiB, operationId }) {
+  applyRetention({
+    segmentMiB,
+    expectedSegmentMiB,
+    operationId,
+    expectedRevision,
+  }) {
+    if (
+      !isRetentionSize(segmentMiB) ||
+      !isRetentionSize(expectedSegmentMiB) ||
+      (operationId !== undefined &&
+        (typeof operationId !== "string" || !LOSS_ID.test(operationId))) ||
+      (expectedRevision !== undefined &&
+        (typeof expectedRevision !== "string" ||
+          !LOSS_ID.test(expectedRevision)))
+    )
+      throw new Error("Invalid journal retention");
     const previous = operationId && this.retentionOperations[operationId];
     if (previous) {
       if (
         previous.segmentMiB !== segmentMiB ||
-        previous.expectedSegmentMiB !== expectedSegmentMiB
+        previous.expectedSegmentMiB !== expectedSegmentMiB ||
+        previous.expectedRevision !== expectedRevision
       )
         return false;
       if (previous.status === "conflict") return false;
       this.prune();
       return true;
     }
+    // Once a receipt has been evicted an unversioned request is ambiguous.
+    // Never re-apply it, even after the setting cycles back to its old size.
+    if (
+      expectedRevision === undefined
+        ? this.revisionRequired
+        : expectedRevision !== this.retentionRevision
+    )
+      return false;
     if (this.maxBytes !== expectedSegmentMiB * MIB) {
       if (operationId) {
         this.writeRetention(this.maxBytes / MIB, {
           ...this.retentionOperations,
-          [operationId]: { segmentMiB, expectedSegmentMiB, status: "conflict" },
+          [operationId]: {
+            segmentMiB,
+            expectedSegmentMiB,
+            expectedRevision,
+            status: "conflict",
+          },
         });
       }
       return false;
     }
-    this.setRetention(segmentMiB, operationId, expectedSegmentMiB);
+    this.setRetention(
+      segmentMiB,
+      operationId,
+      expectedSegmentMiB,
+      expectedRevision,
+    );
     return true;
   }
 
-  setRetention(segmentMiB, operationId, expectedSegmentMiB) {
+  setRetention(segmentMiB, operationId, expectedSegmentMiB, expectedRevision) {
     if (!isRetentionSize(segmentMiB))
       throw new Error("Invalid journal retention");
     const operations = operationId
       ? {
           ...this.retentionOperations,
-          [operationId]: { segmentMiB, expectedSegmentMiB },
+          [operationId]: { segmentMiB, expectedSegmentMiB, expectedRevision },
         }
       : this.retentionOperations;
-    this.writeRetention(segmentMiB, operations);
+    this.writeRetention(segmentMiB, operations, randomUUID());
     this.maxBytes = segmentMiB * MIB;
     this.active?.db.exec(`PRAGMA max_page_count=${this.maxBytes / PAGE_BYTES}`);
     this.prune();
   }
 
-  writeRetention(segmentMiB, operations) {
+  writeRetention(segmentMiB, operations, revision = this.retentionRevision) {
+    const entries = Object.entries(operations);
+    const revisionRequired =
+      this.revisionRequired || entries.length > RETENTION_RECEIPTS;
+    const retained = Object.fromEntries(entries.slice(-RETENTION_RECEIPTS));
+    const data = JSON.stringify({
+      segmentMiB,
+      operations: retained,
+      revision,
+      revisionRequired,
+    });
     const temporary = this.retentionPath + ".tmp";
-    writeFileSync(temporary, JSON.stringify({ segmentMiB, operations }), {
+    writeFileSync(temporary, data, {
       mode: 0o600,
       flush: true,
     });
     renameSync(temporary, this.retentionPath);
-    this.retentionOperations = operations;
+    this.retentionOperations = retained;
+    this.retentionRevision = revision;
+    this.revisionRequired = revisionRequired;
+    this.retentionBytes = Buffer.byteLength(data);
   }
 
   prune() {
@@ -897,18 +1074,34 @@ export class JournalStore {
     return true;
   }
 
-  append(input, deliveryId) {
+  append(input, deliveryId, rejectedIndices = []) {
     const receivedAt = Math.max(this.now(), this.active?.lastAt ?? 0);
-    const accepted = input
-      .map((item) =>
-        sanitizeRecord({ ...item, schema: 1, deliveryId }, receivedAt),
-      )
-      .filter(Boolean);
+    const accepted = [];
+    for (const [index, item] of input.entries()) {
+      const row = sanitizeRecord(
+        { ...item, schema: 1, deliveryId },
+        receivedAt,
+      );
+      if (row) accepted.push(row);
+      else rejectedIndices.push(index);
+    }
     const lossKeys = new Set();
     const browserIds = new Set();
     const eventIds = new Set();
     const records = accepted.filter(
-      ({ lossKey, source, requestId, eventId }) => {
+      ({ lossKey, source, requestId, eventId, event, transportId }) => {
+        if (transportId) {
+          const trace = requestId ?? "!transport:" + transportId;
+          const key = [source, transportId, trace].join(":");
+          if (
+            eventIds.has(key) ||
+            this.segments.some((segment) =>
+              segment.hasTransport.get(trace, source, transportId),
+            )
+          )
+            return false;
+          eventIds.add(key);
+        }
         if (eventId && requestId) {
           const key = eventId + ":" + requestId;
           if (
@@ -921,22 +1114,23 @@ export class JournalStore {
           eventIds.add(key);
         }
         if (source === "browser" && requestId) {
+          const key = event + ":" + requestId;
           if (
-            browserIds.has(requestId) ||
+            browserIds.has(key) ||
             this.segments.some((segment) =>
-              segment.hasBrowserIncident.get(requestId),
+              segment.hasBrowserIncident.get(requestId, event),
             )
           )
             return false;
-          browserIds.add(requestId);
+          browserIds.add(key);
         }
         if (!lossKey) return true;
         if (
-          lossKeys.has(lossKey) ||
-          this.segments.some((segment) => segment.hasLoss.get(lossKey))
+          lossKeys.has(source + lossKey) ||
+          this.segments.some((segment) => segment.hasLoss.get(lossKey, source))
         )
           return false;
-        lossKeys.add(lossKey);
+        lossKeys.add(source + lossKey);
         return true;
       },
     );
@@ -958,6 +1152,7 @@ export class JournalStore {
       (active?.number ?? 0) + 1,
       this.maxBytes,
       receivedAt,
+      active,
     );
     try {
       fresh.append(records);
@@ -999,25 +1194,46 @@ export class JournalStore {
 
   // Private catch-up for the API ledger. Advance past already durable API
   // events too, so one busy segment cannot starve the next non-API event.
-  history(checkpoint) {
-    if (!/^\d{1,12}:\d{1,12}:\d{1,15}$/.test(checkpoint))
-      throw Error("Invalid checkpoint");
+  history(checkpoint, observedSince = 0) {
+    if (!isHistoryCheckpoint(checkpoint)) throw Error("Invalid checkpoint");
     const [file, row, created] = checkpoint.split(":").map(Number);
+    const witness = checkpoint.split(":")[3];
     const previous = this.segments.find((s) => s.number === file);
-    const gap = !!file && (!previous || previous.createdAt !== created);
+    // A legacy nonzero position cannot prove the contents of its file.
+    // Re-scan once, preserving the original row identities in the ledger.
+    const rewind =
+      !!file &&
+      (!previous ||
+        previous.createdAt !== created ||
+        !witness ||
+        previous.proof(row) !== witness);
+    const oldest = this.segments[0];
+    const gap =
+      rewind ||
+      (!file &&
+        !!oldest &&
+        oldest.number > 1 &&
+        (oldest.firstAt === null || oldest.firstAt >= observedSince)) ||
+      this.segments.some(
+        (segment) =>
+          segment.number > file &&
+          segment.discontinuity &&
+          (segment.firstAt === null || segment.firstAt >= observedSince),
+      );
+    if (rewind) checkpoint = "0:0:0";
     const records = [];
     const verified = new Map();
     let remaining = 256;
     for (const segment of this.segments) {
-      if (!gap && segment.number < file) continue;
-      const after = !gap && segment.number === file ? row : 0;
+      if (!rewind && segment.number < file) continue;
+      const after = !rewind && segment.number === file ? row : 0;
       const rows = segment.db
         .prepare(
           "SELECT id,record FROM entries WHERE id>? ORDER BY id ASC LIMIT ?",
         )
         .all(after, remaining);
       for (const row of rows) {
-        checkpoint = [segment.number, row.id, segment.createdAt].join(":");
+        const id = [segment.number, row.id, segment.createdAt].join(":");
         remaining--;
         const raw = JSON.parse(row.record);
         const item = sanitizeRecord(raw, raw.time);
@@ -1054,9 +1270,10 @@ export class JournalStore {
           }
         }
         records.push({
-          id: checkpoint,
+          id,
           event,
           source,
+          transportId: item.transportId,
           requestId,
           level,
           time: item.occurredAt ?? time,
@@ -1076,12 +1293,27 @@ export class JournalStore {
                 cardId: item.context.cardId,
                 mode: item.context.mode,
                 commandId: item.commandId,
+                ...(isCopy(item.context.tool)
+                  ? {
+                      tool: item.context.tool,
+                      commandConfirmed: item.context.commandConfirmed === true,
+                    }
+                  : {}),
                 runId: item.runId,
               }
             : {}),
           method: item.context?.method,
           disconnected: item.context?.response === "disconnected",
         });
+      }
+      if (rows.length) {
+        const last = rows.at(-1).id;
+        checkpoint = [
+          segment.number,
+          last,
+          segment.createdAt,
+          segment.proof(last),
+        ].join(":");
       }
       if (!remaining) break;
     }
@@ -1245,7 +1477,12 @@ export class JournalStore {
       ),
       storage: {
         files,
-        usedBytes: files.reduce((total, file) => total + file.bytes, 0),
+        retentionRevision: this.retentionRevision,
+        metadataBytes: this.retentionBytes,
+        usedBytes: files.reduce(
+          (total, file) => total + file.bytes,
+          this.retentionBytes,
+        ),
         maxBytes: this.maxBytes * this.maxFiles,
         maxFiles: this.maxFiles,
         oldestAt: Number.isFinite(oldestAt) ? oldestAt : null,

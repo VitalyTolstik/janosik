@@ -65,12 +65,14 @@ try {
     const url = new URL("/records", process.env.JANOSIK_JOURNAL_URL);
     const file = process.env.JANOSIK_JOURNAL_WRITE_TOKEN_FILE;
     const token = file ? (await readFile(file, "utf8")).trim() : undefined;
+    if (!token || !/^[a-f0-9]{64}$/.test(token))
+      throw Error("Missing journal credential");
     const response = await fetch(url, {
       method: "POST",
       body: JSON.stringify([record]),
       headers: {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        Authorization: `Bearer ${token}`,
       },
       redirect: "error",
       signal: AbortSignal.timeout(700),

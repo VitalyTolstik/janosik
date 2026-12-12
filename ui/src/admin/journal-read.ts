@@ -68,12 +68,18 @@ export function journalQuery({
 
 export type JournalHealth = Pick<
   JournalPage,
-  "storage" | "faults" | "transportDropped" | "rejected" | "proxyDuplicates"
+  | "storage"
+  | "historyCapacity"
+  | "faults"
+  | "transportDropped"
+  | "rejected"
+  | "proxyDuplicates"
 >;
 
 export function readJournalPage(page: JournalPage) {
   const {
     storage,
+    historyCapacity,
     faults,
     transportDropped,
     rejected,
@@ -82,7 +88,14 @@ export function readJournalPage(page: JournalPage) {
   } = page;
   return {
     rows,
-    health: { storage, faults, transportDropped, rejected, proxyDuplicates },
+    health: {
+      storage,
+      historyCapacity,
+      faults,
+      transportDropped,
+      rejected,
+      proxyDuplicates,
+    },
   };
 }
 

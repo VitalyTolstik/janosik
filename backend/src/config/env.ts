@@ -208,6 +208,14 @@ export const env = cleanEnv(process.env, {
     example: "10",
   }),
   JANOSIK_JOURNAL_URL: str({ default: "" }),
+  JANOSIK_JOURNAL_HISTORY_BUDGET_MIB: makeValidator((v: string) => {
+    const n = parseBoundedNonNegativeInt(v, 1_000_000_000);
+    if (!n) throw Error("History budget must be positive");
+    return n;
+  })({
+    desc: "Advisory PostgreSQL journal budget in MiB. Never evicts history.",
+    default: 10240,
+  }),
   // Queries at or above this duration are logged as warnings; 0 disables it.
   SLOW_QUERY_MS: num({
     desc: "Log Prisma queries slower than this (0 = off)",

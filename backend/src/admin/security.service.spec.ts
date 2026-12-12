@@ -1,5 +1,6 @@
 import type { JwtService } from "@nestjs/jwt";
 import { createHmac } from "node:crypto";
+import { encryptSecret } from "@/mailer/secret-box";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import {
   invalidAllowlistEntries,
@@ -91,27 +92,48 @@ describe("isIpAllowed", () => {
   });
 });
 
-describe("SecurityService.verifyCode (TOTP replay)", () => {
+describe("SecurityService.freshTotpStep", () => {
   const service = new SecurityService(
     {} as PrismaService,
     {} as JwtService,
     { invalidateMetrics: () => undefined } as never,
   );
-  const code = totp(SECRET);
-
-  it("accepts a code once per admin and refuses the replay", () => {
-    expect(service.verifyCode(SECRET, code, "admin-1")).toBe(true);
-    expect(service.verifyCode(SECRET, code, "admin-1")).toBe(false);
+  const encrypted = encryptSecret(SECRET);
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
-  it("keeps the replay window per admin", () => {
-    expect(service.verifyCode(SECRET, code, "admin-2")).toBe(true);
+  it("only accepts a step newer than the one on the locked account", () => {
+    const now = 1_800_000_000_000;
+    jest.spyOn(Date, "now").mockReturnValue(now);
+    const step = Math.floor(now / 30_000);
+    const current = { totpSecretEnc: encrypted, lastTotpStep: step };
+    expect(service.freshTotpStep(current, totp(SECRET, now))).toBeNull();
+    expect(
+      service.freshTotpStep(current, totp(SECRET, now - 30_000)),
+    ).toBeNull();
+    expect(service.freshTotpStep(current, totp(SECRET, now + 30_000))).toBe(
+      step + 1,
+    );
+    expect(
+      service.freshTotpStep(
+        { ...current, lastTotpStep: null },
+        totp(SECRET, now),
+      ),
+    ).toBe(step);
   });
 
-  it("stays stateless for callers that pass no admin", () => {
-    expect(service.verifyCode(SECRET, code)).toBe(true);
-    expect(service.verifyCode(SECRET, code)).toBe(true);
-  });
+  it.each([null, "", "corrupt", encryptSecret(""), encryptSecret("invalid!")])(
+    "refuses an unavailable or malformed active secret",
+    (totpSecretEnc) => {
+      expect(
+        service.freshTotpStep(
+          { totpSecretEnc, lastTotpStep: null },
+          totp(SECRET),
+        ),
+      ).toBeNull();
+    },
+  );
 });
 
 describe("isIpAllowed (CIDR hardening)", () => {

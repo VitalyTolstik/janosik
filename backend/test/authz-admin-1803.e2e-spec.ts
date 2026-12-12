@@ -1,10 +1,20 @@
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { JwtService } from "@nestjs/jwt";
+import { AdminAuthService } from "@/admin/admin-auth.service";
+import { SecurityEventsService } from "@/admin/security-events.service";
+import { SecurityService } from "@/admin/security.service";
 import { argon2id, hash as argonHash } from "argon2";
 import { createHmac } from "node:crypto";
 import request from "supertest";
 import { AppModule } from "@/app.module";
-import "@/config/env";
+import { env } from "@/config/env";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { delimiter, join } from "node:path";
+import { tmpdir } from "node:os";
+import { promisify } from "node:util";
+import { inAdminLockOrder } from "./support/admin-session";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { AdminService } from "@/admin/admin.service";
@@ -185,6 +195,316 @@ describe("Admin authz matrix (e2e)", () => {
         .expect(201);
       expect(res.body.affected).toEqual(expect.any(Number));
     });
+  });
+
+  it("revokes a concurrent login when admin:passwd changes credentials", async () => {
+    const email = "reset-via-cli@example.test";
+    const passwordHash = await argonHash(MASTER_PASSWORD, { type: argon2id });
+    const { id } = await prisma.adminUser.create({
+      data: { email, passwordHash },
+    });
+    const login = app.get(AdminAuthService);
+    const replacement = "replacement CLI test password";
+    // The real CLI reads its own .env with override=true. Isolate its script
+    // and working directory so it can only see this suite's database.
+    const dir = await mkdtemp(join(tmpdir(), "janosik-cli-"));
+    try {
+      await mkdir(join(dir, "scripts"));
+      const cli = join(dir, "scripts", "admin-cli.cjs");
+      await copyFile(join(__dirname, "../scripts/admin-cli.cjs"), cli);
+      const [session] = await inAdminLockOrder(
+        id,
+        () => login.login({ email, password: MASTER_PASSWORD }),
+        () =>
+          promisify(execFile)(
+            process.execPath,
+            [cli, "passwd", "--email", email],
+            {
+              cwd: dir,
+              env: {
+                ...process.env,
+                DATABASE_URL: env.DATABASE_URL,
+                ADMIN_PASSWORD: replacement,
+                NODE_PATH: [
+                  join(__dirname, "../node_modules"),
+                  join(__dirname, "../../node_modules"),
+                ].join(delimiter),
+              },
+              timeout: 15000,
+            },
+          ),
+      );
+      await server()
+        .get("/api/v1/admin/auth/me")
+        .set(auth(session.accessToken))
+        .expect(401);
+      expect(
+        await prisma.adminRefreshToken.count({
+          where: { adminId: id, revokedAt: null },
+        }),
+      ).toBe(0);
+      await expect(
+        login.login({ email, password: replacement }),
+      ).resolves.toMatchObject({ admin: { id } });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("serializes demotion with a concurrent login", async () => {
+    const email = "demotion-race@example.test";
+    const passwordHash = await argonHash(MASTER_PASSWORD, { type: argon2id });
+    const { id } = await prisma.adminUser.create({
+      data: { email, passwordHash },
+    });
+    const login = app.get(AdminAuthService);
+    const actor = login.toPrincipal(
+      await prisma.adminUser.findUniqueOrThrow({ where: { id: ownerId } }),
+    );
+    const [session] = await inAdminLockOrder(
+      id,
+      () => login.login({ email, password: MASTER_PASSWORD }),
+      () => app.get(AdminService).demoteMaster(id, actor),
+    );
+    expect(await prisma.adminUser.findUnique({ where: { id } })).toBeNull();
+    expect(
+      await prisma.adminRefreshToken.count({ where: { adminId: id } }),
+    ).toBe(0);
+    await server()
+      .get("/api/v1/admin/auth/me")
+      .set(auth(session.accessToken))
+      .expect(401);
+  });
+
+  it("commits the fifth TOTP failure before the next replica can log in", async () => {
+    const email = "totp-lockout@example.test";
+    const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    const passwordHash = await argonHash(MASTER_PASSWORD, { type: argon2id });
+    const { id } = await prisma.adminUser.create({
+      data: {
+        email,
+        passwordHash,
+        failedLogins: 4,
+        totpEnabled: true,
+        totpSecretEnc: encryptSecret(secret),
+      },
+    });
+    const peer = new PrismaService();
+    try {
+      const jwt = app.get(JwtService);
+      const replica = new AdminAuthService(
+        peer,
+        jwt,
+        new SecurityService(peer, jwt, app.get(AdminService)),
+        new SecurityEventsService(peer),
+      );
+      const credentials = {
+        email,
+        password: MASTER_PASSWORD,
+        totpCode: totp(secret),
+      };
+      const locked = () =>
+        expect(replica.login(credentials)).rejects.toMatchObject({
+          status: 429,
+          response: { code: "login_backoff", retryAfter: expect.any(Number) },
+        });
+      await inAdminLockOrder(
+        id,
+        () =>
+          expect(
+            app
+              .get(AdminAuthService)
+              .login({ ...credentials, totpCode: "xxxxxx" }),
+          ).rejects.toMatchObject({
+            status: 401,
+            response: { code: "totp_required" },
+          }),
+        locked,
+      );
+      const current = await peer.adminUser.findUniqueOrThrow({ where: { id } });
+      expect(current.failedLogins).toBe(5);
+      expect(current.lastTotpStep).toBeNull();
+      expect(current.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+      expect(
+        await peer.adminRefreshToken.count({ where: { adminId: id } }),
+      ).toBe(0);
+      await locked();
+    } finally {
+      await peer.$disconnect();
+    }
+  });
+
+  it("keeps the original IP list when a combined TOTP disable is refused", async () => {
+    const email = "combined-settings@example.test";
+    const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    const passwordHash = await argonHash(MASTER_PASSWORD, { type: argon2id });
+    const { id } = await prisma.adminUser.create({
+      data: { email, passwordHash, role: "OWNER" },
+    });
+    const session = await app
+      .get(AdminAuthService)
+      .login({ email, password: MASTER_PASSWORD });
+    const previous = await prisma.adminUser.update({
+      where: { id },
+      data: {
+        ipAllowlist: "127.0.0.1,::1",
+        totpEnabled: true,
+        totpSecretEnc: encryptSecret(secret),
+      },
+    });
+    const update = (totpCode: string) =>
+      server()
+        .put("/api/v1/admin/security")
+        .set(auth(session.accessToken))
+        .send({ ipAllowlist: null, totpEnabled: false, totpCode });
+    const auditCount = () =>
+      prisma.adminAuditLog.count({
+        where: {
+          targetId: id,
+          action: {
+            in: ["security.totp_disabled", "security.ip_allowlist_changed"],
+          },
+        },
+      });
+    await update("xxxxxx").expect(401);
+    expect(await prisma.adminUser.findUniqueOrThrow({ where: { id } })).toEqual(
+      previous,
+    );
+    expect(await auditCount()).toBe(0);
+    await update(totp(secret)).expect(200);
+    expect(
+      await prisma.adminUser.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({
+      ipAllowlist: null,
+      totpEnabled: false,
+      totpSecretEnc: null,
+      lastTotpStep: null,
+    });
+    expect(await auditCount()).toBe(2);
+  });
+
+  it("shares accepted TOTP steps across concurrent replicas and restarts", async () => {
+    const email = "shared-totp@example.test";
+    const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    const passwordHash = await argonHash(MASTER_PASSWORD, { type: argon2id });
+    const { id } = await prisma.adminUser.create({
+      data: {
+        email,
+        passwordHash,
+        totpEnabled: true,
+        totpSecretEnc: encryptSecret(secret),
+      },
+    });
+    const peer = new PrismaService();
+    const replica = (jwt = app.get(JwtService)) => {
+      return new AdminAuthService(
+        peer,
+        jwt,
+        new SecurityService(peer, jwt, app.get(AdminService)),
+        new SecurityEventsService(peer),
+      );
+    };
+    const now = Date.now();
+    const step = Math.floor(now / 30_000);
+    const credentials = {
+      email,
+      password: MASTER_PASSWORD,
+      totpCode: totp(secret, now),
+    };
+    try {
+      // Even a failure while signing must roll back both the replay counter
+      // and the new refresh cookie, so retrying the same step remains safe.
+      const unavailable = new JwtService();
+      jest
+        .spyOn(unavailable, "signAsync")
+        .mockRejectedValueOnce(new Error("synthetic signing failure"));
+      await expect(replica(unavailable).login(credentials)).rejects.toThrow(
+        "synthetic signing failure",
+      );
+      expect(
+        (await peer.adminUser.findUniqueOrThrow({ where: { id } }))
+          .lastTotpStep,
+      ).toBeNull();
+      expect(
+        await peer.adminRefreshToken.count({ where: { adminId: id } }),
+      ).toBe(0);
+      const results = await Promise.allSettled([
+        app.get(AdminAuthService).login(credentials),
+        replica().login(credentials),
+      ]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(results).toContainEqual(
+        expect.objectContaining({
+          status: "rejected",
+          reason: expect.objectContaining({ status: 401 }),
+        }),
+      );
+      expect(
+        await peer.adminRefreshToken.count({ where: { adminId: id } }),
+      ).toBe(1);
+      expect(
+        (await peer.adminUser.findUniqueOrThrow({ where: { id } }))
+          .lastTotpStep,
+      ).toBe(step);
+      await expect(replica().login(credentials)).rejects.toMatchObject({
+        status: 401,
+      });
+      const next = await replica().login({
+        ...credentials,
+        totpCode: totp(secret, now + 30_000),
+      });
+      expect(next.admin.id).toBe(id);
+      // Replace the factor while its old counter is ahead of this clock.
+      const security = app.get(SecurityService);
+      const replacement = await security.setup(next.admin, {
+        password: MASTER_PASSWORD,
+      });
+      const newCode = totp(replacement.secret);
+      await security.confirm(next.admin, newCode, replacement.setupToken);
+      const changed = { ...credentials, totpCode: newCode };
+      await expect(replica().login(changed)).resolves.toMatchObject({
+        admin: { id },
+      });
+      await expect(
+        app.get(AdminAuthService).login(changed),
+      ).rejects.toMatchObject({ status: 401 });
+      await expect(
+        security.update(next.admin, { totpEnabled: false, totpCode: newCode }),
+      ).rejects.toMatchObject({ status: 401 });
+      await security.update(next.admin, {
+        totpEnabled: false,
+        totpCode: totp(replacement.secret, Date.now() + 30_000),
+      });
+      expect(
+        await peer.adminUser.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({
+        totpEnabled: false,
+        totpSecretEnc: null,
+        lastTotpStep: null,
+      });
+    } finally {
+      await peer.$disconnect();
+    }
+  });
+
+  it("fails closed for missing or corrupt enabled factors", async () => {
+    const email = "corrupt-totp@example.test";
+    const where = { email };
+    const passwordHash = await argonHash(MASTER_PASSWORD, { type: argon2id });
+    const { id } = await prisma.adminUser.create({
+      data: { email, passwordHash, totpEnabled: true },
+    });
+    for (const totpSecretEnc of [null, "unreadable", encryptSecret("")]) {
+      await prisma.adminUser.update({ where, data: { totpSecretEnc } });
+      const denied = await server()
+        .post("/api/v1/admin/auth/login")
+        .send({ email, password: MASTER_PASSWORD, totpCode: "123456" })
+        .expect(401);
+      expect(denied.body.code).toBe("totp_required");
+    }
+    expect(
+      await prisma.adminRefreshToken.count({ where: { adminId: id } }),
+    ).toBe(0);
   });
 
   describe("M12: replacing an active TOTP secret needs proof", () => {

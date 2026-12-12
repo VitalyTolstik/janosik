@@ -91,3 +91,24 @@ describe("JournalHistoryService registry startup", () => {
     expect(read).toHaveBeenCalledTimes(3);
   });
 });
+
+it("keeps a verified export administrator separate from the data owner", () => {
+  const history = new JournalHistoryService({} as PrismaService);
+  const finish = jest.spyOn(history, "finish").mockResolvedValue(undefined);
+  const event = {
+    source: "api",
+    level: "info",
+    event: "queue.exports",
+    context: { actor: "admin" },
+  } as const;
+  const owner = { kind: "user", role: "target", id: "owner" } as const;
+  history.external(event, [
+    owner,
+    { kind: "admin", role: "actor", id: "master" },
+  ]);
+  history.external(event, [owner]);
+  expect(finish.mock.calls.map(([, entry]) => entry.actorType)).toEqual([
+    "admin",
+    "anonymous",
+  ]);
+});

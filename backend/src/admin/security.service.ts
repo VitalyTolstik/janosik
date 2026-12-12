@@ -19,6 +19,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { decryptSecret, encryptSecret } from "@/mailer/secret-box";
 import { AdminService } from "./admin.service";
+import { lockAdmin } from "./admin-session";
 import type { AdminPrincipal } from "./admin.types";
 
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -105,6 +106,18 @@ function matchingTotpStep(
     if (hotp(secret, step) === code) return step;
   }
   return null;
+}
+
+/** An enabled factor with a missing, malformed or unreadable secret must
+ * fail authentication without exposing details of the encryption failure. */
+function activeSecret(encrypted: string | null): string | null {
+  if (!encrypted) return null;
+  try {
+    const secret = decryptSecret(encrypted);
+    return /^[A-Z2-7]{16,}$/i.test(secret) ? secret : null;
+  } catch {
+    return null;
+  }
 }
 
 function ipv4ToBigInt(ip: string): bigint | null {
@@ -230,14 +243,6 @@ function cidrOrExactMatches(entry: string, ip: string): boolean {
  */
 @Injectable()
 export class SecurityService {
-  /**
-   * Last accepted TOTP step per admin (TASK-147, B18). A code stays valid for
-   * its whole ±1 window, so without this the same six digits could sign in
-   * again and again. In-memory on purpose: the master contour is a single
-   * small account, and a restart only re-opens one 30 s window.
-   */
-  private readonly lastTotpStep = new Map<string, number>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
@@ -265,10 +270,7 @@ export class SecurityService {
     // The current code is checked *without* recording its step: consuming it
     // here would make the same code fail at the next login.
     if (current.totpEnabled) {
-      const secret =
-        current.totpSecretEnc !== null
-          ? decryptSecret(current.totpSecretEnc)
-          : null;
+      const secret = activeSecret(current.totpSecretEnc);
       const codeValid =
         secret !== null &&
         proof.totpCode !== undefined &&
@@ -358,7 +360,7 @@ export class SecurityService {
     }
 
     const replaced = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "AdminUser" WHERE "id" = ${admin.id} FOR UPDATE`;
+      await lockAdmin(tx, admin.id);
       const current = await tx.adminUser.findUnique({
         where: { id: admin.id },
         select: { totpEnabled: true, totpSecretEnc: true },
@@ -381,7 +383,13 @@ export class SecurityService {
       }
       await tx.adminUser.update({
         where: { id: admin.id },
-        data: { totpSecretEnc: encryptSecret(staged), totpEnabled: true },
+        // The confirmation is an enrollment proof. Only logins consume
+        // steps, and the previous factor's counter must not carry over.
+        data: {
+          totpSecretEnc: encryptSecret(staged),
+          totpEnabled: true,
+          lastTotpStep: null,
+        },
       });
       const audit = await tx.adminAuditLog.create({
         data: {
@@ -402,65 +410,39 @@ export class SecurityService {
     // `AdminService.audit`, which is the normal metrics-cache choke point.
     // Drop the snapshot explicitly now that the security change committed.
     this.admin.invalidateMetrics();
-    // The replay map is keyed by admin, not by secret: a fresh factor must not
-    // be rejected just because the old code was used in the same time step.
     noteFacts({
       authMethod: "totp",
       phase: "verified",
       change: "updated",
       changedFields: ["security"],
     });
-    this.lastTotpStep.delete(admin.id);
     return { totpEnabled: true, replaced };
   }
 
-  private async secretFor(adminId: string): Promise<string | null> {
-    const row = await this.prisma.adminUser.findUnique({
-      where: { id: adminId },
-      select: { totpSecretEnc: true },
-    });
-    return row?.totpSecretEnc ? decryptSecret(row.totpSecretEnc) : null;
+  /** Verify enrollment proofs without consuming a sign-in step. */
+  verifyCode(secret: string, code: string): boolean {
+    return matchingTotpStep(secret, code) !== null;
   }
 
-  /**
-   * Login-time gate: returns the TOTP secret to check against when 2FA is on,
-   * or `null` when the master has no second factor.
-   */
-  async requiredSecret(adminId: string): Promise<string | null> {
-    const row = await this.prisma.adminUser.findUnique({
-      where: { id: adminId },
-      select: { totpEnabled: true, totpSecretEnc: true },
-    });
-    if (!row?.totpEnabled || !row.totpSecretEnc) return null;
-    return decryptSecret(row.totpSecretEnc);
-  }
-
-  /**
-   * Verifies a code. When `adminId` is given the accepted time-step is
-   * recorded and the same code is refused a second time (TASK-147, B18) — a
-   * replayed, shoulder-surfed or phished code is useless once used. Callers
-   * without an admin (the pure unit tests) keep the stateless behaviour.
-   */
-  verifyCode(secret: string, code: string, adminId?: string): boolean {
+  /** Called on a locked account. The caller must commit the returned step
+   * with the session, or clear the factor in the same transaction. */
+  freshTotpStep(
+    current: { totpSecretEnc: string | null; lastTotpStep: number | null },
+    code?: string,
+  ): number | null {
+    if (!code) return null;
+    const secret = activeSecret(current.totpSecretEnc);
+    if (!secret) return null;
     const step = matchingTotpStep(secret, code);
-    if (step === null) return false;
-    if (adminId === undefined) return true;
-    const last = this.lastTotpStep.get(adminId);
-    if (last !== undefined && step <= last) return false;
-    this.lastTotpStep.set(adminId, step);
-    return true;
+    if (
+      step === null ||
+      (current.lastTotpStep !== null && step <= current.lastTotpStep)
+    )
+      return null;
+    return step;
   }
 
   // -------------------------------------------------------------- allowlist
-
-  /** Login-time gate: is `ip` permitted for this master? Empty list = all. */
-  async isIpAllowed(adminId: string, ip: string | null): Promise<boolean> {
-    const row = await this.prisma.adminUser.findUnique({
-      where: { id: adminId },
-      select: { ipAllowlist: true },
-    });
-    return isIpAllowed(row?.ipAllowlist ?? null, ip);
-  }
 
   async getMasterAllowlist(
     adminId: string,
@@ -484,18 +466,7 @@ export class SecurityService {
       throw new ForbiddenException("Owner rights are required");
     }
     await this.getMasterAllowlist(adminId);
-    const invalid = invalidAllowlistEntries(value);
-    if (invalid.length > 0) {
-      throw new BadRequestException(
-        `Invalid allowlist entries: ${invalid.join(", ")}`,
-      );
-    }
-    const allowlist = normalizeAllowlist(value);
-    if (adminId === admin.id && !isIpAllowed(allowlist, callerIp)) {
-      throw new BadRequestException(
-        `The allowlist must include your current address (${callerIp ?? "unknown"})`,
-      );
-    }
+    const allowlist = checkedAllowlist(value, adminId === admin.id, callerIp);
     const saved = await this.prisma.adminUser.update({
       where: { id: adminId },
       data: { ipAllowlist: allowlist },
@@ -524,38 +495,55 @@ export class SecurityService {
     dto: AdminUpdateSecurityRequest,
     callerIp: string | null = null,
   ): Promise<AdminSecurityDto> {
-    if (dto.ipAllowlist !== undefined) {
-      // The IP allowlist is an OWNER-only control (TASK-65 addendum): an
-      // operator must not be able to widen (or lock) their own sign-in origin.
-      if (admin.role !== "OWNER") {
-        throw new ForbiddenException("Owner rights are required");
-      }
+    if (dto.totpEnabled === false) {
+      await this.prisma.$transaction(async (tx) => {
+        await lockAdmin(tx, admin.id);
+        const current = await tx.adminUser.findUniqueOrThrow({
+          where: { id: admin.id },
+          select: {
+            role: true,
+            totpEnabled: true,
+            totpSecretEnc: true,
+            lastTotpStep: true,
+          },
+        });
+        // A combined settings form must not commit an IP change when its
+        // second-factor proof fails, or disable a newly replaced factor.
+        let ipAllowlist: string | null | undefined;
+        if (dto.ipAllowlist !== undefined) {
+          if (admin.role !== "OWNER" || current.role !== "OWNER")
+            throw new ForbiddenException("Owner rights are required");
+          ipAllowlist = checkedAllowlist(dto.ipAllowlist, true, callerIp);
+        }
+        if (
+          current.totpEnabled &&
+          this.freshTotpStep(current, dto.totpCode) === null
+        )
+          throw new UnauthorizedException("A valid 2FA code is required");
+        await tx.adminUser.update({
+          where: { id: admin.id },
+          data: {
+            ipAllowlist,
+            totpEnabled: false,
+            totpSecretEnc: null,
+            lastTotpStep: null,
+          },
+        });
+      });
+      noteEntity("admin", admin.id, "target");
+      noteFacts({
+        change: "updated",
+        changedFields:
+          dto.ipAllowlist === undefined ? ["security"] : ["access", "security"],
+      });
+    } else if (dto.ipAllowlist !== undefined) {
       await this.updateMasterAllowlist(
         admin,
         admin.id,
         dto.ipAllowlist,
         callerIp,
       );
-    }
-    if (dto.totpEnabled === false) {
-      const secret = await this.secretFor(admin.id);
-      if (
-        secret &&
-        (!dto.totpCode || !this.verifyCode(secret, dto.totpCode, admin.id))
-      ) {
-        throw new UnauthorizedException("A valid 2FA code is required");
-      }
-      await this.prisma.adminUser.update({
-        where: { id: admin.id },
-        data: { totpEnabled: false, totpSecretEnc: null },
-      });
-      noteFacts({
-        change: "updated",
-        changedFields:
-          dto.ipAllowlist === undefined ? ["security"] : ["access", "security"],
-      });
-    } else if (dto.ipAllowlist === undefined)
-      noteFacts({ change: "unchanged" });
+    } else noteFacts({ change: "unchanged" });
     return this.get(admin);
   }
 
@@ -613,6 +601,26 @@ export class SecurityService {
       };
     });
   }
+}
+
+function checkedAllowlist(
+  value: string | null,
+  own: boolean,
+  callerIp: string | null,
+) {
+  const invalid = invalidAllowlistEntries(value);
+  if (invalid.length > 0) {
+    throw new BadRequestException(
+      `Invalid allowlist entries: ${invalid.join(", ")}`,
+    );
+  }
+  const allowlist = normalizeAllowlist(value);
+  if (own && !isIpAllowed(allowlist, callerIp)) {
+    throw new BadRequestException(
+      `The allowlist must include your current address (${callerIp ?? "unknown"})`,
+    );
+  }
+  return allowlist;
 }
 
 /** Trims blanks and de-duplicates a CSV allowlist; empty → null (allow all). */

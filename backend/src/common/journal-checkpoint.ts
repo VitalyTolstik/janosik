@@ -11,6 +11,8 @@ import { journalObjectId } from "./card-lookup-miss";
 import type { PrismaService } from "./prisma/prisma.service";
 
 const cursor = /^\d{1,12}:\d{1,12}:\d{1,15}$/;
+const checkpointFormat =
+  /^(?:0:0:0|[1-9]\d{0,9}:[1-9]\d{0,9}:\d{1,15}:[\w-]{22})$/;
 function code(s: unknown) {
   return typeof s === "string" &&
     /^[a-z][a-z0-9_.-]{0,63}$/.test(s) &&
@@ -59,8 +61,18 @@ export function projectHistory(row: Record<string, unknown>) {
     throw Error("Invalid ledger record");
   const requestId = supportRequestId(row.requestId);
   const parent = supportRequestId(row.parent);
+  // An incident UUID belongs to a single browser event. Both receipt time
+  // and physical position may change after eviction and a lost response.
+  const identity =
+    source === "browser" && requestId
+      ? ["collector/browser/v2", source, event, requestId]
+      : (source === "api" || source === "mcp") &&
+          typeof row.transportId === "string" &&
+          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.transportId)
+        ? ["collector/transport/v2", source, row.transportId, requestId]
+        : ["collector/v1", row.id, time, source, event, requestId];
   const attempt = createHash("sha256")
-    .update(["collector/v1", row.id, time, source, event, requestId].join("/"))
+    .update(identity.join("/"))
     .digest("hex")
     .slice(0, 32);
   const method =
@@ -85,7 +97,10 @@ export function projectHistory(row: Record<string, unknown>) {
     const board = object("boardId");
     links.add("board", board, "scope", board);
     links.add("card", object("cardId"), "target", board);
-    links.addCollectedCommand(row.commandId, board);
+    const copying =
+      row.tool === "janosik_duplicate_card" || row.tool === "duplicate_card";
+    if (!copying || row.commandConfirmed === true)
+      links.addCollectedCommand(row.commandId, board);
     links.add(
       "run",
       object("runId") ??
@@ -185,11 +200,13 @@ export class JournalCheckpoint {
   }
   async advance() {
     if (!this.endpoint) return false;
-    const { checkpoint } = await this.db.journalRegistry.findUniqueOrThrow({
-      where: { id: 1 },
-    });
+    const { checkpoint, startedAt } =
+      await this.db.journalRegistry.findUniqueOrThrow({
+        where: { id: 1 },
+      });
     const url = new URL("/history", this.endpoint);
     url.searchParams.set("after", checkpoint);
+    url.searchParams.set("since", String(startedAt.getTime()));
     const response = await fetch(url, {
       headers: await this.read(),
       signal: AbortSignal.timeout(3000),
@@ -209,7 +226,10 @@ export class JournalCheckpoint {
       !Array.isArray(page.records) ||
       page.records.length > 256 ||
       typeof page.checkpoint !== "string" ||
-      !cursor.test(page.checkpoint)
+      page.checkpoint.length > 60 ||
+      !checkpointFormat.test(page.checkpoint) ||
+      typeof page.gap !== "boolean" ||
+      typeof page.more !== "boolean"
     )
       throw Error("Invalid ledger page");
     const rows = page.records.map(projectHistory);
@@ -225,7 +245,13 @@ export class JournalCheckpoint {
    ), added AS (
       INSERT INTO "JournalAttempt"(attempt,"requestId","parentRequestId","clientPair","startedAt",event,source,method,status,level,outcome,code,"durationMs",delivery)
       SELECT attempt,request,parent,pair,time AT TIME ZONE 'UTC',event,source,method,status,level,outcome,code,duration,'sent'
-      FROM input ON CONFLICT(attempt) DO NOTHING RETURNING seq,attempt
+      FROM input i
+      -- Older installations keyed browser incidents by the file position.
+      WHERE i.source <> 'browser' OR i.request = '' OR NOT EXISTS (
+        SELECT 1 FROM "JournalAttempt" a
+        WHERE a."requestId" = i.request AND a.source = 'browser' AND a.event = i.event
+      )
+      ON CONFLICT(attempt) DO NOTHING RETURNING seq,attempt
    )
    INSERT INTO "JournalRelation"(seq,kind,ref,role,"boardId")
      SELECT added.seq,edge.kind,edge.ref,edge.role,COALESCE(edge."boardId",'')

@@ -361,7 +361,11 @@ it.each([
     const before = {
       ...page,
       records,
-      storage: { ...page.storage, maxBytes: from * 10485760 },
+      storage: {
+        ...page.storage,
+        maxBytes: from * 10485760,
+        retentionRevision: "66bc47e8-325f-4b6c-821b-6289ac2a322e",
+      },
     };
     const after = {
       ...page,
@@ -399,7 +403,12 @@ it.each([
     expect(limit).toHaveValue(String(to));
     expect(save).toBeDisabled();
     expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith(to, from, expect.any(String));
+    expect(update).toHaveBeenCalledWith(
+      to,
+      from,
+      expect.any(String),
+      before.storage.retentionRevision,
+    );
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     expect(screen.queryByText(/Recent events could not/)).toBeNull();
     expect(screen.queryByText("Some records are missing")).toBeNull();
@@ -777,3 +786,85 @@ it.each([
     expect.objectContaining({ kind, value }),
   );
 });
+
+it.each([
+  [79, false],
+  [80, true],
+  [102, true],
+] as const)(
+  "shows a separate PostgreSQL warning at %s percent",
+  async (used, warn) => {
+    vi.spyOn(adminApi, "getJournal").mockResolvedValue({
+      ...page,
+      historyCapacity: {
+        historyBytes: used * 1024 - 1024,
+        queueBytes: 1024,
+        budgetBytes: 100 * 1024,
+        sampledAt: Date.now(),
+        change: { bytes: 2048, since: Date.now() - 300000 },
+      },
+    });
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <JournalPage canChangeRetention={false} />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const title = await screen.findByText("PostgreSQL history");
+    expect(Boolean(screen.queryByText(/Check the free disk space/))).toBe(warn);
+    await userEvent.click(title);
+    expect(screen.getByText("Delivery queue")).toBeVisible();
+    expect(screen.getByText("+2 KiB")).toBeVisible();
+  },
+);
+
+it.each(["user", "token", "session", "admin"])(
+  "keeps the board on another %s search even without the collector",
+  async (kind) => {
+    vi.spyOn(adminApi, "getJournal").mockRejectedValue({ status: 503 });
+    const history = vi.spyOn(adminApi, "getJournalHistory").mockResolvedValue({
+      records: [],
+      boards: [],
+      nextCursor: null,
+      incomplete: false,
+      historyCapacity: {
+        historyBytes: 9000,
+        queueBytes: 1000,
+        budgetBytes: 10000,
+        sampledAt: Date.now(),
+        change: null,
+      },
+    });
+    const user = openJournal();
+    await screen.findByText(/The log service is unavailable/);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Search by" }),
+      kind,
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Object ID" }),
+      "actor-one",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Board ID, if known" }),
+      "board-one{Enter}",
+    );
+    expect(await screen.findByText("PostgreSQL history")).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "Board ID, if known" }),
+    ).toHaveValue("board-one");
+    await user.type(
+      screen.getByRole("textbox", { name: "Object ID" }),
+      "{Enter}",
+    );
+    expect(history).toHaveBeenCalledTimes(2);
+    expect(history).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind,
+        value: "actor-one",
+        boardId: "board-one",
+      }),
+    );
+  },
+);

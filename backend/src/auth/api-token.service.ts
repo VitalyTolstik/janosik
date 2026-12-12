@@ -407,78 +407,69 @@ export class ApiTokenService {
         ? undefined
         : this.resolveRateLimit(dto.rateLimitPerMinute);
 
-    const { token, updated } = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "ApiToken" WHERE id = ${tokenId} AND "userId" = ${userId} FOR UPDATE`;
-      const token = await tx.apiToken.findFirst({
-        where: { id: tokenId, userId },
-      });
-      if (!token) throw new NotFoundException("API token not found");
-      noteEntity("token", token.id, "target", token.boardId ?? undefined);
-      if (token.revokedAt !== null) {
-        throw new ConflictException({
-          message: "Revoked tokens cannot be edited",
-          code: "token_revoked",
+    const { token, updated, changed } = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "ApiToken" WHERE id = ${tokenId} AND "userId" = ${userId} FOR UPDATE`;
+        const token = await tx.apiToken.findFirst({
+          where: { id: tokenId, userId },
         });
-      }
-      const readOnly = dto.readOnly ?? token.readOnly;
-      const scopePreset =
-        dto.scopePreset !== undefined
-          ? readScopePreset(dto.scopePreset)
-          : readScopePreset(token.scopePreset);
-      const trustedCi = dto.trustedCi ?? token.trustedCi;
-      if (trustedCi && (readOnly || scopePreset === "observer")) {
-        throw new BadRequestException({
-          message:
-            "trustedCi cannot be enabled for an Observer or read-only token",
-          field: "trustedCi",
+        if (!token) throw new NotFoundException("API token not found");
+        noteEntity("token", token.id, "target", token.boardId ?? undefined);
+        if (token.revokedAt !== null) {
+          throw new ConflictException({
+            message: "Revoked tokens cannot be edited",
+            code: "token_revoked",
+          });
+        }
+        const readOnly = dto.readOnly ?? token.readOnly;
+        const scopePreset =
+          dto.scopePreset !== undefined
+            ? readScopePreset(dto.scopePreset)
+            : readScopePreset(token.scopePreset);
+        const trustedCi = dto.trustedCi ?? token.trustedCi;
+        if (trustedCi && (readOnly || scopePreset === "observer")) {
+          throw new BadRequestException({
+            message:
+              "trustedCi cannot be enabled for an Observer or read-only token",
+            field: "trustedCi",
+          });
+        }
+        const updated = await tx.apiToken.update({
+          where: { id: tokenId },
+          data: {
+            ...(name !== undefined ? { name } : {}),
+            ...(boardId !== undefined ? { boardId } : {}),
+            ...(dto.readOnly !== undefined ? { readOnly } : {}),
+            ...(dto.scopePreset !== undefined ? { scopePreset } : {}),
+            ...(dto.trustedCi !== undefined ? { trustedCi } : {}),
+            ...(typeof dto.journalRead === "boolean"
+              ? { journalRead: dto.journalRead }
+              : {}),
+            ...(rateLimitPerMinute !== undefined ? { rateLimitPerMinute } : {}),
+          },
         });
-      }
-      const updated = await tx.apiToken.update({
-        where: { id: tokenId },
-        data: {
-          ...(name !== undefined ? { name } : {}),
-          ...(boardId !== undefined ? { boardId } : {}),
-          ...(dto.readOnly !== undefined ? { readOnly } : {}),
-          ...(dto.scopePreset !== undefined ? { scopePreset } : {}),
-          ...(dto.trustedCi !== undefined ? { trustedCi } : {}),
-          ...(typeof dto.journalRead === "boolean"
-            ? { journalRead: dto.journalRead }
-            : {}),
-          ...(rateLimitPerMinute !== undefined ? { rateLimitPerMinute } : {}),
-        },
-      });
-      return { token, updated };
-    });
+        // Serialize the decision and its audit row with the token lock.
+        // No external journal or best-effort writer is on the revocation path.
+        const before = tokenSettings(token);
+        const after = tokenSettings(updated);
+        const changed = Object.entries(before).some(
+          ([key, value]) => value !== after[key as keyof typeof after],
+        );
+        if (changed)
+          await this.securityAudit.recordInTransaction(tx, {
+            userId,
+            actorId: userId,
+            action: "token.updated",
+            targetType: "api_token",
+            targetId: tokenId,
+            details: { before, after },
+          });
+        return { token, updated, changed };
+      },
+    );
     // Scope/preset/board/rate-limit edits change what the key may do; drop
     // the cached resolution before the next agent request can use it.
     this.hotPathCache.invalidatePat(tokenId);
-    await this.securityAudit.record({
-      userId,
-      actorId: userId,
-      action: "token.updated",
-      targetType: "api_token",
-      targetId: tokenId,
-      details: {
-        before: {
-          name: token.name,
-          boardId: token.boardId,
-          readOnly: token.readOnly,
-          scopePreset: readScopePreset(token.scopePreset),
-          trustedCi: token.trustedCi,
-          journalRead: token.journalRead,
-          rateLimitPerMinute: token.rateLimitPerMinute,
-        },
-        after: {
-          name: updated.name,
-          boardId: updated.boardId,
-          readOnly: updated.readOnly,
-          scopePreset: readScopePreset(updated.scopePreset),
-          trustedCi: updated.trustedCi,
-          journalRead: updated.journalRead,
-          rateLimitPerMinute: updated.rateLimitPerMinute,
-        },
-      },
-    });
     noteEntity("board", token.boardId, "source", token.boardId ?? undefined);
     noteEntity(
       "board",
@@ -487,7 +478,7 @@ export class ApiTokenService {
       updated.boardId ?? undefined,
     );
     noteFacts({
-      change: "updated",
+      change: changed ? "updated" : "unchanged",
       changedFields: [
         ...(token.boardId !== updated.boardId ? ["scope" as const] : []),
         ...(token.readOnly !== updated.readOnly ||
@@ -956,6 +947,18 @@ export class ApiTokenService {
     }
     return parsed;
   }
+}
+
+function tokenSettings(token: ApiToken) {
+  return {
+    name: token.name,
+    boardId: token.boardId,
+    readOnly: token.readOnly,
+    scopePreset: readScopePreset(token.scopePreset),
+    trustedCi: token.trustedCi,
+    journalRead: token.journalRead,
+    rateLimitPerMinute: token.rateLimitPerMinute,
+  };
 }
 
 function toUserTokenDto(token: ApiToken): UserTokenDto {

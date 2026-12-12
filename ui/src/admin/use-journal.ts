@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { JournalHistoryQuery, JournalQuery } from "@janosik/shared";
 import { adminApi } from "./admin-client";
 import {
@@ -30,21 +36,36 @@ type Request = {
   onSuccess?: () => void;
 };
 
-function restoreFocus({ rowId, offset }: Position) {
-  const scroller = document.getElementById("admin-main");
-  const entry = document.getElementById("journal-entry-" + rowId);
-  if (entry && scroller && offset !== undefined) {
-    scroller.scrollTop += entry.getBoundingClientRect().top - offset;
-    entry.focus({ preventScroll: true });
-  } else {
-    (entry ?? document.getElementById("journal-records-title"))?.focus();
+function focusResult(element: HTMLElement | null, offset?: number) {
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  if (offset !== undefined) {
+    // Restore the visible position in the settings pane, also after a resize.
+    for (
+      let parent = element.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      if (!/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) continue;
+      const rect = element.getBoundingClientRect();
+      const bounds = parent.getBoundingClientRect();
+      const target = Math.max(
+        bounds.top,
+        Math.min(offset, bounds.bottom - rect.height),
+      );
+      parent.scrollTop += rect.top - target;
+      break;
+    }
   }
+  element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
 export function useJournal() {
   const [criteria, setCriteria] = useState(DEFAULT_CRITERIA);
   const [page, setPage] = useState<JournalRows>();
   const [health, setHealth] = useState<JournalHealth>();
+  const [historyCapacity, setHistoryCapacity] =
+    useState<JournalHealth["historyCapacity"]>();
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState<
     ReturnType<typeof journalReadFailure> & { request: Request }
@@ -54,6 +75,22 @@ export function useJournal() {
   const activeQuery = useRef<JournalQuery | JournalHistoryQuery>({});
   const trail = useRef<Position[]>([]);
   const retryAt = unavailable?.retryAt;
+  const focus = useRef<Position | "result" | "failure">();
+
+  useLayoutEffect(() => {
+    const target = focus.current;
+    if (!target || loading) return;
+    focus.current = undefined;
+    const heading = document.getElementById("journal-records-title");
+    if (typeof target === "object") {
+      const row = document.getElementById("journal-entry-" + target.rowId);
+      focusResult(row ?? heading, row ? target.offset : undefined);
+      return;
+    }
+    const message =
+      target === "failure" ? "journal-read-error" : "journal-empty";
+    focusResult(document.getElementById(message) ?? heading);
+  }, [loading, page, unavailable]);
 
   useEffect(() => {
     if (!retryAt) return;
@@ -68,6 +105,7 @@ export function useJournal() {
   const load = useCallback(async (request: Request) => {
     const { criteria, cursor, origin, healthOnly } = request;
     const current = ++generation.current;
+    focus.current = undefined;
     setLoading(true);
     setUnavailable(undefined);
     const query = healthOnly
@@ -78,11 +116,17 @@ export function useJournal() {
     try {
       let rows: JournalRows;
       if ("kind" in query) {
-        rows = await adminApi.getJournalHistory(query);
+        const result = await adminApi.getJournalHistory(query);
+        if (current !== generation.current) return;
+        if (result.historyCapacity !== undefined)
+          setHistoryCapacity(result.historyCapacity);
+        rows = result;
       } else {
         const result = readJournalPage(await adminApi.getJournal(query));
         if (current !== generation.current) return;
         setHealth(result.health);
+        if (result.health.historyCapacity !== undefined)
+          setHistoryCapacity(result.health.historyCapacity);
         for (const position of trail.current) {
           if (!position.criteria.object)
             position.rows = retainedJournalRows(
@@ -105,13 +149,13 @@ export function useJournal() {
       if (current !== generation.current) return;
       if (origin) {
         trail.current = [...trail.current.slice(-7), origin];
-        document.getElementById("journal-records-title")?.focus();
       } else if (
         request.newSearch ||
         (!cursor && !criteria.code && !criteria.object)
       ) {
         trail.current = [];
       }
+      if (request.newSearch) focus.current = "result";
       if (!cursor) activeQuery.current = query;
       setCriteria(criteria);
       request.onSuccess?.();
@@ -120,6 +164,7 @@ export function useJournal() {
       );
     } catch (error) {
       if (current !== generation.current) return;
+      if (request.newSearch) focus.current = "failure";
       const failure = journalReadFailure(error, cursor);
       const { retryAt } = failure;
       setRemaining(
@@ -166,7 +211,8 @@ export function useJournal() {
       setCriteria(saved.criteria);
       setPage(saved.rows);
       setUnavailable(undefined);
-      requestAnimationFrame(() => restoreFocus(saved));
+      focus.current = saved;
+      setLoading(false);
       return saved.criteria;
     }
     const next = {
@@ -199,6 +245,7 @@ export function useJournal() {
     criteria,
     page,
     health,
+    historyCapacity,
     unavailable,
     remaining,
     back,

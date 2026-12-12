@@ -286,6 +286,7 @@ export interface JournalContext {
     | "service"
     | "audit";
   tool?: string;
+  commandConfirmed?: boolean;
   mode?: "read" | "write" | "preview";
   section?: BrowserSection;
   cardId?: string;
@@ -449,6 +450,7 @@ export interface JournalHistoryRecord extends JournalRecord {
   delivery?: "pending" | "sent" | "disabled" | "failed";
 }
 export interface JournalHistoryPage {
+  historyCapacity?: HistoryCapacity | null;
   records: JournalHistoryRecord[];
   nextCursor: string | null;
   boards: string[];
@@ -474,7 +476,18 @@ export type JournalFault =
   | "retention"
   | "proxy_starting"
   | "proxy_address";
+/** Admin-only, measured independently of the rotating collector files. */
+export interface HistoryCapacity {
+  historyBytes: number;
+  queueBytes: number;
+  budgetBytes: number;
+  sampledAt: number;
+  change: { bytes: number; since: number } | null;
+}
+
 export interface JournalPage {
+  /** Absent on older servers, null when measurement failed. */
+  historyCapacity?: HistoryCapacity | null;
   proxyDuplicates?: number;
   faults?: JournalFault[];
   linked?: JournalRecord[];
@@ -487,6 +500,8 @@ export interface JournalPage {
   transportDropped?: Partial<Record<JournalSource, number>>;
   storage: {
     files: JournalFile[];
+    retentionRevision?: string;
+    metadataBytes?: number;
     usedBytes: number;
     maxBytes: number;
     maxFiles: number;
@@ -538,9 +553,51 @@ export function journalEndpoint(value: string | undefined): URL | undefined {
   }
 }
 
+/** Entries omitted from rejectedIndices are committed, including duplicates.
+ * Older collectors only returned the count. The durable outbox can probe
+ * these legacy partial batches individually with the original event IDs. */
+export function journalAcknowledgement(value: unknown, length: number) {
+  const receipt = value as {
+    accepted?: unknown;
+    rejectedIndices?: unknown;
+  } | null;
+  const accepted = receipt?.accepted;
+  if (
+    typeof accepted !== "number" ||
+    !Number.isInteger(accepted) ||
+    accepted < 0 ||
+    accepted > length
+  )
+    throw Error("Invalid journal acknowledgement");
+  const rejected = receipt?.rejectedIndices;
+  if (rejected === undefined) {
+    return {
+      accepted,
+      rejected:
+        accepted === length
+          ? []
+          : accepted === 0
+            ? Array.from({ length }, (_, i) => i)
+            : undefined,
+    };
+  }
+  if (
+    !Array.isArray(rejected) ||
+    rejected.length !== length - accepted ||
+    rejected.some((n) => !Number.isInteger(n) || n < 0 || n >= length) ||
+    new Set(rejected).size !== rejected.length
+  )
+    throw Error("Invalid journal acknowledgement");
+  return { accepted, rejected: rejected as number[] };
+}
+
 /** Bounded, best-effort delivery outside the request's awaited work. */
 export class JournalTransport {
-  private readonly queue: JournalEntry[] = [];
+  private readonly queue: (JournalEntry & { transportId: string })[] = [];
+  private rejectedCount = 0;
+  get rejected() {
+    return this.rejectedCount;
+  }
   private drainFlight: Promise<void> | undefined;
   private draining = false;
   private retryAt = 0;
@@ -553,16 +610,21 @@ export class JournalTransport {
     private readonly endpoint: URL | undefined,
     private readonly source: JournalSource,
     private readonly auth?: () => Promise<Record<string, string>>,
+    private readonly onRejected?: (count: number) => void,
   ) {}
 
   push(entry: Omit<JournalEntry, "source">): void {
     if (!this.endpoint || this.closing) return;
-    if (Date.now() < this.retryAt || this.queue.length >= QUEUE_LIMIT) {
+    if (this.queue.length >= QUEUE_LIMIT) {
       this.pendingLoss++;
       this.scheduleDrain();
       return;
     }
-    this.queue.push({ ...entry, source: this.source });
+    this.queue.push({
+      ...entry,
+      source: this.source,
+      transportId: crypto.randomUUID(),
+    });
     this.scheduleDrain();
   }
 
@@ -570,6 +632,7 @@ export class JournalTransport {
     this.closing = true;
     clearTimeout(this.retryTimer);
     await this.drainFlight;
+    if (this.queue.length || this.pendingLoss) await this.drain();
   }
 
   private scheduleDrain(): void {
@@ -588,13 +651,17 @@ export class JournalTransport {
   }
 
   private async drain(): Promise<void> {
+    // When producers keep filling the queue, alternate reports and normal
+    // batches so that new overflow cannot indefinitely starve queued rows.
+    let reported = false;
     while (this.queue.length > 0 || this.pendingLoss > 0) {
       // Keep the same report across retries, including when a collector
       // commits the batch but the response is lost.
       if (this.pendingLoss > 0 && !this.lossReport) {
         this.lossReport = { id: crypto.randomUUID(), count: this.pendingLoss };
       }
-      const report = this.lossReport;
+      const report: typeof this.lossReport =
+        reported && this.queue.length ? undefined : this.lossReport;
       const batch: string[] = [];
       let bytes = 2;
       if (report) {
@@ -608,15 +675,18 @@ export class JournalTransport {
         batch.push(marker);
         bytes += marker.length;
       }
+      // A separate report keeps its acknowledgement unambiguous even with
+      // count-only collectors. Never clear it on an unknown response.
       let consumed = 0;
-      for (const row of this.queue) {
+      for (const row of report ? [] : this.queue) {
         if (batch.length === BATCH_LIMIT) break;
         const encoded = JSON.stringify(row);
         const size = encoder.encode(encoded).byteLength;
         if (size + 2 > MAX_BATCH_BYTES) {
+          if (batch.length) break;
           this.pendingLoss++;
-          consumed++;
-          continue;
+          this.queue.shift();
+          break;
         }
         const nextBytes = bytes + size + (batch.length ? 1 : 0);
         if (nextBytes > MAX_BATCH_BYTES) break;
@@ -624,9 +694,7 @@ export class JournalTransport {
         bytes = nextBytes;
         consumed++;
       }
-      this.queue.splice(0, consumed);
       if (!batch.length) continue;
-      const entries = batch.length - (report ? 1 : 0);
       try {
         const response = await fetch(this.endpoint!, {
           method: "POST",
@@ -642,15 +710,33 @@ export class JournalTransport {
           await response.body?.cancel();
           throw new Error("Journal batch refused");
         }
-        await response.arrayBuffer();
+        const { accepted } = journalAcknowledgement(
+          await response.json(),
+          batch.length,
+        );
+        reported = !!report;
         if (report) {
+          if (accepted !== 1) {
+            this.rejectedCount += report.count;
+            this.onRejected?.(report.count);
+          }
           this.pendingLoss -= report.count;
           this.lossReport = undefined;
+        } else {
+          // A valid partial receipt is final. Its rejected entries are
+          // accounted for by the collector, never as a second dropped marker.
+          this.queue.splice(0, consumed);
+          const refused = batch.length - accepted;
+          if (refused) {
+            this.rejectedCount += refused;
+            this.onRejected?.(refused);
+          }
         }
+        this.retryAt = 0;
       } catch {
         this.retryAt = Date.now() + BACKOFF_MS;
-        this.pendingLoss += entries + this.queue.length;
-        this.queue.length = 0;
+        // Keep bounded pending rows and their IDs until the collector
+        // acknowledges them. A lost HTTP response may follow a commit.
         this.draining = false;
         this.scheduleDrain();
         return;

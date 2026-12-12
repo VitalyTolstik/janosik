@@ -7,6 +7,9 @@ import { SecurityAuditService } from "./security-audit/security-audit.service";
 import { SecurityEventsService } from "@/admin/security-events.service";
 import { PasswordResetAuditService } from "@/auth/password-reset-audit.service";
 
+jest.mock("./journal-credentials", () => ({
+  journalCredentials: () => async () => ({ Authorization: "Bearer fixture" }),
+}));
 jest.mock("./journal-history.service", () => ({
   recordHistoryEvent: jest.fn(),
 }));

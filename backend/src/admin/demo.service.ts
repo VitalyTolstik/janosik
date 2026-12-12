@@ -113,7 +113,7 @@ interface ProvisionedCard extends DemoCardSpec {
 }
 
 interface ActiveRun {
-  id?: string;
+  id: string;
   manifest: DemoManifest;
   columns: Record<string, string>;
   startedAt: string;
@@ -631,6 +631,7 @@ export class DemoService implements OnModuleDestroy {
           if (
             (await stillRunning()) &&
             (await this.processCardFromSpec(
+              entry.id,
               boardId,
               columns,
               spec,
@@ -665,12 +666,14 @@ export class DemoService implements OnModuleDestroy {
 
   /** `processCard` with the run/stop lookups abstracted (TASK-69 job path). */
   private async processCardFromSpec(
+    runId: string,
     boardId: string,
     columns: Record<string, string>,
     spec: DemoCardSpec,
     live: () => Promise<boolean>,
   ): Promise<boolean> {
     const run: ActiveRun = {
+      id: runId,
       manifest: { boardId } as DemoManifest,
       columns,
       startedAt: new Date().toISOString(),
@@ -737,6 +740,7 @@ export class DemoService implements OnModuleDestroy {
     boardId: string,
     actorId: string,
     action: Record<string, unknown> & { type: string },
+    runId?: string,
   ): Promise<void> {
     const commandId = newId("cmd");
     const apply = () =>
@@ -745,15 +749,29 @@ export class DemoService implements OnModuleDestroy {
         action: { boardId, at: Date.now(), ...action },
       });
     const worker = execution.getStore();
-    if (!worker) {
+    if (!worker || !runId) {
       await apply();
       return;
     }
     // A worker can issue many independent writes concurrently. Each keeps
     // the same worker request but commits its own command attempt atomically.
     const membership = currentBoardWriteContext();
-    await withinWorker(worker.requestId, randomUUID(), () =>
-      membership ? withBoardWriteContext(membership, apply) : apply(),
+    await withinWorker(
+      worker.requestId,
+      randomUUID(),
+      () => (membership ? withBoardWriteContext(membership, apply) : apply()),
+      {
+        event: "demo.command",
+        actor(links) {
+          // The job trace can come from Redis. Trust only the stored demo
+          // manifest and its worker, never the trace or the board owner.
+          links.add("user", actorId, "actor", boardId);
+          links.add("demo", runId, "parent", boardId);
+          links.add("run", runId, "parent", boardId);
+          links.add("queue", DEMO_QUEUE, "scope", boardId);
+          return "agent";
+        },
+      },
     );
     jobTarget({ kind: "command", id: commandId, role: "returned", boardId });
     if (typeof action.cardId === "string")
@@ -833,8 +851,10 @@ export class DemoService implements OnModuleDestroy {
       const created = await this.comments.create(cardId, worker, { text });
       jobTarget({ kind: "comment", id: created.id, role: "returned", boardId });
     };
+    const send = (action: Record<string, unknown> & { type: string }) =>
+      this.send(boardId, worker, action, run.id);
     const move = (from: string, to: string) =>
-      this.send(boardId, worker, {
+      send({
         type: "MOVE_CARD",
         cardId,
         fromColumnId: run.columns[from],
@@ -853,14 +873,14 @@ export class DemoService implements OnModuleDestroy {
 
     if (!(await live())) return false;
 
-    await this.send(boardId, worker, {
+    await send({
       type: "ADD_CHECKLIST",
       cardId,
       newChecklistId: checklistId,
       title: "Подзадачи",
     });
     for (const [i, text] of ["Разобраться", "Сделать", "Проверить"].entries()) {
-      await this.send(boardId, worker, {
+      await send({
         type: "ADD_CHECKLIST_ITEM",
         cardId,
         checklistId,
@@ -872,14 +892,14 @@ export class DemoService implements OnModuleDestroy {
 
     if (!(await live())) return false;
 
-    await this.send(boardId, worker, {
+    await send({
       type: "SET_CHECKLIST_ITEM_DONE",
       cardId,
       checklistId,
       itemId: itemIds[0],
       done: true,
     });
-    await this.send(boardId, worker, {
+    await send({
       type: "UPDATE_CARD",
       cardId,
       description: "Первый подход сделан, детали в комментариях.",
@@ -892,7 +912,7 @@ export class DemoService implements OnModuleDestroy {
       await comment("Ревью: нужны правки, вернул в работу.");
       await move("На ревью", "В работе");
       await sleep(jitter(600, 1200));
-      await this.send(boardId, worker, {
+      await send({
         type: "SET_CHECKLIST_ITEM_DONE",
         cardId,
         checklistId,
@@ -910,7 +930,7 @@ export class DemoService implements OnModuleDestroy {
     if (!(await live())) return false;
 
     await move("Тестирование", "Готово");
-    await this.send(boardId, worker, {
+    await send({
       type: "SET_CHECKLIST_ITEM_DONE",
       cardId,
       checklistId,

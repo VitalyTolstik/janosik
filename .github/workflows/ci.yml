@@ -114,7 +114,7 @@ jobs:
 
       - name: Log journal tests
         if: needs.ci-scope.outputs.docs_only != 'true'
-        run: node --test log-journal/store.test.mjs log-journal/proxy.test.mjs
+        run: node --test log-journal/*.test.mjs
 
       - name: Shared tests (with coverage gate)
         if: needs.ci-scope.outputs.docs_only != 'true'

@@ -2,6 +2,7 @@ import { Injectable, type NestMiddleware } from "@nestjs/common";
 import type { NextFunction, Request, Response } from "express";
 import { JournalHistoryService, requestKey } from "./journal-history.service";
 import {
+  actorLinks,
   readReturnedLinks,
   requestLinks,
   responseLinks,
@@ -11,6 +12,7 @@ import { enrichRequest, pageFacts } from "./journal-http-facts";
 import { currentJournalCapture } from "./request-context";
 import {
   buildRequestLogEntry,
+  requestActor,
   RequestLogService,
   type LoggedRequest,
   type RequestLogEntry,
@@ -36,6 +38,11 @@ export class RequestLogMiddleware implements NestMiddleware {
     const startedAt = Date.now();
     const key = requestKey();
     const capture = currentJournalCapture();
+    if (capture) {
+      const req = request as LoggedRequest;
+      capture.actor = (links, boardId) =>
+        actorLinks(links, req, requestActor(req), boardId);
+    }
     const started = key ? this.history.begin(key) : undefined;
     const sendJson = response.json;
     response.json = function (body: unknown) {

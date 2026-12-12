@@ -57,6 +57,7 @@ export function entityName(kind: JournalEntityKind, lang: Lang) {
 }
 
 export const actions = dictionary({
+  "demo.command": ["Действие демо-агента", "Demo agent action"],
   "legacy.command": [
     "Команда до запуска журнала",
     "Command before journal activation",

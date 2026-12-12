@@ -237,3 +237,45 @@ describe("ExportsService retry (TASK-148)", () => {
     );
   });
 });
+
+it("does not pass the admin as a user to a legacy export worker", async () => {
+  const count = () => Promise.resolve(1001);
+  const row = {
+    id: "export",
+    userId: "owner",
+    status: "pending",
+    createdAt: new Date(),
+    expiresAt: new Date(),
+  };
+  const prisma = {
+    user: {
+      findUnique: async () => ({ id: "owner", email: "owner@example.com" }),
+    },
+    command: { count },
+    comment: { count },
+    activity: { count },
+    dataExport: {
+      findUnique: async () => row,
+      findFirst: async () => null,
+      create: async () => row,
+    },
+    $executeRaw: jest.fn(),
+    $transaction: (query: Promise<number>[] | ((tx: unknown) => unknown)) =>
+      Array.isArray(query) ? Promise.all(query) : query(prisma),
+  };
+  const add = jest.fn().mockResolvedValue({});
+  const service = new ExportsService(
+    prisma as unknown as PrismaService,
+    adminMock,
+    storageMock,
+    { add } as never,
+  );
+  await service.request("owner", "admin@example.com", "operator");
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(add.mock.calls[0][1]).toMatchObject({
+    exportUserId: "owner",
+    exportAdminId: "operator",
+    attribution: { actorType: "admin" },
+  });
+  expect(add.mock.calls[0][1].attribution).not.toHaveProperty("actorId");
+});

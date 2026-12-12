@@ -80,15 +80,26 @@ export async function persistCommand(
   tx: Db,
   key: Key,
   links: JournalLinks,
+  boardId: string,
   outcome: "accepted" | "changed" | "replayed",
 ) {
-  const steps = currentJournalCapture()?.steps.map((s) => ({ ...s }));
-  const { seq } = await tx.journalAttempt.upsert({
-    where: { attempt: key.attempt },
-    create: { ...key, event: "commands.create", outcome, steps },
-    update: { outcome, steps },
-    select: { seq: true },
-  });
+  const capture = currentJournalCapture();
+  const actor = capture?.actor?.(links, boardId);
+  const event = capture?.workerEvent ?? "http.pending";
+  // A bulk request commits each transaction separately. Append only this
+  // transaction's steps (and any preceding refusals), in commit order.
+  // A socket close can finalize the HTTP side before the last write commits.
+  const [{ seq }] = await tx.$queryRaw<{ seq: bigint }[]>`
+    INSERT INTO "JournalAttempt" AS current ("attempt","requestId","startedAt","actor","event","outcome","steps")
+    VALUES (${key.attempt}::uuid, ${key.requestId}, ${key.startedAt}, ${actor ?? null}, ${event}, ${outcome}, ${JSON.stringify(capture?.steps ?? [])}::jsonb)
+    ON CONFLICT ("attempt") DO UPDATE SET
+      "actor"=COALESCE(excluded."actor",current."actor"),
+      "outcome"=CASE
+        WHEN 'changed' IN (current."outcome",excluded."outcome") THEN 'changed'
+        WHEN 'accepted' IN (current."outcome",excluded."outcome") THEN 'accepted'
+        ELSE excluded."outcome" END,
+      "steps"=COALESCE(current."steps",'[]'::jsonb) || excluded."steps"
+    RETURNING "seq"`;
   await link(tx, seq, links);
 }
 
@@ -145,10 +156,47 @@ function identifier(value: unknown) {
     return invalid();
   return value;
 }
+// A legacy HTTP principal may have no board on its link. Only inherit a
+// single verified board scope when we can see the entire set of relations.
+function scopedPrincipals(links: JournalRelation[]) {
+  const scopes = new Set(
+    links
+      .filter(
+        (l) => l.kind === "board" && l.role === "scope" && l.ref === l.boardId,
+      )
+      .map((l) => l.ref),
+  );
+  const boardId =
+    links.length <= RELATED_LIMIT && scopes.size === 1
+      ? [...scopes][0]
+      : undefined;
+  const seen = new Set<string>();
+  const scoped = new Set(
+    links
+      .filter((l) => l.role === "actor" && l.boardId)
+      .map((l) => l.kind + ":" + l.ref),
+  );
+  const result: JournalRelation[] = [];
+  for (const link of links) {
+    if (link.role !== "actor") {
+      result.push(link);
+      continue;
+    }
+    const principal = link.kind + ":" + link.ref;
+    if (!link.boardId && scoped.has(principal)) continue;
+    const target = link.boardId || boardId || "";
+    const key = principal + ":" + target;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(target === link.boardId ? link : { ...link, boardId: target });
+  }
+  return result;
+}
+
 function dto(
   row: JournalAttempt & { links: JournalRelation[] },
 ): JournalHistoryRecord {
-  const entities = row.links
+  const entities = scopedPrincipals(row.links)
     .slice(0, RELATED_LIMIT)
     .map(({ kind, ref, role, key, boardId }) => ({
       kind: kind as JournalEntityKind,
@@ -198,6 +246,9 @@ function dto(
     outcome: row.outcome as Outcome,
     entities,
     context: {
+      ...(row.event === "demo.command"
+        ? ({ stage: "worker", job: "demo" } as const)
+        : {}),
       method: row.method ?? undefined,
       route: row.route ?? undefined,
       actor:
@@ -208,7 +259,9 @@ function dto(
           ? "preview"
           : row.outcome === "read"
             ? "read"
-            : undefined,
+            : row.event === "demo.command"
+              ? "write"
+              : undefined,
     },
   };
 }
@@ -322,6 +375,17 @@ export class JournalHistoryService implements OnModuleDestroy {
       context.method = raw.method;
     if (raw?.mode && ["read", "write", "preview"].includes(raw.mode))
       context.mode = raw.mode;
+    if (
+      (raw?.actor === "admin" ||
+        raw?.actor === "human" ||
+        raw?.actor === "agent") &&
+      [...links.refs.values()].some(
+        (ref) =>
+          ref.role === "actor" &&
+          ref.kind === (raw.actor === "admin" ? "admin" : "user"),
+      )
+    )
+      context.actor = raw.actor;
     if (context.parentRequestId)
       links.add("request", context.parentRequestId, "parent");
     if (context.parentRunId) links.add("run", context.parentRunId, "parent");
@@ -332,7 +396,7 @@ export class JournalHistoryService implements OnModuleDestroy {
       event: "request",
       method: context.method ?? "",
       path: "",
-      actorType: "anonymous",
+      actorType: context.actor ?? "anonymous",
       status: input.status ?? 0,
       durationMs: input.durationMs ?? 0,
       requestId: key.requestId,
@@ -489,7 +553,17 @@ export class JournalHistoryService implements OnModuleDestroy {
           ON CONFLICT ("attempt") DO UPDATE SET
           "method"=excluded."method", "route"=excluded."route", "actor"=excluded."actor", "event"=excluded."event",
           "status"=excluded."status", "durationMs"=excluded."durationMs", "level"=excluded."level", "code"=excluded."code",
-          "parentRequestId"=excluded."parentRequestId","clientPair"=excluded."clientPair","steps"=COALESCE("JournalAttempt"."steps",excluded."steps"),
+          "parentRequestId"=excluded."parentRequestId","clientPair"=excluded."clientPair",
+          -- A refused final transaction has no commit of its own. Preserve
+          -- private replay evidence in the committed prefix, even on retry.
+          "steps"=CASE
+            WHEN "JournalAttempt"."steps" IS NULL THEN excluded."steps"
+            WHEN jsonb_array_length("JournalAttempt"."steps") < jsonb_array_length(excluded."steps")
+              THEN "JournalAttempt"."steps" || (
+                SELECT jsonb_agg(step ORDER BY n)
+                FROM jsonb_array_elements(excluded."steps") WITH ORDINALITY AS incoming(step,n)
+                WHERE n > jsonb_array_length("JournalAttempt"."steps"))
+            ELSE "JournalAttempt"."steps" END,
           "delivery"=CASE WHEN "JournalAttempt"."delivery"='sent' THEN 'sent' ELSE excluded."delivery" END,
           "outcome"=CASE WHEN "JournalAttempt"."outcome" IN ('changed','replayed') THEN "JournalAttempt"."outcome" ELSE excluded."outcome" END
           RETURNING "seq", "attempt","delivery"),
@@ -668,8 +742,42 @@ export class JournalHistoryService implements OnModuleDestroy {
     const matchedPairs = pairs.flatMap((row) =>
       row.clientPair ? [prefix + row.clientPair.slice(32)] : [],
     );
+    // Older HTTP rows stored the verified principal without a board, plus
+    // a separate scope link. Only bridge *actor* links on those attempts.
+    const subject: Prisma.JournalAttemptWhereInput = {
+      links: { some: { kind, ref, boardId } },
+    };
+    const scope: Prisma.JournalAttemptWhereInput = {
+      links: {
+        some: { kind: "board", ref: boardId, role: "scope", boardId },
+        none: { kind: "board", role: "scope", ref: { not: boardId } },
+      },
+    };
+    const match: Prisma.JournalAttemptWhereInput =
+      kind === "request"
+        ? boardId
+          ? { links: { some: { boardId } } }
+          : {}
+        : boardId && ["user", "token", "session", "admin"].includes(kind)
+          ? {
+              OR: [
+                subject,
+                {
+                  AND: [
+                    scope,
+                    {
+                      links: {
+                        some: { kind, ref, role: "actor", boardId: "" },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }
+          : subject;
     const where: Prisma.JournalAttemptWhereInput = {
       AND: [
+        match,
         ...(anchor
           ? [
               {
@@ -697,12 +805,6 @@ export class JournalHistoryService implements OnModuleDestroy {
             ]
           : []),
       ],
-      ...(kind === "request"
-        ? {
-            ...(boardId ? { links: { some: { boardId } } } : {}),
-          }
-        : { links: { some: { kind, ref, boardId } } }),
-
       startedAt: { gte: since, lt: until },
       source,
       level,
@@ -733,7 +835,7 @@ export class JournalHistoryService implements OnModuleDestroy {
       CROSS JOIN LATERAL (
          SELECT r.* FROM "JournalRelation" r WHERE r.seq=ids.seq
          ORDER BY
-           (r.kind=${kind} AND r.ref=${ref} AND (${boardId ?? ""}='' OR r."boardId"=${boardId ?? ""})) DESC,
+           (r.kind=${kind} AND r.ref=${ref} AND (${boardId ?? ""}='' OR r."boardId"=${boardId ?? ""} OR (r.role='actor' AND r."boardId"=''))) DESC,
            (r.role='actor') DESC,
            r.kind,r.ref,r."boardId",r.role
          LIMIT ${RELATED_LIMIT + 1}
@@ -754,7 +856,15 @@ export class JournalHistoryService implements OnModuleDestroy {
           matchedPairs.includes(r.clientPair)
             ? value
             : null),
-        links: byAttempt.get(r.seq) ?? [],
+        links: (byAttempt.get(r.seq) ?? []).map((link) =>
+          boardId &&
+          link.role === "actor" &&
+          !link.boardId &&
+          link.kind === kind &&
+          link.ref === ref
+            ? { ...link, boardId }
+            : link,
+        ),
       }),
     );
     return {
@@ -768,6 +878,10 @@ export class JournalHistoryService implements OnModuleDestroy {
             (r) =>
               (byAttempt.get(r.seq)?.length ?? 0) > RELATED_LIMIT ||
               r.outcome === "pending" ||
+              r.event === "http.pending" ||
+              (r.event === "commands.create" &&
+                r.status === null &&
+                !r.actor) ||
               r.delivery === "failed",
           ),
       )),

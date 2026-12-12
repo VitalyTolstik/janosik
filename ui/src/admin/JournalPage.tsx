@@ -25,6 +25,7 @@ import { useAdminT } from "./admin-i18n";
 import { entityName, labels } from "./journal-catalog";
 import { JournalSummary } from "./JournalSummary";
 import { JournalRecordRow } from "./JournalRecordRow";
+import { JournalHistoryCapacity } from "./JournalHistoryCapacity";
 import { JournalStorage } from "./JournalStorage";
 import { PageHeader, Panel } from "./ui";
 
@@ -63,6 +64,7 @@ export function JournalPage({
     criteria,
     page,
     health,
+    historyCapacity,
     busy,
     loading,
     remaining,
@@ -220,6 +222,9 @@ export function JournalPage({
           onSaved={retentionChanged}
         />
       ) : null}
+      {historyCapacity !== undefined && (
+        <JournalHistoryCapacity sample={historyCapacity} date={date} />
+      )}
       <Panel className="min-w-0" aria-labelledby="journal-records-title">
         <div className="space-y-3 border-b border-border p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -331,9 +336,9 @@ export function JournalPage({
           {!criteria.code && !ambiguous && (
             <fieldset
               disabled={busy}
-              className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]"
+              className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2"
             >
-              <label className="col-span-2 min-w-0 text-ui-meta font-medium sm:col-span-1">
+              <label className="min-w-0 text-ui-meta font-medium">
                 {t("admin.journal.period")}
                 <select
                   className={controlClass}
@@ -404,7 +409,7 @@ export function JournalPage({
                 </select>
               </label>
               {criteria.object && (
-                <label className="col-span-2 min-w-0 text-ui-meta font-medium sm:col-span-1">
+                <label className="min-w-0 text-ui-meta font-medium">
                   {labels("mode", lang)}
                   <select
                     className={controlClass}
@@ -620,8 +625,10 @@ export function JournalPage({
         ) : null}
         {unavailable ? (
           <div
+            id="journal-read-error"
+            tabIndex={-1}
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 text-ui-body sm:px-4"
+            className="scroll-my-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 text-ui-body sm:px-4"
           >
             <div className="flex items-start gap-2">
               <AlertCircle
@@ -676,7 +683,12 @@ export function JournalPage({
           </div>
         ) : null}
         {!ambiguous && page?.records.length === 0 && !unavailable && !busy ? (
-          <div className="flex items-start gap-2 p-4 text-ui-body">
+          <div
+            id="journal-empty"
+            tabIndex={-1}
+            role="status"
+            className="scroll-my-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex items-start gap-2 p-4 text-ui-body"
+          >
             <Search
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
               aria-hidden

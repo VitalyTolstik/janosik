@@ -327,7 +327,8 @@ describe("buildRequestLogEntry", () => {
   it("marks admin and anonymous callers without inventing ids", () => {
     const admin = buildRequestLogEntry(
       request({
-        originalUrl: "/api/v1/admin/metrics",
+        originalUrl: "/api/v1/AdMiN/metrics/",
+        adminSession: { adminId: "admin-1", familyId: "family-1" },
         user: { id: "admin-1" },
       }),
       response(200),
@@ -335,6 +336,17 @@ describe("buildRequestLogEntry", () => {
     );
     expect(admin).toMatchObject({ actorType: "admin", actorId: "admin-1" });
     expect(admin.apiTokenId).toBeUndefined();
+
+    const user = buildRequestLogEntry(
+      request({
+        originalUrl: "/api/v1/admin/metrics",
+        user: { id: "user-1" },
+        auth: { via: "jwt", impersonatedBy: "admin-1" },
+      }),
+      response(401),
+      Date.now(),
+    );
+    expect(user).toMatchObject({ actorType: "admin", actorId: "admin-1" });
 
     const anonymous = buildRequestLogEntry(
       request({ originalUrl: "/api/v1/health" }),

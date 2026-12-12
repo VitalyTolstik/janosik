@@ -15,21 +15,19 @@ export function journalLogger(
   transport: "stdio" | "http" = "stdio",
 ) {
   const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
-  let token: string | undefined;
+  // Report refusals locally, outside the transport that just rejected them.
+  const diagnostic = createLogger({ level });
   const journal = new JournalTransport(
     endpoint,
     "mcp",
     async (): Promise<Record<string, string>> => {
       const file = env.JANOSIK_JOURNAL_MCP_TOKEN_FILE;
-      if (!file) return {};
-      if (!token) {
-        const current = (await readFile(file, "utf8")).trim();
-        if (!/^[a-f0-9]{64}$/.test(current))
-          throw new Error("Missing journal credential");
-        token = current;
-      }
+      const token = file && (await readFile(file, "utf8")).trim();
+      if (!token || !/^[a-f0-9]{64}$/.test(token))
+        throw new Error("Missing journal credential");
       return { Authorization: `Bearer ${token}` };
     },
+    (count) => diagnostic.warn("journal_rejected", { count }),
   );
   const logger = createLogger({
     level,
@@ -47,6 +45,7 @@ export function journalLogger(
                 (transport === "http" ? "gateway" : "message"),
               mode: context?.mode,
               tool: context?.tool,
+              commandConfirmed: context?.commandConfirmed,
               boardId: context?.boardId,
               cardId: context?.cardId,
               current: context?.current,

@@ -107,8 +107,6 @@ export function domainTargets(
       context.exportType = "admin";
     if (route?.startsWith("users/me/tokens/")) context.scope = "personal";
   }
-  links.add("admin", auth?.impersonatedBy, "actor");
-  links.add("session", auth?.sessionFamilyId, "actor");
   if (!route) return;
   if (route.startsWith("admin/") && entry.actorType === "admin") {
     const name = route.slice(6);
@@ -120,8 +118,8 @@ export function domainTargets(
         break;
       }
   }
-  if (route === "users/me/notification-settings" && entry.actorId)
-    links.add("settings", "notifications/" + entry.actorId, "target");
+  if (route === "users/me/notification-settings" && request.user?.id)
+    links.add("settings", "notifications/" + request.user.id, "target");
   if (route === "boards/:id/agent-policy" && request.boardMembership?.boardId)
     links.add(
       "settings",

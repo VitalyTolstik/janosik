@@ -1,6 +1,6 @@
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { JournalRecord, JournalPage } from "@janosik/shared";
 import manifest from "./journal-manifest.json";
@@ -23,9 +23,17 @@ export async function collector() {
       throw new Error("Collector exited early");
     }),
   ]);
-  const { url } = message as { url: string };
+  const { url, files } = message as {
+    url: string;
+    files: Record<"read" | "write" | "manage" | "mcp", string>;
+  };
+  const headers = (role: keyof typeof files) => ({
+    Authorization: "Bearer " + readFileSync(files[role], "utf8").trim(),
+  });
   return {
     url,
+    files,
+    headers,
     async proxy(packet: string) {
       const read = once(child, "message");
       child.send(packet);
@@ -37,6 +45,7 @@ export async function collector() {
     ): Promise<JournalRecord[]> {
       const response = await fetch(
         url + "/records?requestId=" + encodeURIComponent(requestId),
+        { headers: headers("read") },
       );
       if (!response.ok) throw new Error("Cannot read journal fixture");
       const page = (await response.json()) as JournalPage;

@@ -37,7 +37,10 @@ it("reconciles SDK registrations and actual tool requests with persisted termina
   api.listen(0, "127.0.0.1");
   await once(api, "listening");
   const { logger, journal } = journalLogger(
-    { JANOSIK_JOURNAL_URL: sink.url },
+    {
+      JANOSIK_JOURNAL_URL: sink.url,
+      JANOSIK_JOURNAL_MCP_TOKEN_FILE: sink.files.mcp,
+    },
     "error",
   );
   const server = createServer(

@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { JournalEntry } from "@janosik/shared";
@@ -26,13 +28,17 @@ describe("stdio entry point", () => {
 
   it("keeps the protocol clean and forwards the stdio lifecycle to the journal", async () => {
     const rows: JournalEntry[] = [];
+    const dir = mkdtempSync(path.join(tmpdir(), "journal-stdio-"));
+    const token = path.join(dir, "token");
+    writeFileSync(token, "d".repeat(64), { mode: 0o600 });
     const statuses = [404, 500, 429, 200];
     const api = createServer(async (req, res) => {
       if (req.url === "/records" && req.method === "POST") {
         let data = "";
         for await (const chunk of req) data += chunk;
-        rows.push(...JSON.parse(data));
-        res.end("{}");
+        const records = JSON.parse(data);
+        rows.push(...records);
+        res.end(JSON.stringify({ accepted: records.length }));
         return;
       }
       const status = statuses.shift() ?? 500;
@@ -53,6 +59,7 @@ describe("stdio entry point", () => {
       env: {
         JANOSIK_URL: url,
         JANOSIK_JOURNAL_URL: url,
+        JANOSIK_JOURNAL_MCP_TOKEN_FILE: token,
         JANOSIK_TOKEN: "jnk_stdio_regression",
         JANOSIK_MCP_TOOLSETS: "default",
       },
@@ -75,6 +82,7 @@ describe("stdio entry point", () => {
     } finally {
       await client.close();
       await new Promise<void>((resolve) => api.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
     }
     expect(rows.map((row) => row.event)).toEqual(
       expect.arrayContaining([

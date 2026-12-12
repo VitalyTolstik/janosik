@@ -1,7 +1,7 @@
 import { dependencyState } from "./journal-runtime";
 import { Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { journalEndpoint } from "@janosik/shared";
+import { journalAcknowledgement, journalEndpoint } from "@janosik/shared";
 import { env } from "@/config/env";
 import { journalCredentials } from "./journal-credentials";
 import type { PrismaService } from "./prisma/prisma.service";
@@ -10,8 +10,8 @@ type Job = { id: string; record: Prisma.JsonValue; tries: number };
 const MAX_BYTES = 24 * 1024;
 const BATCH = 32;
 
-/** Deliver whole acknowledged batches. The collector deduplicates by local
- * event UUID, not a possibly shared upstream trace. Leases survive restarts. */
+/** Acknowledge individual outcomes by outbox ID. A lost response keeps the
+ * same event UUID and leases survive restarts. */
 export class JournalDelivery {
   readonly endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
   private readonly credentials = journalCredentials("WRITE");
@@ -56,6 +56,64 @@ export class JournalDelivery {
     clearTimeout(this.timer);
     await this.running;
   }
+  private async settle(ids: string[], refused: number[]) {
+    const rejected = new Set(refused);
+    const outcomes = Prisma.join(
+      ids.map(
+        (id, i) =>
+          Prisma.sql`(${id}::uuid,${rejected.has(i) ? "failed" : "sent"}::text)`,
+      ),
+    );
+    // Count only rows this worker actually released. Another replica might
+    // have acknowledged an expired lease while this request was in flight.
+    await this.db.$executeRaw`
+      WITH ack AS (
+        DELETE FROM "JournalDelivery" q USING (VALUES ${outcomes}) AS v(id,delivery)
+        WHERE q.id=v.id RETURNING q.id,v.delivery
+      ), settled AS (
+        UPDATE "JournalAttempt" a SET delivery=ack.delivery FROM ack
+        WHERE a.attempt=ack.id RETURNING a.delivery
+      )
+      UPDATE "JournalRegistry" SET rejected=rejected+(
+        SELECT count(*) FROM settled WHERE delivery='failed'
+      ) WHERE id=1 AND EXISTS(SELECT 1 FROM settled WHERE delivery='failed')`;
+    if (rejected.size)
+      this.logger.warn({ event: "journal_rejected", count: rejected.size });
+  }
+
+  private async deliver(ids: string[], batch: string[]): Promise<void> {
+    const response = await fetch(this.endpoint!, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.credentials()),
+      },
+      body: "[" + batch.join(",") + "]",
+      signal: AbortSignal.timeout(2000),
+      redirect: "error",
+    });
+    let refused: number[] | undefined;
+    if (response.ok) {
+      refused = journalAcknowledgement(
+        await response.json(),
+        ids.length,
+      ).rejected;
+    } else if (
+      response.status === 400 &&
+      ((await response.json()) as { code?: unknown })?.code ===
+        "invalid_journal_batch"
+    ) {
+      if (ids.length === 1) refused = [0];
+    } else {
+      await response.body?.cancel();
+      throw Error("Journal unavailable");
+    }
+    if (refused) return this.settle(ids, refused);
+    // A legacy partial count or an invalid envelope gives no positions.
+    // Probe once per UUID. Commit each result before attempting the next.
+    for (const [i, id] of ids.entries()) await this.deliver([id], [batch[i]]);
+  }
+
   async drain() {
     if (!this.endpoint) return;
     for (let turn = 0; turn < 8; turn++) {
@@ -86,18 +144,7 @@ export class JournalDelivery {
         if (!ids.length) {
           // Mark an undeliverable detail explicitly without stranding a queue slot.
           const id = rows[index++].id;
-          await this.db.$transaction([
-            this.db.journalAttempt.updateMany({
-              where: { attempt: id },
-              data: { delivery: "failed" },
-            }),
-            this.db.journalDelivery.deleteMany({ where: { id } }),
-            this.db.journalRegistry.update({
-              where: { id: 1 },
-              data: { rejected: { increment: 1 } },
-            }),
-          ]);
-          this.warn();
+          await this.settle([id], [0]);
           continue;
         }
         const started = Date.now();
@@ -116,27 +163,7 @@ export class JournalDelivery {
             );
           });
         try {
-          const response = await fetch(this.endpoint, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(await this.credentials()),
-            },
-            body: "[" + batch.join(",") + "]",
-            signal: AbortSignal.timeout(2000),
-            redirect: "error",
-          });
-          const result = response.ok
-            ? ((await response.json()) as { accepted?: unknown })
-            : undefined;
-          if (!response.ok) await response.body?.cancel();
-          if (result?.accepted !== ids.length) throw Error("unacknowledged");
-          const accepted = Prisma.join(
-            ids.map((id) => Prisma.sql`${id}::uuid`),
-          );
-          await this.db
-            .$executeRaw`WITH ack AS(DELETE FROM "JournalDelivery" WHERE id IN (${accepted}) RETURNING id)
-       UPDATE "JournalAttempt" AS a SET delivery='sent' FROM ack WHERE a.attempt=ack.id`;
+          await this.deliver(ids, batch);
           if (this.unhealthy && realWork) {
             this.unhealthy = false;
             this.logger.log({ event: "journal_recovered" });

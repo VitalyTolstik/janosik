@@ -40,5 +40,6 @@ export type AdminPrincipal = AdminUserDto;
 export interface AdminSessionResult {
   accessToken: string;
   refreshToken: string;
+  familyId: string;
   admin: AdminUserDto;
 }

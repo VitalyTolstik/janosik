@@ -482,11 +482,27 @@ docker compose logs --tail=200 app
 
 ### Upgrade
 
+**One-time master session migration.** Before the first upgrade that includes
+`20261212190000_master_session_family_totp`, schedule a maintenance window.
+Old and new API replicas must never serve traffic together during this upgrade.
+
+1. Drain master sign-ins and stop **all** old API replicas, including any
+   single-instance app. Verify that every host's clock is synchronized.
+2. If any master uses TOTP, wait at least **90 seconds** after the last old
+   replica has stopped. Add any remaining clock difference between hosts.
+   This covers all three accepted 30-second steps (previous, current and next).
+   Earlier releases kept accepted steps only in process memory.
+3. Apply the migration once and start only the updated API replicas. Compose
+   runs migrations automatically on startup. Reopen traffic after startup.
+   Earlier master access tokens lack a session ID and return 401. A valid
+   refresh cookie can renew the session. Otherwise sign in again.
+
+For routine Compose upgrades run
+
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-Migrations run automatically on container start, so no manual step is needed.
 To pin a version, set `JANOSIK_TAG=v0.3.0` in `.env`.
 
 Retention migrations add indexes for content and agent history. On an

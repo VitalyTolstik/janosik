@@ -36,7 +36,9 @@ export function JournalSearch({
   const [board, setBoard] = useState(criteria.object?.boardId ?? "");
   const [invalid, setInvalid] = useState(false);
   const kind = JOURNAL_ENTITY_KINDS.find((value) => value === mode);
-  const scoped = kind === "card" || kind === "epic";
+  const keyed = kind === "card" || kind === "epic";
+  const scoped =
+    keyed || (kind && ["user", "token", "session", "admin"].includes(kind));
   const label =
     mode === "requestId"
       ? t("admin.journal.supportCode")
@@ -44,7 +46,7 @@ export function JournalSearch({
         ? t("admin.journal.id.command")
         : mode === "runId"
           ? t("admin.journal.id.run")
-          : labels(scoped ? "keyOrId" : "entityId", lang);
+          : labels(keyed ? "keyOrId" : "entityId", lang);
   function submit(event: FormEvent) {
     event.preventDefault();
     const value = draft.trim();
@@ -58,7 +60,7 @@ export function JournalSearch({
         match: mode === "requestId" ? undefined : mode,
       });
     } else {
-      const id = scoped && value.startsWith("id:") ? value.slice(3) : value;
+      const id = keyed && value.startsWith("id:") ? value.slice(3) : value;
       const valid =
         mode === "request" || mode === "command"
           ? supportRequestId(value)
@@ -80,7 +82,7 @@ export function JournalSearch({
         onSubmit={submit}
         onChange={() => setInvalid(false)}
       >
-        <label className="min-w-0 flex-[1_1_12rem] text-ui-label font-medium">
+        <label className="min-w-0 flex-[1_1_17rem] text-ui-label font-medium">
           {labels("searchBy", lang)}
           <select
             className={controlClass}
@@ -112,7 +114,7 @@ export function JournalSearch({
             autoCapitalize="none"
             spellCheck={false}
             placeholder={
-              scoped
+              keyed
                 ? mode === "card"
                   ? "JC-129"
                   : "EP-8"
@@ -160,7 +162,7 @@ export function JournalSearch({
               : t("admin.journal.invalid")
             : kind
               ? labels(
-                  scoped
+                  keyed
                     ? mode === "card"
                       ? "cardHint"
                       : "epicHint"

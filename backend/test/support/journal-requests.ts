@@ -62,6 +62,7 @@ type Sample = {
   key: string;
   route: string;
   status: number;
+  noResponse: boolean;
   requestId: string;
   events: string[];
   redirectedError: boolean;
@@ -101,7 +102,11 @@ export function watchRequests(path: string) {
         const { key, status, requestId, route, events } = sample;
         const item =
           key +
-          (status < 400 && !sample.redirectedError ? " accepted" : " rejected");
+          (sample.noResponse
+            ? " disconnected"
+            : status < 400 && !sample.redirectedError
+              ? " accepted"
+              : " rejected");
         const matches = rows.filter((row) => row.requestId === requestId);
         audit.check(
           item,
@@ -111,7 +116,9 @@ export function watchRequests(path: string) {
         for (const row of matches) {
           audit.check(
             item,
-            row.status === status &&
+            (sample.noResponse
+              ? row.status === null && row.code === "client_disconnected"
+              : row.status === status) &&
               row.route === route &&
               row.method + " " + route === key,
             "wrong HTTP outcome",
@@ -173,6 +180,7 @@ export function watchRequests(path: string) {
           requestId,
           route,
           status: res.statusCode,
+          noResponse: !res.headersSent && !res.writableFinished,
           events: eventFor(key, req, res.statusCode),
           redirectedError:
             route.startsWith("auth/oauth/:provider/") &&

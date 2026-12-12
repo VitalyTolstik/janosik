@@ -76,6 +76,9 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
   beforeAll(async () => {
     sink = await collector();
     process.env.JOURNAL_TEST_ENDPOINT = sink.url;
+    process.env.JANOSIK_JOURNAL_WRITE_TOKEN_FILE = sink.files.write;
+    process.env.JANOSIK_JOURNAL_READ_TOKEN_FILE = sink.files.read;
+    process.env.JANOSIK_JOURNAL_MANAGE_TOKEN_FILE = sink.files.manage;
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -109,6 +112,9 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
     } finally {
       await sink?.stop();
       delete process.env.JOURNAL_TEST_ENDPOINT;
+      delete process.env.JANOSIK_JOURNAL_WRITE_TOKEN_FILE;
+      delete process.env.JANOSIK_JOURNAL_READ_TOKEN_FILE;
+      delete process.env.JANOSIK_JOURNAL_MANAGE_TOKEN_FILE;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -472,6 +478,7 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
     );
     capture("HEAD", await server().head(prefix + "health"), "health.head", {
       method: "HEAD",
+      route: "health",
       payload: "empty",
     });
     capture(
@@ -921,18 +928,15 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
       password = "journal probes password";
     const passwordHash = await hash(password);
     await database.adminUser.create({
-      data: { email, role: "OWNER", passwordHash },
+      data: { email, role: "OWNER", passwordHash, totpEnabled: true },
     });
     const security = app.get(SecurityService);
     // Keep clock-based token generation out of this logging contract. The
     // real authenticator is exercised by the authz-admin end-to-end suite.
-    const factor = jest
-      .spyOn(security, "requiredSecret")
-      .mockResolvedValue(marker);
     const verification = jest
-      .spyOn(security, "verifyCode")
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
+      .spyOn(security, "freshTotpStep")
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce(1);
     let admin: ReturnType<typeof bearer>;
     try {
       const submit = () =>
@@ -952,8 +956,11 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
       });
       admin = bearer(login.body.accessToken);
     } finally {
-      factor.mockRestore();
       verification.mockRestore();
+      await database.adminUser.update({
+        where: { email },
+        data: { totpEnabled: false, lastTotpStep: null },
+      });
     }
     const route = "admin/observability/logs/retention";
     const payload = {
@@ -1212,6 +1219,9 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
     ] as const) {
       const response = await fetch(sink.url + path, {
         method,
+        headers: sink.headers(
+          method === "GET" ? "read" : method === "PUT" ? "manage" : "write",
+        ),
         body: method === "GET" ? undefined : "{}",
       });
       await response.text();

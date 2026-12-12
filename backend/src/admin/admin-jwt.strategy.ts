@@ -12,11 +12,11 @@ import { ADMIN_JWT_AUDIENCE, ADMIN_TOKEN_TYPE } from "./admin.types";
 import { isIpAllowed } from "./security.service";
 import { SecurityEventsService } from "./security-events.service";
 import type { AdminPrincipal } from "./admin.types";
-
-interface AdminTokenPayload {
-  sub: string;
-  typ?: string;
-}
+import {
+  liveAdminSession,
+  type AdminSessionRequest,
+  type AdminTokenPayload,
+} from "./admin-session";
 
 /**
  * Master-token strategy (TASK-36). The audience pin plus the `typ` claim
@@ -44,18 +44,15 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, "admin-jwt") {
   }
 
   async validate(
-    req: Request,
+    req: Request & AdminSessionRequest,
     payload: AdminTokenPayload,
   ): Promise<AdminPrincipal> {
     if (payload.typ !== ADMIN_TOKEN_TYPE) {
       throw new UnauthorizedException();
     }
-    const admin = await this.prisma.adminUser.findUnique({
-      where: { id: payload.sub },
-    });
-    if (!admin || admin.disabledAt !== null) {
-      throw new UnauthorizedException();
-    }
+    const session = await liveAdminSession(this.prisma, payload);
+    if (!session) throw new UnauthorizedException();
+    const { admin, familyId } = session;
     if (!isIpAllowed(admin.ipAllowlist, req.ip ?? null)) {
       await this.securityEvents.record({
         adminId: admin.id,
@@ -66,6 +63,7 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, "admin-jwt") {
       });
       throw new ForbiddenException("Access from this IP is not allowed");
     }
+    req.adminSession = { adminId: admin.id, familyId };
     return {
       id: admin.id,
       email: admin.email,

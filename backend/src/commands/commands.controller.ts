@@ -1,4 +1,4 @@
-import { noteEntity, noteFacts } from "@/common/journal-entities";
+import { commandRef, noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   Body,
   Controller,
@@ -101,6 +101,11 @@ export class CommandsController {
         principal,
         ...(approvalId !== undefined ? { approvalId } : {}),
       });
+      if (dto.action.type === "DUPLICATE_CARD") {
+        // A REST replay bypasses apply(). Its transport ID is not evidence
+        // of a persisted command. Only attest to the ID accepted by apply.
+        res?.setHeader("X-Journal-Command", commandRef(dto.commandId));
+      }
       commandResult(res, dto.action.cardId ?? dto.action.newCardId, response);
       // TASK-166.7/166.10: the structured request log attributes an operation
       // to its run from this response header; no run means no header.
@@ -140,6 +145,9 @@ export class CommandsController {
       },
     });
     if (outcome.replayed) {
+      // A refused attempt retains its command ID for diagnostics. A successful
+      // REST replay, however, must never claim to have applied the retry ID.
+      markRequestLog(res, { commandId: undefined });
       // The REST key covers both card IDs, but not commandId or timestamps.
       // A reducer no-op returns no version for a new card.
       noteFacts({ change: "replayed" });

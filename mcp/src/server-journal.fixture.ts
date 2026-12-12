@@ -69,7 +69,10 @@ export async function sdkFixture() {
   const probes: Probe[] = [];
   const pending: Omit<JournalEntry, "source">[] = [];
   const { logger, journal } = journalLogger(
-    { JANOSIK_JOURNAL_URL: sink.url },
+    {
+      JANOSIK_JOURNAL_URL: sink.url,
+      JANOSIK_JOURNAL_MCP_TOKEN_FILE: sink.files.mcp,
+    },
     "error",
   );
   journal.push = (entry) => pending.push(entry);
@@ -109,7 +112,10 @@ export async function sdkFixture() {
       // Keep each batch below the transport queue limit even for scan tests.
       while (entries.length) {
         const { journal: transport } = journalLogger(
-          { JANOSIK_JOURNAL_URL: sink.url },
+          {
+            JANOSIK_JOURNAL_URL: sink.url,
+            JANOSIK_JOURNAL_MCP_TOKEN_FILE: sink.files.mcp,
+          },
           "error",
         );
         for (const entry of entries.splice(0, 128)) {

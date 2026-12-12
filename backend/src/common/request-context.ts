@@ -4,6 +4,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { NextFunction, Request, Response } from "express";
 import { env } from "@/config/env";
 import type { Role } from "@prisma/client";
+import type { JournalLinks } from "./journal-entities";
+import type { RequestActorType } from "./traffic.service";
 
 /**
  * Per-request trace context (TASK-153). An incident report carries the
@@ -20,6 +22,10 @@ export interface CapturedJournalStep extends JournalStep {
   removedLink?: { seq: string; ref: string; destination: string; key?: string };
 }
 export interface JournalCapture {
+  /** Resolve verified identities after the guards have run, under the write lock. */
+  actor?: (links: JournalLinks, boardId: string) => RequestActorType;
+  workerEvent?: "demo.command" | "commands.create";
+  persistedSteps?: number;
   facts: JournalContext;
   steps: CapturedJournalStep[];
   entities: Map<string, JournalEntityRef>;
@@ -118,8 +124,38 @@ export function requestContext(
 }
 
 /** A worker can outlive the request that enqueued it, even in memory. */
-export function withinWorker<T>(id: string, attempt: string, work: () => T): T {
-  return storage.run({ id, attempt }, work);
+export function withinWorker<T>(
+  id: string,
+  attempt: string,
+  work: () => T,
+  command?: {
+    event: "demo.command";
+    actor: NonNullable<JournalCapture["actor"]>;
+  },
+): T {
+  return storage.run(
+    {
+      id,
+      attempt,
+      capture: {
+        facts: {},
+        steps: [],
+        entities: new Map(),
+        workerEvent: command?.event ?? "commands.create",
+        actor: command?.actor,
+      },
+    },
+    work,
+  );
+}
+
+/** Isolate transient retries, including their links and tentative step facts. */
+export function withinJournalCapture<T>(
+  capture: JournalCapture,
+  work: () => T,
+): T {
+  const parent = storage.getStore();
+  return parent ? storage.run({ ...parent, capture }, work) : work();
 }
 export function outsideRequest<T>(work: () => T): T {
   return storage.exit(work);

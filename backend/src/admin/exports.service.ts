@@ -60,6 +60,8 @@ const SMALL_THRESHOLD = 1_000;
 
 export interface ExportsJob extends AttributedJob {
   exportId: string;
+  exportUserId?: string;
+  exportAdminId?: string;
   trace?: JobTrace;
 }
 
@@ -104,6 +106,7 @@ export class ExportsService {
   async request(
     userId: string,
     adminEmail: string,
+    adminId?: string,
   ): Promise<AdminExportRowDto> {
     if (this.inFlight.has(userId)) {
       throw new ConflictException({
@@ -113,7 +116,7 @@ export class ExportsService {
     }
     this.inFlight.add(userId);
     try {
-      return await this.requestLocked(userId, adminEmail);
+      return await this.requestLocked(userId, adminEmail, adminId);
     } finally {
       this.inFlight.delete(userId);
     }
@@ -122,6 +125,7 @@ export class ExportsService {
   private async requestLocked(
     userId: string,
     adminEmail: string,
+    adminId?: string,
   ): Promise<AdminExportRowDto> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -164,15 +168,19 @@ export class ExportsService {
     noteEntity("export", created.id, "target");
     noteEntity("user", userId, "target");
     noteFacts({ count: rows, change: "created" });
+    const trace = jobTrace(created.id);
+    trace.refs = [
+      { kind: "user", id: userId, role: "target" },
+      adminId
+        ? { kind: "admin", id: adminId, role: "actor" }
+        : { kind: "user", id: userId, role: "actor" },
+    ];
     if (rows <= SMALL_THRESHOLD) {
       try {
         await runJob(
           this.journal,
           EXPORTS_QUEUE,
-          {
-            ...jobTrace(created.id),
-            refs: [{ kind: "user", id: userId, role: "target" }],
-          },
+          trace,
           () => this.build(created.id),
           false,
           (outcome) => outcome,
@@ -188,7 +196,7 @@ export class ExportsService {
         }
       }
     } else {
-      await this.enqueue(created.id, userId);
+      await this.enqueue(created.id, userId, trace, adminId);
     }
     return this.row(created.id);
   }
@@ -239,12 +247,16 @@ export class ExportsService {
     return comments + commands + activity;
   }
 
-  private async enqueue(exportId: string, userId: string): Promise<void> {
-    const trace = jobTrace(exportId);
-    trace.refs = [{ kind: "user", id: userId, role: "target" }];
+  private async enqueue(
+    exportId: string,
+    userId: string,
+    trace: JobTrace,
+    adminId?: string,
+  ): Promise<void> {
     const attribution = jobAttribution({
-      actorType: "human",
-      actorId: userId,
+      actorType: adminId ? "admin" : "human",
+      // Legacy workers interpret actorId as a user in every export.
+      actorId: adminId ? undefined : userId,
     });
     if (this.queue) {
       try {
@@ -252,6 +264,8 @@ export class ExportsService {
           EXPORTS_JOB,
           {
             exportId,
+            exportUserId: userId,
+            ...(adminId ? { exportAdminId: adminId } : {}),
             trace: wireTrace(trace),
             ...(attribution !== undefined ? { attribution } : {}),
           },

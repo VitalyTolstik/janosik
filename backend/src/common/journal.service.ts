@@ -96,6 +96,7 @@ export class JournalService
     segmentMiB: number,
     expectedSegmentMiB: number,
     operationId: string,
+    expectedRevision?: string,
   ): Promise<{ ok: true }> {
     const endpoint = journalEndpoint(env.JANOSIK_JOURNAL_URL);
     if (!endpoint) throw new ServiceUnavailableException("Journal unavailable");
@@ -107,7 +108,12 @@ export class JournalService
         2000,
         {
           method: "PUT",
-          body: JSON.stringify({ segmentMiB, expectedSegmentMiB, operationId }),
+          body: JSON.stringify({
+            segmentMiB,
+            expectedSegmentMiB,
+            operationId,
+            expectedRevision,
+          }),
           headers: {
             "Content-Type": "application/json",
             ...(await manageHeaders()),

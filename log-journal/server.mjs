@@ -5,7 +5,12 @@ import { proxyEvents, proxyRecord } from "./proxy.mjs";
 import { createJournalAuthorization } from "./auth.mjs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { isRetentionSize, JournalStore, parseQuery } from "./store.mjs";
+import {
+  isHistoryCheckpoint,
+  isRetentionSize,
+  JournalStore,
+  parseQuery,
+} from "./store.mjs";
 
 const MAX_BODY_BYTES = 24 * 1024;
 const MAX_BATCH = 32;
@@ -30,11 +35,30 @@ export function createJournalServer(
       (await lookup(name, { family: 4 })).address,
   } = {},
 ) {
+  if (typeof authorize !== "function")
+    throw new Error("Journal authorization is required");
   let readers = 0;
   let rejected = 0;
+  // A retried partial batch can follow a lost response. Keep only a bounded
+  // window of failed publisher IDs, never the rejected payload.
+  const rejectedIds = new Set();
+  function noteRejected(row, origin) {
+    const id = row?.transportId ?? row?.eventId ?? row?.lossId;
+    if (
+      typeof id === "string" &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+    ) {
+      const key = origin + ":" + id;
+      if (rejectedIds.has(key)) return;
+      rejectedIds.add(key);
+      if (rejectedIds.size > 4096)
+        rejectedIds.delete(rejectedIds.values().next().value);
+    }
+    rejected++;
+  }
   let proxyDuplicates = 0;
   let proxyDropped = 0;
-  const hasProxy = proxyHost || (proxyPort !== undefined && !authorize);
+  const hasProxy = !!proxyHost;
   const faults = new Set(hasProxy ? ["proxy_starting"] : []);
   function noteFault(operation, failed) {
     if (failed === faults.has(operation)) return;
@@ -105,8 +129,12 @@ export function createJournalServer(
         publisher =
           origin === "mcp" ? "mcp" : origin === "write" ? "api" : undefined;
         batchSize = records.length;
-        count = store.append(records, requestId);
-        return count;
+        const rejectedIndices = [];
+        count = store.append(records, requestId, rejectedIndices);
+        return {
+          accepted: count,
+          ...(rejectedIndices.length ? { rejectedIndices } : {}),
+        };
       },
     };
   }
@@ -163,39 +191,32 @@ export function createJournalServer(
       if (isManage) receipt.mark("journal.retention");
       if (req.method === "GET" && url.pathname === "/health")
         receipt.mark("journal.health");
-      const publisher =
-        isWrite && authorize
-          ? authorize(req, "write")
-            ? "write"
-            : authorize(req, "mcp")
-              ? "mcp"
-              : undefined
-          : undefined;
+      const publisher = isWrite
+        ? authorize(req, "write")
+          ? "write"
+          : authorize(req, "mcp")
+            ? "mcp"
+            : undefined
+        : undefined;
       if (
-        authorize &&
-        ((isRead && !authorize(req, "read")) ||
-          (isWrite && !publisher) ||
-          (isManage && !authorize(req, "manage")))
+        (isRead && !authorize(req, "read")) ||
+        (isWrite && !publisher) ||
+        (isManage && !authorize(req, "manage"))
       ) {
         json(res, 403, { code: "journal_access_denied" });
         return;
       }
       if (req.method === "GET" && url.pathname === "/health") {
         json(res, faults.size ? 503 : 200, { ok: faults.size === 0 });
-      } else if (
-        !authorize &&
-        req.method === "GET" &&
-        url.pathname === "/proxy-gateway"
-      ) {
-        recordGateway(url, res);
       } else if (isHistory) {
         const checkpoint = url.searchParams.get("after");
-        if (!checkpoint || !/^\d{1,12}:\d{1,12}:\d{1,15}$/.test(checkpoint)) {
+        const since = url.searchParams.get("since") ?? "0";
+        if (!isHistoryCheckpoint(checkpoint) || !/^\d{1,15}$/.test(since)) {
           json(res, 400, { code: "invalid_journal_query" });
           return;
         }
         try {
-          const data = store.history(checkpoint);
+          const data = store.history(checkpoint, Number(since));
           noteFault("read", false);
           json(res, 200, data);
         } catch {
@@ -240,7 +261,6 @@ export function createJournalServer(
         (req.method === "PUT" && url.pathname === "/retention")
       ) {
         if (readers >= MAX_READERS) {
-          rejected++;
           json(res, 503, { code: "journal_busy" });
           return;
         }
@@ -275,6 +295,11 @@ export function createJournalServer(
             if (
               !isRetentionSize(records?.segmentMiB) ||
               !isRetentionSize(records.expectedSegmentMiB) ||
+              (records.expectedRevision !== undefined &&
+                (typeof records.expectedRevision !== "string" ||
+                  !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
+                    records.expectedRevision,
+                  ))) ||
               (records.operationId !== undefined &&
                 (typeof records.operationId !== "string" ||
                   !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
@@ -297,28 +322,30 @@ export function createJournalServer(
             }
             return;
           }
+          const permitted = (item) =>
+            publisher === "mcp"
+              ? item?.source === "mcp"
+              : item?.source === "api" || item?.source === "browser";
           if (
             !Array.isArray(records) ||
             records.length > MAX_BATCH ||
             records.length === 0 ||
-            (publisher === "mcp" &&
-              records.some((item) => item?.source !== "mcp")) ||
-            (publisher === "write" &&
-              records.some(
-                (item) => item?.source !== "api" && item?.source !== "browser",
-              ))
+            !records.some(permitted)
           ) {
             json(res, 400, { code: "invalid_journal_batch" });
             return;
           }
           try {
-            const accepted = receipt.accept(records, publisher);
+            const result = receipt.accept(
+              records.map((item) => (permitted(item) ? item : null)),
+              publisher,
+            );
             noteFault("write", false);
-            rejected += records.length - accepted;
-            json(res, 200, { accepted });
+            for (const index of result.rejectedIndices ?? [])
+              noteRejected(records[index], publisher);
+            json(res, 200, result);
           } catch {
             noteFault("write", true);
-            rejected += records.length;
             json(res, 503, { code: "journal_unavailable" });
           }
         });
@@ -370,7 +397,12 @@ export function createJournalServer(
       );
       ingress.maxConnections = 16;
       closers.push(() => ingress.close());
-      bind(ingress, (ready) => ingress.listen(proxyHttpPort, host, ready));
+      bind(ingress, (ready) =>
+        ingress.listen(proxyHttpPort, host, () => {
+          server.emit("proxyListening", ingress.address());
+          ready();
+        }),
+      );
     }
     if (proxyPort !== undefined) {
       const socket = createSocket("udp4");
@@ -405,7 +437,7 @@ export function createJournalServer(
 
   async function resolveProxy() {
     try {
-      const host = proxyHost ? await resolveProxyHost(proxyHost) : "0.0.0.0";
+      const host = await resolveProxyHost(proxyHost);
       if (closed) return;
       await listenForProxy(host);
       if (closed) return;
@@ -441,8 +473,17 @@ if (
         process.env[`JANOSIK_JOURNAL_${role.toUpperCase()}_TOKEN_FILE`],
       ]),
     );
-    if (Object.values(files).some(Boolean))
-      authorize = createJournalAuthorization(files);
+    authorize = createJournalAuthorization(files);
+  } catch {
+    console.error(
+      JSON.stringify({
+        event: "journal_health",
+        code: "journal_credentials_invalid",
+      }),
+    );
+    process.exit(1);
+  }
+  try {
     store = new JournalStore(
       process.env.JANOSIK_JOURNAL_DIR ?? "/data/journal",
     );

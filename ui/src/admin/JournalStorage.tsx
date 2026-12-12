@@ -8,7 +8,12 @@ import { adminApi } from "./admin-client";
 import { useAdminT } from "./admin-i18n";
 import { Badge, Panel } from "./ui";
 
-type RetentionOperation = { id: string; picked: number; expected: number };
+type RetentionOperation = {
+  id: string;
+  picked: number;
+  expected: number;
+  revision?: string;
+};
 const operationKey = "janosik-journal-retention-operation";
 
 function readOperation(): RetentionOperation | undefined {
@@ -19,7 +24,8 @@ function readOperation(): RetentionOperation | undefined {
     if (
       typeof value?.id === "string" &&
       Number.isInteger(value.picked) &&
-      Number.isInteger(value.expected)
+      Number.isInteger(value.expected) &&
+      (value.revision === undefined || typeof value.revision === "string")
     )
       return value;
   } catch {
@@ -80,12 +86,18 @@ export function JournalStorage({
       const retry =
         operation?.picked === picked
           ? operation
-          : { id: createId(), picked, expected: storedMiB };
+          : {
+              id: createId(),
+              picked,
+              expected: storedMiB,
+              revision: storage.retentionRevision,
+            };
       remember(retry);
       await adminApi.updateJournalRetention(
         retry.picked,
         retry.expected,
         retry.id,
+        retry.revision,
       );
       remember();
       setDraftLimit(undefined);

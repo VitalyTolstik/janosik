@@ -160,6 +160,97 @@ describe("Diagnostic journal HTTP contracts", () => {
     expect(denied.context).not.toHaveProperty("boardId", "missing");
   });
 
+  it("records only committed children on cascade delete and restore", async () => {
+    const boardId = (
+      await server()
+        .post("/api/v1/boards")
+        .set(bearer(user))
+        .send({ title: "Cascade history" })
+        .expect(201)
+    ).body.id as string;
+    const columnId = randomUUID(),
+      live = randomUUID(),
+      old = randomUUID();
+    await prisma.column.create({
+      data: { boardId, id: columnId, title: "Column", position: 0 },
+    });
+    await prisma.card.createMany({
+      data: [
+        { columnId, id: live, title: "Current", position: 0 },
+        {
+          columnId,
+          id: old,
+          title: "Prior",
+          position: 1,
+          deletedAt: new Date(1000),
+        },
+      ],
+    });
+    const remove = await server()
+      .delete("/api/v1/boards/" + boardId)
+      .set(bearer(user))
+      .expect(200);
+    const restore = await server()
+      .post("/api/v1/admin/entities/boards/" + boardId + "/restore")
+      .set(bearer(admin))
+      .expect(201);
+    const adminRemove = () =>
+      server()
+        .delete("/api/v1/admin/boards/" + boardId)
+        .set(bearer(admin));
+    const bulk = (action: string) =>
+      server()
+        .post("/api/v1/admin/entities/boards/bulk")
+        .set(bearer(admin))
+        .send({ ids: [boardId], action })
+        .expect(201);
+    const removedByAdmin = await adminRemove().expect(200);
+    const stamp = async () =>
+      (await prisma.board.findUniqueOrThrow({ where: { id: boardId } }))
+        .deletedAt;
+    const original = await stamp();
+    expect(original).not.toBeNull();
+    await adminRemove().expect(409);
+    expect((await bulk("delete")).body.affected).toBe(0);
+    expect(await stamp()).toEqual(original);
+    const restoredByAdmin = await bulk("restore");
+    const removedBulk = await bulk("delete");
+    const restoredBulk = await bulk("restore");
+    expect(
+      (await prisma.card.findUniqueOrThrow({ where: { id: live } })).deletedAt,
+    ).toBeNull();
+    const history = app.get(JournalHistoryService);
+    await history.flush();
+    const ids = [
+      restore,
+      remove,
+      removedByAdmin,
+      restoredByAdmin,
+      removedBulk,
+      restoredBulk,
+    ].map((r) => r.headers["x-request-id"]);
+    for (const [kind, value] of [
+      ["card", live],
+      ["column", columnId],
+    ] as const) {
+      const rows = await history.list({ kind, value, mode: "changes" });
+      expect(rows.records.map((r) => r.requestId).sort()).toEqual(
+        [...ids].sort(),
+      );
+    }
+    expect(
+      (await history.list({ kind: "card", value: old })).records,
+    ).toHaveLength(0);
+  });
+
+  it("measures PostgreSQL history independently of the SQLite collector", async () => {
+    const { JournalCapacityService } =
+      await import("@/admin/journal-capacity.service");
+    const result = await app.get(JournalCapacityService).read();
+    expect(result?.historyBytes).toBeGreaterThan(0);
+    expect(result?.queueBytes).toBeGreaterThan(0);
+  });
+
   it("keeps a single history across card creation, reads and a move, with a separate request per attempt", async () => {
     const timeline = "/api/v1/admin/observability/logs/history";
     const boardId = (
@@ -869,6 +960,7 @@ describe("Diagnostic journal HTTP contracts", () => {
       data: {
         ...base,
         type: "member_invited",
+        actorType: "agent",
         details: { text: "legacy private" },
       },
     });
@@ -878,6 +970,7 @@ describe("Diagnostic journal HTTP contracts", () => {
         ...base,
         id,
         type: "ADD_CARD",
+        actorType: "admin",
         payload: { title: "legacy private" },
         result: {},
         touches: ["card:private-legacy-id"],
@@ -890,6 +983,24 @@ describe("Diagnostic journal HTTP contracts", () => {
       (await history.list({ kind: "command", value: id })).records,
     ).toHaveLength(0);
     await backfillJournal(prisma, true);
+    const indexed = await history.list({ kind: "command", value: id });
+    expect(indexed.records[0].entities).not.toContainEqual(
+      expect.objectContaining({ kind: "admin", role: "actor" }),
+    );
+    const master = await prisma.adminUser.findUniqueOrThrow({
+      where: { email: "journal-admin@example.test" },
+    });
+    const { seq } = await prisma.command.findFirstOrThrow({ where: { id } });
+    const audit = {
+      action: "board.command",
+      targetType: "board",
+      targetId: board.id,
+      adminId: master.id,
+      adminEmail: master.email,
+      details: { commandId: id, seq: Number(seq) },
+    };
+    await prisma.adminAuditLog.create({ data: audit });
+    await backfillJournal(prisma, true);
     await backfillJournal(prisma, true);
     const commands = await history.list({
       kind: "card",
@@ -899,17 +1010,37 @@ describe("Diagnostic journal HTTP contracts", () => {
       {
         schemaVersion: 0,
         event: "legacy.command",
+        context: { actor: "admin" },
         outcome: "changed",
         steps: [{ type: "ADD_CARD", command: id }],
       },
     ]);
     expect(commands.records[0].requestId).toBeUndefined();
+    expect(
+      commands.records[0].entities.filter(
+        (r) => r.kind === "admin" && r.role === "actor",
+      ),
+    ).toHaveLength(1);
+    await prisma.adminAuditLog.create({ data: audit });
+    await backfillJournal(prisma, true);
+    expect(
+      (await history.list({ kind: "command", value: id })).records[0].entities,
+    ).not.toContainEqual(
+      expect.objectContaining({ kind: "admin", role: "actor" }),
+    );
+    expect(commands.records[0].entities).not.toContainEqual(
+      expect.objectContaining({ kind: "user", role: "actor" }),
+    );
     const activities = await history.list({
       kind: "activity",
       value: legacy.id,
     });
     expect(activities.records).toMatchObject([
-      { schemaVersion: 0, event: "legacy.activity" },
+      {
+        schemaVersion: 0,
+        event: "legacy.activity",
+        context: { actor: "agent" },
+      },
     ]);
     expect(JSON.stringify({ commands, activities })).not.toMatch(
       /legacy private|private-legacy-id/,
@@ -986,7 +1117,12 @@ describe("Diagnostic journal HTTP contracts", () => {
       .set(bearer(admin))
       .send({ segmentMiB: 200, expectedSegmentMiB: 100 })
       .expect(200);
-    expect(updateRetention).toHaveBeenCalledWith(200, 100, expect.any(String));
+    expect(updateRetention).toHaveBeenCalledWith(
+      200,
+      100,
+      expect.any(String),
+      undefined,
+    );
   });
 
   it("keeps a durable audit intent when the collector reply is lost", async () => {

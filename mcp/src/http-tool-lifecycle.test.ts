@@ -474,6 +474,7 @@ it("delivers all wide owner pages through the SDK in both formats within the wir
       const batch = rows.slice(i, i + 20);
       const response = await nativeFetch(sink.url + "/records", {
         method: "POST",
+        headers: sink.headers("mcp"),
         body: JSON.stringify(batch),
       });
       expect(await response.json()).toEqual({ accepted: batch.length });
@@ -491,7 +492,9 @@ it("delivers all wide owner pages through the SDK in both formats within the wir
         requestId: searchParams.get("requestId")!,
         ...(cursor ? { cursor } : {}),
       });
-      const response = await nativeFetch(sink.url + "/records?" + query);
+      const response = await nativeFetch(sink.url + "/records?" + query, {
+        headers: sink.headers("read"),
+      });
       const page = (await response.json()) as OwnJournalResult;
       if (page.nextCursor) {
         const opaque = String(positions.size).padStart(66, "x");
@@ -541,4 +544,41 @@ it("delivers all wide owner pages through the SDK in both formats within the wir
   } finally {
     await sink.stop();
   }
+});
+
+it("links a duplication only when the API confirms the exact command", async () => {
+  const { logger, events } = capture();
+  const tracker = new ToolTracker(randomUUID(), logger);
+  tracker.toolName = "janosik_duplicate_card";
+  const api = new JanosikClient(config.url, token);
+  const first = randomUUID();
+  const retry = randomUUID();
+  const key = randomUUID();
+  for (const [commandId, confirmed] of [
+    [first, first],
+    [retry, ""],
+    [retry, first],
+  ] as const) {
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        { seq: 1, versions: { "card:copy": 1 } },
+        { headers: confirmed ? { "X-Journal-Command": confirmed } : {} },
+      ),
+    );
+    await toolRequestContext.run(tracker, () =>
+      api.command(
+        "board",
+        { type: "DUPLICATE_CARD", cardId: "source", newCardId: "copy" },
+        { commandId, idempotencyKey: key },
+      ),
+    );
+  }
+  const calls = events.filter((row) => row.event === "upstream_response");
+  expect(calls.map((row) => row.commandId)).toEqual([
+    first,
+    undefined,
+    undefined,
+  ]);
+  expect(calls[0]).toMatchObject({ context: { commandConfirmed: true } });
+  expect(calls[1].context).not.toHaveProperty("commandConfirmed");
 });
