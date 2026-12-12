@@ -21,8 +21,11 @@ async function openAgents(page: import("@playwright/test").Page) {
 async function openControl(page: import("@playwright/test").Page) {
   await page.getByTestId("agent-control-trigger").click();
   const dialog = page.getByTestId("agent-control-dialog");
-  await expect(dialog).toBeVisible();
-  await page.waitForTimeout(250);
+  // The Suspense fallback has the same dialog ID. Wait for the real
+  // panel before measuring its position or checking its keyboard model.
+  // A trial click waits for the tab to be visible, stable after the
+  // slide-in and able to receive events without switching tabs.
+  await dialog.getByTestId("agent-runs-tab").click({ trial: true });
   return dialog;
 }
 
@@ -451,11 +454,13 @@ test("1024 sheet starts below the real board header", async ({
   const header = await page.locator("header").first().boundingBox();
   expect(header).not.toBeNull();
   const dialog = await openControl(page);
-  const box = await dialog.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(768);
-  expect(box!.width).toBeLessThanOrEqual(1024);
+  await expect(async () => {
+    const box = await dialog.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(768);
+    expect(box!.width).toBeLessThanOrEqual(1024);
+  }).toPass({ timeout: 5000 });
 });
 
 test("390 keeps every primary action at 44 px and traps/returns focus", async ({
