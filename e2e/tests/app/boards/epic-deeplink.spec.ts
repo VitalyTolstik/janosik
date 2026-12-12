@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
-import { login } from "@/fixtures/auth.js";
+import { signInThroughApi } from "@/fixtures/auth.js";
 import type { BoardFixture } from "@/fixtures/board.js";
 import { expect, test } from "@/fixtures/collaboration.js";
 import { appUrl } from "@/helpers/urls.js";
@@ -79,7 +79,6 @@ async function seedEpic(board: BoardFixture, lang: "en" | "ru" = "en") {
     boardUrl,
     epicId,
     childId,
-    epicKey,
     epicKeyUrl: `${boardUrl}?epicKey=${epicKey}`,
     epicUrl: `${boardUrl}?epic=${epicId}`,
   };
@@ -127,7 +126,7 @@ test("copies the epic URL, opens a middle-click tab, and follows board history",
   context,
   page,
 }) => {
-  const { title, description, boardUrl, epicUrl, epicKey, epicKeyUrl } =
+  const { title, description, boardUrl, epicUrl, epicKeyUrl } =
     await seedEpic(board);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await board.open(page);
@@ -533,7 +532,26 @@ test.describe("touch", () => {
     context,
     page,
   }) => {
-    const { title, epicUrl } = await seedEpic(board);
+    const { title, epicUrl, childId } = await seedEpic(board);
+    const longKey = "WWWWWWWW-1000";
+    await page.route(
+      `**/api/v1/boards/${board.id}/cards/${childId}`,
+      async (route) => {
+        const response = await route.fetch();
+        const detail = await response.json();
+        await route.fulfill({
+          response,
+          json: { ...detail, card: { ...detail.card, issueKey: longKey } },
+        });
+      },
+    );
+    const labelId = await board.label("Bug");
+    await board.command({
+      type: "SET_CARD_LABEL",
+      cardId: childId,
+      labelId,
+      on: true,
+    });
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await board.open(page);
     await page.goto(epicUrl);
@@ -541,18 +559,55 @@ test.describe("touch", () => {
       true,
     );
 
-    const copy = page.getByRole("dialog", { name: title }).getByRole("button", {
+    const detail = page.getByRole("dialog", { name: title });
+    const copy = detail.getByRole("button", {
       name: copyLabel.en,
     });
     await expect(copy).toHaveCSS("opacity", "1");
     await expect(copy).toHaveCSS("width", "44px");
     await copy.tap();
     await expect(page.getByTestId("toast")).toContainText(success.en);
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    const group = detail.getByRole("button", { name: /Backlog/ });
+    if ((await group.getAttribute("aria-expanded")) === "false") {
+      await group.tap();
+    }
+    await detail.getByRole("link", { name: /Document retry rules/ }).tap();
+    const card = page.getByRole("dialog", { name: "Card details" });
+    const header = card.locator(".workspace-panel-header");
+    const key = header.getByRole("heading", { name: longKey, exact: true });
+    await expect(key).toBeVisible();
+    const copyCard = header.getByTestId("card-copy-link");
+    const actions = header.getByRole("button", { name: "Card actions" });
+    for (const width of [320, 360, 361, 375, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await key.evaluate((el) => el.scrollWidth)).toBe(
+        await key.evaluate((el) => el.clientWidth),
+      );
+      await expect(copyCard).toHaveCSS("width", "44px");
+      await expect(copyCard).toHaveCSS("height", "44px");
+      const [copyBox, actionsBox] = await Promise.all([
+        copyCard.boundingBox(),
+        actions.boundingBox(),
+      ]);
+      expect(copyBox!.x + copyBox!.width).toBeLessThanOrEqual(actionsBox!.x);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await copyCard.tap();
+    await expect(copyCard).toHaveAccessibleName("Card link copied");
+    const body = card.locator('[data-workspace-scroll="self"]');
+    const labels = body.getByRole("button", { name: "Labels", exact: true });
+    await expect(body.getByRole("button", { name: "Bug" })).toBeVisible();
+    await labels.tap();
+    await expect(
+      page.getByRole("button", { name: "Bug", pressed: true }),
+    ).toBeVisible();
   });
 });
 
 if (visualDir) {
-  for (const width of [390, 768, 1440, 1920]) {
+  for (const width of [320, 390, 768, 1440, 1920]) {
     for (const theme of ["light", "dark"] as const) {
       for (const lang of ["en", "ru"] as const) {
         test(`visual evidence at ${width}px / ${theme} / ${lang}`, async ({
@@ -561,14 +616,30 @@ if (visualDir) {
           page,
         }) => {
           const height =
-            width === 390
+            width <= 390
               ? 844
               : width === 768
                 ? 1024
                 : width === 1440
                   ? 900
                   : 1080;
-          const { title, boardUrl, epicUrl } = await seedEpic(board, lang);
+          const { title, boardUrl, epicUrl, epicId, childId } = await seedEpic(
+            board,
+            lang,
+          );
+          await board.command({
+            type: "UPDATE_EPIC",
+            epicId,
+            startDate: Date.UTC(2026, 11, 12, 12),
+            dueDate: Date.UTC(2026, 11, 19, 12),
+          });
+          const labelId = await board.label(lang === "ru" ? "Ошибка" : "Bug");
+          await board.command({
+            type: "SET_CARD_LABEL",
+            cardId: childId,
+            labelId,
+            on: true,
+          });
           await context.grantPermissions(["clipboard-read", "clipboard-write"]);
           await page.setViewportSize({ width, height });
           await page.emulateMedia({
@@ -579,8 +650,7 @@ if (visualDir) {
             (locale) => localStorage.setItem("janosik-lang", locale),
             lang,
           );
-          await login(page, board.user);
-          await expect(page.getByTestId("account-trigger")).toBeVisible();
+          await signInThroughApi(page, board.user);
           await page.goto(boardUrl);
           await expect(page.locator("html")).toHaveAttribute(
             "lang",
@@ -616,11 +686,11 @@ if (visualDir) {
 
           await page.goto(epicUrl);
           const detail = page.getByRole("dialog", { name: title });
-          const key = detail.getByText("EP-1", { exact: true });
-          const copy = detail.getByRole("button", { name: copyLabel[lang] });
-          await key.hover();
+          const header = detail.locator(".workspace-panel-header");
+          const key = header.getByRole("heading", { name: "EP-1" });
+          const copy = header.getByRole("button", { name: copyLabel[lang] });
+          await expect(key).toBeVisible();
           await expect(copy).toHaveCSS("opacity", "1");
-          const header = detail.locator("header");
           expect(
             await header.evaluate((element) => element.scrollWidth),
           ).toBeLessThanOrEqual(
@@ -631,14 +701,13 @@ if (visualDir) {
           ).toBeLessThanOrEqual(width);
           const iconBox = (await copy.boundingBox())!;
           const headerBox = (await header.boundingBox())!;
-          // The panel title lives in the shared header; the code row (and its
-          // copy control) is the first line of the panel body below it.
-          expect(iconBox.y).toBeGreaterThanOrEqual(
-            headerBox.y + headerBox.height - 1,
+          expect(iconBox.y).toBeGreaterThanOrEqual(headerBox.y);
+          expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(
+            headerBox.y + headerBox.height,
           );
           expect(iconBox.x).toBeGreaterThanOrEqual(0);
           expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(width);
-          await shoot("hover");
+          await shoot("epic-header");
 
           await page.mouse.move(0, 0);
           for (let step = 0; step < 10; step++) {
@@ -686,6 +755,56 @@ if (visualDir) {
             await expect(copy).toBeFocused();
             await shoot("error");
           }
+
+          await header.getByTestId("epic-detail-actions").click();
+          await expect(
+            page.getByRole("menuitem", {
+              name: copyLabel[lang],
+              exact: true,
+            }),
+          ).toBeVisible();
+          await shoot("epic-header-menu");
+          await page.keyboard.press("Escape");
+
+          const group = detail.getByRole("button", {
+            name: lang === "ru" ? /Бэклог/ : /Backlog/,
+          });
+          if ((await group.getAttribute("aria-expanded")) === "false") {
+            await group.click();
+          }
+          await detail
+            .getByRole("link", {
+              name:
+                lang === "ru"
+                  ? /Описать правила повторов/
+                  : /Document retry rules/,
+            })
+            .click();
+          const card = page.getByTestId("card-dialog");
+          const cardHeader = card.locator(".workspace-panel-header");
+          await expect(
+            cardHeader.getByRole("heading", { name: /^[A-Z0-9]+-[0-9]+$/ }),
+          ).toBeVisible();
+          await expect(cardHeader.getByTestId("card-copy-link")).toBeVisible();
+          await expect(
+            card.locator('[data-workspace-scroll="self"]').getByRole("button", {
+              name: lang === "ru" ? "Ошибка" : "Bug",
+            }),
+          ).toBeVisible();
+          await shoot("card-header");
+          await cardHeader
+            .getByRole("button", {
+              name: lang === "ru" ? "Действия с карточкой" : "Card actions",
+              exact: true,
+            })
+            .click();
+          await expect(
+            page.getByRole("menuitem", {
+              name: lang === "ru" ? "Копировать ссылку" : "Copy card link",
+              exact: true,
+            }),
+          ).toBeVisible();
+          await shoot("card-header-menu");
         });
       }
     }

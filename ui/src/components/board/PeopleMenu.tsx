@@ -52,7 +52,9 @@ export function PeopleMenu() {
   const openProfile = useOpenProfile();
   const users = useBoardPresence(board?.id);
   const [open, setOpen] = useState(false);
-  const pendingDialog = useRef<PeopleDialog | null>(null);
+  const pendingSelection = useRef<PeopleDialog | { userId: string } | null>(
+    null,
+  );
   const people = useBoardPeople();
   const isPhone = useMediaQuery("(max-width: 639px)");
   const isTablet = useMediaQuery("(max-width: 1023px)");
@@ -163,11 +165,17 @@ export function PeopleMenu() {
         align="start"
         className="w-64"
         onCloseAutoFocus={(event) => {
-          const dialog = pendingDialog.current;
-          if (dialog === null) return;
-          pendingDialog.current = null;
+          const selection = pendingSelection.current;
+          if (selection === null) return;
+          pendingSelection.current = null;
           event.preventDefault();
-          openDialog(dialog);
+          if (typeof selection === "string") {
+            openDialog(selection);
+            return;
+          }
+          // Wait for the menu to release focus before the profile takes it.
+          triggerRef.current?.focus();
+          openProfile(selection.userId);
         }}
       >
         <DropdownMenuLabel className="text-ui-label uppercase tracking-wide text-muted-foreground">
@@ -178,7 +186,7 @@ export function PeopleMenu() {
             className="max-lg:h-11"
             data-testid="people-members"
             onSelect={() => {
-              pendingDialog.current = "members";
+              pendingSelection.current = "members";
             }}
           >
             <UserPlus className="h-4 w-4" />
@@ -190,7 +198,7 @@ export function PeopleMenu() {
             className="max-lg:h-11"
             data-testid="people-share"
             onSelect={() => {
-              pendingDialog.current = "share";
+              pendingSelection.current = "share";
             }}
           >
             <Share2 className="h-4 w-4" />
@@ -217,14 +225,7 @@ export function PeopleMenu() {
               person={person}
               isMe={person.id === user?.id}
               onOpen={(userId) => {
-                setOpen(false);
-                // Radix returns menu focus to the trigger as the menu
-                // unmounts; run after that pass so the profile dialog
-                // records the trigger as its return target.
-                window.setTimeout(() => {
-                  triggerRef.current?.focus();
-                  openProfile(userId);
-                }, 0);
+                pendingSelection.current = { userId };
               }}
             />
           ))

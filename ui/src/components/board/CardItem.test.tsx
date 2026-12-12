@@ -391,37 +391,46 @@ describe("CardItem hover duplicate (column limits)", () => {
     onArchive: vi.fn(),
   };
 
-  it("keeps the hover actions on the second row, clear of the labels (U-07)", () => {
-    render(
-      <I18nProvider>
-        <TooltipProvider>
-          <CardItem
-            card={baseCard}
-            {...base}
-            labels={[{ id: "l-1", name: "Design", color: "blue" }]}
-          />
-        </TooltipProvider>
-      </I18nProvider>,
-    );
+  it.each([
+    { variant: "unlabelled", labels: [] },
+    {
+      variant: "labelled",
+      labels: [{ id: "l-1", name: "Design", color: "blue" as const }],
+    },
+  ])(
+    "keeps actions and archive confirmation beside the key on a $variant card",
+    ({ labels }) => {
+      render(
+        <I18nProvider>
+          <TooltipProvider>
+            <CardItem
+              card={{ ...baseCard, issueKey: "JC-001" }}
+              {...base}
+              labels={labels}
+            />
+          </TooltipProvider>
+        </I18nProvider>,
+      );
 
-    const archive = screen.getByTestId("card-archive");
-    const duplicate = screen
-      .getByRole("button", { name: "Duplicate card" })
-      .closest("span");
-    // `top-8` is the second row, where the label chips are left-aligned; the
-    // old `top-1.5` put both buttons over the title/label line at 390 px.
-    expect(archive.className).toContain("top-8");
-    expect(archive.className).not.toContain("top-1.5");
-    expect(duplicate?.className).toContain("top-8");
-    expect(duplicate?.className).not.toContain("top-1.5");
+      const keyRow = screen.getByTestId("card-issue-key").parentElement!;
+      expect(keyRow).not.toContainElement(screen.getByTestId("card-title"));
+      if (labels.length) {
+        expect(keyRow).not.toContainElement(screen.getByTestId("card-labels"));
+      }
 
-    // Labels own their own row; the hover buttons are not inside it.
-    const labels = screen.getByTestId("card-labels");
-    expect(screen.getByTestId("card-title").parentElement).not.toBe(
-      labels.parentElement,
-    );
-    expect(labels.contains(archive)).toBe(false);
-  });
+      // An absolutely positioned action can still overlap the title even when
+      // it is rendered inside the key row. Keep the whole group in normal flow.
+      const expectInKeyRow = (action: HTMLElement) => {
+        expect(keyRow).toContainElement(action);
+        expect(action.closest(".absolute")).toBeNull();
+      };
+      const archive = screen.getByTestId("card-archive");
+      expectInKeyRow(archive);
+      expectInKeyRow(screen.getByRole("button", { name: "Duplicate card" }));
+      fireEvent.click(archive);
+      expectInKeyRow(screen.getByTestId("card-archive-confirm"));
+    },
+  );
 
   it("enables the hover duplicate while the column has room", () => {
     render(
@@ -471,17 +480,14 @@ describe("CardItem touch (no-hover) quick actions", () => {
     );
     // `(hover: none)` devices: both quick actions are display:none — on
     // touch they used to be invisible yet still tappable.
-    expect(screen.getByRole("button", { name: "Archive" }).className).toContain(
-      "no-hover:hidden",
+    const actions = screen.getByRole("button", {
+      name: "Archive",
+    }).parentElement;
+    expect(actions).toContainElement(
+      screen.getByRole("button", { name: "Duplicate card" }),
     );
-    expect(
-      screen.getByRole("button", { name: "Duplicate card" }).closest("span")
-        ?.className,
-    ).toContain("no-hover:hidden");
-    // Desktop hover-reveal stays as is.
-    expect(screen.getByRole("button", { name: "Archive" }).className).toContain(
-      "group-hover:opacity-100",
-    );
+    expect(actions?.className).toContain("no-hover:hidden");
+    expect(actions?.className).toContain("group-hover:opacity-100");
   });
 });
 

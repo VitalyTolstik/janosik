@@ -367,7 +367,7 @@ function CardItemView({
           "group relative cursor-pointer overflow-hidden rounded-lg border border-border/70 bg-card shadow-sm transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-md",
           compact
             ? "flex h-16 flex-col justify-center gap-0.5 px-3 py-1"
-            : "flex h-[132px] flex-col gap-1 px-3 py-2",
+            : "flex h-[132px] flex-col gap-0.5 px-3 py-1.5",
           (selectionMode || selected) && "pl-9 max-lg:pl-12",
           selected &&
             "border-primary/70 bg-primary/5 ring-1 ring-inset ring-primary/40",
@@ -421,103 +421,6 @@ function CardItemView({
               }}
             />
           </span>
-        ) : null}
-        {/* Full-face-only chrome: the hover quick actions. The compact face
-            keeps them behind the click/dialog. */}
-        {!compact ? (
-          <>
-            {/* Hover duplicate (Trello quick-edit style): a compact icon on the
-          second row, visible only while hovered. TASK-177.18 moved it off
-          the top-right corner — there it sat on top of the label chips at
-          phone width and made them unreadable. Hidden while dragging and
-          when there is nowhere to put the copy handler. Disabled when the
-          card's column is full — the reducer would refuse the copy.
-          Touch devices have no hover: there the button would stay invisible
-          yet tappable, so it is removed entirely (`no-hover`) — the card
-          dialog owns duplicate/archive on touch. */}
-            {onDuplicate && !isDragging && !confirmArchive ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  {/* Positioning and hover-visibility live on the wrapper: a
-                disabled button drops pointer events, and the tooltip needs
-                an element that still receives them. `top-8` is the due row
-                (card padding 8 + title row 20 + gap 4), clear of the labels. */}
-                  <span className="no-hover:hidden absolute right-1.5 top-8 z-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                    <button
-                      type="button"
-                      aria-label={t("card.duplicate")}
-                      disabled={duplicateDisabled}
-                      className="flex h-6 w-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground shadow-sm backdrop-blur-sm hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                      onClick={(e) => {
-                        // Don't let the click open the card dialog.
-                        e.stopPropagation();
-                        onDuplicate(card.id);
-                      }}
-                    >
-                      <CopyPlus className="h-3.5 w-3.5" />
-                    </button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {duplicateDisabled
-                    ? (duplicateDisabledReason ?? t("card.duplicate"))
-                    : t("card.duplicate")}
-                </TooltipContent>
-              </Tooltip>
-            ) : null}
-            {onArchive && !isDragging ? (
-              confirmArchive ? (
-                <span
-                  data-testid="card-archive-confirm"
-                  className="absolute right-1.5 top-8 z-10 flex h-6 items-center gap-0.5 rounded-md border border-border/60 bg-card/95 px-0.5 shadow-sm backdrop-blur-sm"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    aria-label={t("card.archiveConfirmYes")}
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-(--chip-red) hover:bg-danger/10"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConfirmArchive(false);
-                      onArchive(card.id);
-                    }}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t("card.archiveConfirmCancel")}
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground hover:bg-hover"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConfirmArchive(false);
-                    }}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </span>
-              ) : (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={t("card.archive")}
-                      data-testid="card-archive"
-                      className="no-hover:hidden absolute right-8 top-8 z-10 flex h-6 w-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground opacity-0 shadow-sm backdrop-blur-sm transition-opacity focus-visible:opacity-100 hover:bg-warning/10 hover:text-(--chip-warning) group-hover:opacity-100"
-                      onClick={(e) => {
-                        // Don't let the click open the card dialog.
-                        e.stopPropagation();
-                        setConfirmArchive(true);
-                      }}
-                    >
-                      <Archive className="h-3.5 w-3.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t("card.archive")}</TooltipContent>
-                </Tooltip>
-              )
-            ) : null}
-          </>
         ) : null}
         {compact ? (
           <>
@@ -636,18 +539,105 @@ function CardItemView({
                 style={{ background: coverBackground(card.cover) }}
               />
             ) : null}
-            {/* Meta line: the human key sits above the title. It keeps its
-                own fixed row even when a pre-backfill card has no key, so all
-                tiles line up and the virtual row height stays exact. */}
-            <div className="flex h-4 shrink-0 items-center">
+            {/* The fixed key row also holds the quick actions, keeping the
+                title, labels and due date clear on narrow cards. */}
+            <div className="flex h-6 min-w-0 shrink-0 items-center gap-2">
               {card.issueKey ? (
                 <span
                   data-testid="card-issue-key"
-                  className="truncate text-ui-micro font-semibold tracking-wide text-muted-foreground"
+                  className="min-w-0 truncate text-ui-micro font-semibold tracking-wide text-muted-foreground"
                   title={card.issueKey}
                 >
                   {card.issueKey}
                 </span>
+              ) : null}
+              {!isDragging && (onArchive || onDuplicate) ? (
+                <div
+                  className={cn(
+                    "ml-auto flex shrink-0 items-center gap-0.5",
+                    // The card menu provides these actions on touch.
+                    !confirmArchive &&
+                      "no-hover:hidden opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+                  )}
+                >
+                  {onArchive ? (
+                    confirmArchive ? (
+                      <span
+                        data-testid="card-archive-confirm"
+                        className="flex h-6 items-center gap-0.5 rounded-md border border-border/60 bg-card/95 px-0.5 shadow-sm backdrop-blur-sm"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          aria-label={t("card.archiveConfirmYes")}
+                          className="flex size-5 items-center justify-center rounded-md text-(--chip-red) hover:bg-danger/10"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setConfirmArchive(false);
+                            onArchive(card.id);
+                          }}
+                        >
+                          <Check className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t("card.archiveConfirmCancel")}
+                          className="flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-hover"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setConfirmArchive(false);
+                          }}
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </span>
+                    ) : (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={t("card.archive")}
+                            data-testid="card-archive"
+                            className="flex size-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground shadow-sm backdrop-blur-sm hover:bg-warning/10 hover:text-(--chip-warning)"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setConfirmArchive(true);
+                            }}
+                          >
+                            <Archive className="size-3.5" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t("card.archive")}</TooltipContent>
+                      </Tooltip>
+                    )
+                  ) : null}
+                  {onDuplicate && !confirmArchive ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        {/* The wrapper receives hover even when the button is disabled. */}
+                        <span>
+                          <button
+                            type="button"
+                            aria-label={t("card.duplicate")}
+                            disabled={duplicateDisabled}
+                            className="flex size-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground shadow-sm backdrop-blur-sm hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onDuplicate(card.id);
+                            }}
+                          >
+                            <CopyPlus className="size-3.5" />
+                          </button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {duplicateDisabled
+                          ? (duplicateDisabledReason ?? t("card.duplicate"))
+                          : t("card.duplicate")}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : null}
+                </div>
               ) : null}
             </div>
             {/* First two lines: the title. A labelled card keeps the due badge
