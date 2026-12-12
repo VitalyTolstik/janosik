@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import type { Plugin } from "vite";
 import manifest from "../package.json" with { type: "json" };
 
-const { version } = manifest;
+const release = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(
+  manifest.version,
+)
+  ? manifest.version
+  : "";
 
 const copy = {
   startup: {
@@ -66,9 +70,9 @@ function recoveryMarkup(kind: keyof typeof copy, russian = false) {
   const words = copy[kind];
   const locale = (lang: "en" | "ru") => {
     const [title, body, noJs] = words[lang];
-    return `<article class="document-${lang}" lang="${lang}"><h1>${title}</h1><p class="document-js">${body}</p>${noJs ? `<p class="document-no-js">${noJs}</p>` : ""}<a href=""><span aria-hidden="true">↻</span>${lang === "ru" ? "Повторить" : "Try again"}</a>${kind === "startup" ? `<p>${lang === "ru" ? "Версия приложения" : "App version"} ${version}</p><div class="document-support" hidden><span>${lang === "ru" ? "Код для поддержки" : "Support code"}</span><code></code><button type="button" class="document-copy" data-copied="${lang === "ru" ? "Скопировано" : "Copied"}" data-manual="${lang === "ru" ? "Выделите и скопируйте код вручную." : "Select and copy the code manually."}">${lang === "ru" ? "Скопировать" : "Copy"}</button><span role="status"></span></div>` : ""}</article>`;
+    return `<article class="document-${lang}" lang="${lang}"><h1>${title}</h1><p class="document-js">${body}</p>${noJs ? `<p class="document-no-js">${noJs}</p>` : ""}<a href=""><span aria-hidden="true">↻</span>${lang === "ru" ? "Повторить" : "Try again"}</a>${kind === "startup" ? `<p>${lang === "ru" ? "Версия приложения" : "App version"} ${release}</p><div class="document-support" hidden><span>${lang === "ru" ? "Код для поддержки" : "Support code"}</span><code></code><button type="button" class="document-copy" data-copied="${lang === "ru" ? "Скопировано" : "Copied"}" data-manual="${lang === "ru" ? "Выделите и скопируйте код вручную." : "Select and copy the code manually."}">${lang === "ru" ? "Скопировать" : "Copy"}</button><span role="status"></span></div>` : ""}</article>`;
   };
-  return `${styles}<main id="janosik-document-recovery" data-kind="${kind}"><section class="document-card"><div class="document-scene"><div class="document-brand">Janosik</div><div class="document-art" aria-hidden="true"><i></i><b>${kind === "offline" ? "…" : "!"}</b><i></i></div></div><div class="document-content">${locale("en")}${locale("ru")}<div class="document-lang"><input type="radio" name="recovery-language" id="janosik-recovery-en" ${russian ? "" : "checked"}><label for="janosik-recovery-en" lang="en">English</label><input type="radio" name="recovery-language" id="janosik-recovery-ru" ${russian ? "checked" : ""}><label for="janosik-recovery-ru" lang="ru">Русский</label></div></div></section></main>`;
+  return `${styles}<main id="janosik-document-recovery" data-kind="${kind}"${kind === "startup" ? ` data-release="${release}"` : ""}><section class="document-card"><div class="document-scene"><div class="document-brand">Janosik</div><div class="document-art" aria-hidden="true"><i></i><b>${kind === "offline" ? "…" : "!"}</b><i></i></div></div><div class="document-content">${locale("en")}${locale("ru")}<div class="document-lang"><input type="radio" name="recovery-language" id="janosik-recovery-en" ${russian ? "" : "checked"}><label for="janosik-recovery-en" lang="en">English</label><input type="radio" name="recovery-language" id="janosik-recovery-ru" ${russian ? "checked" : ""}><label for="janosik-recovery-ru" lang="ru">Русский</label></div></div></section></main>`;
 }
 
 const retryScript = `document.getElementById("janosik-document-recovery").addEventListener("click",function(event){if(event.target.closest("a")&&event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();location.reload()}});`;
@@ -95,7 +99,7 @@ const startupDiagnosticsScript = `(function () {
         signal: AbortSignal.timeout(2500),
         body: JSON.stringify({
           event: "browser.startup",
-          release: ${JSON.stringify(version)},
+          release: recovery.dataset.release,
           requestId: requestId,
           occurredAt: Date.now()
         })
@@ -109,7 +113,7 @@ const startupDiagnosticsScript = `(function () {
   }
   window.addEventListener("error", function (event) {
     var script = event.target;
-    if (requestId || !recovery.isConnected || !(script instanceof HTMLScriptElement) ||
+    if (requestId || !recovery.dataset.release || !recovery.isConnected || !(script instanceof HTMLScriptElement) ||
         script.type !== "module" || !script.src || !crypto.randomUUID) return;
     requestId = "web_" + crypto.randomUUID();
     void report();

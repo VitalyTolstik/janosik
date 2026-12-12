@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${E2E_IMAGE:-${JANOSIK_IMAGE:-janosik-e2e-local}:${JANOSIK_TAG:-latest}}
+    image: &e2e-image ${E2E_IMAGE:-${JANOSIK_IMAGE:-janosik-e2e-local}:${JANOSIK_TAG:-latest}}
     build:
       context: .
       dockerfile: Dockerfile
@@ -19,6 +19,10 @@ services:
     depends_on:
       mailpit:
         condition: service_started
+  log-journal:
+    # The app builds this image or reuses the prebuilt CI image.
+    image: *e2e-image
+    pull_policy: never
   mailpit:
     image: axllent/mailpit:v1.27.2
     ports:

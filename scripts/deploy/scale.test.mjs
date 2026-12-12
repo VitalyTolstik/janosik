@@ -30,6 +30,11 @@ const baseFile = path.join(root, "docker-compose.yml");
 const scaleFile = path.join(root, "docker-compose.scale.yml");
 const baseArgs = ["-f", baseFile];
 const scaleArgs = [...baseArgs, "-f", scaleFile];
+const e2eArgs = [
+  ...baseArgs,
+  "-f",
+  path.join(root, "e2e/docker-compose.e2e.yml"),
+];
 const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "janosik-deploy-"));
 process.on("exit", () => rmSync(tmpRoot, { recursive: true, force: true }));
 
@@ -138,6 +143,31 @@ test(
     assert.equal(journal.read_only, true);
     assert.equal(journal.user, "node");
     assert.equal(journal.logging.driver, "local");
+  },
+);
+
+test(
+  "the e2e app and journal use the same local build or prebuilt CI image",
+  { skip: !docker },
+  () => {
+    const localImage = "janosik-e2e-local:local-run";
+    const prebuiltImage = "janosik-e2e-local:ci-123-browser-3";
+    const local = composeConfig(e2eArgs, {
+      JANOSIK_IMAGE: "janosik-e2e-local",
+      JANOSIK_TAG: "local-run",
+    }).services;
+    const ci = composeConfig(e2eArgs, {
+      E2E_IMAGE: prebuiltImage,
+      E2E_PULL_POLICY: "never",
+    }).services;
+    assert.equal(local.app.image, localImage);
+    assert.equal(local.app.pull_policy, "build");
+    assert.equal(local["log-journal"].image, localImage);
+    assert.equal(local["log-journal"].pull_policy, "never");
+    assert.equal(ci.app.image, prebuiltImage);
+    assert.equal(ci.app.pull_policy, "never");
+    assert.equal(ci["log-journal"].image, prebuiltImage);
+    assert.equal(ci["log-journal"].pull_policy, "never");
   },
 );
 
