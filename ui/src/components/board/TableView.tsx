@@ -1185,7 +1185,7 @@ function TableRowBody({
             )}
           </td>
           <td
-            className="px-2 py-2 max-sm:[&_[data-due-status]]:h-auto max-sm:[&_[data-due-status]]:min-h-5 max-sm:[&_[data-due-status]]:max-w-full max-lg:py-0 sm:px-3"
+            className="px-2 py-2 max-lg:py-0 sm:px-3 max-lg:[&_[data-due-status]]:h-auto max-lg:[&_[data-due-status]]:min-h-5 max-lg:[&_[data-due-status]]:max-w-full"
             onClick={(event) => event.stopPropagation()}
           >
             {readOnly ? (
@@ -1200,7 +1200,7 @@ function TableRowBody({
                   <button
                     type="button"
                     data-testid="table-due-cell"
-                    className="block max-w-full rounded text-left transition-opacity hover:opacity-80 max-lg:flex max-lg:min-h-11 max-lg:w-full max-lg:items-center sm:truncate"
+                    className="block max-w-full rounded text-left transition-opacity hover:opacity-80 max-lg:flex max-lg:min-h-11 max-lg:w-full max-lg:items-center lg:truncate"
                   >
                     <span className="sr-only">{t("dueDate.label")} </span>
                     {typeof card.dueDate === "number" ? (

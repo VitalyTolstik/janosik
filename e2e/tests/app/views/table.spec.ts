@@ -346,6 +346,74 @@ test("shows the filtered empty state", async ({ page, board }) => {
   await expect(tableRow(page, "Visible card")).toBeVisible();
 });
 
+test.describe("Tablet deadlines", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    timezoneId: "UTC",
+    reducedMotion: "reduce",
+    viewport: { width: 768, height: 1024 },
+  });
+  for (const lang of ["en", "ru"]) {
+    test(`shows the full date and time between adjacent actions (${lang})`, async ({
+      board,
+      page,
+    }) => {
+      const columnId = await board.column("Todo");
+      const cardId = await board.card(columnId, "Tablet deadline");
+      const labelId = await board.label("Design", "blue");
+      await board.command({
+        type: "SET_CARD_LABEL",
+        cardId,
+        labelId,
+        on: true,
+      });
+      await board.command({
+        type: "SET_CARD_DUE_DATE",
+        cardId,
+        dueDate: Date.UTC(2030, 11, 19, 23, 45),
+      });
+      await board.open(page);
+      if (lang === "ru") await page.goto(new URL("?lng=ru", page.url()).href);
+      await page.getByTestId("view-table").tap();
+      const row = tableRow(page, "Tablet deadline");
+      const cell = row.getByTestId("table-due-cell");
+      const badge = cell.getByTestId("card-due-badge");
+      await expect(badge).toHaveText(
+        lang === "ru" ? /19 дек\.? · 23:45/ : /Dec 19 · 11:45\s?PM/,
+      );
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [
+        639, 640, 720, 767, 768, 800, 860, 861, 1023, 1024,
+      ]) {
+        await test.step(`${width} px`, async () => {
+          await page.setViewportSize({ width, height: 1024 });
+          for (const element of [cell, badge]) {
+            const overflow = await element.evaluate((el) =>
+              Math.max(
+                el.scrollWidth - el.clientWidth,
+                el.scrollHeight - el.clientHeight,
+              ),
+            );
+            expect(overflow).toBeLessThanOrEqual(1);
+          }
+          const [move, due, labels] = await Promise.all([
+            row.getByTestId("table-column-cell").boundingBox(),
+            cell.boundingBox(),
+            row.getByTestId("table-labels-cell").boundingBox(),
+          ]);
+          if (!move || !due) throw new Error("Missing column or deadline");
+          expect(move.x + move.width).toBeLessThanOrEqual(due.x);
+          if (width >= 640) {
+            expect(labels).not.toBeNull();
+            expect(due.x + due.width).toBeLessThanOrEqual(labels!.x);
+          }
+        });
+      }
+    });
+  }
+});
+
 test("keeps the title readable at 768 with a long assignee e-mail", async ({
   page,
   board,

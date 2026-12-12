@@ -223,7 +223,7 @@ export function BoardSwitcher({
               event.preventDefault();
             }
           }}
-          className="w-[340px] overflow-hidden rounded-xl border bg-popover/95 p-0 shadow-xl backdrop-blur-md"
+          className="w-[340px] max-w-[var(--radix-popover-content-available-width)] overflow-hidden rounded-xl border bg-popover/95 p-0 shadow-xl backdrop-blur-md"
         >
           {/* All draft state (search, inline create, keyboard cursor, pending
               confirms) lives in this panel. Radix unmounts `PopoverContent`
