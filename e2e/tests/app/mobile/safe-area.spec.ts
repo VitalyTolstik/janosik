@@ -10,7 +10,7 @@ import { expectNoPageOverflow } from "@/helpers/touch.js";
  * assertions below pin the *fallback*: the phone header keeps its 6 px / 12 px
  * spacing (no double padding) while the viewport meta opts into `cover` for a
  * real standalone iOS window. The label checks cover both input modalities —
- * touch hides the hover quick actions, hover shows them on the due row so
+ * touch hides the hover quick actions, hover shows them on the key row so
  * they can never sit on top of a label chip. 1440 px is the desktop control.
  */
 
@@ -124,8 +124,7 @@ test.describe("390 px touch", () => {
     await expect(card).toBeInViewport();
     await expectLabelInsideLane(labels, chip);
 
-    // Touch devices keep the quick actions out of the way entirely, so the
-    // label owns the first row.
+    // Touch uses the card menu instead of hover actions.
     await expect(card.getByTestId("card-archive")).toBeHidden();
     await expect(
       card.getByRole("button", { name: "Duplicate card" }),
@@ -133,10 +132,28 @@ test.describe("390 px touch", () => {
   });
 });
 
+async function expectKeyRow(card: Locator, actions: Locator[]) {
+  const key = await card.getByTestId("card-issue-key").boundingBox();
+  const title = await card.getByTestId("card-title").boundingBox();
+  expect(key).not.toBeNull();
+  expect(title).not.toBeNull();
+  if (!key || !title) return;
+  for (const action of actions) {
+    const box = await action.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) continue;
+    expect(box.x).toBeGreaterThanOrEqual(key.x + key.width);
+    expect(
+      Math.abs(box.y + box.height / 2 - (key.y + key.height / 2)),
+    ).toBeLessThan(1);
+    expect(box.y + box.height).toBeLessThanOrEqual(title.y);
+  }
+}
+
 test.describe("390 px hover", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("hover actions stay clear of the label chip", async ({
+  test("keeps actions and archive confirmation beside the card key", async ({
     page,
     board,
   }) => {
@@ -148,18 +165,15 @@ test.describe("390 px hover", () => {
     const duplicate = card.getByRole("button", { name: "Duplicate card" });
     await expect(archive).toBeVisible();
     await expect(duplicate).toBeVisible();
-    await expect
-      .poll(() =>
-        archive.evaluate((element) => getComputedStyle(element).opacity),
-      )
-      .toBe("1");
-
+    await expect(archive.locator("..")).toHaveCSS("opacity", "1");
     await expectLabelInsideLane(labels, chip);
-    // The archive confirmation replaces the archive button in the same slot
-    // and only exists after arming it; it adds no coverage to this hover
-    // geometry check, so assert only the two visible quick actions.
-    await expect(card.getByTestId("card-archive-confirm")).toHaveCount(0);
     await expectOutsideActions(labels, chip, [archive, duplicate]);
+    await expectKeyRow(card, [archive, duplicate]);
+
+    await archive.click();
+    const confirmation = card.getByTestId("card-archive-confirm");
+    await expect(confirmation).toBeVisible();
+    await expectKeyRow(card, [confirmation]);
   });
 });
 
@@ -193,9 +207,11 @@ test.describe("1440 px desktop control", () => {
     }
 
     await expectLabelInsideLane(labels, chip);
-    await expectOutsideActions(labels, chip, [
+    const actions = [
       card.getByTestId("card-archive"),
       card.getByRole("button", { name: "Duplicate card" }),
-    ]);
+    ];
+    await expectOutsideActions(labels, chip, actions);
+    await expectKeyRow(card, actions);
   });
 });
