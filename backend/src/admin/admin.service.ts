@@ -2362,9 +2362,14 @@ export class AdminService {
       dto.to,
       pickLocale(acceptLanguage),
     );
-    await this.audit(admin, "email.test_sent", "email_settings", "singleton", {
-      to: dto.to,
+    const action = result.disabled
+      ? "email.test_disabled"
+      : result.ok
+        ? "email.test_sent"
+        : "email.test_failed";
+    await this.audit(admin, action, "email_settings", "singleton", {
       ok: result.ok,
+      ...(result.disabled && { disabled: true }),
     });
     return result;
   }

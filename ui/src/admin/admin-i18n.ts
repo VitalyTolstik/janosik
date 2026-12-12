@@ -963,10 +963,10 @@ const en = {
   "admin.email.status.on": "Delivery is active via {provider} ({host}:{port}).",
   "admin.email.status.env":
     "Delivery is active via the server's SMTP_* env bootstrap — settings saved here take over.",
-  "admin.email.status.off":
-    "Delivery is off — the saved settings are kept but unused.",
-  "admin.email.status.log":
-    "Delivery is not configured — emails are written to the server log.",
+  "admin.email.status.off": "Delivery is off",
+  "admin.email.status.transportStillActive":
+    "Test skipped when settings differ. This process can still send regular emails. Check the SMTP settings and encryption key, then restart all API instances and workers.",
+  "admin.email.status.unconfigured": "Delivery is off. SMTP is not configured.",
   "admin.email.readonly":
     "Viewing only — email settings can be changed by an owner.",
   "admin.email.provider.title": "Provider",
@@ -992,16 +992,15 @@ const en = {
   "admin.email.saved":
     "Settings saved — the mail transport is reconfigured live.",
   "admin.email.lastTest.label": "Last probe:",
-  "admin.email.lastTest.ok": "delivered",
+  "admin.email.lastTest.ok": "sent",
   "admin.email.lastTest.failed": "failed",
   "admin.email.test.title": "Test delivery",
-  "admin.email.test.logHint":
-    "Delivery is currently off — a probe email is written to the server log instead of being sent.",
+  "admin.email.test.disabledHint":
+    "To send a test email, enable delivery and save the settings.",
   "admin.email.test.send": "Send test email",
-  "admin.email.test.sending": "Sending…",
+  "admin.email.test.check": "Check delivery",
+  "admin.email.test.checking": "Checking…",
   "admin.email.test.ok": "Test email sent successfully.",
-  "admin.email.test.logOk":
-    "Delivery is off — the probe email was written to the server log.",
   "admin.email.test.failed": "Test email failed: {error}",
   "admin.email.testproviders.title": "Test providers",
   "admin.email.testproviders.hint":
@@ -2850,10 +2849,10 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.email.status.on": "Отправка активна через {provider} ({host}:{port}).",
   "admin.email.status.env":
     "Отправка активна через SMTP_* переменные окружения сервера — сохранённые здесь настройки имеют приоритет.",
-  "admin.email.status.off":
-    "Отправка выключена — сохранённые настройки хранятся, но не используются.",
-  "admin.email.status.log":
-    "Отправка не настроена — письма пишутся в журнал сервера.",
+  "admin.email.status.off": "Отправка отключена",
+  "admin.email.status.transportStillActive":
+    "Настройки SMTP не совпадают. Проверка отключена, но обычные письма могут отправляться. Проверьте настройки SMTP и ключ шифрования, перезапустите все экземпляры API и обработчики очереди.",
+  "admin.email.status.unconfigured": "Отправка отключена. SMTP не настроен.",
   "admin.email.readonly":
     "Только просмотр — изменять настройки рассылки может владелец.",
   "admin.email.provider.title": "Провайдер",
@@ -2879,16 +2878,15 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.email.saved":
     "Настройки сохранены — отправка почты обновлена на лету.",
   "admin.email.lastTest.label": "Последняя проверка:",
-  "admin.email.lastTest.ok": "доставлено",
+  "admin.email.lastTest.ok": "отправлено",
   "admin.email.lastTest.failed": "ошибка",
   "admin.email.test.title": "Проверка доставки",
-  "admin.email.test.logHint":
-    "Отправка сейчас выключена — проверочное письмо попадёт в журнал сервера вместо отправки.",
+  "admin.email.test.disabledHint":
+    "Чтобы отправить тестовое письмо, включите рассылку и сохраните настройки.",
   "admin.email.test.send": "Отправить тестовое письмо",
-  "admin.email.test.sending": "Отправка…",
+  "admin.email.test.check": "Проверить отправку",
+  "admin.email.test.checking": "Проверка…",
   "admin.email.test.ok": "Тестовое письмо отправлено.",
-  "admin.email.test.logOk":
-    "Отправка выключена — пробное письмо записано в журнал сервера.",
   "admin.email.test.failed": "Ошибка отправки тестового письма: {error}",
   "admin.email.testproviders.title": "Тестовые провайдеры",
   "admin.email.testproviders.hint":

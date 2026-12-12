@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { EmailSettings } from "@prisma/client";
 import { noteFacts } from "@/common/journal-entities";
 import {
   Injectable,
@@ -7,6 +9,7 @@ import {
 } from "@nestjs/common";
 import type {
   AdminEmailSettingsDto,
+  AdminEmailTestResponse,
   AdminUpdateEmailSettingsRequest,
   EMAIL_SMTP_PRESET_IDS,
 } from "@janosik/shared";
@@ -22,17 +25,27 @@ type ProviderId = (typeof EMAIL_SMTP_PRESET_IDS)[number];
 
 const SETTINGS_ID = "singleton";
 
+// Compare the precise configuration applied by this process. A peer can
+// change any field (including only the password) while we retain old SMTP.
+function transportFields(row: EmailSettings) {
+  const { provider, host, port, secure, from, username, passwordEnc, enabled } =
+    row;
+  return { provider, host, port, secure, from, username, passwordEnc, enabled };
+}
+
 /**
  * Saved mail transport settings (TASK-52) — the data plane behind the
  * "Email service" page in the master panel. The owner picks a provider
  * preset and credentials; this service validates, encrypts the password
  * (AES-256-GCM, see secret-box), persists the singleton row and swaps the
  * live transporter — delivery flips without touching code, env or the
- * process. Priority: saved enabled row → SMTP_* env bootstrap → log mode.
+ * process. Priority: saved enabled row → SMTP_* env bootstrap → disabled.
  */
 @Injectable()
 export class EmailSettingsService implements OnModuleInit {
   private readonly logger = new Logger(EmailSettingsService.name);
+
+  private applied: ReturnType<typeof transportFields> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -49,23 +62,37 @@ export class EmailSettingsService implements OnModuleInit {
     // is anonymous and safe to re-apply without one.
     if (row.passwordEnc === null && row.provider !== "mailpit") return;
     try {
-      this.mailer.reconfigure(this.toConfig(row), row.from);
+      this.applyTransport(row);
       this.logger.log({ event: "smtp_settings_applied" });
     } catch {
       // A stale encrypted password must not brick the boot — log and fall
-      // back to the env bootstrap / log mode.
+      // back to the env bootstrap.
       this.logger.error({ event: "smtp_settings_failed" });
     }
+  }
+
+  private applyTransport(row: EmailSettings): void {
+    this.mailer.reconfigure(this.toConfig(row), row.from);
+    this.applied = transportFields(row);
+  }
+
+  private readSettings() {
+    return this.prisma.emailSettings.findUnique({ where: { id: SETTINGS_ID } });
   }
 
   /**
    * The saved row, or the env bootstrap, or nothing — with masked secret.
    */
   async getPublic(): Promise<AdminEmailSettingsDto> {
-    const row = await this.prisma.emailSettings.findUnique({
-      where: { id: SETTINGS_ID },
-    });
+    return this.describeSettings(await this.readSettings());
+  }
+
+  private describeSettings(row: EmailSettings | null): AdminEmailSettingsDto {
     if (row !== null) {
+      const active =
+        row.enabled &&
+        this.mailer.enabled &&
+        isDeepStrictEqual(this.applied, transportFields(row));
       return {
         provider: row.provider as ProviderId,
         host: row.host,
@@ -76,10 +103,10 @@ export class EmailSettingsService implements OnModuleInit {
         enabled: row.enabled,
         hasPassword: row.passwordEnc !== null,
         source: "db",
-        active:
-          row.enabled &&
-          (row.provider === "mailpit" || row.passwordEnc !== null) &&
-          this.mailer.enabled,
+        active,
+        ...(!active && this.mailer.enabled
+          ? { transportStillActive: true as const }
+          : {}),
         lastTestAt: row.lastTestAt?.toISOString() ?? null,
         lastTestOk: row.lastTestOk,
         lastError: row.lastError,
@@ -99,7 +126,7 @@ export class EmailSettingsService implements OnModuleInit {
       enabled: envActive,
       hasPassword: false,
       source: envActive ? "env" : "none",
-      active: envActive,
+      active: envActive && this.mailer.enabled && this.applied === null,
       lastTestAt: null,
       lastTestOk: null,
       lastError: null,
@@ -230,9 +257,10 @@ export class EmailSettingsService implements OnModuleInit {
       changedFields: ["email"],
     });
     if (input.enabled && (sandbox || passwordEnc !== null)) {
-      this.mailer.reconfigure(this.toConfig(row), row.from);
+      this.applyTransport(row);
     } else {
       this.mailer.reconfigure(null, row.from);
+      this.applied = null;
     }
     return this.getPublic();
   }
@@ -241,38 +269,60 @@ export class EmailSettingsService implements OnModuleInit {
    * Sends a probe through the live transport. The probe is a **real
    * application email** — the registration confirmation-code template — so
    * the owner sees exactly what recipients get, not a generic "it works"
-   * note. Never throws: the outcome (including the transport error) is
-   * returned and recorded on the row so the panel can show it next to the
-   * settings. `locale` comes from the caller's Accept-Language.
+   * note. The panel shows the outcome next to the settings that were tested.
+   * `locale` comes from the caller's Accept-Language.
    */
-  async test(
+  async test(to: string, locale: MailLocale): Promise<AdminEmailTestResponse> {
+    const row = await this.readSettings();
+    // No await between checking the live configuration and capturing the transport.
+    const result = await this.probe(
+      this.describeSettings(row).active,
+      to,
+      locale,
+    );
+    if (row !== null) {
+      // A settings change during an in-flight send invalidates this result.
+      await this.prisma.emailSettings.updateMany({
+        where: {
+          id: SETTINGS_ID,
+          updatedAt: row.updatedAt,
+          ...transportFields(row),
+        },
+        data: {
+          // A probe is not a settings edit. Keep concurrent probes on the same version.
+          updatedAt: row.updatedAt,
+          lastTestAt: new Date(),
+          lastTestOk: result.disabled ? null : result.ok,
+          lastError: result.error,
+        },
+      });
+    }
+    return result;
+  }
+
+  private async probe(
+    active: boolean,
     to: string,
     locale: MailLocale,
-  ): Promise<{ ok: boolean; error: string | null }> {
+  ): Promise<AdminEmailTestResponse> {
+    // The test outbox accepts ordinary messages even without a transport.
+    if (!active) {
+      await this.mailer.recordSuppression();
+      return { ok: false, disabled: true, error: null };
+    }
     // A throwaway code and the real TTL — the message shape is the point,
     // the digits are irrelevant.
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const message = verificationCodeEmail(code, 15, locale);
     try {
-      await this.mailer.send({ to, ...message });
-      await this.recordTest(true, null);
-      return { ok: true, error: null };
+      const sent = await this.mailer.send({ to, ...message });
+      return sent
+        ? { ok: true, disabled: false, error: null }
+        : { ok: false, disabled: true, error: null };
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
-      await this.recordTest(false, error);
       return { ok: false, error };
     }
-  }
-
-  private async recordTest(ok: boolean, error: string | null): Promise<void> {
-    const existing = await this.prisma.emailSettings.findUnique({
-      where: { id: SETTINGS_ID },
-    });
-    if (existing === null) return; // env bootstrap — nothing to annotate
-    await this.prisma.emailSettings.update({
-      where: { id: SETTINGS_ID },
-      data: { lastTestAt: new Date(), lastTestOk: ok, lastError: error },
-    });
   }
 
   private toConfig(row: {

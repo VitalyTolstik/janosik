@@ -533,7 +533,7 @@ export class FakeAdminServer {
   /** Extra master rows returned by `GET /admin/admins` (besides the owner). */
   masters: AdminMasterRowDto[] = [];
   masterAllowlists: Record<string, string | null> = {};
-  /** Saved mail transport settings (TASK-52); bootstrapped to log mode. */
+  /** Saved mail transport settings (TASK-52); delivery starts disabled. */
   emailSettings: AdminEmailSettingsDto = {
     provider: "custom",
     host: "",
@@ -552,6 +552,7 @@ export class FakeAdminServer {
     updatedAt: null,
     webViewer: null,
   };
+  emailTestResponse: AdminEmailTestResponse | null = null;
 
   /** Saved OAuth provider settings (TASK-54); bootstrapped unconfigured. */
   oauthProviders: AdminOAuthProviderDto[] = OAUTH_PROVIDER_IDS.map(
@@ -1522,6 +1523,9 @@ export class FakeAdminServer {
             : this.emailSettings.hasPassword,
         source: "db",
         active: input.enabled ?? false,
+        lastTestAt: null,
+        lastTestOk: null,
+        lastError: null,
         updatedBy: this.principal().email,
         updatedAt: new Date(now).toISOString(),
         webViewer: sandbox ? { url: "http://localhost:8025" } : null,
@@ -1581,10 +1585,20 @@ export class FakeAdminServer {
       if (this.sessionRole !== "OWNER") {
         return this.json({ message: "Owner rights are required" }, 403);
       }
-      return this.json({
-        ok: true,
-        error: null,
-      } satisfies AdminEmailTestResponse);
+      const result: AdminEmailTestResponse =
+        this.emailTestResponse ??
+        (this.emailSettings.active
+          ? { ok: true, error: null }
+          : { ok: false, disabled: true, error: null });
+      if (this.emailSettings.source === "db") {
+        this.emailSettings = {
+          ...this.emailSettings,
+          lastTestAt: new Date(now).toISOString(),
+          lastTestOk: result.disabled ? null : result.ok,
+          lastError: result.error,
+        };
+      }
+      return this.json(result);
     }
 
     // Rate limit & traffic (TASK-57): view for any master, edit owner-only.

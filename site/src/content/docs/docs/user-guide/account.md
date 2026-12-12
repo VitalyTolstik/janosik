@@ -229,3 +229,19 @@ The account panel has a **Data & privacy** section:
   comments and attachment copies. A board admin can revoke or refresh the
   snapshot while the source board is accessible. A platform admin can also
   revoke a snapshot whose source board was purged.
+
+#### What remains in diagnostics after deletion?
+
+PostgreSQL keeps a minimal record of each request. The index has no automatic
+age-based deletion. It stores the time, request ID, operation, outcome and
+references to affected objects.
+A stable code replaces your account ID. Instance administrators can use it
+to connect related actions even after the account is gone. A board role alone
+does not grant access to this history. The index contains no copies of your
+email address, passwords, card titles, comments or request bodies.
+
+The detailed technical logs live in rotating SQLite files. When the storage
+limit is reached, old files are removed. Deleting your account does not
+immediately clear these logs. Rotating the files leaves the PostgreSQL
+history in place. For example, an administrator may still see when a card
+moved and whether the move succeeded after the technical details have expired.

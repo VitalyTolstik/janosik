@@ -48,6 +48,8 @@ const PRESET_LABEL_KEYS: Record<EmailSmtpPreset["id"], AdminMessageKey> = {
   mailpit: "admin.email.preset.mailpit",
 };
 
+const TEST_TOAST_KEY = "admin-email-test";
+
 const toDraft = (dto: AdminEmailSettingsDto): Draft => ({
   provider: dto.provider,
   host: dto.host,
@@ -64,32 +66,33 @@ function StatusBanner({ settings }: { settings: AdminEmailSettingsDto }) {
   const preset = [...EMAIL_SMTP_PRESETS, ...EMAIL_SMTP_TEST_PRESETS].find(
     (p) => p.id === settings.provider,
   );
-  let tone: "ok" | "muted" = "muted";
   let text: string;
-  if (settings.source === "db" && settings.enabled) {
-    tone = "ok";
-    text = t("admin.email.status.on")
-      .replace("{provider}", preset?.label ?? settings.provider)
-      .replace("{host}", settings.host)
-      .replace("{port}", String(settings.port));
+  if (settings.transportStillActive) {
+    text = t("admin.email.status.transportStillActive");
+  } else if (!settings.active) {
+    text =
+      settings.source === "none"
+        ? t("admin.email.status.unconfigured")
+        : t("admin.email.status.off");
   } else if (settings.source === "env") {
-    tone = "ok";
     text = t("admin.email.status.env");
-  } else if (settings.source === "db") {
-    text = t("admin.email.status.off");
   } else {
-    text = t("admin.email.status.log");
+    text = t("admin.email.status.on", {
+      provider: preset?.label ?? settings.provider,
+      host: settings.host,
+      port: settings.port,
+    });
   }
   return (
     <div
       data-testid="admin-email-status"
       className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-ui-label ${
-        tone === "ok"
+        settings.active
           ? "border-success/30 bg-success/10 text-foreground"
           : "border-border bg-hover/40 text-muted-foreground"
       }`}
     >
-      {tone === "ok" ? (
+      {settings.active ? (
         <CircleCheck
           className="h-4 w-4 shrink-0 text-(--agent-tone-success)"
           aria-hidden
@@ -107,10 +110,18 @@ function LastProbe({ settings }: { settings: AdminEmailSettingsDto }) {
   const { lang } = useI18n();
   const hour12 = useHour12();
   if (settings.lastTestAt === null) return null;
+  // Older servers recorded a suppressed probe as a success.
+  const disabled =
+    settings.lastTestOk === null || (settings.lastTestOk && !settings.enabled);
   return (
-    <p className="text-ui-meta text-muted-foreground">
+    <p
+      className="text-ui-meta text-muted-foreground"
+      data-testid="admin-email-last-test"
+    >
       {t("admin.email.lastTest.label")}{" "}
-      {settings.lastTestOk ? (
+      {disabled ? (
+        t("admin.email.status.off")
+      ) : settings.lastTestOk ? (
         <span className="text-(--agent-tone-success)">
           {t("admin.email.lastTest.ok")}
         </span>
@@ -209,6 +220,8 @@ export function EmailSettingsPage() {
       });
       setSettings(saved);
       setDraft(toDraft(saved));
+      setTestResult(null);
+      toast.clear(TEST_TOAST_KEY);
       toast.success(t("admin.email.saved"));
     } catch (cause) {
       const message =
@@ -224,10 +237,20 @@ export function EmailSettingsPage() {
   const sendTest = useCallback(async () => {
     setTesting(true);
     setTestResult(null);
+    toast.clear(TEST_TOAST_KEY);
     try {
       const result = await adminApi.testEmailSettings({ to: testTo });
-      setTestResult(result);
-      if (result.ok) toast.success(t("admin.email.test.ok"));
+      // Older servers returned ok even when delivery was switched off.
+      // Only that ambiguous reply needs the settings from before the POST.
+      const legacySkip =
+        result.ok && result.disabled === undefined && !settings?.enabled;
+      const outcome = legacySkip
+        ? { ok: false, disabled: true, error: null }
+        : result;
+      setTestResult(outcome);
+      if (outcome.ok && !outcome.disabled) {
+        toast.success(t("admin.email.test.ok"), { key: TEST_TOAST_KEY });
+      }
       const fresh = await adminApi.getEmailSettings();
       setSettings(fresh);
     } catch (cause) {
@@ -239,7 +262,7 @@ export function EmailSettingsPage() {
     } finally {
       setTesting(false);
     }
-  }, [t, testTo, toast]);
+  }, [settings, t, testTo, toast]);
 
   if (phase === "loading")
     return <SettingsSkeleton testId="admin-email-skeleton" panels={3} />;
@@ -270,6 +293,7 @@ export function EmailSettingsPage() {
   // The sandbox needs nothing from the user — Mailpit takes no credentials.
   const saveDisabled =
     saving ||
+    testing ||
     portInvalid ||
     (sandbox
       ? fromError !== null
@@ -515,7 +539,7 @@ export function EmailSettingsPage() {
         </p>
         {!settings.active ? (
           <p className="text-ui-meta text-muted-foreground">
-            {t("admin.email.test.logHint")}
+            {t("admin.email.test.disabledHint")}
           </p>
         ) : null}
         <div className="flex flex-wrap items-start gap-2">
@@ -542,42 +566,41 @@ export function EmailSettingsPage() {
           <Button
             size="sm"
             variant="outline"
-            disabled={!isOwner || testToError !== null || testing}
+            disabled={!isOwner || testToError !== null || testing || saving}
             onClick={() => void sendTest()}
             data-testid="admin-email-test-send"
             className="max-lg:min-h-11"
           >
             {testing
-              ? t("admin.email.test.sending")
-              : t("admin.email.test.send")}
+              ? t("admin.email.test.checking")
+              : settings.active
+                ? t("admin.email.test.send")
+                : t("admin.email.test.check")}
           </Button>
         </div>
         {testResult !== null ? (
-          testResult.ok ? (
-            settings.active ? (
-              <p
-                className="text-ui-label text-(--agent-tone-success)"
-                data-testid="admin-email-test-ok"
-              >
-                {t("admin.email.test.ok")}
-              </p>
-            ) : (
-              <p
-                className="text-ui-label text-muted-foreground"
-                data-testid="admin-email-test-ok"
-              >
-                {t("admin.email.test.logOk")}
-              </p>
-            )
+          testResult.disabled ? (
+            <p
+              role="status"
+              className="text-ui-label text-muted-foreground"
+              data-testid="admin-email-test-disabled"
+            >
+              {t("admin.email.status.off")}
+            </p>
+          ) : testResult.ok ? (
+            <p
+              className="text-ui-label text-(--agent-tone-success)"
+              data-testid="admin-email-test-ok"
+            >
+              {t("admin.email.test.ok")}
+            </p>
           ) : (
             <p
+              role="alert"
               className="text-ui-label text-(--agent-tone-danger)"
               data-testid="admin-email-test-failed"
             >
-              {t("admin.email.test.failed").replace(
-                "{error}",
-                testResult.error ?? "",
-              )}
+              {t("admin.email.test.failed", { error: testResult.error ?? "" })}
             </p>
           )
         ) : null}

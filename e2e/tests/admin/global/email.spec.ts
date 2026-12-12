@@ -36,7 +36,7 @@ test("S3: test delivery reaches Mailpit and records the probe", async ({
   await expectAudit(admin, { action: "email.test_sent" });
 });
 
-test("ADM-X3: a saved but disabled transport reports delivery off", async ({
+test("ADM-X3: a disabled transport reports a suppressed probe across reloads", async ({
   page,
   admin,
 }) => {
@@ -50,6 +50,26 @@ test("ADM-X3: a saved but disabled transport reports delivery off", async ({
     "Delivery is off",
   );
   await expectAudit(admin, { action: "email.settings_changed" });
+
+  await page
+    .getByTestId("admin-email-test-to")
+    .fill(`${uniqueToken("disabled")}@e2e.example`);
+  await page.getByTestId("admin-email-test-send").click();
+  await expect(page.getByTestId("admin-email-test-disabled")).toHaveText(
+    "Delivery is off",
+  );
+  const history = page.getByTestId("admin-email-last-test");
+  await expect(history).toContainText("Last probe: Delivery is off");
+  await expect(page.getByTestId("admin-email-test-ok")).toHaveCount(0);
+  await expect(page.getByTestId("admin-email-test-failed")).toHaveCount(0);
+  await expect(page.getByText("Test email sent successfully.")).toHaveCount(0);
+  await expectAudit(admin, { action: "email.test_disabled" });
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(history).toContainText("Last probe: Delivery is off");
+  await expect(page.getByTestId("admin-email-status")).toHaveText(
+    "Delivery is off",
+  );
 });
 
 test("S2: saving the sandbox preset makes it the active transport", async ({
@@ -66,5 +86,6 @@ test("S2: saving the sandbox preset makes it the active transport", async ({
   await expect(page.getByTestId("admin-email-status")).toContainText(
     "localhost",
   );
+  await expect(page.getByTestId("admin-email-last-test")).toHaveCount(0);
   await expectAudit(admin, { action: "email.settings_changed" });
 });

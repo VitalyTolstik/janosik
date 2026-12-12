@@ -9,6 +9,7 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { I18nProvider } from "@/i18n";
+import { defaultI18n, ensureLocale } from "@/i18n/i18n";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/hooks/use-theme";
@@ -27,10 +28,10 @@ const t = (
   params?: Record<string, string | number>,
 ) => adminMessage(key, "en", params);
 
-function renderEmailSettings() {
+function renderEmailSettings(i18n = defaultI18n) {
   return render(
     <ThemeProvider>
-      <I18nProvider>
+      <I18nProvider i18n={i18n}>
         <ToastProvider>
           <TooltipProvider>
             <MemoryRouter initialEntries={["/admin/email"]}>
@@ -43,6 +44,13 @@ function renderEmailSettings() {
       </I18nProvider>
     </ThemeProvider>,
   );
+}
+
+async function submitProbe() {
+  fireEvent.change(await screen.findByTestId("admin-email-test-to"), {
+    target: { value: "owner@example.com" },
+  });
+  fireEvent.click(screen.getByTestId("admin-email-test-send"));
 }
 
 beforeEach(() => {
@@ -62,7 +70,9 @@ describe("EmailSettingsPage", () => {
     vi.stubGlobal("fetch", server.fetchImpl);
     renderEmailSettings();
 
-    expect(await screen.findByText(t("admin.email.status.log"))).toBeTruthy();
+    expect(
+      await screen.findByText(t("admin.email.status.unconfigured")),
+    ).toBeTruthy();
     for (const id of [
       "gmail",
       "yandex",
@@ -80,7 +90,7 @@ describe("EmailSettingsPage", () => {
     const server = new FakeAdminServer();
     vi.stubGlobal("fetch", server.fetchImpl);
     renderEmailSettings();
-    await screen.findByText(t("admin.email.status.log"));
+    await screen.findByText(t("admin.email.status.unconfigured"));
 
     const region = screen.getByRole("region", { name: "Notifications" });
     expect(region.className).toContain("z-[60]");
@@ -93,7 +103,7 @@ describe("EmailSettingsPage", () => {
     vi.stubGlobal("fetch", server.fetchImpl);
     renderEmailSettings();
 
-    await screen.findByText(t("admin.email.status.log"));
+    await screen.findByText(t("admin.email.status.unconfigured"));
     fireEvent.click(screen.getByTestId("admin-email-preset-mailpit"));
     // The sandbox needs no credentials: no username field, save is enabled.
     expect(screen.queryByTestId("admin-email-username")).toBeNull();
@@ -118,7 +128,7 @@ describe("EmailSettingsPage", () => {
     vi.stubGlobal("fetch", server.fetchImpl);
     renderEmailSettings();
 
-    await screen.findByText(t("admin.email.status.log"));
+    await screen.findByText(t("admin.email.status.unconfigured"));
     fireEvent.click(screen.getByTestId("admin-email-preset-gmail"));
     expect(
       (screen.getByTestId("admin-email-username") as HTMLInputElement)
@@ -160,20 +170,199 @@ describe("EmailSettingsPage", () => {
     expect(server.emailSettings.hasPassword).toBe(true);
   });
 
-  it("sends a probe email from the test section", async () => {
+  it.each([
+    ["en", "Delivery is off"],
+    ["ru", "Отправка отключена"],
+  ] as const)(
+    "shows disabled delivery before and after a probe in %s",
+    async (lang, off) => {
+      await ensureLocale(lang);
+      const server = new FakeAdminServer();
+      server.emailSettings.source = "db";
+      vi.stubGlobal("fetch", server.fetchImpl);
+      const view = renderEmailSettings(
+        defaultI18n.cloneInstance({ lng: lang }),
+      );
+
+      expect(await screen.findByTestId("admin-email-status")).toHaveTextContent(
+        off,
+      );
+      expect(
+        screen.getByText(adminMessage("admin.email.test.disabledHint", lang)),
+      ).toBeVisible();
+      await submitProbe();
+      expect(
+        await screen.findByTestId("admin-email-test-disabled"),
+      ).toHaveTextContent(off);
+      expect(
+        await screen.findByTestId("admin-email-last-test"),
+      ).toHaveTextContent(off);
+      expect(screen.queryByTestId("admin-email-test-ok")).toBeNull();
+      expect(screen.queryByTestId("admin-email-test-failed")).toBeNull();
+      expect(
+        screen.queryByText(adminMessage("admin.email.test.ok", lang)),
+      ).toBeNull();
+      expect(screen.queryByText(/server log|журнал сервера/i)).toBeNull();
+
+      view.unmount();
+      renderEmailSettings(defaultI18n.cloneInstance({ lng: lang }));
+      expect(
+        await screen.findByTestId("admin-email-last-test"),
+      ).toHaveTextContent(off);
+    },
+  );
+
+  it("warns when ordinary delivery remains active while probes are disabled", async () => {
+    const server = new FakeAdminServer();
+    server.emailSettings = {
+      ...server.emailSettings,
+      source: "db",
+      active: false,
+      transportStillActive: true,
+    };
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+    expect(await screen.findByTestId("admin-email-status")).toHaveTextContent(
+      t("admin.email.status.transportStillActive"),
+    );
+  });
+
+  it("does not report a legacy success on a disabled transport", async () => {
+    const server = new FakeAdminServer();
+    server.emailSettings = {
+      ...server.emailSettings,
+      source: "db",
+      lastTestAt: "2026-09-01T10:00:00Z",
+      lastTestOk: true,
+    };
+    server.emailTestResponse = { ok: true, error: null };
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+    expect(
+      await screen.findByTestId("admin-email-last-test"),
+    ).toHaveTextContent(t("admin.email.status.off"));
+
+    await submitProbe();
+    expect(
+      await screen.findByTestId("admin-email-test-disabled"),
+    ).toBeVisible();
+    expect(screen.queryByText(t("admin.email.test.ok"))).toBeNull();
+  });
+
+  it.each([true, false])(
+    "preserves the probe result (ok=%s) if another tab disables delivery",
+    async (ok) => {
+      const server = new FakeAdminServer();
+      server.emailSettings = {
+        ...server.emailSettings,
+        source: "db",
+        active: true,
+        enabled: true,
+      };
+      vi.stubGlobal("fetch", server.fetchImpl);
+      renderEmailSettings();
+      await screen.findByTestId("admin-email-test-to");
+      // Simulate a change between submitting the probe and reloading settings.
+      const test = vi
+        .spyOn(adminApi, "testEmailSettings")
+        .mockImplementationOnce(async () => {
+          server.emailSettings = {
+            ...server.emailSettings,
+            active: false,
+            enabled: false,
+          };
+          return { ok, disabled: false, error: ok ? null : "ECONNREFUSED" };
+        });
+      try {
+        await submitProbe();
+        await waitFor(() =>
+          expect(screen.getByTestId("admin-email-status")).toHaveTextContent(
+            t("admin.email.status.off"),
+          ),
+        );
+        expect(
+          screen.getByTestId(
+            ok ? "admin-email-test-ok" : "admin-email-test-failed",
+          ),
+        ).toBeVisible();
+        expect(screen.queryByTestId("admin-email-test-disabled")).toBeNull();
+      } finally {
+        test.mockRestore();
+      }
+    },
+  );
+
+  it("shows a recorded SMTP failure even on an inactive replica", async () => {
+    const server = new FakeAdminServer();
+    server.emailSettings = {
+      ...server.emailSettings,
+      source: "db",
+      enabled: true,
+      active: false,
+      lastTestAt: "2026-09-01T10:00:00Z",
+      lastTestOk: false,
+    };
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+    expect(
+      await screen.findByTestId("admin-email-last-test"),
+    ).toHaveTextContent(t("admin.email.lastTest.failed"));
+  });
+
+  it("honours a suppressed probe even when the saved settings say delivery is on", async () => {
+    const server = new FakeAdminServer();
+    server.emailSettings = {
+      ...server.emailSettings,
+      source: "db",
+      active: true,
+      enabled: true,
+    };
+    server.emailTestResponse = { ok: false, disabled: true, error: null };
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+
+    await submitProbe();
+    expect(
+      await screen.findByTestId("admin-email-test-disabled"),
+    ).toBeVisible();
+    expect(
+      await screen.findByTestId("admin-email-last-test"),
+    ).toHaveTextContent(t("admin.email.status.off"));
+    expect(screen.queryByTestId("admin-email-test-failed")).toBeNull();
+    expect(screen.queryByText(t("admin.email.test.ok"))).toBeNull();
+  });
+
+  it("does not invent delivery or a saved probe when SMTP is unconfigured", async () => {
     const server = new FakeAdminServer();
     vi.stubGlobal("fetch", server.fetchImpl);
     renderEmailSettings();
 
-    await screen.findByText(t("admin.email.status.log"));
-    fireEvent.change(screen.getByTestId("admin-email-test-to"), {
-      target: { value: "owner@example.com" },
-    });
-    fireEvent.click(screen.getByTestId("admin-email-test-send"));
+    await submitProbe();
+    expect(
+      await screen.findByTestId("admin-email-test-disabled"),
+    ).toHaveTextContent(t("admin.email.status.off"));
+    expect(screen.queryByTestId("admin-email-last-test")).toBeNull();
+    expect(screen.queryByText(t("admin.email.test.ok"))).toBeNull();
+    expect(screen.queryByText(/server log/i)).toBeNull();
+  });
 
-    await waitFor(() => {
-      expect(screen.getByTestId("admin-email-test-ok")).toBeTruthy();
-    });
+  it("confirms a successful probe and clears it when delivery is disabled", async () => {
+    const server = new FakeAdminServer();
+    server.emailSettings = {
+      ...server.emailSettings,
+      source: "db",
+      provider: "mailpit",
+      active: true,
+      enabled: true,
+    };
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+
+    await submitProbe();
+    expect(await screen.findByTestId("admin-email-test-ok")).toBeVisible();
+    expect(
+      await screen.findByTestId("admin-email-last-test"),
+    ).toHaveTextContent(t("admin.email.lastTest.ok"));
     expect(
       within(screen.getByRole("region", { name: "Notifications" })).getByText(
         t("admin.email.test.ok"),
@@ -183,6 +372,40 @@ describe("EmailSettingsPage", () => {
       .reverse()
       .find((request) => request.path === "/admin/email-settings/test");
     expect(probe?.body).toEqual({ to: "owner@example.com" });
+
+    fireEvent.click(screen.getByTestId("admin-email-enabled"));
+    fireEvent.click(screen.getByTestId("admin-email-save"));
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-email-status")).toHaveTextContent(
+        t("admin.email.status.off"),
+      );
+    });
+    expect(screen.queryByTestId("admin-email-last-test")).toBeNull();
+    expect(screen.queryByText(t("admin.email.test.ok"))).toBeNull();
+  });
+
+  it("shows a real SMTP failure separately from disabled delivery", async () => {
+    const server = new FakeAdminServer();
+    server.emailSettings = {
+      ...server.emailSettings,
+      source: "db",
+      active: true,
+      enabled: true,
+    };
+    const error = "SMTP connection refused";
+    server.emailTestResponse = { ok: false, error };
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderEmailSettings();
+
+    await submitProbe();
+    expect(
+      await screen.findByTestId("admin-email-test-failed"),
+    ).toHaveTextContent(error);
+    expect(
+      await screen.findByTestId("admin-email-last-test"),
+    ).toHaveTextContent(t("admin.email.lastTest.failed"));
+    expect(screen.queryByTestId("admin-email-test-disabled")).toBeNull();
+    expect(screen.queryByText(t("admin.email.test.ok"))).toBeNull();
   });
 
   it("blocks the probe until the address is a valid email", async () => {
@@ -190,7 +413,7 @@ describe("EmailSettingsPage", () => {
     vi.stubGlobal("fetch", server.fetchImpl);
     renderEmailSettings();
 
-    await screen.findByText(t("admin.email.status.log"));
+    await screen.findByText(t("admin.email.status.unconfigured"));
     const send = screen.getByTestId("admin-email-test-send");
     expect((send as HTMLButtonElement).disabled).toBe(true);
 

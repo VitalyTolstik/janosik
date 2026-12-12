@@ -12,10 +12,8 @@ const OUTBOX_LIMIT = 50;
  *
  * - transport configured → real SMTP via nodemailer (the de-facto Node
  *   standard) with STARTTLS/implicit TLS as configured;
- * - not configured → the server logs suppression and keeps emails in an
- *   in-memory `outbox` (a console-backend, like Rails' letter_opener for
- *   development). Self-hosters get a bootable system without any mail
- *   setup; e2e tests read codes from `outbox` instead of an inbox.
+ * - not configured → log only that delivery was suppressed. Development
+ *   and test environments keep a bounded `outbox` for inspecting codes.
  *
  * Every send is best-effort from the caller's perspective: the service
  * throws on transport errors so the auth flow can surface a clean 503
@@ -72,8 +70,8 @@ export class MailerService {
   }
 
   /**
-   * Swaps the live transport at runtime (TASK-52). `null` returns the
-   * mailer to log mode. In-flight sends keep their old transporter and
+   * Swaps the live transport at runtime (TASK-52). `null` disables
+   * delivery. In-flight sends keep their old transporter and
    * finish on their own; every later send picks up the new config.
    */
   reconfigure(config: SmtpConfig | null, from: string): void {
@@ -95,21 +93,28 @@ export class MailerService {
     return this.fromAddress;
   }
 
+  async recordSuppression(): Promise<void> {
+    this.logger.log({ event: "mail_suppressed", code: "smtp_disabled" });
+    await outboundSmtp(undefined, SMTP_SOCKET_TIMEOUT_MS);
+  }
+
   async send(email: SentEmail, messageId?: string): Promise<boolean> {
     if (this.transporter === null) {
-      this.outbox.push(email);
-      if (this.outbox.length > OUTBOX_LIMIT) this.outbox.shift();
-      this.logger.log({ event: "mail_suppressed", code: "smtp_disabled" });
-      await outboundSmtp(undefined, SMTP_SOCKET_TIMEOUT_MS);
+      if (env.NODE_ENV === "development" || env.NODE_ENV === "test") {
+        this.outbox.push(email);
+        if (this.outbox.length > OUTBOX_LIMIT) this.outbox.shift();
+      }
+      await this.recordSuppression();
       // E2E tests use the outbox as their accepting transport.
       return env.NODE_ENV === "test";
     }
     try {
       const transport = this.transporter;
+      const from = this.fromAddress;
       await outboundSmtp(
         () =>
           transport.sendMail({
-            from: this.fromAddress,
+            from,
             ...email,
             messageId,
           }),

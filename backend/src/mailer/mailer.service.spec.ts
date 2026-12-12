@@ -7,37 +7,65 @@ jest.mock("@/config/env", () => ({
     SMTP_FROM: "Janosik <no-reply@janosik.local>",
   },
 }));
+jest.mock("@/common/journal-history.service", () => ({
+  recordHistoryEvent: jest.fn(),
+}));
 
+import { recordHistoryEvent } from "@/common/journal-history.service";
+import { env } from "@/config/env";
 import { MailerService } from "./mailer.service";
 
-/**
- * TASK-147 (B19): with no SMTP transport the mailer logs outgoing mail. In
- * production that log must not contain the body — and the code templates put
- * the code in the *subject* too, so the subject must not leak either.
- */
-describe("MailerService production logging", () => {
-  it("withholds the code from both the body and the subject in production", async () => {
+describe("MailerService without SMTP", () => {
+  const email = {
+    to: "victim@example.com",
+    subject: "Janosik: confirmation code 123456",
+    text: "Your verification code is 123456",
+    html: "<p>123456</p>",
+  };
+  const journal = jest.mocked(recordHistoryEvent);
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    journal.mockClear();
+  });
+
+  it.each(["production", "development", "test"] as const)(
+    "logs only suppression and applies the %s outbox policy",
+    async (mode) => {
+      jest.replaceProperty(env, "NODE_ENV", mode);
+      const service = new MailerService();
+      const log = jest
+        .spyOn(Logger.prototype, "log")
+        .mockImplementation(() => undefined);
+
+      await expect(service.send(email)).resolves.toBe(mode === "test");
+
+      expect(service.outbox).toEqual(mode === "production" ? [] : [email]);
+      expect(log.mock.calls).toEqual([
+        [{ event: "mail_suppressed", code: "smtp_disabled" }],
+      ]);
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(journal.mock.calls[0][0]).toMatchObject({
+        event: "outbound.smtp",
+        code: "smtp_disabled",
+      });
+      const events = JSON.stringify(journal.mock.calls);
+      expect(events).not.toContain('"123456"');
+      for (const field of Object.values(email)) {
+        expect(events).not.toContain(field);
+      }
+    },
+  );
+
+  it("keeps only the latest 50 messages for local inspection", async () => {
+    jest.replaceProperty(env, "NODE_ENV", "development");
     const service = new MailerService();
-    const log = jest
-      .spyOn((service as unknown as { logger: Logger }).logger, "log")
-      .mockImplementation(() => undefined);
-
-    await service.send({
-      to: "victim@example.com",
-      // The real templates put the code in the subject, not just the body
-      // (`templates.ts`: "Janosik: confirmation code 123456").
-      subject: "Janosik: confirmation code 123456",
-      text: "Your verification code is 123456",
-      html: "<p>123456</p>",
-    });
-
-    expect(log).toHaveBeenCalledTimes(1);
-    const line = JSON.stringify(log.mock.calls[0]?.[0]);
-    expect(line).toContain("mail_suppressed");
-    expect(line).not.toContain("victim@example.com");
-    expect(line).not.toContain("123456");
-    // The in-memory outbox still carries the full message (dev/e2e probe).
-    expect(service.outbox[0]?.text).toContain("123456");
-    expect(service.outbox[0]?.subject).toContain("123456");
+    jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined);
+    for (let index = 0; index <= 50; index++) {
+      await service.send({ ...email, to: `${index}@example.com` });
+    }
+    expect(service.outbox).toHaveLength(50);
+    expect(service.outbox[0].to).toBe("1@example.com");
+    expect(service.outbox.at(-1)?.to).toBe("50@example.com");
   });
 });

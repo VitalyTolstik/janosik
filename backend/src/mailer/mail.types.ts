@@ -1,7 +1,4 @@
-/**
- * One outgoing email. E2E tests and the suppressed-transport log both read
- * this shape; nothing here ever leaves the process except via SMTP.
- */
+/** One outgoing email. Never include these fields in logs or audit events. */
 export interface SentEmail {
   to: string;
   subject: string;

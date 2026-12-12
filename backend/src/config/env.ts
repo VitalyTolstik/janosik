@@ -559,11 +559,9 @@ export const env = cleanEnv(process.env, {
     default: 60,
     example: "60",
   }),
-  // Mail (TASK-51): every var is optional — without SMTP_HOST the mailer
-  // logs outgoing emails to the server log instead of sending them, so
-  // self-hosters get a working dev setup out of the box.
+  // An enabled transport saved in the admin panel overrides these defaults.
   SMTP_HOST: str({
-    desc: "SMTP server host; unset = emails are logged, never sent",
+    desc: "SMTP server host; unset = delivery disabled by default",
     default: "",
     example: "smtp.gmail.com",
   }),

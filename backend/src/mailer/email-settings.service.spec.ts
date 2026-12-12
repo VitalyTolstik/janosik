@@ -8,13 +8,13 @@ const prismaMock = {
   emailSettings: {
     findUnique: jest.fn(),
     upsert: jest.fn(),
-    update: jest.fn(),
+    updateMany: jest.fn(),
   },
 } as unknown as PrismaService & {
   emailSettings: {
     findUnique: jest.Mock;
     upsert: jest.Mock;
-    update: jest.Mock;
+    updateMany: jest.Mock;
   };
 };
 
@@ -186,7 +186,7 @@ describe("EmailSettingsService", () => {
       expect(mailer.enabled).toBe(true);
     });
 
-    it("disabling falls back to log mode but keeps the credentials", async () => {
+    it("disabling delivery keeps the credentials", async () => {
       savedRow = makeRow({ passwordEnc: "ZW5jcnlwdGVk", enabled: true });
 
       const dto = await service.update(
@@ -224,45 +224,168 @@ describe("EmailSettingsService", () => {
   });
 
   describe("test", () => {
-    it("in log mode the probe lands in the outbox and reports ok", async () => {
+    const disabled = { ok: false, disabled: true, error: null };
+    const enableTransport = () =>
+      service.update(
+        { provider: "mailpit", from: "", username: "", enabled: true },
+        "owner@example.com",
+      );
+
+    it("records disabled delivery even when the test outbox accepts messages", async () => {
       mailer.reconfigure(null, "Janosik <no-reply@example.com>");
-      savedRow = makeRow();
+      savedRow = makeRow({ enabled: true, passwordEnc: "stored" });
+      const send = jest.spyOn(mailer, "send");
+      const suppression = jest.spyOn(mailer, "recordSuppression");
 
       const result = await service.test("owner@example.com", "en");
 
-      expect(result).toEqual({ ok: true, error: null });
-      expect(mailer.outbox).toHaveLength(1);
-      expect(mailer.outbox[0].to).toBe("owner@example.com");
-      expect(prismaMock.emailSettings.update).toHaveBeenCalledWith(
+      expect(result).toEqual(disabled);
+      expect(send).not.toHaveBeenCalled();
+      expect(suppression).toHaveBeenCalledTimes(1);
+      expect(mailer.outbox).toHaveLength(0);
+      expect(prismaMock.emailSettings.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: "singleton",
+          updatedAt: new Date("2026-09-22T00:00:00.000Z"),
+        }),
+        data: {
+          updatedAt: new Date("2026-09-22T00:00:00.000Z"),
+          lastTestAt: expect.any(Date),
+          lastTestOk: null,
+          lastError: null,
+        },
+      });
+    });
+
+    it("never sends a Mailpit probe through a peer with a stale external transport", async () => {
+      const peerMailer = new MailerService();
+      const peer = new EmailSettingsService(prismaMock, peerMailer);
+      await peer.update(
+        {
+          provider: "gmail",
+          enabled: true,
+          username: "agent@example.com",
+          from: "sender@example.com",
+          password: "example",
+        },
+        "owner@example.com",
+      );
+      expect((await peer.getPublic()).active).toBe(true);
+      await enableTransport();
+      const send = jest.spyOn(peerMailer, "send").mockResolvedValue(true);
+      expect(await peer.getPublic()).toMatchObject({
+        provider: "mailpit",
+        active: false,
+        transportStillActive: true,
+      });
+      await expect(peer.test("owner@example.com", "en")).resolves.toEqual(
+        disabled,
+      );
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("does not test the fallback when the saved password could not be decrypted", async () => {
+      mailer.reconfigure(
+        {
+          host: "127.0.0.1",
+          port: 2525,
+          secure: false,
+          username: "",
+          password: "",
+        },
+        "test@example.com",
+      );
+      savedRow = makeRow({ enabled: true, passwordEnc: "unreadable" });
+      await service.onModuleInit();
+      const send = jest.spyOn(mailer, "send").mockResolvedValue(true);
+      await expect(service.test("owner@example.com", "en")).resolves.toEqual(
+        disabled,
+      );
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("respects a disabled setting even if a transport is still present", async () => {
+      await enableTransport();
+      savedRow = makeRow({ enabled: false });
+      expect(await service.getPublic()).toMatchObject({
+        active: false,
+        transportStillActive: true,
+      });
+      const send = jest.spyOn(mailer, "send").mockResolvedValue(true);
+
+      await expect(service.test("owner@example.com", "en")).resolves.toEqual(
+        disabled,
+      );
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("treats a suppressed send as disabled even if the transport was active", async () => {
+      await enableTransport();
+      const send = jest.spyOn(mailer, "send").mockResolvedValue(false);
+
+      await expect(service.test("owner@example.com", "en")).resolves.toEqual(
+        disabled,
+      );
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(prismaMock.emailSettings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ lastTestOk: true }),
+          data: {
+            updatedAt: new Date("2026-09-22T00:00:00.000Z"),
+            lastTestAt: expect.any(Date),
+            lastTestOk: null,
+            lastError: null,
+          },
         }),
       );
     });
 
-    it("renders a real application email, not a generic note", async () => {
-      mailer.reconfigure(null, "Janosik <no-reply@example.com>");
+    it.each([
+      ["en", "confirmation code", "Enter this code"],
+      ["ru", "код подтверждения", "активировать аккаунт"],
+    ] as const)(
+      "sends and records an accepted %s confirmation email",
+      async (locale, subject, html) => {
+        await enableTransport();
+        const send = jest.spyOn(mailer, "send").mockResolvedValue(true);
 
-      await service.test("owner@example.com", "en");
-      expect(mailer.outbox[0].subject).toContain("confirmation code");
-      expect(mailer.outbox[0].html).toContain("Enter this code");
+        const result = await service.test("owner@example.com", locale);
 
-      await service.test("owner@example.com", "ru");
-      expect(mailer.outbox[1].subject).toContain("код подтверждения");
-      expect(mailer.outbox[1].html).toContain("активировать аккаунт");
-    });
+        expect(result).toEqual({ ok: true, disabled: false, error: null });
+        expect(send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            to: "owner@example.com",
+            subject: expect.stringContaining(subject),
+            html: expect.stringContaining(html),
+          }),
+        );
+        expect(prismaMock.emailSettings.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              updatedAt: new Date("2026-09-22T00:00:00.000Z"),
+              lastTestAt: expect.any(Date),
+              lastTestOk: true,
+              lastError: null,
+            },
+          }),
+        );
+      },
+    );
 
     it("a dead transport reports the error without throwing", async () => {
-      savedRow = makeRow({ passwordEnc: "ZW5jcnlwdGVk", enabled: true });
+      await enableTransport();
       jest.spyOn(mailer, "send").mockRejectedValue(new Error("ECONNREFUSED"));
 
       const result = await service.test("owner@example.com", "en");
 
-      expect(result.ok).toBe(false);
-      expect(result.error).toContain("ECONNREFUSED");
-      expect(prismaMock.emailSettings.update).toHaveBeenCalledWith(
+      expect(result).toEqual({ ok: false, error: "ECONNREFUSED" });
+      expect(prismaMock.emailSettings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ lastTestOk: false }),
+          data: {
+            updatedAt: new Date("2026-09-22T00:00:00.000Z"),
+            lastTestAt: expect.any(Date),
+            lastTestOk: false,
+            lastError: "ECONNREFUSED",
+          },
         }),
       );
     });
@@ -272,8 +395,8 @@ describe("EmailSettingsService", () => {
 
       const result = await service.test("owner@example.com", "en");
 
-      expect(result.ok).toBe(true);
-      expect(prismaMock.emailSettings.update).not.toHaveBeenCalled();
+      expect(result).toEqual(disabled);
+      expect(prismaMock.emailSettings.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -331,7 +454,7 @@ describe("EmailSettingsService", () => {
       expect(dto.webViewer).toEqual({ url: "http://localhost:8025" });
     });
 
-    it("disabling the sandbox drops the transport back to log mode", async () => {
+    it("disabling the sandbox disables delivery", async () => {
       const dto = await service.update(
         { provider: "mailpit", from: "", username: "", enabled: false },
         "owner@example.com",
