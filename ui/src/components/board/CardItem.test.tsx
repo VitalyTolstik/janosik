@@ -391,31 +391,46 @@ describe("CardItem hover duplicate (column limits)", () => {
     onArchive: vi.fn(),
   };
 
-  it("keeps hover actions and archive confirmation in the issue key row", () => {
-    render(
-      <I18nProvider>
-        <TooltipProvider>
-          <CardItem
-            card={{ ...baseCard, issueKey: "JC-001" }}
-            {...base}
-            labels={[{ id: "l-1", name: "Design", color: "blue" }]}
-          />
-        </TooltipProvider>
-      </I18nProvider>,
-    );
+  it.each([
+    { variant: "unlabelled", labels: [] },
+    {
+      variant: "labelled",
+      labels: [{ id: "l-1", name: "Design", color: "blue" as const }],
+    },
+  ])(
+    "keeps actions and archive confirmation beside the key on a $variant card",
+    ({ labels }) => {
+      render(
+        <I18nProvider>
+          <TooltipProvider>
+            <CardItem
+              card={{ ...baseCard, issueKey: "JC-001" }}
+              {...base}
+              labels={labels}
+            />
+          </TooltipProvider>
+        </I18nProvider>,
+      );
 
-    const keyRow = screen.getByTestId("card-issue-key").parentElement;
-    const archive = screen.getByTestId("card-archive");
-    expect(keyRow).toContainElement(archive);
-    expect(keyRow).toContainElement(
-      screen.getByRole("button", { name: "Duplicate card" }),
-    );
-    expect(keyRow).not.toContainElement(screen.getByTestId("card-title"));
-    expect(keyRow).not.toContainElement(screen.getByTestId("card-labels"));
+      const keyRow = screen.getByTestId("card-issue-key").parentElement!;
+      expect(keyRow).not.toContainElement(screen.getByTestId("card-title"));
+      if (labels.length) {
+        expect(keyRow).not.toContainElement(screen.getByTestId("card-labels"));
+      }
 
-    fireEvent.click(archive);
-    expect(keyRow).toContainElement(screen.getByTestId("card-archive-confirm"));
-  });
+      // An absolutely positioned action can still overlap the title even when
+      // it is rendered inside the key row. Keep the whole group in normal flow.
+      const expectInKeyRow = (action: HTMLElement) => {
+        expect(keyRow).toContainElement(action);
+        expect(action.closest(".absolute")).toBeNull();
+      };
+      const archive = screen.getByTestId("card-archive");
+      expectInKeyRow(archive);
+      expectInKeyRow(screen.getByRole("button", { name: "Duplicate card" }));
+      fireEvent.click(archive);
+      expectInKeyRow(screen.getByTestId("card-archive-confirm"));
+    },
+  );
 
   it("enables the hover duplicate while the column has room", () => {
     render(
