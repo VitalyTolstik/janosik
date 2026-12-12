@@ -501,6 +501,104 @@ describe("Board workflow (e2e)", () => {
     expect((await aggregate(ids.boardId)).workflow).toBeUndefined();
   });
 
+  it("preserves the original workflow on unarchive undo without trusting the client", async () => {
+    const ids = await fixture("Workflow unarchive undo");
+    const { boardId, cardId, backlog, doing, done } = ids;
+    await invite(boardId, MEMBER_EMAIL, "MEMBER", memberToken);
+    await apply(
+      boardId,
+      scoped(boardId, {
+        type: "SET_BOARD_WORKFLOW",
+        workflow: workflow(ids, [
+          { id: "b-d", fromColumnId: backlog, toColumnId: doing },
+          { id: "d-end", fromColumnId: doing, toColumnId: done },
+        ]),
+      }),
+    );
+    const archive = () => scoped(boardId, { type: "ARCHIVE_CARD", cardId });
+    const restore = (columnId: string) =>
+      scoped(boardId, { type: "UNARCHIVE_CARD", cardId, columnId });
+
+    await apply(boardId, archive(), memberToken);
+    const before = await aggregate(boardId);
+    const action = restore(doing);
+    const undo = invert(before, action)!;
+    expect(undo).toMatchObject({
+      type: "ARCHIVE_CARD",
+      archivedFromColumnId: backlog,
+    });
+    await apply(boardId, action, memberToken);
+    expect(
+      (await aggregate(boardId)).cards[cardId].archivedFromColumnId,
+    ).toBeUndefined();
+
+    await post(
+      boardId,
+      scoped(boardId, { ...undo, archivedFromColumnId: done }),
+      memberToken,
+    ).expect(409);
+    await post(
+      boardId,
+      scoped(boardId, { ...undo, archivedAt: 12345 }),
+      memberToken,
+    ).expect(409);
+    await apply(
+      boardId,
+      scoped(boardId, {
+        type: "UPDATE_CARD",
+        cardId,
+        title: "Edited by another actor",
+      }),
+    );
+    await post(boardId, undo, adminToken).expect(409);
+    // Undoing a subsequent archive first must not mask this recovery.
+    const rearchive = archive();
+    const undoArchive = invert(await aggregate(boardId), rearchive)!;
+    await apply(boardId, rearchive, memberToken);
+    await apply(boardId, undoArchive, memberToken);
+    await apply(boardId, undo, memberToken);
+    expect((await aggregate(boardId)).cards[cardId]).toMatchObject({
+      archivedFromColumnId: backlog,
+      archivedAt: before.cards[cardId].archivedAt,
+    });
+    const denied = await post(boardId, restore(done), memberToken).expect(409);
+    expect(denied.body.workflow).toMatchObject({
+      fromColumnId: backlog,
+      toColumnId: done,
+    });
+    await apply(boardId, restore(backlog), memberToken);
+    expect(
+      (await aggregate(boardId)).columns.find((c) => c.id === backlog)?.cardIds,
+    ).toContain(cardId);
+
+    // A new archive starts at the current column, even after an undo cycle.
+    await apply(boardId, archive(), memberToken);
+    await apply(boardId, restore(doing), memberToken);
+    await apply(
+      boardId,
+      scoped(boardId, { ...archive(), archivedFromColumnId: backlog }),
+      memberToken,
+    );
+    expect((await aggregate(boardId)).cards[cardId].archivedFromColumnId).toBe(
+      doing,
+    );
+    await post(boardId, restore(backlog), memberToken).expect(409);
+    await apply(boardId, restore(doing), memberToken);
+    await apply(
+      boardId,
+      scoped(boardId, {
+        type: "MOVE_CARD",
+        cardId,
+        fromColumnId: doing,
+        toColumnId: done,
+        fromIndex: 0,
+        toIndex: 0,
+      }),
+      memberToken,
+    );
+    await post(boardId, undo, memberToken).expect(409);
+  });
+
   it("enforces the workflow when a MEMBER unarchives a card", async () => {
     const ids = await fixture("Workflow unarchive bypass");
     await invite(ids.boardId, MEMBER_EMAIL, "MEMBER", memberToken);

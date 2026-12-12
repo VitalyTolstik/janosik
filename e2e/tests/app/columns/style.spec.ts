@@ -19,6 +19,26 @@ async function chooseColor(page: Page, value: string) {
   await page.getByTestId(`column-style-option-${value}`).click();
 }
 
+// Style changes render optimistically. A reload is only meaningful after
+// the server accepts the write, including the last item in the sync queue.
+async function saveStyle(
+  page: Page,
+  boardId: string,
+  type: "SET_COLUMN_ACCENT" | "SET_BOARD_COLUMN_STYLE",
+  choose: () => Promise<void>,
+) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/boards/${boardId}/commands`) &&
+        response.request().method() === "POST" &&
+        response.request().postDataJSON().action?.type === type,
+    ),
+    choose(),
+  ]);
+  expect(response.ok()).toBe(true);
+}
+
 function columnOrder(page: Page): Promise<(string | null)[]> {
   return page
     .locator('section > header[role="group"]')
@@ -68,7 +88,9 @@ test("sets a color on one column only, survives reload and resets", async ({
   await board.open(page);
 
   await openPalette(page, "Todo");
-  await chooseColor(page, "brand");
+  await saveStyle(page, board.id, "SET_COLUMN_ACCENT", () =>
+    chooseColor(page, "brand"),
+  );
   await expect(columnSection(page, "Todo")).toHaveAttribute(
     "data-column-accent",
     "brand",
@@ -91,7 +113,9 @@ test("sets a color on one column only, survives reload and resets", async ({
   );
 
   await openPalette(page, "Todo");
-  await page.getByTestId("column-style-reset").click();
+  await saveStyle(page, board.id, "SET_COLUMN_ACCENT", () =>
+    page.getByTestId("column-style-reset").click(),
+  );
   await expect(columnSection(page, "Todo")).toHaveAttribute(
     "data-column-accent",
     "none",
@@ -394,7 +418,9 @@ test("applies all nine board-wide shapes and persists the choice", async ({
     const styleMenu = page.getByTestId("column-style-menu");
     await styleMenu.click();
     await expect(styleMenu).toHaveAttribute("aria-expanded", "true");
-    await page.getByTestId(`column-style-menu-${style}`).click();
+    await saveStyle(page, board.id, "SET_BOARD_COLUMN_STYLE", () =>
+      page.getByTestId(`column-style-menu-${style}`).click(),
+    );
     await expect(accentColumn).toHaveAttribute(
       "data-column-accent-style",
       style,
@@ -402,7 +428,9 @@ test("applies all nine board-wide shapes and persists the choice", async ({
   }
   // Leave a non-default shape and prove the board (not this browser) keeps it.
   await page.getByTestId("column-style-menu").click();
-  await page.getByTestId("column-style-menu-glow").click();
+  await saveStyle(page, board.id, "SET_BOARD_COLUMN_STYLE", () =>
+    page.getByTestId("column-style-menu-glow").click(),
+  );
   await page.keyboard.press("Escape");
   await expect(columnSection(page, "Todo")).toHaveAttribute(
     "data-column-accent-style",

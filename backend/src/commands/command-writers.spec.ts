@@ -39,6 +39,38 @@ describe("command writers — soft-delete hygiene (TASK-156)", () => {
     actorId: "user-1",
   });
 
+  it("aborts ADD_CARD if a requested label is missing at write time", async () => {
+    const label = { id: "label-1", name: "Bug", color: "red" };
+    const labelIds = [label.id];
+    const after = boardOf({ [card.id]: { ...card, labelIds } }, [label]);
+    after.columns = [
+      { id: "todo", title: "Todo", createdAt: 1, cardIds: [card.id] },
+    ];
+    const tx = {
+      attachment: { count: jest.fn().mockResolvedValue(0) },
+      card: {
+        findUnique: jest.fn().mockResolvedValue({ issueKey: "JC-001" }),
+        upsert: jest.fn(),
+      },
+      cardLabel: { deleteMany: jest.fn() },
+      label: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
+    const action: BoardAction = {
+      type: "ADD_CARD",
+      columnId: "todo",
+      title: card.title,
+      newCardId: card.id,
+      at: 1_000,
+      labelIds,
+    };
+    await expect(
+      applyCommandWrites(tx as never, ctxOf(action, after)),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { field: "action.labelIds[0]" },
+    });
+  });
+
   describe("DELETE_CHECKLIST", () => {
     it("loads and stamps only the checklist's live items", async () => {
       const action = {

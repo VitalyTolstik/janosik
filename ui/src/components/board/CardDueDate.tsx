@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarClock, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,9 @@ interface DueDatePickerContentProps {
   dueDate?: number;
   /** Optional callback fired right after the user clears the due date. */
   onRemoved?: () => void;
+  /** A scrolling submenu must keep the time wheel inside the calendar footprint. */
+  inSubmenu?: boolean;
+  autoFocusTime?: boolean;
 }
 
 /**
@@ -45,9 +48,12 @@ export function DueDatePickerContent({
   cardId,
   dueDate,
   onRemoved,
+  inSubmenu = false,
+  autoFocusTime,
 }: DueDatePickerContentProps) {
   const { setCardDueDate } = useBoardActions();
   const { t, lang } = useI18n();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [timeOpen, setTimeOpen] = useState(false);
   const [time, setTime] = useState(() =>
     typeof dueDate === "number" ? dueParts(dueDate).time : DEFAULT_TIME,
@@ -71,7 +77,15 @@ export function DueDatePickerContent({
 
   return (
     <>
-      <div className={timeOpen ? "max-md:hidden" : undefined}>
+      <div
+        className={
+          timeOpen
+            ? inSubmenu
+              ? "invisible col-start-1 row-start-1"
+              : "max-md:hidden"
+            : undefined
+        }
+      >
         <Calendar
           mode="single"
           localeTag={lang}
@@ -81,6 +95,8 @@ export function DueDatePickerContent({
       </div>
       <div className="mt-1 flex items-center gap-2 border-t border-border/60 pt-2">
         <TimePickerTrigger
+          buttonRef={triggerRef}
+          autoFocus={autoFocusTime}
           value={time}
           active={timeOpen}
           onToggle={() => setTimeOpen((o) => !o)}
@@ -98,21 +114,29 @@ export function DueDatePickerContent({
           </Button>
         ) : null}
       </div>
-      {/* Desktop: the time wheel opens to the LEFT of the calendar, bottom
-          edges aligned, inside the same popover. On phones the side wheel
-          would land outside the viewport: the calendar yields to a full-width
-          wheel under the trigger row, so the complete hour/minute columns
-          stay on screen. Tablet keeps both. */}
+      {/* In a submenu, share the calendar's grid cell to avoid clipping on
+          either side. Standalone popovers use the side wheel on desktop
+          and stack it below the trigger on smaller screens. */}
       {timeOpen && (
         <div
           data-testid="due-time-panel"
-          className="absolute -bottom-px right-full mr-2 rounded-md border border-border bg-popover p-2 shadow-md animate-in fade-in slide-in-from-right-1 max-lg:static max-lg:right-auto max-lg:bottom-auto max-lg:mt-2 max-lg:mr-0 max-lg:w-full max-lg:max-w-none max-lg:animate-none"
+          className={
+            inSubmenu
+              ? "col-start-1 row-start-1 self-center p-2"
+              : "absolute -bottom-px right-full mr-2 rounded-md border border-border bg-popover p-2 shadow-md animate-in fade-in slide-in-from-right-1 max-lg:static max-lg:right-auto max-lg:bottom-auto max-lg:mt-2 max-lg:mr-0 max-lg:w-full max-lg:max-w-none max-lg:animate-none"
+          }
         >
           <TimePickerPanel
             value={time}
             onChange={applyTime}
-            onConfirm={() => setTimeOpen(false)}
-            className="max-lg:w-full max-lg:[&>*]:flex-1"
+            autoFocus={inSubmenu}
+            onConfirm={() => {
+              setTimeOpen(false);
+              triggerRef.current?.focus();
+            }}
+            className={
+              inSubmenu ? "[&>*]:flex-1" : "max-lg:w-full max-lg:[&>*]:flex-1"
+            }
           />
         </div>
       )}

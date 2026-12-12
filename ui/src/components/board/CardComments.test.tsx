@@ -445,13 +445,15 @@ describe("CardComments", () => {
       comment({ text: "Stuck on the schema", kind: "blocker" }),
     ]);
     renderComments(server);
-    // Suspense swaps the temporary text node for CommentBody. The row
-    // stays mounted, so check both the text and the badge within that row.
-    const row = await screen.findByTestId("comment");
-    expect(within(row).getByText("Stuck on the schema")).toBeInTheDocument();
-    expect(within(row).getByTestId("comment-kind-badge")).toHaveTextContent(
-      /blocker/i,
-    );
+    // The row and badge can mount before the lazy body has content.
+    // Re-query the live row on each attempt and require both at once.
+    await waitFor(() => {
+      const row = within(screen.getByTestId("comment"));
+      expect(row.getByText("Stuck on the schema")).toBeInTheDocument();
+      expect(row.getByTestId("comment-kind-badge")).toHaveTextContent(
+        /blocker/i,
+      );
+    });
   });
 
   it("keeps the header readable for an edited, kind-badged comment at 390 px", async () => {

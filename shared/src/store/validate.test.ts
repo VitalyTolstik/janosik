@@ -491,6 +491,17 @@ describe("validateBoardAction — rejected shapes", () => {
       "action.title",
     ],
     [
+      "duplicate label ids on a new card",
+      action({
+        type: "ADD_CARD",
+        newCardId: "c2",
+        columnId: "c",
+        title: "x",
+        labelIds: ["l1", "l2", "l1"],
+      }),
+      "action.labelIds",
+    ],
+    [
       "too many label ids",
       action({
         type: "ADD_CARD",

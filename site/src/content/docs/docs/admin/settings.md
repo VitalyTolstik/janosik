@@ -24,7 +24,9 @@ configuration at startup. Restart those processes after a change and keep
 their SMTP environment and credential encryption key aligned.
 A disabled saved row leaves the environment bootstrap in effect on startup.
 For a cluster-wide disable, clear the SMTP environment on every process before
-restarting them.
+restarting them. If this process still has a live transport, the status
+banner warns that ordinary mail can still go out even though the saved
+settings disable test delivery.
 
 ### Status
 
@@ -35,9 +37,10 @@ A status banner reports where the active transport comes from:
 | `Delivery is active via {provider} ({host}:{port}).` | saved email delivery settings are active |
 | `Delivery is active via the server's SMTP_* env bootstrap` | SMTP settings from environment variables are in use |
 | `Delivery is off` | settings are saved, but delivery is disabled |
-| `Delivery is not configured` | emails are written to the server log |
+| `Delivery is off. SMTP is not configured.` | configure a transport before sending mail |
 
-When a probe has run, the last test result and its time are shown.
+Saved settings show the time and result of the last probe. If you use only
+environment variables, the result appears for the current check.
 
 ### Providers
 
@@ -71,9 +74,21 @@ password, and a help link points at the provider's instructions.
 
 ### Test delivery
 
-The test panel sends a test email to the specified address. The outcome is returned and
-recorded. When delivery is off, the test email is written to the server log instead
-and the panel says so. If sending fails, the error message is shown.
+Enter a recipient and run the check. **Delivery is off** means the probe
+was skipped. Enable delivery, save the settings and try again. A successful
+probe means the SMTP server accepted the message. Check the recipient's
+inbox to confirm arrival. If the probe fails, check the host, port, TLS and
+credentials before retrying.
+
+If a running API process has a different SMTP configuration, it skips the
+probe. Regular mail can still use the previous transport. Check the saved
+credentials, encryption key and SMTP environment variables, then restart
+all API and worker instances before retrying.
+
+The audit distinguishes a skipped probe, a successful handoff and a failure.
+When delivery is off, the service logs only the suppression event. The log
+contains no message body or verification code. In production the service
+also keeps no in-memory copy of the suppressed message.
 
 ### Sandbox
 

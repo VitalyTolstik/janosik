@@ -312,7 +312,7 @@ export interface AddCardAction {
   newCardId: string;
   columnId: string;
   title: string;
-  /** Labels to attach to the new card right away (from the composer). */
+  /** Distinct labels on this board, attached in the requested order. */
   labelIds?: string[];
   epicId?: string | null;
   /**
@@ -359,6 +359,8 @@ export interface ArchiveCardAction {
    * came from, with the date it had.
    */
   archivedAt?: number;
+  /** Undo of an unarchive may have to restore a different workflow origin. */
+  archivedFromColumnId?: string;
 }
 
 export interface UnarchiveCardAction {
@@ -804,10 +806,8 @@ export interface RemoveBoardAction {
  *
  * This is a UI-only hydrate, never a command: it is applied directly through
  * the board store's `apply`, not dispatched to the server and not recorded
- * as an undo step. Incoming detail wins; an incoming summary replaces an
- * older summary (higher `updatedAt`), while a newer local card — typically an
- * optimistic edit — is kept. `readModel.detailLoaded` cards are never
- * downgraded to a summary from an older request.
+ * as an undo step. A newer summary can invalidate detail even when undo
+ * restored an earlier card timestamp. Older reads never downgrade detail.
  */
 export interface HydrateCardsAction {
   type: "HYDRATE_CARDS";
@@ -1165,6 +1165,35 @@ function setCardEpic(
   return { ...board, cards: { ...board.cards, [card.id]: next } };
 }
 
+/** Check the shape at ingress and membership against the current board at apply time. */
+export function newCardLabelError(
+  labelIds: readonly string[] | undefined,
+  labels?: readonly Label[],
+): { field: string; message: string } | null {
+  if (!labelIds?.length) return null;
+  if (labelIds.length > LIMITS.labelsPerCard) {
+    return {
+      field: "action.labelIds",
+      message: `A card can have at most ${LIMITS.labelsPerCard} labels`,
+    };
+  }
+  if (new Set(labelIds).size !== labelIds.length) {
+    return { field: "action.labelIds", message: "Label ids must be unique" };
+  }
+  if (labels !== undefined) {
+    const index = labelIds.findIndex(
+      (id) => !labels.some((label) => label.id === id),
+    );
+    if (index >= 0) {
+      return {
+        field: `action.labelIds[${index}]`,
+        message: "Label is unavailable on this board. Choose an existing label",
+      };
+    }
+  }
+  return null;
+}
+
 function addCard(
   board: Board,
   action: BoardScoped<AddCardAction>,
@@ -1176,16 +1205,12 @@ function addCard(
   if (column.cardIds.length >= LIMITS.cardsPerColumn) return board;
   if (atWipLimit(column, true)) return board;
   if (!canSetCardEpic(board, action.epicId)) return board;
+  if (newCardLabelError(action.labelIds, board.labels)) return board;
   const at = action.at;
   const newCard: Card = {
     id: action.newCardId,
     title: clampText(action.title.trim(), LIMITS.cardTitle),
-    // TASK-97: only labels that exist on the board — the server creates
-    // CardLabel rows for known labels only, so an arbitrary id would make
-    // the reducer's board diverge from the aggregate.
-    labelIds: (action.labelIds ?? []).filter((id) =>
-      board.labels.some((label) => label.id === id),
-    ),
+    labelIds: [...(action.labelIds ?? [])],
     ...(action.epicId != null ? { epicId: action.epicId } : {}),
     createdAt: at,
     updatedAt: at,
@@ -1324,12 +1349,16 @@ function archiveCard(
   const source = board.columns.find((column) =>
     column.cardIds.includes(action.cardId),
   );
+  const origin =
+    action.inverse && action.archivedAt !== undefined
+      ? (action.archivedFromColumnId ?? source?.id)
+      : source?.id;
   let nextCard: Card = {
     ...target,
     archivedAt: action.archivedAt ?? action.at,
     // Remember where it came from: unarchive may only return it there
     // unless the workflow explicitly allows another target (TASK-165 review).
-    ...(source ? { archivedFromColumnId: source.id } : {}),
+    ...(origin ? { archivedFromColumnId: origin } : {}),
     updatedAt: cardStamp(action),
   };
   nextCard = appendActivity(nextCard, "archived", action, 0, options);
@@ -3684,6 +3713,34 @@ function sameIncomingLinks(left: Card, right: Card): boolean {
 }
 
 /**
+ * Undo restores the card's previous timestamp. A versioned read also
+ * takes precedence over a full card created by ADD_CARD without read metadata.
+ * The provider discards snapshots and page rows raced by local edits.
+ */
+export function isOlderCardRead(
+  existing: Card,
+  updatedAt: number,
+  atSeq?: number,
+): boolean {
+  const cachedSeq = existing.readModel?.factsAtSeq;
+  if (atSeq === undefined || atSeq === cachedSeq) {
+    return updatedAt < existing.updatedAt;
+  }
+  return cachedSeq !== undefined && atSeq < cachedSeq;
+}
+
+/** A later edit to another field can make two different titles share a stamp. */
+export function sameCardStamp(
+  existing: Card,
+  incoming: Pick<Card, "updatedAt" | "title">,
+): boolean {
+  return (
+    existing.updatedAt === incoming.updatedAt &&
+    existing.title === incoming.title
+  );
+}
+
+/**
  * Merge read-model cards into a card map (TASK-200.9). Returns the same map
  * when nothing changed so the reducer can keep its identity and skip a
  * re-render. Full detail always wins over a summary; an older summary never
@@ -3709,21 +3766,20 @@ function hydrateCards(
     if (existing === card) continue;
     const incomingIsDetail =
       card.readModel === undefined || card.readModel.detailLoaded;
+    const readSeq = atSeq ?? card.readModel?.factsAtSeq;
+    if (existing && isOlderCardRead(existing, card.updatedAt, readSeq))
+      continue;
     let chosen: Card;
     if (existing === undefined) {
       chosen = card;
     } else if (incomingIsDetail) {
-      // A late detail response for an older card must never overwrite a
-      // newer optimistic edit or a fresher page summary.
-      if (card.updatedAt < existing.updatedAt) continue;
       chosen =
         card.activity === undefined && existing.activity !== undefined
           ? { ...card, activity: existing.activity }
           : card;
       if (
         existing.readModel?.reverseLinksStale !== true &&
-        chosen.title === existing.title &&
-        chosen.updatedAt === existing.updatedAt &&
+        sameCardStamp(existing, chosen) &&
         chosen.readModel?.detailLoaded === true &&
         existing.readModel?.detailLoaded === true &&
         sameIncomingLinks(chosen, existing)
@@ -3734,20 +3790,14 @@ function hydrateCards(
       existing.readModel === undefined ||
       existing.readModel.detailLoaded
     ) {
-      // An older page must never replace newer local detail, even when its
-      // link facts differ. At the same stamp, a fact-only change keeps the
-      // body and marks the reverse rows stale; a newer summary replaces the
-      // card (the dialog refetches on the stamp change).
-      if (card.updatedAt < existing.updatedAt) continue;
+      // A fact-only change keeps the body and marks the reverse rows stale.
+      // A stamp change invalidates the body so the dialog refetches it.
       const factsSeq = existing.readModel?.factsAtSeq;
-      if (atSeq !== undefined && factsSeq !== undefined && atSeq < factsSeq) {
-        continue;
-      }
       const factsChanged =
         existing.readModel !== undefined &&
         (existing.readModel.linkCount !== card.readModel?.linkCount ||
           existing.readModel.blocked !== card.readModel?.blocked);
-      if (card.updatedAt === existing.updatedAt) {
+      if (sameCardStamp(existing, card)) {
         if (factsChanged) {
           // At the same or an older board revision the detail is still the
           // fresher fact source; a same-stamp page cannot prove otherwise.
@@ -3774,10 +3824,8 @@ function hydrateCards(
       } else {
         chosen = card;
       }
-    } else if (card.updatedAt >= existing.updatedAt) {
-      chosen = card;
     } else {
-      continue;
+      chosen = card;
     }
     next ??= { ...current };
     next[card.id] = chosen;

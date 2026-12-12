@@ -52,11 +52,12 @@ import {
 import { ComposerLabelPicker } from "@/components/board/ComposerLabelPicker";
 import { useToast } from "@/components/Toast";
 import { useCardLabels } from "@/hooks/use-card-labels";
+import { useComposerLabels } from "@/hooks/use-composer-labels";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useTouchDrag } from "@/hooks/use-touch-drag";
 import { cn } from "@/lib/utils";
 import { formatDateOnly, formatTime, useHour12, useI18n } from "@/i18n";
-import { useBoard } from "@/store/BoardContext";
+import { useBoard, type CardSubmission } from "@/store/BoardContext";
 import {
   LABEL_COLOR_DOT,
   type Card,
@@ -332,27 +333,6 @@ export function CalendarView({
     writeStoredScale(scale);
   }, [scale]);
 
-  // A day-panel composer created a card: find the new id (the only id not
-  // present before the add), stamp its due date and open its dialog.
-  const pendingCreationRef = useRef<{
-    columnId: string;
-    prevIds: string[];
-    dueTs: number;
-  } | null>(null);
-  useEffect(() => {
-    const pending = pendingCreationRef.current;
-    if (!pending || !board) return;
-    const column = board.columns.find((c) => c.id === pending.columnId);
-    const added = column?.cardIds.find((id) => !pending.prevIds.includes(id));
-    if (added) {
-      pendingCreationRef.current = null;
-      setCardDueDate(added, pending.dueTs);
-      setOpenDayKey(null);
-      onCardClick(added);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to board changes only
-  }, [board]);
-
   // Cards with a due date, keyed by their local calendar day.
   const entriesByDay = useMemo(() => {
     const map = new Map<string, DayEntry[]>();
@@ -540,24 +520,26 @@ export function CalendarView({
     title: string,
     labelIds?: string[],
     columnId?: string,
-  ) => {
+  ): CardSubmission => {
     const trimmed = title.trim();
-    if (!trimmed) return;
+    if (!trimmed) return { ok: false };
     const column =
       board.columns.find((c) => c.id === columnId) ?? board.columns[0];
-    if (!column) return;
+    if (!column) return { ok: false };
     // Both limits, with the matching toast — the composers already disable
     // full columns; this guard is the backstop.
     if (isColumnFull(column)) {
       toast.error(fullColumnToast(column));
-      return;
+      return { ok: false };
     }
-    pendingCreationRef.current = {
-      columnId: column.id,
-      prevIds: [...column.cardIds],
-      dueTs: dayTimestamp(day),
-    };
-    addCard(column.id, trimmed, labelIds);
+    return addCard(
+      column.id,
+      trimmed,
+      labelIds,
+      undefined,
+      undefined,
+      dayTimestamp(day),
+    );
   };
 
   /** Quick-add from the unscheduled panel: the card lands in the first
@@ -1228,6 +1210,10 @@ export function CalendarView({
                         onSubmit={(title, labelIds, columnId) =>
                           createCardOn(day, title, labelIds, columnId)
                         }
+                        onCreated={(cardId) => {
+                          setOpenDayKey(null);
+                          onCardClick(cardId);
+                        }}
                         onCancel={() => setOpenDayKey(null)}
                       />
                     )}
@@ -1257,6 +1243,7 @@ function DayComposer({
   columns,
   labels,
   onSubmit,
+  onCreated,
   onCancel,
 }: {
   /** `full` marks columns that cannot take another card right now; the
@@ -1269,7 +1256,12 @@ function DayComposer({
     wipLimit?: number;
   }[];
   labels?: Label[];
-  onSubmit: (title: string, labelIds?: string[], columnId?: string) => void;
+  onSubmit: (
+    title: string,
+    labelIds?: string[],
+    columnId?: string,
+  ) => CardSubmission;
+  onCreated: (cardId: string) => void;
   /** Closes the day panel — same contract as the table composer's cancel. */
   onCancel: () => void;
 }) {
@@ -1280,15 +1272,13 @@ function DayComposer({
   const [columnId, setColumnId] = useState(
     (columns.find((col) => !col.full) ?? columns[0])?.id ?? "",
   );
-  const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
-
-  const toggleLabel = (labelId: string) => {
-    setSelectedLabels((prev) =>
-      prev.includes(labelId)
-        ? prev.filter((id) => id !== labelId)
-        : [...prev, labelId],
-    );
-  };
+  const {
+    selectedLabels,
+    toggleLabel,
+    clearLabels,
+    pending,
+    submit: submitCard,
+  } = useComposerLabels(labels);
 
   const selectedColumn = columns.find((col) => col.id === columnId);
   // The reducer refuses an add into a full column — the composer says so
@@ -1297,9 +1287,11 @@ function DayComposer({
   const submit = () => {
     const trimmed = draft.trim();
     if (!trimmed || selectedFull) return;
-    onSubmit(trimmed, selectedLabels, columnId);
-    setDraft("");
-    setSelectedLabels([]);
+    submitCard(
+      () => onSubmit(trimmed, selectedLabels, columnId),
+      () => setDraft(""),
+      onCreated,
+    );
   };
 
   return (
@@ -1307,6 +1299,7 @@ function DayComposer({
       <Input
         name="day-composer"
         value={draft}
+        readOnly={pending}
         maxLength={LIMITS.cardTitle}
         data-testid="day-composer-input"
         aria-label={t("composer.add")}
@@ -1319,7 +1312,7 @@ function DayComposer({
           }
           if (e.key === "Escape") {
             setDraft("");
-            setSelectedLabels([]);
+            clearLabels();
             (e.target as HTMLElement).blur();
           }
         }}
@@ -1331,6 +1324,7 @@ function DayComposer({
             size="sm"
             className="h-7 w-full justify-start text-ui-body"
             data-testid="day-composer-column"
+            disabled={pending}
           >
             {selectedColumn?.title ?? "—"}
           </Button>
@@ -1364,6 +1358,7 @@ function DayComposer({
         labels={labels}
         selected={selectedLabels}
         onToggle={toggleLabel}
+        disabled={pending}
         testId="day-composer-labels"
       />
       {/* Same Add/Cancel pair as the board composer — Cancel just
@@ -1372,7 +1367,7 @@ function DayComposer({
         <Button
           size="sm"
           className="h-7 flex-1 text-ui-label"
-          disabled={!draft.trim() || selectedFull}
+          disabled={pending || !draft.trim() || selectedFull}
           title={
             selectedFull
               ? t("limits.columnFull", { limit: LIMITS.cardsPerColumn })
@@ -1388,7 +1383,7 @@ function DayComposer({
           className="h-7 text-ui-body text-muted-foreground hover:text-foreground"
           onClick={() => {
             setDraft("");
-            setSelectedLabels([]);
+            clearLabels();
             onCancel();
           }}
         >

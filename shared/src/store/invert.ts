@@ -344,6 +344,9 @@ function build(before: Board, action: BoardAction): BoardAction | null {
         cardId: card.id,
         // Back into the archive with the date it had, not with today's.
         archivedAt: card.archivedAt,
+        ...(card.archivedFromColumnId !== undefined
+          ? { archivedFromColumnId: card.archivedFromColumnId }
+          : {}),
         cardUpdatedAt: card.updatedAt,
         cardActivity: feedOf(card),
       };

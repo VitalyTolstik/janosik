@@ -28,6 +28,7 @@ import type { Card, Epic, Label } from "@janosik/shared";
 
 import { CardReference } from "@/components/board/CardReference";
 import { CardComposer } from "@/components/board/CardComposer";
+import type { CardSubmission } from "@/store/BoardContext";
 import { EpicLabelChips } from "@/components/board/EpicLabelChips";
 import { BOARD_ADD_BUTTON } from "@/components/board/board-add-button-styles";
 import {
@@ -626,7 +627,7 @@ export function BacklogCardComposer({
   onOpenChange,
 }: {
   labels: Label[];
-  onSubmit: (title: string, labels?: string[]) => void;
+  onSubmit: (title: string, labels?: string[]) => CardSubmission;
   epic?: Epic;
   columnId?: string;
   disabled: boolean;

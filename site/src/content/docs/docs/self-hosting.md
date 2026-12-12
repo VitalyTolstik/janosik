@@ -541,7 +541,7 @@ compose stack fills the ones it needs from `.env`.
 | `POSTGRES_MAX_CONNECTIONS` | `100` | `max_connections` of the bundled Postgres container. |
 | `SHARE_RATE_LIMIT` | `240` | Public share requests per minute, per token. |
 | `SHARE_OG_RATE_LIMIT` | `60` | Public share OG preview requests per minute, per token. |
-| `SMTP_HOST` | empty | SMTP host. Unset means emails are not sent; production logs omit their contents. |
+| `SMTP_HOST` | empty | SMTP host for the environment transport. You can also configure SMTP in the master console. |
 | `SMTP_PORT` | `587` | SMTP port. |
 | `SMTP_SECURE` | `false` | Implicit TLS. Use `true` for port 465. |
 | `SMTP_USER` | empty | SMTP user. |
@@ -644,8 +644,8 @@ In dev the app is not served under `/app/` on the site — that path belongs to 
 self-host image — so point its CTAs at the UI dev server:
 `PUBLIC_APP_URL=http://localhost:5173 npm run dev:site`.
 
-**Outgoing email is off by default** (log mode unless `SMTP_*` is set); password
-registration requires configured email. See [Email service](/docs/admin/settings/)
+**Outgoing email is off by default.** Password registration requires a working
+mail transport. See [Email service](/docs/admin/settings/)
 and [Runbooks](/docs/runbooks/). A local sandbox is Mailpit:
 
 ```bash

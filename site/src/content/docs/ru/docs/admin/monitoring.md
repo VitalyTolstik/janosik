@@ -137,7 +137,7 @@ description: Дашборд, лента активности, журнал ко�
 | Доски | `board.create`, `board.archive`, `board.unarchive`, `board.delete`, `board.command`, `board.member_added`, `board.member_removed`, `board.member_role_changed`, `board.owner_transferred` |
 | Карточки и контент | `card.archive`, `card.unarchive`, `card.delete`, `attachment.delete`, `entity.restored`, `entity.bulk_deleted`, `entity.bulk_restored`, `entity.bulk_archived`, `entity.bulk_unarchived`, `comment.delete` |
 | Сессии и токены | `session.revoke`, `token.revoke` |
-| Почта | `email.settings_changed`, `email.test_sent`, `email.sent`, `email.template_changed`, `email.template_reset` |
+| Почта | `email.settings_changed`, `email.test_sent`, `email.test_disabled`, `email.test_failed`, `email.sent`, `email.template_changed`, `email.template_reset` |
 | Конфигурация | `oauth.settings_changed`, `throttle.settings_changed`, `flag.changed`, `ops.settings_changed` |
 | Коммуникации | `announcement.created`, `announcement.updated`, `announcement.deleted`, `comms.digest_sent`, `comms.reminder_sent` |
 | Данные | `data.exported`, `data.export_queued`, `data.export_downloaded`, `retention.changed` |

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type Ref } from "react";
 import { Clock } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -37,6 +37,7 @@ function Column({
   selected,
   onSelect,
   onActivate,
+  autoFocus,
   label,
 }: {
   options: { value: number; label: string; suffix?: string }[];
@@ -44,6 +45,7 @@ function Column({
   onSelect: (value: number) => void;
   /** Click / Enter / Space only — arrows must not confirm (TASK-156). */
   onActivate?: (value: number) => void;
+  autoFocus?: boolean;
   label: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -123,6 +125,7 @@ function Column({
           type="button"
           role="option"
           aria-selected={value === selected}
+          autoFocus={autoFocus && value === selected}
           // Roving tabindex: only the selected option is Tab-reachable.
           tabIndex={value === selected ? 0 : -1}
           data-value={value}
@@ -162,6 +165,8 @@ interface TimePickerTriggerProps {
   /** Whether the time panel is currently shown (highlights the trigger). */
   active?: boolean;
   onToggle: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+  autoFocus?: boolean;
 }
 
 /**
@@ -172,12 +177,16 @@ export function TimePickerTrigger({
   value,
   active,
   onToggle,
+  buttonRef,
+  autoFocus,
 }: TimePickerTriggerProps) {
   const { t, lang } = useI18n();
   const hour12 = useHour12();
   return (
     <button
       type="button"
+      ref={buttonRef}
+      autoFocus={autoFocus}
       data-testid="due-date-time"
       aria-label={t("dueDate.timeLabel")}
       aria-expanded={active}
@@ -199,6 +208,7 @@ interface TimePickerPanelProps {
   onChange: (value: string) => void;
   /** Called after a minute is picked — the confirming action. */
   onConfirm?: () => void;
+  autoFocus?: boolean;
 }
 
 /**
@@ -211,6 +221,7 @@ export function TimePickerPanel({
   value,
   onChange,
   onConfirm,
+  autoFocus,
   className,
 }: TimePickerPanelProps & { className?: string }) {
   const { t } = useI18n();
@@ -222,6 +233,7 @@ export function TimePickerPanel({
     <div className={cn("flex gap-2", className)}>
       <Column
         options={hourOptions(hour12)}
+        autoFocus={autoFocus}
         selected={hour}
         onSelect={(h) => onChange(composeTime(h, minute))}
         label={t("dueDate.hoursLabel")}

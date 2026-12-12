@@ -134,7 +134,7 @@ Every action the audit log can carry:
 | Boards | `board.create`, `board.archive`, `board.unarchive`, `board.delete`, `board.command`, `board.member_added`, `board.member_removed`, `board.member_role_changed`, `board.owner_transferred` |
 | Cards and content | `card.archive`, `card.unarchive`, `card.delete`, `attachment.delete`, `entity.restored`, `entity.bulk_deleted`, `entity.bulk_restored`, `entity.bulk_archived`, `entity.bulk_unarchived`, `comment.delete` |
 | Sessions and tokens | `session.revoke`, `token.revoke` |
-| Email | `email.settings_changed`, `email.test_sent`, `email.sent`, `email.template_changed`, `email.template_reset` |
+| Email | `email.settings_changed`, `email.test_sent`, `email.test_disabled`, `email.test_failed`, `email.sent`, `email.template_changed`, `email.template_reset` |
 | Configuration | `oauth.settings_changed`, `throttle.settings_changed`, `flag.changed`, `ops.settings_changed` |
 | Communications | `announcement.created`, `announcement.updated`, `announcement.deleted`, `comms.digest_sent`, `comms.reminder_sent` |
 | Data | `data.exported`, `data.export_queued`, `data.export_downloaded`, `retention.changed` |

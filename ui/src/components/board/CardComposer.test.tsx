@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { CardComposer } from "@/components/board/CardComposer";
+import { ToastProvider } from "@/components/Toast";
 import { I18nProvider } from "@/i18n";
-import type { Label } from "@janosik/shared";
+import { LIMITS, type Label } from "@janosik/shared";
 
 const labels: Label[] = [
   { id: "l1", name: "Design", color: "brand" },
@@ -58,6 +59,37 @@ describe("CardComposer", () => {
     expect(onSubmit).toHaveBeenCalledWith("New card", ["l2", "l1"]);
   });
 
+  it("explains the label limit and lets the user replace a selection", () => {
+    const choices: Label[] = Array.from(
+      { length: LIMITS.labelsPerCard + 1 },
+      (_, i) => ({
+        id: `label-${i}`,
+        name: `Label ${i}`,
+        color: "red",
+      }),
+    );
+    const onSubmit = vi.fn();
+    render(
+      <I18nProvider>
+        <ToastProvider>
+          <CardComposer labels={choices} onSubmit={onSubmit} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    const input = openAndType("My card");
+    for (const label of choices) fireEvent.click(screen.getByText(label.name));
+    expect(screen.getByTestId("toast")).toHaveTextContent(
+      `at most ${LIMITS.labelsPerCard} labels`,
+    );
+    fireEvent.click(screen.getByText(choices[0].name));
+    fireEvent.click(screen.getByText(choices.at(-1)!.name));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith(
+      "My card",
+      choices.slice(1).map(({ id }) => id),
+    );
+  });
+
   it("can toggle a label back off before submitting", () => {
     const onSubmit = renderComposer();
     openAndType("Another card");
@@ -86,6 +118,39 @@ describe("CardComposer", () => {
     fireEvent.change(textbox, { target: { value: "Second" } });
     fireEvent.click(screen.getByRole("button", { name: /Add card/i }));
     expect(onSubmit).toHaveBeenLastCalledWith("Second", []);
+  });
+
+  it("keeps the next draft independent of a late response after Escape", async () => {
+    const onSubmit = renderComposer();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    onSubmit.mockImplementation(async () => {
+      await gate;
+      return { ok: true, cardId: "first" };
+    });
+    const first = openAndType("First");
+    fireEvent.click(screen.getByRole("button", { name: "Design" }));
+    fireEvent.keyDown(first, { key: "Enter" });
+    fireEvent.keyDown(first, { key: "Escape" });
+
+    const next = openAndType("Second");
+    fireEvent.keyDown(next, { key: "Enter" });
+    expect(next).toHaveValue("");
+    fireEvent.change(next, { target: { value: "Third" } });
+    fireEvent.click(screen.getByRole("button", { name: "Urgent" }));
+    await act(async () => release());
+    expect(next).toHaveValue("Third");
+    await act(async () => {
+      fireEvent.keyDown(next, { key: "Enter" });
+    });
+    expect(next).toHaveValue("");
+    expect(onSubmit.mock.calls).toEqual([
+      ["First", ["l1"]],
+      ["Second", []],
+      ["Third", ["l2"]],
+    ]);
   });
 
   it("does not close when focus moves to a label chip (regression)", () => {

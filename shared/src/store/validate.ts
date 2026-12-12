@@ -1,4 +1,8 @@
-import type { BoardAction, BoardState } from "./board-reducer";
+import {
+  newCardLabelError,
+  type BoardAction,
+  type BoardState,
+} from "./board-reducer";
 import { MAX_EPIC_POSITION } from "../epics";
 import { isCardLinkType } from "./card-links";
 import { validateWorkflowShape } from "../workflow";
@@ -1016,12 +1020,15 @@ function parseAction(action: Json): BoardAction {
       result.columnId = id("columnId");
       result.title = text("title", LIMITS.cardTitle);
       if (action.labelIds !== undefined) {
-        result.labelIds = readIdArray(
+        const labelIds = readIdArray(
           action,
           "labelIds",
           "action.labelIds",
           LIMITS.labelsPerCard,
         );
+        const problem = newCardLabelError(labelIds);
+        if (problem) fail(problem.field, problem.message);
+        result.labelIds = labelIds;
       }
       put(result, "atIndex", optionalIndex("atIndex"));
       put(result, "epicId", optionalEpicId());
@@ -1063,6 +1070,9 @@ function parseAction(action: Json): BoardAction {
         "archivedAt",
         readOptionalTimestamp(action, "archivedAt", "action.archivedAt"),
       );
+      if (result.inverse === true && result.archivedAt !== undefined) {
+        put(result, "archivedFromColumnId", optionalId("archivedFromColumnId"));
+      }
       break;
     case "UNARCHIVE_CARD":
       result = out();

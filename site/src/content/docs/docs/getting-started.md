@@ -77,8 +77,7 @@ PUBLIC_APP_URL=http://localhost:5173 npm run dev:site
 
 ### Outgoing email is off by default
 
-With no SMTP transport configured the API runs in **log mode** and password
-registration is unavailable. Configure a transport before registering
+Password registration requires working email delivery. Configure SMTP before registering
 (see [Email service](/docs/admin/settings/) and [Runbooks](/docs/runbooks/)).
 For a local sandbox:
 

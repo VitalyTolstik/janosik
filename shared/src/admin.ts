@@ -427,6 +427,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "comment.delete",
   "email.settings_changed",
   "email.test_sent",
+  "email.test_disabled",
+  "email.test_failed",
   "email.sent",
   "email.template_changed",
   "email.template_reset",
@@ -570,7 +572,7 @@ export const EMAIL_SMTP_PRESET_IDS = [
  * `GET /admin/email-settings` — the saved transport config with the password
  * masked (`hasPassword`); the secret itself never leaves the backend.
  * `source` says where the currently active transport comes from: the saved
- * row, the SMTP_* env bootstrap, or nothing (log mode).
+ * row, the SMTP_* env bootstrap, or nothing (delivery disabled).
  */
 export interface AdminEmailSettingsDto {
   provider: (typeof EMAIL_SMTP_PRESET_IDS)[number];
@@ -582,9 +584,12 @@ export interface AdminEmailSettingsDto {
   enabled: boolean;
   hasPassword: boolean;
   source: "db" | "env" | "none";
-  /** A transport is configured right now (saved enabled row or env). */
+  /** The current settings allow a probe using the running transport. */
   active: boolean;
+  /** This process still has an active transport that does not match the saved settings. */
+  transportStillActive?: true;
   lastTestAt: string | null;
+  /** Null with a test timestamp means delivery was disabled for that probe. */
   lastTestOk: boolean | null;
   lastError: string | null;
   updatedBy: string | null;
@@ -625,6 +630,8 @@ export interface AdminEmailTestRequest {
 /** `POST /admin/email-settings/test` answer. */
 export interface AdminEmailTestResponse {
   ok: boolean;
+  /** True if suppressed. False confirms SMTP acceptance on success. Older servers may omit this flag. */
+  disabled?: boolean;
   error: string | null;
 }
 
@@ -1417,7 +1424,7 @@ export interface AdminResetUserPasswordResponse {
 
 /**
  * TASK-59: `POST /admin/users/:id/verification/resend` answer. `delivered` is
- * `false` when the mailer runs in log mode (the code only reaches the log).
+ * `false` when delivery is disabled. Codes are never logged.
  */
 export interface AdminResendVerificationResponse {
   ok: true;

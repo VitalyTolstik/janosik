@@ -7,6 +7,7 @@ interface ComposerLabelPickerProps {
   /** Currently picked label ids. */
   selected: string[];
   onToggle: (labelId: string) => void;
+  disabled?: boolean;
   testId?: string;
 }
 
@@ -22,6 +23,7 @@ export function ComposerLabelPicker({
   labels,
   selected,
   onToggle,
+  disabled,
   testId = "composer-labels",
 }: ComposerLabelPickerProps) {
   if (!labels || labels.length === 0) return null;
@@ -40,6 +42,7 @@ export function ComposerLabelPicker({
             key={label.id}
             type="button"
             aria-pressed={isSelected}
+            disabled={disabled}
             onClick={() => onToggle(label.id)}
             className={cn(
               "inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-ui-micro font-medium transition-colors",

@@ -8,15 +8,29 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import type { Board } from "@janosik/shared";
+import {
+  boardReducer,
+  invert,
+  type Board,
+  type BoardAction,
+} from "@janosik/shared";
 import { api } from "@/api/client";
 import { I18nProvider } from "@/i18n";
 import { AuthProvider } from "@/auth/AuthContext";
 import { ToastProvider } from "@/components/Toast";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { FakeServer } from "@/test/fake-server";
+import { hasCardDetail } from "./read-model";
 
 const CARD_COUNT = 120;
+const addCard = {
+  type: "ADD_CARD",
+  boardId: "b-1",
+  newCardId: "card-99",
+  columnId: "col-1",
+  title: "Card 99",
+  at: 99,
+} satisfies BoardAction;
 
 function largeBoard(count = CARD_COUNT): Board {
   const cardIds = Array.from({ length: count }, (_, index) => `card-${index}`);
@@ -58,6 +72,7 @@ function Probe() {
     canUndo,
     dispatch,
     loadCardDetail,
+    loadCardDetails,
     undo,
     redo,
     readModelPartial,
@@ -72,21 +87,44 @@ function Probe() {
       <div data-testid="id-order">{board?.columns[0]?.cardIds.length ?? 0}</div>
       <div data-testid="title">{card?.title ?? ""}</div>
       <div data-testid="description">{card?.description ?? ""}</div>
-      <div data-testid="detail-loaded">
-        {String(card?.readModel?.detailLoaded ?? false)}
-      </div>
+      <div data-testid="due">{card?.dueDate}</div>
+      <div data-testid="detail-loaded">{String(hasCardDetail(card))}</div>
       <div data-testid="can-undo">{String(canUndo)}</div>
       <div data-testid="readModelPartial">{String(readModelPartial)}</div>
       <div data-testid="links">{String(card?.readModel?.linkCount ?? -1)}</div>
       <div data-testid="blocked">
         {String(card?.readModel?.blocked ?? false)}
       </div>
+      <div data-testid="card0-title">{board?.cards["card-0"]?.title}</div>
       <div data-testid="card0-done">
         {String(board?.cards["card-0"]?.readModel?.checklistDoneCount ?? -1)}
       </div>
       <div data-testid="card0-total">
         {String(board?.cards["card-0"]?.readModel?.checklistItemCount ?? -1)}
       </div>
+      <button
+        type="button"
+        data-testid="add-card"
+        onClick={() => void dispatch(addCard)}
+      />
+      <button
+        type="button"
+        data-testid="set-due"
+        onClick={() =>
+          void dispatch({
+            type: "SET_CARD_DUE_DATE",
+            boardId: "b-1",
+            cardId: "card-99",
+            dueDate: 1000,
+            at: 300,
+          })
+        }
+      />
+      <button
+        type="button"
+        data-testid="load-batch"
+        onClick={() => void loadCardDetails("b-1", ["card-99"])}
+      />
       <button
         type="button"
         data-testid="load-detail"
@@ -280,6 +318,235 @@ describe("BoardProvider read model (TASK-200.9)", () => {
             entry.path === "/api/v1/boards/b-1/cards" && entry.method === "GET",
         ),
     ).toBe(true);
+  });
+
+  it.each(
+    ["first", "second"].flatMap((page) =>
+      ["detail", "local add", "SSE add"].map((source) => ({ page, source })),
+    ),
+  )(
+    "refreshes cached detail on the $page page after missed undo and redo on focus ($source)",
+    async ({ page, source }) => {
+      const board = largeBoard(page === "first" ? 3 : 60);
+      const before = boardReducer([board], addCard, { withActivity: false })[0];
+      if (source === "detail") before.cards["card-99"].description = "body-99";
+      const edit: BoardAction = {
+        type: "UPDATE_CARD",
+        boardId: board.id,
+        cardId: "card-99",
+        title: "Renamed",
+        description: "Edited body",
+        at: 200,
+      };
+      const server = new FakeServer([source === "detail" ? before : board]);
+      // Commit on the other tab without delivering an SSE frame here.
+      const missed = (action: BoardAction) =>
+        server.advanceRevision(
+          board.id,
+          (current) =>
+            boardReducer([current], action, { withActivity: false })[0],
+        );
+      const reads = () =>
+        server.requests.filter((entry) => entry.path.endsWith("/cards/card-99"))
+          .length;
+      const open = async (title: string, body: string, count: number) => {
+        await waitFor(() =>
+          expect(screen.getByTestId("title").textContent).toBe(title),
+        );
+        expect(screen.getByTestId("detail-loaded").textContent).toBe("false");
+        expect(reads()).toBe(count - 1);
+        fireEvent.click(screen.getByTestId("load-detail"));
+        await waitFor(() =>
+          expect(screen.getByTestId("detail-loaded").textContent).toBe("true"),
+        );
+        expect(screen.getByTestId("description").textContent).toBe(body);
+        expect(reads()).toBe(count);
+      };
+      if (source === "detail") missed(edit);
+      vi.stubGlobal("fetch", server.handle);
+      renderApp();
+      await waitReady();
+      if (source === "detail") {
+        await open("Renamed", "Edited body", 1);
+      } else {
+        await waitFor(() =>
+          expect(
+            server.requests.some(({ path }) => path.endsWith("/events")),
+          ).toBe(true),
+        );
+        if (source === "local add")
+          fireEvent.click(screen.getByTestId("add-card"));
+        else server.publishCommand(board.id, addCard);
+        await waitFor(() =>
+          expect(server.boards.get(board.id)?.cards["card-99"]?.title).toBe(
+            "Card 99",
+          ),
+        );
+        server.publishCommand(board.id, { ...edit });
+        await waitFor(() =>
+          expect(screen.getByTestId("title").textContent).toBe("Renamed"),
+        );
+        // ADD_CARD already supplied a full card, without a read-model sequence.
+        fireEvent.click(screen.getByTestId("load-detail"));
+        expect(reads()).toBe(0);
+      }
+
+      const undo = invert(before, edit)!;
+      const initialReads = reads();
+      missed(undo);
+      expect(server.boards.get(board.id)?.cards["card-99"].updatedAt).toBe(99);
+      fireEvent.focus(window);
+      await open(
+        "Card 99",
+        before.cards["card-99"].description ?? "",
+        initialReads + 1,
+      );
+
+      missed({ ...edit, redo: true });
+      fireEvent.focus(window);
+      await open("Renamed", "Edited body", initialReads + 2);
+
+      // A newer board revision alone must not evict unchanged detail.
+      missed({
+        type: "SET_CHECKLIST_ITEM_DONE",
+        boardId: board.id,
+        cardId: "card-0",
+        checklistId: "check-0",
+        itemId: "item-0",
+        done: false,
+        at: 300,
+      });
+      fireEvent.focus(window);
+      await waitFor(() =>
+        expect(screen.getByTestId("card0-done").textContent).toBe("0"),
+      );
+      fireEvent.click(screen.getByTestId("load-detail"));
+      expect(reads()).toBe(initialReads + 2);
+      expect(screen.getByTestId("description").textContent).toBe("Edited body");
+    },
+  );
+
+  it.each(["load-detail", "load-batch"])(
+    "accepts a newer %s read after a missed undo even before refocus",
+    async (button) => {
+      const before = largeBoard();
+      const edited = boardReducer([before], {
+        type: "UPDATE_CARD",
+        boardId: before.id,
+        cardId: "card-99",
+        title: "Renamed",
+        at: 200,
+      })[0];
+      const server = new FakeServer([edited]);
+      vi.stubGlobal("fetch", server.handle);
+      renderApp();
+      await waitReady();
+      await waitFor(() =>
+        expect(screen.getByTestId("title").textContent).toBe("Renamed"),
+      );
+      server.advanceRevision(before.id, () => before);
+      fireEvent.click(screen.getByTestId(button));
+      await waitFor(() =>
+        expect(screen.getByTestId("detail-loaded").textContent).toBe("true"),
+      );
+      expect(screen.getByTestId("title").textContent).toBe("Card 99");
+      expect(screen.getByTestId("description").textContent).toBe("body-99");
+    },
+  );
+
+  it.each(["page", "load-detail", "load-batch"])(
+    "reconciles a missed undo with a local due date set during a slow %s read",
+    async (read) => {
+      const before = largeBoard();
+      const edited = boardReducer([before], {
+        type: "UPDATE_CARD",
+        boardId: before.id,
+        cardId: "card-99",
+        title: "Renamed",
+        description: "Edited body",
+        at: 200,
+      })[0];
+      const server = new FakeServer([edited]);
+      vi.stubGlobal("fetch", server.handle);
+      renderApp();
+      await waitReady();
+      await waitFor(() =>
+        expect(screen.getByTestId("title").textContent).toBe("Renamed"),
+      );
+      if (read === "page") {
+        fireEvent.click(screen.getByTestId("load-detail"));
+        await waitFor(() =>
+          expect(screen.getByTestId("description").textContent).toBe(
+            "Edited body",
+          ),
+        );
+      }
+
+      server.advanceRevision(before.id, () => before);
+      let releaseRead!: () => void;
+      const pause = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      let pending = false;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const response = await server.handle(input, init);
+          if (String(input).includes("/cards")) {
+            pending = true;
+            await pause;
+          }
+          return response;
+        },
+      );
+      if (read === "page") fireEvent.focus(window);
+      else fireEvent.click(screen.getByTestId(read));
+      await waitFor(() => expect(pending).toBe(true));
+      const commit = server.holdNextCommandBeforeCommit();
+      fireEvent.click(screen.getByTestId("set-due"));
+      await act(async () => releaseRead());
+      expect(screen.getByTestId("due").textContent).toBe("1000");
+      await act(async () => commit());
+      await waitFor(() =>
+        expect(screen.getByTestId("title").textContent).toBe("Card 99"),
+      );
+      fireEvent.click(screen.getByTestId("load-detail"));
+      await waitFor(() =>
+        expect(screen.getByTestId("description").textContent).toBe("body-99"),
+      );
+      expect(screen.getByTestId("due").textContent).toBe("1000");
+    },
+  );
+
+  it("keeps a local edit made while a newer page was in flight", async () => {
+    const board = largeBoard();
+    board.columns[0].cardIds.reverse();
+    const server = new FakeServer([board]);
+    vi.stubGlobal("fetch", server.handle);
+    renderApp();
+    await waitReady();
+    await waitFor(() =>
+      expect(screen.getByTestId("card0-title").textContent).toBe("Card 0"),
+    );
+
+    server.advanceRevision(board.id, (current) => current);
+    const list = api.listBoardCards.bind(api);
+    let release!: () => void;
+    const pause = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const page = vi
+      .spyOn(api, "listBoardCards")
+      .mockImplementationOnce(async (...args) => {
+        const result = await list(...args);
+        await pause;
+        return result;
+      });
+    fireEvent.focus(window);
+    await waitFor(() => expect(page).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByTestId("rename-first"));
+    await act(async () => release());
+    expect(screen.getByTestId("card0-title").textContent).toBe("Renamed");
   });
 
   it("refreshes a detail target when a foreign delete removes a summary source", async () => {

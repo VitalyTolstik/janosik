@@ -700,53 +700,57 @@ test("Members and Share dialogs stay axe-clean at 390", async ({
   await documentAxe(page);
 });
 
-test("Members and Share stay axe-clean for lapsed and expired rows at 360/390/768 light/dark", async ({
-  page,
-  board,
-  browser,
-  createUser,
-}) => {
-  const lapsed = await createUser();
-  const pending = await createUser();
-  const future = new Date(Date.now() + 86_400_000).toISOString();
-  const past = new Date(Date.now() - 60_000).toISOString();
+// Each width runs six full-document axe scans. Keep an independent timeout per viewport.
+for (const width of [360, 390, 768]) {
+  test(`Members and Share stay axe-clean for lapsed and expired rows at ${width}px light/dark`, async ({
+    page,
+    board,
+    browser,
+    createUser,
+  }) => {
+    const lapsed = await createUser();
+    const pending = await createUser();
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const past = new Date(Date.now() - 60_000).toISOString();
 
-  for (const [email, expiresAt] of [
-    [lapsed.email, future],
-    [pending.email, past],
-  ] as const) {
-    const invited = await board.api.post(`/api/v1/boards/${board.id}/members`, {
-      data: { email, role: "VIEWER", expiresAt },
-    });
-    expect(invited.status(), await invited.text()).toBe(201);
-  }
+    for (const [email, expiresAt] of [
+      [lapsed.email, future],
+      [pending.email, past],
+    ] as const) {
+      const invited = await board.api.post(
+        `/api/v1/boards/${board.id}/members`,
+        {
+          data: { email, role: "VIEWER", expiresAt },
+        },
+      );
+      expect(invited.status(), await invited.text()).toBe(201);
+    }
 
-  // Accept the first invitation, then move that VIEWER into the lapsed state.
-  // The second invitation stays pending and is already expired.
-  const inviteeContext = await browser.newContext({ locale: "en-US" });
-  try {
-    const inviteePage = await inviteeContext.newPage();
-    await login(inviteePage, lapsed);
-    await acceptInvitation(inviteePage, board.title);
-  } finally {
-    await inviteeContext.close();
-  }
-  const members = (await (
-    await board.api.get(`/api/v1/boards/${board.id}/members`)
-  ).json()) as { userId: string; email: string }[];
-  const lapsedId = members.find(
-    (member) => member.email === lapsed.email,
-  )!.userId;
-  const updated = await board.api.patch(
-    `/api/v1/boards/${board.id}/members/${lapsedId}`,
-    { data: { role: "VIEWER", expiresAt: past } },
-  );
-  expect(updated.ok(), await updated.text()).toBeTruthy();
+    // Accept the first invitation, then move that VIEWER into the lapsed state.
+    // The second invitation stays pending and is already expired.
+    const inviteeContext = await browser.newContext({ locale: "en-US" });
+    try {
+      const inviteePage = await inviteeContext.newPage();
+      await login(inviteePage, lapsed);
+      await acceptInvitation(inviteePage, board.title);
+    } finally {
+      await inviteeContext.close();
+    }
+    const members = (await (
+      await board.api.get(`/api/v1/boards/${board.id}/members`)
+    ).json()) as { userId: string; email: string }[];
+    const lapsedId = members.find(
+      (member) => member.email === lapsed.email,
+    )!.userId;
+    const updated = await board.api.patch(
+      `/api/v1/boards/${board.id}/members/${lapsedId}`,
+      { data: { role: "VIEWER", expiresAt: past } },
+    );
+    expect(updated.ok(), await updated.text()).toBeTruthy();
 
-  await board.open(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
+    await board.open(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
 
-  for (const width of [360, 390, 768]) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(
@@ -782,8 +786,8 @@ test("Members and Share stay axe-clean for lapsed and expired rows at 360/390/76
       await documentAxe(page);
       await page.keyboard.press("Escape");
     }
-  }
-});
+  });
+}
 
 test("People trigger stays axe-clean with a busy presence stack", async ({
   page,

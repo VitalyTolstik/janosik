@@ -104,6 +104,7 @@ export interface BoardSnapshot {
       id: string;
       issueKey?: string;
       title: string;
+      updatedAt: number;
       dueDate?: number;
       labelIds: string[];
       assigneeId?: string;

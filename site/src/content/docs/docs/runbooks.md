@@ -356,9 +356,9 @@ SSE stream. Ensure it forwards to `127.0.0.1:3000` (the API sends
 **Rate limits or the audit log show the proxy's IP.** Set `TRUST_PROXY=1`, and
 make sure the proxy sends `X-Forwarded-For`.
 
-**Emails never arrive.** Without `SMTP_HOST` the app is in log mode by design.
-Check `docker compose logs app`, or configure **Email service** in the master
-panel.
+**Emails never arrive.** In [Email service](/docs/admin/settings/), check
+the delivery status and send a test email. If delivery is off, configure SMTP
+and enable it first. Server logs omit email contents and verification codes.
 
 **`docker compose up` fails with `set JWT_SECRET`.** `.env` is missing or
 empty. Copy `.env.example` to `.env` and fill it in.

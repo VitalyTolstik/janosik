@@ -21,6 +21,7 @@ import {
   boardTemplatePlan,
   invert,
   LIMITS,
+  sameCardStamp,
   serializeExport,
   type BoardAction,
   type BoardStarterLocale,
@@ -52,6 +53,7 @@ import {
 } from "@/store/board-persistence";
 import type {
   Board,
+  BoardCardDetailDto,
   BoardMemberDto,
   BoardRole,
   BoardWorkflow,
@@ -279,6 +281,18 @@ interface DispatchOptions {
   onFailure?: (failure: SendFailure) => void;
 }
 
+export type CardCreationResult =
+  { ok: true; cardId: string } | { ok: false; unavailableLabelId?: string };
+
+/** Local creation is synchronous. Server creation settles after the ADD_CARD response. */
+export type CardSubmission = CardCreationResult | Promise<CardCreationResult>;
+
+function unavailableLabelIndex(failure: SendFailure): number | undefined {
+  if (failure.kind !== "rejected" || failure.status !== 400) return;
+  const match = /^action\.labelIds\[(\d+)\]$/.exec(failure.field ?? "");
+  return match ? Number(match[1]) : undefined;
+}
+
 interface BoardActionsValue {
   dispatch: (
     action: BoardAction,
@@ -329,7 +343,8 @@ interface BoardActionsValue {
     labelIds?: string[],
     atIndex?: number,
     epicId?: string,
-  ) => void;
+    dueDate?: number,
+  ) => CardSubmission;
   updateCard: (
     cardId: string,
     patch: CardPatch,
@@ -956,6 +971,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         seq: summary.atSeq,
         revision: summary.aggregateRevision,
       };
+      const initialCards = stateRef.current.find(
+        (b) => b.id === boardId,
+      )?.cards;
+      let racedChange = false;
       let failed = false;
       const fetchPage = async (request: {
         columnId?: string;
@@ -1005,11 +1024,31 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             return;
           }
           if (page.cards.length > 0) {
+            // A card edited while pages streamed in can still carry the
+            // previous read's sequence. Never overwrite that local change.
+            const currentCards = stateRef.current.find(
+              (b) => b.id === boardId,
+            )?.cards;
             const scoped = page.cards
-              .filter((card) =>
-                isCardInScope(boardId, card.id, request.columnId),
-              )
-              .map(cardFromSummary);
+              .filter((card) => {
+                if (!isCardInScope(boardId, card.id, request.columnId))
+                  return false;
+                const initial = cardById(initialCards, card.id);
+                const current = cardById(currentCards, card.id);
+                if (initial === current) return true;
+                // A local edit can mask a missed foreign change by stamping
+                // both copies with the same time. Reconcile once writes settle.
+                if (
+                  initial &&
+                  current &&
+                  !sameCardStamp(initial, card) &&
+                  !sameCardStamp(current, card)
+                ) {
+                  racedChange = true;
+                }
+                return false;
+              })
+              .map((card) => cardFromSummary(card, page.atSeq));
             if (scoped.length > 0) {
               apply({
                 type: "HYDRATE_CARDS",
@@ -1043,6 +1082,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         );
       }
       if (!alive()) return;
+      if (racedChange) {
+        readModelCompleteRef.current.set(boardId, false);
+        refetchWantedRef.current.add(boardId);
+        drainRefetchRef.current(boardId);
+        return;
+      }
       if (failed) {
         readModelCompleteRef.current.set(boardId, false);
         markReadModelPartial(boardId, true);
@@ -1152,6 +1197,41 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // context menu can ask for the same card in the same tick.
   const detailRequestsRef = useRef(new Map<string, Promise<Card | null>>());
 
+  /** Apply only reads that still match the card we requested. Optimistic
+   * edits retain the old read sequence, so comparing sequences alone would
+   * let a late response undo an edit made while the request was in flight. */
+  const hydrateDetails = useCallback(
+    async (
+      boardId: string,
+      read: () => Promise<readonly BoardCardDetailDto[]>,
+    ) => {
+      const cardMap = () =>
+        stateRef.current.find((board) => board.id === boardId)?.cards;
+      const before = cardMap();
+      const pending = sync.isBusy(boardId);
+      const details = await read();
+      if (!aliveRef.current) return undefined;
+      const current = cardMap();
+      const baseline = readModelBaselineRef.current.get(boardId);
+      const cards = details
+        .filter(({ card, atSeq, aggregateRevision }) => {
+          if (
+            baseline &&
+            (atSeq < baseline.seq || aggregateRevision < baseline.revision)
+          )
+            return false;
+          const cached = cardById(current, card.id);
+          if (cached !== cardById(before, card.id)) return false;
+          if (pending && cached && !sameCardStamp(cached, card)) return false;
+          return isCardInScope(boardId, card.id);
+        })
+        .map(cardFromDetail);
+      if (cards.length > 0) apply({ type: "HYDRATE_CARDS", boardId, cards });
+      return cardMap();
+    },
+    [apply, isCardInScope, sync],
+  );
+
   /** Load a card's full detail (description/checklists/links) on demand. */
   const loadCardDetail = useCallback(
     (
@@ -1184,28 +1264,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         for (let attempt = 0; attempt < 2; attempt += 1) {
           if (attempt > 0) await delay(250);
           try {
-            const detail = await api.getBoardCardDetail(
-              boardId,
-              cardId,
-              operation,
-            );
+            const cards = await hydrateDetails(boardId, async () => [
+              await api.getBoardCardDetail(boardId, cardId, operation),
+            ]);
             if (!aliveRef.current) return null;
-            // A card moved out of the board, archived by another client or
-            // deleted must not be resurrected by a late detail response.
             if (!isCardInScope(boardId, cardId)) return null;
-            const baseline = readModelBaselineRef.current.get(boardId);
+            const card = cardById(cards, cardId);
             if (
-              attempt === 0 &&
-              baseline !== undefined &&
-              (detail.atSeq < baseline.seq ||
-                detail.aggregateRevision < baseline.revision)
-            ) {
-              // One retry for a detail that predates the summary; the second
-              // response is still protected by the reducer's updatedAt guard.
-              continue;
-            }
-            const card = cardFromDetail(detail);
-            apply({ type: "HYDRATE_CARDS", boardId, cards: [card] });
+              !card ||
+              !hasCardDetail(card) ||
+              card.readModel?.reverseLinksStale
+            )
+              throw new Error("Card changed while loading detail");
             return card;
           } catch (error) {
             lastError = error;
@@ -1227,7 +1297,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       detailRequestsRef.current.set(key, request);
       return withNotFoundPolicy(request);
     },
-    [apply, delay, isCardInScope, serverMode],
+    [delay, hydrateDetails, isCardInScope, serverMode],
   );
 
   /**
@@ -1249,19 +1319,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         index < missing.length;
         index += BOARD_CARD_DETAIL_BATCH_MAX
       ) {
-        const chunk = missing.slice(index, index + BOARD_CARD_DETAIL_BATCH_MAX);
-        const result = await api.getBoardCardDetails(boardId, chunk);
-        if (!aliveRef.current) return false;
-        const cards = result.cards
-          .filter((detail) => isCardInScope(boardId, detail.card.id))
-          .map(cardFromDetail);
-        if (cards.length > 0) {
-          apply({ type: "HYDRATE_CARDS", boardId, cards });
+        let chunk = missing.slice(index, index + BOARD_CARD_DETAIL_BATCH_MAX);
+        for (let attempt = 0; attempt < 2 && chunk.length > 0; attempt += 1) {
+          if (attempt > 0) await delay(250);
+          const cards = await hydrateDetails(
+            boardId,
+            async () => (await api.getBoardCardDetails(boardId, chunk)).cards,
+          );
+          if (!aliveRef.current) return false;
+          chunk = chunk.filter((id) => !hasCardDetail(cardById(cards, id)));
         }
+        if (chunk.length > 0) throw new Error("Incomplete card preimages");
       }
       return true;
     },
-    [apply, isCardInScope],
+    [delay, hydrateDetails],
   );
 
   const hydrateEpic = useCallback(
@@ -1357,7 +1429,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           toast.error(t("sync.busy"));
           break;
         default:
-          toast.error(t("sync.rejected"));
+          toast.error(
+            actionType === "ADD_CARD" &&
+              unavailableLabelIndex(failure) !== undefined
+              ? t("composer.labelUnavailable")
+              : t("sync.rejected"),
+          );
       }
     },
     [toast, t, getActiveBoard],
@@ -2745,8 +2822,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             showFailure(outcome.failure, scoped.type);
           }
           if (
-            scoped.type === "UNARCHIVE_CARD" &&
-            outcome.failure.kind === "version"
+            (scoped.type === "UNARCHIVE_CARD" &&
+              outcome.failure.kind === "version") ||
+            (scoped.type === "ADD_CARD" &&
+              unavailableLabelIndex(outcome.failure) !== undefined)
           )
             scheduleRefetch(boardId);
           realtimeRef.current?.settled(boardId);
@@ -3423,7 +3502,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 function createBoardActions(
   dispatch: (
     action: BoardAction,
-    opts?: { silentFailure?: boolean },
+    opts?: DispatchOptions,
   ) => void | Promise<boolean>,
   getBoard: () => Board | undefined,
 ): Pick<
@@ -3474,6 +3553,16 @@ function createBoardActions(
   const ids = (n: number): string[] =>
     Array.from({ length: n }, () => createId());
 
+  const setCardDueDate = (cardId: string, dueDate?: number, boardId?: string) =>
+    dispatch({
+      type: "SET_CARD_DUE_DATE",
+      boardId,
+      cardId,
+      dueDate,
+      activityIds: ids(1),
+      at: Date.now(),
+    });
+
   return {
     addColumn: (title: string) => {
       const newColumnId = createId();
@@ -3497,18 +3586,43 @@ function createBoardActions(
       labelIds?: string[],
       atIndex?: number,
       epicId?: string,
-    ) =>
-      dispatch({
-        type: "ADD_CARD",
-        newCardId: createId(),
-        columnId,
-        title,
-        labelIds,
-        atIndex,
-        ...(epicId === undefined ? {} : { epicId }),
-        activityIds: ids(1),
-        at: Date.now(),
-      }),
+      dueDate?: number,
+    ) => {
+      const boardId = getBoard()?.id;
+      if (!boardId) return { ok: false };
+      const cardId = createId();
+      let unavailableLabelId: string | undefined;
+      const result = dispatch(
+        {
+          type: "ADD_CARD",
+          boardId,
+          newCardId: cardId,
+          columnId,
+          title,
+          labelIds,
+          atIndex,
+          ...(epicId === undefined ? {} : { epicId }),
+          activityIds: ids(1),
+          at: Date.now(),
+        },
+        {
+          onFailure: (failure) => {
+            const index = unavailableLabelIndex(failure);
+            if (index !== undefined) unavailableLabelId = labelIds?.[index];
+          },
+        },
+      );
+      const finish = (ok: boolean): CardCreationResult => {
+        if (!ok) return { ok: false, unavailableLabelId };
+        // A calendar create can settle after navigation or a concurrent insert.
+        // Only the confirmed card on the original board receives the due date.
+        if (dueDate !== undefined) setCardDueDate(cardId, dueDate, boardId);
+        return { ok: true, cardId };
+      };
+      return result === undefined
+        ? finish(getBoard()?.cards[cardId] !== undefined)
+        : result.then(finish);
+    },
     updateCard: (
       cardId: string,
       patch: CardPatch,
@@ -3676,14 +3790,7 @@ function createBoardActions(
         activityIds: ids(1),
         at: Date.now(),
       }),
-    setCardDueDate: (cardId: string, dueDate?: number) =>
-      dispatch({
-        type: "SET_CARD_DUE_DATE",
-        cardId,
-        dueDate,
-        activityIds: ids(1),
-        at: Date.now(),
-      }),
+    setCardDueDate,
     setCardPriority: (cardId: string, priority: CardPriority) =>
       dispatch({
         type: "SET_CARD_PRIORITY",
@@ -3957,7 +4064,7 @@ function createReadOnlyBoardActions(): BoardActionsValue {
     renameBoard: noop,
     renameColumn: noop,
     deleteColumn: noop,
-    addCard: noop,
+    addCard: () => ({ ok: false }),
     updateCard: noop,
     updateCardAndWait: () => Promise.resolve(false),
     touchCard: noop,

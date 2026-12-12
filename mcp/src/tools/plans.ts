@@ -30,7 +30,11 @@ import {
   textOnly,
 } from "../format.js";
 import { findPreview, storePreview } from "../plan-preview.js";
-import { documentOutputPathSchema, responseFormatSchema } from "../schemas.js";
+import {
+  commandIdSchema,
+  documentOutputPathSchema,
+  responseFormatSchema,
+} from "../schemas.js";
 import {
   DESTRUCTIVE,
   defineTool,
@@ -45,13 +49,9 @@ import {
  */
 const PLAN_COMMAND_SCHEMA = z
   .object({
-    commandId: z
-      .string()
-      .min(1)
-      .max(64)
-      .describe(
-        "Idempotency key for this exact command. Reuse the value from the preview.",
-      ),
+    commandId: commandIdSchema.describe(
+      "Idempotency key for this exact command (1–64 characters). Reuse the value from the preview.",
+    ),
     action: z
       .record(z.string(), z.unknown())
       .describe(

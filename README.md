@@ -201,8 +201,8 @@ The self-host image sets both by serving the site at `/` and the app at `/app/` 
 
 ### Enabling outgoing email for self-service signup
 
-**Email delivery is not enabled by default.** The API boots fine with no mail
-setup in **log mode**. For self-service password signup, configure email in the
+**Email delivery is off by default.** The API can start without SMTP.
+For self-service password signup, configure email in the
 master panel or through the `SMTP_*` environment variables. A local install
 with one-time bootstrap enabled can create its first board account without SMTP.
 
@@ -305,7 +305,7 @@ Environment variables (see `.env.example` for the full annotated list):
 | `ALLOW_REGISTRATION` | `true` | Allow password sign-up when SMTP or one-time bootstrap is available. Set `false` for a private instance. |
 | `ALLOW_BOOTSTRAP_USER` | `false` | One-time first-account bootstrap without SMTP; inert after the first user. The local installer enables it. |
 | `TRUST_PROXY` | `0` | Reverse-proxy hops (set `1` behind nginx/Caddy/Traefik) |
-| `SMTP_*` | unset | Outgoing email. Unset = log mode; in production codes are withheld from the log, so configure SMTP to deliver them. |
+| `SMTP_*` | unset | Outgoing email. Configure SMTP here or in the master panel. Verification codes stay out of server logs. |
 | `PURGE_AFTER_DAYS` | `30` | Retention for the hourly soft-delete sweep |
 | `AUDIT_RETENTION_DAYS` | `365` | Retention for the master audit trail (separate, longer window) |
 | `DB_CONNECTION_LIMIT` | `10` | Prisma pool size per API process (keeps replicas under `max_connections`) |
