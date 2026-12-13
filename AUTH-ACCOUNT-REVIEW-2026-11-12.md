@@ -23,7 +23,7 @@
 - **Код:** [`oauth.service.ts:276–305`](backend/src/oauth/oauth.service.ts#L276), [`jwt.strategy.ts:30–49`](backend/src/auth/jwt.strategy.ts#L30), [`auth.service.ts:377–398, 692–705`](backend/src/auth/auth.service.ts#L377), [`users.controller.ts:198–215`](backend/src/users/users.controller.ts#L198).
 - **Сценарий:** при включённой почте и открытой регистрации злоумышленник заранее регистрирует адрес жертвы и сохраняет выданный access JWT. Владелец входит через OAuth до истечения JWT. `claimUnverifiedAccount` отзывает refresh и PAT и очищает пароль, но `JwtStrategy` не сверяет JWT с версией сессии или учётных данных. По оставшемуся JWT можно установить первый пароль ставшему OAuth-only аккаунту либо создать новый PAT.
 - **Последствие:** короткое окно действия старого access-токена может превратиться в постоянный доступ. По умолчанию access JWT живёт 15 минут; это не утверждение о бесконечной жизни самого JWT.
-- **Roadmap:** [TASK-54](ROADMAP.md#L1631) и [описание безопасности](site/src/content/docs/docs/security.md#L103) заявляют защиту от предварительного захвата; этот остаточный доступ отдельно не описан.
+- **Roadmap:** [TASK-54](ROADMAP.md#L1631) и [описание безопасности](https://github.com/VitalyTolstik/janosik/blob/374e595c54b80a1b990d559a528ceb6fd7afbb7a/site/src/content/docs/docs/security.md#L103) заявляют защиту от предварительного захвата; этот остаточный доступ отдельно не описан.
 - **Исправление:** привязать access JWT к версии безопасности или сессии и менять её при claim; защищать установку первого пароля свежим подтверждением владельца. Проверить отзыв на всех account endpoints.
 
 ### 3. После сброса пароля старый JWT позволяет выпустить новый долговечный API-ключ

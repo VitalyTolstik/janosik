@@ -1,5 +1,5 @@
 import { test, expect } from "@/fixtures/admin.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 import {
   adminPath,
   confirmAction,
@@ -18,7 +18,7 @@ async function userToken(
   email: string,
   password: string,
 ): Promise<string> {
-  const client = await playwright.request.newContext({ baseURL: siteUrl });
+  const client = await playwright.request.newContext({ baseURL: instanceUrl });
   try {
     const response = await client.post("/api/v1/auth/login", {
       data: { email, password },
@@ -72,7 +72,7 @@ test("S9: maintenance mode blocks users but keeps the panel alive", async ({
   const user = await createUserViaAdmin(admin, { verified: true, password });
   const token = await userToken(playwright, user.email, password);
   const api = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   });
   try {
@@ -110,37 +110,27 @@ test("S10: a per-user rate limit returns 429 until it is cleared", async ({
   const user = await createUserViaAdmin(admin, { verified: true, password });
   const token = await userToken(playwright, user.email, password);
   const api = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   });
   try {
-    await loginAsMaster(page, ownerCredentials());
-    await page.goto(adminPath("ops"), { waitUntil: "domcontentloaded" });
-    await page.getByTestId("admin-ops-peruser").fill("2");
-    await page.getByTestId("admin-ops-rate-limit-save").click();
-    await expectToast(page, "Saved");
-    // Wait until the interceptor's cached setting is applied to user requests.
-    await expect
-      .poll(
-        async () => {
-          const statuses: number[] = [];
-          for (let index = 0; index < 3; index += 1) {
-            statuses.push((await api.get("/api/v1/boards")).status());
-          }
-          return statuses;
-        },
-        { timeout: 10_000 },
-      )
-      .toEqual([200, 200, 429]);
-  } finally {
-    await admin.put("/api/v1/admin/ops", { data: { perUserRateLimit: null } });
-  }
-  try {
-    await expect
-      .poll(async () => (await api.get("/api/v1/boards")).status(), {
-        timeout: 10_000,
-      })
-      .toBe(200);
+    try {
+      await loginAsMaster(page, ownerCredentials());
+      await page.goto(adminPath("ops"), { waitUntil: "domcontentloaded" });
+      await page.getByTestId("admin-ops-peruser").fill("2");
+      await page.getByTestId("admin-ops-rate-limit-save").click();
+      await expectToast(page, "Saved");
+      // Each request consumes the same user's budget. Assert the sequence once.
+      for (const status of [200, 200, 429]) {
+        expect((await api.get("/api/v1/boards")).status()).toBe(status);
+      }
+    } finally {
+      const reset = await admin.put("/api/v1/admin/ops", {
+        data: { perUserRateLimit: null },
+      });
+      expect(reset.ok(), await reset.text()).toBeTruthy();
+    }
+    expect((await api.get("/api/v1/boards")).status()).toBe(200);
   } finally {
     await api.dispose();
   }

@@ -98,7 +98,7 @@ describe("Journal coverage against registered HTTP handlers and real storage", (
     writeFileSync(join(dir, "index.html"), "app");
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "assets", "bundle.js"), "void 0");
-    serveFrontends(app, { appBase: "/app/", appDir: dir, siteDir: "" });
+    serveFrontends(app, { appBase: "/app/", appDir: dir });
     await app.init();
     database = app.get(PrismaService);
     history = app.get(JournalHistoryService);

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/auth/AuthContext";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/utils/app-path";
-import { siteHomeUrl } from "@/utils/docs-url";
+import { devSiteHomeUrl } from "@/utils/docs-url";
 import type { OAuthProviderDto } from "@janosik/shared";
 
 /**
@@ -92,7 +92,7 @@ export function LoginPage() {
 
   const isRegister =
     allowRegistration && searchParams.get("mode") === "register";
-  const siteUrl = siteHomeUrl(lang);
+  const siteUrl = devSiteHomeUrl(lang);
 
   // An OAuth round trip that failed server-side lands back here with
   // ?authError=oauth_failed — surface it and clean the URL.
@@ -205,11 +205,14 @@ export function LoginPage() {
   };
 
   return (
-    <main className="relative flex flex-1 items-center justify-center overflow-hidden px-6 pt-16 pb-6">
+    <main
+      className={`relative flex flex-1 items-center justify-center overflow-hidden p-6${siteUrl ? " pt-16" : ""}`}
+    >
       <AuthBackground />
       {siteUrl && (
         <a
           href={siteUrl}
+          referrerPolicy="no-referrer"
           data-testid="auth-back-to-site"
           className="absolute top-6 left-6 z-10 inline-flex min-h-11 items-center gap-1.5 rounded-md text-ui-body text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >

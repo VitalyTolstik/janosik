@@ -3,10 +3,10 @@
 //
 // For each clip and theme it trims the leading page-load and trailing tail
 // (offsets from out/manifest.json), then writes an H.264 mp4, a VP9 webm and a
-// JPEG poster into site/public/media, matching the slugs the site expects.
+// JPEG poster into video/artifacts/media, matching the slugs the site expects.
 //
 // Run: node video/record/encode.mjs
-// Env: OUT (default video/record/out), MEDIA (default site/public/media)
+// Env: OUT (default video/record/out), MEDIA (default video/artifacts/media)
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
 const OUT = process.env.OUT ?? path.join(HERE, "out");
-const MEDIA = process.env.MEDIA ?? path.join(REPO, "site/public/media");
+const MEDIA = process.env.MEDIA ?? path.join(REPO, "video/artifacts/media");
 const manifest = JSON.parse(
   readFileSync(path.join(OUT, "manifest.json"), "utf8"),
 );

@@ -2,7 +2,7 @@ import type { INestApplication } from "@nestjs/common";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
 // The real `env` is frozen; a mutable stand-in lets the test drive TRUST_PROXY.
-jest.mock("@/config/env", () => ({ env: { TRUST_PROXY: 0 } }));
+jest.mock("@/config/env", () => ({ env: { TRUST_PROXY: 0, STATIC_DIR: "" } }));
 
 import { env } from "@/config/env";
 import { setupApp } from "./app-setup";

@@ -1,5 +1,5 @@
 import { test, expect } from "@/fixtures/board.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 
 for (const operation of [
   "invite",
@@ -30,7 +30,7 @@ for (const operation of [
       );
       expect(invited.status()).toBe(201);
       const client = await playwright.request.newContext({
-        baseURL: siteUrl,
+        baseURL: instanceUrl,
         extraHTTPHeaders: { "X-Forwarded-For": testIp },
       });
       const login = await client.post("/api/v1/auth/login", { data: member });
@@ -38,7 +38,7 @@ for (const operation of [
       const { accessToken } = (await login.json()) as { accessToken: string };
       await client.dispose();
       const memberApi = await playwright.request.newContext({
-        baseURL: siteUrl,
+        baseURL: instanceUrl,
         extraHTTPHeaders: {
           "X-Forwarded-For": testIp,
           Authorization: `Bearer ${accessToken}`,

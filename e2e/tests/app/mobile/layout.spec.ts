@@ -253,6 +253,9 @@ test("Board menu Data, Help and Archive stay inside the phone viewport", async (
   page,
   board,
 }) => {
+  await page.route("**/api/v1/auth/config", (route) =>
+    route.fulfill({ json: { docsBaseUrl: "https://example.org/help/" } }),
+  );
   await board.open(page);
   await openBoardMenu(page);
 

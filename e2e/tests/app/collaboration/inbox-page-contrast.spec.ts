@@ -103,16 +103,23 @@ async function colorViolations(page: Page): Promise<string[]> {
   });
 }
 
-async function emptyIconTop(page: Page): Promise<number> {
-  const icon = page.getByTestId("inbox-empty-icon");
-  // A tab switch briefly replaces the empty state; wait until the icon is
-  // actually laid out before measuring its top edge.
+async function emptyIconTop(page: Page, title: string): Promise<number> {
+  const icon = page
+    .getByTestId("inbox-empty")
+    .filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+    .getByTestId("inbox-empty-icon");
+  // A refresh can replace the empty state between reads. Keep the y coordinate
+  // from the same layout measurement that proved the current tab was ready.
+  let top = NaN;
   await expect
-    .poll(async () => (await icon.boundingBox())?.height ?? 0)
-    .toBeGreaterThan(0);
-  const box = await icon.boundingBox();
-  if (box === null) throw new Error("empty-state icon is not laid out");
-  return Math.round(box.y);
+    .poll(async () => {
+      const box = await icon.boundingBox();
+      if (!box || box.height <= 0) return false;
+      top = Math.round(box.y);
+      return true;
+    })
+    .toBe(true);
+  return top;
 }
 
 for (const locale of ["en", "ru"] as const) {
@@ -160,7 +167,7 @@ for (const locale of ["en", "ru"] as const) {
               : "Separate from notifications",
           ),
         ).toHaveCount(0);
-        iconTops.push(await emptyIconTop(page));
+        iconTops.push(await emptyIconTop(page, EMPTY_TITLES[locale][tab]));
         expect(
           await colorViolations(page),
           `${locale}:${width}:${tab}`,
@@ -227,9 +234,10 @@ test("empty-state top offset is identical in all five light-mode tabs", async ({
 
     const iconTops: number[] = [];
     for (const tab of TABS) {
-      await page.getByTestId(`inbox-tab-${tab}`).click();
-      await expect(page.getByTestId("inbox-empty")).toBeVisible();
-      iconTops.push(await emptyIconTop(page));
+      const button = page.getByTestId(`inbox-tab-${tab}`);
+      await button.click();
+      await expect(button).toHaveAttribute("aria-selected", "true");
+      iconTops.push(await emptyIconTop(page, EMPTY_TITLES.en[tab]));
     }
     expect(
       new Set(iconTops).size,

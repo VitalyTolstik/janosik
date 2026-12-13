@@ -39,4 +39,4 @@ suites for the backend evidence above. CodeQL also passed.
   retains its authorized read stream.
 - M12 first enrollment relies on the authenticated master session when 2FA
   is off. An already stolen live master session can enroll the first factor.
-  [Admin security docs](../site/src/content/docs/docs/admin/settings.md#two-factor-authentication)
+  [Admin security docs](https://github.com/VitalyTolstik/janosik/blob/374e595c54b80a1b990d559a528ceb6fd7afbb7a/site/src/content/docs/docs/admin/settings.md#two-factor-authentication)

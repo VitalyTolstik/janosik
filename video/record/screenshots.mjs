@@ -5,7 +5,7 @@
 // the dedicated `login` shot.
 //
 // Run: node video/record/screenshots.mjs [name ...]
-// Env: STATE (default video/record/.state.json), OUT (default site/public/screens),
+// Env: STATE (default video/record/.state.json), OUT (default video/artifacts/screens),
 //      BASE (default http://localhost:3210), API (default <BASE>/api/v1),
 //      APP_BASE (default "/app"; "" for the dev server)
 
@@ -17,7 +17,7 @@ import { chromium } from "playwright";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
 const STATE = process.env.STATE ?? path.join(HERE, ".state.json");
-const OUT = process.env.OUT ?? path.join(REPO, "site", "public", "screens");
+const OUT = process.env.OUT ?? path.join(REPO, "video", "artifacts", "screens");
 const BASE = process.env.BASE ?? "http://localhost:3210";
 const API = process.env.API ?? `${BASE}/api/v1`;
 // UI path prefix: "/app" for the single-image build, "" for the dev server.

@@ -3,7 +3,7 @@ import { readQuarantine } from "./quarantine.js";
 
 /**
  * Browser suites (TASK-162):
- * - `browser-e2e` runs the app/site/docs suites and ignores the master panel;
+ * - `browser-e2e` runs the product suites and ignores the master panel;
  * - `browser-e2e-admin` runs `tests/admin` on its own disposable stack;
  * - the global admin half changes server-wide settings and only runs when
  *   `E2E_ADMIN_GLOBAL_TEST=1`, pinned to one worker;
@@ -75,7 +75,7 @@ export default defineConfig({
     // contexts and the touch suites die on fresh runner images. The bundled
     // build is version-locked here and immune to Chrome stable updates.
     locale: "en-US",
-    baseURL: process.env.E2E_SITE_URL ?? "http://127.0.0.1:4300/",
+    baseURL: process.env.E2E_INSTANCE_URL ?? "http://127.0.0.1:4300/",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

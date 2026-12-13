@@ -46,6 +46,28 @@ describe("loadConfig", () => {
     ).toThrow(/origin without a path/);
   });
 
+  it.each([
+    "not-an-origin",
+    "file:///tmp",
+    "https:boards.example.org",
+    "https://boards.example.org/app",
+    "https://boards.example.org?query",
+    "https://boards.example.org#fragment",
+    "https://boards.example.org?",
+    "https://boards.example.org#",
+    "https://user:pass@boards.example.org",
+    "https://@boards.example.org",
+    "https://boards.example.org\\",
+  ])("rejects an invalid public origin %s", (publicOrigin) => {
+    expect(() =>
+      loadConfig([], {
+        JANOSIK_URL: "http://app:3000",
+        JANOSIK_TOKEN: "jnk_test",
+        JANOSIK_PUBLIC_ORIGIN: publicOrigin,
+      }),
+    ).toThrow(/^JANOSIK_PUBLIC_ORIGIN must be an HTTP\(S\) instance origin/);
+  });
+
   it("normalises the app base and reads the fs options", () => {
     const config = loadConfig([], {
       JANOSIK_URL: "http://a",

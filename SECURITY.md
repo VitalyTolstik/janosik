@@ -34,8 +34,11 @@ the latest release (and `main`) receives security fixes.
   example value.
 - Put the app behind a reverse proxy that terminates TLS and set
   `TRUST_PROXY=1` so rate limiting and the audit log see real client IPs.
-- Keep the database and uploads volume backed up (`pg_dump` plus the JSON
-  export in the master panel).
+- Keep matching backups of the database, uploads, journal and deployment
+  configuration. Test [recovery on an isolated copy](docs/runbooks.md#restore-drill).
+- Keep `DOCS_BASE_URL` empty unless the operator has verified the published
+  HTTPS destination. Report issues against the affected product or website build.
+  Omit tokens, raw logs, private links and configuration secrets from reports.
 
 ## Notes on the architecture
 

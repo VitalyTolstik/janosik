@@ -17,6 +17,12 @@ from the HTTP status, provide related IDs and can copy a single diagnostic recor
 | Browser | Uncaught JavaScript errors, unhandled promise rejections, route, render, chunk, network and service worker failures | Browser diagnostics HTTP tests, PWA tests |
 | Proxy | Successful responses, cache outcomes, disconnects, rejected bodies and upstream failures | Collector tests and scaled proxy smoke checks |
 
+A request for `/` on a self-host installation appears as `app` with status
+302. A legacy documentation path can still produce `docs` with status 404.
+Existing `site` and `docs` records remain readable. Changing the optional
+documentation address does not forward these requests to an external site.
+For a consistent database and journal backup, see [recovery](runbooks.md#backup).
+
 The journal defaults to ten SQLite files with 100 MiB per file. An instance
 owner can change the per-file limit to 100–1,000 MiB in 100 MiB steps. A lower
 total budget may evict whole segments starting with the oldest. An already

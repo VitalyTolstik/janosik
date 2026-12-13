@@ -25,7 +25,6 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/package.json
 COPY brand/package.json brand/package.json
 COPY ui/package.json ui/package.json
-COPY site/package.json site/package.json
 COPY backend/package.json backend/package.json
 COPY e2e/package.json e2e/package.json
 RUN npm ci
@@ -45,15 +44,6 @@ COPY ui/ ./ui/
 # Stamped into the SPA's version.json when supplied by the release build.
 ARG GIT_COMMIT=
 RUN UI_BASE=/app/ npm run build -w ui
-
-FROM dependencies AS site-build
-COPY brand/ ./brand/
-COPY site/ ./site/
-# The API replaces the reserved origin in canonical and OG URLs at startup.
-ARG SITE_URL=https://site-origin.invalid
-ARG PUBLIC_APP_URL=/app/
-ENV SITE_URL=${SITE_URL} PUBLIC_APP_URL=${PUBLIC_APP_URL}
-RUN npm run build -w site
 
 # Prune outside the final image so the discarded development dependencies
 # never become a distributed image layer. Carry the generated Prisma client.
@@ -80,7 +70,6 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/package.json
 COPY brand/package.json brand/package.json
 COPY ui/package.json ui/package.json
-COPY site/package.json site/package.json
 COPY backend/package.json backend/package.json
 COPY e2e/package.json e2e/package.json
 COPY --from=runtime-dependencies /app/node_modules ./node_modules
@@ -91,14 +80,16 @@ COPY --from=backend-build /app/backend/prisma ./backend/prisma
 # The master-account CLI (create/list/re-key an admin) — the only way to make
 # a master, run in the container: `docker compose exec app node /app/backend/scripts/admin-cli.cjs …`.
 COPY --from=backend-build /app/backend/scripts ./backend/scripts
-# The app (SPA) is served under `/app/`; the marketing site + docs at `/`.
+# The self-hosted application lives under `/app/`.
 COPY --from=ui-build /app/ui/dist ./public
-COPY --from=site-build /app/site/dist ./site
 COPY deploy/errors ./deploy/errors
 COPY shared/src/journal-http.json shared/src/journal-facts.json ./shared/src/
 COPY log-journal/auth.mjs log-journal/store.mjs log-journal/server.mjs log-journal/boot.mjs log-journal/proxy.mjs ./log-journal/
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
-RUN chmod +x ./docker-entrypoint.sh \
+# Preserve read access for the unprivileged runtime even from a mode-0600 checkout.
+RUN chmod 0755 ./docker-entrypoint.sh \
+  && chmod -R a+rX ./public ./deploy ./log-journal ./shared ./backend/prisma ./backend/scripts ./backend/dist \
+  && chmod 0644 ./package*.json ./*/package.json \
   && mkdir -p /data/uploads /data/journal \
   && install -d -o node -g node -m 0700 /data/journal \
       /data/journal-auth/write /data/journal-auth/mcp \
@@ -107,9 +98,8 @@ RUN chmod +x ./docker-entrypoint.sh \
       /data/journal-auth/read/.keep /data/journal-auth/manage/.keep \
   && chown node:node /data/uploads /data/journal
 
-# Serve the built frontends from the API process; store blobs on a volume.
+# Serve the built SPA from the API process; store blobs on a volume.
 ENV STATIC_DIR=/app/public
-ENV SITE_DIR=/app/site
 ENV UI_BASE=/app/
 ENV UPLOAD_DIR=/data/uploads
 
@@ -125,11 +115,9 @@ LABEL org.opencontainers.image.title="Janosik" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
-# Readiness: the API readiness probe (DB + Redis, cached) plus the site root
-# (the baked marketing site), so a container that lost its dependencies or its
-# static assets is reported unhealthy.
+# Verify the API dependencies and the SPA directly.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD node -e "const p=process.env.PORT||3000;Promise.all(['/api/v1/health/ready','/'].map(u=>fetch('http://127.0.0.1:'+p+u))).then(rs=>process.exit(rs.every(r=>r.ok)?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "const p=process.env.PORT||3000;Promise.all(['/api/v1/health/ready','/app/'].map(u=>fetch('http://127.0.0.1:'+p+u,{redirect:'manual'}))).then(rs=>process.exit(rs.every(r=>r.status===200)?0:1)).catch(()=>process.exit(1))"
 
 WORKDIR /app/backend
 EXPOSE 3000

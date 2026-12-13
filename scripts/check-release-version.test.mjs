@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -15,15 +15,56 @@ function check({
   lockVersion = version,
   rootVersion = version,
   tag = "",
+  workspaceVersion = version,
+  lockUiVersion = version,
+  mcpVersion = "1.2.3",
+  registryVersion = mcpVersion,
+  descriptorVersion = mcpVersion,
 } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "janosik-release-version-"));
   try {
-    writeFileSync(join(cwd, "package.json"), JSON.stringify({ version }));
+    const workspaces = [
+      "brand",
+      "backend",
+      "ui",
+      "shared",
+      "video",
+      "e2e",
+      "mcp",
+    ];
+    const packages = { "": { version: rootVersion } };
+    for (const dir of workspaces) {
+      const name = "@janosik/" + dir;
+      const ver = dir === "mcp" ? mcpVersion : workspaceVersion;
+      mkdirSync(join(cwd, dir));
+      writeFileSync(
+        join(cwd, dir, "package.json"),
+        JSON.stringify({ name, version: ver }),
+      );
+      packages[dir] = { version: dir === "ui" ? lockUiVersion : ver };
+    }
+    writeFileSync(
+      join(cwd, "mcp/server.json"),
+      JSON.stringify({
+        version: registryVersion,
+        packages: [
+          {
+            registryType: "npm",
+            identifier: "@janosik/mcp",
+            version: descriptorVersion,
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(cwd, "package.json"),
+      JSON.stringify({ version, workspaces }),
+    );
     writeFileSync(
       join(cwd, "package-lock.json"),
       JSON.stringify({
         version: lockVersion,
-        packages: { "": { version: rootVersion } },
+        packages,
       }),
     );
     return spawnSync(process.execPath, [script], {
@@ -60,5 +101,31 @@ test("rejects a lockfile that disagrees with the product version", () => {
 });
 
 test("rejects invalid product versions", () => {
-  assert.notEqual(check({ version: "not-a-version" }).status, 0);
+  for (const version of [
+    "not-a-version",
+    "00.1.1",
+    "1.1",
+    "1.2.3-",
+    "1.2.3-rc.",
+    "1.2.3+build",
+    "1.2.3-rc.01",
+  ]) {
+    assert.notEqual(check({ version }).status, 0, version);
+  }
+  assert.notEqual(check({ mcpVersion: "1.0.0-01" }).status, 0);
+  assert.equal(check({ version: "0.0.0-01alpha.0.beta-2" }).status, 0);
+});
+
+test("checks each package and the independently versioned MCP descriptor", () => {
+  for (const mismatched of [
+    { workspaceVersion: "1.2.3" },
+    { lockUiVersion: "9.9.9" },
+    { registryVersion: "1.2.4" },
+    { descriptorVersion: "1.2.2" },
+    { version: "1.2.3-rc..4" },
+    { version: "0.1.1-01" },
+  ]) {
+    assert.notEqual(check(mismatched).status, 0, JSON.stringify(mismatched));
+  }
+  assert.equal(check({ mcpVersion: "0.9.0-beta.5" }).status, 0);
 });

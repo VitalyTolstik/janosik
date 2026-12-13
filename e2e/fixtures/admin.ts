@@ -7,7 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { test as boardTest } from "./board.js";
-import { siteUrl } from "../helpers/urls.js";
+import { instanceUrl } from "../helpers/urls.js";
 import {
   createMasterViaAdmin,
   createUserViaAdmin,
@@ -73,7 +73,7 @@ export async function loginMasterApi(
   ip: string,
 ): Promise<APIRequestContext> {
   const client = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { "X-Forwarded-For": ip },
   });
   let accessToken: string;
@@ -90,7 +90,7 @@ export async function loginMasterApi(
     await client.dispose();
   }
   return playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: {
       "X-Forwarded-For": ip,
       Authorization: `Bearer ${accessToken}`,

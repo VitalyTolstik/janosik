@@ -35,10 +35,7 @@ interface BodyParserError extends Error {
  * The HTTP pipeline shared by main.ts and the e2e specs, so tests always run
  * against exactly the middleware stack production uses.
  */
-export function setupApp(
-  app: INestApplication,
-  options: { siteDir?: string } = {},
-): void {
+export function setupApp(app: INestApplication): void {
   // Trace context first (TASK-153): every later middleware, guard and query
   // runs with the request id available for logs.
   app.use(requestContext);
@@ -58,19 +55,11 @@ export function setupApp(
   // load as blob:, the service worker is same-origin, and
   // `upgrade-insecure-requests` is dropped so a plain-HTTP self-host works
   // (helmet would otherwise rewrite every subresource to https).
-  // `wasm-unsafe-eval` lets Pagefind compile its search index in the docs
-  // (a worker wasm module); without it the dialog stays on "Searching...".
-  // The marketing site can opt into a cookieless Plausible script at build
-  // time (`PUBLIC_ANALYTICS_DOMAIN`), so its origin must be allowed here too;
-  // otherwise the script and its event beacon are silently blocked.
   app.use(
     helmet({
       contentSecurityPolicy: {
         useDefaults: true,
-        directives: frontendCspDirectives([
-          env.STATIC_DIR,
-          options.siteDir ?? env.SITE_DIR,
-        ]),
+        directives: frontendCspDirectives(env.STATIC_DIR),
       },
     }),
   );

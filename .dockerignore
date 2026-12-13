@@ -31,3 +31,8 @@ e2e/*
 ROADMAP*.md
 AGENT.md
 docs
+
+site
+video/artifacts
+video/record/out
+video/record/.state.json

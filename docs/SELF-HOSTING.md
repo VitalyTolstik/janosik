@@ -5,7 +5,7 @@ built frontend on one origin — no separate web server to wire up, no proxy
 config for realtime. This guide covers a local trial, a production install with
 HTTPS, day-2 operations (upgrades, backups) and troubleshooting.
 
-> Short version is in the [README](../README.md#self-hosting-with-docker);
+> Short version is in the [README](../README.md#self-hosting-with-docker-production);
 > this is the full one.
 
 ---
@@ -83,8 +83,10 @@ For a LAN trial, or to configure the stack manually:
 
 ```bash
 mkdir janosik && cd janosik
-curl -O https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docker-compose.yml
-curl -o .env https://raw.githubusercontent.com/VitalyTolstik/janosik/main/.env.example
+RELEASE=v0.3.0
+curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
+curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
+printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 ```
 
 Edit `.env`:
@@ -123,9 +125,9 @@ APP_BIND_ADDRESS=127.0.0.1
 ALLOW_REGISTRATION=true
 ```
 
-`PUBLIC_ORIGIN` must match the URL users actually open — it sets the built-in
-site's canonical, social preview and sitemap URLs and builds OAuth
-callback URLs and drives the Secure-cookie check.
+`PUBLIC_ORIGIN` must match the origin users actually open. It builds OAuth
+callback URLs and drives the secure-cookie check. Omit the `/app/` suffix.
+Keep this origin unchanged when publishing documentation elsewhere.
 If converting an installer-created trial, retain its existing secrets and
 `COMPOSE_PROJECT_NAME`. It uses `PORT=3210`; either change `PORT` to `3000`
 for the proxy examples below or point the proxy to `127.0.0.1:3210`.
@@ -268,10 +270,20 @@ docker compose --profile mcp up -d
 # plain Docker alternative (20 s stop timeout matches the drain window).
 # `host.docker.internal` works on Docker Desktop; on Linux use the host IP.
 docker run --rm -p 127.0.0.1:8080:8080 --stop-timeout 20 \
-  -e JANOSIK_URL=http://host.docker.internal:3000 janosik-mcp
+  -e JANOSIK_URL=http://host.docker.internal:3000 \
+  -e JANOSIK_PUBLIC_ORIGIN=https://boards.example.com \
+  -e JANOSIK_APP_BASE=/app janosik-mcp
 ```
 
-Each client connects to that URL with its **own** personal key in an
+Compose passes the instance's `PUBLIC_ORIGIN` to the gateway as
+`JANOSIK_PUBLIC_ORIGIN`. Set it to the browser origin (without `/app`)
+so the optional `shares` tools return links like
+`https://boards.example.com/app/s/<token>`. The gateway still uses
+`JANOSIK_URL=http://app:3000` for API requests, key validation and readiness.
+When running separately, set `JANOSIK_PUBLIC_ORIGIN` if the browser and
+API origins differ. Otherwise the gateway uses `JANOSIK_URL` for both.
+
+Each client connects to the MCP endpoint with its **own** personal key in an
 `Authorization: Bearer jnk_…` header; the gateway never receives a shared
 `JANOSIK_TOKEN` (it may be absent; if present it is ignored with a warning).
 Admission is local before the API: a global cap, a per-key cap (default
@@ -354,6 +366,7 @@ that matter most:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `JWT_SECRET` | — (**required**) | Access-token signing key. Generate it with `openssl rand -hex 32`. Changing it invalidates all current sessions. |
+| `DOCS_BASE_URL` | empty | Optional HTTPS root for [published guides](#documentation-links). Changes take effect when the app is recreated. |
 | `PUBLIC_ORIGIN` | `http://localhost:3000` | Public URL. Builds OAuth callbacks; must be `https://…` for `COOKIE_SECURE=true`. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `janosik` / — / `janosik` | Database credentials (created on first `up`). |
 | `COOKIE_SECURE` | `true` (compose default) | `Secure` flag on the refresh cookie. Keep `true` behind HTTPS; set `false` only for a plain-HTTP trial. A production install served over HTTP with it unset/`true` **refuses to boot**. |
@@ -401,38 +414,54 @@ that matter most:
 
 OAuth (Google / Yandex) is configured in the panel, not in `.env`.
 
-### Split deployment (app and site on different hosts)
+### Documentation links
 
-The self-host image is a **single origin** — the site at `/`, the app at `/app/`
-— so nothing needs configuring. If you serve the **app** and the **marketing
-site/docs** from *different* hosts, point the two cross-links by hand:
+The self-host image serves the application and API. `GET /` and `HEAD /`
+redirect to `/app/`, which hosts boards, accounts, the admin console,
+invitations and public shares. Public documentation is hosted separately.
+Keep a copy of the [offline runbook](runbooks.md) with the installation.
 
-| Direction | Variable | Set on the… | Value |
-| --- | --- | --- | --- |
-| Site → App ("Sign in" / "Create account" CTAs) | `PUBLIC_APP_URL` | **site** build | the app origin, e.g. `https://app.example.com/` |
-| App → Site ("Help → Documentation") | `VITE_SITE_URL` | **UI** build | the site origin, with a trailing slash, e.g. `https://example.com/` |
+Leave `DOCS_BASE_URL=` in `.env` until the operator has verified a permanent
+HTTPS destination. The empty setting disables links to public guides. When
+ready, set the base to the website root, optionally including its deployment
+prefix. Exclude credentials, query, fragment, language and `/docs/` suffix.
+The UI appends `docs/` for English or `ru/docs/` for Russian.
+A missing or invalid address yields `docsBaseUrl: null` in
+`GET /api/v1/auth/config`.
 
-If either value is wrong, the link opens a **404** — the site's not-found page for
-the CTAs, or the app's not-found page for Help. This is the same pair the dev
-setup needs, where the app (`:5173`) and the site (`:4321`) are always two
-servers: `VITE_SITE_URL=http://localhost:4321/ npm run dev` and
-`PUBLIC_APP_URL=http://localhost:5173 npm run dev:site`. The image already sets
-both for the single-origin layout (`UI_BASE=/app/`, `PUBLIC_APP_URL=/app/`).
+On a single-host stack using the new Compose file, apply the setting with
 
-When nginx serves the static builds from `deploy/nginx.conf`, build the site with
-its public origin because nginx cannot rewrite canonical URLs, Open Graph URLs or
-sitemaps at runtime. For a site with a path prefix, use for example
-`SITE_BASE=/janosik/ SITE_URL=https://public-host PUBLIC_APP_URL=/app/ npm run build -w site`.
-Mount the output at `/janosik/` and copy its `404.html` to nginx's document root
-for the sample fallback. Keep `PUBLIC_APP_URL=/app/` if the app is on the same
-origin at `/app/`, or use the full URL of your app. `SITE_BASE` prefixes
-generated navigation, assets and SEO URLs. Root-relative links authored in the
-docs body still resolve from the origin root. Serve those paths there or use a
-root site build if every inline docs link must work without extra routing.
+```bash
+docker compose up -d --wait --no-deps --force-recreate app
+```
 
-Mount `deploy/errors` read-only at `/etc/janosik-errors` so nginx can serve the
-recovery page even when the app files are unavailable. The scaled Compose
-overlay already mounts these files for Nginx and Caddy.
+Keep the same image tag. Check the config endpoint, reload the UI and open
+Help in both languages. If the destination goes offline, set `DOCS_BASE_URL=`,
+clear any exported override and repeat the command. No rebuild is necessary.
+For a scaled deployment, recreate all replicas and refresh the proxy as in
+[Rolling update and rollback](#rolling-update-and-rollback).
+For a previous Compose file, [upgrade it first](runbooks.md#upgrade).
+
+### Static nginx
+
+For an optional standalone nginx serving the UI, build the backend helpers
+and UI from the same checkout. The API can run with an empty `STATIC_DIR`
+and `UI_BASE=/app/` to keep OAuth redirects correct.
+
+```bash
+npm ci
+npm run build:backend
+UI_BASE=/app/ npm run build
+node scripts/generate-nginx-csp.mjs ui/dist > janosik-csp.conf
+```
+
+Mount `deploy/nginx.conf` as `/etc/nginx/conf.d/default.conf`, the generated
+include as `/etc/nginx/janosik-csp.conf`, `ui/dist` as
+`/usr/share/nginx/html-app` and `deploy/errors` as `/etc/janosik-errors`.
+Use read-only mounts accessible to the nginx worker. The upstream `app:3000`
+must resolve. Run `nginx -t` before starting or reloading. Replace the CSP
+include and UI together on each release. The scale proxies instead use
+the headers from each replica and mount their own local recovery pages.
 
 ---
 
@@ -450,10 +479,9 @@ credentials and enable delivery. Gmail/Yandex/Mail.ru need an **app password**
 
 ## 6. Operations
 
-For an installer-created instance, read the release notes before upgrading.
-Back up the database, uploads and `.env`, then set `JANOSIK_TAG` in `.env` to
-the desired release. If the release changes Compose, also download its matching
-`docker-compose.yml` before pulling and restarting.
+For an installer-created instance, keep the generated `COMPOSE_PROJECT_NAME`,
+secrets and volume names. Before changing the tag, follow
+[upgrade and rollback](runbooks.md#upgrade) and review the migration notes below.
 
 ### Logs
 
@@ -497,13 +525,9 @@ Old and new API replicas must never serve traffic together during this upgrade.
    Earlier master access tokens lack a session ID and return 401. A valid
    refresh cookie can renew the session. Otherwise sign in again.
 
-For routine Compose upgrades run
-
-```bash
-docker compose pull && docker compose up -d
-```
-
-To pin a version, set `JANOSIK_TAG=v0.3.0` in `.env`.
+For routine upgrades, pin `JANOSIK_TAG` in `.env` to the exact release and
+use its matching Compose file. Follow the [upgrade procedure](runbooks.md#upgrade).
+Check the root redirect, SPA and API readiness independently.
 
 Retention migrations add indexes for content and agent history. On an
 existing installation with a lot of data and a direct Node.js (`npm`)
@@ -624,7 +648,7 @@ defaults:
 
 `docker-compose.scale.yml` is an overlay that runs 2–4 API replicas behind one
 proxy. It is optional and does not change the single-container install. It and
-the `deploy/scale/` configs ship with the source tree at the release tag; an
+the `deploy/scale/` and `deploy/errors/` files ship with the source tree at the release tag; an
 installer-created directory that only has `docker-compose.yml` needs those
 files copied beside it (the compose paths are relative to the project root).
 For a local image build, uncomment `build: .` on both the base `app` service and
@@ -660,7 +684,7 @@ browser / agents
 - The proxy is the only published service; the replicas use the internal `app`
   alias and no host ports. `docker compose -f docker-compose.yml -f
   docker-compose.scale.yml ps` shows `…-app-1`, `…-app-2`, and so on.
-- The UI and marketing site are baked into every image; attachments and avatars
+- The application image includes the UI. Attachments and avatars
   live on the shared `janosik-uploads` volume. Static and file downloads can be
   served by any replica.
 - No sticky sessions are required. Access tokens are stateless, and an SSE
@@ -823,7 +847,7 @@ The bundled configs live in `deploy/scale/nginx-main.conf`,
   `client_body_timeout`, so a slow 25 MB body does not get 408;
 - static assets and uploads are forwarded to a replica with their existing
   `Cache-Control`/`ETag` headers preserved; nginx also caches content-hashed
-  `/_astro/` and `/app/assets/` output for 7 days in a bounded 1 GB cache,
+  `/app/assets/` output for 7 days in a bounded 1 GB cache,
   while Caddy forwards it without an extra cache;
 - the proxy's CPU/memory/nofile limits are part of the sizing table above.
 
@@ -838,9 +862,8 @@ Validate the configs without starting the stack (the syntax probes use
 throwaway nginx/Caddy containers):
 
 ```bash
+docker pull nginx:1.27-alpine && docker pull caddy:2-alpine && docker pull node:24-alpine
 npm run deploy:test
-# optional, for the syntax containers:
-docker pull nginx:1.27-alpine && docker pull caddy:2-alpine
 ```
 
 For a live end-to-end check of cross-replica SSE (Linux Docker host; the cheap
@@ -923,14 +946,9 @@ docker compose up -d --wait --no-deps log-journal
 docker compose up -d --wait app  # the base stack publishes app on PORT again
 ```
 
-If a release is bad, set `JANOSIK_TAG=<previous version>` in `.env`. Run
-`docker compose pull app` and `docker compose up -d --wait app` for the base
-stack. With the scale overlay, run `$COMPOSE pull app migrate` and
-`$COMPOSE up -d --wait proxy`. If the target image predates the log collector,
-stop it with `docker compose stop log-journal` and keep its volume. For supported
-tags, restart the collector separately with `docker compose up -d --no-deps log-journal`.
-Database migrations are forward only. Restore the matching backup if the rollback
-also requires a schema rollback.
+Use the [rollback procedure](runbooks.md#upgrade-rollback) to restore the
+matching image, configuration and compatible data. Keep traffic paused while
+switching replicas and reloading the proxy.
 
 #### Multi-host limits
 
@@ -944,13 +962,12 @@ container that becomes unhealthy until it is removed or the proxy is reloaded.
 
 ### Backup, restore and rollback
 
-Janosik does not create or verify server backups. A board export omits uploads.
-For a consistent `pg_dump` and uploads pair, an isolated restore drill, and
-rollback with the matching image and configuration, follow the
-[operations runbook](../site/src/content/docs/docs/runbooks.md). The
-[agent launch guide](../site/src/content/docs/docs/agent-launch.md) includes
-the administrator and developer scenarios, checklist and upgrade notes
-([Russian](../site/src/content/docs/ru/docs/agent-launch.md)).
+Pause writers before copying PostgreSQL, uploads, journal segments and
+configuration. Board exports omit uploaded files. Follow the
+[operations runbook](runbooks.md) to verify a complete backup set, rehearse
+recovery in isolation and restore the previous release. Run the
+[agent launch checklist](agent-launch.md) ([Русский](agent-launch.ru.md))
+before enabling agent writes again.
 
 ### Stop / uninstall
 
@@ -1036,10 +1053,9 @@ Compose file from its tag. CI publishes `ghcr.io/vitalytolstik/janosik:<tag>`
 and `:latest` for a stable `vX.Y.Z` tag, after the verification and Docker
 smoke jobs pass. A tag alone does not create a GitHub Release.
 
-1. Choose the release version and update the root `package.json` and root
-   entries in `package-lock.json` together (for example, `npm version 0.1.2
-   --no-git-tag-version --workspaces=false`). The documentation header reads
-   this version. Update release notes and examples as appropriate.
+1. Prepare the version, contracts, release notes and operator checks using
+   the [release handoff](runbooks.md#release-handoff). The website has a
+   separate build and records which product release its guides describe.
 2. Merge and verify the changes, then push the matching `vX.Y.Z` tag from that
    commit. CI checks the tag against the root version and lockfile before it
    publishes images. Wait for both architectures.

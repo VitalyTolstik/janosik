@@ -14,9 +14,8 @@ npx playwright install --with-deps chromium
 
 ## CI and reruns
 
-PRs with only Markdown changes under `docs/` or
-`site/src/content/docs/` run site validation and a browser smoke test against
-Astro preview. Other PRs, pushes to main, and release tags run the full
+PRs that only edit Markdown under `docs/` run static and API contract checks.
+Other PRs, pushes to main, and release tags run the full
 pipeline. The `verify`, `browser-e2e`, and `browser-e2e-admin` check names
 are stable in both paths. The scope was classified against the PR base before
 tests start.
@@ -324,60 +323,17 @@ serial and one-off, and every destructive change is restored in `finally`.
 `QUEUES_DASHBOARD=true` and start Redis; the owner opens Bull Board, the
 operator sees the button disabled.
 
-`tests/site/` covers the public marketing site. The landing checks the hero,
-every section heading, the feature rows and an expandable FAQ answer; pricing
-checks the plan cards with prices and limits, the comparison table, both plan
-CTAs and the closing CTA. Navigation covers the header and footer links to
-home, pricing and documentation (including the home features anchor, the
-self-hosting guide, external project URLs and browser Back), while the CTA
-suite clicks Sign in, Create account, hero and pricing links and verifies that
-the app really opens its login or registration screen under the `/app/` base,
-with the Russian `?lng=ru` handoff. Language tests switch home and pricing
-between English and Russian in place and check `<html lang>`, translated
-content and hreflang alternates. The theme tests toggle light/dark, survive a
-reload, follow the system colour scheme until the visitor chooses, and carry
-the shared `starlight-theme` choice into the documentation; the dual-language
-404 page gets its own theme test. SEO tests assert title, description,
-canonical, hreflang, Open Graph, Twitter and JSON-LD on the home, pricing, RU
-and 404 pages, plus sitemap.xml, robots.txt, llms.txt, pricing.md and the
-social cards. A mobile test checks 375px and the 720–879px tablet range (no
-horizontal overflow, both auth CTAs reachable), analytics tests check the
-delegated `dataLayer` event, Do Not Track and the CSP allow-list for the
-optional Plausible script, and reduced-motion/accessibility tests cover paused
-clips, the skip link, landmarks and visible focus. The 404 tests verify the
-status, English and Russian copy, the docs link, language switch and noindex.
-The site is public, so these tests need no account, fixture or API setup.
-Against a built deployment, `tests/site/deployment.spec.ts` checks GET and HEAD
-redirects for bare directories. Set `E2E_SITE_URL` and `E2E_APP_URL` to the nginx
-or Node origins to run the same check against either server.
+`tests/app/deployment.spec.ts` checks GET and HEAD redirects, sign-in and
+registration in both languages on the deployed app base. The Help menu
+documentation link is tested in `tests/app/auth/documentation.spec.ts`.
+See [the migration table](../scripts/ci/README.md) for the separate website
+and documentation browser suites.
 
-`tests/docs/` covers the Starlight documentation under `/docs/` and
-`/ru/docs/`: all documentation pages in both locales (status, `<html lang>`, one
-H1, title, description and canonical), a full crawl of every internal link and
-`#fragment` across those pages, the landing and the five sidebar groups,
-Pagefind search (header button and Ctrl/Cmd+K, English and Russian indexes,
-opening a result, keyboard navigation and focus return, empty query, no matches
-and a recoverable bundle failure), code-block copy, tables, heading anchors,
-the table of contents and the version badge, previous/next pagination,
-language switching across user-guide, admin and API sections, docs SEO
-(canonical, hreflang, docs social card), the localized 404 for unknown docs
-paths, mobile search/sidebar and skip-link/landmark/keyboard basics. Explicit
-and automatic theme persistence between the docs and the marketing site
-(including after reload) and the site ↔ docs ↔ app links (header/footer
-«Docs», the docs brand, the docs app entry point and the app Help menu) are
-covered too. Most tests need no account; the app Help entry point signs in
-with its own isolated account. Run just this set with
-`npm run test:docker -w e2e -- tests/docs`.
-
-To use already-running development servers instead, provide the site and app
-URLs separately; point the app URL at the dev server root, not `/app/`. The
-marketing CTAs must point at the same dev app, so start the site with
-`PUBLIC_APP_URL` as well — otherwise it builds `/app/` links for the self-host
-image and the CTA tests land on the site's 404:
+For a development server set `E2E_INSTANCE_URL` to the isolated API origin
+and `E2E_APP_URL` to the app base (including the trailing slash).
 
 ```bash
-PUBLIC_APP_URL=http://localhost:5173 npm run dev:site
-E2E_SITE_URL=http://localhost:4321/ E2E_APP_URL=http://localhost:5173/ npm run test:e2e
+E2E_INSTANCE_URL=http://127.0.0.1:4300/ E2E_APP_URL=http://localhost:5173/ npm run test:e2e
 ```
 
 The dev servers need an API and suitable isolated data. Set `E2E_MAIL_URL` for

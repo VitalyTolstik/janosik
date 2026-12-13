@@ -477,7 +477,9 @@ Each MCP session supplies its own personal API key; this process never starts
 with one shared token. The stdio server remains the desktop-client transport.
 
 Environment:
-  JANOSIK_URL                         Instance origin (required)
+  JANOSIK_URL                         API origin (required)
+  JANOSIK_PUBLIC_ORIGIN               Browser origin for share links (defaults to JANOSIK_URL)
+  JANOSIK_APP_BASE                    App sub-path for links (default none, e.g. /app)
   JANOSIK_MCP_HTTP_HOST               Bind host (default 127.0.0.1)
   JANOSIK_MCP_HTTP_PORT               Bind port (default ${DEFAULT_HTTP_PORT})
   JANOSIK_MCP_HTTP_PATH               MCP endpoint (default ${DEFAULT_PATH})

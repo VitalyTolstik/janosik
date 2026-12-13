@@ -1234,8 +1234,8 @@ export class FakeAdminServer {
           at: (action as { at?: number }).at ?? Date.now(),
         } as BoardAction);
         this.state.contentBoard = next[0];
-      } catch (error) {
-        return this.json({ message: String(error) }, 400);
+      } catch {
+        return this.json({ message: "Invalid board action" }, 400);
       }
 
       const board = this.state.contentBoard ?? current;

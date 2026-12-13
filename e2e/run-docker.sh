@@ -55,8 +55,8 @@ if ! compose up "$build_flag" --detach --wait --wait-timeout 240; then
 fi
 compose exec -T -e ADMIN_PASSWORD=e2e-master-password app \
   node /app/backend/scripts/admin-cli.cjs create --email master@e2e.example --owner
-export E2E_SITE_URL="http://127.0.0.1:$port/"
-export E2E_APP_URL="${E2E_SITE_URL}app/"
+export E2E_INSTANCE_URL="http://127.0.0.1:$port/"
+export E2E_APP_URL="${E2E_INSTANCE_URL}app/"
 export E2E_MAIL_URL="http://127.0.0.1:$mail_port/"
 export E2E_COMPOSE_PROJECT="$project"
 export E2E_MASTER_EMAIL=master@e2e.example

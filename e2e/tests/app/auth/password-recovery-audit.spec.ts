@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "../../../fixtures/auth.js";
-import { siteUrl } from "../../../helpers/urls.js";
+import { instanceUrl } from "../../../helpers/urls.js";
 
 async function expectAudit(
   admin: import("@playwright/test").APIRequestContext,
@@ -26,7 +26,7 @@ test("record recovery requests in the admin audit", async ({
   testIp,
 }) => {
   const response = await request.post(
-    new URL("api/v1/auth/password/reset/request", siteUrl).href,
+    new URL("api/v1/auth/password/reset/request", instanceUrl).href,
     { data: { email: `unknown-${randomUUID()}@example.com` } },
   );
   expect(response.status()).toBe(200);
@@ -39,7 +39,7 @@ test("record failed recovery confirmations without secrets", async ({
   testIp,
 }) => {
   const response = await request.post(
-    new URL("api/v1/auth/password/reset/confirm", siteUrl).href,
+    new URL("api/v1/auth/password/reset/confirm", instanceUrl).href,
     {
       data: {
         email: `unknown-${randomUUID()}@example.com`,
@@ -65,7 +65,7 @@ test("record recovery rate-limit violations", async ({
 }) => {
   for (let i = 0; i < 4; i++) {
     const response = await request.post(
-      new URL("api/v1/auth/password/reset/request", siteUrl).href,
+      new URL("api/v1/auth/password/reset/request", instanceUrl).href,
       { data: { email: `unknown-${randomUUID()}@example.com` } },
     );
     expect(response.status()).toBe(i < 3 ? 200 : 429);
@@ -82,7 +82,7 @@ test("record per-account recovery limits", async ({
   const user = await createUser();
   for (let i = 0; i < 2; i++) {
     const response = await request.post(
-      new URL("api/v1/auth/password/reset/request", siteUrl).href,
+      new URL("api/v1/auth/password/reset/request", instanceUrl).href,
       { data: { email: user.email } },
     );
     expect(response.status()).toBe(200);
@@ -98,14 +98,14 @@ test("record successful password recovery", async ({
 }) => {
   const user = await createUser();
   const requested = await request.post(
-    new URL("api/v1/auth/password/reset/request", siteUrl).href,
+    new URL("api/v1/auth/password/reset/request", instanceUrl).href,
     { data: { email: user.email } },
   );
   expect(requested.status()).toBe(200);
   const { waitForRecoveryCode } = await import("../../../helpers/mail.js");
   const code = await waitForRecoveryCode(request, user.email);
   const confirmed = await request.post(
-    new URL("api/v1/auth/password/reset/confirm", siteUrl).href,
+    new URL("api/v1/auth/password/reset/confirm", instanceUrl).href,
     { data: { email: user.email, code, newPassword: "new-password-123" } },
   );
   expect(confirmed.status()).toBe(200);

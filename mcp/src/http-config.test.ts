@@ -56,6 +56,26 @@ describe("loadGatewayConfig", () => {
     expect(loaded.config.allowedOrigins.size).toBe(0);
   });
 
+  it("uses the public origin only for links and keeps gateway permissions closed", () => {
+    const { config } = loadGatewayConfig({
+      JANOSIK_URL: "http://app:3000",
+      JANOSIK_PUBLIC_ORIGIN: "https://boards.example.org:8443/",
+      JANOSIK_APP_BASE: "/app/",
+    });
+    expect(config.base).toMatchObject({
+      url: "http://app:3000",
+      publicOrigin: "https://boards.example.org:8443",
+      appBase: "/app",
+      allowFs: false,
+      token: "",
+    });
+    expect(config.readinessUrl).toBe("http://app:3000/api/v1/health/ready");
+    expect(config.authValidateUrl).toBe("http://app:3000/api/v1/auth/me");
+    expect(config.allowedOrigins.size).toBe(0);
+    expect(config.base.toolsets).toEqual(new Set(DEFAULT_TOOLSETS));
+    expect(config.base.toolsets.has("shares")).toBe(false);
+  });
+
   it("parses every gateway knob without changing the stdio tool config", () => {
     const loaded = loadGatewayConfig({
       ...baseEnv,

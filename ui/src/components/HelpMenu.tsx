@@ -17,11 +17,13 @@ import {
 } from "@/components/ui/tooltip";
 import { useShortcutsHotkey } from "@/hooks/use-shortcuts-hotkey";
 import { useI18n } from "@/i18n";
-import { docsUrl } from "@/utils/docs-url";
+import { useDocsBaseUrl } from "@/hooks/use-docs-base-url";
+import { docsPageUrl } from "@/utils/docs-url";
 
 /** Shortcut + documentation rows, shared by HelpMenu and BoardMenu. */
 export function HelpMenuItems({ onShortcuts }: { onShortcuts: () => void }) {
   const { t, lang } = useI18n();
+  const docs = docsPageUrl(useDocsBaseUrl(), lang);
   return (
     <>
       <DropdownMenuItem
@@ -35,17 +37,19 @@ export function HelpMenuItems({ onShortcuts }: { onShortcuts: () => void }) {
           ?
         </kbd>
       </DropdownMenuItem>
-      <DropdownMenuItem className="max-lg:h-11" asChild>
-        <a
-          data-testid="help-docs"
-          href={docsUrl(lang)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <BookOpen className="h-4 w-4" />
-          {t("help.documentation")}
-        </a>
-      </DropdownMenuItem>
+      {docs && (
+        <DropdownMenuItem className="max-lg:h-11" asChild>
+          <a
+            data-testid="help-docs"
+            href={docs}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <BookOpen className="h-4 w-4" />
+            {t("help.documentation")}
+          </a>
+        </DropdownMenuItem>
+      )}
     </>
   );
 }

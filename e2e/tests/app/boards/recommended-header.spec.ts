@@ -6,7 +6,7 @@ import { test, expect } from "@/fixtures/board.js";
 import { login, randomIp } from "@/fixtures/auth.js";
 import { acceptInvitation, inviteMember } from "@/helpers/collaboration.js";
 import { openMembers, openShare } from "@/helpers/header.js";
-import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { appUrl, instanceUrl } from "@/helpers/urls.js";
 
 const axeSource = readFileSync(
   createRequire(import.meta.url).resolve("axe-core"),
@@ -804,7 +804,7 @@ test("People trigger stays axe-clean with a busy presence stack", async ({
     const user = await createUser();
     const ip = randomIp();
     const unauthenticated = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: { "X-Forwarded-For": ip },
     });
     let token: string;
@@ -819,7 +819,7 @@ test("People trigger stays axe-clean with a busy presence stack", async ({
     }
 
     const api = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: {
         "X-Forwarded-For": ip,
         Authorization: `Bearer ${token}`,

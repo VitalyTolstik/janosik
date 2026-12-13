@@ -792,3 +792,38 @@ describe("ApiClient", () => {
     expect(lost).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("ApiClient public configuration", () => {
+  it.each([
+    [{}, null],
+    [{ docsBaseUrl: null }, null],
+    [{ docsBaseUrl: "http://example.org/" }, null],
+    [{ docsBaseUrl: "https://example.org/help" }, "https://example.org/help/"],
+  ] as const)("keeps flags and limits for %j", async (docs, docsBaseUrl) => {
+    const flags = {
+      allowPublicShares: false,
+      allowRegistration: false,
+      limits: { boards: 8, importBytes: 15000 },
+    };
+    const fetchImpl = vi.fn(async () => json({ ...flags, ...docs }));
+    const client = new ApiClient({ baseUrl: "/api/v1", fetchImpl });
+    expect(await client.authConfig()).toEqual({ ...flags, docsBaseUrl });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/v1/auth/config",
+      expect.any(Object),
+    );
+  });
+
+  it("degrades to no links when the public configuration cannot be read", async () => {
+    const client = new ApiClient({
+      baseUrl: "/api/v1",
+      fetchImpl: async () => json({}, 403),
+    });
+    expect(await client.authConfig()).toMatchObject({
+      docsBaseUrl: null,
+      allowRegistration: true,
+      allowPublicShares: true,
+    });
+  });
+});

@@ -19,7 +19,8 @@ mkdir -p "$install_dir"
 cd "$install_dir"
 if [[ -e .env || -e docker-compose.yml ]]; then
   echo "An existing .env or docker-compose.yml was found in $install_dir; nothing was overwritten." >&2
-  echo "To restart it, run: cd $install_dir && docker compose up -d" >&2
+  echo "Restart from the existing directory with docker compose up -d." >&2
+  echo "For upgrades, follow docs/runbooks.md from the matching product release." >&2
   exit 1
 fi
 
@@ -50,6 +51,8 @@ POSTGRES_DB=janosik
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 JWT_SECRET=$(openssl rand -hex 32)
 PUBLIC_ORIGIN=http://localhost:$install_port
+# Optional HTTPS root for published guides. Empty keeps links disabled.
+DOCS_BASE_URL=
 COOKIE_SECURE=false
 APP_BIND_ADDRESS=127.0.0.1
 PORT=$install_port
@@ -73,4 +76,5 @@ echo "Janosik is ready: http://localhost:$install_port/app/"
 echo "Create the first account (one-time bootstrap without SMTP)."
 echo "Then disable open registration and ALLOW_BOOTSTRAP_USER for a shared installation."
 echo "Create the platform master with: docker compose exec app node /app/backend/scripts/admin-cli.cjs create --email you@example.com"
-echo "Configuration: $install_dir/.env. Stop with: cd $install_dir && docker compose down"
+echo "Keep $install_dir/.env and docker-compose.yml together. Back up the entire installation before upgrading."
+echo "Stop from the installation directory with docker compose down."

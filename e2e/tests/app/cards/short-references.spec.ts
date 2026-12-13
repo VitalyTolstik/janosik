@@ -5,7 +5,7 @@ import {
   archiveSearchInput,
   openArchive,
 } from "@/helpers/search.js";
-import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { appUrl, instanceUrl } from "@/helpers/urls.js";
 import { createExtraBoard, getBoard } from "@/helpers/boards.js";
 import {
   calendarDay,
@@ -98,7 +98,7 @@ test("inserts a named private link in a description and a comment", async ({
     );
     expect(created.ok()).toBe(true);
     const { token } = (await created.json()) as { token: string };
-    const publicPath = new URL("/api/v1/share/" + token, siteUrl).href;
+    const publicPath = new URL("/api/v1/share/" + token, instanceUrl).href;
     const share = await request.get(publicPath);
     expect(share.ok()).toBe(true);
     const data = (await share.json()) as {

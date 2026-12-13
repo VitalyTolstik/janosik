@@ -85,3 +85,15 @@ describe("loadAppVersion", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+it.each([
+  null,
+  [],
+  {},
+  { version: 123 },
+  { ...MANIFEST, build: " " },
+  { ...MANIFEST, commit: true },
+])("does not render a malformed manifest %j", async (data) => {
+  vi.stubGlobal("fetch", async () => jsonResponse(data));
+  expect(await loadAppVersion()).toBeNull();
+});

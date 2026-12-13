@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { test, expect } from "@/fixtures/collaboration.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 
 /**
  * W-05: a command issued through a personal API token is attributed to an
@@ -25,7 +25,7 @@ test("labels an agent actor and lists it in Agents", async ({
   expect(created.status()).toBe(201);
   const { token } = (await created.json()) as { token: string };
   const agent = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: {
       "X-Forwarded-For": testIp,
       Authorization: `Bearer ${token}`,

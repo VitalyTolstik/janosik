@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { isGuaranteedRollback } from "./rollback-certainty";
-import { createReadStream } from "node:fs";
 import {
   BadRequestException,
   ConflictException,
@@ -117,15 +116,10 @@ export function hashIdempotentRequest(value: unknown): string {
 /** SHA-256 of a streamed upload plus the non-file fields that identify it. */
 export async function hashUploadRequest(
   metadata: unknown,
-  filePath: string,
+  bytes: AsyncIterable<Uint8Array>,
 ): Promise<string> {
   const digest = createHash("sha256");
-  await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(filePath);
-    stream.on("data", (chunk) => digest.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", resolve);
-  });
+  for await (const chunk of bytes) digest.update(chunk);
   return createHash("sha256")
     .update(canonicalJson(metadata))
     .update(digest.digest("hex"))

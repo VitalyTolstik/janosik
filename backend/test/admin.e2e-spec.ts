@@ -1,3 +1,4 @@
+import { version as packageVersion } from "../package.json";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { JwtService } from "@nestjs/jwt";
@@ -4048,13 +4049,38 @@ describe("Admin API (e2e)", () => {
       expect(await badge()).toBe(1);
     });
 
+    it.each([
+      ["", null],
+      ["  ", null],
+      ["abc1234", "abc1234"],
+    ] as const)(
+      "reports the package version and deployment commit %j in observability",
+      async (commit, expected) => {
+        const previous = process.env.GIT_COMMIT;
+        try {
+          process.env.GIT_COMMIT = commit;
+          const { body } = await server()
+            .get("/api/v1/admin/observability")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .expect(200);
+          expect(body.version).toBe(packageVersion);
+          expect(body.deploy.commit).toBe(expected);
+          expect(body.deploy.startedAt).toBeGreaterThan(0);
+          expect(body.deploy.startedAt).toBeLessThanOrEqual(Date.now());
+        } finally {
+          if (previous === undefined) delete process.env.GIT_COMMIT;
+          else process.env.GIT_COMMIT = previous;
+        }
+      },
+    );
+
     it("reports runtime and database latency on the dashboard", async () => {
       const res = await server()
         .get("/api/v1/admin/metrics")
         .set("Authorization", `Bearer ${adminToken}`)
         .expect(200);
       expect(res.body.runtime).toMatchObject({
-        version: expect.any(String),
+        version: packageVersion,
         nodeEnv: "test",
       });
       expect(res.body.runtime.uptimeSec).toBeGreaterThanOrEqual(0);

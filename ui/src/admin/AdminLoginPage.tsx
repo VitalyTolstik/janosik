@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/i18n";
 import { ApiError } from "@/api/client";
-import { siteHomeUrl } from "@/utils/docs-url";
+import { devSiteHomeUrl } from "@/utils/docs-url";
 import { useAdminT } from "./admin-i18n";
 import { useAdminAuth } from "./AdminAuthContext";
 import { fieldError } from "./validation";
@@ -39,7 +39,7 @@ interface LoginError {
 export function AdminLoginPage() {
   const t = useAdminT();
   const { lang } = useI18n();
-  const siteUrl = siteHomeUrl(lang);
+  const siteUrl = devSiteHomeUrl(lang);
   const { login } = useAdminAuth();
   const { theme, setTheme } = useTheme();
   const [email, setEmail] = useState("");
@@ -198,6 +198,7 @@ export function AdminLoginPage() {
       {siteUrl ? (
         <a
           href={siteUrl}
+          referrerPolicy="no-referrer"
           data-testid="admin-login-back-to-site"
           className="absolute top-6 left-6 inline-flex min-h-11 items-center gap-1.5 rounded-md text-ui-body text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:top-2 max-md:left-2"
         >

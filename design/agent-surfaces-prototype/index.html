@@ -3059,6 +3059,11 @@ function setBoundText(name, text) {
 }
 
 function hydrateDynamicText() {
+  // Operator comments are plain text. Keep them out of the stage markup.
+  document.querySelectorAll('[data-approval-comment]').forEach((el) => {
+    const comment = approval(el.dataset.approvalComment)?.comment;
+    el.textContent = comment ? ' · “' + comment + '”' : '';
+  });
   setValueById('agents-search', state.search);
   setValueById('ac-search', state.acSearch);
   setValueById('controls-search', state.controlsSearch);
@@ -3095,6 +3100,11 @@ function renderStage() {
   } else {
     host.innerHTML = renderControls();
   }
+  // Use the selected button's actual ID, keeping data-tab out of the markup.
+  host.querySelectorAll('[role="tab"][aria-selected="true"][aria-controls]').forEach((tab) => {
+    const panel = document.getElementById(tab.getAttribute('aria-controls'));
+    if (panel && host.contains(panel)) panel.setAttribute('aria-labelledby', tab.id);
+  });
   restoreScroll();
   hydrateDynamicText();
   restoreFocus(focus);
@@ -3885,7 +3895,7 @@ function renderAgents() {
           ${globalHeader()}
           <div class="agents-grid">
             ${renderAgentsRail()}
-            <main class="agents-main" id="agents-main" role="tabpanel" aria-labelledby="agents-tab-${tab}" ${state.demoState === 'loading' ? 'aria-busy="true"' : ''}>
+            <main class="agents-main" id="agents-main" role="tabpanel" ${state.demoState === 'loading' ? 'aria-busy="true"' : ''}>
               <div class="agents-main-inner">${main}</div>
             </main>
             ${state.sheetOpen ? `<div class="sheet-scrim is-open" data-action="close-sheet"></div>` : ''}
@@ -3953,7 +3963,7 @@ function approvalDetailBody(a) {
         <div class="history-item"><span class="status-dot ok" style="margin-top:4px"></span><span><b>Requested by ${esc(a.requestedBy)}</b><span>${esc(a.requestedAt)} · risk ${esc(a.risk)} · TTL ${a.ttlMin} min</span></span></div>
         ${st === 'pending'
           ? `<div class="history-item"><span class="status-dot warn" style="margin-top:4px"></span><span><b>Waiting for a board admin</b><span>Expires ${esc(expiryLabel(a))}. A decision is one-time.</span></span></div>`
-          : `<div class="history-item"><span class="status-dot ${st === 'rejected' ? 'bad' : st === 'expired' ? 'warn' : 'ok'}" style="margin-top:4px"></span><span><b>${esc(statusLabel(st))} by ${esc(a.decidedBy || 'agent')}</b><span>${esc(a.decidedAt || '')}${a.comment ? ' · “' + esc(a.comment) + '”' : ''}</span></span></div>`}
+          : `<div class="history-item"><span class="status-dot ${st === 'rejected' ? 'bad' : st === 'expired' ? 'warn' : 'ok'}" style="margin-top:4px"></span><span><b>${esc(statusLabel(st))} by ${esc(a.decidedBy || 'agent')}</b><span>${esc(a.decidedAt || '')}<span data-approval-comment="${esc(a.id)}"></span></span></span></div>`}
         ${sy ? `<div class="history-item"><span class="status-dot ok" style="margin-top:4px"></span><span><b>Applied in ${esc(sy.id)}</b><span>${esc(sy.summary)} · approval consumed once. Rollback is conditional on preview, conflicts and retention.</span></span></div>` : ''}
       </div>
     </div>
@@ -4291,7 +4301,7 @@ function renderAgentModal() {
             <button type="button" class="ac-rail-link" data-action="section" data-section="agents">${icon('arrow-up-right')}All agents across boards</button>
           </div>
         </nav>
-        <div class="ac-content" id="ac-panel" role="tabpanel" aria-labelledby="ac-tab-${tab}">
+        <div class="ac-content" id="ac-panel" role="tabpanel">
           ${panel}
         </div>
       </div>
@@ -4567,7 +4577,7 @@ function renderSettingsModal() {
           </div>
           <div class="bs-rail-note"><b>One settings surface</b>Workflow and agent guardrails share the same shell. Members and access stay in the board dialog; API keys live in Account.</div>
         </nav>
-        <div class="bs-content" id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-${tab}">
+        <div class="bs-content" id="bs-panel" role="tabpanel">
           ${tab === 'workflow' ? renderWorkflowPlaceholder() : renderPolicySettings(dirty)}
         </div>
       </div>
@@ -5684,6 +5694,7 @@ document.addEventListener('input', (event) => {
   }
   if (target.matches('[data-limit]')) {
     const key = target.getAttribute('data-limit');
+    if (!Object.hasOwn(state.policy.limits, key)) return;
     const raw = Number(target.value);
     state.policy.limits[key] = Number.isFinite(raw) ? raw : 0;
     updateSettingsFooter();
@@ -5693,13 +5704,14 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', (event) => {
   const target = event.target;
   if (target.matches('[data-policy="destructive"]')) {
-    state.policy.destructive = target.value;
+    state.policy.destructive = target.value === 'block' ? 'block' : 'approval';
     state.focusAfterRender = target.id ? `#${target.id}` : null;
     renderStage();
     return;
   }
   if (target.matches('[data-trigger]')) {
     const key = target.getAttribute('data-trigger');
+    if (!Object.hasOwn(state.policy.triggers, key)) return;
     state.policy.triggers[key] = target.checked;
     state.focusAfterRender = target.id ? `#${target.id}` : null;
     renderStage();
@@ -5707,6 +5719,7 @@ document.addEventListener('change', (event) => {
   }
   if (target.matches('[data-limit]')) {
     const key = target.getAttribute('data-limit');
+    if (!Object.hasOwn(state.policy.limits, key)) return;
     const max = key === 'commands' ? 100 : key === 'cards' ? 50 : 240;
     const min = key === 'ttl' ? 5 : 1;
     const value = Math.max(min, Math.min(max, Number(target.value) || min));

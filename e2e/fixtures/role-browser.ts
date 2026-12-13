@@ -1,6 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { expect, loginState, randomIp, test as authTest } from "./auth.js";
-import { siteUrl } from "../helpers/urls.js";
+import { instanceUrl } from "../helpers/urls.js";
 
 type Role = "OWNER" | "ADMIN" | "MEMBER" | "VIEWER";
 type TestUser = { email: string; password: string };
@@ -30,7 +30,7 @@ export const test = authTest.extend<
         });
         try {
           const api = await playwright.request.newContext({
-            baseURL: siteUrl,
+            baseURL: instanceUrl,
             extraHTTPHeaders: {
               ...headers,
               Authorization: `Bearer ${accessToken}`,

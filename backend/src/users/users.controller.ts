@@ -41,7 +41,6 @@ import {
   StorageService,
 } from "@/attachments/storage.service";
 import type { UploadedBlob } from "@/attachments/attachments.service";
-import { tempUploadStorage } from "@/attachments/upload-storage";
 import { AgentPauseDto } from "@/agent-sessions/dto/agent-pause.dto";
 import { pickLocale } from "@/mailer/mail.types";
 import { AccountDataService } from "./account-data.service";
@@ -84,7 +83,6 @@ export class UsersController {
   @Patch("me/avatar")
   @UseInterceptors(
     FileInterceptor("file", {
-      storage: tempUploadStorage,
       limits: { files: 1, fileSize: 2_097_152 },
     }),
   )

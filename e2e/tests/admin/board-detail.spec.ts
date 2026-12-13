@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { test, expect } from "@/fixtures/admin.js";
 import type { BoardFixture } from "@/fixtures/board.js";
 import { appLink, boardLink, signInAt } from "@/helpers/navigation.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 import {
   adminPath,
   confirmAction,
@@ -49,7 +49,7 @@ async function addAcceptedMember(
   });
   expect(invited.status(), await invited.text()).toBe(201);
   const client = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
   });
   const loginResponse = await client.post("/api/v1/auth/login", { data: user });
   expect(loginResponse.ok(), await loginResponse.text()).toBeTruthy();
@@ -58,7 +58,7 @@ async function addAcceptedMember(
   };
   await client.dispose();
   const api = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { Authorization: `Bearer ${accessToken}` },
   });
   try {

@@ -19,6 +19,7 @@ const hoisted = vi.hoisted(() => ({
   listBoards: vi.fn(),
   listTokens: vi.fn(),
   me: vi.fn(),
+  authConfig: vi.fn(),
   listAgentSessions: vi.fn(),
   pauseAgentSession: vi.fn(),
   resumeAgentSession: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("@/api/client", () => {
     ApiError,
     isApiEnabled: () => true,
     api: {
+      authConfig: hoisted.authConfig,
       listBoards: hoisted.listBoards,
       listTokens: hoisted.listTokens,
       me: hoisted.me,
@@ -255,6 +257,9 @@ function renderPage(path = "/agents") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hoisted.authConfig.mockResolvedValue({
+    docsBaseUrl: "https://example.org/help/",
+  });
   hoisted.listBoards.mockResolvedValue(BOARDS);
   hoisted.listTokens.mockResolvedValue([
     { id: "token-1", name: "QA agent" },
@@ -2335,6 +2340,28 @@ describe("AgentsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["sessions", "agents-empty", "Create API key"],
+    ["attention", "agents-attention-empty", "Create API key"],
+    ["runs", "agents-runs-empty", "Clear filters"],
+  ])("keeps local actions without docs in %s", async (section, id, action) => {
+    hoisted.authConfig.mockResolvedValue({ docsBaseUrl: null });
+    hoisted.listAgentSessions.mockResolvedValue([]);
+    renderPage("/agents?section=" + section);
+    const empty = await screen.findByTestId(id);
+    expect(within(empty).getByRole("button", { name: action })).toBeVisible();
+    expect(within(empty).queryByRole("link")).toBeNull();
+  });
+
+  it("links to MCP help in the empty attention view", async () => {
+    hoisted.listAgentSessions.mockResolvedValue([]);
+    renderPage("/agents?section=attention");
+    const empty = await screen.findByTestId("agents-attention-empty");
+    const docs = await within(empty).findByRole("link", { name: "Read docs" });
+    expect(docs).toHaveAttribute("href", "https://example.org/help/docs/mcp/");
+    expect(docs).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
   it("offers API keys and documentation when there are no sessions", async () => {
     hoisted.listAgentSessions.mockResolvedValue([]);
     const open = vi.fn();
@@ -2347,7 +2374,7 @@ describe("AgentsPage", () => {
     expect(open).toHaveBeenCalledOnce();
     expect(screen.getByRole("link", { name: "Read docs" })).toHaveAttribute(
       "href",
-      expect.stringContaining("docs/"),
+      "https://example.org/help/docs/mcp/",
     );
     window.removeEventListener("janosik:open-api-keys", open);
   });

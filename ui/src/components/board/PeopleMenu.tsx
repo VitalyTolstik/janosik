@@ -173,9 +173,7 @@ export function PeopleMenu() {
             openDialog(selection);
             return;
           }
-          // Wait for the menu to release focus before the profile takes it.
-          triggerRef.current?.focus();
-          openProfile(selection.userId);
+          openProfile(selection.userId, triggerRef.current);
         }}
       >
         <DropdownMenuLabel className="text-ui-label uppercase tracking-wide text-muted-foreground">

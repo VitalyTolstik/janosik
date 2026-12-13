@@ -128,7 +128,12 @@ const GROUPS: Record<
   runs: (server, client, config) => registerRunTools(server, client, config),
   members: (server, client) => registerMemberTools(server, client),
   shares: (server, client, config) =>
-    registerShareTools(server, client, config.url, config.appBase),
+    registerShareTools(
+      server,
+      client,
+      config.publicOrigin ?? config.url,
+      config.appBase,
+    ),
   account: (server, client) => registerAccountTools(server, client),
 };
 

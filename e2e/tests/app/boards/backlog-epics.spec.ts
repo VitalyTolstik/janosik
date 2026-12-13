@@ -950,6 +950,7 @@ test("1,000 cards and 100 epics keep both ends reachable through the mixed windo
   const commands = watchCommands(page);
   await page.mouse.down();
   await page.mouse.move(childBox.x + 32, childBox.y + 26);
+  await expect(page.getByTestId("card-drag-overlay")).toBeVisible();
   await page.mouse.move(
     scrollBox.x + 120,
     scrollBox.y + scrollBox.height - 15,
@@ -959,6 +960,8 @@ test("1,000 cards and 100 epics keep both ends reachable through the mixed windo
     .poll(() => scroller.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(100);
   await page.keyboard.press("Escape");
+  // Release only after cancellation has unmounted the drag overlay.
+  await expect(page.getByTestId("card-drag-overlay")).toHaveCount(0);
   await page.mouse.up();
   await expect(page.getByTestId("card-drag-overlay")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -996,4 +999,10 @@ test("1,000 cards and 100 epics keep both ends reachable through the mixed windo
   ).toBeVisible();
   await expect(page.getByText("Scale card 1", { exact: true })).toBeVisible();
   expect(commands).toEqual([]);
+  await firstChild.click();
+  const dialog = page.getByRole("dialog", { name: "Card details" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+    "Scale card 1",
+  );
 });

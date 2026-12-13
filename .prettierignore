@@ -17,8 +17,7 @@ shared/node_modules
 *.tsbuildinfo
 opencode.json
 .astro
-site/public/favicon.svg
-site/public/og.png
+video/artifacts/
 design/board-settings-redesign/
 design/agent-surfaces-prototype/
 design/agents-surface-redesign/

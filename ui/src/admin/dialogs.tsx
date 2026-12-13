@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/api/client";
 import { useI18n } from "@/i18n";
+import { useDocsBaseUrl } from "@/hooks/use-docs-base-url";
 import { docsPageUrl } from "@/utils/docs-url";
 import {
   adminApi,
@@ -731,6 +732,31 @@ export function ResetUserPasswordDialog({
   );
 }
 
+/** The local deletion warning is required even with documentation disabled. */
+export function SnapshotNotice() {
+  const t = useAdminT();
+  const { lang } = useI18n();
+  const policy = docsPageUrl(useDocsBaseUrl(), lang, "security");
+  return (
+    <>
+      {t("admin.userDetail.delete.snapshotNotice")}
+      {policy && (
+        <>
+          {" "}
+          <a
+            className="underline"
+            href={policy}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("admin.userDetail.delete.securityPolicy")}
+          </a>
+        </>
+      )}
+    </>
+  );
+}
+
 /**
  * TASK-59 erase: the destructive twin of disable. The confirmation requires
  * typing the account's exact email, so a stray click can never erase a user.
@@ -748,7 +774,6 @@ export function DeleteUserDialog({
   returnFocus?: () => void;
 }) {
   const t = useAdminT();
-  const { lang } = useI18n();
   const toast = useToast();
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -797,11 +822,7 @@ export function DeleteUserDialog({
         <DialogHeader>
           <DialogTitle>{t("admin.userDetail.action.deleteUser")}</DialogTitle>
           <DialogDescription>
-            {t("admin.userDetail.confirm.delete.body")}{" "}
-            {t("admin.userDetail.delete.snapshotNotice")}{" "}
-            <a className="underline" href={docsPageUrl(lang, "security")}>
-              {t("admin.userDetail.delete.securityPolicy")}
-            </a>
+            {t("admin.userDetail.confirm.delete.body")} <SnapshotNotice />
           </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={submit} className="space-y-3">

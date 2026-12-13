@@ -5,7 +5,7 @@ import {
   type PlaywrightWorkerArgs,
 } from "@playwright/test";
 
-import { siteUrl } from "./urls.js";
+import { instanceUrl } from "./urls.js";
 
 /** A personal API token acting as an agent on one board (TASK-166.1). */
 export interface AgentFixture {
@@ -53,7 +53,7 @@ export async function createAgentSession(
   const { token } = (await created.json()) as { token: string };
 
   const api = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: {
       "X-Forwarded-For": testIp,
       Authorization: `Bearer ${token}`,

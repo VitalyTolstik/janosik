@@ -1,5 +1,5 @@
 import { test, expect, publicUrl } from "@/fixtures/sharing.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -56,8 +56,10 @@ test("a public attachment downloads as an attachment, not inline", async ({
   const anonymous = await browser.newContext();
   try {
     const response = await anonymous.request.get(
-      new URL(`/api/v1/share/${live.token}/attachments/${id}/content`, siteUrl)
-        .href,
+      new URL(
+        `/api/v1/share/${live.token}/attachments/${id}/content`,
+        instanceUrl,
+      ).href,
       { headers: { Accept: "*/*" } },
     );
     expect(response.status()).toBe(200);
@@ -84,7 +86,7 @@ test("unknown and revoked tokens answer 404 without leaking the board", async ({
   try {
     for (const token of [live.token, "does-not-exist"]) {
       const response = await anonymous.request.get(
-        new URL(`/api/v1/share/${token}`, siteUrl).href,
+        new URL(`/api/v1/share/${token}`, instanceUrl).href,
       );
       expect(response.status()).toBe(404);
       const text = await response.text();

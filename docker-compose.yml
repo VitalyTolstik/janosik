@@ -1,8 +1,10 @@
 # Janosik — self-host stack (TASK-38b).
 #
 # Quick start:
-#   curl -O https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docker-compose.yml
-#   curl -o .env https://raw.githubusercontent.com/VitalyTolstik/janosik/main/.env.example
+#   RELEASE=v0.3.0
+#   curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
+#   curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
+#   printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 #   # edit .env: set JWT_SECRET (openssl rand -hex 32), POSTGRES_PASSWORD and PUBLIC_ORIGIN;
 #   # for a plain-HTTP trial also set COOKIE_SECURE=false (see the app block)
 #   docker compose up -d
@@ -12,7 +14,7 @@
 #
 # Upgrade:  docker compose pull && docker compose up -d   (migrations run on boot)
 # Backup and restore (database + uploads):
-# https://github.com/VitalyTolstik/janosik/blob/main/site/src/content/docs/docs/runbooks.md
+# https://github.com/VitalyTolstik/janosik/blob/main/docs/runbooks.md
 
 # The journal volume has its own 100 MiB × 10 retention. Keep the console
 # logs of each container bounded as well for use with docker compose logs.
@@ -43,10 +45,9 @@ services:
       JANOSIK_JOURNAL_READ_TOKEN_FILE: /data/journal-auth/read/token
       JANOSIK_JOURNAL_MANAGE_TOKEN_FILE: /data/journal-auth/manage/token
       PORT: "3000"
-      # One origin for the site, the app and the API: the image serves all
-      # three. The marketing site owns `/`, the app lives under `/app/`.
+      # The root redirects to the SPA under /app/.
       STATIC_DIR: /app/public
-      SITE_DIR: /app/site
+      DOCS_BASE_URL: ${DOCS_BASE_URL:-}
       UI_BASE: /app/
       UPLOAD_DIR: /data/uploads
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
@@ -147,13 +148,13 @@ services:
       - janosik-journal-manage:/data/journal-auth/manage:ro
     # The image ships the same probe; declared here too so `docker compose ps`
     # shows the app's health alongside postgres/redis. It checks the API
-    # readiness probe and the site root (the baked marketing site).
+    # readiness probe and the SPA entry point.
     healthcheck:
       test:
         - CMD
         - node
         - -e
-        - "const p=process.env.PORT||3000;Promise.all(['/api/v1/health/ready','/'].map(u=>fetch('http://127.0.0.1:'+p+u))).then(rs=>process.exit(rs.every(r=>r.ok)?0:1)).catch(()=>process.exit(1))"
+        - "const p=process.env.PORT||3000;Promise.all(['/api/v1/health/ready','/app/'].map(u=>fetch('http://127.0.0.1:'+p+u,{redirect:'manual'}))).then(rs=>process.exit(rs.every(r=>r.status===200)?0:1)).catch(()=>process.exit(1))"
       interval: 30s
       timeout: 5s
       retries: 3
@@ -190,6 +191,7 @@ services:
     environment:
       JANOSIK_JOURNAL_MCP_TOKEN_FILE: /data/journal-auth/mcp/token
       JANOSIK_URL: http://app:3000
+      JANOSIK_PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       JANOSIK_JOURNAL_URL: http://log-journal:4318
       JANOSIK_APP_BASE: /app
       JANOSIK_MCP_HTTP_HOST: 0.0.0.0

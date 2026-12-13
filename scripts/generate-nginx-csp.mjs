@@ -3,20 +3,16 @@ import { join } from "node:path";
 import helmet from "helmet";
 import { frontendCspDirectives } from "../backend/dist/common/csp.js";
 
-const [appDir, siteDir] = process.argv.slice(2);
-if (!appDir || !siteDir) {
-  throw new Error(
-    "Usage: node scripts/generate-nginx-csp.mjs APP_DIST SITE_DIST",
-  );
+const [appDir] = process.argv.slice(2);
+if (!appDir || process.argv.length !== 3) {
+  throw new Error("Usage: node scripts/generate-nginx-csp.mjs APP_DIST");
 }
-for (const directory of [appDir, siteDir]) {
-  if (!existsSync(join(directory, "index.html"))) {
-    throw new Error(`No frontend build at ${directory}`);
-  }
+if (!existsSync(join(appDir, "index.html"))) {
+  throw new Error("No UI build at " + appDir);
 }
 const directives = {
   ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-  ...frontendCspDirectives([appDir, siteDir]),
+  ...frontendCspDirectives(appDir),
 };
 
 function policy(frameAncestors) {
@@ -26,7 +22,7 @@ function policy(frameAncestors) {
     .join(";");
 }
 
-process.stdout.write(`# Generated from the served builds and Helmet's CSP.
+process.stdout.write(`# Generated from the served UI and Helmet's CSP.
 map $upstream_http_content_security_policy $janosik_api_csp {
   "" "default-src 'none'; frame-ancestors 'none'";
   default "";

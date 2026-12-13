@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { BadRequestException } from "@nestjs/common";
 import path from "node:path";
 
 import { diskStorage } from "multer";
@@ -14,47 +16,69 @@ import { env } from "@/config/env";
  */
 
 /**
- * The blob root, resolved exactly like `StorageService` does it: a relative
+ * The blob root for both multer and StorageService. A relative
  * `UPLOAD_DIR` is anchored to the backend package, not the process cwd.
  */
-export function uploadRoot(): string {
+export function uploadRoot(root = env.UPLOAD_DIR): string {
   const base = path.join(__dirname, "..", "..");
-  const configured = env.UPLOAD_DIR.trim();
+  const configured = root.trim();
   return configured.length > 0
     ? path.resolve(base, configured)
     : path.join(base, "data", "uploads");
 }
 
-/** multer engine: stream into `<upload root>/.tmp-<uuid><ext>`. */
-export const tempUploadStorage = diskStorage({
-  destination: (_req, _file, cb) => {
-    const dir = uploadRoot();
-    mkdir(dir, { recursive: true })
-      .then(() => cb(null, dir))
-      .catch((error: unknown) => cb(error as Error, dir));
-  },
-  filename: (_req, file, cb) => {
-    // Only a short, safe extension survives from the client name; the rest of
-    // the temp name is ours (a client-supplied name must never be a path).
-    const ext = path
-      .extname(file.originalname)
-      .slice(0, 16)
-      .replace(/[^.A-Za-z0-9]/g, "");
-    cb(null, `.tmp-${randomUUID()}${ext}`);
-  },
-});
-
-/** Read at most `bytes` from the start of a file (magic-byte sniffing). */
-export async function readFilePrefix(
-  filePath: string,
-  bytes = 4096,
-): Promise<Buffer> {
-  const handle = await open(filePath, "r");
-  try {
-    const buffer = Buffer.alloc(bytes);
-    const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
+/** multer engine: stream into `<upload root>/.tmp-<uuid>`. */
+export function tempUploadStorage(dir: string) {
+  return diskStorage({
+    destination: (_req, _file, cb) => {
+      mkdir(dir, { recursive: true })
+        .then(() => cb(null, dir))
+        .catch((error: unknown) => cb(error as Error, dir));
+    },
+    // The client name is only display metadata. No part of it goes to disk.
+    filename: (_req, _file, cb) => cb(null, ".tmp-" + randomUUID()),
+  });
 }
+
+const TEMP_NAME =
+  /^\.tmp-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+/**
+ * Multer owns scratch files directly inside the configured upload directory.
+ * Reconstruct the path from the trusted root and the server UUID before any
+ * read, rename or removal. A caller never gets a general filesystem handle.
+ */
+export async function temporaryUpload(root: string, candidate: unknown) {
+  const name = typeof candidate === "string" ? path.basename(candidate) : "";
+  const invalid = () =>
+    new BadRequestException({ field: "file", message: "Invalid upload" });
+  if (!TEMP_NAME.test(name)) throw invalid();
+  const scratch = path.join(root, name);
+  if (candidate !== scratch) throw invalid();
+
+  const stats = await lstat(scratch);
+  if (!stats.isFile() || stats.nlink !== 1) throw invalid();
+  const openScratch = () =>
+    open(scratch, constants.O_RDONLY | constants.O_NOFOLLOW);
+  return {
+    /** Read a bounded prefix for type detection without buffering the body. */
+    async prefix(bytes = 4096): Promise<Buffer> {
+      const handle = await openScratch();
+      try {
+        const buffer = Buffer.alloc(bytes);
+        const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+        return buffer.subarray(0, bytesRead);
+      } finally {
+        await handle.close();
+      }
+    },
+    async stream() {
+      const handle = await openScratch();
+      return handle.createReadStream();
+    },
+    moveTo: (destination: string) => rename(scratch, destination),
+    remove: () => rm(scratch, { force: true }),
+  };
+}
+
+export type TemporaryUpload = Awaited<ReturnType<typeof temporaryUpload>>;

@@ -33,6 +33,10 @@ describe("MCP gateway container wiring", () => {
     const block = compose.slice(start, end);
     expect(block).toContain('profiles: ["mcp"]');
     expect(block).toContain("JANOSIK_URL: http://app:3000");
+    expect(block).toContain(
+      "JANOSIK_PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}",
+    );
+    expect(block).toContain("JANOSIK_APP_BASE: /app");
     expect(block).toContain("JANOSIK_MCP_HTTP_HOST: 0.0.0.0");
     expect(block).toContain('JANOSIK_MCP_HTTP_PORT: "8080"');
     expect(block).toContain("JANOSIK_MCP_HTTP_MAX_SESSIONS");

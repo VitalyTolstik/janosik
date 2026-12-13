@@ -84,14 +84,15 @@ test("filters by an exact creation day and retires the relative window", async (
   await popover
     .locator(`button[data-day="${today.toLocaleDateString("en-US")}"]`)
     .click();
-  await closeFilters(page);
-
-  await expectCardTitles(page, ["Today task"]);
   const formatted = today.toLocaleDateString("en-US", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
+  await expect(popover.getByRole("radio", { name: formatted })).toBeFocused();
+  await closeFilters(page);
+
+  await expectCardTitles(page, ["Today task"]);
   await expect(
     filterExtras(page).getByText(formatted, { exact: true }),
   ).toBeVisible();

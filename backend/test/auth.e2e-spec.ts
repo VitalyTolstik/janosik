@@ -1,3 +1,4 @@
+import { version as packageVersion } from "../package.json";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { createHash } from "node:crypto";
@@ -94,7 +95,7 @@ describe("Auth API (e2e)", () => {
       // TASK-166 identity surface: a browser session has no PAT.
       token: null,
       session: null,
-      server: { version: expect.any(String), apiVersion: "1" },
+      server: { version: packageVersion, apiVersion: "1" },
     });
   });
 

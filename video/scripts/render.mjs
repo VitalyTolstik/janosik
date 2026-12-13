@@ -1,4 +1,4 @@
-// Renders every registered composition to the marketing site's media folder:
+// Renders every registered composition to the media export folder:
 // for each clip and each theme, an mp4 (H.264), a webm (VP8) and a JPEG poster.
 // Bundling happens once and is reused across all renders.
 //
@@ -17,7 +17,9 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const videoDir = resolve(here, "..");
-const outDir = resolve(videoDir, "../site/public/media");
+const outDir = resolve(
+  process.env.MEDIA ?? resolve(videoDir, "artifacts/media"),
+);
 mkdirSync(outDir, { recursive: true });
 
 // `slug` is the file name the site imports; `id` is the composition id; `poster`

@@ -62,7 +62,7 @@ jobs:
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           if [[ "$docs_only" == true ]]; then
-            echo "Documentation-only PR. Running site checks and docs browser smoke tests." >> "$GITHUB_STEP_SUMMARY"
+            echo "Documentation-only PR. Running product static checks and OpenAPI contracts." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Running the full CI pipeline." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -112,6 +112,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Export a reproducible snapshot for the documentation repository
+        run: npm run docs:export -- "$RUNNER_TEMP/docs-snapshot"
+
       - name: Log journal tests
         if: needs.ci-scope.outputs.docs_only != 'true'
         run: node --test log-journal/*.test.mjs
@@ -127,20 +130,7 @@ jobs:
         run: npm run build -w ui
 
       - name: CI scope tests
-        run: node --test scripts/ci/docs-only.test.mjs scripts/ci/journal-report.test.mjs e2e/quarantine.test.mjs
-
-      - name: Site tests
-        run: npm run test -w site
-
-      # `astro check` type-checks the `.astro` components (the marketing
-      # shell, layouts, SEO head); `astro build` alone does not.
-      - name: Site type-check (astro check)
-        run: npm run check -w site
-
-      - name: Build (site)
-        run: |
-          npm run build -w site
-          node scripts/check-built-docs-version.mjs
+        run: node --test scripts/ci/*.test.mjs e2e/quarantine.test.mjs
 
       - name: OpenAPI contract
         run: |
@@ -429,7 +419,7 @@ jobs:
 
   browser-e2e:
     if: always()
-    needs: [ci-scope, browser-e2e-shard, browser-e2e-no-mail, browser-e2e-docs]
+    needs: [ci-scope, browser-e2e-shard, browser-e2e-no-mail]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -443,40 +433,12 @@ jobs:
             .["ci-scope"].result == "success" and
             (if $docs == "true" then
                 .["browser-e2e-shard"].result == "skipped" and
-                .["browser-e2e-no-mail"].result == "skipped" and
-                .["browser-e2e-docs"].result == "success"
+                .["browser-e2e-no-mail"].result == "skipped"
               else
                 .["browser-e2e-shard"].result == "success" and
-                .["browser-e2e-no-mail"].result == "success" and
-                .["browser-e2e-docs"].result == "skipped"
+                .["browser-e2e-no-mail"].result == "success"
               end)
           ' <<< "$NEEDS"
-
-  browser-e2e-docs:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Install Chromium
-        run: bash scripts/ci/install-chromium.sh
-      - name: Check docs in Chromium
-        run: bash scripts/ci/test-docs-browser.sh
-      - name: Upload docs browser report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: docs-browser-report
-          path: |
-            e2e/playwright-report/
-            e2e/test-results/
-          if-no-files-found: ignore
 
   browser-e2e-quarantine:
     if: github.event_name == 'schedule' || inputs.nightly_e2e
@@ -649,7 +611,7 @@ jobs:
           if-no-files-found: ignore
 
   # The master panel has its own disposable stacks: global settings are
-  # destructive and must never touch the app/site/docs run above.
+  # destructive and must never touch the app run above.
   browser-e2e-admin:
     if: always()
     needs: [ci-scope, browser-e2e-admin-core, browser-e2e-admin-global]
@@ -799,7 +761,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: janosik-clips
-          path: site/public/media/*
+          path: video/artifacts/media/*
           if-no-files-found: error
 
   # Publish the self-host image to GitHub Container Registry on a version tag
@@ -823,11 +785,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Read product version
+        id: product
+        run: echo "version=$(jq -er .version package.json)" >> "$GITHUB_OUTPUT"
       - name: Build image (no push)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            APP_VERSION=${{ steps.product.outputs.version }}
           push: false
           load: true
           tags: janosik-selfhost-local:codex
@@ -839,11 +807,15 @@ jobs:
           context: .
           file: mcp/Dockerfile
           platforms: linux/${{ matrix.arch }}
+          build-args: |
+            APP_VERSION=${{ steps.product.outputs.version }}
           push: false
           load: true
           tags: janosik-mcp-local:test
           cache-from: type=gha,scope=janosik-mcp-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=janosik-mcp-${{ matrix.arch }}
+      - name: Verify image labels, built app and MCP package versions
+        run: bash scripts/ci/check-images.sh janosik-selfhost-local:codex janosik-mcp-local:test "$GITHUB_SHA"
       - name: Smoke test MCP gateway container
         run: |
           set -euo pipefail
@@ -896,9 +868,24 @@ jobs:
         run: bash scripts/self-host-smoke.sh
 
   publish-images:
-    if: startsWith(github.ref, 'refs/tags/v')
-    # Never ship an image the test suite rejected.
-    needs: [verify, docker, browser-e2e]
+    needs:
+      [
+        verify,
+        browser-e2e,
+        browser-e2e-admin,
+        security-contract,
+        deploy-config,
+        docker,
+      ]
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.verify.result == 'success' &&
+      needs.browser-e2e.result == 'success' &&
+      needs.browser-e2e-admin.result == 'success' &&
+      needs.security-contract.result == 'success' &&
+      needs.deploy-config.result == 'success' &&
+      needs.docker.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -961,8 +948,11 @@ jobs:
           cache-to: type=gha,mode=max,scope=janosik-mcp-${{ matrix.arch }}
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: [publish-images]
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.publish-images.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -977,14 +967,16 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image metadata
         id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/vitalytolstik/janosik
-          # `latest` follows stable releases only: a pre-release tag such as
-          # v1.2.0-rc.1 (a `-` in the name) publishes its own tag alone.
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+        shell: bash
+        run: |
+          {
+            echo 'tags<<EOF'
+            echo "ghcr.io/vitalytolstik/janosik:${GITHUB_REF_NAME}"
+            if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+              echo 'ghcr.io/vitalytolstik/janosik:latest'
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Publish multi-platform manifest
         env:
@@ -1016,8 +1008,16 @@ jobs:
   # Publishing and the registry's GitHub OIDC — so there is no long-lived
   # token to leak. Never publish a build the suite rejected (`needs`).
   mcp-publish:
-    if: startsWith(github.ref, 'refs/tags/mcp-v')
-    needs: [verify, browser-e2e]
+    needs:
+      [verify, browser-e2e, browser-e2e-admin, security-contract, deploy-config]
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/mcp-v') &&
+      needs.verify.result == 'success' &&
+      needs.browser-e2e.result == 'success' &&
+      needs.browser-e2e-admin.result == 'success' &&
+      needs.security-contract.result == 'success' &&
+      needs.deploy-config.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1065,7 +1065,9 @@ jobs:
           if npm view "@janosik/mcp@${version}" version >/dev/null 2>&1; then
             echo "@janosik/mcp@${version} is already on npm — skipping publish."
           else
-            npm publish -w mcp --access public --provenance
+            tag=()
+            if [[ "$version" == *-* ]]; then tag=(--tag next); fi
+            npm publish -w mcp --access public --provenance "${tag[@]}"
           fi
 
       - name: Install mcp-publisher

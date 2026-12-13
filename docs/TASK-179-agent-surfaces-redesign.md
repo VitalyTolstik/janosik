@@ -347,7 +347,7 @@ Three clear layers:
 - Remove old duplicate entry/route code; do not delete working deep links.
 - EN/RU docs: `/agents`, modal Inbox/Live/Runs, Board Settings → Agents &
   automation, permissions, URL/deep links.
-  → [`site/.../user-guide/agents.md`](../site/src/content/docs/docs/user-guide/agents.md)
+  → [Agent launch guide](agent-launch.md)
   and its RU counterpart.
 - CHANGELOG; ROADMAP status.
 - Test matrix (see §7); visual acceptance with tracked prototype.

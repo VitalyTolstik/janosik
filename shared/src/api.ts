@@ -1787,6 +1787,8 @@ export interface AuthConfigResponse {
   allowRegistration: boolean;
   /** False when public read-only board links are disabled. */
   allowPublicShares: boolean;
+  /** Optional HTTPS root for external documentation, including its path prefix. */
+  docsBaseUrl: string | null;
   /**
    * TASK-166 runtime limits. `boards: null` means unlimited (the default in
    * server mode); a positive number is an operator safety cap. `importBytes`

@@ -37,7 +37,6 @@ import { useToast } from "@/components/Toast";
 import { ApiError } from "@/api/client";
 import { cn } from "@/lib/utils";
 import { appPath } from "@/utils/app-path";
-import { docsPageUrl } from "@/utils/docs-url";
 import { adminApi } from "./admin-client";
 import { AdminCommentHistoryButton } from "./CommentHistoryDialog";
 import { readReturnTo } from "./admin-navigation";
@@ -48,6 +47,7 @@ import {
   DeleteUserDialog,
   PromoteUserDialog,
   ResetUserPasswordDialog,
+  SnapshotNotice,
 } from "./dialogs";
 import { exportUser, impersonateUser } from "./user-actions";
 import {
@@ -971,11 +971,7 @@ export function UserDetailPage() {
               </h2>
               <div className="rounded-lg border border-danger/25 bg-danger/5 px-3 py-2.5 text-ui-meta leading-5 text-muted-foreground">
                 <p>
-                  {t("admin.userDetail.overview.dangerHint")}{" "}
-                  {t("admin.userDetail.delete.snapshotNotice")}{" "}
-                  <a className="underline" href={docsPageUrl(lang, "security")}>
-                    {t("admin.userDetail.delete.securityPolicy")}
-                  </a>
+                  {t("admin.userDetail.overview.dangerHint")} <SnapshotNotice />
                 </p>
                 {isOwner ? (
                   <Button

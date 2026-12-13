@@ -18,15 +18,14 @@ A self-hosted **Kanban board for teams and AI agents**. Server mode provides acc
 
 ## Repository layout — the workspaces
 
-This is an **npm workspaces monorepo** with one root lockfile. `ui`, `shared` and `backend` make up the application; `brand`, `site`, `video`, `mcp` and `skills` support its design system, website, media and agent integrations; `e2e` holds the Playwright browser suite and its isolated Docker runner. Install dependencies once with `npm install` from the repository root.
+This is an **npm workspaces monorepo** with one root lockfile. `ui`, `shared` and `backend` make up the application; `brand`, `video`, `mcp` and `skills` support its design system, media and agent integrations; `e2e` holds the Playwright browser suite and its isolated Docker runner. Install dependencies once with `npm install` from the repository root.
 
 | Workspace | npm name | What it is | How it runs |
 | --- | --- | --- | --- |
 | **`ui/`** | `@janosik/ui` | The **frontend**: the whole single-page app — board/calendar/table/watch views, drag & drop, card dialog, search, settings, i18n, PWA service worker, the login screen and the master panel. It talks to the backend over `fetch`. | Vite dev server (`npm run dev`, master panel at `/admin`) or static files from `ui/dist` (master panel at `/app/admin` in the self-host image) |
 | **`shared/`** | `@janosik/shared` | A **TypeScript library with no build step and no runtime of its own**: the domain model (`Board`/`Column`/`Card`/`Label`/`Epic`), the pure `boardReducer` (the single implementation of every board operation), its inverse for undo, command validation, export/import serialization, storage keys — plus the **typed API contracts** (user and admin DTOs). | Nothing to run. `ui` and `backend` import its `.ts` sources directly through aliases, so client and server literally share the same types and the same reducer logic |
 | **`backend/`** | `@janosik/backend` | The **server**: a NestJS API on PostgreSQL — auth (JWT + refresh rotation + argon2id), boards/members, the command log that persists UI actions, comments/activity, and the isolated master-admin contour (`/api/v1/admin/*`). | Node process (`npm run build:backend` + `npm run start -w backend`); dev DB via Docker Compose |
-| **`brand/`** | `@janosik/brand` | Shared brand assets and design tokens. | Imported by the UI and site; has its own tests and lint script. |
-| **`site/`** | `@janosik/site` | Astro marketing site and Starlight documentation, with English and Russian content. | `npm run dev:site` or `npm run build:site`. |
+| **`brand/`** | `@janosik/brand` | Shared brand assets and design tokens. | Imported by the UI. The documentation export includes a versioned subset. |
 | **`video/`** | `@janosik/video` | Remotion scenes and scripts for recording and rendering product clips. | `npm run studio -w video` or `npm run render -w video`. |
 | **`mcp/`** | `@janosik/mcp` | MCP server (87 tools in 16 groups) for boards, epics, cards, sessions, plans, approvals and runs, over stdio or Streamable HTTP, through scoped API keys. | `npm run dev -w mcp`, or use the published `@janosik/mcp` 0.6.0 package. |
 
@@ -56,7 +55,7 @@ janosik/                        # npm workspaces root (one package-lock.json)
 │  ├─ docker-compose.yml        # dev PostgreSQL 16 (janosik + janosik_test)
 │  └─ .env.example
 ├─ brand/                       # @janosik/brand — shared brand assets and tokens
-├─ site/                        # @janosik/site — marketing site and documentation
+├─ contracts/openapi.yaml      # canonical REST contract
 ├─ video/                       # @janosik/video — product demo clips
 ├─ mcp/                         # @janosik/mcp — the MCP server: the board as agent tools
 │  ├─ src/                      # client + 16 tool groups (87 tools), epics, sessions, toolset gating
@@ -88,7 +87,7 @@ janosik/                        # npm workspaces root (one package-lock.json)
 - **Card density** — a `Simplify design` toggle switches every card to a compact one-line tile (title, label dots, blocked marker, checklist progress, priority and assignee) with far fewer elements; the full face stays one click away in the card dialog.
 - **Drag & drop** — move cards within/between columns and reorder columns (`@dnd-kit`), inline Trello-style "+" zones, keyboard sensor and drag overlay.
 - **Rich card content** — WYSIWYG description (MDXEditor) that is the card's document (up to 64k characters), checklists with progress badges (items up to 500 characters), due dates with overdue/soon badges, color/gradient covers, 14-color labels, and a machine-readable acceptance-criteria / definition-of-done contract that agents write over MCP and board members can edit in the card dialog.
-- **Attachments** — paste files into descriptions or add them directly; description uploads follow edits and undo/redo. Video uploads can be processed in the background for browser playback; see the [card guide](./site/src/content/docs/docs/user-guide/cards.md#attachments) for limits and retention.
+- **Attachments** — paste files into descriptions or add them directly; description uploads follow edits and undo/redo. Video uploads can be processed in the background for browser playback.
 - **Card & board archive** — Trello-style archiving with restore (WIP-aware), plus retention-based soft delete and a `Recently deleted` restore view; board archive with admin restore.
 - **Multi-boards** — switcher, create (blank, from a template or an example board), rename/archive/delete, deep links `/board/:id`, global search across boards with snippets.
 - **Search & filters** — by title/description/labels/epic, label ANY/ALL matching, due status, creation date; hotkeys `/` and `Ctrl/Cmd+K`, match counter.
@@ -100,7 +99,7 @@ janosik/                        # npm workspaces root (one package-lock.json)
 - **Server mode** — sign in to work with boards stored in PostgreSQL. The UI applies edits optimistically and sends each one through the command log (`POST /boards/:id/commands`); rejected edits roll back with a message. Per-entity version checks protect typed text from a stale undo. A request already in flight can finish during a reload. The no-API local-only mode is used by unit tests; development and production builds require the API.
 - **Realtime** — a `GET /boards/:id/events` SSE stream carries every committed command (`{type, seq, action, actorId}`) and the client replays foreign actions through the very same reducer. Edits appear in other browsers with no reload; a dropped stream resumes exactly where it stopped (`?since=`) and window focus remains the fallback. Your own commands are never applied twice, and a stale undo still refuses to clobber someone else's text.
 - **Shared boards** — a **Members (N)** dialog in the header: admins invite by email, switch roles (`ADMIN`/`MEMBER`/`VIEWER`), bound a viewer's access with an expiry date ("access expired" badge) and remove members — the last admin can never be demoted or removed. Invitations are **opt-in**: the invitee gets a badge on the header bell and accepts or declines there; nothing is shared until they accept. Everyone else sees the same member list read-only, and a `VIEWER` gets a genuinely read-only board: no drag, no composers, no menus, no inline editors, a read-only card dialog — while the server independently answers 403 to every mutation.
-- **Personal inbox** — the header bell and the full `/inbox` page share one attention queue with All, Mentions, Invitations, Approvals and System tabs. Only explicit `@` mentions from comments notify; rows show the actor, card, board and an `@You` excerpt, and lifecycle tags for deleted cards or archived boards. Invitations are decisions (accept/decline) rather than read/unread rows, approval decisions stay in **Agents → Attention**, and `Account → Profile` separates attention e-mail, mention e-mail and scheduled digests. The bell and `/inbox` subscribe to a session-only `GET /users/me/events` SSE stream with a focus/30-second snapshot fallback; see the [collaboration guide](./site/src/content/docs/docs/user-guide/collaboration.md#attention-inbox).
+- **Personal inbox** — the header bell and the full `/inbox` page share one attention queue with All, Mentions, Invitations, Approvals and System tabs. Only explicit `@` mentions from comments notify; rows show the actor, card, board and an `@You` excerpt, and lifecycle tags for deleted cards or archived boards. Invitations are decisions (accept/decline) rather than read/unread rows, approval decisions stay in **Agents → Attention**, and `Account → Profile` separates attention e-mail, mention e-mail and scheduled digests. The bell and `/inbox` subscribe to a session-only `GET /users/me/events` SSE stream with a focus/30-second snapshot fallback.
 - **Master panel** — a separate `/app/admin` area for the platform operator: metrics, all users and boards, board epics with progress/health and safe cleanup, command log, audit trail and moderation (block a user and their sessions die instantly, revoke API tokens, archive/soft-delete a board, create accounts with a one-time password). Master accounts live outside the user table, have their own login, cookie and JWT audience, and are created only by the server CLI (`npm run admin:create -w backend`); `OWNER` can add more masters, `OPERATOR` cannot. Panel tables are **schema-first**: columns are named after Prisma fields (`Board.id`, `BoardMember.userId`, `Card.columnId`, `Comment.authorId`, …), foreign keys are shown as copyable IDs (title/email only as a caption) and search matches those IDs — a row can be traced to its parents even when names are not unique.
 - **AI agents (MCP + skill)** — `@janosik/mcp` 0.6.0 gives compatible clients (Claude, Cursor, VS Code, opencode and Codex) 87 tools in 16 groups through a personal API key: boards, epics, cards, checklists, comments, plans, approvals, runs, agent sessions and more. The same package ships a shared Streamable HTTP gateway for agent fleets, and operators can require a live agent session for API-token writes. The `janosik` skill provides workflow guidance: claim a card under a temporary lease, keep its description, checklist and comments structured, check the workflow gates and return blocked work with evidence. Keys can be scoped to one board, made read-only and rate-limited. Commands retain actor attribution, history and undo. See [Drive it from an AI agent](#drive-it-from-an-ai-agent-mcp--skill).
 - **Performance & scale** — the board read model serves a summary plus paged card detail with ETag/304 and gzip/Brotli, an aggregate cache absorbs repeated reads, the Backlog virtualizes mixed epic/card rows, and the editor and calendar load on demand. For larger installations, `docker-compose.scale.yml` runs 2–4 API replicas behind the bundled nginx/Caddy overlays with SSE resume and shared Redis budgets. Performance measurements and their test conditions are recorded in [docs/PERF-BASELINE.md](./docs/PERF-BASELINE.md).
@@ -129,11 +128,11 @@ janosik/                        # npm workspaces root (one package-lock.json)
 | Fonts | `@fontsource/space-grotesk` (self-hosted, no CDN) |
 | Shared | `@janosik/shared` — domain model, reducer + inverse, validation, DTO contracts (imported as TS source, no build step) |
 | Backend | NestJS 11, Prisma 6, PostgreSQL 16, JWT (`@nestjs/jwt`) + refresh rotation, argon2id, helmet, rate limiting |
-| Tests | Vitest + React Testing Library (UI, shared, brand, site and MCP); Jest + Supertest (backend unit and API end-to-end tests against PostgreSQL); Playwright + Google Chrome for the browser suite |
+| Tests | Vitest + React Testing Library (UI, shared, brand and MCP); Jest + Supertest (backend unit and API end-to-end tests against PostgreSQL); Playwright + Google Chrome for the browser suite |
 | Agent protocol | MCP over stdio or Streamable HTTP (`@janosik/mcp` 0.6.0, 87 tools in 16 groups) |
 
 Browser E2E uses Playwright with Google Chrome and an isolated self-host stack,
-sharded across eight CI jobs (board, admin, no-mail, security). See
+split across eight application shards with separate admin, no-mail and security checks. See
 [e2e/README.md](./e2e/README.md) for setup and commands.
 
 ---
@@ -167,6 +166,12 @@ npm run start -w backend
 npm run dev
 ```
 
+To preview the standalone site alongside Vite, start the site separately and
+run `VITE_DEV_SITE_PORT=4321 npm run dev` in the app repository. On a loopback
+host this enables localized links back to the site on both sign-in screens.
+Help links use this port when the API has no configured documentation URL.
+Production builds ignore the development port and use only `DOCS_BASE_URL`.
+
 With the default `backend/.env.example` configuration (no SMTP or bootstrap),
 self-service password registration is unavailable. From the repository root
 run `npm run admin:create -w backend -- --email me@example.com` to create the
@@ -177,27 +182,12 @@ an address you control. Then sign in with the board account at
 
 > **Local-only / no-API build.** The app can also render with no backend — that is the in-browser mode the **unit tests** use (`MODE=test`), with the seeded "Product Launch" board in `localStorage`. The `npm run dev` / `npm run build` builds are **not** that mode: they always talk to the API and show the login screen, so "just look at the demo board, no login" is not available from the dev server.
 
-### Marketing site (Astro) — dev
+### Optional documentation (unreleased)
 
-The marketing site and docs live in `site/` (Astro + Starlight) and run on their own dev server:
-
-```bash
-npm run dev:site                 # Astro dev server, default port 4321
-```
-
-In dev the app is **not** served under `/app/` on the site — that path belongs to the **self-host image**, where one server serves the site at `/` and the app at `/app/`. So the site's "Sign in" / "Create account" CTAs must be pointed at the UI dev server, otherwise they 404:
-
-```bash
-PUBLIC_APP_URL=http://localhost:5173 npm run dev:site
-```
-
-The reverse link — the in-app **Help → Documentation** — points at the site, so give the UI dev server `VITE_SITE_URL` (otherwise it opens `/docs/` on the UI origin and hits the not-found page):
-
-```bash
-VITE_SITE_URL=http://localhost:4321/ npm run dev
-```
-
-The self-host image sets both by serving the site at `/` and the app at `/app/` on one origin; a **split deployment** (two hosts) sets `PUBLIC_APP_URL` and `VITE_SITE_URL` to the two origins — see [docs/SELF-HOSTING.md](./docs/SELF-HOSTING.md).
+The self-host image redirects `/` to `/app/`. It works without a marketing site.
+Set `DOCS_BASE_URL` to an external HTTPS site root in the installation's `.env`
+and recreate the app service to enable help links. Clear it to hide them.
+For backup and recovery keep the [local runbook](./docs/runbooks.md) with the release.
 
 ### Enabling outgoing email for self-service signup
 
@@ -256,8 +246,10 @@ single origin.
 
 ```bash
 # 1. Grab the compose file and the env template
-curl -O https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docker-compose.yml
-curl -o .env https://raw.githubusercontent.com/VitalyTolstik/janosik/main/.env.example
+RELEASE=v0.3.0
+curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
+curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
+printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 
 # 2. Edit .env — at minimum JWT_SECRET and PUBLIC_ORIGIN:
 #    JWT_SECRET=$(openssl rand -hex 32), POSTGRES_PASSWORD=<strong password>
@@ -285,7 +277,7 @@ For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
 `docker compose up -d`. [First-run guide](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel)
 
 Before an upgrade, take a consistent database and uploads backup and test
-restoration. See the [operations runbook](./site/src/content/docs/docs/runbooks.md)
+restoration. See the [operations runbook](./docs/runbooks.md)
 for the full procedure and rollback; migrations run when the app starts.
 
 For an installer-created instance, check the release notes and change
@@ -299,6 +291,7 @@ Environment variables (see `.env.example` for the full annotated list):
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `JWT_SECRET` | — (required) | Access-token signing secret; `openssl rand -hex 32` |
+| `DOCS_BASE_URL` | empty | Optional HTTPS site root for help links |
 | `PUBLIC_ORIGIN` | `http://localhost:3000` | Public URL users open; builds OAuth callbacks |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `janosik` / — / `janosik` | Database credentials |
 | `COOKIE_SECURE` | `true` | `Secure` cookie flag. Keep `true` behind HTTPS (the API refuses to boot on HTTP in production); set `false` only for a plain-HTTP trial. |
@@ -323,9 +316,9 @@ For 2–4 API replicas behind the bundled nginx/Caddy proxy, use the optional
 replica are in [Scaling](./docs/SELF-HOSTING.md#scaling-streams-and-multiple-nodes).
 
 **Agent launch** — [administrator and agent developer scenarios, launch checklist
-and upgrade notes](./site/src/content/docs/docs/agent-launch.md)
-([на русском](./site/src/content/docs/ru/docs/agent-launch.md)).
-The [runbook](./site/src/content/docs/docs/runbooks.md) covers backup, isolated
+and upgrade notes](./docs/agent-launch.md)
+([на русском](./docs/agent-launch.ru.md)).
+The [runbook](./docs/runbooks.md) covers backup, isolated
 restore drills and upgrade rollback.
 
 **Full guide** — TLS setup (Caddy/nginx/Traefik), backups & restore, the
@@ -500,10 +493,9 @@ Full guide in-repo: [mcp/README.md](./mcp/README.md) and
 [skills/janosik/SKILL.md](./skills/janosik/SKILL.md).
 
 The HTTP contract behind both MCP and the UI is published as an
-[OpenAPI 3.1 document](./site/public/openapi.yaml); it covers the agent-control
+[OpenAPI 3.1 document](./contracts/openapi.yaml); it covers the agent-control
 surface and the core board write path, and lists the stable error codes and
-headers. See also [mcp/README.md](./mcp/README.md) and the
-[site API reference](https://janosik.app/docs/api/).
+headers. Set the OpenAPI host to the target installation before authorizing a client.
 
 ---
 
@@ -514,13 +506,12 @@ Root scripts cover the npm workspaces:
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | UI dev server (`npm run dev -w ui`; default port 5173, proxies `/api` to `:3000`) |
-| `npm run dev:site` | Marketing site + docs dev server (`npm run dev -w site`; Astro, default port 4321) |
-| `npm run build:site` | Build the Astro site (`site/dist`) |
+| `npm run docs:export -- /tmp/janosik-snapshot` | Export a versioned, checksummed documentation snapshot into a new directory |
 | `npm run build:mcp` | Build the MCP server (`mcp/dist`) |
 | `npm run build` | Type-check + build the UI (`ui/dist`) |
 | `npm run build:backend` | Prisma generate + compile the API (`backend/dist`) |
 | `npm run preview` | Serve the built UI locally |
-| `npm test` | Vitest suites for UI, shared, brand, site and MCP (not backend) |
+| `npm test` | Vitest suites for UI, shared, brand and MCP (not backend) |
 | `npm run test:backend` | Backend Jest unit + e2e (e2e creates/migrates `janosik_test` first) |
 | `npm run openapi:check` | Validate the public OpenAPI 3.1 contract and its operation ids/refs |
 | `npm run openapi:test` | Negative tests for the OpenAPI validator |

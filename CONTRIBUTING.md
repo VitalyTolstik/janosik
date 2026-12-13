@@ -34,12 +34,12 @@ fixes the last commit; for several commits, `git rebase --signoff main`.
 
 ## Set up
 
-This is an **npm-workspaces monorepo**: one `npm install` at the root installs
-every package (`ui`, `backend`, `shared`, `site`, `video`, `brand`). The rule of
+This is an **npm-workspaces monorepo**: one `npm ci` at the root installs
+every package (`ui`, `backend`, `shared`, `mcp`, `e2e`, `video`, `brand`). The rule of
 thumb: **`shared` is a library; `ui` and `backend` are programs that use it.**
 
 ```bash
-npm install
+npm ci
 npm run dev          # UI dev server on http://localhost:5173
 ```
 
@@ -70,9 +70,10 @@ Sign in at <http://localhost:5173/admin> and choose **Users → Create user**.
 Open the user's details and choose **Actions → Verify email** for an address you control.
 Sign in with the board account at <http://localhost:5173/>.
 
-The marketing site runs on its own dev server (`npm run dev:site`, port 4321).
-Point its `PUBLIC_APP_URL` at the UI dev server so the "Sign in" CTA works in
-dev (see the README).
+Public guides and the website have their own repository. Leave `DOCS_BASE_URL`
+empty for local development. Keep [OpenAPI](contracts/openapi.yaml), MCP and
+[offline recovery](docs/runbooks.md) current with the code. See the
+[release handoff](docs/runbooks.md#release-handoff) to refresh the public guides.
 
 `README.md` has the full walkthrough, including self-hosting with Docker and the
 master-admin CLI.
@@ -84,14 +85,14 @@ CI runs the same gates. Run them locally first:
 ```bash
 npm run lint
 npm run format:check      # `npm run format` to fix
-npm test                  # ui + shared (Vitest)
+npm test                  # UI, shared, brand and MCP
 npm run test:backend      # Jest + Supertest, needs the dev database
 npm run test:docker -w e2e -- --pass-with-no-tests # Docker + Google Chrome
 npm run build
 npm run size -w ui
 ```
 
-Other workspaces have their own checks (`npm run check -w site`,
+Other workspaces have their own checks (`npm run openapi:check`,
 `npm run typecheck -w video`, …) — run the ones that touch what you changed.
 
 ## Conventions

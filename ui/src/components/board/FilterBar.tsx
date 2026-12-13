@@ -151,7 +151,7 @@ interface OptionRowProps {
   onSelect: () => void;
   children: React.ReactNode;
   /** Marks a row that only toggles a calendar, not a real filter value. */
-  calendarToggle?: boolean;
+  calendarToggleRef?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -197,7 +197,7 @@ function OptionRow({
   selected,
   onSelect,
   children,
-  calendarToggle,
+  calendarToggleRef,
 }: OptionRowProps) {
   return (
     <button
@@ -206,7 +206,8 @@ function OptionRow({
       aria-checked={selected}
       // Roving tabindex (TASK-156): one Tab stop per radiogroup.
       tabIndex={selected ? 0 : -1}
-      data-calendar-toggle={calendarToggle ? "" : undefined}
+      ref={calendarToggleRef}
+      data-calendar-toggle={calendarToggleRef ? "" : undefined}
       onClick={onSelect}
       className={cn(
         "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-ui-body transition-colors hover:bg-hover",
@@ -288,6 +289,12 @@ export function FilterBar({
   const [facetsOpen, setFacetsOpen] = useState(false);
   useImperativeHandle(openFacetsRef, () => () => setFacetsOpen(true), []);
   const [dayCalendarOpen, setDayCalendarOpen] = useState(false);
+  const dayToggleRef = useRef<HTMLButtonElement>(null);
+  function closeDayCalendar() {
+    // Removing the focused day would send the next Escape to the board.
+    dayToggleRef.current?.focus();
+    setDayCalendarOpen(false);
+  }
   const members = useBoardMembersList(boardId);
   const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
 
@@ -724,7 +731,7 @@ export function FilterBar({
           <OptionRow
             selected={filter.createdOn !== null}
             onSelect={() => setDayCalendarOpen((open) => !open)}
-            calendarToggle
+            calendarToggleRef={dayToggleRef}
           >
             <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
             {filter.createdOn
@@ -749,7 +756,7 @@ export function FilterBar({
                   created: "any",
                   createdOn: day ? formatIsoDate(day) : null,
                 }));
-                if (day) setDayCalendarOpen(false);
+                closeDayCalendar();
               }}
               autoFocus
             />
@@ -874,7 +881,7 @@ export function FilterBar({
             testId="filters-popover"
             onEscape={() => {
               if (!dayCalendarOpen) return false;
-              setDayCalendarOpen(false);
+              closeDayCalendar();
               return true;
             }}
           >

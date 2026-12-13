@@ -6,7 +6,7 @@ them.
 
 **Recording pipeline (current source of truth).** Real screen recordings of the
 running app, driven by Playwright against a seeded board. This is what the
-committed files in `site/public/media/` come from.
+published clips come from.
 
 **Remotion pipeline (alternative).** Authored compositions drawn on the shared
 brand tokens from `@janosik/brand`. Useful for clips that cannot be recorded
@@ -16,7 +16,7 @@ Both write the same slugs, so only run one at a time.
 
 ## Requirements
 
-- Node 22 and `ffmpeg` on the PATH (the recording pipeline shells out to it).
+- Node 24 and `ffmpeg` on the PATH (the recording pipeline shells out to it).
 - A running Janosik stack reachable over HTTP (the dev/test server, default
   `http://localhost:3210`), with `backend/.env` present so the seed can mint
   tokens.
@@ -28,7 +28,7 @@ Both write the same slugs, so only run one at a time.
 npm run seed -w video      # create the demo users + a realistic board
 npm run record -w video    # record every clip, light and dark, into record/out
 npm run terminal -w video  # the self-host clip (real command output)
-npm run encode -w video    # trim + encode into site/public/media
+npm run encode -w video    # trim + encode into video/artifacts/media
 npm run clips -w video     # seed, record, terminal, encode in one go
 ```
 
@@ -51,8 +51,8 @@ is real command output.
 
 `encode` reads the offsets in `record/out/manifest.json` and writes, per clip
 and theme, an `mp4` (H.264), a `webm` (VP9) and a `jpg` poster into
-`site/public/media/`: `<slug>.*` for light, `<slug>-dark.*` for dark. Those
-files are committed, so the site build never needs the pipelines.
+`video/artifacts/media/`: `<slug>.*` for light, `<slug>-dark.*` for dark. Those
+artifacts are imported into the standalone site after review.
 
 Raw takes and the seed manifest live in `video/record/out/` and
 `video/record/.state.json` (both git-ignored).
@@ -61,7 +61,7 @@ Raw takes and the seed manifest live in `video/record/out/` and
 
 ```bash
 npm run studio -w video   # live preview (Remotion Studio)
-npm run render -w video   # render every composition into site/public/media
+npm run render -w video   # render every composition into video/artifacts/media
 ```
 
 The first render downloads Remotion's Chrome Headless Shell into `~/.remotion`.
@@ -82,7 +82,7 @@ record/
   seed.mjs            demo users + board via the API
   record.mjs          Playwright recordings of the real UI
   terminal.mjs        the self-host clip from real command output
-  encode.mjs          trim + encode into site/public/media
+  encode.mjs          trim + encode into video/artifacts/media
 ```
 
 ## Clips to slots

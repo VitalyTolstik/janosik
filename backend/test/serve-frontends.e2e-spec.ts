@@ -11,33 +11,12 @@ import { serveFrontends } from "@/common/serve-frontends";
 import { RequestLogService } from "@/common/request-log";
 import { TrafficService } from "@/common/traffic.service";
 
-/**
- * Single-container delivery (TASK-38b, TASK-123): the API serves the
- * marketing site at `/` and the app under `/app`. The routing contract
- * mirrors `deploy/nginx.conf` — the site owns the root, the app owns its
- * base with a shell fallback for deep links, hashed assets are immutable,
- * the API is never swallowed, and public share pages stay framable.
- */
+/** Single-container routing mirrors the static and scale proxies. */
 describe("Static frontends serving (e2e)", () => {
   let app: NestExpressApplication;
-  let siteDir: string;
   let appDir: string;
 
   beforeAll(async () => {
-    siteDir = mkdtempSync(path.join(tmpdir(), "janosik-site-"));
-    writeFileSync(
-      path.join(siteDir, "index.html"),
-      "<!doctype html><title>Janosik site</title>",
-    );
-    writeFileSync(
-      path.join(siteDir, "404.html"),
-      "<!doctype html><title>Not found</title>",
-    );
-    mkdirSync(path.join(siteDir, "docs"));
-    writeFileSync(path.join(siteDir, "docs", "index.html"), "Docs");
-    mkdirSync(path.join(siteDir, "_astro"));
-    writeFileSync(path.join(siteDir, "_astro", "index-abc.css"), "body{}");
-
     appDir = mkdtempSync(path.join(tmpdir(), "janosik-app-"));
     writeFileSync(
       path.join(appDir, "index.html"),
@@ -50,18 +29,20 @@ describe("Static frontends serving (e2e)", () => {
     );
     writeFileSync(path.join(appDir, "sw.js"), "self.addEventListener('fetch')");
 
+    writeFileSync(path.join(appDir, "manifest.webmanifest"), "{}");
+    writeFileSync(path.join(appDir, "version.json"), "{}");
+
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
-    serveFrontends(app, { appDir, appBase: "/app/", siteDir });
+    serveFrontends(app, { appDir, appBase: "/app/" });
     await app.init();
   });
 
   afterAll(async () => {
     await app.close();
-    rmSync(siteDir, { recursive: true, force: true });
     rmSync(appDir, { recursive: true, force: true });
   });
 
@@ -70,9 +51,9 @@ describe("Static frontends serving (e2e)", () => {
   it("records every static response by support code without a raw path", async () => {
     const logs = app.get(RequestLogService);
     const requests = [
-      [() => server().get("/?private"), 200, "site"],
-      [() => server().head("/docs/"), 200, "docs"],
-      [() => server().get("/docs"), 301, "docs"],
+      [() => server().get("/?private"), 302, "app"],
+      [() => server().head("/docs/"), 404, "docs"],
+      [() => server().get("/docs"), 404, "docs"],
       [() => server().get("/app/s/private?lng=en"), 200, "app"],
       [
         () =>
@@ -81,7 +62,8 @@ describe("Static frontends serving (e2e)", () => {
         "asset",
       ],
       [
-        () => server().get("/_astro/index-abc.css").set("If-None-Match", "*"),
+        () =>
+          server().get("/app/assets/index-abc.js").set("If-None-Match", "*"),
         304,
         "asset",
       ],
@@ -109,22 +91,91 @@ describe("Static frontends serving (e2e)", () => {
     expect(ids.size).toBe(requests.length);
   });
 
-  it("serves the marketing site at the root", async () => {
-    const res = await server().get("/").expect(200);
-    expect(res.text).toContain("Janosik site");
-    expect(res.headers["cache-control"]).toBe("no-cache");
+  it.each([
+    ["/", "/app/"],
+    [
+      "/?mode=register&lng=ru&next=https://example.com",
+      "/app/?lng=ru&mode=register",
+    ],
+    ["/?token=private&mode=login", "/app/?mode=login"],
+    ["/?lng=en&mode=private&lng=ru", "/app/?lng=en"],
+    ["/?lng=ru%26token%3Dprivate&mode=register%0A", "/app/"],
+  ])("redirects only safe entry parameters on %s", async (url, location) => {
+    for (const method of ["get", "head"] as const) {
+      const res = await server()[method](url).expect(302);
+      expect(res.headers.location).toBe(location);
+      expect(res.headers["cache-control"]).toBe("no-store");
+      expect(res.headers["referrer-policy"]).toBe("no-referrer");
+    }
   });
 
-  it("serves the site's hashed assets as immutable", async () => {
-    const res = await server().get("/_astro/index-abc.css").expect(200);
-    expect(res.headers["cache-control"]).toBe(
-      "public, max-age=31536000, immutable",
-    );
+  it("does not redirect a POST to the UI", async () => {
+    await server().post("/").expect(404);
   });
 
-  it("returns the site 404 for unknown site paths", async () => {
-    const res = await server().get("/nope").expect(404);
-    expect(res.text).toContain("Not found");
+  it("canonicalises the UI base and preserves its own query", async () => {
+    await server()
+      .get("/app?lng=ru")
+      .expect(301)
+      .expect("Location", "/app/?lng=ru");
+  });
+
+  it.each([
+    "/docs/",
+    "/ru/docs/",
+    "/pricing",
+    "/_astro/index.css",
+    "/nope",
+    "/api",
+    "/api/v1/missing",
+    "/app/assets/missing.js",
+    "/app/icons/missing.png",
+  ])("does not serve the shell at %s", async (url) => {
+    const res = await server().get(url).expect(404);
+    expect(res.text).not.toContain("Janosik app");
+  });
+
+  it("keeps the root-mounted app and API namespaces independent", async () => {
+    const module = await Test.createTestingModule({}).compile();
+    const standalone = module.createNestApplication<NestExpressApplication>();
+    serveFrontends(standalone, { appDir, appBase: "/" });
+    await standalone.init();
+    try {
+      const api = request(standalone.getHttpServer());
+      await api.get("/?mode=register").expect(200, /Janosik app/);
+      await api.head("/").expect(200);
+      await api.get("/board/test?cardKey=JC-100").expect(200, /Janosik app/);
+      await api.get("/admin/settings").expect(200, /Janosik app/);
+      await api.get("/assets/index-abc.js").expect(200);
+      for (const url of [
+        "/api",
+        "/api/v1/missing",
+        "/docs/",
+        "/ru/docs/",
+        "/missing",
+        "/_astro/main.js",
+      ]) {
+        await api.get(url).expect(404);
+      }
+    } finally {
+      await standalone.close();
+    }
+  });
+
+  it("leaves API-only deployments unchanged", async () => {
+    const module = await Test.createTestingModule({}).compile();
+    const apiOnly = module.createNestApplication<NestExpressApplication>();
+    serveFrontends(apiOnly, { appDir: "", appBase: "/app/" });
+    await apiOnly.init();
+    try {
+      const api = request(apiOnly.getHttpServer());
+      await api.get("/").expect(404);
+      await api.head("/").expect(404);
+      await api.get("/app/").expect(404);
+      await api.get("/_janosik/gateway.css").expect(404);
+    } finally {
+      await apiOnly.close();
+    }
   });
 
   it("serves the app shell under its base", async () => {
@@ -133,8 +184,17 @@ describe("Static frontends serving (e2e)", () => {
     expect(res.headers["cache-control"]).toBe("no-cache");
   });
 
-  it("falls back to the app shell for client-side deep links", async () => {
-    const res = await server().get("/app/board/abc?card=xyz").expect(200);
+  it.each([
+    "/app/board/abc?card=xyz",
+    "/app/board/abc?epicKey=EP-18",
+    "/app/inbox?tab=invitations",
+    "/app/admin/settings",
+    "/app/?mode=login",
+    "/app/?mode=register&lng=ru",
+    "/app/?reset=example",
+    "/app/?oauth=example",
+  ])("falls back to the shell for %s", async (url) => {
+    const res = await server().get(url).expect(200);
     expect(res.text).toContain("Janosik app");
   });
 
@@ -173,10 +233,13 @@ describe("Static frontends serving (e2e)", () => {
     );
   });
 
-  it("revalidates the service worker", async () => {
-    const res = await server().get("/app/sw.js").expect(200);
-    expect(res.headers["cache-control"]).toBe("no-cache");
-  });
+  it.each(["/app/sw.js", "/app/version.json", "/app/manifest.webmanifest"])(
+    "revalidates %s",
+    async (url) => {
+      const res = await server().get(url).expect(200);
+      expect(res.headers["cache-control"]).toBe("no-cache");
+    },
+  );
 
   it("never swallows the API", async () => {
     const res = await server().get("/api/v1/health").expect(200);
@@ -184,17 +247,12 @@ describe("Static frontends serving (e2e)", () => {
     expect(res.text).not.toContain("Janosik");
   });
 
-  it("allows the docs search WebAssembly under the CSP", async () => {
-    const res = await server().get("/").expect(200);
+  it("does not grant script or network exceptions for third-party services", async () => {
+    const res = await server().get("/app/").expect(200);
     const csp = res.headers["content-security-policy"];
-    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
-  });
-
-  it("allows the optional Plausible analytics script under the CSP", async () => {
-    const res = await server().get("/").expect(200);
-    const csp = res.headers["content-security-policy"];
-    expect(csp).toContain("https://plausible.io");
-    expect(csp).toMatch(/connect-src 'self' https:\/\/plausible\.io/);
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("connect-src 'self';");
+    expect(csp).not.toMatch(/plausible|wasm-unsafe-eval/);
   });
 
   it.each(["/", "/app/", "/app/s/token123", "/api/v1/health", "/missing-path"])(
@@ -208,7 +266,7 @@ describe("Static frontends serving (e2e)", () => {
   );
 
   it("keeps public share pages framable and unindexed", async () => {
-    const res = await server().get("/app/s/token123").expect(200);
+    const res = await server().get("/app/s/token123?embed=1").expect(200);
     expect(res.text).toContain("Janosik app");
     expect(res.headers["x-frame-options"]).toBeUndefined();
     expect(res.headers["content-security-policy"]).toContain(
