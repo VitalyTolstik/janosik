@@ -1,6 +1,10 @@
 import { test, expect } from "@/fixtures/data.js";
 import { chooseImportFile } from "@/helpers/data.js";
 
+// Only this failure case depends on Playwright intercepting the import POST.
+// Keep the worker enabled for the separate real-server import scenarios.
+test.use({ serviceWorkers: "block" });
+
 test("reports a server failure without a success toast", async ({
   page,
   board,
@@ -10,8 +14,6 @@ test("reports a server failure without a success toast", async ({
     columns: ["Todo"],
     cards: [{ column: "Todo", title: "Never lands" }],
   });
-  await board.open(page);
-  const before = (await data.listBoards()).map((entry) => entry.id);
   let posts = 0;
   await page.route("**/api/v1/boards/import", async (route) => {
     posts += 1;
@@ -22,6 +24,8 @@ test("reports a server failure without a success toast", async ({
     });
   });
 
+  await board.open(page);
+  const before = (await data.listBoards()).map((entry) => entry.id);
   const [rejected] = await Promise.all([
     page.waitForResponse(
       (response) =>
