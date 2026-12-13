@@ -331,6 +331,8 @@ describe("FilterBar", () => {
       ) as HTMLElement,
     );
 
+    expect(document.querySelector("[data-calendar-toggle]")).toHaveFocus();
+
     // The window must not survive as a dormant facet — otherwise it
     // resurrects when the exact-day chip is removed.
     const now = new Date();
