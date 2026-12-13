@@ -7,20 +7,15 @@ import {
   ListTodo,
   X,
 } from "lucide-react";
-import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type TouchEvent,
-} from "react";
+import { memo, useEffect, useRef, useState, type TouchEvent } from "react";
 
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { BoardKey } from "@/components/board/BoardKey";
+import { routes } from "@/routes";
 import { EpicChip, type CardEpicChip } from "@/components/board/EpicChip";
 import { CardAssignee } from "@/components/board/CardAssignee";
 import { CardContextMenu } from "@/components/board/CardContextMenu";
@@ -40,6 +35,7 @@ import { useBoardMember, useEntityAttribution } from "@/store/board-live";
 import { checklistMatch, descriptionSnippet } from "@/utils/filter";
 import {
   cardHref,
+  cardPath,
   openCardInNewTab,
   shouldLeaveToBrowser,
 } from "@/utils/card-nav";
@@ -57,7 +53,6 @@ import {
 interface CardItemProps {
   onTouchDragStart?: (event: TouchEvent<HTMLElement>) => void;
   epicChip?: CardEpicChip;
-  showEpicTitle?: boolean;
   card: Card;
   /**
    * The board id — the assignee badge (TASK-49) resolves the member's
@@ -141,12 +136,12 @@ interface CardItemProps {
  * noise on short titles.
  */
 function useClamped(
-  enabled = true,
-): [React.RefCallback<HTMLParagraphElement>, boolean] {
-  const elRef = useRef<HTMLParagraphElement | null>(null);
+  element: "button" | "p" | null,
+): [React.RefCallback<HTMLElement>, boolean] {
+  const elRef = useRef<HTMLElement | null>(null);
   const [clamped, setClamped] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
+    if (!element) return;
     const el = elRef.current;
     if (!el) return;
     const check = () =>
@@ -159,8 +154,8 @@ function useClamped(
     const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [enabled]);
-  const ref: React.RefCallback<HTMLParagraphElement> = (node) => {
+  }, [element]);
+  const ref: React.RefCallback<HTMLElement> = (node) => {
     elRef.current = node;
   };
   return [ref, clamped];
@@ -190,7 +185,6 @@ function CardItemView({
   card,
   onTouchDragStart,
   epicChip,
-  showEpicTitle,
   boardId,
   labels,
   isDragging,
@@ -210,7 +204,11 @@ function CardItemView({
   onToggleSelect,
   descriptionMatch,
 }: CardItemProps) {
-  const [titleRef, titleClamped] = useClamped(!compact);
+  // Viewers have no sortable keyboard target. Make the title their native
+  // open action so link and profile buttons remain independent controls.
+  const Title = readOnly && onClick ? "button" : "p";
+  const titleProps = Title === "button" ? { type: "button" as const } : {};
+  const [titleRef, titleClamped] = useClamped(compact ? null : Title);
   // Entry animation only for a card that appears in this tab now (created,
   // moved in, restored). A board load or switch re-mounts everything; running
   // the animation on all 2400 cards is pure render cost (TASK-150, C20).
@@ -295,6 +293,42 @@ function CardItemView({
   const showCardActions =
     !!onClick && !readOnly && !isDragging && !selectionMode;
 
+  const linkBoard = !isDragging && !selectionMode ? boardId : undefined;
+  const keys = (
+    <>
+      {card.issueKey || compact ? (
+        <BoardKey
+          kind="card"
+          code={card.issueKey ?? ""}
+          path={
+            linkBoard && card.issueKey
+              ? cardPath(linkBoard, card.id, card.issueKey)
+              : undefined
+          }
+          className="min-w-0 text-ui-micro font-semibold tracking-wide text-muted-foreground @max-[16rem]/compact:max-w-[36%]"
+        >
+          <span className="truncate" title={card.issueKey}>
+            {card.issueKey}
+          </span>
+        </BoardKey>
+      ) : null}
+      {epicChip ? (
+        <BoardKey
+          kind="epic"
+          code={epicChip.code}
+          className="shrink-0"
+          path={
+            linkBoard && card.epicId
+              ? routes.epic(linkBoard, card.epicId, epicChip.issueNumber)
+              : undefined
+          }
+        >
+          <EpicChip {...epicChip} />
+        </BoardKey>
+      ) : null}
+    </>
+  );
+
   function cardFace(open: (anchor?: Element | null) => void) {
     return (
       <article
@@ -348,21 +382,9 @@ function CardItemView({
               }
             : undefined
         }
-        // A VIEWER's card has no dnd-kit wrapper (the drag is disabled, and
-        // with it the wrapper's `role`/`tabIndex`): the face itself is the
-        // keyboard target — Tab reaches it, Enter or Space opens it (a11y).
-        {...(readOnly && onClick
-          ? {
-              role: "button",
-              tabIndex: 0,
-              onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                onClick(card.id);
-              },
-            }
-          : {})}
+        // Restore focus after a click on the tile background without
+        // adding a second Tab stop next to the viewer's title button.
+        tabIndex={readOnly && onClick ? -1 : undefined}
         data-card-cursor={isCursor || undefined}
         data-card-selected={selected || undefined}
         data-card-href={boardId ? cardHref(boardId, card.id) : undefined}
@@ -434,25 +456,18 @@ function CardItemView({
                 style={{ background: coverBackground(card.cover) }}
               />
             ) : null}
-            <div className="flex min-h-6 min-w-0 items-center gap-2">
-              <span
-                data-testid="card-issue-key"
-                className="flex h-4 shrink-0 items-center truncate text-ui-micro font-semibold leading-4 tracking-wide text-muted-foreground"
-                title={card.issueKey}
-              >
-                {card.issueKey}
-              </span>
-              {epicChip ? <EpicChip {...epicChip} showTitle={false} /> : null}
+            <div className="@container/compact flex min-h-6 min-w-0 items-center gap-0.5">
+              {keys}
               <div
                 data-testid="card-compact-meta"
-                className="ml-auto flex shrink-0 items-center gap-1.5"
+                className="@container/signals ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5"
               >
                 {labels.length > 0 ? (
                   <span
                     data-testid="card-labels"
                     role="img"
                     aria-label={labels.map((label) => label.name).join(", ")}
-                    className="flex shrink-0 items-center gap-1"
+                    className="flex h-2 min-w-0 flex-wrap justify-end gap-1 overflow-hidden"
                   >
                     {labels.slice(0, 3).map((label) => (
                       <span
@@ -460,7 +475,7 @@ function CardItemView({
                         aria-hidden
                         title={label.name}
                         className={cn(
-                          "h-2 w-2 rounded-full",
+                          "size-2 shrink-0 rounded-full",
                           LABEL_COLOR_DOT[label.color],
                         )}
                       />
@@ -490,18 +505,20 @@ function CardItemView({
                     {done}/{total}
                   </span>
                 ) : null}
-                <PriorityBadge priority={priority} />
+                <PriorityBadge priority={priority} className="shrink-0" />
                 {card.assigneeId ? (
                   <AssigneeBadge
                     assigneeId={card.assigneeId}
                     boardId={boardId}
                   />
                 ) : showEmptyAssignee ? (
-                  <CardAssignee
-                    boardId={boardId}
-                    cardId={card.id}
-                    variant="avatar"
-                  />
+                  <span className="inline-flex shrink-0 max-lg:@max-[6.5rem]/signals:-ml-2 max-lg:@max-[5.75rem]/signals:hidden">
+                    <CardAssignee
+                      boardId={boardId}
+                      cardId={card.id}
+                      variant="avatar"
+                    />
+                  </span>
                 ) : null}
                 {/* Foreign-change dot only — the animated ring is full-face. */}
                 {foreignAuthor ? (
@@ -514,13 +531,14 @@ function CardItemView({
                 ) : null}
               </div>
             </div>
-            <p
+            <Title
+              {...titleProps}
               title={card.title}
               data-testid="card-title"
-              className="w-full min-w-0 truncate text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]"
+              className="w-full min-w-0 truncate text-left text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]"
             >
               <HighlightedText text={card.title} query={highlight ?? ""} />
-            </p>
+            </Title>
           </>
         ) : (
           <>
@@ -538,16 +556,8 @@ function CardItemView({
             ) : null}
             {/* The fixed key row also holds the quick actions, keeping the
                 title, labels and due date clear on narrow cards. */}
-            <div className="flex h-6 min-w-0 shrink-0 items-center gap-2">
-              {card.issueKey ? (
-                <span
-                  data-testid="card-issue-key"
-                  className="min-w-0 truncate text-ui-micro font-semibold tracking-wide text-muted-foreground"
-                  title={card.issueKey}
-                >
-                  {card.issueKey}
-                </span>
-              ) : null}
+            <div className="flex h-6 min-w-0 shrink-0 items-center gap-1">
+              {keys}
               {!isDragging && (onArchive || onDuplicate) ? (
                 <div
                   className={cn(
@@ -651,17 +661,18 @@ function CardItemView({
             can't blow out the tile's intrinsic width. The full text stays in
             the accessibility tree and a native `title` tooltip surfaces it,
             only when truncated. */}
-              <p
+              <Title
+                {...titleProps}
                 ref={titleRef}
                 title={titleClamped ? card.title : undefined}
                 className={cn(
-                  "line-clamp-2 break-words text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]",
+                  "line-clamp-2 break-words text-left text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]",
                   labels.length > 0 ? "min-w-0 flex-1" : "w-3/4 shrink-0",
                 )}
                 data-testid="card-title"
               >
                 <HighlightedText text={card.title} query={highlight ?? ""} />
-              </p>
+              </Title>
               {labels.length > 0 && hasDueDate ? (
                 <DueBadge dueDate={card.dueDate as number} />
               ) : null}
@@ -710,16 +721,13 @@ function CardItemView({
           was getting shaved by sub-pixel rounding; the card's own clip plus
           the padding absorb any stray pixel. */}
             <div className="mt-auto flex h-7 shrink-0 items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-                {epicChip ? (
-                  <EpicChip {...epicChip} showTitle={showEpicTitle} />
-                ) : null}
+              <div className="@container/meta flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden max-lg:gap-1">
                 {hasDescription ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <span
                         className={cn(
-                          "inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-muted-foreground transition-colors group-hover:border-primary/40 group-hover:text-(--tab-text)",
+                          "inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 @max-[10rem]/meta:px-0.5 text-muted-foreground transition-colors group-hover:border-primary/40 group-hover:text-(--tab-text)",
                           descriptionOnly &&
                             "border-primary/40 bg-primary/10 text-(--tab-text)",
                         )}
@@ -754,14 +762,17 @@ function CardItemView({
                     <TooltipTrigger asChild>
                       <span
                         className={cn(
-                          "inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-ui-micro font-medium tabular-nums transition-colors",
+                          "inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 @max-[10rem]/meta:px-0.5 text-ui-micro font-medium tabular-nums transition-colors",
                           done === total
                             ? "border-success/40 bg-success/10 text-(--chip-green)"
                             : "border-border/60 bg-muted/50 text-muted-foreground group-hover:border-primary/40 group-hover:text-(--tab-text)",
                         )}
                         data-testid="card-checklist-badge"
                       >
-                        <ListTodo className="h-3.5 w-3.5" aria-hidden />
+                        <ListTodo
+                          className="h-3.5 w-3.5 @max-[8rem]/meta:hidden"
+                          aria-hidden
+                        />
                         {done}/{total}
                       </span>
                     </TooltipTrigger>

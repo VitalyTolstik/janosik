@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { CardItem } from "@/components/board/CardItem";
@@ -94,6 +95,111 @@ function face(): HTMLElement {
   return screen.getByTestId("card-title").closest("article") as HTMLElement;
 }
 
+describe("Card and epic keys", () => {
+  it.each([false, true])(
+    "keeps viewer copy buttons separate from the open action (compact=%s)",
+    async (compact) => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      renderCard(
+        { ...richCard, issueKey: "JC-465", epicId: "workspace" },
+        {
+          compact,
+          readOnly: true,
+          onClick,
+          epicChip: {
+            code: "EP-18",
+            issueNumber: 18,
+            title: "Website",
+            completed: false,
+          },
+        },
+      );
+      const title = screen.getByRole("button", { name: richCard.title });
+      expect(
+        face().querySelector(':is(button, [role="button"]) button'),
+      ).toBeNull();
+      expect(face()).not.toHaveAttribute("role", "button");
+      const copy = screen.getByRole("button", { name: /JC-465/ });
+      copy.focus();
+      await user.keyboard("{Enter}");
+      expect(await navigator.clipboard.readText()).toContain("?cardKey=JC-465");
+      expect(onClick).not.toHaveBeenCalled();
+      title.focus();
+      await user.keyboard(" ");
+      expect(onClick).toHaveBeenCalledExactlyOnceWith(richCard.id);
+    },
+  );
+
+  it("uses the epic id while its displayed code is provisional", async () => {
+    const user = userEvent.setup();
+    renderCard(
+      { ...richCard, issueKey: "JC-465", epicId: "workspace" },
+      {
+        epicChip: {
+          code: "EP-1",
+          title: "Website extraction",
+          completed: false,
+        },
+      },
+    );
+    await user.click(screen.getByTestId("board-copy-epic-link"));
+    expect(await navigator.clipboard.readText()).toBe(
+      window.location.origin + "/board/b-1?epic=workspace",
+    );
+  });
+
+  it.each([false, true])(
+    "keeps both keys on top and copies their own links (compact=%s)",
+    async (compact) => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      renderCard(
+        { ...richCard, issueKey: "JC-465", epicId: "workspace" },
+        {
+          compact,
+          onClick,
+          epicChip: {
+            issueNumber: 18,
+            code: "EP-18",
+            title: "Website extraction",
+            completed: false,
+          },
+        },
+      );
+
+      const key = screen.getByTestId("card-issue-key");
+      const chip = screen.getByTestId("card-epic-chip");
+      expect(key.nextElementSibling).toContainElement(chip);
+      expect(chip.querySelector(".sr-only")).toHaveTextContent(
+        "Website extraction",
+      );
+      expect(chip.querySelector(".truncate")).toBeNull();
+      if (!compact) {
+        expect(key.parentElement).not.toContainElement(
+          screen.getByTestId("card-checklist-badge"),
+        );
+      }
+
+      const copy = screen.getByTestId("board-copy-card-link");
+      expect(copy).toHaveAccessibleName(/JC-465/);
+      await user.click(copy);
+      expect(await navigator.clipboard.readText()).toBe(
+        window.location.origin + "/board/b-1?cardKey=JC-465",
+      );
+      expect(copy.querySelector("svg.lucide-check")).toBeInTheDocument();
+      const epicCopy = screen.getByTestId("board-copy-epic-link");
+      expect(epicCopy).toHaveAccessibleName(/EP-18/);
+      epicCopy.focus();
+      await user.keyboard("{Enter}");
+      expect(await navigator.clipboard.readText()).toBe(
+        window.location.origin + "/board/b-1?epicKey=EP-18",
+      );
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("CardItem compact face (TASK-142)", () => {
   it("renders a two-line 64px tile instead of the 132px full tile", () => {
     renderCard(richCard, { compact: true });
@@ -134,12 +240,12 @@ describe("CardItem compact face (TASK-142)", () => {
     const title = screen.getByTestId("card-title");
     const meta = screen.getByTestId("card-compact-meta");
 
-    // Meta lives on the key row and only takes its content width; the title
+    // Meta right-aligns in the space left by the two keys. The title
     // owns the whole second row and truncates.
     expect(title.className).toContain("w-full");
     expect(title.className).toContain("truncate");
     expect(meta.className).toContain("ml-auto");
-    expect(meta.className).toContain("shrink-0");
+    expect(meta.className).toContain("justify-end");
     expect(meta.parentElement?.nextElementSibling).toBe(title);
 
     for (const testId of [
@@ -168,8 +274,8 @@ describe("CardItem compact face (TASK-142)", () => {
     const meta = screen.getByTestId("card-compact-meta");
 
     expect(key.parentElement).toContainElement(chip);
-    expect(key.nextElementSibling).toBe(chip);
-    expect(chip.nextElementSibling).toBe(meta);
+    expect(key.nextElementSibling).toContainElement(chip);
+    expect(chip.parentElement?.nextElementSibling).toBe(meta);
     // The row only needs the short epic code; the full name stays in the
     // tooltip so the title keeps its own full-width row.
     expect(chip).toHaveTextContent("EP-5");

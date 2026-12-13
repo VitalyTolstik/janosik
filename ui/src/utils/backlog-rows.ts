@@ -44,7 +44,12 @@ export function collectBacklogEpics(
     epics.set(epic.id, {
       epic,
       code,
-      chip: { code, title: epic.title, completed: epic.status === "completed" },
+      chip: {
+        code,
+        issueNumber: epic.issueNumber,
+        title: epic.title,
+        completed: epic.status === "completed",
+      },
       // Card and column ids are strings, including on imported boards.
       dropId: index + 1,
       childIds: [],
