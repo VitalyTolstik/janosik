@@ -118,6 +118,14 @@ describe("LoginPage", () => {
     expect(screen.queryByTestId("recovery-email")).toBeNull();
   });
 
+  it("links to an explicit local preview without sending the sign-in URL", async () => {
+    vi.stubEnv("VITE_DEV_SITE_PORT", "4321");
+    renderPage(["/board/private?card=example"]);
+    const link = await screen.findByTestId("auth-back-to-site");
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(link).toHaveAttribute("href", "http://localhost:4321/");
+  });
+
   it.each([null, "https://example.org/help/"])(
     "has no site return link on sign-in or registration with %s",
     async (docsBaseUrl) => {

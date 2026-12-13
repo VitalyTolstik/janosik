@@ -1,5 +1,27 @@
 import { normalizeDocsBaseUrl } from "@janosik/shared";
 
+/**
+ * The standalone site can run beside Vite on a different local port.
+ * Never infer a host from a request, a referrer or the application path.
+ */
+export function devSiteHomeUrl(lang: string): string | null {
+  if (!import.meta.env.DEV || typeof window === "undefined") return null;
+  const port = import.meta.env.VITE_DEV_SITE_PORT;
+  if (!port || !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535)
+    return null;
+  const { hostname, origin, protocol } = window.location;
+  if (
+    !["localhost", "127.0.0.1", "[::1]"].includes(hostname) ||
+    !["http:", "https:"].includes(protocol)
+  )
+    return null;
+  const site = new URL(origin);
+  site.port = port;
+  if (site.origin === origin) return null;
+  if (lang === "ru") site.pathname = "/ru/";
+  return site.href;
+}
+
 /** Only known pages can be appended. Never forward the current route or query. */
 type DocsPage = "mcp" | "security" | "user-guide/agents";
 
@@ -9,8 +31,12 @@ export function docsPageUrl(
   page?: DocsPage,
 ): string | null {
   const root = normalizeDocsBaseUrl(base);
-  if (!root) return null;
-  return `${root}${lang === "ru" ? "ru/" : ""}docs/${page ? `${page}/` : ""}`;
+  const home = root
+    ? root + (lang === "ru" ? "ru/" : "")
+    : base === null
+      ? devSiteHomeUrl(lang)
+      : null;
+  return home ? `${home}docs/${page ? `${page}/` : ""}` : null;
 }
 
 export function agentRollbackDocsUrl(

@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, Eye, EyeOff, Loader2, Moon, Sun } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleAlert,
+  Eye,
+  EyeOff,
+  Loader2,
+  Moon,
+  Sun,
+} from "lucide-react";
 
 import { AuthBackground } from "@/components/auth/AuthBackground";
 import { BrandMark } from "@/components/BrandMark";
@@ -7,7 +15,9 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/hooks/use-theme";
+import { useI18n } from "@/i18n";
 import { ApiError } from "@/api/client";
+import { devSiteHomeUrl } from "@/utils/docs-url";
 import { useAdminT } from "./admin-i18n";
 import { useAdminAuth } from "./AdminAuthContext";
 import { fieldError } from "./validation";
@@ -28,6 +38,8 @@ interface LoginError {
  */
 export function AdminLoginPage() {
   const t = useAdminT();
+  const { lang } = useI18n();
+  const siteUrl = devSiteHomeUrl(lang);
   const { login } = useAdminAuth();
   const { theme, setTheme } = useTheme();
   const [email, setEmail] = useState("");
@@ -182,6 +194,18 @@ export function AdminLoginPage() {
           )}
         </button>
       </div>
+
+      {siteUrl ? (
+        <a
+          href={siteUrl}
+          referrerPolicy="no-referrer"
+          data-testid="admin-login-back-to-site"
+          className="absolute top-6 left-6 inline-flex min-h-11 items-center gap-1.5 rounded-md text-ui-body text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:top-2 max-md:left-2"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          {t("admin.login.backToSite")}
+        </a>
+      ) : null}
 
       <section className="admin-login-pane" aria-label="Janosik master console">
         <div className="admin-login-form-wrap">

@@ -675,6 +675,7 @@
   "archive.previousPage": "Предыдущая страница",
   "archive.nextPage": "Следующая страница",
   "auth.accountDisabled": "Учётная запись отключена. Обратитесь к администратору.",
+  "auth.backToSite": "На сайт",
   "auth.bootLoading": "Загружаем рабочее пространство",
   "auth.bootOffline": "Нет связи с сервером",
   "auth.bootOfflineHint": "Проверьте подключение и попробуйте ещё раз.",

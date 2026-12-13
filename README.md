@@ -166,6 +166,12 @@ npm run start -w backend
 npm run dev
 ```
 
+To preview the standalone site alongside Vite, start the site separately and
+run `VITE_DEV_SITE_PORT=4321 npm run dev` in the app repository. On a loopback
+host this enables localized links back to the site on both sign-in screens.
+Help links use this port when the API has no configured documentation URL.
+Production builds ignore the development port and use only `DOCS_BASE_URL`.
+
 With the default `backend/.env.example` configuration (no SMTP or bootstrap),
 self-service password registration is unavailable. From the repository root
 run `npm run admin:create -w backend -- --email me@example.com` to create the
