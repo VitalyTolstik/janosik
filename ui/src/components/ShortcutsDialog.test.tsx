@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -188,6 +194,9 @@ describe("keyboard shortcuts", () => {
       expect(docs).toHaveAttribute("target", "_blank");
       expect(docs).toHaveAttribute("rel", "noopener noreferrer");
     } finally {
+      // A closing menu can still render through its portal. Unmount before
+      // replacing the stub with a hook that uses state and effects.
+      cleanup();
       base.mockRestore();
     }
   });
