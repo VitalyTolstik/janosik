@@ -101,7 +101,19 @@ test("rejects a lockfile that disagrees with the product version", () => {
 });
 
 test("rejects invalid product versions", () => {
-  assert.notEqual(check({ version: "not-a-version" }).status, 0);
+  for (const version of [
+    "not-a-version",
+    "00.1.1",
+    "1.1",
+    "1.2.3-",
+    "1.2.3-rc.",
+    "1.2.3+build",
+    "1.2.3-rc.01",
+  ]) {
+    assert.notEqual(check({ version }).status, 0, version);
+  }
+  assert.notEqual(check({ mcpVersion: "1.0.0-01" }).status, 0);
+  assert.equal(check({ version: "0.0.0-01alpha.0.beta-2" }).status, 0);
 });
 
 test("checks each package and the independently versioned MCP descriptor", () => {

@@ -3100,6 +3100,11 @@ function renderStage() {
   } else {
     host.innerHTML = renderControls();
   }
+  // Use the selected button's actual ID, keeping data-tab out of the markup.
+  host.querySelectorAll('[role="tab"][aria-selected="true"][aria-controls]').forEach((tab) => {
+    const panel = document.getElementById(tab.getAttribute('aria-controls'));
+    if (panel && host.contains(panel)) panel.setAttribute('aria-labelledby', tab.id);
+  });
   restoreScroll();
   hydrateDynamicText();
   restoreFocus(focus);
@@ -3890,7 +3895,7 @@ function renderAgents() {
           ${globalHeader()}
           <div class="agents-grid">
             ${renderAgentsRail()}
-            <main class="agents-main" id="agents-main" role="tabpanel" aria-labelledby="agents-tab-${tab}" ${state.demoState === 'loading' ? 'aria-busy="true"' : ''}>
+            <main class="agents-main" id="agents-main" role="tabpanel" ${state.demoState === 'loading' ? 'aria-busy="true"' : ''}>
               <div class="agents-main-inner">${main}</div>
             </main>
             ${state.sheetOpen ? `<div class="sheet-scrim is-open" data-action="close-sheet"></div>` : ''}
@@ -4296,7 +4301,7 @@ function renderAgentModal() {
             <button type="button" class="ac-rail-link" data-action="section" data-section="agents">${icon('arrow-up-right')}All agents across boards</button>
           </div>
         </nav>
-        <div class="ac-content" id="ac-panel" role="tabpanel" aria-labelledby="ac-tab-${tab}">
+        <div class="ac-content" id="ac-panel" role="tabpanel">
           ${panel}
         </div>
       </div>
@@ -4572,7 +4577,7 @@ function renderSettingsModal() {
           </div>
           <div class="bs-rail-note"><b>One settings surface</b>Workflow and agent guardrails share the same shell. Members and access stay in the board dialog; API keys live in Account.</div>
         </nav>
-        <div class="bs-content" id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-${tab}">
+        <div class="bs-content" id="bs-panel" role="tabpanel">
           ${tab === 'workflow' ? renderWorkflowPlaceholder() : renderPolicySettings(dirty)}
         </div>
       </div>
