@@ -37,6 +37,24 @@ describe("PerUserRateLimitInterceptor", () => {
     });
   });
 
+  it("uses a changed or cleared budget on the very next request", async () => {
+    const ops = { perUserRateLimit: jest.fn().mockResolvedValue(null) };
+    const guard = new PerUserRateLimitInterceptor(
+      ops as unknown as OpsSettingsService,
+    );
+    const ctx = context("/api/v1/boards", "u1");
+    await guard.intercept(ctx, next);
+
+    ops.perUserRateLimit.mockResolvedValue(1);
+    await guard.intercept(ctx, next);
+    await expect(guard.intercept(ctx, next)).rejects.toMatchObject({
+      status: HttpStatus.TOO_MANY_REQUESTS,
+    });
+
+    ops.perUserRateLimit.mockResolvedValue(null);
+    await expect(guard.intercept(ctx, next)).resolves.toBeDefined();
+  });
+
   it("never throttles the operator contour (admin/auth/health)", async () => {
     const guard = interceptor(1);
 

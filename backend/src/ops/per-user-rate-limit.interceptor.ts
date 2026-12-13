@@ -20,18 +20,9 @@ import { OpsSettingsService } from "./ops-settings.service";
 @Injectable()
 export class PerUserRateLimitInterceptor implements NestInterceptor {
   private readonly hits = new Map<string, number[]>();
-  private cached: { at: number; value: number | null } | null = null;
   private requestsSinceSweep = 0;
 
   constructor(private readonly ops: OpsSettingsService) {}
-
-  private async limit(): Promise<number | null> {
-    const now = Date.now();
-    if (this.cached && now - this.cached.at < 5_000) return this.cached.value;
-    const value = await this.ops.perUserRateLimit();
-    this.cached = { at: now, value };
-    return value;
-  }
 
   async intercept(
     context: ExecutionContext,
@@ -46,7 +37,9 @@ export class PerUserRateLimitInterceptor implements NestInterceptor {
     if (/(^|\/)(admin|auth|health)(\/|$)/.test(url)) return next.handle();
     const userId = request.user?.id;
     if (userId) {
-      const limit = await this.limit();
+      // OpsSettingsService already caches the row and invalidates it on save.
+      // A second TTL here would keep enforcing a stale budget after a change.
+      const limit = await this.ops.perUserRateLimit();
       if (limit !== null && limit > 0) {
         const now = Date.now();
         const recent = (this.hits.get(userId) ?? []).filter(
