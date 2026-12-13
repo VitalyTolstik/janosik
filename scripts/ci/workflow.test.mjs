@@ -57,6 +57,7 @@ for (const [name, tag, required] of [
     assert.deepEqual(new Set(job.needs), new Set(required));
     const valid = Object.fromEntries(required.map((id) => [id, "success"]));
     assert.ok(permits(job, "push", ref, valid));
+    assert.ok(permits(job, "push", ref + "-rc.1", valid));
     assert.ok(!permits(job, "pull_request", "refs/pull/42/merge", valid));
     assert.ok(!permits(job, "workflow_dispatch", ref, valid));
     assert.ok(!permits(job, "push", "refs/heads/main", valid));

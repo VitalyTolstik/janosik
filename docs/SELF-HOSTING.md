@@ -83,8 +83,10 @@ For a LAN trial, or to configure the stack manually:
 
 ```bash
 mkdir janosik && cd janosik
-curl -O https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docker-compose.yml
-curl -o .env https://raw.githubusercontent.com/VitalyTolstik/janosik/main/.env.example
+RELEASE=v0.3.0
+curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
+curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
+printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 ```
 
 Edit `.env`:

@@ -240,8 +240,10 @@ single origin.
 
 ```bash
 # 1. Grab the compose file and the env template
-curl -O https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docker-compose.yml
-curl -o .env https://raw.githubusercontent.com/VitalyTolstik/janosik/main/.env.example
+RELEASE=v0.3.0
+curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
+curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
+printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 
 # 2. Edit .env — at minimum JWT_SECRET and PUBLIC_ORIGIN:
 #    JWT_SECRET=$(openssl rand -hex 32), POSTGRES_PASSWORD=<strong password>

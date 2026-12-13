@@ -24,7 +24,16 @@ docker run --rm --network none --entrypoint node "$app_image" -e '
   assert.equal(ui.version, process.argv[1]);
   assert.equal(ui.commit, process.argv[2]);
   assert.equal(process.env.GIT_COMMIT, process.argv[2]);
-  assert.ok(ui.build);
+  const {readFileSync} = require("node:fs");
+  assert.match(ui.build, /^janosik-[a-f0-9]+$/, "Invalid version.json build id");
+  assert.ok(
+    readFileSync("/app/public/index.html", "utf8").includes(`<meta name="janosik-build" content="${ui.build}"`),
+    "index.html build id differs from version.json",
+  );
+  assert.ok(
+    readFileSync("/app/public/sw.js", "utf8").includes(`const CACHE_VERSION = "${ui.build}";`),
+    "Service worker cache version differs from version.json",
+  );
 ' "$product" "$commit"
 
 # The published package can have a different version from its gateway image.

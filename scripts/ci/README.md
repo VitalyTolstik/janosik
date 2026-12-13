@@ -32,7 +32,8 @@ does not publish.
 | `mcp-v*` | `mcp-publish` uploads the npm package | `verify`, `browser-e2e`, `browser-e2e-admin`, `security-contract`, `deploy-config` | The MCP Registry references the published npm version |
 
 `verify-static` checks the product version and release tag. The MCP job
-checks its own tag against the npm package before publishing. The native
+checks its own tag against the npm package before publishing. Release candidates
+such as `mcp-v1.2.3-rc.1` use the npm `next` tag and leave `latest` unchanged. The native
 Docker smoke builds apply to container releases. Generating marketing
 videos, the optional demo fixture and the nightly quarantine run are
 independent of registry publication.
