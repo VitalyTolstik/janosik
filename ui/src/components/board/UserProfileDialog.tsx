@@ -1,7 +1,14 @@
 import { UserRound } from "lucide-react";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { BoardRole } from "@janosik/shared";
 
 import { useAuth } from "@/auth/AuthContext";
@@ -24,9 +31,9 @@ const ROLE_KEYS = {
   VIEWER: "board.members.role.viewer",
 } satisfies Record<BoardRole, MessageKey>;
 
-const OpenProfileContext = createContext<(userId: string) => void>(
-  () => undefined,
-);
+type OpenProfile = (userId: string, opener?: HTMLElement | null) => void;
+
+const OpenProfileContext = createContext<OpenProfile>(() => undefined);
 
 /**
  * Open the read-only profile of one board member (TASK-36.1 addendum).
@@ -37,7 +44,7 @@ const OpenProfileContext = createContext<(userId: string) => void>(
  * nature. Components rendered outside a provider (isolated tests) get a
  * no-op opener, the same tolerance `useAuth`/`useBoardLive` have.
  */
-export function useOpenProfile(): (userId: string) => void {
+export function useOpenProfile(): OpenProfile {
   return useContext(OpenProfileContext);
 }
 
@@ -62,18 +69,23 @@ export function UserProfileProvider({
     boardId: string | undefined;
     userId: string;
   } | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   if (selection !== null && selection.boardId !== boardId) setSelection(null);
   const userId = selection?.userId ?? null;
 
   return (
     <OpenProfileContext.Provider
-      value={(userId) => setSelection({ boardId, userId })}
+      value={(userId, opener) => {
+        returnFocusRef.current = opener ?? null;
+        setSelection({ boardId, userId });
+      }}
     >
       {children}
       <UserProfileDialog
         boardId={boardId}
         userId={userId}
         publicView={publicView}
+        returnFocusRef={returnFocusRef}
         onOpenChange={(open) => {
           if (!open) setSelection(null);
         }}
@@ -88,6 +100,7 @@ interface UserProfileDialogProps {
   userId: string | null;
   /** Sanitized public card: name/avatar only, no member facts. */
   publicView?: boolean;
+  returnFocusRef?: RefObject<HTMLElement>;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -101,6 +114,7 @@ export function UserProfileDialog({
   boardId,
   userId,
   publicView = false,
+  returnFocusRef,
   onOpenChange,
 }: UserProfileDialogProps) {
   const { t } = useI18n();
@@ -110,6 +124,7 @@ export function UserProfileDialog({
       <WorkspaceDialog
         open={userId !== null}
         onOpenChange={onOpenChange}
+        returnFocusRef={returnFocusRef}
         title={t("profile.title")}
         icon={UserRound}
         testId="user-profile-dialog"
@@ -130,7 +145,16 @@ export function UserProfileDialog({
   }
   return (
     <Dialog open={userId !== null} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="user-profile-dialog" className="sm:max-w-sm">
+      <DialogContent
+        data-testid="user-profile-dialog"
+        className="sm:max-w-sm"
+        onCloseAutoFocus={(event) => {
+          const opener = returnFocusRef?.current;
+          if (!opener?.isConnected) return;
+          event.preventDefault();
+          opener.focus({ preventScroll: true });
+        }}
+      >
         {/* Keyed by member: the body remounts per person, so `now` — frozen
             at mount for the expiry badge — is fresh for every open. */}
         {userId === null ? null : (
