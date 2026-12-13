@@ -417,9 +417,8 @@ OAuth (Google / Yandex) is configured in the panel, not in `.env`.
 ### Documentation links
 
 The self-host image serves the application and API. `GET /` and `HEAD /`
-redirect to `/app/`. Existing board, account, admin, invitation and public
-share links under `/app/` keep working. Update bookmarks to the old `/docs/`
-and `/ru/docs/` on the instance. Both paths return a local 404.
+redirect to `/app/`, which hosts boards, accounts, the admin console,
+invitations and public shares. Public documentation is hosted separately.
 Keep a copy of the [offline runbook](runbooks.md) with the installation.
 
 Leave `DOCS_BASE_URL=` in `.env` until the operator has verified a permanent
