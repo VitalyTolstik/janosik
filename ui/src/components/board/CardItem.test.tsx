@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nProvider } from "@/i18n";
@@ -72,7 +73,8 @@ describe("CardItem title clamping", () => {
 });
 
 describe("CardItem card activation", () => {
-  it("opens the modal on click and Enter, and lets bulk selection win", () => {
+  it("opens the modal on click and Enter, and lets bulk selection win", async () => {
+    const user = userEvent.setup();
     const onClick = vi.fn();
     const onToggleSelect = vi.fn();
     const card = { ...baseCard, title: "Selection card" };
@@ -89,10 +91,12 @@ describe("CardItem card activation", () => {
     fireEvent.click(article);
     expect(onClick).toHaveBeenCalledExactlyOnceWith(card.id);
 
-    fireEvent.keyDown(article, { key: "Enter" });
+    const title = screen.getByRole("button", { name: card.title });
+    title.focus();
+    await user.keyboard("{Enter}");
     expect(onClick).toHaveBeenCalledTimes(2);
 
-    fireEvent.keyDown(article, { key: " " });
+    await user.keyboard(" ");
     expect(onClick).toHaveBeenCalledTimes(3);
 
     rerender(
