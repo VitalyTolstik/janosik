@@ -254,6 +254,21 @@ afterEach(() => {
 });
 
 describe("epic deeplinks", () => {
+  it("copies the epic key link without toggling or opening the tile", async () => {
+    const user = userEvent.setup();
+    const board = epicBoard();
+    board.epics![0].issueNumber = 18;
+    mountedBoard(board);
+    const tile = epicTile("Checkout reliability");
+    const expanded = tile.getAttribute("data-epic-expanded");
+    await user.click(within(tile).getByTestId("board-copy-epic-link"));
+    expect(await navigator.clipboard.readText()).toBe(
+      window.location.origin + "/board/e4-board?epicKey=EP-18",
+    );
+    expect(tile).toHaveAttribute("data-epic-expanded", expanded);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("copies a canonical link from the right-click menu and keeps the board URL and focus", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");

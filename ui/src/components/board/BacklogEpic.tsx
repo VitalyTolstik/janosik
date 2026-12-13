@@ -26,6 +26,8 @@ import {
 } from "react";
 import type { Card, Epic, Label } from "@janosik/shared";
 
+import { BoardKey } from "@/components/board/BoardKey";
+import { routes } from "@/routes";
 import { CardReference } from "@/components/board/CardReference";
 import { CardComposer } from "@/components/board/CardComposer";
 import type { CardSubmission } from "@/store/BoardContext";
@@ -361,6 +363,18 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
   const { epic, code, done, total } = entry;
   const completed = epic.status === "completed";
   const openCount = Math.max(0, total - done);
+  const epicKey = (
+    <BoardKey
+      kind="epic"
+      code={code}
+      path={
+        boardId ? routes.epic(boardId, epic.id, epic.issueNumber) : undefined
+      }
+      className="shrink-0 text-ui-meta text-muted-foreground"
+    >
+      {code}
+    </BoardKey>
+  );
   const titleButton = (
     <button
       type="button"
@@ -458,9 +472,7 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
             className="size-3.5 shrink-0 text-muted-foreground"
             aria-hidden
           />
-          <span className="shrink-0 text-ui-meta text-muted-foreground">
-            {code}
-          </span>
+          {epicKey}
           {titleButton}
           {openCount > 0 ? (
             <span className="shrink-0 text-ui-meta text-(--chip-warning)">
@@ -489,9 +501,7 @@ export const BacklogEpicTile = memo(function BacklogEpicTile({
                 className={expanded ? "rotate-180" : undefined}
               />
             </button>
-            <span className="shrink-0 text-ui-meta text-muted-foreground">
-              {code}
-            </span>
+            {epicKey}
             {compact ? (
               titleButton
             ) : (

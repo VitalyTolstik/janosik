@@ -360,7 +360,6 @@ function ColumnViewBody({
         epicChip={
           isBacklog || entry?.epic.status === "active" ? entry?.chip : undefined
         }
-        showEpicTitle={!isBacklog}
         boardId={boardId}
         labels={resolveLabels(card.labelIds)}
         highlight={highlight}

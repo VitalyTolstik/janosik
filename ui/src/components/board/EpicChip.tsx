@@ -6,6 +6,8 @@ import {
 import { cn } from "@/lib/utils";
 
 export interface CardEpicChip {
+  /** The display code can be provisional until the server assigns a number. */
+  issueNumber?: number;
   code: string;
   title: string;
   completed: boolean;
