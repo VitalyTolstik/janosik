@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,15 +65,15 @@ describe("card keyboard access", () => {
     localStorage.setItem("janosik-boards", JSON.stringify([BOARD]));
   });
 
-  it("VIEWER: the card face is a tab stop and opens on Enter or Space", () => {
+  it("VIEWER: the title is a tab stop and opens on Enter or Space", async () => {
+    const user = userEvent.setup();
     const open = vi.fn();
     renderBoard(true, open);
-    const face = screen.getByText("Keyboard card").closest("article");
-    expect(face).toHaveAttribute("tabindex", "0");
-    expect(face).toHaveAttribute("role", "button");
-
-    fireEvent.keyDown(face as HTMLElement, { key: "Enter", code: "Enter" });
-    fireEvent.keyDown(face as HTMLElement, { key: " ", code: "Space" });
+    const title = screen.getByRole("button", { name: "Keyboard card" });
+    expect(title.tabIndex).toBe(0);
+    expect(title.closest("article")).not.toHaveAttribute("role", "button");
+    title.focus();
+    await user.keyboard("{Enter} ");
     expect(open).toHaveBeenCalledTimes(2);
     expect(open).toHaveBeenCalledWith("card-1");
   });

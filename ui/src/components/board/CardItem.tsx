@@ -7,14 +7,7 @@ import {
   ListTodo,
   X,
 } from "lucide-react";
-import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type TouchEvent,
-} from "react";
+import { memo, useEffect, useRef, useState, type TouchEvent } from "react";
 
 import {
   Tooltip,
@@ -143,12 +136,12 @@ interface CardItemProps {
  * noise on short titles.
  */
 function useClamped(
-  enabled = true,
-): [React.RefCallback<HTMLParagraphElement>, boolean] {
-  const elRef = useRef<HTMLParagraphElement | null>(null);
+  element: "button" | "p" | null,
+): [React.RefCallback<HTMLElement>, boolean] {
+  const elRef = useRef<HTMLElement | null>(null);
   const [clamped, setClamped] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
+    if (!element) return;
     const el = elRef.current;
     if (!el) return;
     const check = () =>
@@ -161,8 +154,8 @@ function useClamped(
     const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [enabled]);
-  const ref: React.RefCallback<HTMLParagraphElement> = (node) => {
+  }, [element]);
+  const ref: React.RefCallback<HTMLElement> = (node) => {
     elRef.current = node;
   };
   return [ref, clamped];
@@ -211,7 +204,11 @@ function CardItemView({
   onToggleSelect,
   descriptionMatch,
 }: CardItemProps) {
-  const [titleRef, titleClamped] = useClamped(!compact);
+  // Viewers have no sortable keyboard target. Make the title their native
+  // open action so link and profile buttons remain independent controls.
+  const Title = readOnly && onClick ? "button" : "p";
+  const titleProps = Title === "button" ? { type: "button" as const } : {};
+  const [titleRef, titleClamped] = useClamped(compact ? null : Title);
   // Entry animation only for a card that appears in this tab now (created,
   // moved in, restored). A board load or switch re-mounts everything; running
   // the animation on all 2400 cards is pure render cost (TASK-150, C20).
@@ -385,21 +382,9 @@ function CardItemView({
               }
             : undefined
         }
-        // A VIEWER's card has no dnd-kit wrapper (the drag is disabled, and
-        // with it the wrapper's `role`/`tabIndex`): the face itself is the
-        // keyboard target — Tab reaches it, Enter or Space opens it (a11y).
-        {...(readOnly && onClick
-          ? {
-              role: "button",
-              tabIndex: 0,
-              onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                onClick(card.id);
-              },
-            }
-          : {})}
+        // Restore focus after a click on the tile background without
+        // adding a second Tab stop next to the viewer's title button.
+        tabIndex={readOnly && onClick ? -1 : undefined}
         data-card-cursor={isCursor || undefined}
         data-card-selected={selected || undefined}
         data-card-href={boardId ? cardHref(boardId, card.id) : undefined}
@@ -546,13 +531,14 @@ function CardItemView({
                 ) : null}
               </div>
             </div>
-            <p
+            <Title
+              {...titleProps}
               title={card.title}
               data-testid="card-title"
-              className="w-full min-w-0 truncate text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]"
+              className="w-full min-w-0 truncate text-left text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]"
             >
               <HighlightedText text={card.title} query={highlight ?? ""} />
-            </p>
+            </Title>
           </>
         ) : (
           <>
@@ -675,17 +661,18 @@ function CardItemView({
             can't blow out the tile's intrinsic width. The full text stays in
             the accessibility tree and a native `title` tooltip surfaces it,
             only when truncated. */}
-              <p
+              <Title
+                {...titleProps}
                 ref={titleRef}
                 title={titleClamped ? card.title : undefined}
                 className={cn(
-                  "line-clamp-2 break-words text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]",
+                  "line-clamp-2 break-words text-left text-ui-body leading-5 text-foreground/90 [overflow-wrap:anywhere]",
                   labels.length > 0 ? "min-w-0 flex-1" : "w-3/4 shrink-0",
                 )}
                 data-testid="card-title"
               >
                 <HighlightedText text={card.title} query={highlight ?? ""} />
-              </p>
+              </Title>
               {labels.length > 0 && hasDueDate ? (
                 <DueBadge dueDate={card.dueDate as number} />
               ) : null}

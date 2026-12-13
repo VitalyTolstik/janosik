@@ -96,6 +96,41 @@ function face(): HTMLElement {
 }
 
 describe("Card and epic keys", () => {
+  it.each([false, true])(
+    "keeps viewer copy buttons separate from the open action (compact=%s)",
+    async (compact) => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      renderCard(
+        { ...richCard, issueKey: "JC-465", epicId: "workspace" },
+        {
+          compact,
+          readOnly: true,
+          onClick,
+          epicChip: {
+            code: "EP-18",
+            issueNumber: 18,
+            title: "Website",
+            completed: false,
+          },
+        },
+      );
+      const title = screen.getByRole("button", { name: richCard.title });
+      expect(
+        face().querySelector(':is(button, [role="button"]) button'),
+      ).toBeNull();
+      expect(face()).not.toHaveAttribute("role", "button");
+      const copy = screen.getByRole("button", { name: /JC-465/ });
+      copy.focus();
+      await user.keyboard("{Enter}");
+      expect(await navigator.clipboard.readText()).toContain("?cardKey=JC-465");
+      expect(onClick).not.toHaveBeenCalled();
+      title.focus();
+      await user.keyboard(" ");
+      expect(onClick).toHaveBeenCalledExactlyOnceWith(richCard.id);
+    },
+  );
+
   it("uses the epic id while its displayed code is provisional", async () => {
     const user = userEvent.setup();
     renderCard(
