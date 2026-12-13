@@ -1,0 +1,37 @@
+# Release dependency review
+
+Checked 2026-12-13 against the seven open Dependabot changes. The product uses
+Node 24. The site and its browser suite have independent lockfiles.
+
+| Proposal | Disposition | What to verify |
+| --- | --- | --- |
+| [#465](https://github.com/VitalyTolstik/janosik/pull/465) | Refresh after the split. Adopt compatible fixes in the product lockfile, including Nest 11.2.12, Multer 2.5.0, Nodemailer 10.6.6, the editor, router and all pinned Remotion packages (4.0.549). | Clean install, builds, uploads and mail, editing, board navigation, media typecheck and demo export. The old grouped diff includes the removed workspace. |
+| [#360](https://github.com/VitalyTolstik/janosik/pull/360) | Keep both images on Node 24, matching local development and CI. | Move the runtime in a separate change with the native Prisma, media and SQLite checks. |
+| [#353](https://github.com/VitalyTolstik/janosik/pull/353) | Refresh action hashes independently after the workflow changes. | Compare the new list with current actions. Exercise the publish conditions and both manifests without publishing. |
+| [#154](https://github.com/VitalyTolstik/janosik/pull/154) | Keep the Express adapter and core on Nest 11. | Upgrade the framework as a unit after checking peer dependencies and upload compatibility. |
+| [#113](https://github.com/VitalyTolstik/janosik/pull/113) | Keep Prisma and its client at 6.19.3 for this change. Treat the migration tooling advisories as an open release risk. | Rehearse Prisma 7 generation, migrations, upgrade and rollback on a disposable restore. |
+| [#112](https://github.com/VitalyTolstik/janosik/pull/112) | Keep jsdom 29.1.1. | Compare DOM, selection, focus and drag behaviour with Chromium before switching test environments. |
+| [#110](https://github.com/VitalyTolstik/janosik/pull/110) | Keep TypeScript 5.9.3. | Test compiler, declaration output, aliases and ESLint in every workspace before migrating. |
+
+## Audit and release checks
+
+The comparison used `npm audit --json` and `npm audit --omit=dev --json`
+after removing the site. The second command reported 30 affected package
+entries before the refresh and five afterwards, including indirect dependencies.
+They are Prisma, its configuration dependencies (deepmerge-ts and effect) and
+the MCP copy of Zod 3. Check applicability before release. The report counts
+dependent packages, so the count is not a count of distinct security issues.
+The full product audit still includes development tools. Review the site and
+browser reports separately. Avoid forcing incompatible majors into the lockfile.
+
+Keep the scheduled dependency updates in `.github/dependabot.yml`. Review
+alerts in the repository's security settings with an owner. Until alerts are
+enabled, repeat the two audit commands on each release candidate and after
+a lockfile change, and record decisions on the release board.
+
+The root manifest sets the product, app image and gateway image version.
+The MCP npm package and its registry entry have a separate version.
+Run `node scripts/check-release-version.mjs` before tagging. The image
+checks compare both OCI labels, compiled API version, UI version and commit,
+and the embedded MCP package. Documentation uses the product version and
+commit exported from a clean checkout. The site package can version independently.

@@ -28,9 +28,26 @@ export function loadAppVersion(): Promise<AppVersion | null> {
     { cache: "no-store" },
     { section: "admin", requestType: "asset" },
   )
-    .then((response) =>
-      response.ok ? (readBody(response, "json") as Promise<AppVersion>) : null,
-    )
+    .then(async (response) => {
+      if (!response.ok) return null;
+      const manifest = (await readBody(
+        response,
+        "json",
+      )) as Partial<AppVersion> | null;
+      if (
+        typeof manifest?.version !== "string" ||
+        !manifest.version.trim() ||
+        typeof manifest.build !== "string" ||
+        !manifest.build.trim() ||
+        (manifest.commit != null && typeof manifest.commit !== "string")
+      )
+        return null;
+      return {
+        version: manifest.version.trim(),
+        commit: manifest.commit?.trim() || null,
+        build: manifest.build.trim(),
+      };
+    })
     .catch(() => null);
   return pending;
 }

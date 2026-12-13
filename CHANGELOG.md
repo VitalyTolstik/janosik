@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Self-hosted installations now open the application at `/app/` from `/`.
+  The site and bilingual documentation build independently. Set
+  `DOCS_BASE_URL` to the HTTPS site root to enable help links. Leaving it
+  empty hides them. The canonical API contract is in `contracts/openapi.yaml`.
+- Product release checks include all workspace versions, the lockfile and
+  the independently versioned MCP registry manifest.
+
 ### Added
 
 - JC-440 separates open SSE streams and presence sessions in admin observability, adds a per-process hourly chart and records uncaught browser errors and unhandled promise rejections with the UI build identifier.
@@ -2047,7 +2056,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.3.0
 [0.2.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.2.0
 [0.1.1]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.1.1
 [0.1.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.1.0

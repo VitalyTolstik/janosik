@@ -1,53 +1,32 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { ADMIN_AUDIT_ACTIONS } from "@janosik/shared";
 
-/**
- * TASK-180.3: the monitoring page claims to list every `AdminAuditLog`
- * action. Keep the documented table and the shared union from drifting —
- * notably `share.updated` belongs to `BoardShareAuditLog` (bare `updated`),
- * not to the master audit log.
- */
-describe("audit action documentation", () => {
-  const read = (relative: string): string =>
-    readFileSync(resolve(__dirname, "../../..", relative), "utf8");
-
-  const section = (relative: string, heading: string): string => {
-    const body = read(relative);
-    const start = body.indexOf(heading);
-    expect(start).toBeGreaterThanOrEqual(0);
-    const end = body.indexOf("\n## ", start);
-    return body.slice(start, end === -1 ? undefined : end);
-  };
-
-  const tableActions = (relative: string, heading: string): string[] => {
-    const actions = [
-      ...section(relative, heading).matchAll(/`([a-z]+\.[a-z_]+)`/g),
-    ].map((match) => match[1]!);
-    return [...new Set(actions)].sort();
-  };
-
-  it.each([
-    ["site/src/content/docs/docs/admin/monitoring.md", "### Audit actions"],
-    [
-      "site/src/content/docs/ru/docs/admin/monitoring.md",
-      "### Действия аудита",
-    ],
-  ])("lists exactly ADMIN_AUDIT_ACTIONS in %s", (relative, heading) => {
-    expect(tableActions(relative, heading)).toEqual(
-      [...ADMIN_AUDIT_ACTIONS].sort(),
+it("exports the exact master audit list independently of the website", () => {
+  const temp = mkdtempSync(join(tmpdir(), "janosik-export-"));
+  try {
+    const root = resolve(__dirname, "../../..");
+    const dir = join(temp, "snapshot");
+    execFileSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/export-docs.mjs", dir],
+      { cwd: root },
     );
-  });
-
-  it.each([
-    ["site/src/content/docs/docs/admin/monitoring.md", "### Audit actions"],
-    [
-      "site/src/content/docs/ru/docs/admin/monitoring.md",
-      "### Действия аудита",
-    ],
-  ])("names the separate share trail in %s", (relative, heading) => {
-    const body = section(relative, heading);
-    expect(body).toContain("BoardShareAuditLog");
-    expect(body).not.toMatch(/`share\.updated`/);
-  });
+    const actions: string[] = JSON.parse(
+      readFileSync(join(dir, "audit-actions.json"), "utf8"),
+    );
+    expect(actions).toEqual([...ADMIN_AUDIT_ACTIONS].sort());
+    expect(new Set(actions).size).toBe(actions.length);
+    expect(actions).not.toContain("share.updated");
+    expect(readFileSync(join(dir, "public/openapi.yaml"), "utf8")).toEqual(
+      readFileSync(join(root, "contracts/openapi.yaml"), "utf8").replace(
+        /\r\n/g,
+        "\n",
+      ),
+    );
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });

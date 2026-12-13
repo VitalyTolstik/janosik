@@ -19,13 +19,13 @@
   },
   "dependencies": {
     "@janosik/brand": "*",
-    "@remotion/bundler": "4.0.539",
-    "@remotion/cli": "4.0.539",
-    "@remotion/fonts": "4.0.539",
-    "@remotion/renderer": "4.0.539",
+    "@remotion/bundler": "4.0.549",
+    "@remotion/cli": "4.0.549",
+    "@remotion/fonts": "4.0.549",
+    "@remotion/renderer": "4.0.549",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "remotion": "4.0.539"
+    "remotion": "4.0.549"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

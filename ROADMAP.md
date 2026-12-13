@@ -12,6 +12,15 @@
 > админки. **Форма поставки — самохостимый опенсорс** (AGPL-3.0,
 > Docker Compose). Аудит статусов: 2026-11-04.
 
+## Поставка после EP-18
+
+Установка Janosik содержит приложение и API. Корень открывает `/app/`,
+а справка включается через `DOCS_BASE_URL` после публикации владельцем.
+Сайт и публичные руководства на двух языках ведутся в `janosik-site`.
+[Выпуск, снимок контрактов и восстановление](docs/runbooks.md) остаются
+в Janosik. Упоминания встроенного сайта в отчётах о завершённых задачах
+описывают прежние версии.
+
 ---
 
 ## Редизайн мастер-панели (ветка `feat/admin-redesign`, 2026-11)
@@ -19,7 +28,7 @@
 Направление — **«Dense data console» с брендовым исключением для входа**.
 Исследование и прототип: `audits/admin-redesign-research.md` (не входит в
 репозиторий) и `design/admin-redesign.html`. Пользовательская документация:
-`site/src/content/docs/docs/admin/redesign.md` и RU-версия.
+`admin/redesign` в EN/RU-руководстве отдельного сайта.
 
 | Фаза | Содержание | Статус |
 | --- | --- | --- |
@@ -4563,7 +4572,7 @@ launch-гейт держит головной поток.
 | 172.1 | Tool & schema audit | все tools/schemas/descriptions/errors/`structuredContent`, новые поля, scope/destructive-аннотации, идемпотентность, `retryable`/`requestId` | матрица tools × scopes × destructive; ни один tool не обходит gate; схемы и описания актуальны |
 | 172.2 | Live scenario matrix | claim → workflow block → approval → move → pause → resume → rollback; scoped/read-only/batch/plan; негативные сценарии | сценарии проходят через реальный MCP-клиент; ошибки понятны; нет обхода прав |
 | 172.3 | Skill & references | `skills/janosik/SKILL.md`, `references/*`: новые lifecycle-сценарии, approval/pause/rollback/plan, scopes, reviewer flow; убрать устаревшее | skill не обещает несуществующего; агент проходит сценарии без подсказок из кода |
-| 172.4 | MCP docs & release | `mcp/README.md`, `site/.../docs/mcp.md` EN/RU, tool count/pinned-тест, examples, `@janosik/mcp` version bump, CHANGELOG | README/docs/skill/tool count синхронны; version bump; examples рабочие |
+| 172.4 | MCP docs & release | `mcp/README.md`, руководства MCP в `janosik-site` EN/RU, tool count/pinned-тест, examples, `@janosik/mcp` version bump, CHANGELOG | README/docs/skill/tool count синхронны; version bump; examples рабочие |
 
 - **Зависимости:** TASK-166 (166.1–166.17), TASK-167.5, TASK-169.3;
   запускать после TASK-169 и до TASK-170.
@@ -4610,7 +4619,7 @@ launch-гейт держит головной поток.
 | 171.2 | Data & continuity | миграции 0.x → 1.0, backup/restore/PITR, retention/purge, вложения, export/import, DR, data residency | восстановление из бэкапа; миграция без потерь; rollback; runbook |
 | 171.3 | Performance & scale | рой 100 агентов на доске, SSE 5k, профиль запросов/индексов, память, очереди, Redis, многодосковность; capacity plan | нагрузочный отчёт; известные пределы задокументированы; нет регрессий против baseline |
 | 171.4 | Cloud readiness & ops | staging/prod topology, TLS/reverse proxy, secrets manager, managed DB/Redis, object storage решение, наблюдаемость/алерты, incident response, status page, support/SLA, privacy/DPA, AGPL/trademark | staging dry-run; алерты/runbooks; честный SLA/support; cloud checklist |
-| 171.5 | Release engineering 1.0.0 | версии root/backend/ui/shared/site (и `@janosik/mcp` — синхронно или явное исключение), CHANGELOG, tag, GHCR, docs version, site, skill, release notes, migration guide | `1.0.0` во всех артефактах; тег и образы; release notes; migration/rollback guide |
+| 171.5 | Release engineering 1.0.0 | версии root/backend/ui/shared, версия описываемого релиза в снимке сайта (и `@janosik/mcp` — синхронно или явное исключение), CHANGELOG, tag, GHCR, docs version, site, skill, release notes, migration guide | `1.0.0` во всех артефактах; тег и образы; release notes; migration/rollback guide |
 | 171.6 | Independent review board | отдельные ревьюеры по security/data/perf/UX/docs/release; классификация замечаний; launch checklist | 0 P0/P1; P2 с owner/date; подписанный launch checklist |
 
 - **Release gates (все обязательны):**
@@ -4993,7 +5002,7 @@ axe-core light/dark; для 177.13 — comment/attachment hits и deep-link.
 
 ### 7.28. Agent surfaces: глобальный inbox, board console, policy (TASK-179)
 
-> **Статус:** ✅ сделано (2026-11-13). Все 12 подзадач merged: PR #247–#268 и cleanup/docs/visual 179.11 — PR #270. Baseline на старте — `main` = `fc6c3e7`; Independent review (2026-11-12) принят, резолюции — spec §11. Migration table — [`docs/TASK-179-url-testid-migration.md`](docs/TASK-179-url-testid-migration.md); EN/RU docs — [`user-guide/agents`](site/src/content/docs/docs/user-guide/agents.md).
+> **Статус:** ✅ сделано (2026-11-13). Все 12 подзадач merged: PR #247–#268 и cleanup/docs/visual 179.11 — PR #270. Baseline на старте — `main` = `fc6c3e7`; Independent review (2026-11-12) принят, резолюции — spec §11. Migration table — [`docs/TASK-179-url-testid-migration.md`](docs/TASK-179-url-testid-migration.md); EN/RU docs — [управление агентами](docs/agent-launch.ru.md).
 > **Полный spec:** [`docs/TASK-179-agent-surfaces-redesign.md`](docs/TASK-179-agent-surfaces-redesign.md); review — [`docs/TASK-179-independent-review.md`](docs/TASK-179-independent-review.md).
 > **Дизайн:** [`design/agents-surface-redesign/REPORT.md`](design/agents-surface-redesign/REPORT.md) + [`design/agent-control-redesign/REPORT.md`](design/agent-control-redesign/REPORT.md); интерактивный эталон — [`design/agent-surfaces-prototype/index.html`](design/agent-surfaces-prototype/index.html).
 > **Normative decision:** прототип главнее отчётов, но пока 179.12 не синхронизировал его со спекой, правила §3/§4/§11 главнее прототипа. Board-модалка остаётся Inbox/Live/Runs, Policy — только в Board Settings. Первый отчёт с «удалить модалку и перенести approvals/pause в Board Settings» не принят.

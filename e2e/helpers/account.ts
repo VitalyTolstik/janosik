@@ -10,7 +10,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { login } from "../fixtures/auth.js";
 import { expectAppShell, openBoardMenu } from "./header.js";
-import { siteUrl } from "./urls.js";
+import { instanceUrl } from "./urls.js";
 
 export type AccountUser = { email: string; password: string };
 
@@ -86,7 +86,7 @@ export function tokenRequest(
   testIp: string,
 ): Promise<APIRequestContext> {
   return playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: {
       "X-Forwarded-For": testIp,
       Authorization: `Bearer ${token}`,

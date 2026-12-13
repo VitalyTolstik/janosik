@@ -180,8 +180,10 @@ test("publishes the public auth config and password recovery contracts", async (
   assert.deepEqual(AuthConfig.required, [
     "allowRegistration",
     "allowPublicShares",
+    "docsBaseUrl",
     "limits",
   ]);
+  assert.deepEqual(AuthConfig.properties.docsBaseUrl.type, ["string", "null"]);
   assert.deepEqual(AuthConfig.properties.limits.required, [
     "boards",
     "importBytes",
@@ -283,4 +285,18 @@ test("schema validation rejects a malformed document", async () => {
       }),
     (error) => error instanceof OpenApiLintError,
   );
+});
+
+test("a docs origin can never become the default API destination", async () => {
+  const { spec } = await validateOpenApi();
+  assert.equal(spec.servers.length, 1);
+  const [server] = spec.servers;
+  assert.match(server.variables.host.default, /\.invalid$/);
+  for (const host of ["board-a.example.org", "board-b.example.org:8443"]) {
+    const url = new URL(
+      server.url.replace("{host}", host) + "/auth/config",
+      "https://docs.example.org/",
+    );
+    assert.equal(url.href, "https://" + host + "/api/v1/auth/config");
+  }
 });

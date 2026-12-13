@@ -5,7 +5,6 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { rename, rm } from "node:fs/promises";
 
 import type { AuthUser } from "@/auth/auth.types";
 import { toAuthUser } from "@/auth/auth-user.mapper";
@@ -19,7 +18,7 @@ import {
   StorageService,
 } from "@/attachments/storage.service";
 import type { UploadedBlob } from "@/attachments/attachments.service";
-import { readFilePrefix } from "@/attachments/upload-storage";
+import type { TemporaryUpload } from "@/attachments/upload-storage";
 import { LIMITS } from "@janosik/shared";
 import type { UpdateProfileDto } from "./dto/update-profile.dto";
 
@@ -92,16 +91,18 @@ export class UsersService {
         field: "file",
       });
     }
+    const scratch = await this.storage.temporaryUpload(file.path);
     try {
-      return await this.persistAvatar(userId, file);
+      return await this.persistAvatar(userId, file, scratch);
     } finally {
-      await rm(file.path, { force: true }).catch(() => undefined);
+      await scratch.remove().catch(() => undefined);
     }
   }
 
   private async persistAvatar(
     userId: string,
     file: UploadedBlob,
+    scratch: TemporaryUpload,
   ): Promise<AuthUser> {
     if (file.size <= 0) {
       throw new BadRequestException({
@@ -118,7 +119,7 @@ export class UsersService {
     // TASK-76: trust the bytes, not the multipart header. A real PNG/JPEG/
     // GIF/WebP passes; HTML or text dressed as an image does not. Only a
     // bounded prefix is read (TASK-155).
-    const sniffed = sniffMime(await readFilePrefix(file.path));
+    const sniffed = sniffMime(await scratch.prefix());
     if (sniffed === null || !AVATAR_MIME_ALLOWLIST.test(sniffed)) {
       throw new BadRequestException({
         message: "Avatar must be a PNG, JPEG, GIF or WebP image",
@@ -142,7 +143,7 @@ export class UsersService {
     const storedPath = this.storage.avatarPath(storedName);
     // Validate-then-move: the temp file lands in the avatar tree atomically;
     // the caller's `finally` removes the temp on every exit path.
-    await rename(file.path, storedPath);
+    await scratch.moveTo(storedPath);
 
     let committed = false;
     try {

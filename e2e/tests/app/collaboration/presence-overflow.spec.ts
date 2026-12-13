@@ -2,7 +2,7 @@ import { type BrowserContext, type Page } from "@playwright/test";
 
 import { test, expect } from "@/fixtures/collaboration.js";
 import { login, randomIp } from "@/fixtures/auth.js";
-import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { appUrl, instanceUrl } from "@/helpers/urls.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -29,7 +29,7 @@ test("a busy board collapses its presence stack into +N with roles", async ({
       const user = await createUser();
       const ip = randomIp();
       const client = await playwright.request.newContext({
-        baseURL: siteUrl,
+        baseURL: instanceUrl,
         extraHTTPHeaders: { "X-Forwarded-For": ip },
       });
       let token: string;
@@ -41,7 +41,7 @@ test("a busy board collapses its presence stack into +N with roles", async ({
         await client.dispose();
       }
       const api = await playwright.request.newContext({
-        baseURL: siteUrl,
+        baseURL: instanceUrl,
         extraHTTPHeaders: {
           "X-Forwarded-For": ip,
           Authorization: `Bearer ${token}`,

@@ -39,7 +39,8 @@ board role.
    | ------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
    | `JANOSIK_URL`      | `https://boards.example.com` | Origin of your running instance (e.g. `http://localhost:3000` when you run from source).                                                               |
    | `JANOSIK_TOKEN`    | `jnk_…`                      | The personal API key.                                                                                                                                  |
-   | `JANOSIK_APP_BASE` | `/app`                       | App sub-path, when the app is not at the site root (used to build board links). The self-host image serves the app under `/app/`, so set `/app` there. |
+   | `JANOSIK_PUBLIC_ORIGIN` | `https://boards.example.com` | Optional HTTP(S) browser origin for share links, without a path. Defaults to `JANOSIK_URL`. |
+   | `JANOSIK_APP_BASE` | `/app`                       | Set `/app` to build board links for the self-host image. Leave empty for a root-mounted UI. Keep `JANOSIK_URL` at the origin. |
 
    All three can also be passed as `--url` / `--token` / `--app-base` flags.
    Prefer `env` for the token: a `--token` flag shows up in the local
@@ -62,6 +63,7 @@ session and return 403 to a personal API key.
       "args": ["-y", "@janosik/mcp"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
+        "JANOSIK_APP_BASE": "/app",
         "JANOSIK_TOKEN": "jnk_…"
       }
     }
@@ -171,7 +173,9 @@ node mcp/dist/http.js
 # `host.docker.internal` works on Docker Desktop; on Linux use the host IP
 # (or `--network host`) instead.
 docker run --rm -p 127.0.0.1:8080:8080 --stop-timeout 20 \
-  -e JANOSIK_URL=http://host.docker.internal:3000 janosik-mcp
+  -e JANOSIK_URL=http://host.docker.internal:3000 \
+  -e JANOSIK_PUBLIC_ORIGIN=https://boards.example.com \
+  -e JANOSIK_APP_BASE=/app janosik-mcp
 
 # or the Docker Compose profile (separate container from the API)
 docker compose --profile mcp up -d
@@ -253,6 +257,11 @@ limits.
 body gates (default 4 per IP / 32 global), validation in-flight cap (64) and
 API `THROTTLE_LIMIT` raised together; otherwise some initializes get
 `body_busy`, `auth_busy` or API `429` and must retry.
+
+Compose maps `PUBLIC_ORIGIN` to `JANOSIK_PUBLIC_ORIGIN` for links returned
+by the optional `shares` tools. API requests, key validation and readiness
+continue to use `JANOSIK_URL` by default. Setting a public origin does not
+enable sharing or add a browser origin to the gateway allowlist.
 
 `JANOSIK_MCP_TOOLSETS`, `JANOSIK_MCP_READONLY`, `JANOSIK_APP_BASE` and the
 filesystem settings are shared with the stdio server. The gateway container

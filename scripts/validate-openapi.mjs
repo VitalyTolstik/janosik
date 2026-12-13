@@ -7,8 +7,8 @@
  * top of that this script enforces the invariants that matter for the docs:
  * unique operation ids and paths, declared path parameters, resolvable local
  * refs, known tags/security schemes, and a description/summary on every
- * operation. It is deliberately dependency-light so CI can run it before the
- * site build.
+ * operation. It is deliberately dependency-light so CI can run it before exporting
+ * a versioned snapshot.
  */
 
 import { readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { Validator } from "@seriousme/openapi-schema-validator";
 
-const DEFAULT_SPEC = new URL("../site/public/openapi.yaml", import.meta.url);
+const DEFAULT_SPEC = new URL("../contracts/openapi.yaml", import.meta.url);
 
 export class OpenApiLintError extends Error {
   /**

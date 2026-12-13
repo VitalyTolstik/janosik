@@ -8,6 +8,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  appVersionManifest,
   cacheVersionFrom,
   entryAssetNames,
   stampServiceWorkerSource,
@@ -732,4 +733,27 @@ it("hands an undelivered startup incident to the app after the next successful n
     requestType: "asset",
   });
   sessionStorage.clear();
+});
+
+describe("UI release identity", () => {
+  it.each([
+    ["   ", null],
+    ["", null],
+    ["abc1234", "abc1234"],
+  ])(
+    "stamps the package version and normalized commit %j",
+    (commit, expected) => {
+      const pkg = JSON.parse(
+        readFileSync(
+          path.resolve(import.meta.dirname, "../../package.json"),
+          "utf8",
+        ),
+      ) as { version: string };
+      expect(appVersionManifest("janosik-12345678", commit)).toEqual({
+        version: pkg.version,
+        build: "janosik-12345678",
+        commit: expected,
+      });
+    },
+  );
 });

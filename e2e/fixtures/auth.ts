@@ -5,7 +5,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { appUrl, siteUrl } from "../helpers/urls.js";
+import { appUrl, instanceUrl } from "../helpers/urls.js";
 
 export const password = "e2e-password-123";
 type User = { email: string; password: string };
@@ -36,7 +36,7 @@ export const test = base.extend<Fixtures>({
   },
   admin: async ({ playwright, testIp }, use) => {
     const request = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: { "X-Forwarded-For": testIp },
     });
     const response = await request.post("/api/v1/admin/auth/login", {
@@ -49,7 +49,7 @@ export const test = base.extend<Fixtures>({
     const { accessToken } = (await response.json()) as { accessToken: string };
     await request.dispose();
     const authorized = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: {
         "X-Forwarded-For": testIp,
         Authorization: `Bearer ${accessToken}`,
@@ -103,7 +103,7 @@ export async function loginState(
   ip: string,
 ) {
   const request = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { "X-Forwarded-For": ip },
   });
   try {

@@ -5,7 +5,7 @@ import { AdminModule } from "@/admin/admin.module";
 import { AuthModule } from "@/auth/auth.module";
 import { env } from "@/config/env";
 import { RealtimeModule } from "@/realtime/realtime.module";
-import { StorageService } from "@/attachments/storage.service";
+import { UploadModule } from "@/attachments/upload.module";
 import { AccountDataService } from "./account-data.service";
 import { AgentDiagnosticsController } from "./agent-diagnostics.controller";
 import { UsersController } from "./users.controller";
@@ -15,6 +15,7 @@ import { UsersService } from "./users.service";
 @Module({
   imports: [
     AuthModule,
+    UploadModule,
     // TASK-166: self-service export reuses the existing background bundle
     // builder/queue, and the OAuth proof is a verified user JWT.
     AdminModule,
@@ -25,6 +26,6 @@ import { UsersService } from "./users.service";
     RealtimeModule,
   ],
   controllers: [UsersController, AgentDiagnosticsController],
-  providers: [UsersService, AccountDataService, StorageService],
+  providers: [UsersService, AccountDataService],
 })
 export class UsersModule {}

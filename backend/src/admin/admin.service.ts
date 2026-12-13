@@ -59,7 +59,7 @@ import type {
   AdminUserExportDto,
 } from "@janosik/shared";
 import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
+import { SERVER_VERSION } from "@/common/server-version";
 import { env } from "@/config/env";
 import {
   OAUTH_PROVIDER_IDS,
@@ -160,17 +160,6 @@ interface DayCountRow {
 }
 
 const SPARKLINE_DAYS = 14;
-
-/** Backend package version, read once for the infra card. */
-const BACKEND_VERSION: string = (() => {
-  try {
-    const localRequire = createRequire(__filename);
-    const pkg = localRequire("../package.json") as { version?: string };
-    return pkg.version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
-})();
 
 /**
  * Master-account data plane (§7.4, TASK-36): cross-tenant reads, metrics and
@@ -2832,7 +2821,7 @@ export class AdminService {
 
   private runtime(databaseLatencyMs: number): AdminRuntimeDto {
     return {
-      version: BACKEND_VERSION,
+      version: SERVER_VERSION,
       uptimeSec: Math.round(process.uptime()),
       nodeEnv: env.NODE_ENV,
       databaseLatencyMs,

@@ -6,7 +6,7 @@ import {
   loginMasterApi,
 } from "@/fixtures/admin.js";
 import { login } from "@/fixtures/auth.js";
-import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { appUrl, instanceUrl } from "@/helpers/urls.js";
 import {
   adminPath,
   confirmAction,
@@ -317,7 +317,7 @@ test("A13: the 11th login attempt in a minute is throttled", async ({
 }) => {
   const ip = `198.51.100.${Math.floor(Math.random() * 200) + 10}`;
   const request = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { "X-Forwarded-For": ip },
   });
   try {

@@ -4,7 +4,7 @@ import { test, expect } from "@/fixtures/admin.js";
 import { login } from "@/fixtures/auth.js";
 import { createUserViaAdmin, uniqueEmail } from "@/helpers/admin.js";
 import { tokenRequest } from "@/helpers/account.js";
-import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { appUrl, instanceUrl } from "@/helpers/urls.js";
 import type { BoardFixture } from "@/fixtures/board.js";
 
 interface AgentToken {
@@ -218,7 +218,7 @@ test("a VIEWER reads run history but cannot see or call the ADMIN rollback", asy
 
       // Hiding the button is not the control: the API itself must refuse.
       viewerApi = await playwright.request.newContext({
-        baseURL: siteUrl,
+        baseURL: instanceUrl,
         extraHTTPHeaders: { "X-Forwarded-For": testIp },
       });
       const loggedIn = await viewerApi.post("/api/v1/auth/login", {

@@ -40,6 +40,10 @@ clients so relative references resolve.
 
 ## Prerequisite: the MCP server
 
+Use the instance origin in `JANOSIK_URL`. The self-host image needs
+`JANOSIK_APP_BASE=/app` for deep links. Omit it for a root-mounted UI.
+The agent can use the MCP tools when public documentation is disabled.
+
 The skill only tells the agent _how_ to behave; the agent still needs the tools.
 Configure `@janosik/mcp` in the same harness (see [the MCP README](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md)):
 
@@ -51,6 +55,7 @@ Configure `@janosik/mcp` in the same harness (see [the MCP README](https://githu
       "args": ["-y", "@janosik/mcp"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
+        "JANOSIK_APP_BASE": "/app",
         "JANOSIK_TOKEN": "jnk_…"
       }
     }

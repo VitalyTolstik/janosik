@@ -1,6 +1,6 @@
 import { expect, login } from "@/fixtures/auth.js";
 import { test as boardTest } from "@/fixtures/board.js";
-import { appUrl, siteUrl } from "@/helpers/urls.js";
+import { appUrl, instanceUrl } from "@/helpers/urls.js";
 
 boardTest(
   "watch feed denies an unrelated user and permits an accepted viewer",
@@ -8,7 +8,7 @@ boardTest(
     await board.column("Private work");
     const viewer = await createUser();
     const loginClient = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: { "X-Forwarded-For": testIp },
     });
     const loginResponse = await loginClient.post("/api/v1/auth/login", {
@@ -20,7 +20,7 @@ boardTest(
     };
     await loginClient.dispose();
     const viewerApi = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: {
         "X-Forwarded-For": testIp,
         Authorization: `Bearer ${accessToken}`,

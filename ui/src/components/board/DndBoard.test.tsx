@@ -1,9 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useMemo, type ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  DragCancelEvent,
   DragEndEvent,
   DragOverEvent,
   DragStartEvent,
@@ -36,6 +37,7 @@ const dnd = vi.hoisted(() => ({
   handlers: {} as {
     onDragStart?: (event: DragStartEvent) => void;
     onDragOver?: (event: DragOverEvent) => void;
+    onDragCancel?: (event: DragCancelEvent) => void;
     onDragEnd?: (event: DragEndEvent) => void;
   },
 }));
@@ -48,6 +50,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
       dnd.handlers = {
         onDragStart: props.onDragStart,
         onDragOver: props.onDragOver,
+        onDragCancel: props.onDragCancel,
         onDragEnd: props.onDragEnd,
       };
       return <actual.DndContext {...props} />;
@@ -58,6 +61,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 function startDrag(id: string, type: "card" | "column") {
   act(() =>
     dnd.handlers.onDragStart?.({
+      activatorEvent: new MouseEvent("mousedown"),
       active: { id, data: { current: { type } } },
     } as unknown as DragStartEvent),
   );
@@ -179,7 +183,10 @@ function EpicBoard() {
   );
 }
 
-function renderBoard(withEpic = false) {
+function renderBoard(
+  withEpic = false,
+  onCardClick: (id: string) => void = () => {},
+) {
   render(
     <ThemeProvider>
       <BoardBackgroundProvider>
@@ -192,7 +199,7 @@ function renderBoard(withEpic = false) {
                     {withEpic ? (
                       <EpicBoard />
                     ) : (
-                      <DndBoard onCardClick={() => {}} />
+                      <DndBoard onCardClick={onCardClick} />
                     )}
                     <BoardProbe />
                   </BoardProvider>
@@ -221,6 +228,24 @@ describe("DndBoard drag orchestration (T-6)", () => {
     localStorage.clear();
     seedBoard();
     dnd.handlers = {};
+  });
+
+  it("ignores a release on another row after Escape but accepts new gestures", () => {
+    const open = vi.fn();
+    renderBoard(false, open);
+    startDrag("card-1", "card");
+    act(() => dnd.handlers.onDragCancel?.({} as DragCancelEvent));
+    fireEvent.click(screen.getByText("card-2"), { detail: 1 });
+    expect(open).not.toHaveBeenCalled();
+
+    // The browser may omit the release click altogether.
+    startDrag("card-1", "card");
+    drop("card-1", "card-1");
+    const target = screen.getByText("card-2");
+    fireEvent.click(target, { detail: 0 });
+    fireEvent.pointerDown(target);
+    fireEvent.click(target, { detail: 1 });
+    expect(open.mock.calls).toEqual([["card-2"], ["card-2"]]);
   });
 
   it("resolves a tile independently of card ids and detaches only on a Backlog drop", () => {

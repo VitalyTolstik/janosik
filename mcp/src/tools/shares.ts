@@ -25,17 +25,20 @@ const MAX_SHARE_HOURS = 24 * 365 * 10;
 
 /**
  * The human-facing link for a share token. The app's route is `/s/:token`,
- * served under the app base (`""` at the root, `/app` when the marketing site
- * owns the root), so the base is appended too.
+ * served under the app base (`""` at the root, `/app` in the self-host image), so the base is appended too.
  */
-function shareUrl(baseUrl: string, appBase: string, token: string): string {
-  return `${baseUrl}${appBase}/s/${token}`;
+function shareUrl(
+  publicOrigin: string,
+  appBase: string,
+  token: string,
+): string {
+  return `${publicOrigin}${appBase}/s/${token}`;
 }
 
 export function registerShareTools(
   server: McpServer,
   client: JanosikClient,
-  baseUrl: string,
+  publicOrigin: string,
   appBase: string,
 ) {
   defineTool(
@@ -59,10 +62,10 @@ export function registerShareTools(
         {
           shares: shares.map((share) => ({
             ...share,
-            url: shareUrl(baseUrl, appBase, share.token),
+            url: shareUrl(publicOrigin, appBase, share.token),
           })),
         },
-        renderShares(shares, (token) => shareUrl(baseUrl, appBase, token)),
+        renderShares(shares, (token) => shareUrl(publicOrigin, appBase, token)),
       );
     },
   );
@@ -136,7 +139,7 @@ export function registerShareTools(
         idempotencyKey,
       );
       return textOnly(
-        `Created a ${mode} share link: ${shareUrl(baseUrl, appBase, share.token)}`,
+        `Created a ${mode} share link: ${shareUrl(publicOrigin, appBase, share.token)}`,
         { resourceId: share.id },
       );
     },

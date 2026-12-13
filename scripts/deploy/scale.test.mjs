@@ -114,10 +114,13 @@ test(
       "redis://redis:6379",
     );
     assert.equal(config.services.app.environment.TRUST_PROXY, "0");
-    assert.match(
-      config.services.app.healthcheck.test.join(" "),
-      /api\/v1\/health\/ready/,
-    );
+    const app = config.services.app;
+    assert.equal(app.environment.STATIC_DIR, "/app/public");
+    assert.equal(app.environment.UI_BASE, "/app/");
+    assert.equal(app.environment.SITE_DIR, undefined);
+    assert.match(app.healthcheck.test.join(" "), /api\/v1\/health\/ready/);
+    assert.match(app.healthcheck.test.join(" "), /\/app\//);
+    assert.match(app.healthcheck.test.join(" "), /redirect:\s*['"]manual['"]/);
   },
 );
 
@@ -220,6 +223,7 @@ test(
       /1536M|1610612736/,
     );
     assert.match(app.healthcheck.test.join(" "), /api\/v1\/health\/ready/);
+    assert.match(app.healthcheck.test.join(" "), /\/app\//);
     assert.equal(
       app.depends_on.migrate.condition,
       "service_completed_successfully",
@@ -620,9 +624,11 @@ for (const variant of ["nginx", "caddy", "static"]) {
           echo 'map $uri $janosik_csp { default "default-src self"; }
                 map $uri $janosik_share_csp { default "default-src self"; }' > /etc/nginx/janosik-csp.conf
           cd /usr/share/nginx
-          mkdir -p html/docs html-app/assets
-          echo document > html/docs/index.html
+          mkdir -p html-app/assets
           echo shell > html-app/index.html
+          echo worker > html-app/sw.js
+          echo '{}' > html-app/manifest.webmanifest
+          echo '{}' > html-app/version.json
           echo js > html-app/assets/main.js
           echo image > html-app/assets/icon.png
           exec nginx -g 'daemon off;'
@@ -647,18 +653,25 @@ for (const variant of ["nginx", "caddy", "static"]) {
         ...config,
       );
       try {
-        command(
-          "run",
-          "--rm",
-          "--network",
-          "container:" + id,
-          ...mount("scripts/deploy/proxy-probe.mjs", "/probe/probe.mjs"),
-          ...mount("log-journal/proxy.mjs", "/probe/proxy.mjs"),
-          probe,
-          "node",
-          "/probe/probe.mjs",
-          variant,
-        );
+        const runProbe = (...args) =>
+          command(
+            "run",
+            "--rm",
+            "--network",
+            "container:" + id,
+            ...mount("scripts/deploy/proxy-probe.mjs", "/probe/probe.mjs"),
+            ...mount("log-journal/proxy.mjs", "/probe/proxy.mjs"),
+            probe,
+            "node",
+            "/probe/probe.mjs",
+            variant,
+            ...args,
+          );
+        runProbe();
+        // The fake app has exited. Simulate a missing shell for static nginx too.
+        if (variant === "static")
+          command("exec", id, "rm", "/usr/share/nginx/html-app/index.html");
+        runProbe("offline");
         assert.doesNotMatch(
           command("logs", id),
           /private|X-Test|query=|\/api\/v1/i,

@@ -6,7 +6,7 @@ import {
 } from "@playwright/test";
 import { test as authTest, expect, prepareAppSession } from "./auth.js";
 import { openShare } from "../helpers/header.js";
-import { appUrl, siteUrl } from "../helpers/urls.js";
+import { appUrl, instanceUrl } from "../helpers/urls.js";
 
 type Share = {
   id: string;
@@ -43,7 +43,7 @@ export const test = authTest.extend<{ sharing: Sharing }>({
       testIp,
     );
     const api = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: {
         "X-Forwarded-For": testIp,
         Authorization: `Bearer ${accessToken}`,

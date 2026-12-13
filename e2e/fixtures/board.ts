@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test as authTest, expect, prepareAppSession } from "./auth.js";
-import { appUrl, siteUrl } from "../helpers/urls.js";
+import { appUrl, instanceUrl } from "../helpers/urls.js";
 
 export type BoardFixture = {
   id: string;
@@ -26,7 +26,7 @@ export const test = authTest.extend<{ board: BoardFixture }>({
       testIp,
     );
     const api = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: {
         "X-Forwarded-For": testIp,
         Authorization: `Bearer ${accessToken}`,

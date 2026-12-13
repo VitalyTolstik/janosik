@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
 
 import { api, ApiError } from "@/api/client";
 import { AuthBackground } from "./AuthBackground";
@@ -12,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/auth/AuthContext";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/utils/app-path";
-import { siteHomeUrl } from "@/utils/docs-url";
 import type { OAuthProviderDto } from "@janosik/shared";
 
 /**
@@ -72,7 +70,7 @@ function loginBackoffMessage(
 }
 
 export function LoginPage() {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const { login, register, sessionExpired } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,7 +90,6 @@ export function LoginPage() {
 
   const isRegister =
     allowRegistration && searchParams.get("mode") === "register";
-  const siteUrl = siteHomeUrl(lang);
 
   // An OAuth round trip that failed server-side lands back here with
   // ?authError=oauth_failed — surface it and clean the URL.
@@ -205,18 +202,8 @@ export function LoginPage() {
   };
 
   return (
-    <main className="relative flex flex-1 items-center justify-center overflow-hidden px-6 pt-16 pb-6">
+    <main className="relative flex flex-1 items-center justify-center overflow-hidden p-6">
       <AuthBackground />
-      {siteUrl && (
-        <a
-          href={siteUrl}
-          data-testid="auth-back-to-site"
-          className="absolute top-6 left-6 z-10 inline-flex min-h-11 items-center gap-1.5 rounded-md text-ui-body text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-          {t("auth.backToSite")}
-        </a>
-      )}
       {recovering ? (
         <div className="relative z-10 w-full max-w-sm">
           <PasswordRecovery

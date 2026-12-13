@@ -18,7 +18,6 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/package.json
 COPY brand/package.json brand/package.json
 COPY ui/package.json ui/package.json
-COPY site/package.json site/package.json
 COPY backend/package.json backend/package.json
 COPY e2e/package.json e2e/package.json
 COPY video/package.json video/package.json
@@ -49,6 +48,7 @@ WORKDIR /app
 COPY mcp/package.json ./mcp/package.json
 COPY --from=build /app/mcp/dist-http/http.js ./mcp/dist-http/http.js
 
+RUN chmod 0644 ./mcp/package.json ./mcp/dist-http/http.js
 USER node
 ENV JANOSIK_MCP_HTTP_HOST=0.0.0.0
 ENV JANOSIK_MCP_HTTP_PORT=8080

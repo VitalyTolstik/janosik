@@ -1,6 +1,6 @@
 import { test, expect } from "@/fixtures/board.js";
 import { cardDialog, openCard } from "@/helpers/history.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 
 test("submits with Ctrl+Enter and clears the draft with Cancel", async ({
   page,
@@ -97,7 +97,7 @@ test("shows the kind badge on a comment posted with an API key", async ({
 
   // The AI-agent path: a personal API key, not the browser session.
   const agent = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   });
   try {

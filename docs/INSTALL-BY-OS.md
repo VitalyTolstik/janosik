@@ -42,14 +42,13 @@ The published image supports `arm64` and `amd64`. Version v0.2.0 has not been se
 brew install node@24            # or: brew install nvm && nvm install   # .nvmrc pins 24
 git clone https://github.com/VitalyTolstik/janosik.git
 cd janosik
-npm install
-npm run dev                     # → http://localhost:5173 (server mode: sign in)
+npm ci
+# Continue with the API setup below.
 ```
 
 `npm run dev` starts the UI in **server mode**: it talks to the API and shows a
 sign-in screen, so you also need the dev database and API — see
-[From source, all platforms](#from-source-all-platforms) below. The marketing
-site is a separate dev server (`npm run dev:site`, port 4321).
+[From source, all platforms](#from-source-all-platforms) below.
 
 ---
 
@@ -84,33 +83,15 @@ file watching:
 ```bash
 # Node via nvm (the distro `nodejs` is often too old for the backend engines):
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-nvm install                     # reads .nvmrc (Node 24)
+# Reopen the shell to load nvm.
 git clone https://github.com/VitalyTolstik/janosik.git
-cd janosik && npm install
-npm run dev                     # → http://localhost:5173 (server mode)
+cd janosik
+nvm install                     # reads .nvmrc (Node 24)
+npm ci
 ```
 
-`npm run dev` alone shows a **sign-in screen** (the dev UI is always in server
-mode) — add the dev database + API per
-[From source, all platforms](#from-source-all-platforms) to get a board. The
-marketing site is a separate dev server:
-
-```bash
-PUBLIC_APP_URL=http://localhost:5173 npm run dev:site   # → http://localhost:4321
-```
-
-In dev both cross-links need pointing: `PUBLIC_APP_URL` for the site's "Sign in"
-/ "Create account" CTAs (they default to `/app/`, which only exists in the
-self-host image) and `VITE_SITE_URL` for the app's **Help → Documentation**
-link. Without them the site CTAs 404 on `:4321/app/` and Help 404s on
-`:5173/docs/`:
-
-```bash
-VITE_SITE_URL=http://localhost:4321/ npm run dev        # UI   (:5173)
-PUBLIC_APP_URL=http://localhost:5173 npm run dev:site   # site (:4321)
-```
-
-See the README and the "Split deployment" section of `docs/SELF-HOSTING.md`.
+Follow [From source, all platforms](#from-source-all-platforms) to start the
+API and UI in separate WSL terminals.
 
 > **WSL gotcha — background servers die with the shell.** A process started from
 > a one-shot `wsl.exe … &`/`nohup` is killed the moment that `wsl.exe` session
@@ -121,7 +102,7 @@ See the README and the "Split deployment" section of `docs/SELF-HOSTING.md`.
 
 On native Windows, install **Node.js 22 LTS or newer** (the repo pins 24 via
 `.nvmrc`) from nodejs.org (or via `winget install OpenJS.NodeJS.LTS` / `fnm`),
-then the same `npm install` / `npm run dev`. Use PowerShell or Git Bash.
+then the same `npm ci` / `npm run dev`. Use PowerShell or Git Bash.
 
 ---
 
@@ -155,19 +136,18 @@ For access from other devices or a public server, see the LAN and HTTPS instruct
 ```bash
 # Node via nvm (recommended); the repo pins 24 in .nvmrc
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-nvm install                     # reads .nvmrc (Node 24)
-
 git clone https://github.com/VitalyTolstik/janosik.git
 cd janosik
-npm install
-npm run dev                     # → http://localhost:5173 (server mode: sign in)
+nvm install
+npm ci
+# Continue with the API setup below.
 ```
 
 ---
 
 ## From source, all platforms
 
-Once Node 22.17+ (the repo pins 24 via `.nvmrc`) is installed and `npm install`
+Once Node 22.17+ (the repo pins 24 via `.nvmrc`) is installed and `npm ci`
 has run at the repo root:
 
 > The dev UI is **always in server mode** — `npm run dev` shows a **sign-in
@@ -179,11 +159,11 @@ has run at the repo root:
 ```bash
 # 1. Configure the API FIRST — the dev compose file reads POSTGRES_* from
 #    backend/.env, so it must exist before `docker compose up`.
-cp backend/.env.example backend/.env
-#   set JWT_SECRET (openssl rand -hex 32; on PowerShell see the Windows section)
+test -f backend/.env || cp backend/.env.example backend/.env
+#   set JWT_SECRET (openssl rand -hex 32 in WSL, Linux or macOS)
 
 # 2. dev PostgreSQL (container janosik-postgres on port 5433)
-docker compose -f backend/docker-compose.yml up -d
+docker compose --env-file backend/.env -f backend/docker-compose.yml up -d
 
 # 3. migrate + build + start the API (port 3000)
 npm run prisma:deploy -w backend
@@ -202,27 +182,13 @@ first master. Sign in at `http://localhost:5173/admin` (the Vite dev URL), go to
 an address you control. Then sign in with the board account at
 `http://localhost:5173/`.
 
-**Marketing site** (optional, separate dev server):
+**Documentation** is optional. Leave `DOCS_BASE_URL` empty to work offline.
+In development Vite serves `/`. The self-host image redirects `/` to `/app/`.
+Configure published guides [on the API](./SELF-HOSTING.md#documentation-links)
+and review [upgrade and recovery](./runbooks.md) before updating the installation.
 
-```bash
-PUBLIC_APP_URL=http://localhost:5173 npm run dev:site   # → http://localhost:4321
-```
-
-In dev the app is not under `/app/` on the site (that path is for the self-host
-image only), so point **both** cross-links by hand: `PUBLIC_APP_URL` at the UI
-dev server (or the site's "Sign in" CTA 404s), and the UI's `VITE_SITE_URL` at
-the site (or the app's **Help → Documentation** 404s):
-
-```bash
-VITE_SITE_URL=http://localhost:4321/ npm run dev        # UI   (:5173)
-PUBLIC_APP_URL=http://localhost:5173 npm run dev:site   # site (:4321)
-```
-
-For a two-host production deployment the same two variables are set on the two
-builds — see the "Split deployment" section of `docs/SELF-HOSTING.md`.
-
-**Common commands:** `npm test` (UI + shared), `npm run test:backend`,
-`npm run lint`, `npm run build`, `npm run size`. See the README for the full
+**Common commands:** `npm test` (UI, shared, brand and MCP), `npm run test:backend`,
+`npm run lint`, `npm run build`, `npm run size -w ui`. See the README for the full
 list.
 
 ---

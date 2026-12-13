@@ -11,7 +11,6 @@ import { bootId, bootstrapFailures, release } from "@/common/journal-runtime";
 import { JournalService } from "@/common/journal.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { serveFrontends } from "@/common/serve-frontends";
-import { prepareRuntimeSite } from "@/common/runtime-site";
 import { appBasePrefix } from "@/common/ui-base";
 
 const started = Date.now();
@@ -36,14 +35,10 @@ async function bootstrap(): Promise<void> {
     abortOnError: false,
   });
   await assertAllBoardPrefixesReserved(app.get(PrismaService));
-  const siteDir = prepareRuntimeSite(env.SITE_DIR, env.PUBLIC_ORIGIN);
-  setupApp(app, { siteDir });
-  // TASK-38b/123: one container serves the built frontends too — the
-  // marketing site at `/` and the app under `UI_BASE` (no-ops when unset).
+  setupApp(app);
   serveFrontends(app, {
     appDir: env.STATIC_DIR,
     appBase: appBasePrefix(),
-    siteDir,
   });
   app.enableShutdownHooks();
   if (demoResetBoot) await app.listen(env.PORT, "127.0.0.1");

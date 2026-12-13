@@ -82,6 +82,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useBoard } from "@/store/BoardContext";
 import { cn } from "@/lib/utils";
 import { boardColor } from "@/utils/board-color";
+import { useDocsBaseUrl } from "@/hooks/use-docs-base-url";
 import { agentRollbackDocsUrl, docsPageUrl } from "@/utils/docs-url";
 import { effectiveApprovalStatus } from "@/utils/approval";
 
@@ -104,6 +105,9 @@ const PAGE_SIZE = 10;
 export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const Surface = embedded ? "section" : "main";
   const { t, lang } = useI18n();
+  const docsBaseUrl = useDocsBaseUrl();
+  const rollbackDocs = agentRollbackDocsUrl(docsBaseUrl, lang);
+  const mcpDocs = docsPageUrl(docsBaseUrl, lang, "mcp");
   const wideRail = useMediaQuery("(min-width: 768px)");
   const verticalRail = !embedded && wideRail;
   const pageRef = useRef<HTMLElement | null>(null);
@@ -1804,19 +1808,21 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                         >
                           {t("agents.clearFilters")}
                         </Button>
-                        <Button
-                          variant="ghost"
-                          asChild
-                          className={`${SMALL_BUTTON_CLASS} text-muted-foreground hover:text-foreground`}
-                        >
-                          <a
-                            href={agentRollbackDocsUrl(lang)}
-                            target="_blank"
-                            rel="noreferrer"
+                        {rollbackDocs && (
+                          <Button
+                            variant="ghost"
+                            asChild
+                            className={`${SMALL_BUTTON_CLASS} text-muted-foreground hover:text-foreground`}
                           >
-                            {t("agents.runs.howRollback")}
-                          </a>
-                        </Button>
+                            <a
+                              href={rollbackDocs}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {t("agents.runs.howRollback")}
+                            </a>
+                          </Button>
+                        )}
                       </>
                     }
                   />
@@ -1910,7 +1916,10 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                       </>
                     )}
                     {state.rows.length === 0 && !filteredActive ? (
-                      <AttentionEmpty onOpenTokens={openTokens} lang={lang} />
+                      <AttentionEmpty
+                        onOpenTokens={openTokens}
+                        docs={mcpDocs}
+                      />
                     ) : filtered.length === 0 ? (
                       filteredActive && scopedApprovalRows.length === 0 ? (
                         <FilteredEmpty onClear={clearFilters} approvals />
@@ -1940,7 +1949,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 {state.rows.length === 0 && state.error ? (
                   <LoadError onRetry={state.reload} />
                 ) : state.rows.length === 0 ? (
-                  <SessionsEmpty onOpenTokens={openTokens} lang={lang} />
+                  <SessionsEmpty onOpenTokens={openTokens} docs={mcpDocs} />
                 ) : sessionGroups.length === 0 ? (
                   <FilteredEmpty onClear={clearFilters} />
                 ) : (
@@ -2581,10 +2590,10 @@ function FilteredEmpty({
 
 function AttentionEmpty({
   onOpenTokens,
-  lang,
+  docs,
 }: {
   onOpenTokens: () => void;
-  lang: string;
+  docs: string | null;
 }) {
   const { t } = useI18n();
   return (
@@ -2598,11 +2607,13 @@ function AttentionEmpty({
           <Button onClick={onOpenTokens} className={SMALL_PRIMARY_CLASS}>
             {t("agents.shell.createKey")}
           </Button>
-          <Button variant="outline" asChild className={SMALL_OUTLINE_CLASS}>
-            <a href={docsPageUrl(lang, "mcp")} target="_blank" rel="noreferrer">
-              {t("agents.shell.readDocs")}
-            </a>
-          </Button>
+          {docs && (
+            <Button variant="outline" asChild className={SMALL_OUTLINE_CLASS}>
+              <a href={docs} target="_blank" rel="noopener noreferrer">
+                {t("agents.shell.readDocs")}
+              </a>
+            </Button>
+          )}
         </>
       }
     />
@@ -2611,10 +2622,10 @@ function AttentionEmpty({
 
 function SessionsEmpty({
   onOpenTokens,
-  lang,
+  docs,
 }: {
   onOpenTokens: () => void;
-  lang: string;
+  docs: string | null;
 }) {
   const { t } = useI18n();
   return (
@@ -2628,11 +2639,13 @@ function SessionsEmpty({
           <Button onClick={onOpenTokens} className={SMALL_PRIMARY_CLASS}>
             {t("agents.shell.createKey")}
           </Button>
-          <Button variant="outline" asChild className={SMALL_OUTLINE_CLASS}>
-            <a href={docsPageUrl(lang, "mcp")} target="_blank" rel="noreferrer">
-              {t("agents.shell.readDocs")}
-            </a>
-          </Button>
+          {docs && (
+            <Button variant="outline" asChild className={SMALL_OUTLINE_CLASS}>
+              <a href={docs} target="_blank" rel="noopener noreferrer">
+                {t("agents.shell.readDocs")}
+              </a>
+            </Button>
+          )}
         </>
       }
     />

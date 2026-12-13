@@ -10,7 +10,11 @@ import {
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { Prisma, User } from "@prisma/client";
-import { MAX_IMPORT_BYTES } from "@janosik/shared";
+import {
+  type AuthConfigResponse,
+  MAX_IMPORT_BYTES,
+  normalizeDocsBaseUrl,
+} from "@janosik/shared";
 import { argon2id, hash as argonHash, verify as argonVerify } from "argon2";
 import {
   createHash,
@@ -112,11 +116,7 @@ export class AuthService {
    * render. Reads the same feature flags the server enforces, so the UI and
    * the backend never disagree.
    */
-  async publicConfig(): Promise<{
-    allowRegistration: boolean;
-    allowPublicShares: boolean;
-    limits: { boards: number | null; importBytes: number };
-  }> {
+  async publicConfig(): Promise<AuthConfigResponse> {
     // H1: the sign-in screen must offer the same first-account bootstrap the
     // register endpoint accepts. Without SMTP a fresh install has no other
     // way to create its owner, and hiding the form made the API and UI
@@ -128,6 +128,7 @@ export class AuthService {
       allowRegistration:
         registrationOpen && (this.mailer.enabled || bootstrapAvailable),
       allowPublicShares: await this.flags.isEnabled("public_shares"),
+      docsBaseUrl: normalizeDocsBaseUrl(env.DOCS_BASE_URL),
       // TASK-166: the UI shows a board cap only when the operator set one.
       limits: {
         boards: maxBoardsPerUser() > 0 ? maxBoardsPerUser() : null,

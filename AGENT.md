@@ -213,14 +213,10 @@ Draft‑состояние диалога (значение формы, стро
 
 ## Быстрый запуск окружения (dev)
 
-> **⚠️ Перед любым рестартом split-dev (UI + сайт) — не терять env.**
-> UI всегда запускать с `VITE_SITE_URL=http://localhost:4321/`, сайт — с
-> `PUBLIC_APP_URL=http://localhost:5173`.
-> Без `VITE_SITE_URL` на экране логина **исчезает `← Back to site`**
-> (`siteHomeUrl()` возвращает `null`). Без `PUBLIC_APP_URL` CTA сайта ведут на
-> `http://localhost:4321/app/` и дают **404**. В production один образ отдаёт
-> сайт на `/` и приложение на `/app/`, но в dev это два разных порта —
-> `5173` и `4321`. Это уже случалось; проверять после каждого рестарта.
+В dev запускаются API и UI. В образе `GET /` и `HEAD /` ведут на `/app/`,
+в Vite интерфейс доступен с `/`. Сайт и публичная справка выпускаются
+отдельно из `janosik-site`. С пустым `DOCS_BASE_URL` приложение работает
+автономно. Установку и откат описывает [локальная инструкция](docs/runbooks.md).
 
 Порядок важен: **сначала `.env`, потом БД** — dev-compose читает `POSTGRES_*`
 из `backend/.env` и без него не поднимется.
@@ -228,10 +224,12 @@ Draft‑состояние диалога (значение формы, стро
 ```bash
 nvm install && nvm use                  # репо пинит версию в .nvmrc (Node 24)
 
-cp backend/.env.example backend/.env    # задать JWT_SECRET (openssl rand -hex 32)
-docker compose -f backend/docker-compose.yml up -d   # postgres :5433 (+redis :6379)
+npm ci
+test -f backend/.env || cp backend/.env.example backend/.env    # задать JWT_SECRET (openssl rand -hex 32)
+docker compose --env-file backend/.env -f backend/docker-compose.yml up -d   # postgres :5433 (+redis :6379)
 npm run build:backend                   # prisma generate + tsc
 npm run start -w backend                # API :3000 (миграции — сами, через prestart)
+# Во втором терминале из корня проекта
 npm run dev                             # UI :5173 (/api проксируется на :3000)
 ```
 
@@ -244,13 +242,10 @@ npm run dev                             # UI :5173 (/api проксируетс�
   отдельный от пользователя аккаунт, первый создаётся через CLI
   (первый становится `OWNER`); без TTY пароль берётся из `ADMIN_PASSWORD`:
   `ADMIN_PASSWORD='…' npm run admin:create -w backend -- --email me@example.com`.
-- **Сайт (Astro + Starlight)** — отдельный dev-сервер, порт 4321. В dev
-  приложение НЕ под `/app/` (это путь self-host образа), поэтому две
-  перекрёстные ссылки (сайт↔приложение) надо нацелить вручную, иначе ловишь 404:
-  сайт → приложение (`Sign in`/`Create account` задают `PUBLIC_APP_URL`) и
-  приложение → сайт (меню Help → Documentation задаёт `VITE_SITE_URL` в UI):
-  `PUBLIC_APP_URL=http://localhost:5173 npm run dev:site` и
-  `VITE_SITE_URL=http://localhost:4321/ npm run dev`.
+- Для проверки опубликованной справки укажи её базовый HTTPS-адрес
+  в `backend/.env` в переменной `DOCS_BASE_URL`, перезапусти API и проверь
+  `GET /api/v1/auth/config` и оба языка в UI. Удали значение и перезапусти
+  API, чтобы снова отключить переходы. Для обычной разработки адрес не нужен.
 - **Email выключен по умолчанию.** Для самостоятельной регистрации
   настройте SMTP. Песочница Mailpit:
   `docker run -d --name janosik-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit`
@@ -274,7 +269,7 @@ preset (`observer`, `worker`, `reviewer`, `admin`), который владел�
 `trustedCi`; ключ не повышает роль на доске, а destructive-действия требуют
 подтверждения, если это не доверенный CI. Требует **запущенного API**. Поведение
 агента задаёт скилл `skills/janosik`. Сборка — `npm run build:mcp`; подробности
-в `README.md` и `mcp/README.md`. Публичный HTTP-контракт — `site/public/openapi.yaml`
+в `README.md` и `mcp/README.md`. Публичный HTTP-контракт — `contracts/openapi.yaml`
 (OpenAPI 3.1: полный агентский контур и основная запись доски), проверяется
 `npm run openapi:check`; каталог инструментов и README сверяет
 `mcp/src/catalog.test.ts`.
@@ -390,7 +385,7 @@ TASK-30.2 fix).
 ### Backend (с TASK-23)
 
 ```bash
-docker compose -f backend/docker-compose.yml up -d
+docker compose --env-file backend/.env -f backend/docker-compose.yml up -d
                        # postgres 16 на localhost:5433 (БД janosik + janosik_test);
                        # креды берутся из backend/.env (POSTGRES_*), в compose их нет
 npm test -w backend    # unit + e2e (e2e = migrate deploy + supertest
@@ -641,7 +636,7 @@ git-тегом и командой `gh release create`, а Docker публику
    ```bash
    npm version X.Y.Z --no-git-tag-version
    npm version X.Y.Z --no-git-tag-version \
-     -w ui -w backend -w shared -w site -w e2e -w brand -w video
+     -w ui -w backend -w shared -w e2e -w brand -w video
    npm install --package-lock-only --ignore-scripts --no-audit --no-fund
    ```
    `mcp` версионируется отдельно (`mcp-v*`) и в общий релиз не входит.
@@ -649,20 +644,13 @@ git-тегом и командой `gh release create`, а Docker публику
    все `@janosik/*` используют `*`), обнови диапазон до `npm install
    --package-lock-only`, иначе npm полезет в registry за несуществующей
    версией.
-   `scripts/check-release-version.mjs` проверяет только root и lockfile —
-   сверь workspace-версии глазами:
-   ```bash
-   grep -H -m1 '"version"' package.json ui/package.json backend/package.json \
-     shared/package.json site/package.json e2e/package.json \
-     brand/package.json video/package.json
-   ```
+   Выполни `node scripts/check-release-version.mjs`. Скрипт проверяет
+   корневую версию, все пакеты и lockfile. Версия npm-пакета MCP
+   сверяется отдельно с `mcp/server.json`. Образ MCP использует версию продукта.
 3. **Обнови документацию версии:**
    - `CHANGELOG.md`;
-   - `site/src/content/docs/docs/changelog.md` и
-     `site/src/content/docs/ru/docs/changelog.md`;
    - текущие примеры версии в `README.md`, `docs/INSTALL-BY-OS.md`,
-     `docs/SELF-HOSTING.md`, `site/.../self-hosting.md` (EN/RU),
-     `site/.../runbooks.md` (EN/RU), `.env.example`,
+     `docs/SELF-HOSTING.md`, `docs/runbooks.md` и `.env.example`,
      `.github/ISSUE_TEMPLATE/bug_report.md`, `ROADMAP.md`.
    - Исторические записи о прошлых релизах и `ROADMAP-DONE.md` не переписывай.
    - Формулировку «Version vX.Y.Z was tested» меняй только после реального
@@ -673,12 +661,15 @@ git-тегом и командой `gh release create`, а Docker публику
    ```bash
    node scripts/check-release-version.mjs
    RELEASE_TAG=vX.Y.Z node scripts/check-release-version.mjs
-   npm run build -w site && node scripts/check-built-docs-version.mjs
+   npm run openapi:check
    UI_BASE=/app/ npm run build -w ui && cat ui/dist/version.json
    npm run build -w backend
    ```
-   Docs badge берёт версию из корневого `package.json`, `version.json` — из
-   `ui/package.json`, админ-панель — из `backend/package.json`.
+   `ui/dist/version.json` берёт версию из `ui/package.json`, API и
+   мастер-панель показывают `backend/package.json`. Версия описываемого
+   релиза и SHA входят в `product.json` снимка из `npm run docs:export`.
+   После фиксации релиза передай снимок сопровождающему `janosik-site`.
+   Проверь разделы changelog EN и RU и сверку контрактов [по инструкции](docs/runbooks.md#release-handoff).
 5. **Docker.** Версия попадает в OCI-label `org.opencontainers.image.version`
    через `ARG APP_VERSION`; CI читает SemVer из `package.json` и передаёт его
    в `publish-images`. Локальная проверка:
@@ -704,10 +695,10 @@ git-тегом и командой `gh release create`, а Docker публику
    `gh pr view <number> --json mergeCommit --jq .mergeCommit.oid` и проверь,
    что он входит в `origin/main`. Не тегируй head релизной ветки «на глаз».
 
-   Затем собери заметки и создай GitHub Release:
+   Дождись публикации и проверки образов обеих архитектур. Затем собери заметки из корневого changelog и создай GitHub Release.
    ```bash
-   awk '/^## X\.Y\.Z /{flag=1;next}/^## /{flag=0}flag' \
-     site/src/content/docs/docs/changelog.md \
+   awk '$1=="##" && $2=="[X.Y.Z]" {flag=1;next} /^## /{flag=0}flag' \
+     CHANGELOG.md \
      > /tmp/release-notes-X.Y.Z.md
    test -s /tmp/release-notes-X.Y.Z.md || {
      echo "Release notes are empty" >&2; exit 1;
@@ -724,9 +715,9 @@ git-тегом и командой `gh release create`, а Docker публику
    gh run list --branch vX.Y.Z
    gh run watch <run-id> --interval 30 --exit-status
    ```
-   Должны пройти `verify`, `browser-e2e`, `docker` (amd64 + arm64),
-   `publish-images` и `publish`; `video` на теге тоже запускается, но не
-   входит в `needs` публикации — его падение не должно остаться незамеченным.
+   До публикации должны пройти `verify`, `browser-e2e`, `browser-e2e-admin`,
+   `security-contract`, `deploy-config` и `docker`. Проверь обе архитектуры в
+   `publish-images` и сборку манифестов в `publish`. Видео готовится отдельно.
    Затем проверь:
    ```bash
    gh release list --limit 3

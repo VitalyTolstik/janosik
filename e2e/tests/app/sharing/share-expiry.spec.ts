@@ -1,5 +1,5 @@
 import { test, expect, publicUrl } from "@/fixtures/sharing.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -21,7 +21,7 @@ test("an expired live link is refused and frees its active slot", async ({
       .poll(
         async () => {
           const result = await anonymous.request.get(
-            new URL(`/api/v1/share/${live.token}`, siteUrl).href,
+            new URL(`/api/v1/share/${live.token}`, instanceUrl).href,
           );
           return result.status();
         },

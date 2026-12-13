@@ -10,7 +10,7 @@ import { AttachmentsController } from "./attachments.controller";
 import { AttachmentsService } from "./attachments.service";
 import { MediaService } from "./media.service";
 import { MediaProcessor } from "./media.processor";
-import { StorageService } from "./storage.service";
+import { UploadModule } from "./upload.module";
 import { TranscodeProcessor } from "./transcode.processor";
 import { TRANSCODE_QUEUE, TranscodeService } from "./transcode.service";
 import { MEDIA_QUEUE } from "./media.service";
@@ -22,6 +22,7 @@ import { UploadRateGuard } from "./upload-rate.guard";
 @Module({
   imports: [
     AuthModule,
+    UploadModule,
     ApprovalsModule,
     RealtimeModule,
     ...(queuesEnabled
@@ -34,13 +35,12 @@ import { UploadRateGuard } from "./upload-rate.guard";
   controllers: [AttachmentsController],
   providers: [
     AttachmentsService,
-    StorageService,
     TranscodeService,
     MediaService,
     CardAccessGuard,
     UploadRateGuard,
     ...(queuesEnabled ? [TranscodeProcessor, MediaProcessor] : []),
   ],
-  exports: [AttachmentsService, StorageService, TranscodeService, MediaService],
+  exports: [AttachmentsService, UploadModule, TranscodeService, MediaService],
 })
 export class AttachmentsModule {}

@@ -7,14 +7,15 @@ import { join } from "node:path";
  * The JSON ships next to `src`/`dist`, so `../../package.json` resolves to
  * `backend/package.json` both under ts-jest and in the compiled image.
  */
-function readServerVersion(): string {
-  try {
-    const raw = readFileSync(join(__dirname, "../../package.json"), "utf8");
-    const pkg = JSON.parse(raw) as { version?: unknown };
-    return typeof pkg.version === "string" ? pkg.version : "0.0.0";
-  } catch {
-    return "0.0.0";
+export function readServerVersion(): string {
+  // A release without its package manifest is broken. Fail at startup instead
+  // of advertising an invented version in identity, diagnostics and logs.
+  const raw = readFileSync(join(__dirname, "../../package.json"), "utf8");
+  const pkg = JSON.parse(raw) as { version?: unknown } | null;
+  if (typeof pkg?.version !== "string" || !pkg.version.trim()) {
+    throw new Error("Missing backend version in package.json");
   }
+  return pkg.version.trim();
 }
 
 export const SERVER_VERSION = readServerVersion();

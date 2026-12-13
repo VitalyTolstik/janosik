@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { AdminObservabilityDto } from "@janosik/shared";
 import { Prisma } from "@prisma/client";
-import { createRequire } from "node:module";
+import { SERVER_VERSION } from "@/common/server-version";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { env } from "@/config/env";
 import {
@@ -25,16 +25,6 @@ import { ExportsService } from "./exports.service";
 import { readCommandLogStats } from "./command-log-stats";
 
 type CommandLogStats = NonNullable<AdminObservabilityDto["commandLog"]>;
-
-const BACKEND_VERSION: string = (() => {
-  try {
-    const localRequire = createRequire(__filename);
-    const pkg = localRequire("../package.json") as { version?: string };
-    return pkg.version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
-})();
 
 /**
  * The six history aggregates scan `Comment`, `CommentRevision` and `Activity`,
@@ -140,12 +130,12 @@ export class ObservabilityService {
     ]);
 
     return {
-      version: BACKEND_VERSION,
+      version: SERVER_VERSION,
       nodeEnv: process.env.NODE_ENV ?? "development",
       uptimeSec: Math.round(process.uptime()),
       deploy: {
         startedAt: this.startedAt,
-        commit: process.env.GIT_COMMIT ?? null,
+        commit: process.env.GIT_COMMIT?.trim() || null,
       },
       database: {
         sizeBytes: size,

@@ -2131,6 +2131,57 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("returns public share links while sending all requests to the internal API", async () => {
+    const seen: string[] = [];
+    const share = {
+      id: "share-1",
+      token: "share-token",
+      boardId: "b1",
+      mode: "live",
+      views: 0,
+      revokedAt: null,
+    };
+    vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+      seen.push(String(input));
+      return Promise.resolve(
+        init.method === "POST" ? respond(share, 201) : respond([share]),
+      );
+    });
+    const client = await connect({
+      url: "http://app:3000",
+      publicOrigin: "https://boards.example.org:8443",
+      appBase: "/app",
+    });
+    try {
+      const results = [
+        await client.callTool({
+          name: "janosik_create_share",
+          arguments: { boardId: "b1", mode: "live" },
+        }),
+        await client.callTool({
+          name: "janosik_list_shares",
+          arguments: { boardId: "b1", response_format: "json" },
+        }),
+        await client.callTool({
+          name: "janosik_list_shares",
+          arguments: { boardId: "b1", response_format: "markdown" },
+        }),
+      ];
+      for (const result of results) {
+        expect(result.isError).toBeFalsy();
+        expect(firstText(result)).toContain(
+          "https://boards.example.org:8443/app/s/share-token",
+        );
+        expect(firstText(result)).not.toContain("http://app:3000");
+      }
+      expect(seen).toEqual(
+        Array(3).fill("http://app:3000/api/v1/boards/b1/shares"),
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
   it("forwards an idempotency key when creating a share", async () => {
     const client = await connect();
     const args = {
@@ -2148,6 +2199,7 @@ describe("janosik MCP server", () => {
       arguments: { ...args, expiresInHours: 25 },
     });
     expect(result.isError).toBeFalsy();
+    expect(firstText(result)).toContain("http://api.test/s/share-token");
     expect(result.structuredContent).toMatchObject({
       ok: true,
       resourceId: "share-1",

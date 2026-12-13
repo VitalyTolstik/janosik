@@ -17,7 +17,6 @@ import {
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { rm } from "node:fs/promises";
 import type { Request, Response } from "express";
 import type { AttachmentDto } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
@@ -42,7 +41,6 @@ import type { UploadedBlob } from "./attachments.service";
 import { MediaService } from "./media.service";
 import { StorageService } from "./storage.service";
 import { UploadRateGuard } from "./upload-rate.guard";
-import { tempUploadStorage } from "./upload-storage";
 
 /**
  * Card file attachments (TASK-47). REST like the comments (§7.6.1) — the
@@ -76,7 +74,6 @@ export class AttachmentsController {
   @UseGuards(UploadRateGuard)
   @UseInterceptors(
     FileInterceptor("file", {
-      storage: tempUploadStorage,
       limits: { files: 1, fileSize: LIMITS.attachmentSize },
     }),
   )
@@ -92,10 +89,12 @@ export class AttachmentsController {
   ): Promise<AttachmentDto> {
     const isInline = inline === "1" || inline === "true";
     const isDescription = description === "1" || description === "true";
-    const tempPath = file?.path;
+    const scratch = file?.path
+      ? await this.storage.temporaryUpload(file.path)
+      : undefined;
     try {
       const key = normalizeIdempotencyKey(rawKey);
-      if (key === undefined || tempPath === undefined) {
+      if (key === undefined || scratch === undefined) {
         return await this.attachments.create(
           cardId,
           user,
@@ -117,7 +116,7 @@ export class AttachmentsController {
           mimeType: file.mimetype,
           size: file.size,
         },
-        tempPath,
+        await scratch.stream(),
       );
       const outcome = await this.idempotency.run({
         scope: "upload_attachment",
@@ -144,9 +143,7 @@ export class AttachmentsController {
       // reaches the service cleanup, so the retry's temporary upload must
       // still be dropped here. A successful create has already renamed it,
       // and `force` makes that a no-op.
-      if (tempPath !== undefined) {
-        await rm(tempPath, { force: true });
-      }
+      await scratch?.remove();
     }
   }
 

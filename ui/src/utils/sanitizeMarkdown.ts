@@ -1,107 +1,94 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+
 /**
- * Strips raw HTML (tags + comments) from markdown before it is handed to
- * MDXEditor.
- *
- * Why: with `suppressHtmlProcessing` MDXEditor does not run generic HTML,
- * but the image plugin still visits every HTML node that starts with
- * `<img` and pipes its raw source through `wrapper.innerHTML = ...`
- * (MdastImageVisitor) — a confirmed XSS sink: markdown like
- * `<img src=x onerror="...">` executes even with HTML processing
- * suppressed. Other raw HTML (e.g. `<b>`, `<script>`) has no import
- * visitor at all and makes the whole import fail with an error.
- *
- * The security property enforced (and differentially tested against the
- * real remark parser in the unit tests): the sanitized markdown must not
- * contain a single `html` node anywhere in the AST. Fenced code blocks
- * are exempt — remark treats their content as inert text, so HTML there
- * is preserved verbatim. That exemption is the dangerous part (a backtick
- * fence whose info string contains a backtick is NOT a fence for remark,
- * and "protecting" it would shield real HTML), so the fence tracker
- * mirrors CommonMark exactly. Inline code spans are NOT protected:
- * micromark's backtick-run pairing has too many edge cases to mirror
- * faithfully, and a wrong "this is code" decision would shield live HTML.
- * Worst case there: brackets of an HTML sample inside inline code are
- * stripped — a cosmetic loss traded for a fail-safe design.
+ * MDXEditor's image visitor still handles raw HTML even when the editor
+ * suppresses generic HTML processing. Use the same Markdown parser to decide
+ * which spans need cleaning. Fenced code, links and comparisons are untouched.
  */
-const TAG = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^>]*>/g;
-
-/** Tags that are dangerous even inside an unterminated construction;
- * applied document-wide as a safety net. */
-const DANGEROUS_HTML =
-  /<!--[\s\S]*?-->|<(?:script|style|iframe|object|embed|img|svg|math|base|form|frame|frameset|applet|audio|video|source|track|link|meta|title|body|head|html|textarea|select|button|input)\b[\s\S]*?>/gi;
-
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
-
-function stripHtmlSegments(line: string): string {
-  return line.replace(TAG, "");
-}
-
 export function sanitizeMarkdownForImport(markdown: string): string {
-  // NUL bytes could forge protection placeholders below.
-  // eslint-disable-next-line no-control-regex -- stripping NUL is the point
-  let current = markdown.replace(/\u0000/g, "");
+  const clean = markdown.replaceAll("\u0000", "");
+  if (!clean.includes("<")) return clean;
 
-  // Strip to a fixpoint: removing tags can change backtick-run adjacency
-  // (e.g. "````<b>`<img>`" — the 4-run and 1-run merge into a 5-run once
-  // "<b>" is gone, unpairing the code span that used to shield the img),
-  // so a single pass can leave HTML that a re-parse would expose.
-  // Each pass only ever removes characters, so this terminates.
-  for (let i = 0; i < 16; i++) {
-    const next = sanitizePass(current);
-    if (next === current) break;
-    current = next;
-  }
-  return current;
+  // Dropping tags can join adjacent Markdown delimiters. If that exposes
+  // new HTML, encode all openers rather than making more structural edits.
+  const stripped = cleanSpans(clean, false);
+  return stripped.includes("<") && stripped !== clean
+    ? cleanSpans(stripped, true)
+    : stripped;
 }
 
-function sanitizePass(markdown: string): string {
-  const protectedSpans: string[] = [];
-  const protect = (value: string) => {
-    protectedSpans.push(value);
-    return `\u0000${protectedSpans.length - 1}\u0000`;
+interface Span {
+  type: string;
+  position?: {
+    start: { offset?: number };
+    end: { offset?: number };
   };
+  children?: Span[];
+}
 
-  const processedLines: string[] = [];
-  let fenceChar: "`" | "~" | null = null;
-  let fenceLength = 0;
-
-  for (const line of markdown.split("\n")) {
-    const fence = line.match(FENCE);
-    if (fenceChar !== null) {
-      const closer = line.match(FENCE_CLOSE);
-      if (
-        closer &&
-        closer[1][0] === fenceChar &&
-        closer[1].length >= fenceLength
-      ) {
-        fenceChar = null;
-        fenceLength = 0;
+function cleanSpans(source: string, verify: boolean): string {
+  const stack: Span[] = [fromMarkdown(source)];
+  const output: string[] = [];
+  let cursor = 0;
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.type !== "html" && (verify || node.type !== "inlineCode")) {
+      if (node.children) {
+        for (let i = node.children.length - 1; i >= 0; i--) {
+          stack.push(node.children[i]!);
+        }
       }
-      processedLines.push(protect(line));
-    } else if (
-      fence &&
-      // CommonMark: the info string of a backtick fence may not contain a
-      // backtick — such a line is a paragraph for remark, and "protecting"
-      // it would shield real HTML on the following lines.
-      (fence[1][0] === "~" || !line.slice(fence[1].length).includes("`"))
-    ) {
-      fenceChar = fence[1][0] as "`" | "~";
-      fenceLength = fence[1].length;
-      processedLines.push(protect(line));
-    } else {
-      processedLines.push(stripHtmlSegments(line));
+      continue;
     }
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (verify || start == null || end == null)
+      return source.replaceAll("<", "&lt;");
+    const fragment = source.slice(start, end);
+    output.push(source.slice(cursor, start));
+    output.push(removeTags(fragment, node.type === "inlineCode"));
+    cursor = end;
   }
+  output.push(source.slice(cursor));
+  return output.join("");
+}
 
-  // Safety net: a tag split across lines escaped the per-line pass, so run
-  // one bounded pass over the whole document (placeholders keep protected
-  // segments out of its way).
-  const stripped = processedLines.join("\n").replace(DANGEROUS_HTML, "");
-
-  return stripped.replace(
-    // eslint-disable-next-line no-control-regex -- restoring placeholders
-    /\u0000(\d+)\u0000/g,
-    (_, i) => protectedSpans[Number(i)] ?? "",
-  );
+/** Keep text wrapped by a block tag. A quoted ">" does not end a tag. */
+function removeTags(fragment: string, inline: boolean): string {
+  const text: string[] = [];
+  let cursor = 0;
+  while (cursor < fragment.length) {
+    const start = fragment.indexOf("<", cursor);
+    if (start < 0) break;
+    text.push(fragment.slice(cursor, start));
+    if (fragment.startsWith("<!--", start)) {
+      const end = fragment.indexOf("-->", start + 4);
+      if (end < 0 && inline) text.push(fragment.slice(start));
+      cursor = end < 0 ? fragment.length : end + 3;
+      continue;
+    }
+    if (!/[a-zA-Z/!?]/.test(fragment[start + 1] ?? "")) {
+      text.push("<");
+      cursor = start + 1;
+      continue;
+    }
+    let closed = false;
+    let quote = "";
+    cursor = start + 1;
+    while (cursor < fragment.length) {
+      const ch = fragment[cursor++];
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+      } else if (ch === ">") {
+        closed = true;
+        break;
+      }
+    }
+    // A comparison in an inline code span may have no closing angle bracket.
+    if (!closed && inline) text.push(fragment.slice(start));
+  }
+  text.push(fragment.slice(cursor));
+  return text.join("");
 }

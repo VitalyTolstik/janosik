@@ -1,5 +1,5 @@
 import { test, expect } from "@/fixtures/admin.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 import {
   adminPath,
   confirmAction,
@@ -18,7 +18,7 @@ async function userToken(
   email: string,
   password: string,
 ): Promise<string> {
-  const client = await playwright.request.newContext({ baseURL: siteUrl });
+  const client = await playwright.request.newContext({ baseURL: instanceUrl });
   try {
     const response = await client.post("/api/v1/auth/login", {
       data: { email, password },
@@ -72,7 +72,7 @@ test("S9: maintenance mode blocks users but keeps the panel alive", async ({
   const user = await createUserViaAdmin(admin, { verified: true, password });
   const token = await userToken(playwright, user.email, password);
   const api = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   });
   try {
@@ -110,7 +110,7 @@ test("S10: a per-user rate limit returns 429 until it is cleared", async ({
   const user = await createUserViaAdmin(admin, { verified: true, password });
   const token = await userToken(playwright, user.email, password);
   const api = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   });
   try {

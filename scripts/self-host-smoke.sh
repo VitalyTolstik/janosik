@@ -7,7 +7,7 @@ export JANOSIK_INSTALL_DIR="$test_dir/instance"
 export JANOSIK_COMPOSE_FILE="$root/docker-compose.yml"
 export JANOSIK_IMAGE=${JANOSIK_IMAGE:-janosik-selfhost-local}
 export JANOSIK_TAG=${JANOSIK_TAG:-codex}
-unset COMPOSE_PROJECT_NAME
+unset COMPOSE_PROJECT_NAME DOCS_BASE_URL
 export JANOSIK_INSTALL_PORT
 JANOSIK_INSTALL_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
 cleanup() {
@@ -33,6 +33,41 @@ assert all(str(env[key]) == value for key, value in expected.items())
 print("Compose optional settings: OK")
 '
 
+# Inspect the actual 302 separately so a healthy redirect cannot hide a missing UI.
+python3 - <<'PY'
+import http.client, json, os
+def probe(path, status, method='GET'):
+    conn = http.client.HTTPConnection('127.0.0.1', int(os.environ['JANOSIK_INSTALL_PORT']), timeout=10)
+    try:
+        conn.request(method, path)
+        response = conn.getresponse()
+        assert response.status == status, (method, path, response.status)
+        return response.headers, response.read()
+    finally:
+        conn.close()
+for method in ('GET', 'HEAD'):
+    headers, _ = probe('/?mode=register&lng=ru&unknown=drop', 302, method)
+    assert headers['Location'] == '/app/?lng=ru&mode=register'
+    assert headers['Cache-Control'] == 'no-store'
+probe('/api/v1/health/ready', 200)
+_, config = probe('/api/v1/auth/config', 200)
+assert json.loads(config)['docsBaseUrl'] is None
+_, shell = probe('/app/', 200)
+assert b'/app/assets/' in shell
+for path in ('/app/admin', '/app/board/example?cardKey=JC-129', '/app/inbox?tab=invitations', '/app/s/token?embed=1'):
+    headers, page = probe(path, 200)
+    assert page == shell, path
+    if path.startswith('/app/s/'):
+        assert 'frame-ancestors *' in headers['Content-Security-Policy']
+        assert 'X-Frame-Options' not in headers
+for path in ('/app/sw.js', '/app/manifest.webmanifest', '/app/version.json', '/_janosik/gateway.css'):
+    _, body = probe(path, 200)
+    assert body and body != shell, path
+for path in ('/docs/', '/ru/docs/', '/app/assets/missing.js', '/api/v1/missing'):
+    probe(path, 404)
+print('UI entry, deep links, PWA, API and legacy paths: OK')
+PY
+
 python3 - <<'PY'
 import json, os, urllib.request
 base = 'http://localhost:' + os.environ['JANOSIK_INSTALL_PORT'] + '/api/v1'
@@ -51,8 +86,10 @@ print('Registration, API key, and board creation: OK')
 PY
 
 (cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T app sh -c 'printf backup-marker > /data/uploads/.smoke-marker')
+(cd "$JANOSIK_INSTALL_DIR" && docker compose stop app)
 (cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T postgres pg_dump --clean --if-exists -U janosik janosik > "$test_dir/backup.sql")
 (cd "$JANOSIK_INSTALL_DIR" && docker run --rm --volumes-from "$(docker compose ps -aq app):ro" -v "$test_dir:/out" alpine tar czf /out/uploads.tar.gz -C /data/uploads .)
+(cd "$JANOSIK_INSTALL_DIR" && docker compose up -d --wait --wait-timeout 240 app)
 python3 - <<'PY'
 import json, os, urllib.request
 base = 'http://localhost:' + os.environ['JANOSIK_INSTALL_PORT'] + '/api/v1'

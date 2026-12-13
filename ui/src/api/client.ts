@@ -77,7 +77,11 @@ import type {
   WorkspaceReferenceMatch,
   WorkspaceSearchResult,
 } from "@janosik/shared";
-import { DEFAULT_COMMENT_KIND, MAX_IMPORT_BYTES } from "@janosik/shared";
+import {
+  DEFAULT_COMMENT_KIND,
+  MAX_IMPORT_BYTES,
+  normalizeDocsBaseUrl,
+} from "@janosik/shared";
 import { createId } from "@/utils/id";
 
 /**
@@ -573,6 +577,7 @@ export class ApiClient {
       return {
         allowRegistration: body?.allowRegistration !== false,
         allowPublicShares: body?.allowPublicShares !== false,
+        docsBaseUrl: normalizeDocsBaseUrl(body?.docsBaseUrl),
         limits: {
           boards:
             typeof body?.limits?.boards === "number" && body.limits.boards > 0
@@ -589,6 +594,7 @@ export class ApiClient {
       return {
         allowRegistration: true,
         allowPublicShares: true,
+        docsBaseUrl: null,
         limits: { boards: null, importBytes: MAX_IMPORT_BYTES },
       };
     }

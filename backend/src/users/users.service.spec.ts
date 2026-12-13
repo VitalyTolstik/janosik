@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -196,7 +197,7 @@ describe("UsersService", () => {
 
     /** A multer-shaped `.tmp-*` scratch file inside the upload root. */
     const tempAvatar = async (): Promise<UploadedBlob> => {
-      const tmpPath = path.join(root, ".tmp-avatar");
+      const tmpPath = path.join(root, ".tmp-" + randomUUID());
       await writeFile(tmpPath, PNG);
       return {
         originalname: "avatar.png",

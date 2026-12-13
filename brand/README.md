@@ -2,7 +2,7 @@
 
 The single source of truth for Janosik's visual identity: design tokens
 (colour, shape, type, motion) and logo assets. Consumed by the app (`ui/`),
-the marketing site and the video project.
+the video project and the website through the [release snapshot](../docs/runbooks.md#release-handoff).
 
 The full brand guide — positioning, tone of voice, logo usage — lives in
 [`../docs/BRAND.md`](../docs/BRAND.md).

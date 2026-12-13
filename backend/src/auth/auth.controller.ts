@@ -15,7 +15,7 @@ import type { Request, Response } from "express";
 import { env } from "@/config/env";
 import { cookieSecure } from "@/config/security";
 import { pickLocale } from "@/mailer/mail.types";
-import type { AuthMeResponseDto } from "@janosik/shared";
+import type { AuthConfigResponse, AuthMeResponseDto } from "@janosik/shared";
 import { API_VERSION, SERVER_VERSION } from "@/common/server-version";
 import { REFRESH_COOKIE } from "./auth.types";
 import type { AuthResult, AuthResponse, AuthUser } from "./auth.types";
@@ -144,11 +144,7 @@ export class AuthController {
    * applicable board and import limits.
    */
   @Get("config")
-  config(): Promise<{
-    allowRegistration: boolean;
-    allowPublicShares: boolean;
-    limits: { boards: number | null; importBytes: number };
-  }> {
+  config(): Promise<AuthConfigResponse> {
     return this.auth.publicConfig();
   }
 

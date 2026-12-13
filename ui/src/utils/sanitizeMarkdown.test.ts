@@ -38,7 +38,7 @@ describe("sanitizeMarkdownForImport", () => {
     expect(sanitized).not.toContain("onerror");
   });
 
-  it("strips tags split across lines (the per-line pass misses them)", () => {
+  it("strips tags split across lines", () => {
     expect(
       expectNoHtml('before\n<img\n  src=x\n  onerror="alert(1)">\nafter'),
     ).toBe("before\n\nafter");
@@ -48,6 +48,22 @@ describe("sanitizeMarkdownForImport", () => {
     expect(expectNoHtml("<b>bold</b>")).toBe("bold");
     // The tags go, the literal text between them stays.
     expect(expectNoHtml("<script>alert(1)</script>")).toBe("alert(1)");
+  });
+
+  it("keeps literal text and compares quoted angle brackets correctly", () => {
+    expect(expectNoHtml('a <span title="3 > 2">bold</span> b')).toBe(
+      "a bold b",
+    );
+    expect(expectNoHtml("<https://example.org/help>")).toBe(
+      "<https://example.org/help>",
+    );
+    expect(expectNoHtml("1 < 2 <!-- comment --> 3 > 2")).toBe("1 < 2  3 > 2");
+  });
+
+  it("does not turn a joined delimiter back into markup", () => {
+    const clean = expectNoHtml("<<b>em>text</em>");
+    expect(clean).toContain("text");
+    expect(sanitizeMarkdownForImport(clean)).toBe(clean);
   });
 
   it("leaves normal markdown untouched", () => {
@@ -70,6 +86,12 @@ describe("sanitizeMarkdownForImport", () => {
   it("keeps HTML-looking text inside fenced code blocks", () => {
     const md = '```html\n<img src=x onerror="alert(1)">\n```\n\nafter';
     expect(expectNoHtml(md)).toBe(md);
+  });
+
+  it("keeps comparisons and the closing delimiter of inline code", () => {
+    for (const value of ["Use `i<n` here", "`i<n` and `j<max`", "`<!--`"]) {
+      expect(expectNoHtml(value)).toBe(value);
+    }
   });
 
   it("strips HTML inside inline code (fail-safe: pairing edge cases must not shield tags)", () => {
@@ -112,7 +134,7 @@ describe("sanitizeMarkdownForImport", () => {
   it("bypass: stripping tags between backtick runs must not unpair code spans", () => {
     // Found by fuzz: removing "<b><script>" merges the 4-run with the
     // 1-run into a 5-run, unpairing the span that shielded the img.
-    // The sanitizer iterates to a fixpoint so the tag goes too.
+    // The import cleans both the markup and the original inline span.
     expect(expectNoHtml("````<b><script>`<img src=x onerror=alert(1)>`")).toBe(
       "``````",
     );

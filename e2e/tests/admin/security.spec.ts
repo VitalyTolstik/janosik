@@ -1,5 +1,5 @@
 import { test, expect } from "@/fixtures/admin.js";
-import { siteUrl } from "@/helpers/urls.js";
+import { instanceUrl } from "@/helpers/urls.js";
 import {
   adminPath,
   createMasterViaAdmin,
@@ -19,7 +19,7 @@ test("S21: security alerts group failed logins, lockouts and IP denials", async 
 }) => {
   const operator = await createMasterViaAdmin(admin);
   const request = await playwright.request.newContext({
-    baseURL: siteUrl,
+    baseURL: instanceUrl,
     extraHTTPHeaders: { "X-Forwarded-For": testIp },
   });
   try {
@@ -36,7 +36,7 @@ test("S21: security alerts group failed logins, lockouts and IP denials", async 
   await setMasterAllowlist(admin, operator.id, "203.0.113.44");
   try {
     const denied = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: { "X-Forwarded-For": testIp },
     });
     try {

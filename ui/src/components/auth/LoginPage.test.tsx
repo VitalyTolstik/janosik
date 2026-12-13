@@ -118,27 +118,27 @@ describe("LoginPage", () => {
     expect(screen.queryByTestId("recovery-email")).toBeNull();
   });
 
-  it("links both sign-in and registration back to the marketing site", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://site.example/");
-    renderPage();
-    expect(screen.getByTestId("auth-back-to-site")).toHaveAttribute(
-      "href",
-      "https://site.example/",
-    );
-
-    fireEvent.click(screen.getByTestId("login-toggle"));
-    expect(screen.getByTestId("login-display-name")).toBeInTheDocument();
-    expect(screen.getByTestId("auth-back-to-site")).toHaveAttribute(
-      "href",
-      "https://site.example/",
-    );
-  });
-
-  it("omits the site link in a standalone app without a site URL", () => {
-    vi.stubEnv("VITE_SITE_URL", "");
-    renderPage();
-    expect(screen.queryByTestId("auth-back-to-site")).toBeNull();
-  });
+  it.each([null, "https://example.org/help/"])(
+    "has no site return link on sign-in or registration with %s",
+    async (docsBaseUrl) => {
+      const config = vi.spyOn(api, "authConfig").mockResolvedValue({
+        allowRegistration: true,
+        allowPublicShares: true,
+        docsBaseUrl,
+        limits: { boards: null, importBytes: 1024 },
+      });
+      try {
+        renderPage();
+        await waitFor(() => expect(config).toHaveBeenCalled());
+        expect(screen.queryByTestId("auth-back-to-site")).toBeNull();
+        fireEvent.click(screen.getByTestId("login-toggle"));
+        expect(screen.getByTestId("login-display-name")).toBeInTheDocument();
+        expect(screen.queryByTestId("auth-back-to-site")).toBeNull();
+      } finally {
+        config.mockRestore();
+      }
+    },
+  );
 
   it("keeps response metadata and raw failures out of registration errors", async () => {
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {

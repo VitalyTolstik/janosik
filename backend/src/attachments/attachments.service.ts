@@ -1,7 +1,6 @@
 import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { CARD_ATTACHMENT_WHERE } from "./card-attachments";
 import { randomUUID } from "node:crypto";
-import { rename, rm } from "node:fs/promises";
 
 import {
   BadRequestException,
@@ -53,7 +52,7 @@ import { MediaService } from "./media.service";
 import { attachmentMimeFamily } from "./mime-family";
 import { TranscodeService } from "./transcode.service";
 import { UploadLimiter } from "./upload-limiter";
-import { readFilePrefix } from "./upload-storage";
+import type { TemporaryUpload } from "./upload-storage";
 
 /** Express multer file shape used by the controller (disk storage). */
 export interface UploadedBlob {
@@ -117,18 +116,22 @@ export class AttachmentsService {
         }),
       );
     }
+    const scratch = await rollbackOnThrow(() =>
+      this.storage.temporaryUpload(file.path),
+    );
     try {
       return await this.persist(
         cardId,
         user,
         file,
+        scratch,
         isInline,
         attribution,
         descriptionEmbed && !isInline,
         principal,
       );
     } finally {
-      await rm(file.path, { force: true }).catch(() => undefined);
+      await scratch.remove().catch(() => undefined);
     }
   }
 
@@ -136,6 +139,7 @@ export class AttachmentsService {
     cardId: string,
     user: AuthUser,
     file: UploadedBlob,
+    scratch: TemporaryUpload,
     isInline = false,
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
     descriptionEmbed = false,
@@ -170,9 +174,7 @@ export class AttachmentsService {
     // limited prefix, never the whole file (TASK-155). A client that
     // declares an image/video/archive but uploads unrecognizable bytes (HTML
     // dressed as a PNG) is refused.
-    const sniffed = sniffMime(
-      await rollbackOnThrow(() => readFilePrefix(file.path)),
-    );
+    const sniffed = sniffMime(await rollbackOnThrow(() => scratch.prefix()));
     let mimeType: string;
     if (sniffed !== null) {
       if (!ATTACHMENT_MIME_ALLOWLIST.test(sniffed)) {
@@ -229,7 +231,7 @@ export class AttachmentsService {
     const storedPath = this.storage.attachmentPath(storedName);
     let committed = false;
     try {
-      await rename(file.path, storedPath);
+      await scratch.moveTo(storedPath);
 
       // TASK-50: videos take the "ужиматор" route — the upload is playable
       // immediately; the background job swaps the blob for a compact MP4.

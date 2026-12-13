@@ -11,8 +11,13 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import type { MulterOptionsFactory } from "@nestjs/platform-express";
 import { markRequestLog } from "@/common/request-log";
-import { env } from "@/config/env";
+import {
+  temporaryUpload,
+  tempUploadStorage,
+  uploadRoot,
+} from "./upload-storage";
 
 /**
  * Accepted attachment MIME types (TASK-47, tightened in TASK-76). A
@@ -151,7 +156,7 @@ const SEVEN_ZIP_SIGNATURE = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
  * extension) — client file names are metadata and never touch the disk.
  */
 @Injectable()
-export class StorageService {
+export class StorageService implements MulterOptionsFactory {
   private readonly logger = new Logger(StorageService.name);
   private readonly root: string;
   private readonly avatarRoot: string;
@@ -160,14 +165,18 @@ export class StorageService {
    *  `UPLOAD_DIR`. A relative value is anchored to the backend package dir,
    *  not the process cwd (see above). */
   constructor(@Optional() root?: string) {
-    const base = path.join(__dirname, "..", "..");
-    const configured = (root ?? env.UPLOAD_DIR).trim();
-    this.root =
-      configured.length > 0
-        ? path.resolve(base, configured)
-        : path.join(base, "data", "uploads");
+    this.root = uploadRoot(root);
     this.avatarRoot = path.join(this.root, "avatars");
     this.logger.log(`Blob storage root: ${this.root}`);
+  }
+
+  /** Multipart writes and subsequent validation must use the same blob root. */
+  createMulterOptions() {
+    return { storage: tempUploadStorage(this.root) };
+  }
+
+  temporaryUpload(candidate: unknown) {
+    return temporaryUpload(this.root, candidate);
   }
 
   /** Create the storage tree lazily (first upload after a fresh clone). */

@@ -66,14 +66,13 @@ export function cacheVersionFrom(fileNames: string[]): string {
 
 /** The app's package version, stamped into the emitted `version.json`. */
 export function readAppVersion(): string {
-  try {
-    const pkg = JSON.parse(readFileSync(PACKAGE_JSON, "utf8")) as {
-      version?: string;
-    };
-    return pkg.version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
+  const pkg = JSON.parse(readFileSync(PACKAGE_JSON, "utf8")) as {
+    version?: unknown;
+  } | null;
+  if (typeof pkg?.version !== "string" || !pkg.version.trim()) {
+    throw new Error("Missing UI version in package.json");
   }
+  return pkg.version.trim();
 }
 
 /** The build manifest the master panel reads to describe the running UI. */
@@ -90,7 +89,7 @@ export function appVersionManifest(
   build: string,
   commit: string | null = process.env.GIT_COMMIT ?? null,
 ): AppVersionManifest {
-  return { version: readAppVersion(), commit: commit || null, build };
+  return { version: readAppVersion(), commit: commit?.trim() || null, build };
 }
 
 /**

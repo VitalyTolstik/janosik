@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as docsConfig from "@/hooks/use-docs-base-url";
 import { BoardSection } from "@/components/BoardSection";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
@@ -168,12 +169,27 @@ describe("keyboard shortcuts", () => {
     expect(screen.getByTestId("shortcuts-table")).toBeInTheDocument();
   });
 
-  it("links to the documentation from the Help menu", () => {
+  it("keeps shortcuts without a documentation URL", () => {
     renderBoard();
     openHelp();
-    const docs = screen.getByTestId("help-docs");
-    expect(docs).toHaveAttribute("href", "/docs/");
-    expect(docs).toHaveAttribute("target", "_blank");
+    expect(screen.getByTestId("help-shortcuts")).toBeVisible();
+    expect(screen.queryByTestId("help-docs")).toBeNull();
+  });
+
+  it("links to configured documentation from the Help menu", () => {
+    const base = vi
+      .spyOn(docsConfig, "useDocsBaseUrl")
+      .mockReturnValue("https://example.org/help/");
+    try {
+      renderBoard();
+      openHelp();
+      const docs = screen.getByTestId("help-docs");
+      expect(docs).toHaveAttribute("href", "https://example.org/help/docs/");
+      expect(docs).toHaveAttribute("target", "_blank");
+      expect(docs).toHaveAttribute("rel", "noopener noreferrer");
+    } finally {
+      base.mockRestore();
+    }
   });
 
   it("'n' opens a card composer, 'c' opens the column composer", () => {

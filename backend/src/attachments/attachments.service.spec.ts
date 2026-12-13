@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -87,7 +88,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
 
   /** A multer-shaped `.tmp-*` scratch file inside the blob root. */
   async function tempFile(bytes: Buffer, ext: string): Promise<UploadedBlob> {
-    const tmpPath = path.join(root, `.tmp-probe${ext}`);
+    const tmpPath = path.join(root, ".tmp-" + randomUUID());
     await writeFile(tmpPath, bytes);
     return {
       originalname: `probe${ext}`,

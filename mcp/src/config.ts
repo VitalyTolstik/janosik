@@ -7,7 +7,8 @@
  * `JANOSIK_APP_BASE`, `JANOSIK_MCP_ALLOW_FS`, `JANOSIK_MCP_FS_ROOT`) or from
  * matching CLI flags, so the server works whether a client passes config via
  * `env` or via `args` (Claude Desktop, Cursor, VS Code, opencode all support
- * either).
+ * either). Set JANOSIK_PUBLIC_ORIGIN in the environment when share links
+ * must use a different origin from the API.
  */
 
 import path from "node:path";
@@ -61,9 +62,11 @@ export const DEFAULT_TOOLSETS: readonly Toolset[] = [
 export interface Config {
   /** Origin of the instance, e.g. `http://localhost:3000` (no trailing slash). */
   url: string;
+  /** Optional browser origin for share links only. Requests always use url. */
+  publicOrigin?: string;
   /** Personal API token, `jnk_…`. */
   token: string;
-  /** App sub-path, `""` at the root or `"/app"` when the site owns the root. */
+  /** App sub-path, `""` at the root or `"/app"` in the self-host image. */
   appBase: string;
   /** Whether the attachment upload/download tools may touch the local disk. */
   allowFs: boolean;
@@ -145,15 +148,17 @@ function parseArgs(argv: string[]): ParsedArgs {
   return out;
 }
 
-/** Accept an HTTP(S) origin, so API paths and share links use one base. */
-function normalizeUrl(url: string): string {
+/** Parse an API or public origin, leaving the UI sub-path to appBase. */
+function normalizeUrl(url: string, name = "JANOSIK_URL"): string {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    throw new ConfigError("JANOSIK_URL must be an HTTP(S) instance origin.");
+    throw new ConfigError(name + " must be an HTTP(S) instance origin.");
   }
   if (
+    (name === "JANOSIK_PUBLIC_ORIGIN" &&
+      !/^https?:\/\/[^\s/?#@\\]+\/?$/i.test(url)) ||
     !["http:", "https:"].includes(parsed.protocol) ||
     parsed.username ||
     parsed.password ||
@@ -162,7 +167,8 @@ function normalizeUrl(url: string): string {
     parsed.hash
   ) {
     throw new ConfigError(
-      "JANOSIK_URL must be an HTTP(S) instance origin without a path, " +
+      name +
+        " must be an HTTP(S) instance origin without a path, " +
         "credentials, query or fragment (for example https://boards.example.com).",
     );
   }
@@ -255,12 +261,16 @@ export function loadConfig(
     );
   }
 
+  const publicOrigin = env.JANOSIK_PUBLIC_ORIGIN?.trim();
   const appBase = normalizeAppBase(args.appBase ?? env.JANOSIK_APP_BASE ?? "");
   const fsRootRaw = args.fsRoot ?? env.JANOSIK_MCP_FS_ROOT;
   const allowFs = args.allowFs ?? parseBool(env.JANOSIK_MCP_ALLOW_FS) ?? false;
 
   return {
     url: normalizeUrl(url),
+    ...(publicOrigin
+      ? { publicOrigin: normalizeUrl(publicOrigin, "JANOSIK_PUBLIC_ORIGIN") }
+      : {}),
     token: token ?? "",
     appBase,
     allowFs,
@@ -274,7 +284,8 @@ export function loadConfig(
 export const USAGE = `janosik-mcp — MCP server for a Janosik board
 
 Environment:
-  JANOSIK_URL          Instance origin, e.g. http://localhost:3000
+  JANOSIK_URL          API origin, e.g. http://localhost:3000
+  JANOSIK_PUBLIC_ORIGIN Browser origin for share links (defaults to JANOSIK_URL)
   JANOSIK_TOKEN        Personal API key (jnk_…)
   JANOSIK_APP_BASE     App sub-path (default none; e.g. /app)
   JANOSIK_MCP_ALLOW_FS Allow attachment upload/download (default off)

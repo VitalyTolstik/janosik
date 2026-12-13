@@ -267,10 +267,10 @@ export function DndBoard({
       el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [cursor]);
-  // dnd-kit fires a click right after a drag ends (pointerup lands on the
-  // dragged element) — this flag swallows that spurious click so a drop never
-  // opens the card dialog.
-  const suppressNextCardClickRef = useRef(false);
+  // Escape cancels the sensor while the pointer may still be down. After
+  // auto-scroll the release can click a different, recycled row. Remember the
+  // gesture until its click or the next pointerdown, regardless of its duration.
+  const draggedPointer = useRef(false);
 
   // Collision-detection memory, following dnd-kit's canonical
   // MultipleContainers preset: remember the last matched droppable so a
@@ -412,6 +412,7 @@ export function DndBoard({
       if (!board || isFiltering || readOnly) return;
       const id = event.active.id;
       if (typeof id !== "string") return;
+      draggedPointer.current = !(event.activatorEvent instanceof KeyboardEvent);
       const type = event.active.data.current?.type;
       lastOverIdRef.current = null;
       recentlyMovedRef.current = false;
@@ -559,11 +560,6 @@ export function DndBoard({
     (event: DragEndEvent) => {
       const current = draftRef.current;
       updateDraft(null);
-      // dnd-kit fires a click right after pointerup; swallow only that one.
-      suppressNextCardClickRef.current = true;
-      window.setTimeout(() => {
-        suppressNextCardClickRef.current = false;
-      }, 300);
       if (!current || !board) return;
 
       const activeId = event.active.id as string;
@@ -818,19 +814,6 @@ export function DndBoard({
     updateDraft(null);
   }, [updateDraft]);
 
-  // Open the card detail dialog (owned by BoardSection), ignoring the click
-  // that immediately follows a finished drag.
-  const handleCardClick = useCallback(
-    (cardId: string) => {
-      if (suppressNextCardClickRef.current) {
-        suppressNextCardClickRef.current = false;
-        return;
-      }
-      onCardClick(cardId);
-    },
-    [onCardClick],
-  );
-
   // Render columns in the live draft order while a column drag is active.
   // Both memoized because `columnOrder` feeds `SortableContext items`:
   // a fresh array there changes dnd-kit's sortable context on every render,
@@ -1018,6 +1001,16 @@ export function DndBoard({
     >
       <div
         data-workspace-scroll="columns"
+        onPointerDownCapture={() => {
+          draggedPointer.current = false;
+        }}
+        onClickCapture={(event) => {
+          // Keyboard and assistive activation have no click count.
+          if (!draggedPointer.current || event.detail === 0) return;
+          draggedPointer.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         className="flex min-h-0 flex-1 items-stretch gap-3 overflow-x-auto pb-4"
         style={epics ? EPIC_THEME : undefined}
       >
@@ -1079,7 +1072,7 @@ export function DndBoard({
                 highlight={highlight}
                 descriptionMatchIds={descriptionMatchIds}
                 cursorCardId={cursorCardId}
-                onCardClick={handleCardClick}
+                onCardClick={onCardClick}
                 density={density}
                 readOnly={readOnly}
                 canAssign={canAssign}

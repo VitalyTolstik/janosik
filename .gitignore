@@ -54,7 +54,7 @@ scripts/perf/results/*.json
 scripts/perf/results/*.md
 scripts/perf/results/agent-scale-*
 
-# Marketing site (Astro) — build output and assets generated from `brand/`
+# Ignore old build artifacts left on upgrade.
 site/dist/
 site/.astro/
 site/public/favicon.svg
@@ -62,12 +62,10 @@ site/public/og.png
 site/public/og-*.png
 
 # Video workspace (Remotion) — assets copied from `brand/` at render time.
-# The rendered clips in `site/public/media/` ARE committed (they are the
-# landing page's assets), so they are not ignored here.
+video/artifacts/
 video/public/fonts/
 video/public/logo.svg
 
-# Recording pipeline — raw takes and the seed manifest are regenerated, only
-# the encoded clips in `site/public/media/` are committed.
+# Reproducible recording inputs
 video/record/out/
 video/record/.state.json

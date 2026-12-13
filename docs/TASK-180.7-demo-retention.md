@@ -13,7 +13,7 @@ The [retention migration](../backend/prisma/migrations/20261119150000_task_180_7
 and [concurrent index helper](../backend/scripts/db-indexes.cjs) cover large
 installs. The [snapshot migration](../backend/prisma/migrations/20261119160000_task_180_7_snapshot_content/migration.sql)
 backfills captured content and reopens previously stopped dedicated runs
-whose boards remain. The [OpenAPI contract](../site/public/openapi.yaml) and
+whose boards remain. The [OpenAPI contract](../contracts/openapi.yaml) and
 EN/RU admin, REST, sharing, account, security and self-hosting docs describe
 the behavior.
 

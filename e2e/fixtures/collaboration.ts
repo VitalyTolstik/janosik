@@ -6,7 +6,7 @@ import {
 import { test as boardTest, expect } from "./board.js";
 import { randomIp, prepareAppSession } from "./auth.js";
 import { expectAppShell } from "../helpers/header.js";
-import { appUrl, siteUrl } from "../helpers/urls.js";
+import { appUrl, instanceUrl } from "../helpers/urls.js";
 
 export type CollaborationRole = "ADMIN" | "MEMBER" | "VIEWER";
 
@@ -64,7 +64,7 @@ export const test = boardTest.extend<{
     );
 
     const api = await playwright.request.newContext({
-      baseURL: siteUrl,
+      baseURL: instanceUrl,
       extraHTTPHeaders: {
         "X-Forwarded-For": partnerIp,
         Authorization: `Bearer ${accessToken}`,

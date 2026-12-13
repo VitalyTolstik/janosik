@@ -6,6 +6,36 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { proxyPacket, proxyEvents } from "/probe/proxy.mjs";
 
 const variant = process.argv[2];
+const origin = "http://127.0.0.1:8080";
+if (process.argv[3] === "offline") {
+  await Promise.all(
+    ["/app/?lng=en", "/app/s/token?lng=ru"].map(async (path) => {
+      const response = await fetch(origin + path, {
+        redirect: "manual",
+        headers: { Accept: "text/html" },
+      });
+      assert.equal(response.status, 503, path);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const shared = path.startsWith("/app/s/");
+      const frame = shared ? "*" : "'self'";
+      assert.ok(
+        response.headers
+          .get("content-security-policy")
+          ?.includes("frame-ancestors " + frame),
+      );
+      const html = await response.text();
+      assert.ok(
+        html.includes(shared ? '<html lang="ru">' : '<html lang="en">'),
+      );
+      assert.ok(html.includes("/_janosik/gateway.css"));
+    }),
+  );
+  const css = await fetch(origin + "/_janosik/gateway.css");
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get("content-type"), /text\/css/);
+  process.exit(0);
+}
+
 const packets = [];
 const listener = createSocket("udp4");
 listener.on("message", (data) => packets.push(data));
@@ -13,6 +43,8 @@ await new Promise((resolve) => listener.bind(5514, "127.0.0.1", resolve));
 
 const inner = "cebc911a-7aa0-468c-8130-c4fca5725ac8";
 const forwarded = [];
+const events = "/api/v1/boards/example/events";
+let closeStream;
 const api = createServer(async (req, res) => {
   const id = req.headers["x-request-id"];
   const path = req.url.split("?")[0];
@@ -34,7 +66,37 @@ const api = createServer(async (req, res) => {
         : id,
   );
   res.setHeader("Cache-Control", "public, max-age=600");
+  if (path === "/") {
+    res.statusCode = 302;
+    const url = new URL(req.url, origin);
+    const query = new URLSearchParams();
+    for (const [name, values] of [
+      ["lng", ["ru", "en"]],
+      ["mode", ["login", "register"]],
+    ]) {
+      const value = url.searchParams.get(name);
+      if (values.includes(value)) query.set(name, value);
+    }
+    res.setHeader("Location", "/app/" + (query.size ? "?" + query : ""));
+    res.setHeader("Cache-Control", "no-store");
+    res.end();
+    return;
+  }
+  if (path === events) {
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    closeStream = () => res.end();
+    res.write("data: frame\n\n");
+    return;
+  }
+  if (path.startsWith("/app/") && !path.startsWith("/app/assets/"))
+    res.setHeader("Cache-Control", "no-cache");
+  if (path.startsWith("/app/s/"))
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
   const statuses = {
+    "/docs/": 404,
+    "/ru/docs/": 404,
+    "/api/v1/missing": 404,
     "/missing": 404,
     "/app/assets/missing.js": 404,
     "/api/v1/redirect": 302,
@@ -47,20 +109,52 @@ const api = createServer(async (req, res) => {
 });
 await new Promise((resolve) => api.listen(3000, "127.0.0.1", resolve));
 
-const origin = "http://127.0.0.1:8080";
 const observed = new Set();
 const spoof = "a".repeat(32);
 async function check(path, route, status, method = "GET", body) {
   const before = forwarded.length;
-  const response = await fetch(origin + path + "?query=private", {
-    method,
-    body,
-    redirect: "manual",
-    headers: { "X-Request-Id": spoof, "X-Test": "private" },
-  });
+  const response = await fetch(
+    origin + path + (path.includes("?") ? "&" : "?") + "query=private",
+    {
+      method,
+      body,
+      redirect: "manual",
+      headers: { "X-Request-Id": spoof, "X-Test": "private" },
+    },
+  );
   const id = response.headers.get("x-request-id");
-  await response.arrayBuffer();
   assert.equal(response.status, status, path);
+  if (path === events) {
+    // The upstream cannot finish until the client sees the first SSE frame.
+    assert.match(response.headers.get("content-type"), /text\/event-stream/);
+    const reader = response.body.getReader();
+    const frame = await reader.read();
+    assert.equal(new TextDecoder().decode(frame.value), "data: frame\n\n");
+    closeStream();
+    assert.ok((await reader.read()).done);
+  } else {
+    await response.arrayBuffer();
+  }
+  if (path === "/" || path.startsWith("/?")) {
+    const target =
+      path === "/"
+        ? "/app/"
+        : path.includes("register")
+          ? "/app/?lng=ru&mode=register"
+          : "/app/?mode=login";
+    assert.equal(response.headers.get("location"), target);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  if (
+    status === 200 &&
+    path.startsWith("/app/") &&
+    !path.startsWith("/app/assets/")
+  )
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+  if (path.startsWith("/app/s/")) {
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+    assert.equal(response.headers.get("x-frame-options"), null);
+  }
   assert.ok(
     id && id !== spoof && !observed.has(id),
     path + " response ID: " + id,
@@ -97,7 +191,7 @@ async function check(path, route, status, method = "GET", body) {
     assert.ok(child.durationMs >= 0);
     assert.equal(
       child.context.timeoutMs,
-      variant === "static"
+      variant === "static" || path === events
         ? 3600000
         : route === "health"
           ? 10000
@@ -114,9 +208,20 @@ async function check(path, route, status, method = "GET", body) {
 }
 
 try {
-  await check("/", "site", 200);
+  await check("/", "app", 302);
+  await check("/?mode=register&lng=ru&next=private", "app", 302, "HEAD");
+  await check("/?lng=invalid&mode=login", "app", 302);
   await check("/app/", "app", 200, "HEAD");
-  await check("/docs/", "docs", 200);
+  await check("/app/", "app", 200);
+  await check("/app/board/example?cardKey=JC-129", "app", 200);
+  await check("/app/s/token?embed=1", "app", 200);
+  await check("/app/sw.js", "asset", 200);
+  await check("/app/version.json", "app", 200);
+  await check("/app/manifest.webmanifest", "asset", 200);
+  await check("/docs/", "docs", 404);
+  await check("/ru/docs/", "docs", 404);
+  await check("/api/v1/missing", "api", 404);
+  await check(events, "api", 200);
   await check("/app/assets/main.js", "asset", 200);
   const repeat = await check("/app/assets/main.js", "asset", 200);
   if (variant === "nginx") assert.equal(repeat.context.cache, "hit");

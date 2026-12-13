@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { env } from "node:process";
+import test from "node:test";
+import { URL } from "node:url";
+
+import { parse } from "yaml";
+
+const workflow = parse(
+  readFileSync(
+    new URL("../../.github/workflows/ci.yml", import.meta.url),
+    "utf8",
+  ),
+);
+const { jobs } = workflow;
+
+// Evaluate the actual conjunctions in the workflow. Reject unrecognised
+// syntax rather than running arbitrary repository code in an expression.
+function permits(job, event, ref, results) {
+  return job.if.split(/\s+&&\s+/u).every((clause) => {
+    if (clause === "github.event_name == 'push'") return event === "push";
+    const tag = /^startsWith\(github\.ref, '(refs\/tags\/[a-z0-9-]+)'\)$/u.exec(
+      clause,
+    );
+    if (tag) return ref.startsWith(tag[1]);
+    const need = /^needs\.([a-z0-9-]+)\.result == 'success'$/u.exec(clause);
+    if (!need) assert.fail(`Unrecognised publish guard: ${clause}`);
+    return results[need[1]] === "success";
+  });
+}
+
+const common = [
+  "verify",
+  "browser-e2e",
+  "browser-e2e-admin",
+  "security-contract",
+  "deploy-config",
+];
+for (const [name, tag, required] of [
+  ["publish-images", "v", [...common, "docker"]],
+  ["publish", "v", ["publish-images"]],
+  ["mcp-publish", "mcp-v", common],
+]) {
+  test(`${name} requires its release tag and every applicable check`, () => {
+    const job = jobs[name];
+    const ref = `refs/tags/${tag}1.0.0`;
+    assert.ok(workflow.on.push.tags.includes(`${tag}*`));
+    assert.deepEqual(new Set(job.needs), new Set(required));
+    const valid = Object.fromEntries(required.map((id) => [id, "success"]));
+    assert.ok(permits(job, "push", ref, valid));
+    assert.ok(!permits(job, "pull_request", "refs/pull/42/merge", valid));
+    assert.ok(!permits(job, "workflow_dispatch", ref, valid));
+    assert.ok(!permits(job, "push", "refs/heads/main", valid));
+    assert.ok(
+      !permits(
+        job,
+        "push",
+        `refs/tags/${tag === "v" ? "mcp-v" : "v"}1.0.0`,
+        valid,
+      ),
+    );
+    for (const id of required) {
+      assert.ok(jobs[id], id);
+      for (const result of ["failure", "cancelled", "skipped", undefined]) {
+        assert.ok(
+          !permits(job, "push", ref, { ...valid, [id]: result }),
+          `${id}: ${result}`,
+        );
+      }
+    }
+  });
+}
+
+test("scope uses the PR base during and after extraction, never the head classifier", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "janosik-scope-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd,
+      env: { PATH: env.PATH, HOME: cwd },
+      encoding: "utf8",
+    }).trim();
+  const write = (file, contents) => writeFileSync(join(cwd, file), contents);
+  const commit = () => {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=CI",
+      "-c",
+      "user.email=ci@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "change",
+    );
+  };
+  const classify = (event) => {
+    write("output", "");
+    execFileSync(
+      "bash",
+      [
+        "-eo",
+        "pipefail",
+        "-c",
+        jobs["ci-scope"].steps.find((step) => step.id === "classify").run,
+      ],
+      {
+        cwd,
+        env: {
+          PATH: env.PATH,
+          EVENT: event,
+          BASE: git("rev-parse", "HEAD^1"),
+          RUNNER_TEMP: join(cwd, ".git"),
+          GITHUB_OUTPUT: join(cwd, "output"),
+          GITHUB_STEP_SUMMARY: join(cwd, ".git", "summary"),
+        },
+      },
+    );
+    const output = readFileSync(join(cwd, "output"), "utf8").trim();
+    rmSync(join(cwd, "output"));
+    return output;
+  };
+  git("init", "-q");
+  for (const dir of ["scripts/ci", "site/src/content/docs", "docs"])
+    mkdirSync(join(cwd, dir), { recursive: true });
+  const classifier = readFileSync(
+    new URL("./docs-only.mjs", import.meta.url),
+    "utf8",
+  );
+  write(
+    "scripts/ci/docs-only.mjs",
+    classifier.replace("^docs", "^(?:docs|site\\/src\\/content\\/docs)"),
+  );
+  write("site/src/content/docs/faq.md", "old site");
+  commit();
+  git("rm", "-q", "site/src/content/docs/faq.md");
+  write("scripts/ci/docs-only.mjs", classifier);
+  commit();
+  assert.equal(classify("pull_request"), "docs_only=false");
+  write("docs/manual.md", "product manual");
+  commit();
+  assert.equal(classify("pull_request"), "docs_only=true");
+  for (const event of ["push", "schedule", "workflow_dispatch"])
+    assert.equal(classify(event), "docs_only=false");
+  write("index.ts", "product change");
+  write("scripts/ci/docs-only.mjs", 'console.log("true");');
+  commit();
+  assert.equal(classify("pull_request"), "docs_only=false");
+});
+
+test("stable releases alone move the latest image tag", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "janosik-tags-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const step = jobs.publish.steps.find((step) => step.id === "meta");
+  const prefix = "ghcr.io/vitalytolstik/janosik:";
+  for (const [tag, stable] of [
+    ["v1.0.0", true],
+    ["v1.0.0-rc.1", false],
+    ["v1.0.0-beta", false],
+  ]) {
+    const file = join(dir, tag);
+    execFileSync("bash", ["-euc", step.run], {
+      env: { ...env, GITHUB_OUTPUT: file, GITHUB_REF_NAME: tag },
+    });
+    assert.deepEqual(readFileSync(file, "utf8").trim().split("\n"), [
+      "tags<<EOF",
+      prefix + tag,
+      ...(stable ? [prefix + "latest"] : []),
+      "EOF",
+    ]);
+  }
+});

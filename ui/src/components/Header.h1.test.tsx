@@ -227,6 +227,7 @@ describe("header command capabilities", () => {
       vi.spyOn(api, "authConfig").mockResolvedValue({
         allowRegistration: true,
         allowPublicShares,
+        docsBaseUrl: null,
         limits: { boards: null, importBytes: MAX_IMPORT_BYTES },
       });
       const server = new FakeServer([

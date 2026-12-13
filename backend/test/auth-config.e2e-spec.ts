@@ -2,9 +2,17 @@ import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { AppModule } from "@/app.module";
-import "@/config/env";
+import { env } from "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+
+// Allow each case to simulate the operator's setting without touching the
+// process environment or mutating envalid's immutable config object.
+jest.mock("@/config/env", () => {
+  const actual =
+    jest.requireActual<typeof import("@/config/env")>("@/config/env");
+  return { ...actual, env: { ...actual.env, DOCS_BASE_URL: "" } };
+});
 
 const EMAIL = "auth-config@example.com";
 const PASSWORD = "correct horse battery";
@@ -50,6 +58,7 @@ describe("Auth config (e2e)", () => {
     expect(res.body).toEqual({
       allowRegistration: true,
       allowPublicShares: true,
+      docsBaseUrl: null,
       limits: { boards: null, importBytes: 25 * 1024 * 1024 },
     });
   });
@@ -62,11 +71,45 @@ describe("Auth config (e2e)", () => {
       expect(res.body).toEqual({
         allowRegistration: true,
         allowPublicShares: true,
+        docsBaseUrl: null,
         limits: { boards: 7, importBytes: 25 * 1024 * 1024 },
       });
     } finally {
       if (previous === undefined) delete process.env.MAX_BOARDS_PER_USER;
       else process.env.MAX_BOARDS_PER_USER = previous;
+    }
+  });
+
+  it("publishes only the configured documentation root for guests and signed-in users", async () => {
+    const { body } = await server()
+      .post("/api/v1/auth/register")
+      .send({ email: EMAIL, password: PASSWORD })
+      .expect(201);
+    const setting = jest.replaceProperty(
+      env,
+      "DOCS_BASE_URL",
+      "https://example.org/help",
+    );
+    try {
+      const guest = await server()
+        .get("/api/v1/auth/config?docsBaseUrl=https://other.example/")
+        .expect(200);
+      const authenticated = await server()
+        .get("/api/v1/auth/config")
+        .set("Authorization", "Bearer " + body.accessToken)
+        .expect(200);
+      expect(guest.body).toEqual({
+        allowRegistration: true,
+        allowPublicShares: true,
+        docsBaseUrl: "https://example.org/help/",
+        limits: { boards: null, importBytes: 25 * 1024 * 1024 },
+      });
+      expect(authenticated.body).toEqual(guest.body);
+      setting.replaceValue("https://user:password@example.org");
+      const invalid = await server().get("/api/v1/auth/config").expect(200);
+      expect(invalid.body.docsBaseUrl).toBeNull();
+    } finally {
+      setting.restore();
     }
   });
 

@@ -249,7 +249,7 @@ test("E8: API tokens show status and stop working after revocation", async ({
   await expect(row.getByRole("button", { name: "Actions" })).toHaveCount(0);
 
   const pat = await playwright.request.newContext({
-    baseURL: process.env.E2E_SITE_URL ?? "http://127.0.0.1:4300/",
+    baseURL: process.env.E2E_INSTANCE_URL ?? "http://127.0.0.1:4300/",
     extraHTTPHeaders: { Authorization: `Bearer ${token.token}` },
   });
   try {
