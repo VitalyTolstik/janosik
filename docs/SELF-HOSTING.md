@@ -28,8 +28,7 @@ published by default; the optional gateway publishes `127.0.0.1:8080` only.
 On boot the `app` container applies database migrations, then starts the API.
 
 This is the complete install for one host. To run 2–4 API replicas behind the
-bundled nginx/Caddy proxy, see the scaling section below; the overlay is
-optional and the single-container quick start above is unchanged.
+bundled nginx/Caddy proxy, see the scaling section below.
 
 ---
 
@@ -37,9 +36,7 @@ The application runs in a browser and requires a running server. Docker is
 available on Linux, macOS (Intel and Apple Silicon), and Windows with Docker
 Desktop and WSL2. The registry provides Linux `amd64` and `arm64` images;
 GitHub release archives contain source code, not installers. There are no
-standalone `.exe` or `.dmg` installers. Version v0.2.0 was tested on WSL and
-in Linux CI on both architectures; it has not been separately tested on a
-physical Mac.
+standalone `.exe` or `.dmg` installers.
 
 ## Prerequisites
 
@@ -79,11 +76,16 @@ another directory or port. If startup fails, fix the reported error and run
 Compose file to the latest stable GitHub release. A published release and its
 public image are required.
 
-For a LAN trial, or to configure the stack manually:
+For a LAN trial or manual setup, choose a published tag from
+[GitHub Releases](https://github.com/VitalyTolstik/janosik/releases).
+Run `export RELEASE='TAG'` with that tag in place of `TAG`. Use the same
+tag for the image, Compose file and environment template.
 
 ```bash
-mkdir janosik && cd janosik
-RELEASE=v0.3.0
+: "${RELEASE:?Set RELEASE to a published tag}"
+set -e
+mkdir janosik
+cd janosik
 curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
 curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
 printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
@@ -239,7 +241,7 @@ key under **Account → API keys**, then configure your MCP client, for example:
   "mcpServers": {
     "janosik": {
       "command": "npx",
-      "args": ["-y", "@janosik/mcp"],
+      "args": ["-y", "--package=@janosik/mcp", "janosik-mcp"],
       "env": {
         "JANOSIK_URL": "http://localhost:3210",
         "JANOSIK_APP_BASE": "/app",
@@ -266,9 +268,15 @@ MCP sessions from one Node process:
 ```bash
 docker compose --profile mcp up -d
 # MCP endpoint: http://127.0.0.1:8080/mcp (only bound to the host by default)
+```
 
-# plain Docker alternative (20 s stop timeout matches the drain window).
-# `host.docker.internal` works on Docker Desktop; on Linux use the host IP.
+As an alternative to Compose, run these commands from the Janosik source
+directory. Use a free port, the instance address reachable from the container
+and your browser origin. On Linux, replace `host.docker.internal` with the
+host address.
+
+```bash
+docker build -f mcp/Dockerfile -t janosik-mcp .
 docker run --rm -p 127.0.0.1:8080:8080 --stop-timeout 20 \
   -e JANOSIK_URL=http://host.docker.internal:3000 \
   -e JANOSIK_PUBLIC_ORIGIN=https://boards.example.com \
@@ -383,7 +391,7 @@ that matter most:
 | `BOARD_READ_RETRY_AFTER_SECONDS` | `2` | `Retry-After` advertised when a full board read is refused. |
 | `BOARD_READ_COMPRESS_MIN_BYTES` | `1024` | Bodies below this size stay uncompressed on `GET /boards/:id`; larger ones negotiate gzip/Brotli and always send `Vary: Accept-Encoding`. |
 | `PORT` | `3000` | Host port to publish (container always listens on 3000). |
-| `JANOSIK_TAG` | `latest` | Image tag to run (e.g. `v0.3.0`). |
+| `JANOSIK_TAG` | `latest` | Image tag matching the selected release. |
 | `SMTP_HOST` … `SMTP_PASS` | unset | Outgoing email. Password registration requires email delivery; production logs omit message contents. |
 | `PURGE_AFTER_DAYS` | `30` | Retention for the hourly soft-delete sweep and the command log (whole months past the window are dropped; fallback when the panel has no setting). |
 | `MAX_BOARDS_PER_USER` | `0` | Server-mode board cap per account; `0` = unlimited (product default). Local/offline mode keeps its 10-board localStorage guard. |
@@ -405,7 +413,7 @@ that matter most:
 | `AUTH_CACHE_TTL_MS` | `15000` | PAT-by-sha256 resolution cache. Writes/SSE bypass it; revoke/pause invalidate it through the realtime bus. Keep it in the 10–30 s band; `0` disables. Bounded by `AUTH_CACHE_MAX_ENTRIES` (`5000`). |
 | `MEMBERSHIP_CACHE_TTL_MS` | `30000` | `(user, board)` membership cache for reads and the SSE keep-alive. Writes/SSE bypass it; role/removal events invalidate it. `0` disables. Bounded by `MEMBERSHIP_CACHE_MAX_ENTRIES` (`10000`). |
 | `FEATURE_FLAG_CACHE_MS` | `30000` | Raw feature-flag row cache; a flag update invalidates it on every node. `0` disables. Bounded by `FEATURE_FLAG_CACHE_MAX_ENTRIES` (`64`). |
-| `BOARD_AGGREGATE_CACHE_ENTRIES` / `BOARD_AGGREGATE_CACHE_BYTES` | `32` / `33554432` (32 MiB) | Per-process full-board aggregate cache for commands, plans, approvals and the legacy `GET /boards/:id`. One entry per board, valid only at the exact `Board.aggregateRevision`; no Redis is involved and a stale copy is never served. LRU by entries and by approximate UTF-8 JSON size (+256 B per entry), so the upper bound is about 32 MiB of board JSON per API replica plus one deep clone per in-flight read/command. A store pays one `JSON.stringify` + `structuredClone`; a hit returns a clone. The cache is warmed by a committed command batch and by a miss made inside a REPEATABLE READ snapshot (the legacy board read and plan/approval loaders); an ordinary read miss does not fill it. That is 96 MiB across the default three-replica scale overlay; leave headroom under `API_MEMORY_LIMIT`/`NODE_OPTIONS` for streams and request bodies. A single board larger than the byte budget is simply not cached. `0` in either knob disables the cache and restores the uncached query path. |
+| `BOARD_AGGREGATE_CACHE_ENTRIES` / `BOARD_AGGREGATE_CACHE_BYTES` | `32` / `33554432` (32 MiB) | Per-process full-board aggregate cache for commands, plans, approvals and full-board reads via `GET /boards/:id`. One entry per board, valid only at the exact `Board.aggregateRevision`; no Redis is involved and a stale copy is never served. LRU by entries and by approximate UTF-8 JSON size (+256 B per entry), so the upper bound is about 32 MiB of board JSON per API replica plus one deep clone per in-flight read/command. A store pays one `JSON.stringify` + `structuredClone`; a hit returns a clone. The cache is warmed by a committed command batch and by a miss made inside a REPEATABLE READ snapshot (the full-board read and plan/approval loaders); an ordinary read miss does not fill it. That is 96 MiB across the default three-replica scale overlay; leave headroom under `API_MEMORY_LIMIT`/`NODE_OPTIONS` for streams and request bodies. A single board larger than the byte budget is simply not cached. `0` in either knob disables the cache and restores the uncached query path. |
 | `POSTGRES_SHARED_BUFFERS` | `256MB` | `shared_buffers` of the bundled Postgres container; raise on a larger host. |
 | `POSTGRES_WORK_MEM` | `8MB` | `work_mem` of the bundled Postgres container. |
 | `POSTGRES_MAX_CONNECTIONS` | `100` | `max_connections` of the bundled Postgres container. |
@@ -429,7 +437,7 @@ The UI appends `docs/` for English or `ru/docs/` for Russian.
 A missing or invalid address yields `docsBaseUrl: null` in
 `GET /api/v1/auth/config`.
 
-On a single-host stack using the new Compose file, apply the setting with
+On a single-host stack, apply the setting with
 
 ```bash
 docker compose up -d --wait --no-deps --force-recreate app
@@ -440,7 +448,6 @@ Help in both languages. If the destination goes offline, set `DOCS_BASE_URL=`,
 clear any exported override and repeat the command. No rebuild is necessary.
 For a scaled deployment, recreate all replicas and refresh the proxy as in
 [Rolling update and rollback](#rolling-update-and-rollback).
-For a previous Compose file, [upgrade it first](runbooks.md#upgrade).
 
 ### Static nginx
 
@@ -467,7 +474,7 @@ the headers from each replica and mount their own local recovery pages.
 
 ## 5. Email (optional)
 
-Without SMTP no mail is sent and password registration is unavailable, except for the one-time `ALLOW_BOOTSTRAP_USER` first account. Configure email in the master panel before opening registration. Existing accounts created under the former automatic-verification policy should be reviewed by the operator; their email addresses were not proved by that policy. To link OAuth to an existing password account, sign in with the password, open Account → Security, and link a provider using the same email address.
+Without SMTP no mail is sent and password registration is unavailable, except for the one-time `ALLOW_BOOTSTRAP_USER` first account. Configure email in the master panel before opening registration. To link OAuth to an existing password account, sign in with the password, open Account → Security, and link a provider using the same email address.
 Production logs omit message contents, including codes.
 
 To send real mail, open `PUBLIC_ORIGIN/app/admin` → **Email service**, pick a
@@ -481,7 +488,7 @@ credentials and enable delivery. Gmail/Yandex/Mail.ru need an **app password**
 
 For an installer-created instance, keep the generated `COMPOSE_PROJECT_NAME`,
 secrets and volume names. Before changing the tag, follow
-[upgrade and rollback](runbooks.md#upgrade) and review the migration notes below.
+[upgrade and rollback](runbooks.md#upgrade) and check the requirements below.
 
 ### Logs
 
@@ -510,42 +517,27 @@ docker compose logs --tail=200 app
 
 ### Upgrade
 
-**One-time master session migration.** Before the first upgrade that includes
-`20261212190000_master_session_family_totp`, schedule a maintenance window.
-Old and new API replicas must never serve traffic together during this upgrade.
+Pin `JANOSIK_TAG` in `.env` to the selected release and use its matching
+Compose file. Follow the [upgrade procedure](runbooks.md#upgrade). Check the
+root redirect, SPA and API readiness independently.
 
-1. Drain master sign-ins and stop **all** old API replicas, including any
-   single-instance app. Verify that every host's clock is synchronized.
-2. If any master uses TOTP, wait at least **90 seconds** after the last old
-   replica has stopped. Add any remaining clock difference between hosts.
-   This covers all three accepted 30-second steps (previous, current and next).
-   Earlier releases kept accepted steps only in process memory.
-3. Apply the migration once and start only the updated API replicas. Compose
-   runs migrations automatically on startup. Reopen traffic after startup.
-   Earlier master access tokens lack a session ID and return 401. A valid
-   refresh cookie can renew the session. Otherwise sign in again.
+For a migration that changes master session storage or TOTP validation,
+schedule a maintenance window. Drain master sign-ins and stop all API
+replicas, including a single-instance app. Verify that every host’s clock is
+synchronized. If any master uses TOTP, wait at least **90 seconds** after
+the last replica stops, plus any remaining clock difference between hosts.
+This covers all three accepted 30-second steps. Apply migrations once and
+resume traffic only after all replicas run the same image. If a master
+session cannot refresh, sign in again.
 
-For routine upgrades, pin `JANOSIK_TAG` in `.env` to the exact release and
-use its matching Compose file. Follow the [upgrade procedure](runbooks.md#upgrade).
-Check the root redirect, SPA and API readiness independently.
+On large installations, build the indexes for content retention, agent
+history and inbox notifications concurrently before starting the API.
+This avoids waiting for an inline table scan during startup. The inbox
+indexes are `AttentionNotification_userId_type_createdAt_idx` and
+`AttentionNotification_cardId_idx`. The index script creates the nullable
+`cardId` column if needed. Migrations reuse the indexes.
 
-Retention migrations add indexes for content and agent history. On an
-existing installation with a lot of data and a direct Node.js (`npm`)
-deployment, build them concurrently before migrating. The migrations reuse
-those indexes:
-
-```bash
-npm run db:indexes --workspace backend
-```
-
-Compose users get the same statements inline on first start; schedule that
-upgrade during a quiet period on a large installation.
-
-INBOX-01 adds `AttentionNotification_userId_type_createdAt_idx`; INBOX-11
-adds `AttentionNotification_cardId_idx` for card-lifecycle cleanup. Build them
-before this release's `prisma migrate deploy`, not after: the entrypoint
-migrates on boot and the inline migration takes a lock on a large inbox. On a
-direct Node.js deployment the exact order is:
+For a direct Node.js deployment, run these commands in order.
 
 ```bash
 npm run db:indexes -w backend
@@ -559,13 +551,8 @@ docker compose run --rm --entrypoint node app scripts/db-indexes.cjs
 docker compose up -d
 ```
 
-If the prebuild is skipped, the index is still created by the migration, but
-the first boot waits for the scan; schedule it in a quiet window.
-
-INBOX-11's `AttentionNotification_cardId_idx` needs the nullable `cardId`
-column first. `db-indexes` adds it with `ADD COLUMN IF NOT EXISTS` before the
-concurrent index, so the prebuild is safe on the previous release's schema;
-the migration uses the same `IF NOT EXISTS` and is then a no-op.
+Compose applies migrations on startup. If you skip the prebuild, allow a
+quiet window for the database to build missing indexes inline.
 
 ### Command log growth and retention
 
@@ -581,8 +568,7 @@ storage. The command-specific sweep
 budget is 1M rows per table per hourly run (24M/day), so the 30-day target
 holds only while the scheduler runs; a paused scheduler makes the effective
 window longer. Check the `commandLog` field of
-`GET /api/v1/admin/observability` (the current admin Observability page does
-not render it yet) for partition size, dead tuples and vacuum times.
+`GET /api/v1/admin/observability` for partition size, dead tuples and vacuum times.
 `defaultRows` is an exact count and should stay at zero — a growing default
 partition means a month was skipped or a restored row fell outside the
 pre-created range. The `registry` block reports the unpartitioned `CommandKey`
@@ -590,24 +576,19 @@ table (rows, bytes, dead tuples, vacuum); it is drained in bounded orphan
 sweeps rather than month DDL, so its dead tuples after a sweep are expected
 and autovacuum must keep up.
 
-Migration 6 (`20261123135000_task_200_11_command_key_board_index`) builds the
-`CommandKey(boardId)` index inline only for a small registry (under 1M rows /
-64 MiB). A large installation defers it; run the `ensure-command-key-index`
+The database builds the `CommandKey(boardId)` index inline for a small
+registry (under 1M rows / 64 MiB). For a larger registry, run the `ensure-command-key-index`
 maintenance job (or `POST /admin/maintenance/run` with that job) in a quiet
 window. It uses `CREATE INDEX CONCURRENTLY`, so writes continue, but reserve
 index + WAL free space and expect I/O. The job runs first in the `all`
 scheduler order; a direct board/demo purge checks the index and skips only the
 bounded key-orphan pass when it is still absent.
 
-The upgrade that introduced this layout copies the existing log into the new
-tables and verifies counts before dropping the old ones. It needs roughly twice
-the current command-log size in free disk space and a full quiet window, not
-just a swap: the whole migration transaction holds the old table names under
-ACCESS EXCLUSIVE while it copies and builds indexes. Stop the old API before
-running it. On a single Compose host the container applies it on boot; with
-several replicas, stop them first. Rollback is a database backup restore —
-take a `pg_dump` before the upgrade. The full design, size plan and rollback
-notes are in [TASK-200.11](./TASK-200.11-command-log-partitioning.md).
+Before a migration that copies and reindexes the command log, take a
+`pg_dump` and reserve free space for roughly twice the log size. Stop all API
+replicas and schedule downtime for the entire transaction. The database holds
+an `ACCESS EXCLUSIVE` lock while copying rows and building indexes. Restore
+from backup if you need to roll back.
 
 ### Scaling (streams and multiple nodes)
 
@@ -654,11 +635,10 @@ files copied beside it (the compose paths are relative to the project root).
 For a local image build, uncomment `build: .` on both the base `app` service and
 the overlay's `migrate` service.
 
-**Upgrading an existing install:** older `.env` files set `TRUST_PROXY=0`.
-Because Compose passes an explicit value through, the overlay's default of 1
-does not apply. Change it to `1` (or remove the line) before starting replicas,
-otherwise every request appears to come from the proxy IP and rate limits are
-wrong.
+**Proxy trust.** For the bundled single proxy, set `TRUST_PROXY=1` or omit
+the variable to use the overlay default. An explicit `TRUST_PROXY=0` in `.env`
+overrides that default. The API would then see the proxy address for all
+clients and apply rate limits to the wrong address.
 
 ```bash
 # Stop the single app first (named volumes survive), then start the proxy.
@@ -701,10 +681,11 @@ JANOSIK_PROXY_IMAGE=caddy:2-alpine \
   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
 ```
 
-Caddy is plain HTTP on `PORT` by default (put an external TLS proxy in front).
-To let Caddy terminate TLS itself, replace `:8080` in `deploy/scale/Caddyfile`
-with your domain, remove `auto_https off`, change the `proxy.ports` mapping to
-`80:80` and `443:443`, and keep `PUBLIC_ORIGIN=https://…`.
+With Caddy handling TLS, replace the public `:8080` listener with your domain,
+remove `auto_https off` and publish ports `80:80` and `443:443`. Set
+`PUBLIC_ORIGIN` to the HTTPS origin. Keep the Compose readiness probe working
+by adding a separate, unpublished HTTP listener for `127.0.0.1:8080/healthz`
+that forwards to `app:3000/api/v1/health/ready`.
 
 Change the replica count for this run (the overlay default is `3`):
 
@@ -715,10 +696,9 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d \
 
 #### Sizing
 
-These are starting points, not measured capacity claims. **No live horizontal
-S2/S3 run was performed for this change**; the proxy/limit layer is
-configuration- and unit-tested only. TASK-200.14 remains the capacity gate and
-must confirm the numbers on a dedicated host before an SLO is promised.
+Use these estimates as starting points. Measure the actual load on a
+dedicated host before committing to a service level. Configuration and unit
+tests alone do not establish the capacity of a multi-replica deployment.
 
 | Host | Replicas | Per-replica CPU / memory | V8 heap | `DB_CONNECTION_LIMIT` | `SSE_MAX_CONNECTIONS` | Postgres |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -757,7 +737,7 @@ replicas × DB_CONNECTION_LIMIT + ~10 < POSTGRES_MAX_CONNECTIONS
 The bundled Postgres is sized for a small self-host. On the 16 vCPU host raise
 `POSTGRES_SHARED_BUFFERS`, `POSTGRES_WORK_MEM` and `POSTGRES_MAX_CONNECTIONS`
 in `.env`. Beyond roughly eight API replicas, add PgBouncer instead of raising
-`max_connections` further (the TASK-200 gate marks this as a later step).
+`max_connections` further.
 
 Set the per-replica limits in `.env`; the overlay reads them:
 
@@ -792,8 +772,8 @@ The base Compose stack already sets `REDIS_URL=redis://redis:6379`. With it:
   replicas;
 - BullMQ workers spread across replicas.
 
-Without Redis a single replica still works exactly as before: the limiter is
-in-process, SSE fan-out is local, and cache invalidation is bounded by the
+A single replica without Redis uses an in-process limiter and local SSE
+fan-out. Cache invalidation is bounded by the
 10–30 s TTL. A multi-replica install must set it. If Redis is configured but
 unreachable, readiness answers `503`; rate limiting fails open to per-replica
 counters and cross-replica SSE stops until Redis returns.
@@ -809,7 +789,7 @@ Known state and scope (Redis does not make every guard cluster-wide):
 | `BOARD_READ_CAP` / waiting room | Per replica. |
 | Panel per-user rate limit | Per replica. |
 | Explicit/default API-token limits | Per replica. |
-| TASK-200.3 agent session/board budgets and the bounded board command queue | Per replica — safety ceilings, not a cluster quota. |
+| Agent session/board budgets and the bounded board command queue | Per replica. Allow for these limits on each replica when sizing the cluster. |
 | Public-share per-token and OG limits | Per replica. |
 | `SSE_MAX_CONNECTIONS`, `SSE_MAX_PER_USER`, `SSE_MAX_PER_BOARD` | Per replica. Anonymous public-share streams are capped per instance and per board, not per user. |
 | Presence | Per replica. Two people may see different rosters depending on which replica their stream hit. |
@@ -965,7 +945,7 @@ container that becomes unhealthy until it is removed or the proxy is reloaded.
 Pause writers before copying PostgreSQL, uploads, journal segments and
 configuration. Board exports omit uploaded files. Follow the
 [operations runbook](runbooks.md) to verify a complete backup set, rehearse
-recovery in isolation and restore the previous release. Run the
+recovery in isolation and restore the backed-up deployment. Run the
 [agent launch checklist](agent-launch.md) ([Русский](agent-launch.ru.md))
 before enabling agent writes again.
 
@@ -1041,7 +1021,7 @@ configure **Email service** in the panel; production logs do not contain codes.
 - [ ] `ALLOW_REGISTRATION=false` once your account exists.
 - [ ] Reverse proxy in front, `TRUST_PROXY=1`.
 - [ ] Only 80/443 exposed; the database and Redis stay internal.
-- [ ] Regular `pg_dump` + uploads backups (and an occasional restore test).
+- [ ] Back up PostgreSQL, uploads and the journal together. Test restoration regularly.
 - [ ] `docker compose pull && docker compose up -d` applied for security fixes.
 
 Report vulnerabilities privately — see [SECURITY.md](../SECURITY.md).

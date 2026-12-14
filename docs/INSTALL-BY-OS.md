@@ -8,7 +8,7 @@ Two ways to run Janosik:
 | You need | Docker Desktop / Docker Engine | Node.js 22.17+, npm |
 | Best for | Running Janosik, including self-hosting | Developing Janosik |
 
-The released Docker images target Linux `amd64` and `arm64`; Docker Desktop runs them on macOS and Windows. There are no standalone `.exe` or `.dmg` installers. Version v0.2.0 was tested on WSL and in Linux CI on both architectures.
+Docker images target Linux `amd64` and `arm64`. Docker Desktop runs them on macOS and Windows. There are no standalone `.exe` or `.dmg` installers.
 
 Choose the option that fits your setup. For a **server** (VPS), see the
 [self-hosting guide](./SELF-HOSTING.md). This page covers running Janosik on
@@ -33,8 +33,6 @@ your own computer.
    says "Docker Desktop is running".
 
 2. With `curl` and OpenSSL installed, run the [local installer](./SELF-HOSTING.md) in Terminal. It opens `http://localhost:3210/app/` and generates the configuration.
-
-The published image supports `arm64` and `amd64`. Version v0.2.0 has not been separately tested on a physical Mac.
 
 ### From source
 
@@ -81,7 +79,7 @@ For development, we recommend WSL2 Ubuntu for native Linux tooling and fast
 file watching:
 
 ```bash
-# Node via nvm (the distro `nodejs` is often too old for the backend engines):
+# Use nvm to install a Node.js version supported by the backend.
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
 # Reopen the shell to load nvm.
 git clone https://github.com/VitalyTolstik/janosik.git

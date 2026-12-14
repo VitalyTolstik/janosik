@@ -15,12 +15,11 @@ info:
     (agent sessions, pause/resume/stop-all, approvals, plans, runs, agent
     policy, token management), public auth config and password recovery, and
     the board/card write path (command log, batch, comments, attachments,
-    members, shares, search, activity), health probes and the attention inbox. Login, registration, refresh, OAuth,
-    email change, public share routes (`/share/:token`), the master `/admin` API,
-    invitations addressed to an account and realtime SSE are
-    documented in the site docs and intentionally omitted here. Fields marked
-    optional/nullable follow the shared DTOs; no field is invented for this
-    document.
+    members, shares, search, activity), health probes, the attention inbox
+    and the personal notification stream. See the website guides for login,
+    registration, refresh, OAuth, email change, public share routes
+    (`/share/:token`), the master `/admin` API, invitations addressed to an
+    account and the board SSE stream.
 
     **Versioning.** `info.version` and `x-api-version` are the API contract
     version (`"1"`), not the server release. `GET /auth/me` returns the live
@@ -6412,7 +6411,9 @@ components:
         Common card-intent body. `commandId` is the idempotency key
         (the server mints one when omitted, which is unsafe after a lost
         response); `ifMatch` is the explicit full-board mode, while
-        `ifMatchVersions` pins only the entities the caller saw.
+        `ifMatchVersions` pins only the entities the caller saw. A different
+        intent on the same board returns `409 idempotency_conflict`. Reusing
+        the command ID on another board returns `409 id_conflict`.
       properties:
         commandId:
           type: string
@@ -6527,8 +6528,9 @@ components:
           allOf:
             - $ref: "#/components/schemas/Card"
           description: |
-            Omitted on an idempotent replay whose card or board was deleted
-            after the command committed.
+            Omitted when replaying a command for a deleted card on a board
+            that is still accessible. If the board was deleted before the
+            retry, the membership check returns `404` before replay.
         columnId:
           type: [string, "null"]
         results:
@@ -6606,12 +6608,13 @@ components:
           type: integer
     BoardAction:
       description: |
-        Reducer action posted inside a command. `at` and the action-level
-        `boardId` are transport context: the server stamps them, and the plan
-        hash excludes them. All action types accepted by the shared validator
-        are listed; the `Restore*`/`Import*`/`Add*`/`Remove*` types are
-        browser undo/import operations and are refused to a PAT. Field-level
-        detail for those actions is in the Command API docs.
+        Reducer action posted inside a command. Include `at` in Unix
+        milliseconds for direct commands and batches. Plans and commands
+        carrying an approval may omit it. The server assigns `boardId`
+        from the route. Both fields are excluded from the plan hash.
+        Personal tokens cannot use `RESTORE_*`. The command endpoint
+        excludes `RESTORE_BOARD`, `IMPORT_BOARDS`, `ADD_BOARD` and
+        `REMOVE_BOARD` for all callers.
       oneOf:
         - $ref: "#/components/schemas/ActionAddEpic"
         - $ref: "#/components/schemas/ActionUpdateEpic"
@@ -6670,7 +6673,7 @@ components:
       properties:
         at:
           type: integer
-          description: Command clock in Unix ms; the server stamps it when omitted.
+          description: Unix milliseconds. Required for direct commands without approval.
         boardId:
           type: string
           description: Board id; the server fills it when omitted.

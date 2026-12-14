@@ -1,4 +1,4 @@
-# Janosik — Caddy front for 2–4 API replicas (TASK-200.12).
+# Janosik — Caddy front for 2–4 API replicas.
 #
 # Mounted by docker-compose.scale.yml at /etc/caddy/Caddyfile. Use it by
 # setting JANOSIK_PROXY_IMAGE=caddy:2-alpine (the Compose file mounts both
@@ -8,7 +8,9 @@
 # default). Put a TLS terminator in front, or replace `:8080` with your
 # domain (e.g. `kanban.example.com`), remove `auto_https off`, and change the
 # Compose proxy mapping from `${PORT}:8080` to `80:80` and `443:443` so Caddy
-# can obtain a certificate. `reverse_proxy app:3000` resolves every Compose
+# can obtain a certificate. Keep a separate internal HTTP listener on
+# 127.0.0.1:8080 for the Compose /healthz probe, forwarding it to
+# app:3000/api/v1/health/ready. `reverse_proxy app:3000` resolves every Compose
 # replica and load-balances round-robin; Caddy re-resolves after a reload.
 #
 # Contract mirrors deploy/scale/nginx.conf:

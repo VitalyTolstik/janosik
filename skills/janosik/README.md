@@ -52,7 +52,7 @@ Configure `@janosik/mcp` in the same harness (see [the MCP README](https://githu
   "mcpServers": {
     "janosik": {
       "command": "npx",
-      "args": ["-y", "@janosik/mcp"],
+      "args": ["-y", "--package=@janosik/mcp", "janosik-mcp"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
         "JANOSIK_APP_BASE": "/app",

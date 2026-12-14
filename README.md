@@ -73,7 +73,7 @@ instance, open `/app/` and choose **Create account**. After setup, turn off
 `docker compose up -d`. Installation requires a published stable release and image.
 For a public deployment use HTTPS and the production instructions below.
 
-For a manual install, set the shell variable `RELEASE` to a tag from
+For a manual install, run `export RELEASE=TAG`, replacing `TAG` with a tag from
 [GitHub Releases](https://github.com/VitalyTolstik/janosik/releases).
 Use the matching Compose file, environment template and image. Configure HTTPS,
 `PUBLIC_ORIGIN`, secure cookies and the number of trusted proxy hops before
@@ -82,10 +82,10 @@ See [Self-hosting](./docs/SELF-HOSTING.md) and
 [OS-specific setup](./docs/INSTALL-BY-OS.md).
 
 ```bash
+: "${RELEASE:?Set RELEASE to a published tag}"
 set -e
 mkdir janosik-trial
 cd janosik-trial
-: "${RELEASE:?Set RELEASE to a published tag}"
 curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
 curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
 printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env

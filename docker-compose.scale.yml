@@ -1,4 +1,4 @@
-# Janosik — horizontal API overlay (TASK-200.12).
+# Janosik — horizontal API overlay.
 #
 # This file is an OVERLAY on the normal self-host stack; it is not a complete
 # stack on its own. Compose merges it after `docker-compose.yml`:

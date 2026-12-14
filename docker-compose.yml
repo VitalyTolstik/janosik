@@ -1,7 +1,10 @@
-# Janosik — self-host stack (TASK-38b).
+# Janosik — self-host stack.
 #
 # Quick start:
-#   RELEASE=v0.3.0
+#   export RELEASE=TAG    # Replace TAG with a published GitHub release tag.
+#   set -e
+#   mkdir janosik-trial
+#   cd janosik-trial
 #   curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
 #   curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
 #   printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
@@ -13,7 +16,7 @@
 #   # open the user's details and choose Actions → Verify email. Sign in at PUBLIC_ORIGIN/app/.
 #
 # Upgrade:  docker compose pull && docker compose up -d   (migrations run on boot)
-# Backup and restore (database + uploads):
+# Backup and restore (database, uploads and journal):
 # https://github.com/VitalyTolstik/janosik/blob/main/docs/runbooks.md
 
 # The journal volume has its own 100 MiB × 10 retention. Keep the console
@@ -53,17 +56,17 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-10}
       SLOW_QUERY_MS: ${SLOW_QUERY_MS:-200}
-      # TASK-200.12: apply migrations before the API starts. The scaled overlay
+      # apply migrations before the API starts. The scaled overlay
       # starts a one-shot `migrate` service and sets this to false on replicas.
       MIGRATE_ON_BOOT: ${MIGRATE_ON_BOOT:-true}
-      # V8 heap ceiling for the API process (TASK-140): bounds memory so a
+      # V8 heap ceiling for the API process: bounds memory so a
       # live-stream surge triggers GC rather than the container OOM-killer,
       # which would drop every open SSE connection at once.
       NODE_OPTIONS: ${NODE_OPTIONS:---max-old-space-size=1024}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (openssl rand -hex 32)}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
-      # Secure by default (TASK-147, B13): the refresh cookie is Secure unless
+      # Secure by default: the refresh cookie is Secure unless
       # the operator explicitly opts out. A production install served over
       # plain HTTP refuses to boot with this on, so the HTTP *trial* below
       # must set COOKIE_SECURE=false — a visible, deliberate risk, not a
@@ -77,14 +80,14 @@ services:
       ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-30}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-300}
-      # TASK-200.3 swarm budgets. 0 = derive from THROTTLE_LIMIT; see
+      # swarm budgets. 0 = derive from THROTTLE_LIMIT; see
       # backend/.env.example for the formulas. The board value is a safety
       # ceiling, not a per-agent allowance.
       AGENT_SESSION_RATE_LIMIT: ${AGENT_SESSION_RATE_LIMIT:-0}
       AGENT_TOKEN_RATE_LIMIT: ${AGENT_TOKEN_RATE_LIMIT:-0}
       BOARD_RATE_LIMIT: ${BOARD_RATE_LIMIT:-0}
       AGENT_COMMAND_QUEUE_MS: ${AGENT_COMMAND_QUEUE_MS:-1500}
-      # TASK-200.6 full board reads. This cap is per API process; with N
+      # full board reads. This cap is per API process; with N
       # replicas the cluster admits N × BOARD_READ_CAP builds. Identical
       # concurrent reads coalesce before the cap. Excess readers wait
       # BOARD_READ_WAIT_MS and then get 503 board_read_busy + Retry-After;
@@ -116,7 +119,7 @@ services:
       SSE_MAX_CONNECTIONS: ${SSE_MAX_CONNECTIONS:-5000}
       SSE_MAX_PER_USER: ${SSE_MAX_PER_USER:-32}
       SSE_MAX_PER_BOARD: ${SSE_MAX_PER_BOARD:-0}
-      # TASK-200.13: per-subscriber slow-reader bound. A batch burst may use
+      # per-subscriber slow-reader bound. A batch burst may use
       # up to the hard guard (16 MiB, or 2x this value when above 8 MiB) for
       # 5 s while `drain` is pending; one already-written frame is not
       # counted. 0 drops the first queued frame.
@@ -129,12 +132,12 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-0}
       AGENT_REQUIRE_SESSION: ${AGENT_REQUIRE_SESSION:-false}
       # Retention: soft-deleted rows (and whole boards) older than the first
-      # window are purged; the master audit trail keeps a longer one (TASK-148).
+      # window are purged; the master audit trail keeps a longer one.
       PURGE_AFTER_DAYS: ${PURGE_AFTER_DAYS:-30}
       # M3: release an abandoned never-verified registration's address.
       UNVERIFIED_ACCOUNT_TTL_DAYS: ${UNVERIFIED_ACCOUNT_TTL_DAYS:-14}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
-      # TASK-166: 0 = unlimited boards; a positive value is an operator cap.
+      # 0 = unlimited boards; a positive value is an operator cap.
       MAX_BOARDS_PER_USER: ${MAX_BOARDS_PER_USER:-0}
       # Optional: Redis-backed queues are on via REDIS_URL above; the dashboard
       # is OWNER-only and off unless enabled.
@@ -160,7 +163,7 @@ services:
       retries: 3
       start_period: 40s
 
-  # Shared MCP Streamable HTTP gateway (TASK-200.8). Optional: start it with
+  # Shared MCP Streamable HTTP gateway. Optional: start it with
   #   docker compose --profile mcp up -d
   # It is a separate process from the API and holds one JanosikClient per MCP
   # session. Clients prove identity on every request with
@@ -290,7 +293,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
-    # TASK-153 (B14): the stock container starts with 16 MB shared buffers
+    # the stock container starts with 16 MB shared buffers
     # and 4 MB work_mem, so every aggregation round-trips to disk. Sized for a
     # small self-host by default; raise with the env knobs on a bigger box.
     command:

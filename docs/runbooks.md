@@ -57,8 +57,7 @@ tar tzf "$BACKUP/journal.tar.gz" >/dev/null
 (cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql *.tar.gz > SHA256SUMS)
 ```
 
-For an installation predating `log-journal`, omit collector-specific steps and
-archive checks. Preserve custom proxy files and overrides separately. Archive
+Preserve custom proxy files and overrides separately. Archive
 the exact image references from the running stack with `docker image save`,
 including the PostgreSQL, Redis and helper images. Verify the digest or image
 ID matches the running container before accepting a mutable tag. Protect
@@ -112,18 +111,17 @@ Do not enable outgoing integrations during a drill.
 
 ## Upgrade
 
-1. Read the release notes and [migration prerequisites](SELF-HOSTING.md#upgrade)
-   first, including the master session maintenance window. Rehearse on an
-   isolated restore. Preserve the previous image, overrides and backup set.
+1. Read the [upgrade prerequisites](SELF-HOSTING.md#upgrade) and schedule a
+   maintenance window. Rehearse on an isolated restore. Preserve the running
+   image, overrides and backup set.
    Stop on failed checks, unverified backup or insufficient storage.
 2. Download the Compose file from the target tag as `compose.next.yml` and
    copy the current `.env` to a protected `.env.next`. Keep both next to
    the existing files. Merge local overrides into the new files, preserving
    project name, origin, secrets, volumes and bind addresses. Pin `JANOSIK_TAG`
-   in `.env.next`. Remove obsolete `SITE_DIR`, `VITE_SITE_URL` and
-   `PUBLIC_APP_URL`. Leave `DOCS_BASE_URL=` blank until the site is available.
-   An older Compose probe can follow the redirect, so use the matching file
-   to check the UI directly. Check for exported shell overrides.
+   in `.env.next`. Leave `DOCS_BASE_URL=` blank for installations without a
+   documentation site. Check for exported shell overrides and confirm the
+   health probe checks the UI directly.
 3. Validate the candidate without replacing the installed files.
 
    ```bash
@@ -133,9 +131,9 @@ Do not enable outgoing integrations during a drill.
    docker compose --env-file .env.next -f compose.next.yml --profile mcp pull mcp
    ```
 
-   Pause writers and finish the final backup **with the old Compose file and
-   .env still in place**. Verify that both belong to the previous release
-   before replacing them with the validated pair. Keep the old image available.
+   Pause writers and finish the final backup **with the running stack’s Compose
+   file and .env in place**. Verify that both match the running image before
+   replacing them with the validated pair. Keep that image for rollback.
 4. Start the collector and app. Single-instance migrations run at startup.
    For replicas follow [the one-shot migration and proxy rollout](SELF-HOSTING.md#rolling-update-and-rollback)
    instead. Preserve the matching `deploy/scale` and `deploy/errors` files.
@@ -150,7 +148,7 @@ Do not enable outgoing integrations during a drill.
    ```
 
 5. Verify the [routing contract](#routing-checks) and inspect migrations,
-   previously uploaded files, the journal and an existing account. Check
+   uploaded files, the journal and an existing account. Check
    the optional [documentation setting](SELF-HOSTING.md#documentation-links)
    and the [agent checklist](agent-launch.md) before resuming traffic.
    A collector outage leaves the API independent. Investigate it separately
@@ -160,12 +158,11 @@ Do not enable outgoing integrations during a drill.
 
 Stop ingress, MCP and every writer. Record the failure and preserve a separate
 copy of post-upgrade data before changing anything. Agree how to handle
-writes since the backup. Restore the exact previous image, Compose files,
+writes since the backup. Restore the exact pre-upgrade image, Compose files,
 secrets and configuration. Database migrations are forward-only. If schema
 or data compatibility is uncertain, restore the complete pre-upgrade set into
-a separate clean stack using the [drill](#restore-drill). Verify the earlier
-release on that stack before routing traffic back. Keep the failed stack
-isolated. When the old image predates the collector, keep its volume offline.
+a separate clean stack using the [drill](#restore-drill). Verify the restored stack
+before routing traffic back. Keep the failed stack isolated.
 Never use `docker compose down -v` during recovery.
 
 ## Routing checks
@@ -182,19 +179,19 @@ curl -fsS "$ORIGIN/app/version.json"
 curl -fsS "$ORIGIN/_janosik/gateway.css" -o /dev/null
 ```
 
-| Request | Earlier bundled site | Current product | Current cache / Location |
-| --- | --- | --- | --- |
-| GET and HEAD `/` | 200 | 302 | `no-store`, `/app/` |
-| GET and HEAD `/?mode=register&lng=ru&unknown=drop` | 200 | 302 | `no-store`, `/app/?lng=ru&mode=register` |
-| `/app` | 301 | 301 | `/app/` |
-| `/app/`, admin, board and invitation links | 200 | 200 | `no-cache` |
-| `/app/s/…?embed=1` | 200 | 200 | `no-cache`, framable, noindex |
-| `/app/assets/…`, existing hashed asset | 200 | 200 | immutable for one year |
-| `/app/sw.js`, `/app/manifest.webmanifest`, `/app/version.json` | 200 | 200 | `no-cache` |
-| `/docs/` and `/ru/docs/` | 200 | 404 | Local response, no redirect |
-| Unknown root path, missing API or asset | 404 | 404 | No UI fallback |
-| `/api/v1/health/ready` when dependencies are ready | 200 | 200 | Independent of the UI |
-| UI shell missing | 503 | 503 | `no-store`, recovery in English or Russian |
+| Request | Status | Cache or location |
+| --- | --- | --- |
+| GET and HEAD `/` | 302 | `no-store`, `/app/` |
+| GET and HEAD `/?mode=register&lng=ru&unknown=drop` | 302 | `no-store`, `/app/?lng=ru&mode=register` |
+| `/app` | 301 | `/app/` |
+| `/app/`, admin, board and invitation links | 200 | `no-cache` |
+| `/app/s/…?embed=1` | 200 | `no-cache`, framable, noindex |
+| `/app/assets/…`, existing hashed asset | 200 | immutable for one year |
+| `/app/sw.js`, `/app/manifest.webmanifest`, `/app/version.json` | 200 | `no-cache` |
+| `/docs/` and `/ru/docs/` | 404 | Local response, no redirect |
+| Unknown root path, missing API or asset | 404 | No UI fallback |
+| `/api/v1/health/ready` when dependencies are ready | 200 | Independent of the UI |
+| UI shell missing | 503 | `no-store`, recovery in English or Russian |
 
 A standalone UI built and served with `UI_BASE=/` responds to `/` with
 200. An API-only process with empty `STATIC_DIR` returns 404 at `/`.
@@ -236,13 +233,10 @@ npm run build
 npm run check:dist
 ```
 
-Compare `product.json` with the approved version and commit. Check both
-`src/content/docs/docs/changelog.md` and `src/content/docs/ru/docs/changelog.md`
-against the product changelog. Keep older entries intact. Check EN/RU guide
-links and entry actions against the intended deployment. The website package
-version tracks its own releases. Its documentation badge identifies the
-product version covered by the imported snapshot. Stop website publication
-if a digest, release, translation or route check fails. The owner chooses
-the publication date. Until then, keep documentation links disabled on the
-instance. Restoring the previous site build or clearing `DOCS_BASE_URL`
-does not require a product image rollback.
+Compare `product.json` with the approved product version and commit. Check
+English and Russian guide links and entry actions against the intended
+deployment. The documentation badge displays the edition in `docs-version.json`.
+The website package has its own version. Stop website publication
+if a digest, release, translation or route check fails. Enable documentation
+links only after checking the published site. You can roll back a website
+build or clear `DOCS_BASE_URL` independently of the product image.
