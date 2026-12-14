@@ -478,15 +478,21 @@ test(
   { skip: process.platform === "win32" || process.getuid?.() === 0 },
   () => {
     const normal = fakeEntrypoint("normal", {});
-    assert.match(normal.calls, /npx prisma migrate deploy/);
+    assert.match(
+      normal.calls,
+      /node \/app\/node_modules\/\.bin\/prisma migrate deploy/,
+    );
     assert.match(normal.calls, /node dist\/main\.js/);
 
     const replica = fakeEntrypoint("replica", { MIGRATE_ON_BOOT: "false" });
-    assert.doesNotMatch(replica.calls, /npx prisma/);
+    assert.doesNotMatch(replica.calls, /prisma migrate deploy/);
     assert.match(replica.calls, /node dist\/main\.js/);
 
     const job = fakeEntrypoint("job", { MIGRATE_ONLY: "true" });
-    assert.match(job.calls, /npx prisma migrate deploy/);
+    assert.match(
+      job.calls,
+      /node \/app\/node_modules\/\.bin\/prisma migrate deploy/,
+    );
     assert.doesNotMatch(job.calls, /node dist\/main\.js/);
     assert.match(job.stdout, /one-shot job/);
   },

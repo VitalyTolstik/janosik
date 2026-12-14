@@ -16,7 +16,7 @@ async function main(): Promise<void> {
     extra.length > 0
   ) {
     throw new Error(
-      "Usage: npm run reserve:board-prefixes -w backend -- <snapshot|reserve|verify> <snapshot-file>",
+      "Usage (from the backend directory): node dist/scripts/reserve-board-prefixes.js <snapshot|reserve|verify> <snapshot-file>",
     );
   }
 

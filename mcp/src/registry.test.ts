@@ -62,7 +62,9 @@ describe("MCP registry metadata", () => {
   });
 
   it("ships a runnable bin and only the built files", () => {
+    // With two distinct entry points npx selects the unscoped package name.
     expect(pkg.bin).toEqual({
+      mcp: "dist/index.js",
       "janosik-mcp": "dist/index.js",
       "janosik-mcp-http": "dist/http.js",
     });

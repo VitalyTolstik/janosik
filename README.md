@@ -125,11 +125,13 @@ For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
 
 This guide describes the Compose file in this checkout. The installer uses
 the latest stable release. In the installation directory, run
-`docker compose config --services`. If it does not list `log-journal`, follow
-`docs/SELF-HOSTING.md` from the installed tag for scaling, backups and
-upgrades. Check that the `app` service passes `DOCS_BASE_URL` before setting
-an external help URL. Use the image, Compose files and instructions from
-one revision.
+`docker compose config --services`. Use the installed tag's guide for routine
+maintenance. If the running stack has no `log-journal`, follow the
+[upgrade from a stack without a journal](./docs/runbooks.md#upgrading-an-installation-without-a-journal).
+**Before starting the 1.0 API**, stop all writers, verify a restorable backup
+and [reserve board prefixes](./docs/runbooks.md#board-key-migration) for existing
+boards without keys. Use the target Compose file with the matching images.
+Check that the `app` service passes `DOCS_BASE_URL` before setting an external help URL.
 
 For the four-service stack, rehearse a restore of the database, uploads and journal before upgrading.
 Follow the [upgrade procedure](./docs/runbooks.md#upgrade). Prepare the target
@@ -311,9 +313,10 @@ for security concerns.
    for entering Done or Admin for board administration. The owner's board
    role, read-only setting, workflow and approval rules still apply. Set an
    expiry. Keep the key in the client's secret store.
-2. Run `npm run build:mcp` from a checkout with dependencies installed.
-   Configure a stdio client to launch `node` with the absolute path to
-   `mcp/dist/index.js`. Set `JANOSIK_URL` to the instance origin, for example
+2. For Janosik 1.0.0, use Node.js 24 and configure the stdio client to run
+   `npx -y @janosik/mcp@1.0.0`. For a [local build](./mcp/README.md#quick-start),
+   use `node` with the absolute path to `mcp/dist/index.js`.
+   Set `JANOSIK_URL` to the instance origin, for example
    `http://localhost:3210`, `JANOSIK_APP_BASE=/app` for the self-hosted UI
    and `JANOSIK_TOKEN` to the key. For Vite, use the API origin
    `http://localhost:3000`, `JANOSIK_PUBLIC_ORIGIN=http://localhost:5173`

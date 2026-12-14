@@ -47,24 +47,17 @@ The agent can use the MCP tools when public documentation is disabled.
 The skill only tells the agent _how_ to behave; the agent still needs the tools.
 For Codex, follow the [TOML setup](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#codex-and-opencode)
 and forward `JANOSIK_TOKEN` from your environment. For Claude Desktop, use
-the following JSON with your server address and private key. Use Node.js 24
-and run `npm ci` and `npm run build:mcp` at the root of the same Janosik
-revision as the server. Replace the path in `args` with the absolute path
-to the built file on the machine running Claude Desktop.
-
-For the 1.0.0 candidate, use the [local package instructions](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#quick-start)
-until npm and the MCP Registry both list that version. Point `args` at the
-installed `node_modules/@janosik/mcp/dist/index.js`, restart the client and
-ask it to list boards. The 0.6.0 package lacks session reattachment and
-own-log lookup. The v0.3.0 server image also lacks the log endpoint.
-Use the matching application build for the complete tool set.
+the following configuration with Node.js 24 and your instance's URL and key.
+Restart the client and ask it to list boards. To use a [local build](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#build-from-source),
+set `command` to `node` and `args` to the absolute path to `mcp/dist/index.js`
+inside a one-element array.
 
 ```json
 {
   "mcpServers": {
     "janosik": {
-      "command": "node",
-      "args": ["/absolute/path/to/janosik/mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "@janosik/mcp@1.0.0"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
         "JANOSIK_APP_BASE": "/app",

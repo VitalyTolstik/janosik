@@ -212,10 +212,10 @@ async function listAdmins() {
 function printUsage() {
   console.log(`Master-account CLI — the only way to create admin accounts.
 
-Usage:
-  npm run admin:create -w backend -- --email <email> [--display-name <name>] [--owner]
-  npm run admin:passwd -w backend -- --email <email>
-  npm run admin:list   -w backend
+From the backend directory (also /app/backend in the app container):
+  node scripts/admin-cli.cjs create --email <email> [--display-name <name>] [--owner]
+  node scripts/admin-cli.cjs passwd --email <email>
+  node scripts/admin-cli.cjs list
 
 Commands:
   create   Create a master account. The email is required and normalized to
@@ -236,16 +236,17 @@ Password (create/passwd):
     Prefer \`read -s ADMIN_PASSWORD && export ADMIN_PASSWORD\` so the value
     never reaches the shell history, then \`unset ADMIN_PASSWORD\`.
 
-Examples:
-  npm run admin:create -w backend -- --email me@example.com
+From the Compose project directory:
+  docker compose exec --user node app node scripts/admin-cli.cjs create --email me@example.com
+  docker compose exec --user node app node scripts/admin-cli.cjs list
+
+From a source checkout with backend dependencies installed:
   npm run admin:create -w backend -- --email me@example.com --display-name "Ops" --owner
-  ADMIN_PASSWORD='...' npm run admin:create -w backend -- --email ci@example.com
   npm run admin:passwd -w backend -- --email me@example.com
   npm run admin:list -w backend
 
-Requirements: run from the repository root with backend dependencies
-installed and backend/.env present (DATABASE_URL must point at the
-database that the API uses).`);
+Use the same DATABASE_URL as the API. Compose supplies it to the app
+container. For a source checkout, set it in backend/.env.`);
 }
 
 async function main() {

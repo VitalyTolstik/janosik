@@ -10,7 +10,8 @@
 # Run:    see docker-compose.yml (app + postgres + redis).
 
 # ---------------------------------------------------------------- build ----
-FROM node:24-bookworm-slim AS dependencies
+FROM node:24-bookworm-slim AS node-base
+FROM node-base AS dependencies
 WORKDIR /app
 
 # openssl must be present when `prisma generate` runs, so the generated query
@@ -52,7 +53,7 @@ COPY --from=backend-build /app/node_modules/.prisma ./node_modules/.prisma
 RUN npm prune --omit=dev && mkdir -p backend/node_modules
 
 # -------------------------------------------------------------- runtime ----
-FROM node:24-bookworm-slim AS runtime
+FROM debian:bookworm-slim AS runtime
 ENV NODE_ENV=production
 # Bound the V8 old-space heap (TASK-140): a live-stream surge then triggers GC
 # instead of the container being OOM-killed (which drops *every* connection at
@@ -60,9 +61,15 @@ ENV NODE_ENV=production
 ENV NODE_OPTIONS=--max-old-space-size=1024
 # Prisma needs openssl at runtime; ca-certificates for outbound TLS (SMTP,
 # OAuth). ffmpeg-static ships its own binary, so no system ffmpeg is needed.
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+# Keep the Node ABI and uid/gid of the build image without shipping npm or Yarn.
+RUN apt-get -o APT::Update::Error-Mode=any update \
+  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+  && apt-get install -y --no-install-recommends libstdc++6 openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && groupadd --gid 1000 node \
+  && useradd --uid 1000 --gid node --create-home --shell /bin/bash node
+COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-base /usr/local/LICENSE /usr/local/LICENSE
 
 WORKDIR /app
 

@@ -19,10 +19,30 @@ for image in "$app_image" "$gateway_image"; do
     echo "$image has version label $version, expected $product" >&2
     exit 1
   fi
+  docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}} {{.Size}} bytes' "$image"
+  # Runtime images ship Node without the package managers from the build stage.
+  docker run --rm --network none --read-only --user node --entrypoint node "$image" -e '
+    const { existsSync } = require("node:fs");
+    const assert = require("node:assert/strict");
+    const { execFileSync } = require("node:child_process");
+    console.log("Node", process.version, process.arch);
+    console.log(execFileSync("dpkg-query", ["-W", "zlib1g", "libc6", "libstdc++6"], { encoding: "utf8" }).trim());
+    assert.equal(process.getuid(), 1000);
+    assert.equal(process.getgid(), 1000);
+    for (const path of ["lib/node_modules/npm", "bin/npm", "bin/npx", "bin/yarn", "bin/corepack"]) {
+      assert.ok(!existsSync("/usr/local/" + path), "Unexpected runtime dependency: " + path);
+    }
+  '
 done
 
-docker run --rm --network none --entrypoint node "$app_image" -e '
+docker run --rm --network none --read-only --user node --entrypoint node "$app_image" -e '
   const assert = require("node:assert/strict");
+  const { execFileSync } = require("node:child_process");
+  console.log("Prisma client", require("@prisma/client/package.json").version);
+  console.log(execFileSync("openssl", ["version"], { encoding: "utf8" }).trim());
+  console.log(execFileSync(require("ffmpeg-static"), ["-version"], { encoding: "utf8" }).split("\n")[0]);
+  const help = execFileSync(process.execPath, ["scripts/admin-cli.cjs", "--help"], { encoding: "utf8" });
+  assert.ok(help.includes("node scripts/admin-cli.cjs create"));
   const ui = require("/app/public/version.json");
   assert.equal(require("/app/backend/package.json").version, process.argv[1]);
   assert.equal(require("/app/backend/dist/common/server-version.js").SERVER_VERSION, process.argv[1]);

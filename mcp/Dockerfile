@@ -10,7 +10,8 @@
 #   docker run --rm -p 8080:8080 -e JANOSIK_URL=http://host.docker.internal:3000 janosik-mcp
 
 # ---------------------------------------------------------------- build ----
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS node-base
+FROM node-base AS build
 WORKDIR /app
 
 # Manifests first, so the dependency layer stays cached while source changes.
@@ -33,15 +34,21 @@ COPY mcp ./mcp
 RUN npm run build:http-bundle -w mcp
 
 # -------------------------------------------------------------- runtime ----
-FROM node:24-bookworm-slim AS runtime
+FROM debian:bookworm-slim AS runtime
 ENV NODE_ENV=production
 # Bound V8's old space; the gateway holds many sessions in one process.
 # Raise it or use several replicas for very large swarms.
 ENV NODE_OPTIONS=--max-old-space-size=1024
 # Outbound HTTPS to the Janosik API needs the system CA bundle.
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+# Keep the Node ABI and uid/gid of the build image without shipping npm or Yarn.
+RUN apt-get -o APT::Update::Error-Mode=any update \
+  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+  && apt-get install -y --no-install-recommends libstdc++6 ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && groupadd --gid 1000 node \
+  && useradd --uid 1000 --gid node --create-home --shell /bin/bash node
+COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-base /usr/local/LICENSE /usr/local/LICENSE
 WORKDIR /app
 
 # `readVersion()` reads ../package.json relative to dist-http/http.js.

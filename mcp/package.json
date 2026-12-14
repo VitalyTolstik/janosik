@@ -22,7 +22,8 @@
   "type": "module",
   "bin": {
     "janosik-mcp": "dist/index.js",
-    "janosik-mcp-http": "dist/http.js"
+    "janosik-mcp-http": "dist/http.js",
+    "mcp": "dist/index.js"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

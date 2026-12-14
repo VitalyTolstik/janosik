@@ -14,11 +14,13 @@ HTTPS, day-2 operations (upgrades, backups) and troubleshooting.
 
 This guide describes the Compose file in this checkout. The installer uses
 the latest stable release. In the installation directory, run
-`docker compose config --services`. If it does not list `log-journal`, follow
-`docs/SELF-HOSTING.md` from the installed tag for scaling, backups and
-upgrades. Check that the `app` service passes `DOCS_BASE_URL` before setting
-an external help URL. Use the image, Compose files and instructions from
-one revision.
+`docker compose config --services`. Use the installed tag's guide for routine
+maintenance. If the running stack has no `log-journal`, follow the
+[upgrade from a stack without a journal](./runbooks.md#upgrading-an-installation-without-a-journal).
+**Before starting the 1.0 API**, stop all writers, verify a restorable backup
+and [reserve board prefixes](./runbooks.md#board-key-migration) for existing
+boards without keys. Use the target Compose file with the matching images.
+Check that the `app` service passes `DOCS_BASE_URL` before setting an external help URL.
 
 `docker compose up -d` starts four containers by default. The optional MCP
 gateway is enabled with `--profile mcp`:

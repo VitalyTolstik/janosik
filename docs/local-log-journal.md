@@ -139,10 +139,15 @@ technical detail separately. The ledger contains no copies of titles, free
 text, payloads, session proofs or credentials. Treat database backups as
 sensitive. A pseudonymous index is still linkable by an authorized operator.
 
-For an upgrade, run `npm run backfill:journal -w backend` after building the
-API and deploying migrations. This first counts pre-migration commands and
-activities. Add `-- --apply` to index the available evidence. The operation
-uses pages of 100, is restartable, and leaves original rows untouched. It
+After deploying migrations, count the pre-migration commands and activities
+before indexing the available evidence.
+
+- With Compose, run `docker compose exec --user node app node dist/scripts/backfill-journal.js`.
+  Append `--apply` to write the index.
+- From the repository root, build the API and run `npm run backfill:journal -w backend`.
+  Append `-- --apply` to write the index.
+
+The operation uses pages of 100, is restartable, and leaves original rows untouched. It
 does not invent request IDs, response status or missing details. Run before
 normal command and activity retention removes the source evidence. Keep
 the original backup until the counts and example histories have been checked.

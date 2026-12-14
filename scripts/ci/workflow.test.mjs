@@ -245,3 +245,24 @@ test("both published images carry provenance and an SBOM for each platform", () 
     );
   }
 });
+
+test("MCP validates its pinned publisher before npm and waits for npm before login", () => {
+  const commands = jobs["mcp-publish"].steps.map((step) => step.run ?? "");
+  const verify = commands.findIndex((run) =>
+    run.includes("mcp-publisher validate"),
+  );
+  const publish = commands.findIndex((run) =>
+    run.includes("npm publish -w mcp"),
+  );
+  const wait = commands.findIndex((run) =>
+    run.includes("mcp-publisher wait-for-npm"),
+  );
+  const login = commands.findIndex((run) =>
+    run.includes("mcp-publisher login"),
+  );
+  assert.ok(verify >= 0 && verify < publish && publish < wait && wait < login);
+  const script = commands[verify];
+  assert.match(script, /releases\/download\/v\d+\.\d+\.\d+\//);
+  assert.match(script, /[a-f0-9]{64}  publisher\.tgz.*sha256sum -c -/);
+  assert.ok(script.indexOf("sha256sum") < script.indexOf("tar -xzf"));
+});
