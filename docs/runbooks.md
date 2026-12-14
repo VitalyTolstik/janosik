@@ -122,7 +122,15 @@ docker compose up -d --wait --no-deps log-journal
 docker compose up -d --wait app
 ```
 
-If a restore fails, leave that copy isolated. Correct the cause and retry
+Before starting writers, compare the restored journal files against the
+archive. After startup verify a known card key, epic, link, comment and
+activity entry, compare downloaded bytes with the original, check that a
+read-only account still cannot write and add a new comment with a permitted
+test account. Compare the old event range separately from new startup events.
+
+If a required file or digest is missing or mismatched, stop before import.
+Recover a complete set from the same paused interval, recheck every digest
+and only then start a new drill. If a restore fails, leave that copy isolated. Correct the cause and retry
 on new empty volumes. Never overlay SQLite segments from different backups.
 Check readiness and the UI, sign in, open a board, download a known attachment,
 inspect the journal and compare dates and record counts. Check agents on a

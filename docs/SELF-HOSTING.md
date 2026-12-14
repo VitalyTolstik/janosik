@@ -82,7 +82,16 @@ Open `http://localhost:3210/app/`. The installer creates `janosik/.env` and
 another directory or port. If startup fails, fix the reported error and run
 `docker compose up -d` from that directory. The installer pins the image and
 Compose file to the latest stable GitHub release. A published release and its
-public image are required.
+public image are required. If the download fails before either file exists,
+run the installer again in the same parent directory. If an image pull
+fails, keep both files. From the installation directory check
+`docker compose config --images` against `JANOSIK_TAG`, fix registry access
+and retry `docker compose up -d --wait`. Clear conflicting shell overrides
+before using Compose. Verify the running tags with `docker compose images`.
+
+To rehearse a release candidate, use the manual steps below in a fresh
+directory with the exact published prerelease tag in `RELEASE`. Verify both
+images exist for that tag before starting. Never use `latest` for a rehearsal.
 
 For a LAN trial or manual setup, choose a published tag from
 [GitHub Releases](https://github.com/VitalyTolstik/janosik/releases).

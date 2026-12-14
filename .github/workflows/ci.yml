@@ -106,6 +106,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: |
+          bash scripts/install-public.test.sh
           node --test scripts/check-release-version.test.mjs
           node scripts/check-release-version.mjs
 

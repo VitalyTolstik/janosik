@@ -25,7 +25,7 @@ if [[ -e .env || -e docker-compose.yml ]]; then
 fi
 
 umask 077
-unset COMPOSE_PROJECT_NAME
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
 compose_tmp=$(mktemp ./compose.XXXXXX)
 env_tmp=$(mktemp ./env.XXXXXX)
 trap 'rm -f "$compose_tmp" "$env_tmp"' EXIT
@@ -33,6 +33,9 @@ release_tag=
 if [[ -n ${JANOSIK_COMPOSE_FILE:-} ]]; then
   cp "$JANOSIK_COMPOSE_FILE" "$compose_tmp"
 else
+  # Compose shell variables override .env. Keep a public install pinned to
+  # the selected stable release even when run from a development shell.
+  unset JANOSIK_IMAGE JANOSIK_TAG JANOSIK_MCP_IMAGE PORT APP_BIND_ADDRESS PUBLIC_ORIGIN
   release_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/VitalyTolstik/janosik/releases/latest) || {
     echo "Could not find a public Janosik release. Check the releases page and your network connection." >&2; exit 1;
   }
