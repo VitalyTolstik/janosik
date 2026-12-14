@@ -21,16 +21,14 @@ docker image inspect "$JANOSIK_IMAGE:$JANOSIK_TAG" --format '{{.Id}} {{.Architec
 tmp=$(mktemp -d)
 export JANOSIK_INSTALL_DIR="$tmp/instance"
 export JANOSIK_COMPOSE_FILE="$PWD/docker-compose.yml"
-unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME COMPOSE_PROFILES PORT PUBLIC_ORIGIN APP_BIND_ADDRESS
+source scripts/disposable-compose.sh
 unset PERF_TOKEN JANOSIK_PERF_TOKEN JANOSIK_PERF_RECYCLE_TOKEN JANOSIK_PERF_BASE_URL
 unset JANOSIK_PERF_BOARDS JANOSIK_PERF_PG_URL JANOSIK_PERF_REDIS_URL
-unset SMTP_HOST SMTP_USER SMTP_PASS SMTP_FROM SMTP_PORT SMTP_SECURE DOCS_BASE_URL
-unset ALLOW_REGISTRATION ALLOW_BOOTSTRAP_USER JWT_SECRET POSTGRES_PASSWORD POSTGRES_DB POSTGRES_USER
 # The fixture uses distinct keys for one owner. Isolate volume from policy limits.
 export THROTTLE_LIMIT=120000 BOARD_RATE_LIMIT=120000 AGENT_SESSION_RATE_LIMIT=120000 AGENT_TOKEN_RATE_LIMIT=120000
 export JANOSIK_INSTALL_PORT
 JANOSIK_INSTALL_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
-stack() { (cd "$JANOSIK_INSTALL_DIR" && docker compose "$@"); }
+stack() { (cd "$JANOSIK_INSTALL_DIR" && fixture_compose "$@"); }
 sampler=
 cleanup() {
   if [[ -n $sampler ]]; then kill "$sampler" 2>/dev/null || true; fi

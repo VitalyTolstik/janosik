@@ -25,7 +25,12 @@ if [[ -e .env || -e docker-compose.yml ]]; then
 fi
 
 umask 077
-unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES
+# The initial start must use the same local credentials and endpoint as a
+# restart from the generated .env, even in a configured developer shell.
+unset POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD JWT_SECRET PUBLIC_ORIGIN DOCS_BASE_URL
+unset COOKIE_SECURE APP_BIND_ADDRESS PORT ALLOW_REGISTRATION ALLOW_BOOTSTRAP_USER
+unset SETTINGS_SECRET REDIS_URL SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_PASS SMTP_FROM
 compose_tmp=$(mktemp ./compose.XXXXXX)
 env_tmp=$(mktemp ./env.XXXXXX)
 trap 'rm -f "$compose_tmp" "$env_tmp"' EXIT
@@ -35,7 +40,7 @@ if [[ -n ${JANOSIK_COMPOSE_FILE:-} ]]; then
 else
   # Compose shell variables override .env. Keep a public install pinned to
   # the selected stable release even when run from a development shell.
-  unset JANOSIK_IMAGE JANOSIK_TAG JANOSIK_MCP_IMAGE PORT APP_BIND_ADDRESS PUBLIC_ORIGIN
+  unset JANOSIK_IMAGE JANOSIK_TAG JANOSIK_MCP_IMAGE
   release_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/VitalyTolstik/janosik/releases/latest) || {
     echo "Could not find a public Janosik release. Check the releases page and your network connection." >&2; exit 1;
   }
@@ -46,6 +51,13 @@ else
   curl -fsSL "https://raw.githubusercontent.com/VitalyTolstik/janosik/$release_tag/docker-compose.yml" -o "$compose_tmp"
 fi
 project_suffix=$(openssl rand -hex 4)
+project_label="label=com.docker.compose.project=janosik-$project_suffix"
+containers=$(docker ps -aq --filter "$project_label")
+volumes=$(docker volume ls -q --filter "$project_label")
+if [[ -n $containers || -n $volumes ]]; then
+  echo "The generated project name is already in use. Run the installer again." >&2
+  exit 1
+fi
 cat > "$env_tmp" <<EOF
 # Keep this file safe and back it up together with the database and uploads.
 COMPOSE_PROJECT_NAME=janosik-$project_suffix
@@ -70,11 +82,13 @@ fi
 mv "$compose_tmp" docker-compose.yml
 mv "$env_tmp" .env
 echo "Starting Janosik. The first download may take a few minutes..."
-if docker compose config --services | grep -Fxq log-journal; then
-  docker compose up -d --no-deps log-journal ||
+compose() { docker compose -p "janosik-$project_suffix" --env-file .env "$@"; }
+services=$(compose config --services)
+if grep -Fxq log-journal <<< "$services"; then
+  compose up -d --no-deps log-journal ||
     echo "Log service unavailable. The application will start independently." >&2
 fi
-docker compose up -d --wait --wait-timeout 240 app
+compose up -d --wait --wait-timeout 240 app
 echo "Janosik is ready: http://localhost:$install_port/app/"
 echo "Create the first account (one-time bootstrap without SMTP)."
 echo "Then disable open registration and ALLOW_BOOTSTRAP_USER for a shared installation."

@@ -36,8 +36,22 @@ export function checkCapacity(report, profile, baselineP95) {
     Number.isSafeInteger(s.requests) && s.requests > 0,
     "Missing requests",
   );
-  const { server5xx, rateLimited429, network } = s.errors;
-  for (const count of [server5xx, rateLimited429, network])
+  const {
+    server5xx,
+    rateLimited429,
+    network,
+    aborted,
+    conflict409,
+    leaseConflict400,
+  } = s.errors;
+  for (const count of [
+    server5xx,
+    rateLimited429,
+    network,
+    aborted,
+    conflict409,
+    leaseConflict400,
+  ])
     assert(
       Number.isSafeInteger(count) && count >= 0 && count <= s.requests,
       "Bad error counter",
@@ -57,7 +71,10 @@ export function checkCapacity(report, profile, baselineP95) {
     boards,
     requests: s.requests,
     cycles: s.cycles,
-    conflicts: s.errors.conflict409,
+    conflicts: conflict409 + leaseConflict400,
+    conflict409,
+    leaseConflict400,
+    aborted,
     server5xx,
     rateLimited429,
     p95,

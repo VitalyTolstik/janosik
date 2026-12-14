@@ -61,10 +61,12 @@ docker run --rm --volumes-from "$app_id:ro" alpine:3.20 \
   tar czf - -C /data/uploads . > "$BACKUP/uploads.tar.gz"
 docker run --rm --volumes-from "$collector_id:ro" alpine:3.20 \
   tar czf - -C /data/journal . > "$BACKUP/journal.tar.gz"
+docker run --rm --volumes-from "$collector_id:ro" alpine:3.20 \
+  sh -ec 'cd /data/journal && sha256sum ./*.sqlite' > "$BACKUP/journal.sha256"
 test -s "$BACKUP/postgres.sql"
 tar tzf "$BACKUP/uploads.tar.gz" >/dev/null
 tar tzf "$BACKUP/journal.tar.gz" >/dev/null
-(cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql *.tar.gz > SHA256SUMS)
+(cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql journal.sha256 *.tar.gz > SHA256SUMS)
 ```
 
 Preserve custom proxy files and overrides separately. Archive
@@ -118,12 +120,14 @@ docker run --rm -i --volumes-from "$(docker compose ps -aq app)" alpine:3.20 \
   sh -ec 'test -z "$(ls -A /data/uploads)" && tar xzf - -C /data/uploads' < "$BACKUP/uploads.tar.gz"
 docker run --rm -i --volumes-from "$(docker compose ps -aq log-journal)" alpine:3.20 \
   sh -ec 'test -z "$(ls -A /data/journal)" && tar xzf - -C /data/journal' < "$BACKUP/journal.tar.gz"
+# Verify the restored databases before the first write.
+docker run --rm -i --volumes-from "$(docker compose ps -aq log-journal):ro" alpine:3.20 \
+  sh -ec 'cd /data/journal && sha256sum -c -' < "$BACKUP/journal.sha256"
 docker compose up -d --wait --no-deps log-journal
 docker compose up -d --wait app
 ```
 
-Before starting writers, compare the restored journal files against the
-archive. After startup verify a known card key, epic, link, comment and
+After startup verify a known card key, epic, link, comment and
 activity entry, compare downloaded bytes with the original, check that a
 read-only account still cannot write and add a new comment with a permitted
 test account. Compare the old event range separately from new startup events.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { evaluateScenarioStatus } from "./lib/status.mjs";
 import { checkCapacity } from "./lib/gate.mjs";
 
 function report(agents = 50, boards = 1, cadenceMs = 10000) {
@@ -30,10 +31,13 @@ function report(agents = 50, boards = 1, cadenceMs = 10000) {
         summary: {
           durationMs: 118000,
           requests: 1000,
+          success2xx: 856,
           cycles: 40,
           errors: {
-            server5xx: 5,
-            rateLimited429: 5,
+            server5xx: 4,
+            rateLimited429: 6,
+            leaseConflict400: 34,
+            aborted: 0,
             network: 0,
             conflict409: 100,
           },
@@ -45,8 +49,10 @@ function report(agents = 50, boards = 1, cadenceMs = 10000) {
 }
 test("PR allows the boundary, counts 429 and 5xx together and reports conflicts separately", () => {
   const ready = report();
-  assert.equal(checkCapacity(ready, "pr", 100).conflicts, 100);
-  ready.scenarios[0].summary.errors.server5xx++;
+  const [{ id, config: scenario, summary }] = ready.scenarios;
+  assert.equal(evaluateScenarioStatus({ id, scenario, summary }).status, "ok");
+  assert.equal(checkCapacity(ready, "pr", 100).conflicts, 134);
+  summary.errors.rateLimited429++;
   assert.throws(() => checkCapacity(ready, "pr", 100), /exceed 1%/);
   assert.throws(() => checkCapacity(report(), "pr", 99.99), /p95/);
 });
@@ -72,6 +78,8 @@ test("rejects mock, partial, mismatched and empty reports", () => {
     (r) => (r.scenarios[0].summary.cycles = 0),
     (r) => r.scenarios[0].summary.errors.network++,
     (r) => delete r.scenarios[0].summary.errors.rateLimited429,
+    (r) => delete r.scenarios[0].summary.errors.leaseConflict400,
+    (r) => (r.scenarios[0].summary.errors.conflict409 = -1),
     (r) => (r.scenarios[0].summary.latency.p95 = NaN),
   ]) {
     const r = report();

@@ -7,17 +7,17 @@ export JANOSIK_INSTALL_DIR="$test_dir/instance"
 export JANOSIK_COMPOSE_FILE="$root/docker-compose.yml"
 export JANOSIK_IMAGE=${JANOSIK_IMAGE:-janosik-selfhost-local}
 export JANOSIK_TAG=${JANOSIK_TAG:-codex}
-unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES DOCS_BASE_URL
+source "$root/scripts/disposable-compose.sh"
 restore="$test_dir/restore"
 restore_project="janosik-restore-$(openssl rand -hex 8)"
 export JANOSIK_INSTALL_PORT
 JANOSIK_INSTALL_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
 cleanup() {
   if [[ -f "$restore/.env" ]] && grep -Fxq "COMPOSE_PROJECT_NAME=$restore_project" "$restore/.env"; then
-    (cd "$restore" && docker compose down -v) || true
+    (cd "$restore" && fixture_compose down -v) || true
   fi
   if [[ -f "$JANOSIK_INSTALL_DIR/.env" && -f "$JANOSIK_INSTALL_DIR/docker-compose.yml" ]]; then
-    (cd "$JANOSIK_INSTALL_DIR" && docker compose down -v --remove-orphans) || true
+    (cd "$JANOSIK_INSTALL_DIR" && fixture_compose down -v --remove-orphans) || true
   fi
   rm -rf "$test_dir"
 }
@@ -30,9 +30,13 @@ if bash "$root/install.sh"; then
 fi
 [[ $(sha256sum "$JANOSIK_INSTALL_DIR/.env") == "$original_env" ]]
 
-(cd "$JANOSIK_INSTALL_DIR" && SMTP_HOST=smtp.example.test SMTP_PORT=2525 SETTINGS_SECRET=test-secret ALLOW_PUBLIC_SHARES=false docker compose config --format json) | python3 -c '
+(cd "$JANOSIK_INSTALL_DIR" && SMTP_HOST=smtp.example.test SMTP_PORT=2525 SETTINGS_SECRET=test-secret ALLOW_PUBLIC_SHARES=false fixture_compose config --format json) | python3 -c '
 import json, sys
-env = json.load(sys.stdin)["services"]["app"]["environment"]
+config = json.load(sys.stdin)
+app = config["services"]["app"]
+env = app["environment"]
+assert env["REDIS_URL"] == "redis://redis:6379"
+assert app["ports"][0]["host_ip"] == "127.0.0.1"
 expected = {"SMTP_HOST":"smtp.example.test", "SMTP_PORT":"2525", "SETTINGS_SECRET":"test-secret", "ALLOW_PUBLIC_SHARES":"false", "ALLOW_BOOTSTRAP_USER":"true"}
 assert all(str(env[key]) == value for key, value in expected.items())
 print("Compose optional settings: OK")
@@ -90,28 +94,28 @@ post('/boards', {'title':'Persistence smoke'}, key)
 print('Registration, API key, and board creation: OK')
 PY
 
-(cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T app sh -c 'printf backup-marker > /data/uploads/.smoke-marker')
+(cd "$JANOSIK_INSTALL_DIR" && fixture_compose exec -T app sh -c 'printf backup-marker > /data/uploads/.smoke-marker')
 backup="$test_dir/backup"
 mkdir -m 700 "$backup"
 (
   cd "$JANOSIK_INSTALL_DIR"
   umask 077
   cp .env docker-compose.yml "$backup/"
-  docker compose stop app
-  docker compose stop log-journal
-  docker compose exec -T postgres pg_dump -U janosik janosik > "$backup/postgres.sql"
-  docker run --rm --volumes-from "$(docker compose ps -aq app):ro" alpine:3.20 \
+  fixture_compose stop app
+  fixture_compose stop log-journal
+  fixture_compose exec -T postgres pg_dump -U janosik janosik > "$backup/postgres.sql"
+  docker run --rm --volumes-from "$(fixture_compose ps -aq app):ro" alpine:3.20 \
     tar czf - -C /data/uploads . > "$backup/uploads.tar.gz"
-  docker run --rm --volumes-from "$(docker compose ps -aq log-journal):ro" alpine:3.20 \
+  docker run --rm --volumes-from "$(fixture_compose ps -aq log-journal):ro" alpine:3.20 \
     tar czf - -C /data/journal . > "$backup/journal.tar.gz"
-  docker run --rm --volumes-from "$(docker compose ps -aq log-journal):ro" alpine:3.20 \
-    sh -ec 'cd /data/journal && sha256sum *.sqlite' > "$test_dir/expected"
+  docker run --rm --volumes-from "$(fixture_compose ps -aq log-journal):ro" alpine:3.20 \
+    sh -ec 'cd /data/journal && sha256sum ./*.sqlite' > "$backup/journal.sha256"
   cd "$backup"
   test -s postgres.sql
   tar tzf uploads.tar.gz > /dev/null
   tar tzf journal.tar.gz > journal-files
   grep -q '\.sqlite$' journal-files
-  sha256sum .env docker-compose.yml postgres.sql uploads.tar.gz journal.tar.gz > SHA256SUMS
+  sha256sum .env docker-compose.yml postgres.sql journal.sha256 uploads.tar.gz journal.tar.gz > SHA256SUMS
 )
 verify_backup() {
   (cd "$1" && sha256sum -c SHA256SUMS)
@@ -124,7 +128,7 @@ cp "$backup/uploads.tar.gz" "$test_dir/incomplete/"
 printf '\n' >> "$test_dir/incomplete/postgres.sql"
 if verify_backup "$test_dir/incomplete" >/dev/null 2>&1; then exit 1; fi
 verify_backup "$backup"
-(cd "$JANOSIK_INSTALL_DIR" && docker compose up -d --wait --wait-timeout 240 log-journal app)
+(cd "$JANOSIK_INSTALL_DIR" && fixture_compose up -d --wait --wait-timeout 240 log-journal app)
 python3 - <<'PY'
 import json, os, urllib.request
 base = 'http://localhost:' + os.environ['JANOSIK_INSTALL_PORT'] + '/api/v1'
@@ -136,8 +140,8 @@ def post(path, data, token=None):
 auth = post('/auth/login', {'email':'smoke@example.test', 'password':'smoke-test-password'})
 post('/boards', {'title':'Created after backup'}, auth['accessToken'])
 PY
-(cd "$JANOSIK_INSTALL_DIR" && docker compose exec -T app sh -c 'printf changed > /data/uploads/.smoke-marker')
-(cd "$JANOSIK_INSTALL_DIR" && docker compose stop app)
+(cd "$JANOSIK_INSTALL_DIR" && fixture_compose exec -T app sh -c 'printf changed > /data/uploads/.smoke-marker')
+(cd "$JANOSIK_INSTALL_DIR" && fixture_compose stop app)
 # Restore only into a new Compose project. Never clear or reuse source volumes.
 mkdir -m 700 "$restore"
 cp "$backup/docker-compose.yml" "$restore/"
@@ -145,22 +149,23 @@ sed "s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=$restore_project/" "$backup
 (
   cd "$restore"
   grep -Fxq "COMPOSE_PROJECT_NAME=$restore_project" .env
-  test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$restore_project")"
-  docker compose up -d --wait postgres redis
-  docker compose create --no-recreate app log-journal
-  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U janosik janosik < "$backup/postgres.sql" > /dev/null
-  docker run --rm -i --volumes-from "$(docker compose ps -aq app)" alpine:3.20 \
+  existing=$(docker volume ls -q --filter "label=com.docker.compose.project=$restore_project")
+  containers=$(docker ps -aq --filter "label=com.docker.compose.project=$restore_project")
+  [[ -z $existing$containers ]]
+  fixture_compose up -d --wait postgres redis
+  fixture_compose create --no-recreate app log-journal
+  fixture_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U janosik janosik < "$backup/postgres.sql" > /dev/null
+  docker run --rm -i --volumes-from "$(fixture_compose ps -aq app)" alpine:3.20 \
     sh -ec 'test -z "$(ls -A /data/uploads)" && tar xzf - -C /data/uploads' < "$backup/uploads.tar.gz"
-  docker run --rm -i --volumes-from "$(docker compose ps -aq log-journal)" alpine:3.20 \
+  docker run --rm -i --volumes-from "$(fixture_compose ps -aq log-journal)" alpine:3.20 \
     sh -ec 'test -z "$(ls -A /data/journal)" && tar xzf - -C /data/journal' < "$backup/journal.tar.gz"
   # Compare file bytes before journal startup writes new events.
-  docker run --rm --volumes-from "$(docker compose ps -aq log-journal):ro" alpine:3.20 \
-    sh -ec 'cd /data/journal && sha256sum *.sqlite' > "$test_dir/actual"
-  cmp "$test_dir/expected" "$test_dir/actual"
-  docker compose up -d --wait --no-deps log-journal
-  docker compose up -d --wait --wait-timeout 240 app
+  docker run --rm -i --volumes-from "$(fixture_compose ps -aq log-journal):ro" alpine:3.20 \
+    sh -ec 'cd /data/journal && sha256sum -c -' < "$backup/journal.sha256"
+  fixture_compose up -d --wait --no-deps log-journal
+  fixture_compose up -d --wait --wait-timeout 240 app
 )
-(cd "$restore" && docker compose exec -T app sh -c 'test "$(cat /data/uploads/.smoke-marker)" = backup-marker')
+(cd "$restore" && fixture_compose exec -T app sh -c 'test "$(cat /data/uploads/.smoke-marker)" = backup-marker')
 python3 - <<'PY'
 import json, os, urllib.request
 base = 'http://localhost:' + os.environ['JANOSIK_INSTALL_PORT'] + '/api/v1'
@@ -172,4 +177,4 @@ assert any(board['title'] == 'Persistence smoke' for board in boards), boards
 assert not any(board['title'] == 'Created after backup' for board in boards), boards
 print('Database and uploads restored, login and board persistence: OK')
 PY
-(cd "$restore" && docker compose exec -T app node /app/backend/scripts/admin-cli.cjs list)
+(cd "$restore" && fixture_compose exec -T app node /app/backend/scripts/admin-cli.cjs list)
