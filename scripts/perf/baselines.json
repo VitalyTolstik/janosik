@@ -1,0 +1,9 @@
+{
+  "revision": "47e6aa9b5c9e22127705e52552bca14cebb22d15",
+  "environment": "Local Ubuntu 24.04 on WSL, linux/amd64, 16 logical CPUs, 11.68 GiB. One API container and the HTTP generator on the same host. Provisional, not calibrated for GitHub runners.",
+  "p95Ms": {
+    "pr": 97.596,
+    "C": 96.879,
+    "A": 4853.788
+  }
+}

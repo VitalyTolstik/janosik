@@ -10,10 +10,63 @@ Reproducible S1–S6 driver for
 plus idle polling, human readers, SSE, read bursts, and an optional real MCP
 stdio driver (`ready → claim → comment → move`).
 
-It is a measurement harness, not a capacity certificate. Run the generator on
-a **host separate from the API**. On this 8 GB WSL dev box the UI, site and
-Docker compete for the same CPU and memory, so a same-host run only proves the
-harness works — it is not a product baseline.
+For capacity certification run the generator on a **host separate from the
+API**. The disposable CI tests below run on the same host to catch regressions.
+They cannot establish production sizing.
+
+## Disposable HTTP benchmarks
+
+Use Linux with Node 24, Python 3, OpenSSL and Docker Compose. Build the two
+application services from the current revision. The API and local journal
+share the same image.
+
+```bash
+docker build --build-arg GIT_COMMIT="$(git rev-parse HEAD)" -t janosik-selfhost-local:codex .
+out=$(mktemp -d)
+bash scripts/perf/run-disposable.sh pr "$out"
+node scripts/perf/check-capacity.mjs pr "$out/pr.json"
+```
+
+The runner generates a new project with a loopback port and separate volumes,
+registers one test user, imports boards and issues distinct Reviewer keys.
+Fixtures, secrets and volumes are discarded when the script exits. Only
+measurement reports belong in the output directory. Set `JANOSIK_IMAGE`
+and `JANOSIK_TAG` to choose a different **local** image.
+
+| Profile | Agents or streams | Boards | Cards per board | Timing |
+| --- | ---: | ---: | ---: | --- |
+| pr | 50 | 1 | 800 | every 10 s for 2 min |
+| C | 100 | 1 | 800 | every 20 s for 2 min |
+| A | 500 | 20 | 400 | every 10 s for 2 min |
+| B | 1,000 | 50 | 240 | every 15 s for 2 min |
+| D | 500 | 1 | 1,000 | every 60 s for 2 min, zero jitter |
+| E | 3,000 SSE | 1 | 1 | 1 min ramp, 10 min hold |
+| F | 500 reads | 1 | 1,000 | one simultaneous burst |
+
+The PR and A–D profiles use S2 with `--card-intents --no-burst`. First
+requests are spread over one cadence. The driver selects work from the
+board, reads the card context before each claim and move, then sends a
+card version precondition like the MCP client. The original S2 command
+path remains available without those flags for board-wide conflict tests.
+All HTTP requests, including context reads, count towards p95. Review
+completed cycles, conflicts, individual command latencies and error rates
+together. A closed-loop worker slows down when the server does.
+
+The fixture raises the test instance's request limits to 120,000 per minute
+and the E profile's per-user stream limit to 3,100. These settings are
+specific to the single test account. Leave production limits unchanged.
+The HTTP test measures neither MCP transport latency nor distinct human users.
+
+An amd64 PR reuses the already built Docker image. The real nightly job
+runs C and A on a separate runner alongside the existing mock checks. Incomplete
+runs, transport failures, zero cycles or more than 1% combined 5xx and 429
+fail the gate. The p95 limits are 2× the reference for PRs and 1.2× for
+nightly. Compare only matching profiles. Refresh references from repeated
+successful runs on equivalent hardware in a reviewed change, recording the
+revision, environment and measurement. Never use a failed run to relax a limit.
+
+See [capacity measurements and limits](../../docs/agent-capacity.md) for
+the observed results, outstanding checks and deployment guidance.
 
 ## Quick start (no Docker)
 
@@ -448,7 +501,9 @@ scripts/perf/
   cycle), not cycles. `cycles` counts completed write sequences. `no work`
   counts cycles that found no unleased card. An orphaned release is partial.
   A lost claim response (timeout/reset) triggers a release attempt through a
-  separate short-timeout cleanup client before the next cycle. A non-2xx
+  separate cleanup client before the next cycle. Each cleanup request has a
+  five-second timeout for commands or the standard 30-second request budget
+  for card intents (context read and conditional release). A non-2xx
   release is an orphan; a cleanup with no response (`0`) is `cleanupFailed`
   and degrades the run to `partial` because the lease may still be live. A
   cleanup actually cancelled by the harness deadline (`-1`) is counted
@@ -487,5 +542,6 @@ scripts/perf/
 
 [`.github/workflows/perf-nightly.yml`](../../.github/workflows/perf-nightly.yml)
 runs `perf:lint`, `perf:test`, `perf:smoke` and `perf:mcp-smoke` on a manual
-dispatch or nightly schedule. It uses the mock only, never secrets, and
-uploads the ignored result directory as an artifact.
+dispatch or nightly schedule. A separate job builds the same revision and
+compares C and A against the recorded HTTP references. Both jobs use
+generated fixtures and upload their own results.

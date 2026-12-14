@@ -22,6 +22,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- [Agent capacity checks](docs/agent-capacity.md) exercise a disposable
+  self-hosted API on pull requests and nightly runs. The reports separate
+  command latency, concurrent reads, SSE memory use and incomplete work.
 - The [local journal](docs/local-log-journal.md) links requests and entity
   history across API, MCP, browser and proxy events. Instance administrators
   can search retained events and inspect storage in Observability.

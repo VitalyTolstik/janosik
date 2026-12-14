@@ -1463,6 +1463,13 @@ html[lang="ru"] .agent-control-surface .ac-title {
   gap: 6px;
 }
 
+/* Approval actions share the panel width with a translated explanation.
+   Keep the portalled footer inside its flex host even on wide screens. */
+.ac-panel-footer-dynamic > .ac-foot-approval {
+  width: 100%;
+  min-width: 0;
+}
+
 .ac-panel-footer-dynamic:empty {
   display: none;
 }

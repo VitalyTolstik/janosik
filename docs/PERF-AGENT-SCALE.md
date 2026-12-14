@@ -1,10 +1,14 @@
 # Ultra-light Janosik for hundreds of concurrent agents
 
-**Status:** research input for [TASK-200](TASK-200-agent-scale-performance.md) (2026-11-22). This document records *what was found*, not an approved commitment; the task spec owns scope and ordering.
+**Measurement update, 14 December 2026.** The [A–F results](agent-capacity.md)
+record command latency, simultaneous reads and the memory used by 3,000
+open streams on `47e6aa9b`. Use these results for local comparisons. The
+original investigation below describes the earlier revision and its sizing
+estimates. Production certification still requires a separate load generator.
 
 **Question:** how do we make Janosik comfortably serve hundreds of concurrent AI agents, and where — if anywhere — did we get the architecture wrong?
 
-**Scope and honesty note.** This is a read-only investigation of the checkout at `/home/vital/dev/janosik-final`. The tree reports HEAD `30d1fb13` (2026-11-21); the investigation was reviewed against `main` `33b83b18` afterwards and the architectural conclusions did not change. All file:line references are against the investigated tree and may drift by a few lines. No product code, database, Docker stack, browser, or full test suite was run. Numbers are either quoted from the existing benchmark documents, measured with light shell commands, or derived from measured unit costs. Estimates are labelled **estimate**; nothing here pretends to be a 500-agent benchmark, because that benchmark does not exist yet (see §7 and §11).
+**Scope and honesty note.** This is a read-only investigation of the original checkout. The tree reports HEAD `30d1fb13` (2026-11-21); the investigation was reviewed against `main` `33b83b18` afterwards and the architectural conclusions did not change. All file:line references are against the investigated tree and may drift by a few lines. The original investigation used static analysis. Numbers are either quoted from the existing benchmark documents, measured with light shell commands, or derived from measured unit costs. Estimates are labelled **estimate**; nothing here pretends to be a 500-agent benchmark, because that benchmark does not exist yet (see §7 and §11).
 
 ---
 

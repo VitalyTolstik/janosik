@@ -2,11 +2,16 @@
 
 ## Reporting a vulnerability
 
-Please **do not** open a public issue for security problems. Report them
-privately via GitHub's [private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
-(Security → Advisories → "Report a vulnerability") on the repository.
+Keep security reports private. Sign in to GitHub and open
+[Security → Advisories](https://github.com/VitalyTolstik/janosik/security/advisories).
+If **Report a vulnerability** is available, use that private form.
 
-Include, as far as you can:
+If the button is missing, keep the report offline. You can ask the maintainer
+for a private contact through [Questions](https://github.com/VitalyTolstik/janosik/issues/new/choose).
+Ask only how to reach them privately. Never post the affected feature, version,
+reproduction steps, logs, attachments or other report details in an issue.
+
+In the private report, include as much of the following as you can:
 
 - a description of the issue and its impact;
 - steps to reproduce (a minimal request/response or a repro repo);

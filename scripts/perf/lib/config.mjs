@@ -153,6 +153,7 @@ export const CLI_OPTIONS = {
   "mcp-processes": { type: "string" },
   "shared-identity": { type: "boolean" },
   "require-ok": { type: "boolean" },
+  "card-intents": { type: "boolean" },
   recycle: { type: "boolean" },
   "recycle-token": { type: "string" },
   "recycle-token-file": { type: "string" },
@@ -525,6 +526,13 @@ export function resolveConfig(cliValues = {}, env = {}) {
   }
 
   const driver = String(cliValues.driver ?? "http").toLowerCase();
+  const cardIntents = cliValues["card-intents"] === true;
+  if (
+    cardIntents &&
+    (driver !== "http" || mock || ids.length !== 1 || ids[0] !== "S2")
+  ) {
+    throw new Error("--card-intents requires a real HTTP S2 run");
+  }
   if (!["http", "mcp"].includes(driver)) {
     throw new Error("--driver must be http or mcp");
   }
@@ -601,6 +609,7 @@ export function resolveConfig(cliValues = {}, env = {}) {
         ? Math.min(mcpProcesses, 2)
         : (mcpProcesses ?? null),
     allowSharedIdentity: cliValues["shared-identity"] === true,
+    cardIntents,
     requireOk: cliValues["require-ok"] === true,
     recycle,
     // Mock recycle needs a board ADMIN; the default smoke tokens are MEMBER.
@@ -722,6 +731,7 @@ export function publicConfig(config) {
     tokenCount: unique(config.tokens).length,
     allowSharedIdentity: config.allowSharedIdentity === true,
     requireOk: config.requireOk === true,
+    cardIntents: config.cardIntents === true,
     recycle: config.recycle === true,
     explicitBoards: config.explicitBoards,
     resolvedBoards: config.resolvedBoards ?? config.explicitBoards,
@@ -786,7 +796,8 @@ export function usage() {
     "      --duration <dur>      work window, e.g. 2m (after the S4 ramp)",
     "      --ramp <dur>          S4 start ramp / S5 connection ramp",
     "      --burst               synchronize S4 workers at the end of the ramp (default)",
-    "      --no-burst            stagger S4 worker starts across the ramp",
+    "      --no-burst            spread S4 starts across the ramp or S2 across one cadence",
+    "      --card-intents        real HTTP S2 with per-card claim and move preconditions",
     "      --hold <dur>          S5 hold after the ramp actually completes",
     "      --concurrency <n>     S6 in-flight reads (default 500)",
     "      --repeats <n>         S6 rounds (default 1)",

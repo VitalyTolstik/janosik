@@ -175,6 +175,49 @@ test("an agent request appears live, is approved with a reason and consumed afte
   expect(body.cards[cardId]).toBeUndefined();
 });
 
+test("board approval actions stay visible in a narrow panel on a wide viewport", async ({
+  board,
+  page,
+  playwright,
+  testIp,
+}) => {
+  const todo = await board.column("Todo");
+  const cardId = await board.card(todo, "Check approval layout");
+  const pat = await createAgentToken(board, playwright, testIp);
+  const ref = await requestCardDelete(pat, board.id, cardId).finally(() =>
+    pat.dispose(),
+  );
+  await board.open(page);
+  const url = new URL(page.url());
+  url.searchParams.set("agents", "inbox");
+  url.searchParams.set("approval", ref.approvalId);
+  const footer = page.getByTestId("board-agents-footer-host");
+  const approve = footer.getByTestId("approval-approve");
+  const reject = footer.getByTestId("approval-reject");
+  for (const language of ["ru", "en"]) {
+    url.searchParams.set("lng", language);
+    await page.goto(url.href);
+    await expect(page.locator("html")).toHaveAttribute(
+      "lang",
+      new RegExp("^" + language),
+    );
+    for (const width of [1440, 320, 768, 1280, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      // A clipped action can still be "visible" to Playwright and a click
+      // can scroll to it, concealing the regression.
+      await expect(approve).toBeInViewport({ ratio: 1 });
+      await expect(reject).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(() => footer.evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBeLessThanOrEqual(1);
+    }
+    await approve.click();
+    await expect(page.getByTestId("approval-approve-dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("approval-approve-dialog")).toBeHidden();
+  }
+});
+
 test("the global agents inbox lists and approves a board request", async ({
   board,
   page,

@@ -36,12 +36,14 @@ export class HttpClient {
     baseUrl,
     token,
     metrics,
+    cardIntents = false,
     timeoutMs = 30_000,
     fetchImpl = fetch,
     signal = undefined,
   }) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.token = token;
+    this.cardIntents = cardIntents;
     this.metrics = metrics;
     this.timeoutMs = timeoutMs;
     this.fetch = fetchImpl;
@@ -212,7 +214,33 @@ export class HttpClient {
     );
   }
 
+  // Mirror the MCP default. An unrelated card update must not invalidate
+  // the claim, and the server computes the position under the board lock.
+  async cardIntent(operation, boardId, { commandId, action }, options) {
+    const { cardId } = action;
+    const base = `/boards/${encodeURIComponent(boardId)}/cards/${encodeURIComponent(cardId)}`;
+    const { json: context } = await this.get("card.context", base + "/context");
+    const key = "card:" + cardId;
+    const version = context?.versions?.[key];
+    if (!Number.isSafeInteger(version) || version < 0)
+      throw new Error("Missing card version in intent context");
+    const change =
+      operation === "move"
+        ? { toColumnId: action.toColumnId }
+        : action.claimedBy === null
+          ? { release: true }
+          : { leaseMs: action.leaseUntil - action.at };
+    return this.post(
+      "command." + operation,
+      base + "/" + operation,
+      { commandId, ifMatchVersions: { [key]: version }, ...change },
+      { allowStatuses: [409], ...options },
+    );
+  }
+
   async claim(boardId, command, options) {
+    if (this.cardIntents)
+      return this.cardIntent("claim", boardId, command, options);
     return this.post(
       "command.claim",
       `/boards/${encodeURIComponent(boardId)}/commands`,
@@ -222,6 +250,8 @@ export class HttpClient {
   }
 
   async move(boardId, command, options) {
+    if (this.cardIntents)
+      return this.cardIntent("move", boardId, command, options);
     return this.post(
       "command.move",
       `/boards/${encodeURIComponent(boardId)}/commands`,

@@ -529,3 +529,25 @@ test("usage documents scenarios, probes, drivers and exit semantics", () => {
   assert.match(text, /--recycle/);
   assert.match(text, /130/);
 });
+
+test("S2 targeted mode stays explicit and can spread work across the first cadence", () => {
+  const settings = { JANOSIK_PERF_TOKEN: "fixture" };
+  const config = resolveConfig(
+    parseCli([
+      "--scenario",
+      "S2",
+      "--base-url",
+      "http://localhost:3000/api/v1",
+      "--card-intents",
+      "--no-burst",
+    ]),
+    settings,
+  );
+  assert.equal(publicConfig(config).cardIntents, true);
+  assert.equal(scenarioConfig(config, "S2").burst, false);
+  assert.throws(
+    () =>
+      resolveConfig(parseCli(["--scenario", "S2", "--card-intents", "--mock"])),
+    /real HTTP S2/,
+  );
+});

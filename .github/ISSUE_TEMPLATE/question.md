@@ -6,7 +6,8 @@ labels: question
 assignees: ""
 ---
 
-<!-- This discussion is public. For security concerns use the private channel in SECURITY.md. -->
+This issue is public. For security concerns, follow the
+[security policy](https://github.com/VitalyTolstik/janosik/security/policy).
 
 ## What are you trying to do?
 

@@ -238,7 +238,7 @@ nginx and both scale proxies with local Docker images.
 The product maintainer checks the root release version and lockfile, the UI
 version in `ui/dist/version.json`, the API version in `backend/package.json`
 and the image labels. The MCP package has a separate release cycle.
-Follow [the release checklist](../AGENT.md) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
+Follow [the release checklist](../AGENT.md#подготовка-выпуска) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
 Use a clean checkout of the exact approved product revision with Node 24.
 Export to a new, empty destination name. The exporter creates the directory.
 
