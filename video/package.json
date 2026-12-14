@@ -9,6 +9,8 @@
     "assets": "node scripts/copy-assets.mjs",
     "studio": "npm run assets && remotion studio",
     "render": "npm run assets && node scripts/render.mjs",
+    "test:film": "node --test scripts/film.test.mjs",
+    "render:film": "npm run assets && node scripts/render-film.mjs",
     "seed": "node record/seed.mjs",
     "record": "node record/record.mjs",
     "terminal": "node record/terminal.mjs",
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@fontsource-variable/inter": "5.3.2",
     "@fontsource/space-grotesk": "^5.3.0",
     "@types/node": "^26.4.1",
     "@types/react": "^18.3.31",
@@ -36,6 +39,7 @@
     "eslint": "^10.13.0",
     "globals": "^17.13.0",
     "playwright": "^1.64.1",
+    "sharp": "0.35.6",
     "typescript": "~5.9.0",
     "typescript-eslint": "^8.72.1"
   }

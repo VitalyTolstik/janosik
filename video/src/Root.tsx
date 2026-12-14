@@ -9,10 +9,12 @@ import { Hero } from "./compositions/Hero";
 import { Realtime } from "./compositions/Realtime";
 import { Selfhost } from "./compositions/Selfhost";
 import { Sharing } from "./compositions/Sharing";
+import { Film } from "./film/Film";
+import timeline from "./film/timeline.json";
 import { FPS, HEIGHT, WIDTH } from "./lib/layout";
 
 // One authored node per clip so each is independently editable in the Studio.
-// `defaultProps.theme` flips the brand palette; the site renders the light one.
+// The short clips have theme variants. The release film has two locales.
 export const RemotionRoot = () => (
   <Folder name="janosik">
     <Composition
@@ -69,5 +71,19 @@ export const RemotionRoot = () => (
       height={HEIGHT}
       defaultProps={{ theme: "light" }}
     />
+    <Folder name="Release">
+      {(["en", "ru"] as const).map((lang) => (
+        <Composition
+          key={lang}
+          id={"Film-" + lang}
+          component={Film}
+          durationInFrames={timeline.durationInFrames}
+          fps={timeline.fps}
+          width={3840}
+          height={2160}
+          defaultProps={{ lang }}
+        />
+      ))}
+    </Folder>
   </Folder>
 );

@@ -1,4 +1,4 @@
-// Renders every registered composition to the media export folder:
+// Renders the short feature compositions to the media export folder:
 // for each clip and each theme, an mp4 (H.264), a webm (VP8) and a JPEG poster.
 // Bundling happens once and is reused across all renders.
 //

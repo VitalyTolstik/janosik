@@ -33,6 +33,6 @@ AGENT.md
 docs
 
 site
-video/artifacts
-video/record/out
-video/record/.state.json
+# The MCP dependency stage only needs the workspace manifest.
+video/*
+!video/package.json
