@@ -41,6 +41,7 @@ and `JANOSIK_TAG` to choose a different **local** image.
 | B | 1,000 | 50 | 240 | every 15 s for 2 min |
 | D | 500 | 1 | 1,000 | every 60 s for 2 min, zero jitter |
 | E | 3,000 SSE | 1 | 1 | 1 min ramp, 10 min hold |
+| SSE5K | 5,000 SSE | 1 | 1 | 5 min ramp, 10 min hold |
 | F | 500 reads | 1 | 1,000 | one simultaneous burst |
 
 The PR and A–D profiles use S2 with `--card-intents --no-burst`. First
@@ -53,7 +54,9 @@ completed cycles, conflicts, individual command latencies and error rates
 together. A closed-loop worker slows down when the server does.
 
 The fixture raises the test instance's request limits to 120,000 per minute
-and the E profile's per-user stream limit to 3,100. These settings are
+and the per-user stream limit to 3,100 for E or 5,100 for SSE5K.
+The server-wide limit stays at 5,000. Run SSE5K only on an isolated host
+with file descriptor limits above 5,000 for the API and load generator. These settings are
 specific to the single test account. Leave production limits unchanged.
 The HTTP test measures neither MCP transport latency nor distinct human users.
 

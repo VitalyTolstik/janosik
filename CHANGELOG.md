@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Janosik 1.0.0 candidate
+
+- The application, MCP package, registry descriptor, agent skill and website
+  documentation identify the same 1.0.0 build series. The HTTP base remains `/api/v1`.
+  Use the [upgrade and rollback instructions](docs/runbooks.md#upgrade)
+  with the [matching client](mcp/README.md#compatibility).
+
 ### Changed
 
 - The README now distinguishes installation from a release and running the

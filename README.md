@@ -21,7 +21,11 @@ change on the board.
 
 [![Release workspace with an epic, assigned cards and a review column](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/main/public/screens/board/en-board.webp)](https://github.com/VitalyTolstik/janosik-site/blob/main/public/screens/board/en-board.webp)
 
-## Documentation 1.0
+## Documentation 1.0.0
+
+This branch targets Janosik 1.0.0, including the MCP package and skill.
+Check the [published releases](https://github.com/VitalyTolstik/janosik/releases)
+before choosing an image. The installer uses the latest stable release.
 
 | I want to… | Start here |
 | --- | --- |

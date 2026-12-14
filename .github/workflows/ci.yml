@@ -814,6 +814,7 @@ jobs:
           file: mcp/Dockerfile
           platforms: linux/${{ matrix.arch }}
           build-args: |
+            GIT_COMMIT=${{ github.sha }}
             APP_VERSION=${{ steps.product.outputs.version }}
           push: false
           load: true
@@ -952,6 +953,8 @@ jobs:
             GIT_COMMIT=${{ github.sha }}
             APP_VERSION=${{ steps.product.outputs.version }}
           push: true
+          provenance: mode=min
+          sbom: true
           tags: ghcr.io/vitalytolstik/janosik:${{ github.ref_name }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/VitalyTolstik/janosik
@@ -967,8 +970,11 @@ jobs:
           file: mcp/Dockerfile
           platforms: linux/${{ matrix.arch }}
           build-args: |
+            GIT_COMMIT=${{ github.sha }}
             APP_VERSION=${{ steps.product.outputs.version }}
           push: true
+          provenance: mode=min
+          sbom: true
           tags: ghcr.io/vitalytolstik/janosik-mcp:${{ github.ref_name }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/VitalyTolstik/janosik

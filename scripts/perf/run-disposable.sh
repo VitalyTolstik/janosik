@@ -11,9 +11,10 @@ case "$profile" in
   A) agents=500; boards=20; cards=400; cadence=10s ;;
   B) agents=1000; boards=50; cards=240; cadence=15s ;;
   D) agents=500; boards=1; cards=1000; cadence=60s ;;
-  E) agents=1; boards=1; cards=1 ;;
+  E) agents=1; boards=1; cards=1; streams=3000; ramp=60s ;;
+  SSE5K) agents=1; boards=1; cards=1; streams=5000; ramp=5m ;;
   F) agents=1; boards=1; cards=1000 ;;
-  *) echo "Use pr, A, B, C, D, E or F" >&2; exit 2 ;;
+  *) echo "Use pr, A, B, C, D, E, F or SSE5K" >&2; exit 2 ;;
 esac
 export JANOSIK_IMAGE=${JANOSIK_IMAGE:-janosik-selfhost-local}
 export JANOSIK_TAG=${JANOSIK_TAG:-codex}
@@ -39,12 +40,12 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$out" "$JANOSIK_INSTALL_DIR"
-if [[ $profile == E ]]; then
-  cat > "$JANOSIK_INSTALL_DIR/docker-compose.override.yml" <<'YAML'
+if [[ $profile == E || $profile == SSE5K ]]; then
+  cat > "$JANOSIK_INSTALL_DIR/docker-compose.override.yml" <<YAML
 services:
   app:
     environment:
-      SSE_MAX_PER_USER: "3100"
+      SSE_MAX_PER_USER: "$((streams + 100))"
 YAML
 fi
 bash install.sh
@@ -53,7 +54,7 @@ app=$(stack ps -q app)
 [[ -n $app && $(docker port "$app" 3000/tcp) == "127.0.0.1:$port" ]]
 node scripts/perf/seed-disposable.mjs "$port" "$tmp" "$agents" "$boards" "$cards"
 case "$profile" in
-  E) scenario=(--scenario S5 --sse 3000 --ramp 60s --hold 10m) ;;
+  E|SSE5K) scenario=(--scenario S5 --sse "$streams" --ramp "$ramp" --hold 10m) ;;
   F) scenario=(--scenario S6 --concurrency 500 --repeats 1) ;;
   *) scenario=(--scenario S2 --card-intents --no-burst --agents "$agents" --duration 2m --cadence "$cadence" --recycle --recycle-token-file "$tmp/owner") ;;
 esac
