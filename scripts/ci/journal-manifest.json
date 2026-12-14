@@ -395,6 +395,8 @@
     "agent_paused",
     "agent_session_closed",
     "agent_session_invalid",
+    "agent_session_required",
+    "agent_session_stale",
     "announcement_email_active_noop",
     "announcement_locale_unsupported",
     "announcement_source_locale_required",
