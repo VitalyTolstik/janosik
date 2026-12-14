@@ -10,7 +10,7 @@
 # Run:    see docker-compose.yml (app + postgres + redis).
 
 # ---------------------------------------------------------------- build ----
-FROM node:24-bookworm-slim AS node-base
+FROM node:26-bookworm-slim AS node-base
 FROM node-base AS dependencies
 WORKDIR /app
 
