@@ -106,6 +106,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: |
+          bash scripts/install-public.test.sh
           node --test scripts/check-release-version.test.mjs
           node scripts/check-release-version.mjs
 
@@ -871,6 +872,30 @@ jobs:
           test "$size" -lt $((400 * 1024 * 1024))
       - name: Smoke test self-host installation
         run: bash scripts/self-host-smoke.sh
+      - name: Set up Node for the HTTP load driver
+        if: matrix.arch == 'amd64' && github.event_name == 'pull_request'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Exercise one disposable board with 50 agents
+        if: matrix.arch == 'amd64' && github.event_name == 'pull_request'
+        env:
+          REFERENCE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          out="$RUNNER_TEMP/capacity"
+          bash scripts/perf/build-reference.sh "$REFERENCE_SHA"
+          JANOSIK_IMAGE=janosik-perf-reference JANOSIK_TAG="$REFERENCE_SHA" \
+            bash scripts/perf/run-disposable.sh pr "$out/reference"
+          bash scripts/perf/run-disposable.sh pr "$out"
+          node scripts/perf/check-capacity.mjs pr "$out/pr.json" "$out/reference/pr.json"
+      - name: Save PR load measurements
+        if: always() && matrix.arch == 'amd64' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-pr
+          path: ${{ runner.temp }}/capacity/
+          retention-days: 7
+          if-no-files-found: ignore
 
   publish-images:
     needs:

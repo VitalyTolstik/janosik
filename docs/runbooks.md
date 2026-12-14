@@ -61,10 +61,12 @@ docker run --rm --volumes-from "$app_id:ro" alpine:3.20 \
   tar czf - -C /data/uploads . > "$BACKUP/uploads.tar.gz"
 docker run --rm --volumes-from "$collector_id:ro" alpine:3.20 \
   tar czf - -C /data/journal . > "$BACKUP/journal.tar.gz"
+docker run --rm --volumes-from "$collector_id:ro" alpine:3.20 \
+  sh -ec 'cd /data/journal && sha256sum ./*.sqlite' > "$BACKUP/journal.sha256"
 test -s "$BACKUP/postgres.sql"
 tar tzf "$BACKUP/uploads.tar.gz" >/dev/null
 tar tzf "$BACKUP/journal.tar.gz" >/dev/null
-(cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql *.tar.gz > SHA256SUMS)
+(cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql journal.sha256 *.tar.gz > SHA256SUMS)
 ```
 
 Preserve custom proxy files and overrides separately. Archive
@@ -118,11 +120,21 @@ docker run --rm -i --volumes-from "$(docker compose ps -aq app)" alpine:3.20 \
   sh -ec 'test -z "$(ls -A /data/uploads)" && tar xzf - -C /data/uploads' < "$BACKUP/uploads.tar.gz"
 docker run --rm -i --volumes-from "$(docker compose ps -aq log-journal)" alpine:3.20 \
   sh -ec 'test -z "$(ls -A /data/journal)" && tar xzf - -C /data/journal' < "$BACKUP/journal.tar.gz"
+# Verify the restored databases before the first write.
+docker run --rm -i --volumes-from "$(docker compose ps -aq log-journal):ro" alpine:3.20 \
+  sh -ec 'cd /data/journal && sha256sum -c -' < "$BACKUP/journal.sha256"
 docker compose up -d --wait --no-deps log-journal
 docker compose up -d --wait app
 ```
 
-If a restore fails, leave that copy isolated. Correct the cause and retry
+After startup verify a known card key, epic, link, comment and
+activity entry, compare downloaded bytes with the original, check that a
+read-only account still cannot write and add a new comment with a permitted
+test account. Compare the old event range separately from new startup events.
+
+If a required file or digest is missing or mismatched, stop before import.
+Recover a complete set from the same paused interval, recheck every digest
+and only then start a new drill. If a restore fails, leave that copy isolated. Correct the cause and retry
 on new empty volumes. Never overlay SQLite segments from different backups.
 Check readiness and the UI, sign in, open a board, download a known attachment,
 inspect the journal and compare dates and record counts. Check agents on a
@@ -230,7 +242,7 @@ nginx and both scale proxies with local Docker images.
 The product maintainer checks the root release version and lockfile, the UI
 version in `ui/dist/version.json`, the API version in `backend/package.json`
 and the image labels. The MCP package has a separate release cycle.
-Follow [the release checklist](../AGENT.md) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
+Follow [the release checklist](../AGENT.md#подготовка-выпуска) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
 Use a clean checkout of the exact approved product revision with Node 24.
 Export to a new, empty destination name. The exporter creates the directory.
 

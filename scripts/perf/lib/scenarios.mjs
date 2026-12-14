@@ -21,11 +21,6 @@ import { sanitizeText } from "./redact.mjs";
 import { formatDuration } from "./report.mjs";
 
 const S5_OVERALL_GRACE_MS = 30_000;
-import {
-  createMcpWorker,
-  runMcpAgentLoop,
-  summarizeMcpWorkers,
-} from "./mcp.mjs";
 
 function clientsFor(config, users, metrics, signal) {
   return users.map(
@@ -33,6 +28,7 @@ function clientsFor(config, users, metrics, signal) {
       new HttpClient({
         baseUrl: config.baseUrl,
         token: user.token,
+        cardIntents: config.cardIntents,
         metrics,
         signal,
       }),
@@ -84,6 +80,14 @@ async function delayUntil(target, signal) {
 }
 
 function startAtFor({ id, scenario, index, agents, startedAt }) {
+  if (id === "S2" && scenario.burst === false && agents > 1) {
+    return (
+      startedAt +
+      Math.floor(
+        (index * Math.min(scenario.cadenceMs, scenario.durationMs)) / agents,
+      )
+    );
+  }
   if (id !== "S4" || (scenario.rampMs ?? 0) <= 0) return startedAt;
   if (scenario.burst === true) return startedAt + scenario.rampMs;
   if (agents <= 1) return startedAt;
@@ -154,6 +158,8 @@ export async function runScenario({
   sseCloseGraceMs: s3CloseGraceMs = 250,
 }) {
   const scenario = validateScenarioConfig(config, id);
+  // HTTP-only container checks run from a clean checkout without the MCP SDK.
+  const mcpDriver = config.driver === "mcp" ? await import("./mcp.mjs") : null;
   const errors = errorRecorder(config);
   const controller = new AbortController();
   const startedAt = Date.now();
@@ -191,8 +197,12 @@ export async function runScenario({
       new HttpClient({
         baseUrl: config.baseUrl,
         token: user.token,
+        cardIntents: config.cardIntents,
         metrics: cleanupMetrics,
-        timeoutMs: 5_000,
+        // A targeted release reads context first. At the end of a large
+        // run these calls queue together. Keep the driver's normal deadline
+        // per request and record unanswered releases as incomplete work.
+        timeoutMs: config.cardIntents ? 30_000 : 5_000,
       }),
   );
   const recycler = createRecycler({
@@ -321,7 +331,7 @@ export async function runScenario({
       const tokens = users.map((user) => user.token);
       const settled = await Promise.allSettled(
         Array.from({ length: mcpProcesses }, (_, index) =>
-          createMcpWorker({
+          mcpDriver.createMcpWorker({
             baseUrl: config.baseUrl,
             token: tokens[index % tokens.length],
             boardId: boards[index % boards.length],
@@ -338,7 +348,7 @@ export async function runScenario({
       if (failed !== undefined) onError({ error: failed.reason, fatal: true });
       for (let index = 0; index < mcpWorkers.length; index += 1) {
         tasks.push(
-          runMcpAgentLoop({
+          mcpDriver.runMcpAgentLoop({
             worker: mcpWorkers[index],
             boardId: boards[index % boards.length],
             agentIndex: index,
@@ -431,7 +441,8 @@ export async function runScenario({
       actualWorkStartedAt = observedWorkStartedAt ?? workStartedAt;
     }
     captureMeasurement();
-    const mcp = mcpWorkers.length > 0 ? summarizeMcpWorkers(mcpWorkers) : null;
+    const mcp =
+      mcpWorkers.length > 0 ? mcpDriver.summarizeMcpWorkers(mcpWorkers) : null;
     return finish({
       scenario,
       startedAt,
@@ -649,7 +660,12 @@ async function runSseRamp({ scenario, clients, boards, metrics, signal, log }) {
     `  SSE ramp observed ${formatDuration(metrics.sse.rampObservedMs)}; holding ${formatDuration(scenario.holdMs ?? 0)} from now`,
   );
   try {
-    await delayUntil(holdDeadline, signal);
+    // A guest clock correction can leave time on the clock after the
+    // timer fires. Observe the full configured window, bounded by the
+    // independent scenario deadline and the caller's abort signal.
+    while (!signal.aborted && Date.now() < holdDeadline) {
+      await delayUntil(holdDeadline, signal);
+    }
   } catch (error) {
     // The overall deadline can cut the hold. Record what was still live and
     // let the caller mark the scenario partial with an explicit reason.

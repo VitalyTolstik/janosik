@@ -131,3 +131,84 @@ test("a per-request timeout is counted as a network failure", async () => {
   assert.equal(snapshot.errors.network, 1);
   assert.equal(snapshot.errors.aborted, 0);
 });
+
+test("per-card path refreshes the version and leaves source indices and board sequence to the server", async () => {
+  const writes = [];
+  let version = 7;
+  const client = new HttpClient({
+    baseUrl: "http://example.test/api/v1",
+    token: "fixture",
+    metrics: new RunMetrics("targeted"),
+    cardIntents: true,
+    fetchImpl: async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === "/api/v1/boards/board/cards/task/context") {
+        return Response.json({ versions: { "card:task": version++ } });
+      }
+      writes.push([path, JSON.parse(init.body)]);
+      return Response.json({ seq: 89 });
+    },
+  });
+  await client.claim("board", {
+    commandId: "claim",
+    ifMatch: 4,
+    action: { cardId: "task", at: 77, leaseUntil: 77777, claimedBy: "user" },
+  });
+  await client.move("board", {
+    commandId: "move",
+    ifMatch: 5,
+    action: { cardId: "task", toColumnId: "done", fromIndex: 4, toIndex: 8 },
+  });
+  await client.claim("board", {
+    commandId: "release",
+    action: { cardId: "task", claimedBy: null },
+  });
+  assert.deepEqual(writes, [
+    [
+      "/api/v1/boards/board/cards/task/claim",
+      {
+        commandId: "claim",
+        leaseMs: 77700,
+        ifMatchVersions: { "card:task": 7 },
+      },
+    ],
+    [
+      "/api/v1/boards/board/cards/task/move",
+      {
+        commandId: "move",
+        toColumnId: "done",
+        ifMatchVersions: { "card:task": 8 },
+      },
+    ],
+    [
+      "/api/v1/boards/board/cards/task/claim",
+      {
+        commandId: "release",
+        release: true,
+        ifMatchVersions: { "card:task": 9 },
+      },
+    ],
+  ]);
+});
+test("targeted requests cannot fall back to unguarded writes", async () => {
+  let reads = 0;
+  const client = new HttpClient({
+    baseUrl: "http://example.test/api/v1",
+    token: "fixture",
+    metrics: new RunMetrics("targeted"),
+    cardIntents: true,
+    fetchImpl: async () => {
+      reads++;
+      return Response.json({ versions: { "card:other": 2 } });
+    },
+  });
+  await assert.rejects(
+    () =>
+      client.move("board", {
+        commandId: "move",
+        action: { cardId: "task", toColumnId: "done" },
+      }),
+    /Missing card version/,
+  );
+  assert.equal(reads, 1);
+});

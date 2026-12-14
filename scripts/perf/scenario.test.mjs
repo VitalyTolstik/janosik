@@ -145,7 +145,7 @@ test("S5 hold starts after the observed ramp and is reported", async (t) => {
   });
   assert.equal(result.scenario.sse, 3);
   assert.equal(metrics.sse.opened, 3);
-  assert.equal(metrics.sse.holdObservedMs >= 250, true);
+  assert.ok(metrics.sse.holdObservedMs >= result.scenario.holdMs);
   assert.equal(metrics.sse.rampObservedMs >= 150, true);
   assert.equal(result.timedOut, false);
   assert.equal(statusOf(result, config, metrics).status, "ok");

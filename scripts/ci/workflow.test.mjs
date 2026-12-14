@@ -181,3 +181,42 @@ test("stable releases alone move the latest image tag", (t) => {
     ]);
   }
 });
+
+test("PR load reuses the amd64 build and real nightly runs alongside mock contracts", () => {
+  const pr = jobs.docker.steps.find(({ run }) =>
+    run?.includes("run-disposable.sh pr "),
+  );
+  assert.equal(
+    pr?.if,
+    "matrix.arch == 'amd64' && github.event_name == 'pull_request'",
+  );
+  assert.equal(
+    pr.env.REFERENCE_SHA,
+    "${{ github.event.pull_request.base.sha }}",
+  );
+  assert.match(pr.run, /build-reference\.sh/);
+  assert.match(pr.run, /check-capacity\.mjs pr .*reference\/pr\.json/);
+  const perf = parse(
+    readFileSync(
+      new URL("../../.github/workflows/perf-nightly.yml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.ok(perf.on.schedule.length);
+  assert.equal(perf.permissions.contents, "read");
+  assert.ok(perf.jobs["mock-smoke"]);
+  const real = perf.jobs["real-api"];
+  const build = real.steps.find((step) =>
+    step.uses?.startsWith("docker/build-push-action"),
+  );
+  assert.equal(build.with.push, false);
+  assert.equal(build.with.load, true);
+  const benchmark = real.steps.find((step) =>
+    step.run?.includes("run-disposable.sh"),
+  );
+  assert.match(benchmark.run, /for profile in C A/);
+  assert.match(benchmark.run, /baselines\.json/);
+  assert.match(benchmark.run, /build-reference\.sh/);
+  assert.match(benchmark.run, /check-capacity\.mjs .*reference\//);
+  assert.match(benchmark.run, /exit "\$status"/);
+});

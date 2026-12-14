@@ -293,6 +293,13 @@ Rules worth knowing:
 - **Email** is required and normalized to lowercase; creating a duplicate fails with a hint to use `admin:passwd`.
 - **Audit**: every create/re-key writes an `AdminAuditLog` row (`via: "cli"`), visible on the panel's **Audit** page.
 
+## Questions and support
+
+[Search existing questions](https://github.com/VitalyTolstik/janosik/issues?q=is%3Aissue+label%3Aquestion)
+or [choose a question or bug report](https://github.com/VitalyTolstik/janosik/issues/new/choose).
+Issues are public. Use the [private reporting instructions](./SECURITY.md)
+for security concerns.
+
 ## Drive it from an AI agent (MCP + skill)
 
 1. Under **Account → API keys**, create a key for one agent on one board.

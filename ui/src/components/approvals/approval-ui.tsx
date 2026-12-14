@@ -432,7 +432,7 @@ export function ApprovalDecisionForm({
   onNextPending?: () => void;
   /** Board panel shows the exact hash; the global panel keeps the wording. */
   footerHash?: string;
-  /** Board detail keeps helper and actions on one row, like the mockup. */
+  /** Board detail keeps actions beside the note when the panel has room. */
   layout?: "stacked" | "inline";
 }) {
   const { t } = useI18n();
@@ -604,13 +604,13 @@ export function ApprovalDecisionForm({
       <div
         className={cn(
           layout === "inline" &&
-            "flex w-full items-center gap-2 max-[760px]:flex-col max-[760px]:items-stretch",
+            "flex w-full min-w-0 flex-wrap items-center gap-2",
         )}
       >
         <p
           className={cn(
             "mb-2 flex items-start gap-[5px] text-ui-meta leading-[1.45] text-muted-foreground",
-            layout === "inline" && "mb-0 min-w-0 flex-1",
+            layout === "inline" && "mb-0 min-w-0 flex-[1_1_15rem]",
           )}
         >
           <ShieldCheck
@@ -618,16 +618,13 @@ export function ApprovalDecisionForm({
             aria-hidden
           />
           {footerHash !== undefined ? (
-            <>
-              <span>
-                {t("agents.approvals.footerBefore")}{" "}
-                {t("agents.approvals.only")}
-              </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {t("agents.approvals.footerBefore")} {t("agents.approvals.only")}{" "}
               <b className="font-semibold text-foreground">
                 {footerHash.slice(0, 10)}…
               </b>
-              <span>{t("agents.approvals.footerBoardAfter")}</span>
-            </>
+              {t("agents.approvals.footerBoardAfter")}
+            </span>
           ) : (
             <span>
               {t("agents.approvals.footerBefore")}{" "}
@@ -642,7 +639,7 @@ export function ApprovalDecisionForm({
           className={cn(
             "flex items-center gap-1.5",
             layout === "inline" &&
-              "shrink-0 max-[760px]:w-full [&>button]:max-[760px]:flex-1",
+              "ml-auto max-w-full flex-wrap justify-end max-[760px]:w-full max-[760px]:[&>button]:flex-1",
           )}
         >
           {onNextPending !== undefined ? (

@@ -30,7 +30,18 @@ A clear description of the bug and what you expected instead.
 - Served over HTTPS or plain HTTP:
 - Behind a reverse proxy (nginx/Caddy/…)? If yes, `TRUST_PROXY` value:
 
-## Logs / screenshots
+## Diagnostics (optional)
 
-Relevant server logs (`docker compose logs app`), browser console output, or
-screenshots. Remove credentials, tokens, private URLs, request bodies and personal data. Never attach `.env`.
+Give the approximate time with time zone, the operation and what appeared
+on screen. A request ID is optional. If you have one in the browser's
+Network panel, share it privately with your instance administrator.
+
+An instance administrator can open **Settings → Observability → Logs**,
+look up the request or filter by time and source, then expand the event.
+Share only the operation, result code, HTTP status and approximate duration
+after checking that they reveal no private data.
+
+Do not paste raw logs, diagnostic exports, console dumps, HAR files, request
+bodies, headers, keys, private URLs or `.env`. Crop screenshots and remove
+names, identifiers and board content. Follow [SECURITY.md](https://github.com/VitalyTolstik/janosik/blob/main/SECURITY.md)
+for security concerns.

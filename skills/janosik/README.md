@@ -52,6 +52,13 @@ and run `npm ci` and `npm run build:mcp` at the root of the same Janosik
 revision as the server. Replace the path in `args` with the absolute path
 to the built file on the machine running Claude Desktop.
 
+For the 0.7.0 candidate, use the [local package instructions](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#quick-start)
+until npm and the MCP Registry both list that version. Point `args` at the
+installed `node_modules/@janosik/mcp/dist/index.js`, restart the client and
+ask it to list boards. The 0.6.0 package lacks session reattachment and
+own-log lookup. The v0.3.0 server image also lacks the log endpoint.
+Use the matching application build for the complete tool set.
+
 ```json
 {
   "mcpServers": {

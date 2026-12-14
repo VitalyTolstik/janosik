@@ -27,7 +27,11 @@ asking the user to set up a key again.
 - **No Janosik connection:** help the user connect MCP in this client. Reuse an
   existing configured key. Request setup of a key only if they lack a usable one.
 - **Missing tool:** check the enabled toolsets and MCP read-only mode. A missing
-  write tool is different from a write refused by the server.
+  write tool is different from a write refused by the server. Check the MCP
+  version before suggesting a new key. For reattachment and own logs use
+  0.7.0 or later with a matching Janosik server. If the diagnostic endpoint
+  is absent on v0.3.0, ask the instance owner to upgrade. Keep working on
+  steps the existing connection supports.
 - **401:** check the configured origin/key and expiry. If a replacement is
   needed, direct the key owner to the app and host configuration.
 - **403:** use the response to identify the board scope, role, preset, pause or
