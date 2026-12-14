@@ -6,7 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Janosik 1.0.0 candidate
+## [1.0.0] - 2026-12-15
+
+### Upgrade
+
+- Back up the database, uploads and journal with all writers stopped.
+  For an [installation without a journal](docs/runbooks.md#upgrading-an-installation-without-a-journal),
+  follow the backup and restore steps for that layout. Existing boards
+  without prefixes require [board key migration](docs/runbooks.md#board-key-migration)
+  before starting the API. Keep the previous image digests for rollback.
 
 - The application, MCP package, registry descriptor, agent skill and website
   documentation identify the same 1.0.0 build series. The HTTP base remains `/api/v1`.
@@ -14,6 +22,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with the [matching client](mcp/README.md#compatibility).
 
 ### Changed
+
+- Mention e-mails now have their own `notifyMentions` profile switch
+  (default on). Accounts that had `notifyAttention: false` will start
+  receiving mention mail again after the upgrade even though operational
+  attention mail stays off; use the new **Email me about mentions** switch to
+  opt out. The in-app mention row is unchanged.
 
 - The README now distinguishes installation from a release and running the
   current source. [Documentation edition 1.0](docs/DOCS-COVERAGE.md) adds
@@ -27,8 +41,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Product release checks include all workspace versions, the lockfile and
   the independently versioned MCP registry manifest.
 
+### Security
+
+- The application and MCP images use updated Debian packages and ship the
+  Node.js runtime without npm or Yarn. The application starts its installed
+  Prisma CLI directly for migrations.
+
 ### Added
 
+- The MCP client starts over stdio with `npx -y @janosik/mcp@1.0.0`.
+  It supports session reattachment, epic details, comment revisions and
+  scoped access to the agent's own diagnostic events.
 - [Agent capacity checks](docs/agent-capacity.md) exercise a disposable
   self-hosted API on pull requests and nightly runs. The reports separate
   command latency, concurrent reads, SSE memory use and incomplete work.
@@ -42,7 +65,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The [video workspace](video/README.md) can rebuild both edited 4K demo
   films, posters and captions from checked-in sources.
 
-- JC-440 separates open SSE streams and presence sessions in admin observability, adds a per-process hourly chart and records uncaught browser errors and unhandled promise rejections with the UI build identifier.
+- Admin observability separates open SSE streams from presence sessions and
+  shows hourly counts per process. Browser errors and unhandled promise
+  rejections include the UI build identifier.
 
 - Human card keys (`JC-001`): a unique board prefix, a per-board counter and a
   server-assigned immutable `Card.issueKey`. Keys appear as small text above
@@ -71,14 +96,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   retries; pending role/expiry edits replace the queued letter, and
   accept/decline cancels one still queued. Additive
   `NotificationMailKind.invitation` migration.
-
-### Changed
-
-- Mention e-mails now have their own `notifyMentions` profile switch
-  (default on). Accounts that had `notifyAttention: false` will start
-  receiving mention mail again after the upgrade even though operational
-  attention mail stays off; use the new **Email me about mentions** switch to
-  opt out. The in-app mention row is unchanged.
 
 ## [0.3.0] - 2026-11-30
 
@@ -2081,7 +2098,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.0
 [0.3.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.3.0
 [0.2.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.2.0
 [0.1.1]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.1.1

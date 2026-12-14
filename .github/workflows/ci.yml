@@ -1069,10 +1069,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Trusted Publishing needs npm >= 11.5.1; make sure the runner's npm
-      # is new enough regardless of the image.
-      - name: Update npm
-        run: npm install -g npm@latest
+      # Node 24 ships npm with OIDC support. Fail before publishing on older runners.
+      - name: Check npm for trusted publishing
+        run: |
+          npm_version=$(npm --version)
+          test "$(printf '%s\n' 11.5.1 "$npm_version" | sort -V | head -1)" = 11.5.1
 
       # The tag is only a trigger; the published version comes from
       # `mcp/package.json`. A mismatch would publish a version nobody asked
@@ -1088,6 +1089,16 @@ jobs:
 
       - name: Build (MCP server)
         run: npm run build -w mcp
+
+      - name: Verify the registry publisher and validate the descriptor
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o publisher.tgz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.31/mcp-publisher_linux_amd64.tar.gz
+          echo "ad97f2a32da996c6844e8c3d2b93973a6b1970cb5353cf902c94f7283877c88f  publisher.tgz" | sha256sum -c -
+          mkdir -p registry-bin
+          tar -xzf publisher.tgz -C registry-bin mcp-publisher
+          registry-bin/mcp-publisher validate "$GITHUB_WORKSPACE/mcp/server.json"
+          echo "$RUNNER_TEMP/registry-bin" >> "$GITHUB_PATH"
 
       # The repository is public, so `--provenance` works: npm signs a build
       # attestation (SLSA) tying the tarball to this workflow run — Trusted
@@ -1106,10 +1117,8 @@ jobs:
             npm publish -w mcp --access public --provenance "${tag[@]}"
           fi
 
-      - name: Install mcp-publisher
-        run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
-          sudo mv mcp-publisher /usr/local/bin/
+      - name: Wait for the public npm version
+        run: mcp-publisher wait-for-npm --timeout 5m mcp/server.json
 
       - name: Authenticate to the MCP Registry
         run: mcp-publisher login github-oidc

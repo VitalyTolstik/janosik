@@ -74,5 +74,11 @@
     "prettier": "^3.9.6",
     "tsx": "^4.20.6",
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "@prisma/config@6.19.3": {
+      "deepmerge-ts": "8.0.0",
+      "effect": "3.22.1"
+    }
   }
 }

@@ -28,6 +28,13 @@ board role.
 
 ## Quick start
 
+For Janosik 1.0.0, use Node.js 24 and run `npx -y @janosik/mcp@1.0.0 --help`.
+In the [client examples](#connect-a-client), set `command` to `npx` and
+`args` to `["-y", "@janosik/mcp@1.0.0"]` for stdio. Keep the environment
+settings and restart your client. Ask it to list boards to confirm access.
+
+### Build from source
+
 Use Node.js 24 and a checkout of the [Janosik repository](https://github.com/VitalyTolstik/janosik)
 at the same revision as your instance. From the repository root, run
 `npm ci` and `npm run build:mcp`. Replace the sample path in `args` with the

@@ -55,7 +55,7 @@ if [ "$migrate_only" = "true" ] || [ "$migrate_on_boot" = "true" ]; then
   # the network. It retries a few times in case postgres is still warming up
   # despite the compose healthcheck.
   attempts=0
-  until npx prisma migrate deploy >/dev/null 2>&1; do
+  until node /app/node_modules/.bin/prisma migrate deploy >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 10 ]; then
       boot_event migrations_failed "$attempts" "$phase_start"
