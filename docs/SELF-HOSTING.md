@@ -612,6 +612,8 @@ start before the indexes are ready.
 docker compose run --rm --no-deps --entrypoint node app scripts/db-indexes.cjs
 ```
 
+If existing boards have no reserved prefixes, follow the
+[board key migration](runbooks.md#board-key-migration) before starting the API.
 Return to the [upgrade procedure](runbooks.md#upgrade) to start the collector
 and app. Compose applies migrations on startup. If you skip the prebuild, allow a
 quiet window for the database to build missing indexes inline.
