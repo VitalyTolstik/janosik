@@ -975,6 +975,9 @@ $COMPOSE up -d --wait --no-deps log-journal
 # Run when the release changes the schema.
 $COMPOSE run --rm migrate
 
+# If existing boards lack prefixes, keep all writers stopped and complete
+# docs/runbooks.md#board-key-migration with both Compose files before step 2.
+
 # 2. Re-create the API service; --wait gates on health. The replica count is
 #    API_REPLICAS / deploy.replicas, not a forced --scale value.
 $COMPOSE up -d --no-deps app --wait

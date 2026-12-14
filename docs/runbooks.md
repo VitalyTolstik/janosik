@@ -10,8 +10,10 @@ installation uses extra Compose files, include their `-f` options in order
 on every command. Use the corresponding target files for validation.
 
 Check `docker compose config --services`. These procedures assume
-`app`, `postgres`, `redis` and `log-journal`. If the services differ, use
-the instructions for your installed release tag.
+`app`, `postgres`, `redis` and `log-journal`. If this installation has never
+used a collector, see [upgrading without a journal](#upgrading-an-installation-without-a-journal).
+For other layouts consult the installed release for backup and restore, and
+the target release for migration prerequisites.
 
 ## Backup
 
@@ -160,6 +162,8 @@ empty volumes before starting `app`. Check the original account, board,
 comment, token and downloaded bytes. A new collector starts with the
 candidate. Keep its volumes separate on rollback. If the running deployment
 already has a journal, a missing journal backup must stop the upgrade.
+After a successful restore drill, follow the [target upgrade](#upgrade).
+Use the same backup adjustments for the final copy while writers are stopped.
 
 ## Upgrade
 
@@ -213,13 +217,14 @@ already has a journal, a missing journal backup must stop the upgrade.
 
 ## Board key migration
 
-An API with unreserved board prefixes refuses to start. For a single
-Compose instance with existing boards and no prefixes, stop all writers,
+An API with unreserved board prefixes refuses to start. For an installation
+with existing boards and no prefixes, stop all writers,
 including MCP and imports. Keep traffic paused until verification passes.
 Use the target Compose file with the same project and database. Check the
 [maintenance prerequisites](SELF-HOSTING.md#upgrade) first. On a scaled
 deployment, run the one-shot migration job instead of `MIGRATE_ONLY` and
-keep all API replicas stopped during reservation.
+keep all API replicas stopped during reservation. Include both Compose files
+on every command. With a one-shot job, skip the `MIGRATE_ONLY` command below.
 
 Set `CUTOVER` to a new absolute directory outside the web root, private
 and writable by the container's `node` user (UID 1000). Keep the snapshot
