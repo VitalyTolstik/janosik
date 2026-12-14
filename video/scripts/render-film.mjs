@@ -72,7 +72,6 @@ for (const lang of ["en", "ru"]) {
     crf: 14,
     x264Preset: "fast",
     imageFormat: "png",
-    concurrency: 5,
     muted: true,
     onProgress: ({ progress }) => {
       const percent = Math.floor(progress * 10) * 10;
