@@ -6,7 +6,7 @@ are out of scope for this pass.
 
 **Sources of truth.**
 
-- Visual: `design/agent-surfaces-prototype/index.html`, prototype state
+- Visual: [`design/agent-surfaces-prototype/index.html`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html), prototype state
   `Empty`, light theme, device widths 1440 / 1024 / 390.
 - Measurements: `getBoundingClientRect()` + `getComputedStyle()` for every row
   below, captured from the prototype and from the running branch at the same

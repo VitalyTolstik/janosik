@@ -1,4 +1,4 @@
-# TASK-176 demo fixture
+# Demo fixture
 
 Run these commands from the repository root on Linux or WSL with readable
 `/proc`, `flock`, the repository's Node version, and disposable PostgreSQL 16.
@@ -49,9 +49,9 @@ printf '\n'
 export JWT_SECRET
 export DEMO_RESET_ALLOW=1
 
-npm run demo:task176:reset -- --dry-run
-npm run demo:task176:reset
-npm run demo:task176:verify
+npm run demo:fixture:reset -- --dry-run
+npm run demo:fixture:reset
+npm run demo:fixture:verify
 ```
 
 The primary reset runs `prisma migrate reset --force --skip-generate --skip-seed`.
@@ -73,7 +73,7 @@ selects `JWT_SECRET`, `PUBLIC_ORIGIN`, `SETTINGS_SECRET` and
 `SEED_SECRETS_FILE` from its pre-Prisma shell snapshot, never from those files.
 Regular backend boot continues to load its normal env files.
 
-After a crash, rerun `npm run demo:task176:reset` with the same demo settings.
+After a crash, rerun `npm run demo:fixture:reset` with the same demo settings.
 While holding the per-database file lock and PostgreSQL lease, reset checks the
 connected database name, required `public` tables and columns, and completed
 migrations. For a missing, empty, or partially migrated schema, it first
@@ -103,7 +103,7 @@ columns and the wrapper sweeps again after migration.
 ## Keep global settings
 
 ```bash
-npm run demo:task176:reset -- --fallback
+npm run demo:fixture:reset -- --fallback
 ```
 
 The fallback requires a complete schema and resets fixture data and
@@ -133,7 +133,7 @@ automation. The wrapper uses `DEMO_DATABASE_URL` from the environment.
 `DATABASE_URL`, `API_URL`, and `DEMO_API_URL` are unnecessary for this command.
 
 ```bash
-npm run demo:task176:admin -- --email owner@example.com
+npm run demo:fixture:create-admin -- --email owner@example.com
 ```
 
 Reset and verify print the target host/database and verification results. Reset
@@ -196,7 +196,7 @@ Successful verification prints both SHA-256 hashes.
 ## Regression tests
 
 ```bash
-npm run demo:task176:test
+npm run demo:fixture:test
 ```
 
 The unit suite includes an ambient-environment regression: it creates a real
@@ -208,8 +208,8 @@ file value may reach the target guard, reset authorization or child
 environment.
 
 Run the opt-in integration suite before merging or rolling out fixture changes.
-In GitHub Actions, manually run **CI** with `demo_task176_integration` enabled
-to start the `demo:task176:integration` job on dedicated PostgreSQL 16.
+In GitHub Actions, manually run **CI** with `demo_fixture_integration` enabled
+to start the `demo:fixture:integration` job on dedicated PostgreSQL 16.
 
 To run locally, build the backend and set
 `TASK176_INTEGRATION_ALLOW=1` and `TASK176_TEST_DATABASE_URL` for a separate
@@ -223,14 +223,14 @@ npm run build -w backend
 read -rsp 'Disposable integration database URL: ' TASK176_TEST_DATABASE_URL
 printf '\n'
 export TASK176_TEST_DATABASE_URL
-TASK176_INTEGRATION_ALLOW=1 npm run demo:task176:test
+TASK176_INTEGRATION_ALLOW=1 npm run demo:fixture:test
 ```
 
 ### Residual verification ledger
 
 - Prisma-process SIGKILL during `migrate reset` was not exercised; the suite
   covers wrapper and wrapper-process-group SIGKILL only.
-- The manual `demo:task176:integration` GitHub Actions job has not been run.
+- The manual `demo:fixture:integration` GitHub Actions job has not been run.
 
 Module-boundary nonce validation and configurable database lease or fallback
 timeouts are follow-ups.

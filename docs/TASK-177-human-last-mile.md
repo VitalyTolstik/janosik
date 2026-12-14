@@ -2,7 +2,7 @@
 
 **Status:** planned  
 **Base:** `main` = `131dd70`  
-**Source:** `design/project-gaps-review/REVIEW.md` (static review of `a858c75`)  
+**Source:** [`design/project-gaps-review/REVIEW.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/project-gaps-review/REVIEW.md) (static review of `a858c75`)
 **Scope:** **all 18 findings G-01…G-18.** No finding is deferred or treated as “won’t fix”.  
 **Related:** TASK-176 (`docs/TASK-176-admin-connections.md`) covers the admin/API gaps and author-only comment editing. TASK-177 covers the human UI last mile on top of it.
 
@@ -188,7 +188,7 @@ These must be recorded in the implementation PR. If the owner does not choose ot
 
 ## 9. UI roast additional findings (also in TASK-177)
 
-Source: `design/ui-roast/REVIEW.md` (live 1440/1024/390 + axe-core). These are **new** findings beyond G-01…G-18. They are added to TASK-177 so nothing is forgotten; they do not replace the first wave.
+Source: [`design/ui-roast/REVIEW.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/ui-roast/REVIEW.md) (live 1440/1024/390 + axe-core). These are **new** findings beyond G-01…G-18. They are added to TASK-177 so nothing is forgotten; they do not replace the first wave.
 
 ### 9.1 New findings
 

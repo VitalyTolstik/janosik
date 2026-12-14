@@ -69,3 +69,6 @@ video/public/logo.svg
 # Reproducible recording inputs
 video/record/out/
 video/record/.state.json
+
+# Local design studies and screenshots.
+/design/

@@ -3,8 +3,8 @@
 **Status:** done  
 **Branch:** `feat/board-settings-rail-redesign` (merged in PR #242, `360938b`)  
 **Base:** `main` = `360938b`  
-**Design source:** [`design/board-settings-redesign/REPORT.md`](../design/board-settings-redesign/REPORT.md), direction **01 «Рельс доски»**  
-**Prototype:** `design/board-settings-redesign/index.html` and `screenshots/` are local artifacts (not tracked); the markdown report is tracked.
+**Design source:** [`design/board-settings-redesign/REPORT.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/board-settings-redesign/REPORT.md), direction **01 «Рельс доски»**
+**Prototype:** `design/board-settings-redesign/index.html` and `screenshots/` are local artifacts (not tracked); the report is available at the archived revision.
 
 ## 1. Goal
 

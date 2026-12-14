@@ -7,7 +7,7 @@ the disposable TASK-176 acceptance data.
 - **Planning base:** `main` = `a858c75` (the base this spec was written against).
 - **Delivery bases:** 176.8/176.10 — review branch `feat/TASK-176.8-admin-card-edit`; 176.9 B1 — `feat/TASK-176.9-admin-card-fields` (base `05d0df30`); 176.9 B2 — `feat/TASK-176.9-admin-card-relations` (base `2469b1c6`). None of these review branches is merged.
 - **Owner sign-off (2026-11-18):** the owner instructed “добивать 176” (complete TASK-176), approving 176.8, 176.9 and 176.10 under the owner-attribution model: the board owner stays the board-facing actor in history, while the real master is recorded in the command-linked audit (`commandId`, `masterId`, `masterEmail`).
-- **Source:** `design/admin-connections-review/REVIEW.md` (independent verification of `design/admin-ui-study/MISSING-CONNECTIONS.md`)
+- **Source:** [`design/admin-connections-review/REVIEW.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/admin-connections-review/REVIEW.md) (independent verification of [`design/admin-ui-study/MISSING-CONNECTIONS.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/admin-ui-study/MISSING-CONNECTIONS.md))
 - **Scope:** master panel `/admin/*`, shared admin DTOs, admin backend, comment editing in the normal user product. TASK-176.9 is the field/checklist/link editor on `/admin/cards/:id`, not a full board client; master-authored comments/uploads remain a separate product decision.
 
 This document turns the audit into an executable task. It does not re-open intentional product boundaries; those are listed in §2 and §10.

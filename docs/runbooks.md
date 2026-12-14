@@ -221,7 +221,9 @@ An API with unreserved board prefixes refuses to start. For an installation
 with existing boards and no prefixes, stop all writers,
 including MCP and imports. Keep traffic paused until verification passes.
 Use the target Compose file with the same project and database. Check the
-[maintenance prerequisites](SELF-HOSTING.md#upgrade) first. On a scaled
+[maintenance prerequisites](SELF-HOSTING.md#upgrade) first. Use the
+[prefix reservation procedure](../deploy/board-prefix-reservation/README.md)
+to close every public and internal entry point and verify the maintenance response. On a scaled
 deployment, run the one-shot migration job instead of `MIGRATE_ONLY` and
 keep all API replicas stopped during reservation. Include both Compose files
 on every command. With a one-shot job, skip the `MIGRATE_ONLY` command below.
@@ -305,7 +307,7 @@ The product maintainer checks the root release version and lockfile, the UI
 version in `ui/dist/version.json`, the API version in `backend/package.json`
 and the image labels. For 1.0.0, match the MCP package, registry metadata,
 skill, website and documentation edition to that version.
-Follow [the release checklist](../AGENT.md#подготовка-выпуска) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
+Follow [the release checklist](engineering.md#release-preparation) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
 Use a clean checkout of the exact approved product revision with Node 24.
 Export to a new, empty destination name. The exporter creates the directory.
 

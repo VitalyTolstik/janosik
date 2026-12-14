@@ -58,7 +58,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The [local journal](docs/local-log-journal.md) links requests and entity
   history across API, MCP, browser and proxy events. Instance administrators
   can search retained events and inspect storage in Observability.
-- [Release checks](ROADMAP-DONE.md#task-168) distinguish the regular
+- [Release checks](docs/ROADMAP-DONE.md#task-168) distinguish the regular
   Playwright runs from the nightly zero-retry suite and separate quarantine.
   They also identify the mobile, administrator and access-event tests.
 
@@ -1607,7 +1607,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   attachments. Published copies and the saved roster can remain publicly
   accessible after erasure of the source account. The previous capture stays
   available until refresh, link revocation or expiry. See the
-  [security policy](site/src/content/docs/docs/security.md).
+  [security policy](https://github.com/VitalyTolstik/janosik/blob/2b81a15f1542feae2f79bc3c922cdf0623919d27/site/src/content/docs/docs/security.md).
 
 - The per-column card cap is now 1000 active cards (was 200), decided after
   the 2026-11-10 load test: a 5×1000 board renders in ~0.63 s with 50 cards in
@@ -1800,7 +1800,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disclosure, deleted-card commands show the human card title, token-less
   audit runs keep the “No token” subject, and the conflict chip is text-only.
   The five-agent final review and its evidence are recorded in
-  [`design/task-179-visual-acceptance/pixel-parity/README.md`](design/task-179-visual-acceptance/pixel-parity/README.md).
+  [`design/task-179-visual-acceptance/pixel-parity/README.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/task-179-visual-acceptance/pixel-parity/README.md).
 
 ## [0.2.0] - 2026-11-08
 

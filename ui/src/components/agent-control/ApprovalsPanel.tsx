@@ -33,7 +33,7 @@ import type { BoardApprovalQueue } from "./use-board-approval-queue";
  * applies a plan — the agent repeats the same command with `X-Approval-Id`.
  *
  * The component is mounted only while the dialog is open, so drafts reset by
- * remount (AGENT.md). Approval events refresh the list and detail in place.
+ * remount (docs/engineering.md). Approval events refresh the list and detail in place.
  */
 
 type ApprovalFilter = "needs" | "decided" | "all";

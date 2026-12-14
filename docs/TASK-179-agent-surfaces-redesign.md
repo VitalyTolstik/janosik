@@ -6,10 +6,10 @@
 **Spec/report commit:** `7cb0405`; current docs main `fc6c3e7`.  
 **Design sources:**
 
-- `design/agent-surfaces-prototype/index.html` — target UX after the 179.12 sync; local design artifact, tracked with this task.
-- `design/agents-surface-redesign/REPORT.md` — `/agents` + header audit, evidence.
-- `design/agent-control-redesign/REPORT.md` — Agent Control modal audit, evidence.
-- `design/board-settings-redesign/REPORT.md` — Board Settings visual reference.
+- [`design/agent-surfaces-prototype/index.html`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html) — target UX after the 179.12 sync; local design artifact, tracked with this task.
+- [`design/agents-surface-redesign/REPORT.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agents-surface-redesign/REPORT.md) — `/agents` + header audit, evidence.
+- [`design/agent-control-redesign/REPORT.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-control-redesign/REPORT.md) — Agent Control modal audit, evidence.
+- [`design/board-settings-redesign/REPORT.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/board-settings-redesign/REPORT.md) — Board Settings visual reference.
 - `docs/TASK-179-independent-review.md` — independent review (2026-11-12); accepted; resolutions in §11.
 
 ## 0. Normative decision (read before §3)
@@ -354,13 +354,13 @@ Three clear layers:
 - No weakened tests; per-PR tests, not all at the end.
 - **Status (2026-11-13):** shipped in PR #270; migration table, EN/RU docs,
   CHANGELOG, ROADMAP and the 1440/1024/390 visual acceptance are in place.
-  Evidence: [`design/task-179-visual-acceptance/README.md`](../design/task-179-visual-acceptance/README.md).
+  Evidence: [`design/task-179-visual-acceptance/README.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/task-179-visual-acceptance/README.md).
 - **Final pixel-parity follow-up (2026-11-18):** `fix/agents-pixel-parity`
   closes the remaining 1440/1024/390 gaps against the tracked pixel-parity
   mockup, including approval/detail rhythm, mobile dialogs and hit targets,
   Live row density, filtered-empty Inbox recovery, reverted pre-images and
   human run/command attribution. Evidence:
-  [`design/task-179-visual-acceptance/pixel-parity/README.md`](../design/task-179-visual-acceptance/pixel-parity/README.md).
+  [`design/task-179-visual-acceptance/pixel-parity/README.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/task-179-visual-acceptance/pixel-parity/README.md).
   The final five-agent review must be CLEAN before merge.
 
 ### 179.12 — Sync the prototype and close the independent review (P1)
@@ -388,14 +388,14 @@ Also fix the reproduced prototype bugs:
 - make all mobile actions ≥44 px, not only tabs/close;
 - per-board freshness/partial error in the demo, not one global timestamp.
 
-Update `design/agent-surfaces-prototype/README.md` and screenshots; validate
+Update [`design/agent-surfaces-prototype/README.md`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/README.md) and screenshots; validate
 ADMIN/MEMBER/mobile; then mark the visual DoD reproducible.
 
 **Prototype sync status (2026-11-13):** the tracked prototype is synced with
 this section and §3/§11; the forbidden demo actions are gone, per-board roles
 and scope-correct/stale counts are implemented, and `README.md` plus the
 validation screenshots were regenerated at 1440/1024/390. The visual DoD is
-reproducible from `design/agent-surfaces-prototype/index.html`; the rest of
+reproducible from [`design/agent-surfaces-prototype/index.html`](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html); the rest of
 TASK-179 remains planned.
 
 ## 5. Control contract (expanded)

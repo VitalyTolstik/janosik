@@ -345,7 +345,7 @@ export function LabelPicker({
             <DialogTitle>{t("label.renameDialogTitle")}</DialogTitle>
           </DialogHeader>
           {/* The draft lives in the remounted form, not in a parent state
-              cleared by `onOpenChange` (AGENT.md: reset by remount). */}
+              cleared by `onOpenChange` (docs/engineering.md: reset by remount). */}
           {renamingLabel ? (
             <RenameLabelForm
               label={renamingLabel}

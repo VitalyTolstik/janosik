@@ -81,7 +81,7 @@ import { composeTimestamp, formatTimeOfDay } from "@/utils/time";
  *
  * All draft state lives in `BoardMembersPanel`, which Radix unmounts when
  * the dialog closes: each open remounts a clean panel (fresh fetch + empty
- * invite form) without an imperative reset (AGENT.md).
+ * invite form) without an imperative reset (docs/engineering.md).
  */
 
 const ROLES: readonly BoardRole[] = ["ADMIN", "MEMBER", "VIEWER"];
@@ -279,7 +279,7 @@ function ExpiryPicker({
         onEscapeKeyDown={(event) => event.stopPropagation()}
       >
         {/* Draft state lives here: Radix unmounts the content on close, so
-            every open mounts a clean calendar (AGENT.md). */}
+            every open mounts a clean calendar (docs/engineering.md). */}
         <ExpiryCalendarBody value={value} onChange={onChange} />
       </PopoverContent>
     </Popover>
