@@ -879,9 +879,15 @@ jobs:
           node-version: 24
       - name: Exercise one disposable board with 50 agents
         if: matrix.arch == 'amd64' && github.event_name == 'pull_request'
+        env:
+          REFERENCE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          bash scripts/perf/run-disposable.sh pr "$RUNNER_TEMP/capacity"
-          node scripts/perf/check-capacity.mjs pr "$RUNNER_TEMP/capacity/pr.json"
+          out="$RUNNER_TEMP/capacity"
+          bash scripts/perf/build-reference.sh "$REFERENCE_SHA"
+          JANOSIK_IMAGE=janosik-perf-reference JANOSIK_TAG="$REFERENCE_SHA" \
+            bash scripts/perf/run-disposable.sh pr "$out/reference"
+          bash scripts/perf/run-disposable.sh pr "$out"
+          node scripts/perf/check-capacity.mjs pr "$out/pr.json" "$out/reference/pr.json"
       - name: Save PR load measurements
         if: always() && matrix.arch == 'amd64' && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

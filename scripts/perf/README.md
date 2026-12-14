@@ -61,7 +61,13 @@ An amd64 PR reuses the already built Docker image. The real nightly job
 runs C and A on a separate runner alongside the existing mock checks. Incomplete
 runs, transport failures, zero cycles or more than 1% combined 5xx and 429
 fail the gate. The p95 limits are 2× the reference for PRs and 1.2× for
-nightly. Compare only matching profiles. Refresh references from repeated
+nightly. CI builds the PR base commit or the nightly revision recorded in
+`baselines.json`, then measures each control and candidate on the same runner
+with the same driver and fresh data. Both runs must pass the non-latency
+checks. The artifact includes both reports. For example, run
+`node scripts/perf/check-capacity.mjs pr pr.json reference/pr.json`.
+The checked-in timings are local examples for runs without a control file.
+Compare only matching profiles. Refresh references from repeated
 successful runs on equivalent hardware in a reviewed change, recording the
 revision, environment and measurement. Never use a failed run to relax a limit.
 

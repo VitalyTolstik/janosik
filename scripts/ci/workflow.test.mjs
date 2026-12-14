@@ -190,7 +190,12 @@ test("PR load reuses the amd64 build and real nightly runs alongside mock contra
     pr?.if,
     "matrix.arch == 'amd64' && github.event_name == 'pull_request'",
   );
-  assert.match(pr.run, /check-capacity\.mjs pr /);
+  assert.equal(
+    pr.env.REFERENCE_SHA,
+    "${{ github.event.pull_request.base.sha }}",
+  );
+  assert.match(pr.run, /build-reference\.sh/);
+  assert.match(pr.run, /check-capacity\.mjs pr .*reference\/pr\.json/);
   const perf = parse(
     readFileSync(
       new URL("../../.github/workflows/perf-nightly.yml", import.meta.url),
@@ -210,6 +215,8 @@ test("PR load reuses the amd64 build and real nightly runs alongside mock contra
     step.run?.includes("run-disposable.sh"),
   );
   assert.match(benchmark.run, /for profile in C A/);
-  assert.match(benchmark.run, /check-capacity\.mjs/);
+  assert.match(benchmark.run, /baselines\.json/);
+  assert.match(benchmark.run, /build-reference\.sh/);
+  assert.match(benchmark.run, /check-capacity\.mjs .*reference\//);
   assert.match(benchmark.run, /exit "\$status"/);
 });

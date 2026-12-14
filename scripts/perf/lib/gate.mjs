@@ -1,5 +1,12 @@
 // Compare only complete two-minute HTTP runs with the same load shape.
 import assert from "node:assert/strict";
+export function compareCapacity(report, profile, control) {
+  const reference = control.scenarios[0].summary.latency.p95;
+  // Validate workload shape, completed work and error limits for both runs.
+  checkCapacity(control, profile, reference);
+  return checkCapacity(report, profile, reference);
+}
+
 export function checkCapacity(report, profile, baselineP95) {
   const shape = { pr: [50, 1, 10000], C: [100, 1, 20000], A: [500, 20, 10000] };
   assert(Object.hasOwn(shape, profile), "Unknown load profile");

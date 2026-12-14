@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluateScenarioStatus } from "./lib/status.mjs";
-import { checkCapacity } from "./lib/gate.mjs";
+import { checkCapacity, compareCapacity } from "./lib/gate.mjs";
 
 function report(agents = 50, boards = 1, cadenceMs = 10000) {
   return {
@@ -88,4 +88,18 @@ test("rejects mock, partial, mismatched and empty reports", () => {
   }
   assert.throws(() => checkCapacity(report(), "C", 100));
   assert.throws(() => checkCapacity(report(), "pr", undefined));
+});
+
+test("same-runner comparison requires a valid control and enforces the ratio", () => {
+  const control = report();
+  const candidate = report();
+  const timing = candidate.scenarios[0].summary.latency;
+  timing.p95 = 400;
+  assert.equal(compareCapacity(candidate, "pr", control).limit, 400);
+  timing.p95++;
+  assert.throws(() => compareCapacity(candidate, "pr", control), /p95/);
+  timing.p95 = 160;
+  control.scenarios[0].summary.errors.network++;
+  assert.throws(() => compareCapacity(candidate, "pr", control), /Transport/);
+  assert.throws(() => compareCapacity(candidate, "pr", report(100, 1, 20000)));
 });

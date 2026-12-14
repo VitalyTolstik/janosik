@@ -2,7 +2,7 @@
 
 **Local measurements, 14 December 2026.** See the [Russian summary](#результаты-нагрузочного-теста),
 [run data](agent-capacity-results.json), [reproduction steps](../scripts/perf/README.md)
-and [provisional CI references](../scripts/perf/baselines.json).
+and [local references and nightly revision](../scripts/perf/baselines.json).
 
 The API on commit `47e6aa9b` ran on Ubuntu 24.04 in WSL, linux/amd64, with
 16 logical CPUs and 11.68 GiB available to Docker. The generator, one API
@@ -59,7 +59,8 @@ defaults to ten files of 100 MiB. Its rotation does not bound PostgreSQL
 history. Monitor those volumes separately.
 
 The comparison uses all-request p95, with a 2× PR threshold and a 1.2×
-nightly threshold. Regression limits and target latency answer different
+nightly threshold. CI runs both images sequentially on one runner, using the
+PR base commit or the fixed nightly revision as a control. Regression limits and target latency answer different
 questions. A passing comparison can still miss a product target. Repeat
 measurements on the relevant GitHub runners before treating them as stable.
 For a release decision use a separate generator host, fixed resources, real

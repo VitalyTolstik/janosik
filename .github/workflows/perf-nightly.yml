@@ -51,12 +51,17 @@ jobs:
           push: false
           tags: janosik-selfhost-local:codex
           cache-from: type=gha,scope=janosik-amd64
-      - name: Compare both nightly workloads with the checked-in references
+      - name: Compare both nightly workloads against a fixed revision on this runner
         run: |
+          out="$RUNNER_TEMP/capacity"
+          reference=$(node -p 'require("./scripts/perf/baselines.json").revision')
+          bash scripts/perf/build-reference.sh "$reference"
           status=0
           for profile in C A; do
-            bash scripts/perf/run-disposable.sh "$profile" "$RUNNER_TEMP/capacity" &&
-              node scripts/perf/check-capacity.mjs "$profile" "$RUNNER_TEMP/capacity/$profile.json" || status=1
+            JANOSIK_IMAGE=janosik-perf-reference JANOSIK_TAG="$reference" \
+              bash scripts/perf/run-disposable.sh "$profile" "$out/reference" &&
+              bash scripts/perf/run-disposable.sh "$profile" "$out" &&
+              node scripts/perf/check-capacity.mjs "$profile" "$out/$profile.json" "$out/reference/$profile.json" || status=1
           done
           exit "$status"
       - name: Save real API reports
