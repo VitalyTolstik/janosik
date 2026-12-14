@@ -5,7 +5,7 @@ info:
   version: "1"
   summary: Board, command, agent-control, approval, plan and run endpoints.
   description: |
-    Public contract for the Janosik HTTP API (TASK-166.11). The server is a
+    Public contract for the Janosik HTTP API. The server is a
     NestJS service. Every route is served under the global prefix `/api/v1`.
     Authenticated routes use a Bearer credential. The security requirements on
     each operation specify whether it accepts a browser-session JWT, a personal
@@ -28,7 +28,7 @@ info:
 
     **Errors.** API errors use `ApiErrorEnvelope`; callers branch on `code`.
     The readiness probe returns `ReadinessReport` for both 200 and 503. `retryable` says whether the identical request may be retried.
-    HTTP statuses are preserved for compatibility. During planned maintenance,
+    During planned maintenance,
     `503 service_unavailable` includes `details.reason: maintenance`.
 
     **Concurrency and idempotency.** Board writes carry the board sequence in
@@ -463,10 +463,9 @@ paths:
       description: |
         Case-insensitive substring search over comment text, attachment file
         names, card descriptions and checklist items on every board where the
-        caller has an accepted, unexpired membership (TASK-177.13,
-        TASK-200.9). The read model no longer ships description or checklist
-        text to the client, so the palette's single cross-board request covers
-        those fields too; titles and labels are still matched locally. Matches
+        caller has an accepted, unexpired membership. A single cross-board
+        request covers descriptions and checklist items, which the board
+        view omits. The palette matches titles and labels locally. Matches
         are deduped per board/card/kind and merged newest-first; at most 200
         are returned and `total` / `truncated` describe the complete result. A
         board-scoped PAT sees only its own board. This route is declared before
@@ -503,7 +502,7 @@ paths:
       operationId: listReadyWork
       summary: Snapshot ready cards across accessible boards
       description: |
-        TASK-200.2. One bounded snapshot of the cards ready to pick up on every
+        One bounded snapshot of the cards ready to pick up on every
         active board where the caller has an accepted, unexpired membership.
         A board-scoped PAT sees only its own board. Ready means the board's
         initial column (`workflow.initialColumnId`, else the first column),
@@ -545,7 +544,7 @@ paths:
         sequence the aggregate reflects, for resuming the SSE delta.
 
         The response is content-negotiated: gzip or Brotli is applied to JSON
-        bodies of at least 1 KB (TASK-200.6), `Vary: Accept-Encoding` is always
+        bodies of at least 1 KB, `Vary: Accept-Encoding` is always
         present, and tiny bodies stay identity. The validator is weak and
         scoped by board id, the monotonic `aggregateRevision`, route, role and
         projection; send it back as `If-None-Match` for a bodyless `304`.
@@ -558,28 +557,25 @@ paths:
         excess callers may receive `503 board_read_busy` with `Retry-After`
         instead of the server building every aggregate at once. `Cache-Control:
         private, no-store` deliberately keeps board JSON out of browser/shared
-        caches; the ETag is for explicit conditional clients (the UI does not
-        send `If-None-Match` yet).
+        caches. Clients can use the ETag for conditional requests.
 
-        TASK-200.9 capability gate: old clients that send no
-        `X-Janosik-Read-Model` header keep this endpoint unchanged. A client
-        that declares `X-Janosik-Read-Model: v1` is refused with `400
-        read_model_required` unless it explicitly asks for `?projection=full`;
-        admin/export/internal callers do exactly that. `X-Janosik-Read-Model:
-        full` is also accepted.
+        Requests without `X-Janosik-Read-Model` receive the full board.
+        A client declaring `X-Janosik-Read-Model: v1` must request
+        `?projection=full` or receive `400 read_model_required`. The value
+        `X-Janosik-Read-Model: full` also requests the full board.
       parameters:
         - $ref: "#/components/parameters/IfNoneMatch"
         - name: projection
           in: query
           required: false
-          description: Must be `full` for the legacy aggregate.
+          description: Must be `full` for the complete board.
           schema:
             type: string
             enum: [full]
         - name: X-Janosik-Read-Model
           in: header
           required: false
-          description: Capability declaration (`v1` requires `projection=full`; `full` is an explicit legacy request).
+          description: Capability declaration (`v1` requires `projection=full`, `full` requests the complete board).
           schema:
             type: string
             enum: [v1, full]
@@ -766,7 +762,7 @@ paths:
       operationId: getBoardReadSummary
       summary: Read the board read-model summary
       description: |
-        TASK-200.9 read model v1. The initial board view: board metadata,
+        Read model v1. The initial board view: board metadata,
         columns with their complete ordered `cardIds`, active/archived counts,
         labels, archived card ids and a bounded first page of card summaries per
         column. The payload never contains a description body, checklist or
@@ -776,7 +772,7 @@ paths:
         content revision; use `GET /boards/{boardId}/cards` for further pages
         and `GET /boards/{boardId}/cards/{cardId}` for full detail.
 
-        Supports the TASK-200.6 read path: weak ETag scoped by board, revision,
+        Supports a weak ETag scoped by board, revision,
         route, role and the canonical query, `If-None-Match` → `304` before the
         body is built, gzip/Brotli and `Vary: Accept-Encoding`. VIEWERs may
         read; archived boards answer `200` with `archivedAt` set.
@@ -837,7 +833,7 @@ paths:
       operationId: listBoardCardPage
       summary: Read one bounded card page or full-card preimages
       description: |
-        TASK-200.9. With `columnId`, returns one keyset page of active card
+        With `columnId`, returns one keyset page of active card
         summaries for that column (`(position, id)` order); with `archived=1`,
         returns the board-wide archived page (`archivedAt` descending). The
         opaque cursor is bound to the board and the column/archived scope; a
@@ -928,12 +924,10 @@ paths:
       tags: [Boards]
       operationId: listLabelAssignments
       deprecated: true
-      summary: Read a label's card assignment preimage (compatibility)
+      summary: Read a label's card assignment preimage
       description: |
-        Deprecated TASK-200.9. The current contract carries this snapshot in
-        the `DELETE_LABEL` command response, captured inside the board write
-        lock. This read remains for one release so an older UI keeps full undo
-        during a rolling deploy; new clients must not use it.
+        Use the snapshot in the `DELETE_LABEL` command response for undo.
+        The server captures it under the board write lock.
       responses:
         "200":
           description: Assignment rows (possibly empty).
@@ -989,7 +983,7 @@ paths:
       operationId: getBoardCardDetail
       summary: Read one full card
       description: |
-        TASK-200.9. The only full-detail card read: description, checklists,
+        The only full-detail card read: description, checklists,
         links and the task contract, plus board/column identity, card version,
         `linkCount`/`blocked` and the `seq`/`aggregateRevision` the snapshot
         reflects. Membership is resolved against `:boardId`; a card that
@@ -1086,7 +1080,7 @@ paths:
       operationId: getBoardReady
       summary: Read ready cards, optionally long-polling
       description: |
-        TASK-200.2. A bounded summary of the cards ready to pick up on one
+        A bounded summary of the cards ready to pick up on one
         board: the initial column (`workflow.initialColumnId`, else the first
         column), unassigned, without a live claim, not archived/deleted and not
         blocked by a live `blocks` link. The response carries no description
@@ -1204,17 +1198,15 @@ paths:
       operationId: getCardIntentContext
       summary: Read one card's targeted context
       description: |
-        TASK-200.7. Returns one card, its column and index, the column
+        Returns one card, its column and index, the column
         id/title list, configured done columns, the workflow and current
         `board:`/`card:`/`column:` versions. It never loads the board
         aggregate: no other card payload, checklist or description is read.
         An agent uses it for the Definition-of-Done check, a release guard or
         a compare-and-set description edit before calling a card intent.
         Successful responses and this route's genuine missing-card `404`
-        carry `X-Janosik-Intent-API: 1`; guard-level errors may not. A
-        header-less context `404` can mean a pre-200.7 server (MCP may fall
-        back to the command API) or a board-level guard refusal (the fallback
-        then returns the same error).
+        carry `X-Janosik-Intent-API: 1`. A guard may reject a request before
+        it reaches the handler, returning a `404` without the header.
       responses:
         "200":
           description: The card context.
@@ -1232,8 +1224,8 @@ paths:
             This route's own missing-card 404 carries
             `X-Janosik-Intent-API: 1` and the standard error envelope with
             `X-Request-Id`. A board-level guard 404 (for example an unknown
-            board) may arrive without the capability header, so clients must
-            not read a header-less 404 as proof of an older server.
+            board) may arrive without the capability header. Check board
+            access before treating the card as missing.
           headers:
             X-Janosik-Intent-API:
               $ref: "#/components/headers/X-Janosik-Intent-API"
@@ -1249,7 +1241,7 @@ paths:
       operationId: patchCardIntent
       summary: Patch a card's title/description
       description: |
-        TASK-200.7 targeted `UPDATE_CARD`: the server loads only this card and
+        Targeted `UPDATE_CARD`: the server loads only this card and
         the board shell. `ifMatchVersions` pins the card version the caller
         saw; omitted, the server pins the version it read. A stale card answers
         `409 version_conflict` with `versions` so the client retries only this
@@ -1292,7 +1284,7 @@ paths:
       operationId: claimCardIntent
       summary: Claim or release a card lease
       description: |
-        TASK-200.7. Takes a lease for the authenticated actor (the server
+        Takes a lease for the authenticated actor (the server
         fills the holder, a body cannot impersonate one) or releases it with
         `release: true`. The atomic "do not steal a live lease" guard and the
         ADMIN/owner release rules are the same as `CLAIM_CARD`. Only the card
@@ -1332,7 +1324,7 @@ paths:
       operationId: moveCardIntent
       summary: Move or reorder a card
       description: |
-        TASK-200.7. The server resolves the source column and both indexes
+        The server resolves the source column and both indexes
         before the command transaction and rechecks the pinned card version
         under the board lock, so a caller does not need a board read. The card
         version is the only default precondition: another card's move in the
@@ -2880,7 +2872,7 @@ paths:
       description: |
         Merges the command log with Activity rows, newest first. Every board
         member can read it. The same audit filters apply to both sources.
-        TASK-185.2: `comment_updated` rows are visible only while the comment
+        `comment_updated` rows are visible only while the comment
         and its parent chain are live; `comment_added` / `comment_deleted`
         stay as metadata-only tombstones. Comment text is exposed only through
         the protected `changes` projection, never raw `details`.
@@ -3314,7 +3306,7 @@ paths:
       description: |
         Own upload is `worker` without approval; another user's upload needs
         `admin` and approval (`attachment.delete`). "Own" for a PAT is the
-        same `uploadedByTokenId`; legacy rows fall back to the user id.
+        same `uploadedByTokenId`. If this field is absent, the user ID is checked.
       parameters:
         - $ref: "#/components/parameters/ApprovalId"
         - $ref: "#/components/parameters/AgentSession"
@@ -4237,10 +4229,9 @@ components:
         type: string
     X-Janosik-Intent-API:
       description: |
-        TASK-200.7 capability marker (`1`) on the card-context route. Its
-        presence on this route's own missing-card `404` means the card is
-        genuinely missing. Its absence can mean a pre-200.7 server or a
-        board-level guard `404`; it is not by itself proof of an old server.
+        The card-context route sets this marker (`1`) on its own responses,
+        including a missing-card `404`. A board access check may return
+        `404` without this header.
       schema:
         type: string
         enum: ["1"]
@@ -4501,7 +4492,7 @@ components:
             $ref: "#/components/schemas/ApiErrorEnvelope"
     BoardReadUnavailable:
       description: |
-        Deliberate full-read backpressure (`TASK-200.6`), safe to retry:
+        Deliberate full-read backpressure, safe to retry:
 
         - `board_read_busy`: this API process's read queue is full, the caller
           waited `BOARD_READ_WAIT_MS` for a slot, or Prisma's connection pool
@@ -4586,8 +4577,8 @@ components:
         cardId:
           type: [string, "null"]
           description: >
-            Card target from the indexed column or the legacy data.cardId
-            snapshot; null for non-card rows and multi-card assignment batches.
+            Card target from the indexed column or the data.cardId snapshot.
+            Null for non-card rows and multi-card assignment batches.
         cardIssueKey:
           type: string
           description: Stable key of the live card, restricted to board members.
@@ -4598,9 +4589,8 @@ components:
           type: [string, "null"]
           enum: [live, deleted, null]
           description: >
-            Resolved on list. `deleted` covers a tombstone, a hard purge and a
-            legacy row whose card can no longer be resolved; the UI renders it
-            without a link. Null for rows without a single card.
+            Resolved on list. A tombstone, hard purge or unresolvable card
+            yields `deleted`. The UI omits the link. Null for rows without a single card.
         boardArchived:
           type: boolean
           description: >
@@ -4676,7 +4666,7 @@ components:
             otherwise `null`.
         statusCode:
           type: integer
-          description: Compatibility mirror of the HTTP status.
+          description: HTTP status of the response.
         filter:
           type: string
           description: Offending query key for `unsupported_filter`.
@@ -4695,7 +4685,7 @@ components:
           additionalProperties:
             type: integer
           description: |
-            TASK-200.7 actual versions of the entities pinned by
+            Actual versions of the entities pinned by
             `ifMatchVersions` (`card:<id>`, `column:<id>`, `board:<id>`). A
             targeted client merges them into the next attempt instead of
             re-reading the board. Absent on WIP/workflow conflicts.
@@ -5023,7 +5013,7 @@ components:
           description: |
             Stored description length (0 when unset), maintained by the
             database trigger. Counts Unicode code points (PostgreSQL
-            `char_length`); the legacy full-board fallback may report UTF-16
+            `char_length`); the full-board fallback may report UTF-16
             length instead. The text itself is never selected or returned.
     ReadyBoardSummary:
       type: object
@@ -5128,7 +5118,7 @@ components:
     BoardCardSummary:
       type: object
       description: |
-        TASK-200.9 list-facing card. No description body, checklists or link
+        List-facing card. No description body, checklists or link
         rows; the scalar counters stand in for them.
       required:
         [
@@ -5356,7 +5346,7 @@ components:
           type: boolean
           description: >-
             The source card sat in a Done column when the row was read, so
-            its `blocks` link is not active. Optional for older servers.
+            its `blocks` link is not active.
     BoardCardDetail:
       type: object
       required:
@@ -5845,7 +5835,7 @@ components:
               starter,
             ]
           description: |
-            First-run example. Six curated templates plus the legacy `starter`
+            First-run example. Six curated templates plus the `starter`
             create their columns, labels, cards, descriptions, due dates and
             checklists as one command-log batch. Omit for an empty board.
           example: product-launch
@@ -5877,7 +5867,7 @@ components:
             The client's UTC offset at creation (for example `120` for UTC+2,
             `-480` for UTC−8). Due dates are anchored to 12:00 local time in
             this offset, so a creator in UTC+12…+14 sees the intended local
-            calendar date. Omit to keep the legacy 12:00 UTC anchor. Requires a
+            calendar date. Omit to keep the 12:00 UTC anchor. Requires a
             template.
           example: 120
     BoardEnvelope:
@@ -6387,7 +6377,7 @@ components:
         preimage:
           type: object
           description: |
-            TASK-200.9. Deletion snapshots captured inside the command
+            Deletion snapshots captured inside the command
             transaction. A `DELETE_LABEL` response carries every label
             assignment the delete removed (including cards the client has not
             paged in), so its inverse restores exactly that set.
@@ -6419,7 +6409,7 @@ components:
     CardIntentRequest:
       type: object
       description: |
-        TASK-200.7 common card-intent body. `commandId` is the idempotency key
+        Common card-intent body. `commandId` is the idempotency key
         (the server mints one when omitted, which is unsafe after a lost
         response); `ifMatch` is the explicit full-board mode, while
         `ifMatchVersions` pins only the entities the caller saw.
@@ -6621,7 +6611,7 @@ components:
         hash excludes them. All action types accepted by the shared validator
         are listed; the `Restore*`/`Import*`/`Add*`/`Remove*` types are
         browser undo/import operations and are refused to a PAT. Field-level
-        detail for those legacy actions is in the Command API docs.
+        detail for those actions is in the Command API docs.
       oneOf:
         - $ref: "#/components/schemas/ActionAddEpic"
         - $ref: "#/components/schemas/ActionUpdateEpic"
@@ -7903,7 +7893,7 @@ components:
       type: string
       description: |
         Only committed runs exist. A failed batch or plan rolls back and
-        creates no run, so `failed` is not a run status (TASK-180.1 / L37).
+        creates no run, so `failed` is not a run status.
       enum: [applied, reverted]
     AgentRunCommandSummary:
       type: object
@@ -8442,7 +8432,7 @@ components:
         mentionedUserIds:
           type: array
           description: |
-            TASK-177.12 — user ids carried by explicit
+            User IDs carried by explicit
             `[@Name](https://janosik.invalid/mention/<userId>)` links in `text`, in
             first-mention order. Every id was validated against the board's
             active roster at write time; a bare `@Name` is plain text.
@@ -8537,7 +8527,7 @@ components:
           minLength: 1
           maxLength: 10000
           description: |
-            Markdown comment body. TASK-177.12 mentions are explicit
+            Markdown comment body. Mentions are explicit
             `[@Name](https://janosik.invalid/mention/<userId>)` links; the server validates
             each id against the board's active roster and answers `400`
             `mention_not_member` for anyone outside it.
@@ -8651,7 +8641,7 @@ components:
           type: string
         commentId:
           type: string
-          description: TASK-185.2 comment link for `comment_*` entries; no text.
+          description: Comment link for `comment_*` entries. Omits the text.
         details:
           type: [object, "null"]
           additionalProperties: true
@@ -9023,7 +9013,7 @@ components:
         contentLocale:
           type: [string, "null"]
           enum: [en, ru, null]
-          description: Language of the returned text; null for a legacy row.
+          description: Language of the returned text, or null if unspecified.
         requestedLocale:
           type: string
           enum: [en, ru]

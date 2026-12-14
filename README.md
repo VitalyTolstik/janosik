@@ -21,18 +21,13 @@ change on the board.
 
 [![Release workspace with an epic, assigned cards and a review column](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/main/public/screens/board/en-board.webp)](https://github.com/VitalyTolstik/janosik-site/blob/main/public/screens/board/en-board.webp)
 
-## Versions and documentation
+## Documentation 1.0
 
-| Component | Where to check |
+| I want to… | Start here |
 | --- | --- |
-| App | [Release v0.3.0](https://github.com/VitalyTolstik/janosik/releases/tag/v0.3.0) · [all releases](https://github.com/VitalyTolstik/janosik/releases). The [changelog](./CHANGELOG.md) distinguishes unreleased features. |
-| MCP | [`@janosik/mcp`](./mcp/README.md) has its own version (`0.6.0` in this checkout). Use a build compatible with your server. |
-| Documentation | Edition **1.0** lives in [janosik-site](https://github.com/VitalyTolstik/janosik-site). The site imports a pinned [API contract](./contracts/openapi.yaml) and brand assets. Guide, app and MCP versions advance independently. |
-
-This README describes the current source. For example, the Compose file in
-`v0.3.0` predates the diagnostic journal and the optional external help
-address. Before following a runbook, check `docker compose config --services`
-and use the instructions, images and Compose file for your release.
+| Run Janosik | [Self-hosting](./docs/SELF-HOSTING.md) · [Downloads](https://github.com/VitalyTolstik/janosik/releases) |
+| Connect an AI agent | [MCP server](./mcp/README.md) · [Janosik skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md) |
+| Build an integration | [OpenAPI contract](./contracts/openapi.yaml) · [User and administrator guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) |
 
 ## What you can do
 
@@ -78,9 +73,11 @@ instance, open `/app/` and choose **Create account**. After setup, turn off
 `docker compose up -d`. Installation requires a published stable release and image.
 For a public deployment use HTTPS and the production instructions below.
 
-For a manual install, pin both files and the image to one published tag.
-This example uses `v0.3.0`. Configure HTTPS, `PUBLIC_ORIGIN`, secure cookies
-and the actual number of trusted proxy hops before exposing the app publicly.
+For a manual install, set the shell variable `RELEASE` to a tag from
+[GitHub Releases](https://github.com/VitalyTolstik/janosik/releases).
+Use the matching Compose file, environment template and image. Configure HTTPS,
+`PUBLIC_ORIGIN`, secure cookies and the number of trusted proxy hops before
+exposing the app publicly.
 See [Self-hosting](./docs/SELF-HOSTING.md) and
 [OS-specific setup](./docs/INSTALL-BY-OS.md).
 
@@ -88,7 +85,7 @@ See [Self-hosting](./docs/SELF-HOSTING.md) and
 set -e
 mkdir janosik-trial
 cd janosik-trial
-RELEASE=v0.3.0
+: "${RELEASE:?Set RELEASE to a published tag}"
 curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
 curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
 printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
@@ -118,13 +115,13 @@ account at `PUBLIC_ORIGIN/app/` (by default `http://localhost:3000/app/`).
 For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
 `docker compose up -d`. [First-run guide](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel)
 
-Test restoration of the database and uploads before upgrading. See the [operations runbook](./docs/runbooks.md)
+Test restoration of the database, uploads and journal before upgrading. See the [operations runbook](./docs/runbooks.md)
 for the full procedure and rollback. Migrations run when the app starts.
 
 For an installer-created instance, check the release notes and change
 `JANOSIK_TAG` in `janosik/.env` to the desired release before pulling. When a
 release changes the Compose file, update it from that same release as well.
-Back up the database, uploads, and `.env` before upgrading. Janosik does not
+Back up the database, uploads, journal and `.env` before upgrading. Janosik does not
 schedule or verify server backups.
 
 ### Configuration in the current source
