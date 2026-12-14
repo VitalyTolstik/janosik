@@ -113,6 +113,8 @@ ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="Janosik" \
       org.opencontainers.image.description="Self-hosted Kanban board with realtime collaboration, an agent API and MCP." \
       org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.source="https://github.com/VitalyTolstik/janosik" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 # Verify the API dependencies and the SPA directly.

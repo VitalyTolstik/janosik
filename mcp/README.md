@@ -48,15 +48,12 @@ server version and read a board before attempting a change.
 
 ### Compatibility
 
-The 0.7.0 candidate uses the Janosik HTTP API at `/api/v1`. For full support
-use the matching server build (tested at `47e6aa9b` on the 1.0 development
-line). The published v0.3.0 image supports the basic board read but lacks
-`/agent-diagnostics/logs`. A missing endpoint requires a server upgrade.
-Changing an API key cannot add it. Check the build commit as development
-images may still report 0.3.0. The package version and MCP protocol version
-are independent of the application release.
+Use `@janosik/mcp` 1.0.0 with Janosik 1.0.0 for the complete tool set.
+The HTTP API remains at `/api/v1`. A server without `/agent-diagnostics/logs`
+requires an upgrade for own-log lookup. Changing an API key cannot add
+a missing endpoint. The MCP protocol has its own version.
 
-With `JANOSIK_MCP_TOOLSETS=all`, 0.7.0 exposes 94 tools compared to 87 in
+With `JANOSIK_MCP_TOOLSETS=all`, 1.0.0 exposes 94 tools compared to 87 in
 0.6.0. The additions are `janosik_list_deleted_board_items`,
 `janosik_get_epic`, `janosik_list_comment_revisions`,
 `janosik_list_agent_sessions`, `janosik_get_agent_session`,

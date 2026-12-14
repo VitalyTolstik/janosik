@@ -16,7 +16,8 @@
 #   # Sign in at PUBLIC_ORIGIN/app/admin. Choose Users → Create user, then
 #   # open the user's details and choose Actions → Verify email. Sign in at PUBLIC_ORIGIN/app/.
 #
-# Upgrade:  docker compose pull && docker compose up -d   (migrations run on boot)
+# Upgrade: follow docs/runbooks.md#upgrade from the target release. Existing
+# boards without prefixes need the board-key-migration step before API startup.
 # Backup and restore (database, uploads and journal):
 # https://github.com/VitalyTolstik/janosik/blob/main/docs/runbooks.md
 

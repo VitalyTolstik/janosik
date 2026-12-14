@@ -10,6 +10,11 @@ mcp=$(node -p 'require("./mcp/package.json").version')
 
 for image in "$app_image" "$gateway_image"; do
   version=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image")
+  revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")
+  if [[ "$revision" != "$commit" ]]; then
+    echo "$image has revision label $revision, expected $commit" >&2
+    exit 1
+  fi
   if [[ "$version" != "$product" ]]; then
     echo "$image has version label $version, expected $product" >&2
     exit 1

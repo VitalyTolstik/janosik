@@ -10,8 +10,10 @@ installation uses extra Compose files, include their `-f` options in order
 on every command. Use the corresponding target files for validation.
 
 Check `docker compose config --services`. These procedures assume
-`app`, `postgres`, `redis` and `log-journal`. If the services differ, use
-the instructions for your installed release tag.
+`app`, `postgres`, `redis` and `log-journal`. If this installation has never
+used a collector, see [upgrading without a journal](#upgrading-an-installation-without-a-journal).
+For other layouts consult the installed release for backup and restore, and
+the target release for migration prerequisites.
 
 ## Backup
 
@@ -141,6 +143,28 @@ inspect the journal and compare dates and record counts. Check agents on a
 disposable board. Record the release, backup ID, recovery time and result.
 Do not enable outgoing integrations during a drill.
 
+## Upgrading an installation without a journal
+
+Check `docker compose config --services` against the **running** deployment.
+If it never included `log-journal`, use the backup and restore steps above
+with these changes. Stop every writer and keep the original Compose file,
+environment, images, database dump and uploads. Skip the collector ID, its
+stop and start commands, and both journal archives and checksums. Validate
+the app ID alone. Use this file list in the protected backup directory.
+
+```bash
+(cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql uploads.tar.gz > SHA256SUMS)
+```
+
+Restore with the saved Compose file into an isolated project. Create only
+`app` after PostgreSQL and Redis are ready. Restore the SQL and uploads into
+empty volumes before starting `app`. Check the original account, board,
+comment, token and downloaded bytes. A new collector starts with the
+candidate. Keep its volumes separate on rollback. If the running deployment
+already has a journal, a missing journal backup must stop the upgrade.
+After a successful restore drill, follow the [target upgrade](#upgrade).
+Use the same backup adjustments for the final copy while writers are stopped.
+
 ## Upgrade
 
 1. Read the [upgrade prerequisites](SELF-HOSTING.md#upgrade) and schedule a
@@ -169,7 +193,9 @@ Do not enable outgoing integrations during a drill.
    replacing them with the validated pair. Keep that image for rollback.
    Install `compose.next.yml` as `docker-compose.yml` and `.env.next` as `.env`.
    Recheck `docker compose config --quiet` and the migration prerequisites.
-4. Start the collector and app. Single-instance migrations run at startup.
+4. For an installation that predates board prefixes, complete the
+   [board key migration](#board-key-migration) before starting the API.
+   Start the collector and app. Single-instance migrations run at startup.
    For replicas follow [the one-shot migration and proxy rollout](SELF-HOSTING.md#rolling-update-and-rollback)
    instead. Preserve the matching `deploy/scale` and `deploy/errors` files.
 
@@ -188,6 +214,42 @@ Do not enable outgoing integrations during a drill.
    and the [agent checklist](agent-launch.md) before resuming traffic.
    A collector outage leaves the API independent. Investigate it separately
    before accepting the upgrade.
+
+## Board key migration
+
+An API with unreserved board prefixes refuses to start. For an installation
+with existing boards and no prefixes, stop all writers,
+including MCP and imports. Keep traffic paused until verification passes.
+Use the target Compose file with the same project and database. Check the
+[maintenance prerequisites](SELF-HOSTING.md#upgrade) first. On a scaled
+deployment, run the one-shot migration job instead of `MIGRATE_ONLY` and
+keep all API replicas stopped during reservation. Include both Compose files
+on every command. With a one-shot job, skip the `MIGRATE_ONLY` command below.
+
+Set `CUTOVER` to a new absolute directory outside the web root, private
+and writable by the container's `node` user (UID 1000). Keep the snapshot
+on the host until the migration is verified.
+
+```bash
+set -euo pipefail
+: "${CUTOVER:?Set the absolute path for the board snapshot}"
+docker compose up -d --wait postgres redis
+docker compose run --rm --no-deps -T -e MIGRATE_ONLY=true app
+for phase in snapshot reserve verify; do
+  docker compose run --rm --no-deps -T --user node --entrypoint node \
+    -v "$CUTOVER:/cutover" app dist/scripts/reserve-board-prefixes.js \
+    "$phase" /cutover/board-ids.json
+done
+docker compose run --rm --no-deps -T --user node --entrypoint node \
+  app dist/scripts/backfill-card-issue-keys.js
+docker compose run --rm --no-deps -T --user node --entrypoint node \
+  app dist/scripts/backfill-card-issue-keys.js --dry-run
+```
+
+After an interruption, reuse the same snapshot and repeat only `reserve`
+and `verify` before resuming the backfill. Stop if the snapshot no longer
+matches the boards. Confirm zero cards remain in the dry run, then resume
+[the upgrade](#upgrade) at the collector startup.
 
 ## Upgrade rollback
 
@@ -241,7 +303,8 @@ nginx and both scale proxies with local Docker images.
 
 The product maintainer checks the root release version and lockfile, the UI
 version in `ui/dist/version.json`, the API version in `backend/package.json`
-and the image labels. The MCP package has a separate release cycle.
+and the image labels. For 1.0.0, match the MCP package, registry metadata,
+skill, website and documentation edition to that version.
 Follow [the release checklist](../AGENT.md#подготовка-выпуска) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
 Use a clean checkout of the exact approved product revision with Node 24.
 Export to a new, empty destination name. The exporter creates the directory.
@@ -271,7 +334,30 @@ npm run check:dist
 Compare `product.json` with the approved product version and commit. Check
 English and Russian guide links and entry actions against the intended
 deployment. The documentation badge displays the edition in `docs-version.json`.
-The website package has its own version. Stop website publication
+Check the website package and lockfiles too. Stop website publication
 if a digest, release, translation or route check fails. Enable documentation
 links only after checking the published site. You can roll back a website
 build or clear `DOCS_BASE_URL` independently of the product image.
+
+## Release decision and first 72 hours
+
+Keep the candidate private until the owner approves publication. Record the
+commit, tag, image digests, independent review and CI results. Require a
+clean install on both supported Linux architectures (amd64 and arm64),
+a verified backup and rollback, MCP compatibility, and the agreed load
+and browser checks. Review SBOMs and provenance for both images. Stop for
+unresolved high or critical findings without a documented disposition.
+A local test cannot certify another host's capacity or proxy configuration.
+
+- **Before opening traffic**, name the operator and backup, capture baseline
+  latency and error rates, and test UI, readiness, login, board writes,
+  attachments, event delivery and agent approval on a disposable board.
+- **First hour**, check readiness, 5xx responses, latency, reconnects,
+  collector delivery, free disk and queue backlog every 15 minutes.
+- **Hours 1–24**, repeat hourly and verify a scheduled backup. At 24, 48
+  and 72 hours repeat the smoke tests and record usage and open incidents.
+- **At any time**, pause the rollout for lost writes, unexpected access,
+  failed migrations or sustained unavailability. Close ingress, stop writers,
+  keep evidence and follow [rollback](#upgrade-rollback). Record the owner's
+  decision before resuming. Close the observation window only after reviewing
+  the 72-hour results.

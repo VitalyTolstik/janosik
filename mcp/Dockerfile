@@ -54,10 +54,13 @@ ENV JANOSIK_MCP_HTTP_HOST=0.0.0.0
 ENV JANOSIK_MCP_HTTP_PORT=8080
 EXPOSE 8080
 
+ARG GIT_COMMIT=
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="Janosik MCP gateway" \
       org.opencontainers.image.description="Shared MCP Streamable HTTP gateway for Janosik; one process serves many agent sessions." \
       org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.source="https://github.com/VitalyTolstik/janosik" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 # Liveness and upstream readiness are separate endpoints; the container is

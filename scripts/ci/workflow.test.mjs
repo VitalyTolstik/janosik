@@ -220,3 +220,28 @@ test("PR load reuses the amd64 build and real nightly runs alongside mock contra
   assert.match(benchmark.run, /check-capacity\.mjs .*reference\//);
   assert.match(benchmark.run, /exit "\$status"/);
 });
+
+test("both published images carry provenance and an SBOM for each platform", () => {
+  const publication = jobs["publish-images"];
+  const builds = publication.steps.filter((step) =>
+    step.uses?.startsWith("docker/build-push-action"),
+  );
+  assert.equal(builds.length, 2);
+  assert.deepEqual(
+    publication.strategy.matrix.include.map(({ arch }) => arch).sort(),
+    ["amd64", "arm64"],
+  );
+  for (const { with: options } of builds) {
+    assert.equal(options.sbom, true);
+    assert.equal(options.provenance, "mode=min");
+    assert.ok(options["build-args"].includes("GIT_COMMIT=${{ github.sha }}"));
+    assert.ok(
+      options["build-args"].includes(
+        "APP_VERSION=${{ steps.product.outputs.version }}",
+      ),
+    );
+    assert.ok(
+      options.tags.endsWith(":${{ github.ref_name }}-${{ matrix.arch }}"),
+    );
+  }
+});
