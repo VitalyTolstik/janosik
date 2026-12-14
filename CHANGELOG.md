@@ -22,6 +22,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The [local journal](docs/local-log-journal.md) links requests and entity
+  history across API, MCP, browser and proxy events. Instance administrators
+  can search retained events and inspect storage in Observability.
+- [Release checks](ROADMAP-DONE.md#task-168) distinguish the regular
+  Playwright runs from the nightly zero-retry suite and separate quarantine.
+  They also identify the mobile, administrator and access-event tests.
+
 - The [video workspace](video/README.md) can rebuild both edited 4K demo
   films, posters and captions from checked-in sources.
 

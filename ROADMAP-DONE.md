@@ -12,6 +12,50 @@
 
 ---
 
+<a id="task-168"></a>
+
+### TASK-168 · Сверка перед выпуском 1.0 (JC-062)
+
+Проверено по `47e6aa9b`. Сверка относится к составу проверок. Приёмка
+конкретного кандидата и решение о выпуске остаются в JC-484 и JC-065.
+
+- **TASK-40.** JC-068 снята по решению владельца. Выбран
+  [локальный журнал](docs/local-log-journal.md). [EP-15](https://github.com/VitalyTolstik/janosik/pull/458)
+  добавил хранение, [EP-16](https://github.com/VitalyTolstik/janosik/pull/459)
+  связал запросы с сущностями, [JC-440](https://github.com/VitalyTolstik/janosik/pull/461)
+  добавил метрики SSE и диагностику браузера.
+- **TASK-31.** [Перетаскивание касанием](ui/src/hooks/use-touch-drag.ts)
+  поддерживает [таблицу и календарь](e2e/tests/app/mobile/touch-views.spec.ts).
+  [Проверка телефона](e2e/tests/app/mobile/layout.spec.ts) учитывает одну строку
+  шапки и переход к аккаунту через меню доски.
+- **TASK-159 / JC-060.** [Security #413](https://github.com/VitalyTolstik/janosik/pull/413),
+  [Ops #414](https://github.com/VitalyTolstik/janosik/pull/414),
+  [Observability #415](https://github.com/VitalyTolstik/janosik/pull/415)
+  и [Comms #416](https://github.com/VitalyTolstik/janosik/pull/416) добавили
+  компонентные тесты четырёх страниц.
+- **TASK-161.** В [проверках API](backend/test/admin.e2e-spec.ts) есть события
+  запрета по IP на этапах `login`, `refresh` и `request`, в
+  [проверках сессий](backend/test/admin-session-security.e2e-spec.ts) — отзыв
+  и ротация. [Сценарии S21 и S22](e2e/tests/admin/security.spec.ts)
+  проверяют, что видит мастер.
+
+#### TASK-41 и TASK-162
+
+| Критерий | Где проверяется |
+| --- | --- |
+| 162.0–4. Вход, доски, колонки, карточки и файлы | [Настройки Playwright](e2e/playwright.config.ts), [auth](e2e/tests/app/auth), [boards](e2e/tests/app/boards), [columns](e2e/tests/app/columns), [cards](e2e/tests/app/cards) |
+| 162.5–8. Виды, фильтры, поиск, история | [views](e2e/tests/app/views), [filters](e2e/tests/app/filters), [search](e2e/tests/app/search), [history](e2e/tests/app/history) |
+| 162.9–11. Совместное редактирование, SSE, присутствие, ссылки и ключи | [collaboration](e2e/tests/app/collaboration), [sharing](e2e/tests/app/sharing), [account](e2e/tests/app/account) |
+| 162.12–15. Данные, навигация, офлайн и мастер-панель | [data](e2e/tests/app/data), [navigation](e2e/tests/app/navigation), [pwa](e2e/tests/app/pwa), [admin](e2e/tests/admin) |
+| 162.16–17. Сайт и документация | Отдельный [набор сайта](https://github.com/VitalyTolstik/janosik-site/tree/main/e2e/tests) с собственным CI |
+
+[CI приложения](.github/workflows/ci.yml) запускает основную матрицу на PR
+с изменениями кода. Ночной прогон отключает повторные попытки и запускает
+карантин отдельно. Для RC проверить результаты обоих прогонов и все
+замечания по выбранной сборке. Установка PWA поверх v0.3.0 проверяется в JC-481.
+
+---
+
 ### Bilingual announcements (2026-11-09)
 
 Реализовано в ветке `feat/announcement-localization`; ожидает слияния.
@@ -1410,7 +1454,7 @@ payload, которых нет в `cardIds`, из колонки убирают�
   на draggable-карточке (`SortableCard`) и ручке колонки (`ColumnView`):
   long-press ~220 мс запускает drag, свайп остаётся скроллом (drag отменяется
   при превышении tolerance), тап открывает диалог. Тач-слой календаря/
-  таблицы — по-прежнему TASK-31.
+  таблицы добавлен позднее в TASK-31.
 - **Тесты:** новый `DndBoard.sensors.test.tsx` (наличие Mouse/Touch/Keyboard,
   delay/tolerance/distance, стабильность дескрипторов между рендерами);
   `DndBoard.test.tsx` — только правка комментария. Итого 612 → **616 тестов
