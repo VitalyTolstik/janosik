@@ -37,7 +37,7 @@ export async function assertAllBoardPrefixesReserved(
   });
   if (missing !== null) {
     throw new Error(
-      `Board ${missing.id} has no reserved card-key prefix. Follow design/jc-015/README.md before starting the API or backfill.`,
+      `Board ${missing.id} has no reserved card-key prefix. Follow deploy/board-prefix-reservation/README.md before starting the API or backfill.`,
     );
   }
 }

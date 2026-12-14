@@ -28,10 +28,8 @@ e2e/*
 # Docs and audits are not needed to build the image.
 *.md
 !README.md
-ROADMAP*.md
-AGENT.md
-AGENTS.md
 docs
+/design/
 
 site
 # The MCP dependency stage only needs the workspace manifest.

@@ -1,7 +1,6 @@
 /* Agent control (TASK-179) — board-scoped modal.
  *
- * The visual contract is design/agent-surfaces-prototype/index.html. TASK-200
- * raises the prototype's 11 px type floor: body copy is 14 px, compact
+ * Body copy is 14 px, compact
  * controls/lists are 13 px, metadata is 12 px and 11 px remains only for
  * uppercase micro-labels and dense badge chips. Keep this file scoped to
  * `.agent-control-surface`; it must not leak into the rest of the app.

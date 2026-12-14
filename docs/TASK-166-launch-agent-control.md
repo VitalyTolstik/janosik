@@ -2068,7 +2068,7 @@ recorded here:
 | W4 | 166.16 | after W1–W3 |
 
 Exact IDs, names, file zones, and DoD:
-[`ROADMAP.md` §7.23.3](../ROADMAP.md) (local path `ROADMAP.md`); if there is a
+[`ROADMAP.md` §7.23.3](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/ROADMAP.md); if there is a
 conflict, ROADMAP wins for stream composition and this ADR wins for
 contracts/schema/matrix.
 

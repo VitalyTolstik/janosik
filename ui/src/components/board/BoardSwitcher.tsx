@@ -229,7 +229,7 @@ export function BoardSwitcher({
               confirms) lives in this panel. Radix unmounts `PopoverContent`
               when the popover closes, so every open mounts a clean panel —
               reset by remount, never imperatively in `onOpenChange`
-              (AGENT.md). */}
+              (docs/engineering.md). */}
           <BoardSwitcherPanel
             open={open}
             onClose={() => setOpen(false)}

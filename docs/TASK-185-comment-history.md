@@ -11,7 +11,7 @@
 (изменение `kind`, координация контракта), TASK-174.1 (отложенная модерация
 и приватность share) и TASK-148 (retention). [TASK-176](TASK-176-admin-connections.md) ·
 [TASK-177](TASK-177-human-last-mile.md) ·
-[ROADMAP §7.33](../ROADMAP.md#733-comment-edit-history-and-diff-task-185)
+[ROADMAP §7.33](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/ROADMAP.md#733-comment-edit-history-and-diff-task-185)
 
 **Ветки** — отдельная ветка `feat/TASK-185.x-*` и один PR на каждую подзадачу.
 

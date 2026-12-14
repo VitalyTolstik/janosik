@@ -368,7 +368,7 @@ export function GlobalSearch({
             </DialogDescription>
             {/* Query/results state lives in the palette body, which Radix
               unmounts on close — every open starts clean with no `open`
-              reset effect (AGENT.md: reset by remount). */}
+              reset effect (docs/engineering.md: reset by remount). */}
             <GlobalSearchPalette
               onClose={() => setOpenBoth(false)}
               commands={commands}

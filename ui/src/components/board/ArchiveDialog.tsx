@@ -144,7 +144,7 @@ export function ArchiveDialog({
       >
         {/* Search query and the inline delete confirm live inside
             `DialogContent`: Radix unmounts it on close, so every open starts
-            clean without an `open` effect (AGENT.md: reset by remount). */}
+            clean without an `open` effect (docs/engineering.md: reset by remount). */}
         <ArchiveContent onOpenChange={onOpenChange} boardId={boardId} />
       </DialogContent>
     </Dialog>

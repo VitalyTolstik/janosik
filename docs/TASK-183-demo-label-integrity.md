@@ -203,7 +203,7 @@ never rely on manual SQL.**
    verify both read the same manifest so they cannot drift.
 
 3. **Add a reset command.** Example:
-   `npm run demo:task176:reset`. It should:
+   `npm run demo:fixture:reset`. It should:
    - require an explicit `DEMO_DATABASE_URL` and `DEMO_API_URL` with **no
      defaults**; `DEMO_API_URL` must be loopback and an owned/free port (or the
      reset allocates/prints it), and a port already in use is refused;
@@ -330,7 +330,7 @@ never rely on manual SQL.**
    tooling can request raw secrets in an explicit 0600 file.
 
 4. **Add a verify command.** Example:
-   `npm run demo:task176:verify`. It must be read-only and assert the manifest
+   `npm run demo:fixture:verify`. It must be read-only and assert the manifest
    against the live database:
    - `px-card-card-claim.title === "Card claim visibility"`;
    - the canonical description is exact (no `фывфыв` suffix);
@@ -368,7 +368,7 @@ never rely on manual SQL.**
      schema/database create-drop and `pg_terminate_backend`;
    - the fact that both the schema reset and the narrowed fallback clear
      admin/security account state and the seed does not recreate admin users:
-     recreate the master with `npm run demo:task176:admin -- --email <master>`
+     recreate the master with `npm run demo:fixture:create-admin -- --email <master>`
      (the **only documented path**; first master becomes OWNER,
      `ADMIN_PASSWORD` for non-interactive use). The wrapper passes
      `DEMO_DATABASE_URL` via a 0600 env file or child env, never argv. If
@@ -452,16 +452,16 @@ verifier is the only maintainable path.
    `janosik_task176_demo`, and only adds the equality check when `DEMO_*` are
    present; `DEMO_*` stays unset for pixel parity. Direct base-seed invocation
    is not a TASK-176 reset path.
-7. `demo:task176:verify` passes after reset, is Prisma-only and truly read-only
+7. `demo:fixture:verify` passes after reset, is Prisma-only and truly read-only
    (no login, no PAT, no `ApiToken.lastUsedAt` mutation), and checks the full
    manifest including users/roles, comments policy and the out-of-fixture
    classification. Registering an extra user after reset fails verify.
-8. `demo:task176:verify` fails on the observed junk: `Card claim visibility 123`,
+8. `demo:fixture:verify` fails on the observed junk: `Card claim visibility 123`,
    `фывфыв`, checklist `123`/`1`, random-UUID link, and any undecided
    assignee/cover/priority/move value that does not match the manifest.
 9. Both primary and fallback remove admin/security account state; the docs
    require master recreation with
-   `npm run demo:task176:admin -- --email <master>` (the only documented path;
+   `npm run demo:fixture:create-admin -- --email <master>` (the only documented path;
    URL via 0600 env/child env, not argv; first master OWNER) against the demo
    DB. Runtime/admin/security rows are out-of-fixture, not canonical. The
    fallback is **fixture + admin/security account reset**;
@@ -483,19 +483,19 @@ verifier is the only maintainable path.
 **Normal path (one command, repo root):**
 
 ```bash
-npm run demo:task176:reset
-npm run demo:task176:admin -- --email <master>   # only if admin login is needed
+npm run demo:fixture:reset
+npm run demo:fixture:create-admin -- --email <master>   # only if admin login is needed
 ```
 
 The reset prints host/database only, allocates/checks the private API port,
 writes the 0600 reset env, runs the identity probe, resets/seeds, verifies and
 reaps the backend. The admin wrapper passes the DB URL via env/file, never
-argv. `npm run demo:task176:verify` is the read-only check if a human wants a
+argv. `npm run demo:fixture:verify` is the read-only check if a human wants a
 second opinion; no login is involved.
 
 **Recovery after a crash/SIGKILL:**
 
-Rerun `npm run demo:task176:reset`. It takes the per-database lock, verifies
+Rerun `npm run demo:fixture:reset`. It takes the per-database lock, verifies
 process ownership from PID/start time/command line/port/nonce before signaling
 the reset-owned group, and sweeps stale reset env/temp files. If schema
 inspection confirms a complete schema, it sweeps stale marker rows before
@@ -726,7 +726,7 @@ the board reducer/command-writer contract and no schema change.
   original `JWT_SECRET`) and assert the SMTP secret stays decryptable; otherwise
   assert the documented re-entry path.
 - Admin-CLI test: `backend/.env` points at dev, reset env/`DEMO_DATABASE_URL` at
-  demo; `demo:task176:admin` creates the master in demo, not dev; first master
+  demo; `demo:fixture:create-admin` creates the master in demo, not dev; first master
   becomes OWNER. The URL/password must never appear in argv, `ps`, stdout or
   logs; if `--database-url` remains, a credential-bearing argv value is
   rejected and `DEMO_DATABASE_URL` must come from env.
@@ -926,10 +926,10 @@ with an explicit compatibility rationale.
 | The seed is partial after an API/runtime failure. | Run the verifier after the seed; fail loudly; document “rerun reset” rather than hand-patching. |
 | The seed changes the existing pixel parity fixture. | Keep the base seed output stable; make TASK-176 an explicit overlay or parameter, and test both modes. |
 | Seed/reset logs leak tokens or passwords. | Capture and redact output by default; raw secrets only via an explicit 0600 file; secret values never in stdout, URLs or CI logs. |
-| Admin DB URL in argv leaks into `ps`/history. | Only document `demo:task176:admin`, pass URL via 0600 env/child env; reject credential-bearing `--database-url`; test argv/`ps`/stdout/logs. |
+| Admin DB URL in argv leaks into `ps`/history. | Only document `demo:fixture:create-admin`, pass URL via 0600 env/child env; reject credential-bearing `--database-url`; test argv/`ps`/stdout/logs. |
 | Retained `EmailSettings` becomes undecryptable. | Reuse the original `SETTINGS_SECRET` (or original `JWT_SECRET` when empty) in the reset env; otherwise document/force SMTP credential re-entry. Test decryptability or re-entry. |
 | Verify mutates a session or `ApiToken.lastUsedAt`. | Prisma-only verification; no login/PAT. If an API read is ever added, ignore `lastUsedAt` and re-mint a known token. |
-| Primary/fallback removes the master account. | Recreate with `npm run demo:task176:admin -- --email <master>` (only documented path; URL via 0600 env/child env, not argv; first master OWNER) against the demo DB after either path. |
+| Primary/fallback removes the master account. | Recreate with `npm run demo:fixture:create-admin -- --email <master>` (only documented path; URL via 0600 env/child env, not argv; first master OWNER) against the demo DB after either path. |
 | The label fix breaks undo timestamps. | Add `cardUpdatedAt` to the inverse, add `SET_CARD_LABEL` to `CARD_STAMPED_TYPES`, and assert exact restore through `POST /commands`. |
 | `DELETE_LABEL`/`RESTORE_LABEL` expand the change beyond a small fix. | Decide explicitly: forward stamping plus per-card assignment timestamps and validation, or a named follow-up with a regression test. |
 | The `board-diff` fast path becomes incorrect or overly broad. | Update the comment/test; keep the `labelIds` fallback as a compatibility guard until all writers are verified. |
@@ -993,7 +993,7 @@ with an explicit compatibility rationale.
 12. **Are `1@t.com`/`2@t.com` junk and are admin/security rows out-of-fixture?**
     Recommended: yes — expect exactly the two seed users; extra users fail
     verify. Runtime/admin/security rows are out-of-fixture; after either reset
-    path recreate the master with `npm run demo:task176:admin -- --email
+    path recreate the master with `npm run demo:fixture:create-admin -- --email
     <master>` (the only documented path). The wrapper passes
     `DEMO_DATABASE_URL` via a 0600 env file or child env, never argv. If
     `--database-url` remains, reject credential-bearing argv and require the URL
@@ -1014,7 +1014,7 @@ with an explicit compatibility rationale.
 ## 10. Definition of done
 
 - The TASK-176 demo fixture is committed as stable data or a seed overlay.
-- `npm run demo:task176:reset` recreates it on a correctly named disposable
+- `npm run demo:fixture:reset` recreates it on a correctly named disposable
   database after documented prerequisites, using one resolved DB URL forced
   past `dotenv override: true` via CLI/pre-dotenv reset env, a verified
   `DEMO_API_URL`, a real Prisma-created marker probe, and a drop/recreate or
@@ -1043,11 +1043,11 @@ with an explicit compatibility rationale.
   out-of-fixture. The fallback is a **fixture + admin/security account reset**;
   global flags/mail/templates/ops/throttle/announcements are retained, and
   `AnnouncementDismissal` cascades with deleted users. Both primary and fallback
-  require `npm run demo:task176:admin -- --email <master>` (the only documented
+  require `npm run demo:fixture:create-admin -- --email <master>` (the only documented
   path; URL via 0600 env/child env, not argv) against the demo DB. Retained
   `EmailSettings` uses the same `SETTINGS_SECRET`/original `JWT_SECRET`, or the
   docs require SMTP credential re-entry.
-- `npm run demo:task176:verify` passes after reset, is Prisma-only/read-only,
+- `npm run demo:fixture:verify` passes after reset, is Prisma-only/read-only,
   and fails on the observed artifacts (`Card claim visibility 123`, `фывфыв`,
   checklist `123`, random-UUID link) and on any undecided
   assignee/cover/priority/move value.

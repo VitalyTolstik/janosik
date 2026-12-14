@@ -73,7 +73,7 @@ export function BackupDialog({
         {/* The list and its inline restore confirm live inside
             `DialogContent`: Radix unmounts it on close, so each open
             re-reads the snapshots and starts with no pending confirmation —
-            no `open` effect (AGENT.md: reset by remount). */}
+            no `open` effect (docs/engineering.md: reset by remount). */}
         <BackupContent />
       </DialogContent>
     </Dialog>

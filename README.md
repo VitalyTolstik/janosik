@@ -345,6 +345,7 @@ Install once at the root with `npm ci`. The workspaces share a lockfile.
 | [shared](./shared) | Pure board reducer, validation, inverse commands, import/export and API types. |
 | [backend](./backend) | NestJS, Prisma, PostgreSQL, authentication, event streams and background jobs. |
 | [mcp](./mcp) | MCP tools over stdio and Streamable HTTP. |
+| [docs](./docs) | Engineering rules, operations runbooks, and planning references. |
 | [brand](./brand) | Tokens, icons and shared assets. |
 | [video](./video/README.md) | Recording and editing tools for demo media. |
 | [e2e](./e2e/README.md) | Playwright and isolated Docker test stacks. |
@@ -394,7 +395,7 @@ janosik-site](https://github.com/VitalyTolstik/janosik-site#updating-the-product
 3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Playwright suites in bundled Chromium against disposable Docker stacks, sharded across board, admin, no-mail and security jobs. New browser coverage goes in `e2e/tests/app` or `e2e/tests/admin`; see [e2e/README.md](./e2e/README.md).
 4. New UI strings land in both `ui/src/locales/en` and `ui/src/locales/ru` synchronously; colors come only from the design tokens in `ui/src/index.css`.
 5. Change the data model, a board operation, validation or an API contract in `@janosik/shared` first — both `ui` and `backend` compile against it.
-6. The backend follows the fixed stack in `ROADMAP.md` §7 (NestJS/Prisma/PostgreSQL/JWT) and its iteration order.
+6. Follow the [engineering rules](./docs/engineering.md) and check the [OpenAPI contract](./contracts/openapi.yaml) when changing the API.
 7. By submitting a pull request you agree that your contribution is licensed under the [AGPL-3.0 License](./LICENSE), the same terms as the rest of the project.
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full guide — dev setup, the gate commands, and the required DCO sign-off (`git commit -s`).

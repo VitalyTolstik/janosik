@@ -28,10 +28,10 @@ TASK-179 на этом baseline имеет статус **planned**. Реали�
 
 Задача называет прототип целевым UX и требует визуального соответствия ему на 1440/1024/390: [спецификация, строки 9–18](TASK-179-agent-surfaces-redesign.md#L9), [DoD](TASK-179-agent-surfaces-redesign.md#L363). Однако действующий прототип:
 
-- показывает **Stop all / Stop token** в board Live: [index.html](../design/agent-surfaces-prototype/index.html#L4064); задача запрещает эти действия там: [§3.3](TASK-179-agent-surfaces-redesign.md#L89);
-- добавляет approval count в bell: [index.html](../design/agent-surfaces-prototype/index.html#L3218); задача оставляет bell только для invitations до 177.6: [§3.5](TASK-179-agent-surfaces-redesign.md#L124);
-- рисует before/after в approval: [index.html](../design/agent-surfaces-prototype/index.html#L3640); задача запрещает выдуманный diff: [179.3](TASK-179-agent-surfaces-redesign.md#L168);
-- содержит member-состояние Board Settings: [index.html](../design/agent-surfaces-prototype/index.html#L4233), хотя gear оставлен только ADMIN: [§3.4](TASK-179-agent-surfaces-redesign.md#L117).
+- показывает **Stop all / Stop token** в board Live: [index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L4064); задача запрещает эти действия там: [§3.3](TASK-179-agent-surfaces-redesign.md#L89);
+- добавляет approval count в bell: [index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3218); задача оставляет bell только для invitations до 177.6: [§3.5](TASK-179-agent-surfaces-redesign.md#L124);
+- рисует before/after в approval: [index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3640); задача запрещает выдуманный diff: [179.3](TASK-179-agent-surfaces-redesign.md#L168);
+- содержит member-состояние Board Settings: [index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L4233), хотя gear оставлен только ADMIN: [§3.4](TASK-179-agent-surfaces-redesign.md#L117).
 
 Фраза «прототип побеждает» разрешает конфликт с отчётами, но не описывает конфликт прототипа с обязательными пунктами самой задачи. Исполнитель и ревьюер могут принять запрещённое действие за нужный результат, особенно при буквальном visual DoD.
 
@@ -65,7 +65,7 @@ TASK-179 на этом baseline имеет статус **planned**. Реали�
 
 **Тип:** блокирующая неоднозначность требований, не доказанный дефект уже реализованного нового UI.
 
-Задача требует CAS conflict + Reload с сохранением draft ([§3.4](TASK-179-agent-surfaces-redesign.md#L117), [179.7](TASK-179-agent-surfaces-redesign.md#L215)), но не говорит, как объединять изменения. Текущий backend принимает **весь** JSON policy и проверяет версию ([boards.service.ts](../backend/src/boards/boards.service.ts#L130)); текущий UI также отправляет весь draft ([PolicyPanel.tsx](../ui/src/components/agent-control/PolicyPanel.tsx#L232)).
+Задача требует CAS conflict + Reload с сохранением draft ([§3.4](TASK-179-agent-surfaces-redesign.md#L117), [179.7](TASK-179-agent-surfaces-redesign.md#L215)), но не говорит, как объединять изменения. Текущий backend принимает **весь** JSON policy и проверяет версию ([boards.service.ts](../backend/src/boards/boards.service.ts#L130)); текущий UI также отправляет весь draft ([PolicyPanel.tsx](https://github.com/VitalyTolstik/janosik/blob/0b3888341cfe8111975b0b1627cb45bf90d7d1d6/ui/src/components/agent-control/PolicyPanel.tsx#L232)).
 
 **Пример:** A меняет destructive `approval` → `deny`. B одновременно меняет только TTL. Если B после конфликта просто подгрузит новую версию, сохранив весь старый draft, и нажмёт Save, прежнее `approval` перезапишет `deny`. CAS уже не защитит: номер версии будет новым.
 
@@ -77,7 +77,7 @@ TASK-179 на этом baseline имеет статус **planned**. Реали�
 
 **Тип:** подтверждённый вводящий в заблуждение текст прототипа; пробел источника данных.
 
-Прототип сообщает, что удаление карточки удалит конкретные «3 comments, 2 attachments and history», а единственный путь восстановления — run rollback ([синтетические данные](../design/agent-surfaces-prototype/index.html#L1887)). Реальный list DTO не содержит plan и таких impact-счётчиков ([shared API](../shared/src/api.ts#L1222)); существующий summary формируется в основном из типа и количества команд ([approval-plan.ts](../backend/src/approvals/approval-plan.ts#L426)). Числа из моков не являются доказательством доступности точного impact в production.
+Прототип сообщает, что удаление карточки удалит конкретные «3 comments, 2 attachments and history», а единственный путь восстановления — run rollback ([синтетические данные](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L1887)). Реальный list DTO не содержит plan и таких impact-счётчиков ([shared API](../shared/src/api.ts#L1222)); существующий summary формируется в основном из типа и количества команд ([approval-plan.ts](../backend/src/approvals/approval-plan.ts#L426)). Числа из моков не являются доказательством доступности точного impact в production.
 
 Кроме того, rollback условен: [preview](../backend/src/runs/runs.service.ts#L170) проверяет статус, inverses и конфликты; preimages удаляются по retention ([maintenance.service.ts](../backend/src/ops/maintenance.service.ts#L724)). Поэтому обещать его как гарантированный путь восстановления нельзя. Хеш фиксирует план, но сам по себе не доказывает неизменность всего отображённого окружения карточки.
 
@@ -89,9 +89,9 @@ TASK-179 на этом baseline имеет статус **planned**. Реали�
 
 **Тип:** воспроизведённый дефект прототипа.
 
-В интерактивном прототипе выбрать **Website Relaunch**: в Attention видно `No approvals waiting in this scope`, а кнопка Agents в глобальной шапке продолжает показывать **1**. Причина: [globalHeader](../design/agent-surfaces-prototype/index.html#L3203) всегда вычисляет `pendingCount('all')`, тогда как задача требует счётчик текущего scope ([§3.5](TASK-179-agent-surfaces-redesign.md#L124)). На соседней доске при этом есть один pending.
+В интерактивном прототипе выбрать **Website Relaunch**: в Attention видно `No approvals waiting in this scope`, а кнопка Agents в глобальной шапке продолжает показывать **1**. Причина: [globalHeader](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3203) всегда вычисляет `pendingCount('all')`, тогда как задача требует счётчик текущего scope ([§3.5](TASK-179-agent-surfaces-redesign.md#L124)). На соседней доске при этом есть один pending.
 
-**Рекомендация:** общий selector с явно указанным scope и правами на каждую доску; поправить прототип и визуальные состояния. Не превращать ошибку сети в достоверный ноль: показывать неизвестное/устаревшее состояние. Для mixed roles прототип сейчас переключает роль глобально через `state.role`, а не отдельно по доскам ([index.html](../design/agent-surfaces-prototype/index.html#L2374)), поэтому сам по себе не демонстрирует ключевой сценарий ADMIN A / MEMBER B.
+**Рекомендация:** общий selector с явно указанным scope и правами на каждую доску; поправить прототип и визуальные состояния. Не превращать ошибку сети в достоверный ноль: показывать неизвестное/устаревшее состояние. Для mixed roles прототип сейчас переключает роль глобально через `state.role`, а не отдельно по доскам ([index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L2374)), поэтому сам по себе не демонстрирует ключевой сценарий ADMIN A / MEMBER B.
 
 **Проверки:** A=1, B=0, All=1; ADMIN A + MEMBER B; смена scope и роли на открытой странице; 99/100; ошибка, восстановление сети и истечение pending. Отдельно проверить, что bell остаётся invitations-only.
 
@@ -99,7 +99,7 @@ TASK-179 на этом baseline имеет статус **planned**. Реали�
 
 **Тип:** подтверждённый дефект прототипа и пробел требований к пагинации.
 
-Глобальный экран заявляет `Sorted by expiry` ([index.html](../design/agent-surfaces-prototype/index.html#L3338)), а board Inbox — `Expires first` ([index.html](../design/agent-surfaces-prototype/index.html#L4009)). При этом [filteredApprovals](../design/agent-surfaces-prototype/index.html#L2406) и [controlApprovals](../design/agent-surfaces-prototype/index.html#L3977) фильтруют массив без сортировки. В текущем backend [список упорядочен по createdAt desc](../backend/src/approvals/approvals.service.ts#L165), не по expiry. Задача требует cursor/total, но порядок и состав cursor не задаёт.
+Глобальный экран заявляет `Sorted by expiry` ([index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3338)), а board Inbox — `Expires first` ([index.html](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L4009)). При этом [filteredApprovals](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L2406) и [controlApprovals](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3977) фильтруют массив без сортировки. В текущем backend [список упорядочен по createdAt desc](../backend/src/approvals/approvals.service.ts#L165), не по expiry. Задача требует cursor/total, но порядок и состав cursor не задаёт.
 
 **Последствие:** при разных TTL срочный запрос может оказаться внизу или на следующей странице; сортировка только загруженной страницы это не исправит.
 
@@ -127,7 +127,7 @@ TASK-179 на этом baseline имеет статус **planned**. Реали�
 
 ### 10. Копируемые run-ссылки прототипа не содержат обязательный board
 
-Прототип копирует `/agents?section=runs&run=<id>` в [детали](../design/agent-surfaces-prototype/index.html#L3766) и [footer](../design/agent-surfaces-prototype/index.html#L3839), хотя [URL-контракт](TASK-179-agent-surfaces-redesign.md#L73) требует `?board=` для `run` и `approval`, если нет отдельного lookup endpoint. Реального нового парсера ещё нет; дефект относится к целевому прототипу и будущему контракту.
+Прототип копирует `/agents?section=runs&run=<id>` в [детали](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3766) и [footer](https://github.com/VitalyTolstik/janosik/blob/df2030a0c0ad8330e769a873bbfa433528d92807/design/agent-surfaces-prototype/index.html#L3839), хотя [URL-контракт](TASK-179-agent-surfaces-redesign.md#L73) требует `?board=` для `run` и `approval`, если нет отдельного lookup endpoint. Реального нового парсера ещё нет; дефект относится к целевому прототипу и будущему контракту.
 
 Добавить board к ссылкам, определить URL при переходе между board modal и global page, восстановление состояния и безопасный отказ на чужой/отозванной доске. Проверить copy → открыть в новой вкладке, refresh, back/forward, неверный board и старые `?token/?status/?time/?q` в сочетании с новыми параметрами.
 

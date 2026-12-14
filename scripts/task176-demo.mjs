@@ -206,7 +206,7 @@ async function admin(target, args) {
     !/^[^\s@:/=]+@[^\s@:/=]+\.[^\s@:/=]+$/.test(args[1])
   ) {
     throw new DemoError(
-      "Usage: npm run demo:task176:admin -- --email <master>. Set ADMIN_PASSWORD in the environment for automation.",
+      "Usage: npm run demo:fixture:create-admin -- --email <master>. Set ADMIN_PASSWORD in the environment for automation.",
     );
   }
   const lock = lockDemo(target);
@@ -249,7 +249,7 @@ async function main() {
       args.some((arg) => !["--fallback", "--dry-run"].includes(arg))
     ) {
       throw new DemoError(
-        "Usage: npm run demo:task176:reset [-- --fallback | --dry-run].",
+        "Usage: npm run demo:fixture:reset [-- --fallback | --dry-run].",
       );
     }
     await reset(demoTarget(shellEnv, { api: true, reset: true }), {

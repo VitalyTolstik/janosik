@@ -29,7 +29,7 @@ interface CollapsibleSectionProps {
  * this header so opening a card reads as one system, not three.
  *
  * The expanded flag is plain local state: the dialog remounts per card
- * (AGENT.md: reset by remount), so the next card always opens with defaults.
+ * (docs/engineering.md: reset by remount), so the next card always opens with defaults.
  */
 export function CollapsibleSection({
   title,
