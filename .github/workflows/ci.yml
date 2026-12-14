@@ -115,6 +115,9 @@ jobs:
       - name: Export a reproducible snapshot for the documentation repository
         run: npm run docs:export -- "$RUNNER_TEMP/docs-snapshot"
 
+      - name: Check film sources, chapter timings and captions
+        run: npm run test:film -w video
+
       - name: Log journal tests
         if: needs.ci-scope.outputs.docs_only != 'true'
         run: node --test log-journal/*.test.mjs
@@ -735,9 +738,8 @@ jobs:
             e2e/test-results-admin-global-email/
           if-no-files-found: ignore
 
-  # Render the marketing feature clips (TASK-128). Not on every PR — the clips
-  # are committed, so this only re-renders on a version tag or a manual run, and
-  # uploads them as an artifact to compare against what is committed.
+  # Render review artifacts on demand and on version tags. The standalone
+  # website imports approved exports separately.
   video:
     if: (github.event_name == 'workflow_dispatch' && !inputs.nightly_e2e) || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -756,6 +758,9 @@ jobs:
 
       - name: Render feature clips
         run: npm run render -w video
+
+      - name: Render the English and Russian release film
+        run: npm run render:film -w video
 
       - name: Upload clips
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

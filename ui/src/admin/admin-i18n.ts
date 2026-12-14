@@ -1008,7 +1008,7 @@ const en = {
   "admin.email.preset.mailpit": "Mailpit (sandbox)",
   "admin.email.preset.sandboxHint": "Local inbox — no external service",
   "admin.email.sandbox.hint":
-    "Sends to a local Mailpit inbox (localhost:1025). Start it with `docker run -d -p 1025:1025 -p 8025:8025 axllent/mailpit`, then read the letters at localhost:8025. No credentials needed.",
+    "For an API running on the host, start Mailpit with `docker run -d -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit`. The API sends to localhost:1025. Read mail at http://localhost:8025. No credentials needed.",
   "admin.email.sandbox.inboxTitle": "Sandbox inbox",
   "admin.email.sandbox.note":
     "Letters sent through the sandbox land in the local Mailpit web inbox. It runs on this machine only, so it is for testing.",
@@ -2894,7 +2894,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.email.preset.mailpit": "Mailpit (песочница)",
   "admin.email.preset.sandboxHint": "Локальный ящик — без внешних сервисов",
   "admin.email.sandbox.hint":
-    "Отправляет в локальный ящик Mailpit (localhost:1025). Запустите `docker run -d -p 1025:1025 -p 8025:8025 axllent/mailpit` и читайте письма на localhost:8025. Учётные данные не нужны.",
+    "Если API работает на хосте, запустите Mailpit командой `docker run -d -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit`. API отправляет письма на localhost:1025. Читайте их на http://localhost:8025. Авторизация не нужна.",
   "admin.email.sandbox.inboxTitle": "Ящик песочницы",
   "admin.email.sandbox.note":
     "Письма из песочницы падают в локальный веб-ящик Mailpit. Он работает только на этой машине — это для тестов.",

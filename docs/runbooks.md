@@ -5,6 +5,13 @@ and [the agent checklist](agent-launch.md) ([Русский](agent-launch.ru.md)
 installation. Download the matching product source archive and images while
 online. Recovery uses local files, Docker Compose, Bash and the bundled
 PostgreSQL 16. The installer only initializes a new directory.
+The commands use Linux tools including `tar` and `sha256sum`. If the
+installation uses extra Compose files, include their `-f` options in order
+on every command. Use the corresponding target files for validation.
+
+Check `docker compose config --services`. These procedures assume
+`app`, `postgres`, `redis` and `log-journal`. If the services differ, use
+the instructions for your installed release tag.
 
 ## Backup
 
@@ -25,9 +32,10 @@ a consistent snapshot with its operator.
    encrypted storage and restrict access. Preserve the operator secrets,
    including any separate `SETTINGS_SECRET`.
 3. Set `BACKUP` to a new absolute directory on the backup disk. Before
-   stopping writers, verify the helper image is available. If using the
-   optional MCP gateway, stop it with `docker compose --profile mcp stop mcp`.
-   Stop the collector last. PostgreSQL holds checkpoints and pending deliveries.
+   stopping writers, get the helper image with `docker pull alpine:3.20`
+   if needed. If using the optional MCP gateway, stop it with
+   `docker compose --profile mcp stop mcp`. Stop the collector last.
+   PostgreSQL holds checkpoints and pending deliveries.
    SQLite holds the event detail and `retention.json` holds retention settings.
    Save all three data sets from the same paused interval.
 
@@ -35,14 +43,16 @@ a consistent snapshot with its operator.
 set -euo pipefail
 umask 077
 : "${BACKUP:?Choose a new absolute backup path}"
+[[ "$BACKUP" == /* ]] || exit 1
 mkdir -m 700 "$BACKUP"
 cp .env docker-compose.yml "$BACKUP/"
 docker compose ls > "$BACKUP/projects.txt"
 docker compose images > "$BACKUP/images.txt"
 docker image inspect alpine:3.20 >/dev/null
-app_id=$(docker compose ps -q app)
-collector_id=$(docker compose ps -q log-journal)
-test -n "$app_id" && test -n "$collector_id" || exit 1
+# For multiple replicas, set app_id to the ID of one stopped app container instead.
+app_id=$(docker compose ps -aq app)
+collector_id=$(docker compose ps -aq log-journal)
+[[ "$app_id" =~ ^[[:xdigit:]]+$ && "$collector_id" =~ ^[[:xdigit:]]+$ ]] || exit 1
 docker compose stop app
 docker compose stop log-journal
 docker compose exec -T postgres sh -ec \
@@ -57,8 +67,7 @@ tar tzf "$BACKUP/journal.tar.gz" >/dev/null
 (cd "$BACKUP" && sha256sum .env docker-compose.yml postgres.sql *.tar.gz > SHA256SUMS)
 ```
 
-For an installation predating `log-journal`, omit collector-specific steps and
-archive checks. Preserve custom proxy files and overrides separately. Archive
+Preserve custom proxy files and overrides separately. Archive
 the exact image references from the running stack with `docker image save`,
 including the PostgreSQL, Redis and helper images. Verify the digest or image
 ID matches the running container before accepting a mutable tag. Protect
@@ -67,29 +76,39 @@ a fresh coordinated set. [Credential rotation](local-log-journal.md#collector-ac
 covers custom mounts.
 
 If any command fails, keep writers stopped and repeat the entire backup
-into a new directory. For routine backups, restart the collector, app,
-MCP and ingress in that order. For an upgrade, keep traffic paused.
-Retain an encrypted off-host copy. A board or account export omits uploaded
-files. A backup is only verified after a restore drill.
+into a new directory. Retain an encrypted off-host copy. A board or account
+export omits uploaded files. A backup is only verified after a restore drill.
+
+- **Routine backup.** Run `docker compose start log-journal`. Wait for a
+  healthy collector, then run `docker compose start app`. Check
+  `/api/v1/health/ready` before restarting MCP and reopening ingress.
+- **Final backup before an upgrade.** Keep writers, the collector and MCP
+  stopped and traffic paused. Continue with the [upgrade](#upgrade) only
+  after checking the complete set.
 
 ## Restore drill
 
 Use a separate host or VM with outbound mail, webhooks and external services
 blocked. Retain the source backup unchanged. Load archived images with
-`docker image load`. Restore to a new directory and empty volumes. Copy
-`.env` and the matching `docker-compose.yml` there and give the copy a
-**new** `COMPOSE_PROJECT_NAME`. Set a free port, loopback bind and an
-isolated origin. Check overrides, external volumes and inherited shell
-variables before running Compose. Confirm `docker compose config --quiet`
+`docker image load`, including `alpine:3.20`. Verify image IDs
+against the recorded set. Set `BACKUP` to the absolute path of that set and
+run `(cd "$BACKUP" && sha256sum -c SHA256SUMS)` before using it. Copy
+`.env` and the matching `docker-compose.yml` to a new directory. Work there
+with a **new** `COMPOSE_PROJECT_NAME` in the copy of `.env`.
+Use `APP_BIND_ADDRESS=127.0.0.1`, a free `PORT` and an isolated
+`PUBLIC_ORIGIN`. For a local HTTP drill only, use
+`PUBLIC_ORIGIN=http://localhost:3210`, `PORT=3210` and `COOKIE_SECURE=false`.
+Check overrides, external volumes and inherited shell variables before running Compose. Confirm `docker compose config --quiet`
 passes and inspect the target volume names privately. Stop on any connection
 to the production network, data or queues.
 
 The following commands target an **empty** PostgreSQL database and two new
-volumes. Keep `BACKUP` set to the absolute path of the original set.
+volumes. Use a fresh Redis and separate journal credential volumes.
 `docker compose create` allocates containers without starting writers.
 
 ```bash
 set -euo pipefail
+: "${BACKUP:?Set the absolute backup path}"
 (cd "$BACKUP" && sha256sum -c SHA256SUMS)
 docker compose up -d --wait postgres redis
 docker compose create --no-recreate app log-journal
@@ -112,18 +131,18 @@ Do not enable outgoing integrations during a drill.
 
 ## Upgrade
 
-1. Read the release notes and [migration prerequisites](SELF-HOSTING.md#upgrade)
-   first, including the master session maintenance window. Rehearse on an
-   isolated restore. Preserve the previous image, overrides and backup set.
+1. Read the [upgrade prerequisites](SELF-HOSTING.md#upgrade) and schedule a
+   maintenance window. Rehearse on an isolated restore. Preserve the running
+   image, overrides and backup set. Save the exact running images before
+   pulling candidates, as a mutable tag may start pointing to a new image.
    Stop on failed checks, unverified backup or insufficient storage.
 2. Download the Compose file from the target tag as `compose.next.yml` and
    copy the current `.env` to a protected `.env.next`. Keep both next to
    the existing files. Merge local overrides into the new files, preserving
    project name, origin, secrets, volumes and bind addresses. Pin `JANOSIK_TAG`
-   in `.env.next`. Remove obsolete `SITE_DIR`, `VITE_SITE_URL` and
-   `PUBLIC_APP_URL`. Leave `DOCS_BASE_URL=` blank until the site is available.
-   An older Compose probe can follow the redirect, so use the matching file
-   to check the UI directly. Check for exported shell overrides.
+   in `.env.next`. Leave `DOCS_BASE_URL=` blank for installations without a
+   documentation site. Check for exported shell overrides and confirm the
+   health probe checks the UI directly.
 3. Validate the candidate without replacing the installed files.
 
    ```bash
@@ -133,9 +152,11 @@ Do not enable outgoing integrations during a drill.
    docker compose --env-file .env.next -f compose.next.yml --profile mcp pull mcp
    ```
 
-   Pause writers and finish the final backup **with the old Compose file and
-   .env still in place**. Verify that both belong to the previous release
-   before replacing them with the validated pair. Keep the old image available.
+   Pause writers and finish the final backup **with the running stack’s Compose
+   file and .env in place**. Verify that both match the running image before
+   replacing them with the validated pair. Keep that image for rollback.
+   Install `compose.next.yml` as `docker-compose.yml` and `.env.next` as `.env`.
+   Recheck `docker compose config --quiet` and the migration prerequisites.
 4. Start the collector and app. Single-instance migrations run at startup.
    For replicas follow [the one-shot migration and proxy rollout](SELF-HOSTING.md#rolling-update-and-rollback)
    instead. Preserve the matching `deploy/scale` and `deploy/errors` files.
@@ -150,7 +171,7 @@ Do not enable outgoing integrations during a drill.
    ```
 
 5. Verify the [routing contract](#routing-checks) and inspect migrations,
-   previously uploaded files, the journal and an existing account. Check
+   uploaded files, the journal and an existing account. Check
    the optional [documentation setting](SELF-HOSTING.md#documentation-links)
    and the [agent checklist](agent-launch.md) before resuming traffic.
    A collector outage leaves the API independent. Investigate it separately
@@ -160,12 +181,11 @@ Do not enable outgoing integrations during a drill.
 
 Stop ingress, MCP and every writer. Record the failure and preserve a separate
 copy of post-upgrade data before changing anything. Agree how to handle
-writes since the backup. Restore the exact previous image, Compose files,
+writes since the backup. Restore the exact pre-upgrade image, Compose files,
 secrets and configuration. Database migrations are forward-only. If schema
 or data compatibility is uncertain, restore the complete pre-upgrade set into
-a separate clean stack using the [drill](#restore-drill). Verify the earlier
-release on that stack before routing traffic back. Keep the failed stack
-isolated. When the old image predates the collector, keep its volume offline.
+a separate clean stack using the [drill](#restore-drill). Verify the restored stack
+before routing traffic back. Keep the failed stack isolated.
 Never use `docker compose down -v` during recovery.
 
 ## Routing checks
@@ -182,19 +202,19 @@ curl -fsS "$ORIGIN/app/version.json"
 curl -fsS "$ORIGIN/_janosik/gateway.css" -o /dev/null
 ```
 
-| Request | Earlier bundled site | Current product | Current cache / Location |
-| --- | --- | --- | --- |
-| GET and HEAD `/` | 200 | 302 | `no-store`, `/app/` |
-| GET and HEAD `/?mode=register&lng=ru&unknown=drop` | 200 | 302 | `no-store`, `/app/?lng=ru&mode=register` |
-| `/app` | 301 | 301 | `/app/` |
-| `/app/`, admin, board and invitation links | 200 | 200 | `no-cache` |
-| `/app/s/…?embed=1` | 200 | 200 | `no-cache`, framable, noindex |
-| `/app/assets/…`, existing hashed asset | 200 | 200 | immutable for one year |
-| `/app/sw.js`, `/app/manifest.webmanifest`, `/app/version.json` | 200 | 200 | `no-cache` |
-| `/docs/` and `/ru/docs/` | 200 | 404 | Local response, no redirect |
-| Unknown root path, missing API or asset | 404 | 404 | No UI fallback |
-| `/api/v1/health/ready` when dependencies are ready | 200 | 200 | Independent of the UI |
-| UI shell missing | 503 | 503 | `no-store`, recovery in English or Russian |
+| Request | Status | Cache or location |
+| --- | --- | --- |
+| GET and HEAD `/` | 302 | `no-store`, `/app/` |
+| GET and HEAD `/?mode=register&lng=ru&unknown=drop` | 302 | `no-store`, `/app/?lng=ru&mode=register` |
+| `/app` | 301 | `/app/` |
+| `/app/`, admin, board and invitation links | 200 | `no-cache` |
+| `/app/s/…?embed=1` | 200 | `no-cache`, framable, noindex |
+| `/app/assets/…`, existing hashed asset | 200 | immutable for one year |
+| `/app/sw.js`, `/app/manifest.webmanifest`, `/app/version.json` | 200 | `no-cache` |
+| `/docs/` and `/ru/docs/` | 404 | Local response, no redirect |
+| Unknown root path, missing API or asset | 404 | No UI fallback |
+| `/api/v1/health/ready` when dependencies are ready | 200 | Independent of the UI |
+| UI shell missing | 503 | `no-store`, recovery in English or Russian |
 
 A standalone UI built and served with `UI_BASE=/` responds to `/` with
 200. An API-only process with empty `STATIC_DIR` returns 404 at `/`.
@@ -236,13 +256,10 @@ npm run build
 npm run check:dist
 ```
 
-Compare `product.json` with the approved version and commit. Check both
-`src/content/docs/docs/changelog.md` and `src/content/docs/ru/docs/changelog.md`
-against the product changelog. Keep older entries intact. Check EN/RU guide
-links and entry actions against the intended deployment. The website package
-version tracks its own releases. Its documentation badge identifies the
-product version covered by the imported snapshot. Stop website publication
-if a digest, release, translation or route check fails. The owner chooses
-the publication date. Until then, keep documentation links disabled on the
-instance. Restoring the previous site build or clearing `DOCS_BASE_URL`
-does not require a product image rollback.
+Compare `product.json` with the approved product version and commit. Check
+English and Russian guide links and entry actions against the intended
+deployment. The documentation badge displays the edition in `docs-version.json`.
+The website package has its own version. Stop website publication
+if a digest, release, translation or route check fails. Enable documentation
+links only after checking the published site. You can roll back a website
+build or clear `DOCS_BASE_URL` independently of the product image.

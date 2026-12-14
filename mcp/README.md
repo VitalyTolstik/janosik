@@ -9,7 +9,7 @@ machine-readable task contract, comment with a typed kind, tick checklists,
 assign people and link cards. Writes can be pinned to the board version they
 read when they use the command API (compare-and-set), so a concurrent edit is
 refused. Member and share-link tools are opt-in; agent-session tools are in the
-default set. The server exposes 87 tools across 16 groups.
+default set. The full catalog has 94 tools in 16 groups. The default configuration enables 13 groups.
 
 Board-content edits go through the command log the UI uses and stream live
 to board viewers. MCP edits do not enter the UI's local undo stack; use
@@ -22,11 +22,18 @@ read-only, and have its own per-minute rate limit. Its scope never raises the
 board role.
 
 > **Companion skill.** The tools are the "hands"; the
-> [`janosik` skill](../skills/janosik/SKILL.md) is the "behaviour" — when to
+> [`janosik` skill](https://github.com/VitalyTolstik/janosik/blob/main/skills/janosik/SKILL.md) is the "behaviour" — when to
 > comment, how to fill a card, and how to return a card with evidence when a bug
 > turns up. Install it alongside this server.
 
 ## Quick start
+
+Use Node.js 24 and a checkout of the [Janosik repository](https://github.com/VitalyTolstik/janosik)
+at the same revision as your instance. From the repository root, run
+`npm ci` and `npm run build:mcp`. Replace the sample path in `args` with the
+absolute path to `mcp/dist/index.js` on the machine running the client.
+The commands below use this build. The npm package can have a different
+tool set even when the version number matches.
 
 1. In Janosik, open **Account → API keys** and create a key (it starts with
    `jnk_`). Choose its board scope, scope preset (`Worker` for ordinary content
@@ -42,7 +49,8 @@ board role.
    | `JANOSIK_PUBLIC_ORIGIN` | `https://boards.example.com` | Optional HTTP(S) browser origin for share links, without a path. Defaults to `JANOSIK_URL`. |
    | `JANOSIK_APP_BASE` | `/app`                       | Set `/app` to build board links for the self-host image. Leave empty for a root-mounted UI. Keep `JANOSIK_URL` at the origin. |
 
-   All three can also be passed as `--url` / `--token` / `--app-base` flags.
+   `JANOSIK_URL`, `JANOSIK_TOKEN` and `JANOSIK_APP_BASE` also accept the flags
+   `--url`, `--token` and `--app-base` respectively.
    Prefer `env` for the token: a `--token` flag shows up in the local
    process list.
 
@@ -59,8 +67,8 @@ session and return 403 to a personal API key.
 {
   "mcpServers": {
     "janosik": {
-      "command": "npx",
-      "args": ["-y", "@janosik/mcp"],
+      "command": "node",
+      "args": ["/absolute/path/to/janosik/mcp/dist/index.js"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
         "JANOSIK_APP_BASE": "/app",
@@ -71,10 +79,27 @@ session and return 403 to a personal API key.
 }
 ```
 
-### Cursor / VS Code / opencode
+### Codex and OpenCode
 
-The same `command` + `env` shape works everywhere MCP is configured. For a
-local checkout, `command` can be `node` with `args: ["/path/to/mcp/dist/index.js"]`.
+**Codex.** Set `JANOSIK_TOKEN` in the environment of the process that starts
+Codex. Add the following entry to [your personal configuration](https://developers.openai.com/codex/mcp/)
+in `~/.codex/config.toml`, replacing the example origin. If you already have
+a Janosik entry, edit it in place.
+
+```toml
+[mcp_servers.janosik]
+command = "node"
+args = ["/absolute/path/to/janosik/mcp/dist/index.js"]
+env_vars = ["JANOSIK_TOKEN"]
+
+[mcp_servers.janosik.env]
+JANOSIK_URL = "https://boards.example.com"
+JANOSIK_APP_BASE = "/app"
+```
+
+Restart Codex, run `/mcp` and ask the agent to list the boards it can read.
+See the [OpenCode configuration](https://opencode.ai/docs/mcp-servers/)
+for the command array and `environment` fields.
 
 ## Shared Streamable HTTP gateway
 
@@ -168,16 +193,25 @@ JANOSIK_URL=http://localhost:3000 \
 JANOSIK_MCP_HTTP_HOST=0.0.0.0 \
 JANOSIK_MCP_HTTP_PORT=8080 \
 node mcp/dist/http.js
+```
 
-# Docker image: one self-contained `dist-http/http.js` bundle.
-# `host.docker.internal` works on Docker Desktop; on Linux use the host IP
-# (or `--network host`) instead.
+Alternatively, build the gateway from the root of the Janosik checkout.
+Choose one method per port. Set `JANOSIK_URL` to the API origin reachable
+from the container and `JANOSIK_PUBLIC_ORIGIN` to the address used by the
+browser, without `/app`. The example uses Docker Desktop. On Linux, replace
+`host.docker.internal` with a reachable host address.
+
+```bash
+docker build -f mcp/Dockerfile -t janosik-mcp .
 docker run --rm -p 127.0.0.1:8080:8080 --stop-timeout 20 \
   -e JANOSIK_URL=http://host.docker.internal:3000 \
   -e JANOSIK_PUBLIC_ORIGIN=https://boards.example.com \
   -e JANOSIK_APP_BASE=/app janosik-mcp
+```
 
-# or the Docker Compose profile (separate container from the API)
+To use the Compose profile instead, run the following in your installation directory.
+
+```bash
 docker compose --profile mcp up -d
 # endpoint: http://127.0.0.1:8080/mcp
 ```
@@ -236,7 +270,7 @@ paths still answer `404` and disallowed origins `403`; other MCP requests get
 | `JANOSIK_MCP_HTTP_SSE_KEEPALIVE_MS` | `15000` | SSE keep-alive interval; `0` disables it. |
 | `JANOSIK_MCP_HTTP_REQUEST_TIMEOUT_MS` | `60000` | Time allowed to receive a request; not a tool deadline. Long tool responses are kept alive by SSE. |
 | `JANOSIK_MCP_HTTP_HEADERS_TIMEOUT_MS` | `60000` | Node headers timeout. |
-| `JANOSIK_MCP_HTTP_TRUST_PROXY` | `0` | Trusted proxy hops from the right of `X-Forwarded-For` (`0`–`16`; legacy `true` = `1`). `0` ignores XFF entirely. |
+| `JANOSIK_MCP_HTTP_TRUST_PROXY` | `0` | Trusted proxy hops from the right of `X-Forwarded-For` (`0`–`16`). `true` means one hop. `0` ignores XFF entirely. |
 | `JANOSIK_MCP_HTTP_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`; logs are JSON and never contain keys. |
 | `JANOSIK_MCP_HTTP_SHUTDOWN_GRACE_MS` | `10000` | Drain window on SIGTERM/SIGINT before force-closing sockets. |
 
@@ -357,7 +391,7 @@ tool-call retry returns the first result instead of creating a second one.
 
 Create an empty board by omitting `template`. The shipped IDs are
 `product-launch`, `sprint`, `personal`, `content-calendar`, `hiring`,
-`bug-tracker` and the legacy `starter`. Pass `templateLocale` (`en` or
+`bug-tracker` and `starter`. Pass `templateLocale` (`en` or
 `ru`), `templateDate` (`YYYY-MM-DD`), and `templateUtcOffsetMinutes` for the
 same result as in the app. A successful response includes the board ID.
 
@@ -497,7 +531,7 @@ A full-board response is one unbounded document: on a large board it can exceed
 the 25 000-character tool budget, and downloading the whole aggregate for every
 read also loads the server. `janosik_get_board` therefore takes an optional page
 request. Passing `limit` (1–100, default 20) or `cursor` switches to the page
-contract; **omitting both keeps the original full-board response unchanged.**
+contract. **Omitting both returns the full board.**
 
 Ask for the first page:
 
@@ -551,11 +585,10 @@ column has a WIP limit):
 - **Keep the scope constant.** The cursor is bound to the board plus
   `columnId` / `epicId` / `include_archived`. Reuse it with the same filters for
   the whole walk; changing `detail` or `limit` between pages is allowed, but
-  changing `columnId`, `epicId` or `include_archived` under an old cursor is
-  refused with `invalid_cursor`, including in the archive. Start a new walk
-  without the cursor. Archive cursors issued by older versions lacked the
-  column filter and also require a restart. A cursor whose column was deleted
-  mid-walk is refused too.
+  changing `columnId`, `epicId` or `include_archived` with the same cursor
+  returns `invalid_cursor`, including in the archive. The same applies if
+  the cursor lacks a required filter or its column was deleted during the
+  scan. Restart the scan without a cursor.
 
 **Budget.** Every page — JSON *and* markdown — fits the 25 000-character tool
 budget. When a page would overflow, it keeps only labels and epics referenced
@@ -573,12 +606,11 @@ with `janosik_get_card`. If that response also exceeds the budget, pass
 `outputPath` to save the complete JSON on a write-enabled MCP server with
 `JANOSIK_MCP_ALLOW_FS=1`.
 
-**Consistency.** New cursors pin the command sequence and the read model's
+**Consistency.** Cursors pin the command sequence and the read model's
 content revision. If the board changes between pages or while a page is
 assembled, MCP returns `board_changed`. Discard the prior pages and restart
-without a cursor. An active cursor from an older MCP can continue with
-`page.scan_consistency: "unverified"`; restart the scan before using it as a
-complete list.
+without a cursor. If a response reports `page.scan_consistency: "unverified"`,
+restart the scan before relying on the result as a complete list.
 
 **Fallbacks.** `epicId` reads and servers without the board read model page over
 the aggregate (`read_model: "local"`). These cursors check the sequence and the
@@ -594,10 +626,23 @@ when you need the structured `board`/`page` fields.
 Tool arguments are ordinary JSON. The server returns human-readable text plus
 `structuredContent`; names below omit the `janosik_` prefix.
 
+Each block shows a separate call. List boards first, replace `b1` with your
+board ID, start a session and use a column ID returned by `get_board`.
+The optional `whoami` call requires the `account` group.
+
 ```json
-{ "tool": "whoami", "arguments": { "response_format": "json" } }
 { "tool": "list_boards", "arguments": {} }
-{ "tool": "get_board", "arguments": { "boardId": "b1", "detail": "summary" } }
+```
+
+```json
+{ "tool": "start_session", "arguments": { "boardId": "b1", "name": "First task" } }
+```
+
+```json
+{ "tool": "get_board", "arguments": { "boardId": "b1", "limit": 20, "detail": "summary" } }
+```
+
+```json
 { "tool": "create_card",
   "arguments": { "boardId": "b1", "columnId": "col1", "title": "Fix login" } }
 ```
@@ -651,10 +696,15 @@ Add `approvalId` when the preview requires approval.
     "plan": { "schemaVersion": 1, "boardId": "b1", "commands": [
       { "commandId": "cg-del-1", "action": {
           "type": "DELETE_CARD", "cardId": "card-1" } } ] } } }
+```
+
+```json
 { "tool": "wait_for_decision",
   "arguments": { "boardId": "b1", "approvalId": "apr-1", "timeoutSeconds": 60 } }
+```
+
+```json
 { "tool": "get_approval", "arguments": { "boardId": "b1", "approvalId": "apr-1" } }
-{ "tool": "cancel_approval", "arguments": { "boardId": "b1", "approvalId": "apr-1" } }
 ```
 
 `request_approval` returns a pending `approval` and applies nothing. A human
@@ -666,7 +716,13 @@ per call and can be repeated until the approval expires.
 ```json
 { "tool": "list_runs",
   "arguments": { "boardId": "b1", "kind": "plan", "limit": 20 } }
+```
+
+```json
 { "tool": "get_run", "arguments": { "boardId": "b1", "runId": "run-1" } }
+```
+
+```json
 { "tool": "preview_run_revert",
   "arguments": { "boardId": "b1", "runId": "run-1" } }
 ```
@@ -680,8 +736,14 @@ browser; no MCP tool exposes it.
 ```json
 { "tool": "start_session",
   "arguments": { "boardId": "b1", "name": "nightly-fix", "model": "agent-x" } }
+```
+
+```json
 { "tool": "heartbeat",
   "arguments": { "boardId": "b1", "sessionId": "sess-1", "status": "active" } }
+```
+
+```json
 { "tool": "end_session",
   "arguments": { "boardId": "b1", "sessionId": "sess-1", "status": "completed" } }
 ```
@@ -719,20 +781,17 @@ pause/resume routes. A PAT receives `403 pat_forbidden`.
   `ifMatchVersions` pins do not break it. Identical concurrent retries are
   serialized only inside one API process; across replicas a simultaneous
   first attempt may answer `409 idempotency_conflict`, so retry it once the
-  first result is stored. A different intent, a different
-  actor or a different fingerprinted intent under the same key answers
-  `idempotency_conflict`. A bare v1 hash from the predecessor branch is the
-  same hash JSON and replays exactly. Only genuinely fingerprint-less rows use
-  the older action/card/actor semantic match (claim lease length within 1 ms,
-  move destination; position is not verifiable, and an unverifiable legacy
-  `expectedDescription` is refused). A genuine missing card on a
-  200.7 server is a normal
-  `not_found` and does **not** fall back; a context `404` without
-  `X-Janosik-Intent-API: 1` can mean a pre-200.7 server and triggers the
-  command-API fallback, but it can also be a board-level guard `404`, whose
-  fallback returns the same access error. `expectedVersion` remains the explicit full-board mode
-  for callers that read
-  the whole board: the write is pinned to that `seq` as before. `add_comment`
+  first result is stored. Reusing the key with a different actor or intent
+  on the same board returns `idempotency_conflict`. Reuse on another board
+  returns `id_conflict`. If the board has been deleted, the access check
+  returns `404` before replay.
+  For records without a fingerprint, the server compares the action, card,
+  actor, claim lease length (within 1 ms) and move destination as applicable.
+  It cannot verify the position and refuses an unverifiable `expectedDescription`.
+  A context `404` with `X-Janosik-Intent-API: 1` means `not_found`.
+  Without that header, MCP tries the command API. A board access denial
+  returns the same access error there. Callers that read the full board can
+  use `expectedVersion` to pin the write to its `seq`. `add_comment`
   calls the already-targeted comment route and never reads a board. Tools that
   compute a board-level command from a read (`move_column`,
   `duplicate_column`, `remove_card_link`) keep their `ifMatch` board pin.

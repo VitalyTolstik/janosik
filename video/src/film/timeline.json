@@ -1,0 +1,108 @@
+{
+  "fps": 24,
+  "durationInFrames": 600,
+  "poster": 42,
+  "scenes": [
+    {
+      "id": "board",
+      "from": 0,
+      "chapter": 1,
+      "en": {
+        "title": ["The task", "is in review."],
+        "copy": "A sign-up form, two checks and one card to follow.",
+        "caption": "The sign-up form is in review."
+      },
+      "ru": {
+        "title": ["Задача", "на ревью."],
+        "copy": "Нужно проверить форму регистрации. Обе проверки собраны в карточке.",
+        "caption": "Задача на ревью. Нужно проверить форму регистрации."
+      }
+    },
+    {
+      "id": "card",
+      "from": 72,
+      "chapter": 1,
+      "en": {
+        "title": ["The agent", "picks it up."],
+        "copy": "The agent claims the card over MCP and records both test results.",
+        "caption": "The agent claims the task over MCP and records both test results."
+      },
+      "ru": {
+        "title": ["Агент берёт", "карточку."],
+        "copy": "Агент берёт задачу через MCP и оставляет результаты проверок.",
+        "caption": "Агент берёт задачу через MCP и оставляет результаты проверок."
+      }
+    },
+    {
+      "id": "plan",
+      "from": 156,
+      "chapter": 2,
+      "en": {
+        "title": ["One change", "to review."],
+        "copy": "The agent proposes moving one card to Done. You review the plan first.",
+        "caption": "The plan proposes moving one card to Done."
+      },
+      "ru": {
+        "title": ["В плане", "один шаг."],
+        "copy": "Агент просит перенести карточку в «Готово». Пока вы решаете, она остаётся на ревью.",
+        "caption": "Агент просит перенести карточку в «Готово»."
+      }
+    },
+    {
+      "id": "confirm",
+      "from": 264,
+      "chapter": 3,
+      "en": {
+        "title": ["You approve", "the move."],
+        "copy": "Your approval is valid once, for this exact plan.",
+        "caption": "The board admin approves the exact move."
+      },
+      "ru": {
+        "title": ["Решение", "за вами."],
+        "copy": "Согласование действует один раз и только для этого плана.",
+        "caption": "Администратор одобряет один перенос."
+      }
+    },
+    {
+      "id": "done",
+      "from": 360,
+      "chapter": 4,
+      "en": {
+        "title": ["Now it’s", "in Done."],
+        "copy": "The agent applies the approved move. Both checks stay with the card.",
+        "caption": "The agent moves the card to Done."
+      },
+      "ru": {
+        "title": ["Карточка", "в «Готово»."],
+        "copy": "Агент выполнил перенос. Обе отметки остались в карточке.",
+        "caption": "Агент переносит карточку в «Готово»."
+      }
+    },
+    {
+      "id": "run",
+      "from": 432,
+      "chapter": 4,
+      "en": {
+        "title": ["See exactly", "what changed."],
+        "copy": "Open Agents → Runs to see who moved the card and how.",
+        "caption": "Open Agents, then Runs, to check the command."
+      },
+      "ru": {
+        "title": ["Всё видно", "в журнале."],
+        "copy": "Откройте «Агенты» → «Запуски». Там видно, кто перенёс карточку и какой командой.",
+        "caption": "В «Агентах» откройте «Запуски», чтобы проверить команду."
+      }
+    }
+  ],
+  "recording": {
+    "durationInFrames": 54,
+    "en": [
+      0, 7, 8, 9, 10, 11, 12, 13, 19, 20, 21, 22, 25, 26, 27, 28, 29, 36, 37,
+      38, 42, 43, 44
+    ],
+    "ru": [
+      0, 7, 8, 9, 10, 11, 12, 13, 19, 20, 21, 22, 26, 27, 28, 29, 36, 37, 38,
+      39, 42, 43, 44
+    ]
+  }
+}

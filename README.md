@@ -1,6 +1,9 @@
 # Janosik
 
-A self-hosted **Kanban board for teams and AI agents**. Server mode provides accounts, shared boards, realtime sync and **board epics** with progress, subtasks and a detail view. The UI and API share one pure reducer and a command log; the installable PWA can reopen cached pages offline; the bundled MCP server lets compatible agents drive the same board through a scoped API key.
+A self-hosted Kanban board where people and AI agents work on the same tasks.
+Ask an agent to check a card, review the evidence and decide whether it can
+move the card to Done. Keep the discussion, the decision and the resulting
+change on the board.
 
 [![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -10,152 +13,186 @@ A self-hosted **Kanban board for teams and AI agents**. Server mode provides acc
 [![CI](https://github.com/VitalyTolstik/janosik/actions/workflows/ci.yml/badge.svg)](https://github.com/VitalyTolstik/janosik/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE)
 
-**Current release:** app **v0.3.0** · MCP **`@janosik/mcp` 0.6.0** · self-host image `ghcr.io/vitalytolstik/janosik`.
+[Install Janosik](#self-hosting-with-docker-production) ·
+[Connect an agent](#drive-it-from-an-ai-agent-mcp--skill) ·
+[Run from source](#quick-start) ·
+[English guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) ·
+[Документация](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/ru/docs)
 
-> Janosik runs in **server mode** in development and production. The UI applies edits optimistically, then sends them to the API as commands (`POST /boards/:id/commands`); the UI and API use the same `boardReducer`. Unit tests can exercise the reducer without an API. The PWA caches its app shell and assets, so previously loaded pages can reopen offline, but saving changes requires a server connection. Realtime updates use SSE and resume from `?since=` after a dropped connection. See [ROADMAP.md §7](./ROADMAP.md) for the architecture history.
+[![Release workspace with an epic, assigned cards and a review column](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/main/public/screens/board/en-board.webp)](https://github.com/VitalyTolstik/janosik-site/blob/main/public/screens/board/en-board.webp)
 
----
+## Documentation 1.0
 
-## Repository layout — the workspaces
+| I want to… | Start here |
+| --- | --- |
+| Run Janosik | [Self-hosting](./docs/SELF-HOSTING.md) · [Downloads](https://github.com/VitalyTolstik/janosik/releases) |
+| Connect an AI agent | [MCP server](./mcp/README.md) · [Janosik skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md) |
+| Build an integration | [OpenAPI contract](./contracts/openapi.yaml) · [User and administrator guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) |
 
-This is an **npm workspaces monorepo** with one root lockfile. `ui`, `shared` and `backend` make up the application; `brand`, `video`, `mcp` and `skills` support its design system, media and agent integrations; `e2e` holds the Playwright browser suite and its isolated Docker runner. Install dependencies once with `npm install` from the repository root.
+## What you can do
 
-| Workspace | npm name | What it is | How it runs |
-| --- | --- | --- | --- |
-| **`ui/`** | `@janosik/ui` | The **frontend**: the whole single-page app — board/calendar/table/watch views, drag & drop, card dialog, search, settings, i18n, PWA service worker, the login screen and the master panel. It talks to the backend over `fetch`. | Vite dev server (`npm run dev`, master panel at `/admin`) or static files from `ui/dist` (master panel at `/app/admin` in the self-host image) |
-| **`shared/`** | `@janosik/shared` | A **TypeScript library with no build step and no runtime of its own**: the domain model (`Board`/`Column`/`Card`/`Label`/`Epic`), the pure `boardReducer` (the single implementation of every board operation), its inverse for undo, command validation, export/import serialization, storage keys — plus the **typed API contracts** (user and admin DTOs). | Nothing to run. `ui` and `backend` import its `.ts` sources directly through aliases, so client and server literally share the same types and the same reducer logic |
-| **`backend/`** | `@janosik/backend` | The **server**: a NestJS API on PostgreSQL — auth (JWT + refresh rotation + argon2id), boards/members, the command log that persists UI actions, comments/activity, and the isolated master-admin contour (`/api/v1/admin/*`). | Node process (`npm run build:backend` + `npm run start -w backend`); dev DB via Docker Compose |
-| **`brand/`** | `@janosik/brand` | Shared brand assets and design tokens. | Imported by the UI. The documentation export includes a versioned subset. |
-| **`video/`** | `@janosik/video` | Remotion scenes and scripts for recording and rendering product clips. | `npm run studio -w video` or `npm run render -w video`. |
-| **`mcp/`** | `@janosik/mcp` | MCP server (87 tools in 16 groups) for boards, epics, cards, sessions, plans, approvals and runs, over stdio or Streamable HTTP, through scoped API keys. | `npm run dev -w mcp`, or use the published `@janosik/mcp` 0.6.0 package. |
+- **Plan a release.** Start with a blank board or an example. Group cards into
+  epics, assign work, add deadlines, link dependencies and record acceptance
+  checks. Switch between Board, Calendar, Table and Watch. Save recurring
+  filters in your browser and share a link such as `?cardKey=RW-001` or
+  `?epicKey=EP-1` with a board member.
+- **Collaborate.** Invite members, set roles, follow comments and mentions
+  through the inbox and control public read-only links. Set work-in-progress
+  limits and workflow conditions. English and Russian are built in.
+- **Delegate a task.** Give an agent a scoped API key. Watch its session,
+  review a proposed plan and approve or reject it in the browser. Inspect
+  the resulting run, check for conflicts before rollback and pause writes
+  when needed. [Launch checklist](./docs/agent-launch.md) ·
+  [Проверка агентов](./docs/agent-launch.ru.md).
+- **Operate your instance.** Manage accounts, limits and email in a separate
+  master console. Follow live connection metrics, inspect the audit trail
+  and correlate events in the [private journal](./docs/local-log-journal.md).
+  Keep [backups](./docs/runbooks.md) of PostgreSQL, uploads and the journal.
 
-Why `shared` matters: a board mutation is written **once** (in the reducer), executed in the browser for instant feedback and on the server when the command arrives — so a card can never move differently in the UI and in the database. The same applies to validation and to DTO types: change a field in `shared/src/admin.ts` and both sides fail to compile until they agree.
+## Self-hosting with Docker (production)
 
-```text
-janosik/                        # npm workspaces root (one package-lock.json)
-├─ ui/                          # @janosik/ui — the React PWA (see tree below)
-├─ shared/                      # @janosik/shared — the domain library
-│  └─ src/
-│     ├─ types/kanban.ts        # Board / Column / Card / Label / Epic + LIMITS
-│     ├─ store/
-│     │  ├─ board-reducer.ts    # the pure reducer — every board action
-│     │  ├─ invert.ts           # inverse actions for undo/redo
-│     │  ├─ validate.ts         # strict command validator (both sides)
-│     │  ├─ migrate.ts          # persisted-state migrations
-│     │  └─ seed-data.ts        # demo "Product Launch" board
-│     ├─ utils/                 # export/import envelope, limits, text, storage keys
-│     ├─ api.ts                 # user API DTOs (auth, boards, commands…)
-│     └─ admin.ts               # admin API DTOs (users, boards, cards, masters…)
-├─ backend/                     # @janosik/backend — the NestJS API
-│  ├─ prisma/                   # schema.prisma + versioned migrations
-│  ├─ src/                      # auth/ boards/ commands/ comments/ activity/
-│  │                            # admin/ users/ health/ config/ (+ shared → ../../shared/src)
-│  ├─ test/                     # Jest + Supertest e2e specs (real test DB)
-│  ├─ scripts/                  # admin-cli.cjs, migrate-test-db.cjs
-│  ├─ docker-compose.yml        # dev PostgreSQL 16 (janosik + janosik_test)
-│  └─ .env.example
-├─ brand/                       # @janosik/brand — shared brand assets and tokens
-├─ contracts/openapi.yaml      # canonical REST contract
-├─ video/                       # @janosik/video — product demo clips
-├─ mcp/                         # @janosik/mcp — the MCP server: the board as agent tools
-│  ├─ src/                      # client + 16 tool groups (87 tools), epics, sessions, toolset gating
-│  ├─ server.json               # MCP Registry metadata (published as io.github.vitalytolstik/janosik)
-│  └─ scripts/smoke.mjs         # live smoke test against a running instance
-├─ skills/janosik/              # workflow guidance for AI agents using the MCP tools
-│  ├─ SKILL.md                  #   the instructions a harness loads
-│  └─ references/               #   card/comment templates + lifecycle recipes
-├─ deploy/nginx.conf            # optional SPA fallback + /api proxy (single-image serving is built in)
-├─ Dockerfile                   # multi-stage: builds UI + API into one self-host image
-├─ docker-compose.yml           # self-host stack: app + postgres + redis
-├─ docker-entrypoint.sh         # runs `prisma migrate deploy`, then the API
-├─ .env.example                 # annotated environment for docker compose
-├─ SECURITY.md / CHANGELOG.md   # disclosure policy, release history
-├─ LICENSE / TRADEMARK.md       # AGPL-3.0 terms + brand/trademark policy
-├─ docs/SELF-HOSTING.md         # full self-hosting guide (TLS, backups, ops)
-├─ docs/INSTALL-BY-OS.md        # running it on macOS / Windows 11 / Linux
-├─ ROADMAP.md                   # project priorities, architecture decisions and task status
-├─ ROADMAP-DONE.md              # archive of closed tasks
-└─ AGENT.md                     # working agreement for AI agents/contributors
+Janosik runs in a browser and needs a running server. The Docker installation
+works on Linux, macOS (Intel and Apple Silicon), and Windows with Docker Desktop
+and WSL2. Docker downloads Linux `amd64` or `arm64` images. Use Compose or the installer below. GitHub source archives require a separate build.
+
+For a local trial on Linux, macOS or WSL with Docker, Compose, curl and OpenSSL
+installed, download and run the installer:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/VitalyTolstik/janosik/main/install.sh && bash install.sh
 ```
 
----
+It creates `janosik/.env` with unique secrets, starts the stack bound to
+`127.0.0.1:3210`, and prints the app URL. Set `JANOSIK_INSTALL_PORT` or
+`JANOSIK_INSTALL_DIR` before running the script to change the local port or
+directory. It pins the Compose file and image to the latest stable GitHub
+release and refuses to overwrite an existing configuration.
+The installer enables one-time account bootstrap without SMTP. On this fresh
+instance, open `/app/` and choose **Create account**. After setup, turn off
+`ALLOW_BOOTSTRAP_USER` and `ALLOW_REGISTRATION` in `.env` and run
+`docker compose up -d`. Installation requires a published stable release and image.
+For a public deployment use HTTPS and the production instructions below.
 
-## Highlights
+For a manual install, run `export RELEASE=TAG`, replacing `TAG` with a tag from
+[GitHub Releases](https://github.com/VitalyTolstik/janosik/releases).
+Use the matching Compose file, environment template and image. Configure HTTPS,
+`PUBLIC_ORIGIN`, secure cookies and the number of trusted proxy hops before
+exposing the app publicly.
+See [Self-hosting](./docs/SELF-HOSTING.md) and
+[OS-specific setup](./docs/INSTALL-BY-OS.md).
 
-- **Four board views** — Kanban, **Calendar** (drag deadlines, "unscheduled" panel, week/month, day panel), **Table** (sorting, inline editing, configurable columns) and **Watch** (a read-only status view with a live activity feed and 20/50/100-item pages).
-- **Board epics** — the **Backlog** holds epics in the same mixed row window as cards. Create an epic from the column footer, drag cards in or assign them from the card dialog, and see subtask progress on the collapsed tile. The epic detail shows status, owner, dates and every subtask across columns; edit, complete, reopen or soft-delete it without moving its cards. Epics survive export/import, support undo and SSE, appear in filters and the board-wide `Epics N` list, and are exposed over MCP and the master panel.
-- **Card density** — a `Simplify design` toggle switches every card to a compact one-line tile (title, label dots, blocked marker, checklist progress, priority and assignee) with far fewer elements; the full face stays one click away in the card dialog.
-- **Drag & drop** — move cards within/between columns and reorder columns (`@dnd-kit`), inline Trello-style "+" zones, keyboard sensor and drag overlay.
-- **Rich card content** — WYSIWYG description (MDXEditor) that is the card's document (up to 64k characters), checklists with progress badges (items up to 500 characters), due dates with overdue/soon badges, color/gradient covers, 14-color labels, and a machine-readable acceptance-criteria / definition-of-done contract that agents write over MCP and board members can edit in the card dialog.
-- **Attachments** — paste files into descriptions or add them directly; description uploads follow edits and undo/redo. Video uploads can be processed in the background for browser playback.
-- **Card & board archive** — Trello-style archiving with restore (WIP-aware), plus retention-based soft delete and a `Recently deleted` restore view; board archive with admin restore.
-- **Multi-boards** — switcher, create (blank, from a template or an example board), rename/archive/delete, deep links `/board/:id`, global search across boards with snippets.
-- **Search & filters** — by title/description/labels/epic, label ANY/ALL matching, due status, creation date; hotkeys `/` and `Ctrl/Cmd+K`, match counter.
-- **WIP limits** — per-column caps with counters, blocked composers/drags and toasts.
-- **Activity feed** — per-card event history covering every board action, with relative timestamps and an "Agent" badge on entries an agent's API token caused.
-- **Keyboard-first** — shortcut palette (`?`), `j/k` cursor navigation, `n`/`c` composers, `e`/`Enter` edit.
-- **Undo / redo** — 50-step history with coalescing, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl+Y`, header buttons.
-- **PWA** — installable (manifest + icons). The service worker caches the app shell and hashed assets, so previously loaded pages can reopen offline. Writes still need the API: if it is unreachable, an optimistic edit rolls back with a message. There is no persistent outbox yet, so reloading discards unsynced changes; previously loaded data remains available offline.
-- **Server mode** — sign in to work with boards stored in PostgreSQL. The UI applies edits optimistically and sends each one through the command log (`POST /boards/:id/commands`); rejected edits roll back with a message. Per-entity version checks protect typed text from a stale undo. A request already in flight can finish during a reload. The no-API local-only mode is used by unit tests; development and production builds require the API.
-- **Realtime** — a `GET /boards/:id/events` SSE stream carries every committed command (`{type, seq, action, actorId}`) and the client replays foreign actions through the very same reducer. Edits appear in other browsers with no reload; a dropped stream resumes exactly where it stopped (`?since=`) and window focus remains the fallback. Your own commands are never applied twice, and a stale undo still refuses to clobber someone else's text.
-- **Shared boards** — a **Members (N)** dialog in the header: admins invite by email, switch roles (`ADMIN`/`MEMBER`/`VIEWER`), bound a viewer's access with an expiry date ("access expired" badge) and remove members — the last admin can never be demoted or removed. Invitations are **opt-in**: the invitee gets a badge on the header bell and accepts or declines there; nothing is shared until they accept. Everyone else sees the same member list read-only, and a `VIEWER` gets a genuinely read-only board: no drag, no composers, no menus, no inline editors, a read-only card dialog — while the server independently answers 403 to every mutation.
-- **Personal inbox** — the header bell and the full `/inbox` page share one attention queue with All, Mentions, Invitations, Approvals and System tabs. Only explicit `@` mentions from comments notify; rows show the actor, card, board and an `@You` excerpt, and lifecycle tags for deleted cards or archived boards. Invitations are decisions (accept/decline) rather than read/unread rows, approval decisions stay in **Agents → Attention**, and `Account → Profile` separates attention e-mail, mention e-mail and scheduled digests. The bell and `/inbox` subscribe to a session-only `GET /users/me/events` SSE stream with a focus/30-second snapshot fallback.
-- **Master panel** — a separate `/app/admin` area for the platform operator: metrics, all users and boards, board epics with progress/health and safe cleanup, command log, audit trail and moderation (block a user and their sessions die instantly, revoke API tokens, archive/soft-delete a board, create accounts with a one-time password). Master accounts live outside the user table, have their own login, cookie and JWT audience, and are created only by the server CLI (`npm run admin:create -w backend`); `OWNER` can add more masters, `OPERATOR` cannot. Panel tables are **schema-first**: columns are named after Prisma fields (`Board.id`, `BoardMember.userId`, `Card.columnId`, `Comment.authorId`, …), foreign keys are shown as copyable IDs (title/email only as a caption) and search matches those IDs — a row can be traced to its parents even when names are not unique.
-- **AI agents (MCP + skill)** — `@janosik/mcp` 0.6.0 gives compatible clients (Claude, Cursor, VS Code, opencode and Codex) 87 tools in 16 groups through a personal API key: boards, epics, cards, checklists, comments, plans, approvals, runs, agent sessions and more. The same package ships a shared Streamable HTTP gateway for agent fleets, and operators can require a live agent session for API-token writes. The `janosik` skill provides workflow guidance: claim a card under a temporary lease, keep its description, checklist and comments structured, check the workflow gates and return blocked work with evidence. Keys can be scoped to one board, made read-only and rate-limited. Commands retain actor attribution, history and undo. See [Drive it from an AI agent](#drive-it-from-an-ai-agent-mcp--skill).
-- **Performance & scale** — the board read model serves a summary plus paged card detail with ETag/304 and gzip/Brotli, an aggregate cache absorbs repeated reads, the Backlog virtualizes mixed epic/card rows, and the editor and calendar load on demand. For larger installations, `docker-compose.scale.yml` runs 2–4 API replicas behind the bundled nginx/Caddy overlays with SSE resume and shared Redis budgets. Performance measurements and their test conditions are recorded in [docs/PERF-BASELINE.md](./docs/PERF-BASELINE.md).
-- **Data safety** — debounced saves, JSON export/import (25 MB import/export envelope, 10 MB command bodies), automatic local backups in the no-API build (20 snapshots, rotated; server mode deliberately does not create backups), self-service export/delete, error boundary + toasts, input/collection limits everywhere.
-- **Themes & polish** — dark/light with no-flash preflight, four board backgrounds, adjustable column glass, `prefers-reduced-motion`, custom scrollbars.
-- **Accessibility & touch** — a 14px body scale across board, card, admin and account surfaces; 44px touch targets; visible focus rings and keyboard access to board and epic tiles, menus and dialogs; axe-checked layouts at 390/768/1024/1440 in light and dark.
-- **i18n** — English & Russian with type-safe keys and pluralization; 12h/24h time format toggle.
-- **Brand** — Space Grotesk wordmark (self-hosted) + animated "Перо Яношика" feather logo.
+```bash
+: "${RELEASE:?Set RELEASE to a published tag}"
+set -e
+umask 077
+mkdir janosik-trial
+cd janosik-trial
+curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
+curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
+printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
+```
 
----
+Edit `.env` before continuing. Set `JWT_SECRET` to the output of
+`openssl rand -hex 32`, choose a unique `POSTGRES_PASSWORD` and set
+`PUBLIC_ORIGIN` to the public address. Keep `COOKIE_SECURE=true` behind HTTPS.
+Only use `false` for a local HTTP trial. Set `APP_BIND_ADDRESS=127.0.0.1`
+for local use or a reverse proxy running directly on this host. Otherwise
+Compose publishes the app on all interfaces by default.
+The app applies migrations on startup.
 
-## Tech stack
+```bash
+docker compose up -d --wait
+```
 
-| Layer | Choice |
-| --- | --- |
-| UI | React 18, TypeScript 5.9 (strict) |
-| Build | Vite 8 (Rolldown), Tailwind CSS v4 (CSS-first, `@theme inline`) |
-| Components | Base UI + Radix primitives (dialog, dropdown, popover, tooltip, context menu, slot); local shadcn-style wrappers |
-| Rich text | `@mdxeditor/editor` (WYSIWYG description, hardened import pipeline) |
-| Drag & drop | `@dnd-kit/core` + `@dnd-kit/sortable` (board), native HTML5 DnD (calendar) |
-| Calendar | `react-day-picker` (lazy-loaded, locale on demand), `date-fns` |
-| State | React `useReducer` (pure reducer in `shared`, 50+ actions) + context, command log and optimistic server sync |
-| Router | `react-router-dom` (`BrowserRouter`, `/board/:id`, `?card=` deep links; SPA-fallback: `deploy/nginx.conf`) |
-| PWA | Hand-rolled service worker + web manifest (zero extra deps) |
-| i18n | `i18next`, `react-i18next`, `i18next-browser-languagedetector` |
-| Fonts | `@fontsource/space-grotesk` (self-hosted, no CDN) |
-| Shared | `@janosik/shared` — domain model, reducer + inverse, validation, DTO contracts (imported as TS source, no build step) |
-| Backend | NestJS 11, Prisma 6, PostgreSQL 16, JWT (`@nestjs/jwt`) + refresh rotation, argon2id, helmet, rate limiting |
-| Tests | Vitest + React Testing Library (UI, shared, brand and MCP); Jest + Supertest (backend unit and API end-to-end tests against PostgreSQL); Playwright + Google Chrome for the browser suite |
-| Agent protocol | MCP over stdio or Streamable HTTP (`@janosik/mcp` 0.6.0, 87 tools in 16 groups) |
+Without SMTP or bootstrap, create a **master (platform admin)** account first:
 
-Browser E2E uses Playwright with Google Chrome and an isolated self-host stack,
-split across eight application shards with separate admin, no-mail and security checks. See
-[e2e/README.md](./e2e/README.md) for setup and commands.
+```bash
+docker compose exec app node /app/backend/scripts/admin-cli.cjs create --email me@example.com
+# (hidden password prompt; the first master becomes OWNER)
+docker compose exec app node /app/backend/scripts/admin-cli.cjs list
+# then sign in at PUBLIC_ORIGIN/app/admin
+```
 
----
+In the master panel, choose **Users → Create user**. Open the user's details
+and **Verify email** for an address you control. Sign in with that board
+account at `PUBLIC_ORIGIN/app/` (by default `http://localhost:3000/app/`).
+For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
+`docker compose up -d`. [First-run guide](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel)
+
+This guide describes the Compose file in this checkout. The installer uses
+the latest stable release. In the installation directory, run
+`docker compose config --services`. If it does not list `log-journal`, follow
+`docs/SELF-HOSTING.md` from the installed tag for scaling, backups and
+upgrades. Check that the `app` service passes `DOCS_BASE_URL` before setting
+an external help URL. Use the image, Compose files and instructions from
+one revision.
+
+For the four-service stack, rehearse a restore of the database, uploads and journal before upgrading.
+Follow the [upgrade procedure](./docs/runbooks.md#upgrade). Prepare the target
+release as `compose.next.yml` and set `JANOSIK_TAG` in `.env.next`. Keep the
+running configuration intact until you have verified the final backup.
+Janosik does not schedule or verify server backups.
+
+### Configuration in the current source
+
+See [the annotated settings](./.env.example) for the full list and [scaling guide](./docs/SELF-HOSTING.md#scaling-streams-and-multiple-nodes) for multiple replicas.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `JWT_SECRET` | — (required) | Access-token signing secret; `openssl rand -hex 32` |
+| `DOCS_BASE_URL` | empty | Optional HTTPS site root for help links |
+| `PUBLIC_ORIGIN` | `http://localhost:3000` | Public URL users open; builds OAuth callbacks |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `janosik` / — / `janosik` | Database credentials |
+| `COOKIE_SECURE` | `true` | `Secure` cookie flag. Keep `true` behind HTTPS (the API refuses to boot on HTTP in production); set `false` only for a plain-HTTP trial. |
+| `ALLOW_REGISTRATION` | `true` | Allow password sign-up when SMTP or one-time bootstrap is available. Set `false` for a private instance. |
+| `ALLOW_BOOTSTRAP_USER` | `false` | One-time first-account bootstrap without SMTP; inert after the first user. The local installer enables it. |
+| `TRUST_PROXY` | `0` | Reverse-proxy hops (set `1` behind nginx/Caddy/Traefik) |
+| `SMTP_*` | unset | Outgoing email. Configure SMTP here or in the master panel. Verification codes stay out of server logs. |
+| `PURGE_AFTER_DAYS` | `30` | Retention for the hourly soft-delete sweep |
+| `AUDIT_RETENTION_DAYS` | `365` | Retention for the master audit trail (separate, longer window) |
+| `DB_CONNECTION_LIMIT` | `10` | Prisma pool size per API process (keeps replicas under `max_connections`) |
+| `SLOW_QUERY_MS` | `200` | Log Prisma queries slower than this (0 = off) |
+| `POSTGRES_SHARED_BUFFERS` | `256MB` | Postgres `shared_buffers` for the bundled container |
+| `POSTGRES_WORK_MEM` | `8MB` | Postgres `work_mem` for the bundled container |
+| `POSTGRES_MAX_CONNECTIONS` | `100` | Postgres `max_connections` for the bundled container |
+
+### Optional documentation
+
+The image built from this checkout redirects `/` to `/app/`. It works without a marketing site.
+Set `DOCS_BASE_URL` to an external HTTPS site root in the installation's `.env`
+and recreate the app service to enable help links. Clear it to hide them.
+For backup and recovery keep the [local runbook](./docs/runbooks.md) with the release.
 
 ## Quick start
 
-**Prerequisites:** Node.js **22.17+** — the repo pins **24** via `.nvmrc` (`nvm use`), and that is what CI runs. npm. Docker for server mode (PostgreSQL/Redis).
+Use Node.js **24** (pinned in `.nvmrc`), npm and Docker Compose v2. Run the following in a fresh checkout.
 
 > Per-OS walkthroughs (macOS, Windows 11, Linux) — both Docker and from-source, with the OS-specific gotchas — live in **[docs/INSTALL-BY-OS.md](./docs/INSTALL-BY-OS.md)**.
 
 ### Server mode (accounts + PostgreSQL)
 
-The dev UI is **always in server mode**: it calls `/api/v1` (Vite proxies it to `:3000`), so you get a **sign-in screen** and `npm run dev` alone does not show a board. Bring the database and API up first:
+Vite proxies `/api/v1` to port 3000. Start the database and API before opening the sign-in screen.
 
 ```bash
+npm ci
+
 # 1. Configure the API FIRST — the dev compose file reads POSTGRES_* from
 #    backend/.env, so it must exist before `docker compose up`.
-cp backend/.env.example backend/.env
-#    set JWT_SECRET (openssl rand -hex 32); DATABASE_URL/TEST_DATABASE_URL
-#    already point at the container.
+test -e backend/.env || (umask 077 && cp backend/.env.example backend/.env)
+```
+
+Set `JWT_SECRET` in `backend/.env` to the output of `openssl rand -hex 32`.
+Use the separate development and test databases from `backend/.env.example`.
+The local Compose stack creates `janosik_test` on a fresh PostgreSQL volume.
+Before running backend tests, [check the test environment](./CONTRIBUTING.md#before-you-push).
+Use `NODE_ENV=test`. The shell and backend environment files must agree on a
+disposable `TEST_DATABASE_URL` separate from `DATABASE_URL`. A missing test URL
+or a mode override can cause the suite to delete application data.
+
+```bash
 
 # 2. Start the dev database (container `janosik-postgres`, port 5433)
-docker compose --env-file backend/.env -f backend/docker-compose.yml up -d
+docker compose --env-file backend/.env -f backend/docker-compose.yml up -d --wait
 
 # 3. Apply migrations and build + start the API (port 3000)
 npm run prisma:deploy -w backend
@@ -180,15 +217,6 @@ first master. Sign in at `http://localhost:5173/admin` (the Vite dev URL), go to
 an address you control. Then sign in with the board account at
 `http://localhost:5173/`.
 
-> **Local-only / no-API build.** The app can also render with no backend — that is the in-browser mode the **unit tests** use (`MODE=test`), with the seeded "Product Launch" board in `localStorage`. The `npm run dev` / `npm run build` builds are **not** that mode: they always talk to the API and show the login screen, so "just look at the demo board, no login" is not available from the dev server.
-
-### Optional documentation (unreleased)
-
-The self-host image redirects `/` to `/app/`. It works without a marketing site.
-Set `DOCS_BASE_URL` to an external HTTPS site root in the installation's `.env`
-and recreate the app service to enable help links. Clear it to hide them.
-For backup and recovery keep the [local runbook](./docs/runbooks.md) with the release.
-
 ### Enabling outgoing email for self-service signup
 
 **Email delivery is off by default.** The API can start without SMTP.
@@ -196,7 +224,7 @@ For self-service password signup, configure email in the
 master panel or through the `SMTP_*` environment variables. A local install
 with one-time bootstrap enabled can create its first board account without SMTP.
 
-To send mail, open **Settings → Email** in the master panel
+To send mail, open **Settings → Email service** in the master panel
 (`/app/admin/settings?tab=email` on the self-host image), pick a preset, enter
 the credentials, enable delivery and send a test email. This requires an owner
 master account.
@@ -205,134 +233,26 @@ master account.
 - **Brevo / SendGrid** — transactional email services. SendGrid uses `apikey` as the username and your API key as the password.
 - **Custom SMTP** — any host / port / TLS.
 
-**Trying it out locally (Mailpit).** The **Mailpit (sandbox)** preset sends email to a local catcher and needs no credentials. Messages appear in its web inbox instead of being sent to a real address. Start it, then open the inbox:
+**Trying it out locally (Mailpit).** When the API runs directly on the host,
+the **Mailpit (sandbox)** preset sends test mail to `localhost:1025` without
+credentials. Inside a container, `localhost` points to the container itself.
+For local development, start Mailpit and open its web inbox.
 
 ```bash
-docker run -d --name janosik-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit
+docker run -d --name janosik-mailpit --restart unless-stopped -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
 # open http://localhost:8025, or click "Open the inbox" in the panel
 ```
 
-### Self-hosting with Docker (production)
-
-Janosik runs in a browser and needs a running server. The Docker installation
-works on Linux, macOS (Intel and Apple Silicon), and Windows with Docker Desktop
-and WSL2. It downloads Linux `amd64` or `arm64` images; there is no standalone
-Windows `.exe` or macOS `.dmg` installer. GitHub release source archives are
-source code, not installers. Version v0.2.0 was tested on WSL and in Linux CI on
-both architectures; it has not been separately tested on a physical Mac.
-
-For a local trial on Linux, macOS or WSL with Docker, Compose, curl and OpenSSL
-installed, download and run the installer:
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/VitalyTolstik/janosik/main/install.sh && bash install.sh
-```
-
-It creates `janosik/.env` with unique secrets, starts the stack bound to
-`127.0.0.1:3210`, and prints the app URL. Set `JANOSIK_INSTALL_PORT` or
-`JANOSIK_INSTALL_DIR` before running the script to change the local port or
-directory. It pins the Compose file and image to the latest stable GitHub
-release and refuses to overwrite an existing configuration.
-The installer enables one-time account bootstrap without SMTP. On this fresh
-instance, open `/app/` and choose **Create account**. After setup, turn off
-`ALLOW_BOOTSTRAP_USER` and `ALLOW_REGISTRATION` in `.env` and run
-`docker compose up -d`. Installation requires a published stable release and image.
-For a public deployment use HTTPS and the production instructions below.
-
-The fastest way to run Janosik is the prebuilt image: one container serves the
-**whole app** (API under `/api/v1` + the built SPA), next to PostgreSQL and
-Redis. No separate web server or proxy config — SSE and cookies work on a
-single origin.
-
-```bash
-# 1. Grab the compose file and the env template
-RELEASE=v0.3.0
-curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
-curl -fsSLo .env "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/.env.example"
-printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
-
-# 2. Edit .env — at minimum JWT_SECRET and PUBLIC_ORIGIN:
-#    JWT_SECRET=$(openssl rand -hex 32), POSTGRES_PASSWORD=<strong password>
-#    For this plain-HTTP quickstart also set COOKIE_SECURE=false (the safe
-#    default is true; over HTTP the API refuses to boot rather than drop the
-#    refresh cookie). Behind HTTPS keep it true.
-
-# 3. Bring it up (migrations run automatically on boot)
-docker compose up -d
-```
-
-Without SMTP or bootstrap, create a **master (platform admin)** account first:
-
-```bash
-docker compose exec app node /app/backend/scripts/admin-cli.cjs create --email me@example.com
-# (hidden password prompt; the first master becomes OWNER)
-docker compose exec app node /app/backend/scripts/admin-cli.cjs list
-# then sign in at PUBLIC_ORIGIN/app/admin
-```
-
-In the master panel, choose **Users → Create user**. Open the user's details
-and **Verify email** for an address you control. Sign in with that board
-account at `PUBLIC_ORIGIN/app/` (by default `http://localhost:3000/app/`).
-For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
-`docker compose up -d`. [First-run guide](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel)
-
-Before an upgrade, take a consistent database and uploads backup and test
-restoration. See the [operations runbook](./docs/runbooks.md)
-for the full procedure and rollback; migrations run when the app starts.
-
-For an installer-created instance, check the release notes and change
-`JANOSIK_TAG` in `janosik/.env` to the desired release before pulling. When a
-release changes the Compose file, update it from that same release as well.
-Back up the database, uploads, and `.env` before upgrading. Janosik does not
-schedule or verify server backups.
-
-Environment variables (see `.env.example` for the full annotated list):
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `JWT_SECRET` | — (required) | Access-token signing secret; `openssl rand -hex 32` |
-| `DOCS_BASE_URL` | empty | Optional HTTPS site root for help links |
-| `PUBLIC_ORIGIN` | `http://localhost:3000` | Public URL users open; builds OAuth callbacks |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `janosik` / — / `janosik` | Database credentials |
-| `COOKIE_SECURE` | `true` | `Secure` cookie flag. Keep `true` behind HTTPS (the API refuses to boot on HTTP in production); set `false` only for a plain-HTTP trial. |
-| `ALLOW_REGISTRATION` | `true` | Allow password sign-up when SMTP or one-time bootstrap is available. Set `false` for a private instance. |
-| `ALLOW_BOOTSTRAP_USER` | `false` | One-time first-account bootstrap without SMTP; inert after the first user. The local installer enables it. |
-| `TRUST_PROXY` | `0` | Reverse-proxy hops (set `1` behind nginx/Caddy/Traefik) |
-| `SMTP_*` | unset | Outgoing email. Configure SMTP here or in the master panel. Verification codes stay out of server logs. |
-| `PURGE_AFTER_DAYS` | `30` | Retention for the hourly soft-delete sweep |
-| `AUDIT_RETENTION_DAYS` | `365` | Retention for the master audit trail (separate, longer window) |
-| `DB_CONNECTION_LIMIT` | `10` | Prisma pool size per API process (keeps replicas under `max_connections`) |
-| `SLOW_QUERY_MS` | `200` | Log Prisma queries slower than this (0 = off) |
-| `POSTGRES_SHARED_BUFFERS` | `256MB` | Postgres `shared_buffers` for the bundled container |
-| `POSTGRES_WORK_MEM` | `8MB` | Postgres `work_mem` for the bundled container |
-| `POSTGRES_MAX_CONNECTIONS` | `100` | Postgres `max_connections` for the bundled container |
-
-To build the image from a checkout instead of pulling, uncomment `build: .`
-in `docker-compose.yml`. For a TLS-terminating proxy in front, keep
-`PUBLIC_ORIGIN=https://…`, set `COOKIE_SECURE=true` and `TRUST_PROXY=1`.
-
-For 2–4 API replicas behind the bundled nginx/Caddy proxy, use the optional
-`docker-compose.scale.yml` overlay; sizing, rollout and the rollback to one
-replica are in [Scaling](./docs/SELF-HOSTING.md#scaling-streams-and-multiple-nodes).
-
-**Agent launch** — [administrator and agent developer scenarios, launch checklist
-and upgrade notes](./docs/agent-launch.md)
-([на русском](./docs/agent-launch.ru.md)).
-The [runbook](./docs/runbooks.md) covers backup, isolated
-restore drills and upgrade rollback.
-
-**Full guide** — TLS setup (Caddy/nginx/Traefik), backups & restore, the
-environment reference and troubleshooting: **[docs/SELF-HOSTING.md](./docs/SELF-HOSTING.md)**.
-
----
-
 ## Master panel (platform admin)
 
-Regular accounts are **not** admins — the panel at **`/app/admin`** belongs to the platform operator (the "master"), and there is deliberately no HTTP endpoint that can create a master: registration always creates a regular user, and no request can grant master rights. Masters live in their own table with their own login, cookie and JWT audience, so a user session can never open `/app/admin` (and a master token never works on user routes).
+The master console has its own accounts and sessions. Use `/app/admin`
+on the self-hosted image, or `/admin` on the Vite development server.
+Creating a board account cannot grant master privileges. Bootstrap the
+first owner from the CLI. Owners can manage other masters in the console.
 
 ### Creating a master account (`admin:create`)
 
-The CLI is the only door: registration always creates regular users, and no API call can grant master rights. Run the commands from the repository root, with backend dependencies installed and `backend/.env` present (its `DATABASE_URL` must point at the same database the API uses).
+Run the commands from the repository root, with backend dependencies installed and `backend/.env` present (its `DATABASE_URL` must point at the same database the API uses).
 
 ```bash
 # 1. Interactive (recommended) — the password is typed at a hidden prompt
@@ -372,212 +292,73 @@ Rules worth knowing:
 - **Role**: the **first** master in an empty database becomes `OWNER` automatically; every later CLI master is `OPERATOR` unless `--owner` is passed. Owners can add/block/reset masters right in the panel (**Masters** page); operators have full data access but cannot manage masters, so a stolen operator session cannot escalate.
 - **Email** is required and normalized to lowercase; creating a duplicate fails with a hint to use `admin:passwd`.
 - **Audit**: every create/re-key writes an `AdminAuditLog` row (`via: "cli"`), visible on the panel's **Audit** page.
-- Sign in at `http://localhost:5173/admin` (dev) or `https://your-host/app/admin` (self-hosted). Sign-out sits in the top-right corner.
-- What you get there: metrics with 14-day sparklines plus a runtime card (version, uptime, DB latency), all users (search, filter, create with a one-time password, block → sessions die instantly, revoke API tokens), all boards (create for an owner, archive/restore, soft-delete), all cards and comments (search + moderation), active sessions and personal API tokens (scoped to a board, read-only or rate-limited) with per-row revoke, the cross-board command log, and the audit trail of every master action. Tables follow the database schema (see Highlights) and search matches foreign-key IDs. The board content editor (`/app/admin/boards/:id/content`) creates and renames columns and cards **through the command log on behalf of the board owner**, so the board UI stays consistent.
-- Hardening that ships with it: argon2id hashes, 5-failed-login lockout (15 min) plus rate limiting, per-entity refresh rotation with reuse detection, response shapes that never include password/token hashes, and an audit row for every login attempt and mutation.
-
----
 
 ## Drive it from an AI agent (MCP + skill)
 
-Janosik lets AI agents and people work on shared boards. The MCP server provides
-the tools; the skill describes a consistent workflow for using them:
+1. Under **Account → API keys**, create a key for one agent on one board.
+   Use Observer for a read-only summary, Worker for ordinary updates, Reviewer
+   for entering Done or Admin for board administration. The owner's board
+   role, read-only setting, workflow and approval rules still apply. Set an
+   expiry. Keep the key in the client's secret store.
+2. Run `npm run build:mcp` from a checkout with dependencies installed.
+   Configure a stdio client to launch `node` with the absolute path to
+   `mcp/dist/index.js`. Set `JANOSIK_URL` to the instance origin, for example
+   `http://localhost:3210`, `JANOSIK_APP_BASE=/app` for the self-hosted UI
+   and `JANOSIK_TOKEN` to the key. For Vite, use the API origin
+   `http://localhost:3000`, `JANOSIK_PUBLIC_ORIGIN=http://localhost:5173`
+   and an empty app base. [Client examples and HTTP gateway](./mcp/README.md).
+3. Install the entire [janosik skill folder](./skills/janosik/README.md),
+   including its references. Ask the agent to read the card first.
 
-- **`@janosik/mcp` 0.6.0 — the tools.** An MCP server (87 tools across 16
-  groups) for boards, **epics**, columns, cards, labels, checklists, links,
-  comments, activity, attachments, agent sessions, approvals, plans and run
-  inspection. Optional toolsets add members, share links and account identity.
-  Any compatible MCP client can connect with a personal API key (`jnk_…`)
-  whose scope preset decides what it may read and write. Writes use the same
-  command log as the UI, so they can be undone and stream live to other board
-  members. The same package ships `janosik-mcp-http`, a shared Streamable HTTP
-  gateway for agent fleets.
-- **`skills/janosik` — workflow guidance.** It tells the agent to read before
-  writing, start and heartbeat an agent session, claim a card under a
-  time-limited lease, keep its description, checklist and comments structured,
-  use reserved `agent:*` labels, check the configured workflow before a move,
-  and return blocked work with evidence instead of marking it Done.
+> Read RW-001. Summarize the acceptance criteria. Once authorized, check the
+> sign-up form, record test results and move the card to Code review. Leave
+> the final decision to the board administrator.
 
-### 1. Get an API key
+The [skill](./skills/janosik/SKILL.md) describes how to start a session, claim
+work, heartbeat, check the workflow and hand off a task. If a move needs
+approval, inspect the exact plan in **Agents**. Approval authorizes that plan.
+The agent must apply it and verify the resulting card. Check **Runs** for the
+result. A board administrator can review rollback conflicts in the browser.
+MCP writes do not enter a browser's local undo history.
 
-In the app: **Account → API keys → create** (starts with `jnk_`). Give each
-agent its **own user account and key**, so the activity feed shows who did what
-and revoking one key stops one agent. A key can be scoped when you create it:
-restrict it to a single board, make it **read-only** (writes answer `403
-pat_read_only`), while session start/heartbeat/end and revert preview remain
-available to observers, and give it its own requests-per-minute budget (over budget
-answers `429`) — a board-scoped, read-only key is the least-privilege choice for
-an agent.
+## Repository layout
 
-### 2. Add the MCP server
+Install once at the root with `npm ci`. The workspaces share a lockfile.
 
-```json
-{
-  "mcpServers": {
-    "janosik": {
-      "command": "npx",
-      "args": ["-y", "@janosik/mcp"],
-      "env": {
-        "JANOSIK_URL": "https://boards.example.com",
-        "JANOSIK_TOKEN": "jnk_…"
-      }
-    }
-  }
-}
-```
-
-Works in Claude Desktop/Code, Cursor, VS Code, opencode and Codex. For a
-swarm of agents on one host, the package also ships a **separate Streamable
-HTTP gateway** (`janosik-mcp-http`): one process serves many sessions, each
-binding its own `Authorization: Bearer jnk_…`, so 500 agents do not spawn 500
-Node processes. Initialize is gated locally per IP/token (per-key cap
-`min(50, MAX_SESSIONS)` by default) before the API; raise API `THROTTLE_LIMIT`
-for a large first-time
-swarm. Sessions live in gateway memory, so a restart drops them and replicas
-need session affinity; limits and the SSE/proxy setup are in
-[mcp/README.md](./mcp/README.md#shared-streamable-http-gateway). Start it with
-`docker compose --profile mcp up -d`.
-`JANOSIK_APP_BASE` is only needed when the app is not at the site root (e.g.
-`/app`). By default the server registers the board-work and agent-session
-tools; member, share and account-identity tools are opt-in
-(`JANOSIK_MCP_TOOLSETS`), and attachment upload/download stays off until you set
-`JANOSIK_MCP_ALLOW_FS=1`. An API key carries an owner-editable scope preset
-(`observer`, `worker`, `reviewer`, `admin`) and an optional `trustedCi` flag;
-destructive actions need a human approval unless the key is trusted CI.
-
-**Agent sessions.** Before the first write, call `janosik_start_session` on the
-target board and keep using the same MCP connection; send
-`janosik_heartbeat` with the current card and progress about once a minute, and
-finish with `janosik_end_session`. Operators can require a live session for
-API-token board writes with `AGENT_REQUIRE_SESSION=true`. The MCP client
-explains how to recover from `agent_session_required` (start on that board) and
-`agent_session_stale` (heartbeat and retry), while reads and plan previews stay
-available.
-
-### 3. Add the skill
-
-Drop `skills/janosik/` into your harness's skills directory — Claude Code:
-`~/.claude/skills/`, opencode: `~/.config/opencode/skills/`, agent-compatible
-harnesses: `~/.agents/skills/`. Details in
-[skills/janosik/README.md](./skills/janosik/README.md). The skill needs no
-configuration; it provides Janosik-specific guidance for working with cards.
-
-### What the agent does with it
-
-The agent claims a card under an **atomic lease** (`janosik_claim_card`, released with
-`janosik_release_card`): the server refuses a claim while another member still
-holds a live lease, and the lease expires automatically if an agent stops
-responding. For a multi-card feature it can create an epic with
-`janosik_create_epic`, attach each card through `epicId`, read the epic's
-progress with `janosik_get_board` and complete it with `janosik_update_epic`.
-It comments as it goes, fills the description and checklist, moves
-it **In Progress → Review → Done**, and on a bug moves it **back** (to Bugs /
-In Progress) with a comment describing the defect — so a reviewer sees the card
-travel forward, back and forward again, with a reason at every turn. That
-backward move plus the comment is the audit trail.
-
-The skill asks the agent to leave a card another agent can continue without
-prior context: description
-sections (`Why` / `Scope` / `Acceptance criteria` / `Out of scope` / `Verify`),
-a `Definition of Done` checklist, and typed comments (a structured `kind`:
-`status` / `question` / `blocker` / `evidence` / `handoff`) so the thread is
-machine-readable and filterable. It can also write the card's task contract
-(`janosik_set_card_task_spec` sets `acceptanceCriteria` + `definitionOfDone`);
-the card dialog shows that contract, and a board ADMIN or MEMBER can edit or
-clear it there. The agent can tag cards with the reserved
-`agent:blocked` / `agent:needs-human` / `agent:verified` labels. Every command
-records whether a person or an agent caused it, so an agent's entries carry an
-"Agent" badge in the card history.
-
-Full guide in-repo: [mcp/README.md](./mcp/README.md) and
-[skills/janosik/SKILL.md](./skills/janosik/SKILL.md).
-
-The HTTP contract behind both MCP and the UI is published as an
-[OpenAPI 3.1 document](./contracts/openapi.yaml); it covers the agent-control
-surface and the core board write path, and lists the stable error codes and
-headers. Set the OpenAPI host to the target installation before authorizing a client.
-
----
-
-## Scripts
-
-Root scripts cover the npm workspaces:
-
-| Command | What it does |
+| Path | Responsibility |
 | --- | --- |
-| `npm run dev` | UI dev server (`npm run dev -w ui`; default port 5173, proxies `/api` to `:3000`) |
-| `npm run docs:export -- /tmp/janosik-snapshot` | Export a versioned, checksummed documentation snapshot into a new directory |
-| `npm run build:mcp` | Build the MCP server (`mcp/dist`) |
-| `npm run build` | Type-check + build the UI (`ui/dist`) |
-| `npm run build:backend` | Prisma generate + compile the API (`backend/dist`) |
-| `npm run preview` | Serve the built UI locally |
-| `npm test` | Vitest suites for UI, shared, brand and MCP (not backend) |
-| `npm run test:backend` | Backend Jest unit + e2e (e2e creates/migrates `janosik_test` first) |
-| `npm run openapi:check` | Validate the public OpenAPI 3.1 contract and its operation ids/refs |
-| `npm run openapi:test` | Negative tests for the OpenAPI validator |
-| `npm run test:e2e` | Playwright against configured running servers; see [e2e/README.md](./e2e/README.md) for the isolated Docker runner |
-| `npm run test:coverage` | Vitest coverage for UI, shared and brand |
-| `npm run lint` | ESLint in the seven application and tooling workspaces |
-| `npm run format` / `format:check` | Prettier write / verify (repo-wide) |
-| `npm run size` | size-limit budgets for the UI bundle (entry, lazy chunks, admin chunk) |
+| [ui](./ui) | React, Vite and Tailwind PWA. Board workspace and master console. |
+| [shared](./shared) | Pure board reducer, validation, inverse commands, import/export and API types. |
+| [backend](./backend) | NestJS, Prisma, PostgreSQL, authentication, event streams and background jobs. |
+| [mcp](./mcp) | MCP tools over stdio and Streamable HTTP. |
+| [brand](./brand) | Tokens, icons and shared assets. |
+| [video](./video/README.md) | Recording and editing tools for demo media. |
+| [e2e](./e2e/README.md) | Playwright and isolated Docker test stacks. |
 
-Workspace-specific extras worth knowing:
+The standalone [log-journal](./log-journal) service stores rotating SQLite
+segments on a private network. The current [Compose stack](./docker-compose.yml)
+runs it alongside the app, PostgreSQL and Redis. Use `--profile mcp` to include
+the optional HTTP gateway. The static website builds separately.
 
-| Command | What it does |
-| --- | --- |
-| `npm run start -w backend` | Run the built API (`node backend/dist/main.js`); applies pending migrations first |
-| `npm run prisma:deploy -w backend` | Apply Prisma migrations to `DATABASE_URL` (without starting) |
-| `npm run admin:create -w backend` / `npm run admin:passwd -w backend` / `npm run admin:list -w backend` | Master-account CLI (see above) |
-| `npm run test:watch -w ui` | Vitest in watch mode |
+### How edits reach the board
 
----
+The UI applies edits optimistically with the shared reducer and sends board
+commands to `POST /api/v1/boards/:id/commands`. The API validates the change
+and publishes updates over SSE. Comments, attachments and access management
+use separate REST operations. Previously cached app assets may reopen offline.
+Saving changes requires a server connection.
 
-## Project structure (UI workspace in detail)
+### Demo and documentation exports
 
-```text
-ui/
-├─ public/                  # PWA: manifest, icons
-├─ src/
-│  ├─ admin/                # master panel: pages (including epics), admin-client, i18n, fake API
-│  ├─ api/                  # fetch client (tokens, auth-lost callback, keepalive commands)
-│  ├─ auth/                 # AuthContext (session, login/register/logout)
-│  ├─ components/
-│  │  ├─ board/             # Columns, cards, epics, card dialog, filters, views (board/calendar/table/watch)
-│  │  ├─ auth/              # LoginPage, logout confirmation
-│  │  ├─ account/           # personal panel: profile, password, API keys, preferences
-│  │  ├─ editor/            # MDXEditor description editor (plugins, code blocks, i18n)
-│  │  └─ ui/                # Base UI + Radix primitives and local wrappers
-│  ├─ hooks/                # theme, board background, column glass, card labels
-│  ├─ i18n/                 # i18next setup (keys typed from the EN catalog), time format
-│  ├─ locales/              # en/ru translation.json
-│  ├─ pwa/                  # service worker + its registration (production only)
-│  ├─ store/                # BoardContext, summary/detail read model, history, server-sync, persistence
-│  ├─ types/                # UI-only types (domain model lives in @janosik/shared)
-│  ├─ utils/                # storage, persistence, backups, serialization, dnd, backlog rows, filter, due dates
-│  ├─ App.tsx               # Provider tree + layout (+ lazy master panel route)
-│  ├─ main.tsx              # Theme preflight + SW registration + entry point
-│  └─ index.css             # Design tokens (Tailwind v4 @theme)
-├─ vite/                    # Build plugins (service worker emit + cache version)
-├─ index.html
-├─ vite.config.ts
-├─ vitest.config.ts
-└─ package.json
-```
+From the repository root, `npm run render:film -w video` renders both edited
+homepage films, posters and captions to
+`video/artifacts/media/janosik-{en,ru}.{mp4,webp,vtt}`. Inspect the exports
+before copying them to the website. Keep raw recordings and credentials out
+of the published site.
 
----
-
-## Architecture (30 seconds)
-
-- **Normalized data model** — a `Board` holds ordered `Column[]`, a `Record<string, Card>`, `Label[]` and `Epic[]`. Reordering = reordering id arrays. Archived cards stay in the map with `archivedAt` and are dropped from `column.cardIds` until restored.
-- **Board epics** — an epic is a board-scoped record with a title, status and dates; a card carries an optional `epicId`. `ADD_EPIC`/`UPDATE_EPIC`/`SET_EPIC_STATUS`/`DELETE_EPIC` go through the same reducer and command log as card actions, so undo, SSE, history and MCP all see them. The Backlog row model interleaves epic tiles and cards; a soft-deleted epic leaves its cards in place.
-- **Pure reducer in `shared`** — `boardReducer` (50+ actions) is a pure function; every action returns a new board, which makes undo/redo, coalescing and testing trivial. The backend executes the identical reducer when a command reaches the command log, so UI and server can never diverge.
-- **One provider, three contexts** — `BoardProvider` owns state, debounced persistence (400 ms), per-board history, hotkeys and auto-backups in local mode. It publishes the board data, the actions (assembled once, so write-only components never re-render) and undo availability separately. Components only call typed convenience actions (`addCard`, `moveCard`, …).
-- **Persistence is swappable — and was swapped** — the `DebouncedPersistence` interface wraps `localStorage` for the local mode; server mode adds a fetch adapter (`ui/src/api/client.ts` + `ui/src/store/server-sync.ts`) that ships the same actions to the command log **without touching the reducer or the UI** (optimistic updates on top of the same actions). In server mode board data is deliberately not mirrored into `localStorage` (accounts on a shared browser must not see each other's boards).
-- **Performance** — the board shell hydrates from a summary plus paged card detail (`GET /boards/:id/summary` and `/cards`, with ETag/304 and gzip/Brotli), then streams the remaining summaries in the background; an aggregate cache serves repeated board reads. The MDXEditor description editor and the calendar are lazy-loaded on first use; vendor libraries are split into stable chunks that the service worker caches; the Backlog virtualizer handles mixed epic/card rows; columns, cards, insert zones and table rows are memoized, so typing in one card re-renders only its own column (or table row) — the cost per keystroke no longer grows with the board.
-
-See [ROADMAP.md](./ROADMAP.md) for project priorities, architecture decisions and task status.
-
----
+Run `npm run docs:export -- /tmp/janosik-snapshot` in a clean checkout with a
+new output directory. Review the revision before [importing the snapshot in
+janosik-site](https://github.com/VitalyTolstik/janosik-site#updating-the-product-snapshot).
 
 ## Contributing
 
@@ -588,14 +369,16 @@ See [ROADMAP.md](./ROADMAP.md) for project priorities, architecture decisions an
    npm run lint
    npm run format:check
    npm test
-   npm run test:backend   # needs the PostgreSQL test database running
-   npm run test:docker -w e2e -- tests/app  # Docker + Google Chrome
+   node --test log-journal/*.test.mjs
+   npm run openapi:check
+   NODE_ENV=test npm run test:backend   # check the disposable test database first
+   npm run test:docker -w e2e -- tests/app  # Docker + Playwright Chromium
    npm run build
    npm run size
    ```
 
-3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Google Chrome Playwright suites against disposable Docker stacks, sharded across board, admin, no-mail and security jobs. New browser coverage goes in `e2e/tests/app` or `e2e/tests/admin`; see [e2e/README.md](./e2e/README.md).
-4. New UI strings land in both `src/locales/en` and `src/locales/ru` synchronously; colors come only from the design tokens in `src/index.css`.
+3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Playwright suites in bundled Chromium against disposable Docker stacks, sharded across board, admin, no-mail and security jobs. New browser coverage goes in `e2e/tests/app` or `e2e/tests/admin`; see [e2e/README.md](./e2e/README.md).
+4. New UI strings land in both `ui/src/locales/en` and `ui/src/locales/ru` synchronously; colors come only from the design tokens in `ui/src/index.css`.
 5. Change the data model, a board operation, validation or an API contract in `@janosik/shared` first — both `ui` and `backend` compile against it.
 6. The backend follows the fixed stack in `ROADMAP.md` §7 (NestJS/Prisma/PostgreSQL/JWT) and its iteration order.
 7. By submitting a pull request you agree that your contribution is licensed under the [AGPL-3.0 License](./LICENSE), the same terms as the rest of the project.

@@ -10,8 +10,8 @@
 #   RUN_MIGRATIONS=false ./deploy/scale/rollout.sh
 #
 # The replica count comes from API_REPLICAS in the environment or `.env`, or
-# from the overlay's `deploy.replicas` default. The script never passes
-# `--scale`: a stale shell default must not shrink a running deployment.
+# from the overlay's `deploy.replicas` default. Check the shell value first.
+# It takes precedence over .env even without an explicit --scale flag.
 #
 # Plain Compose re-creates a service as a unit, so there can be a short window
 # with no API replica ready. The proxy retries another upstream and SSE clients

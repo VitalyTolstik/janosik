@@ -273,6 +273,8 @@ export const API_ERROR_CODES = [
   "agent_paused",
   "agent_session_closed",
   "agent_session_invalid",
+  "agent_session_required",
+  "agent_session_stale",
   "pat_required",
   "pat_forbidden",
   "pat_read_only",
