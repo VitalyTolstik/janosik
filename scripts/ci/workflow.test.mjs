@@ -153,6 +153,16 @@ test("scope uses the PR base during and after extraction, never the head classif
   assert.equal(classify("pull_request"), "docs_only=true");
   for (const event of ["push", "schedule", "workflow_dispatch"])
     assert.equal(classify(event), "docs_only=false");
+  mkdirSync(join(cwd, "video"));
+  write("video/render-film.mjs", "render change");
+  commit();
+  assert.equal(classify("pull_request"), "video_changed=true\ndocs_only=false");
+  assert.equal(classify("push"), "docs_only=false");
+  assert.equal(jobs.video.needs, "ci-scope");
+  assert.match(
+    jobs.video.if,
+    /needs\.ci-scope\.outputs\.video_changed == 'true'/u,
+  );
   write("index.ts", "product change");
   write("scripts/ci/docs-only.mjs", 'console.log("true");');
   commit();

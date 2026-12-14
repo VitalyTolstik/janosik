@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
+      video_changed: ${{ steps.classify.outputs.video_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -53,6 +54,9 @@ jobs:
         run: |
           docs_only=false
           if [[ "$EVENT" == pull_request && -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
+            if ! git diff --quiet "$BASE" HEAD -- video/; then
+              echo "video_changed=true" >> "$GITHUB_OUTPUT"
+            fi
             # Run the classifier from the trusted base, including on fork PRs.
             # Missing history, a missing classifier or an error keeps full CI.
             if git show "$BASE:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs" &&
@@ -739,10 +743,14 @@ jobs:
             e2e/test-results-admin-global-email/
           if-no-files-found: ignore
 
-  # Render review artifacts on demand and on version tags. The standalone
-  # website imports approved exports separately.
+  # Render changed video sources on PRs, on demand and on product tags. The
+  # standalone website imports approved exports separately.
   video:
-    if: (github.event_name == 'workflow_dispatch' && !inputs.nightly_e2e) || startsWith(github.ref, 'refs/tags/v')
+    needs: ci-scope
+    if: >-
+      (github.event_name == 'pull_request' && needs.ci-scope.outputs.video_changed == 'true') ||
+      (github.event_name == 'workflow_dispatch' && !inputs.nightly_e2e) ||
+      startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

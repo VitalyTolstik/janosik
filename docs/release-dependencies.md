@@ -1,6 +1,6 @@
 # Release dependency review
 
-Checked 2026-12-13 against the seven open Dependabot changes. The product uses
+Reviewed seven dependency proposals on 2026-12-13. The product uses
 Node 24. The site and its browser suite have independent lockfiles.
 
 | Proposal | Disposition | What to verify |
@@ -24,10 +24,11 @@ dependent packages, so the count is not a count of distinct security issues.
 The full product audit still includes development tools. Review the site and
 browser reports separately. Avoid forcing incompatible majors into the lockfile.
 
-Keep the scheduled dependency updates in `.github/dependabot.yml`. Review
-alerts in the repository's security settings with an owner. Until alerts are
-enabled, repeat the two audit commands on each release candidate and after
-a lockfile change, and record decisions on the release board.
+Dependency updates are reviewed manually. Check repository security alerts,
+pinned GitHub Actions and Docker base images with each release candidate.
+Repeat both audit commands after a lockfile change and before each release.
+Record decisions on the release board and submit compatible updates in a
+focused pull request.
 
 The root manifest sets the product, app image and gateway image version.
 The MCP npm package and its registry entry have a separate version.
