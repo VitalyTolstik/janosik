@@ -5,7 +5,7 @@ Two ways to run Janosik:
 | | **Docker (recommended)** | **From source (for development)** |
 | --- | --- | --- |
 | What it is | Prebuilt container: whole app (API + UI) + PostgreSQL + Redis | UI and API development servers with PostgreSQL |
-| You need | Docker Desktop / Docker Engine | Node.js 22.17+, npm |
+| You need | Docker with Compose v2, curl, OpenSSL | Git, Node.js 22.17+, npm, Docker with Compose v2, OpenSSL |
 | Best for | Running Janosik, including self-hosting | Developing Janosik |
 
 Docker images target Linux `amd64` and `arm64`. Docker Desktop runs them on macOS and Windows. There are no standalone `.exe` or `.dmg` installers.
@@ -37,7 +37,8 @@ your own computer.
 ### From source
 
 ```bash
-brew install node@24            # or: brew install nvm && nvm install   # .nvmrc pins 24
+brew install node@24
+export PATH="$(brew --prefix node@24)/bin:$PATH"
 git clone https://github.com/VitalyTolstik/janosik.git
 cd janosik
 npm ci
@@ -81,7 +82,7 @@ file watching:
 ```bash
 # Use nvm to install a Node.js version supported by the backend.
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-# Reopen the shell to load nvm.
+source "$HOME/.nvm/nvm.sh"
 git clone https://github.com/VitalyTolstik/janosik.git
 cd janosik
 nvm install                     # reads .nvmrc (Node 24)
@@ -91,16 +92,9 @@ npm ci
 Follow [From source, all platforms](#from-source-all-platforms) to start the
 API and UI in separate WSL terminals.
 
-> **WSL gotcha — background servers die with the shell.** A process started from
-> a one-shot `wsl.exe … &`/`nohup` is killed the moment that `wsl.exe` session
-> ends (WSL terminates the whole tree). So run the dev servers in a terminal you
-> keep open, or as a **systemd unit** (`systemd-run`/`systemctl`) so they survive
-> across `wsl.exe` calls and reboots. This matters for scripts and AI agents
-> that start a server and then return.
-
-On native Windows, install **Node.js 22 LTS or newer** (the repo pins 24 via
-`.nvmrc`) from nodejs.org (or via `winget install OpenJS.NodeJS.LTS` / `fnm`),
-then the same `npm ci` / `npm run dev`. Use PowerShell or Git Bash.
+Keep the terminals running while using Janosik. For a native Windows
+checkout, use Node.js **24** and Git Bash with OpenSSL for the shell
+commands below. Docker Desktop must be running.
 
 ---
 
@@ -132,8 +126,9 @@ For access from other devices or a public server, see the LAN and HTTPS instruct
 ### From source
 
 ```bash
-# Node via nvm (recommended); the repo pins 24 in .nvmrc
+# Node via nvm (.nvmrc selects Node 24)
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+source "$HOME/.nvm/nvm.sh"
 git clone https://github.com/VitalyTolstik/janosik.git
 cd janosik
 nvm install
@@ -145,32 +140,29 @@ npm ci
 
 ## From source, all platforms
 
-Once Node 22.17+ (the repo pins 24 via `.nvmrc`) is installed and `npm ci`
-has run at the repo root:
-
-> The dev UI is **always in server mode** — `npm run dev` shows a **sign-in
-> screen** and needs the API below. There is no "no-login demo board" dev run;
-> the local-only (no-API) mode is what the **unit tests** exercise.
-
-**Server mode** (accounts, shared boards, realtime):
+Use Bash in the repository root after installing dependencies with `npm ci`.
+The development UI needs the API and PostgreSQL. Configure the API before
+starting Compose, which reads `POSTGRES_*` from `backend/.env`.
 
 ```bash
-# 1. Configure the API FIRST — the dev compose file reads POSTGRES_* from
-#    backend/.env, so it must exist before `docker compose up`.
-test -f backend/.env || cp backend/.env.example backend/.env
-#   set JWT_SECRET (openssl rand -hex 32 in WSL, Linux or macOS)
+test -e backend/.env || cp backend/.env.example backend/.env
+```
 
-# 2. dev PostgreSQL (container janosik-postgres on port 5433)
-docker compose --env-file backend/.env -f backend/docker-compose.yml up -d
+On first setup, set `JWT_SECRET` in `backend/.env` to the output of
+`openssl rand -hex 32`. Keep existing secrets when reusing the file.
+Check that `DATABASE_URL` points to the development database. The development
+stack binds PostgreSQL to `127.0.0.1:5433` and Redis to `127.0.0.1:6379`.
+Keep both ports local.
 
-# 3. migrate + build + start the API (port 3000)
+```bash
+docker compose --env-file backend/.env -f backend/docker-compose.yml up -d --wait
 npm run prisma:deploy -w backend
 npm run build:backend
 npm run start -w backend
-
-# 4. in a second terminal, start the UI (Vite proxies /api → :3000)
-npm run dev
 ```
+
+Leave the API running on `3000`. In a second terminal at the repository root,
+run `npm run dev` to start the UI. Vite proxies `/api` to the API.
 
 With the default `backend/.env.example` configuration (no SMTP or bootstrap),
 self-service password registration is unavailable. From the repository root
@@ -185,7 +177,16 @@ In development Vite serves `/`. The self-host image redirects `/` to `/app/`.
 Configure published guides [on the API](./SELF-HOSTING.md#documentation-links)
 and review [upgrade and recovery](./runbooks.md) before updating the installation.
 
-**Common commands:** `npm test` (UI, shared, brand and MCP), `npm run test:backend`,
+**Before running backend tests or test migrations**, check the
+[test environment](../CONTRIBUTING.md#before-you-push). Tests delete data.
+Set `TEST_DATABASE_URL` in the shell or `backend/.env` to a disposable database
+such as `janosik_test`, separate from `DATABASE_URL`. Check `backend/.env.test`
+and `backend/.env.local` too. Stop if a file changes the test mode, the test
+URL is missing or the settings disagree. In Bash run `NODE_ENV=test npm run test:backend`.
+In PowerShell set `$env:NODE_ENV = 'test'` in a dedicated terminal before
+running `npm run test:backend`.
+
+**Common commands:** `npm test` (UI, shared, brand and MCP),
 `npm run lint`, `npm run build`, `npm run size -w ui`. See the README for the full
 list.
 

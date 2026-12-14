@@ -16,10 +16,10 @@ info:
     policy, token management), public auth config and password recovery, and
     the board/card write path (command log, batch, comments, attachments,
     members, shares, search, activity), health probes, the attention inbox
-    and the personal notification stream. See the website guides for login,
-    registration, refresh, OAuth, email change, public share routes
-    (`/share/:token`), the master `/admin` API, invitations addressed to an
-    account and the board SSE stream.
+    and the personal notification stream. The website API guides also cover
+    login, registration, refresh, OAuth, email change, public share routes
+    (`/share/:token`), invitations addressed to an account and the board SSE
+    stream. The master `/admin` API is outside the public contract.
 
     **Versioning.** `info.version` and `x-api-version` are the API contract
     version (`"1"`), not the server release. `GET /auth/me` returns the live
@@ -39,9 +39,11 @@ info:
     intent is safe; reusing a key with a different body is
     `409 idempotency_conflict`.
 
-    **Agent control.** A PAT write may carry `X-Agent-Session`; a destructive
-    action without `X-Approval-Id` answers `409 approval_required` and creates
-    an approval request for the exact plan. The approval decision and every
+    **Agent control.** With `AGENT_REQUIRE_SESSION=true`, PAT board writes
+    require a current `X-Agent-Session`. Reads, plan and rollback previews
+    and session management are exempt. When policy requires approval, a
+    destructive action without `X-Approval-Id` answers `409 approval_required`
+    and creates a request for the exact plan. The approval decision and every
     pause/resume route are browser-session only (`403 pat_forbidden`). A
     paused agent gets `403 agent_paused` before scope or approval checks.
 x-api-version: "1"
@@ -1013,6 +1015,46 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/BoardReadUnavailable" }
+    patch:
+      tags: [Commands, Cards]
+      operationId: patchCardIntent
+      summary: Patch a card's title/description
+      description: |
+        Targeted `UPDATE_CARD`: the server loads only this card and
+        the board shell. `ifMatchVersions` pins the card version the caller
+        saw; omitted, the server pins the version it read. A stale card answers
+        `409 version_conflict` with `versions` so the client retries only this
+        card. `expectedDescription` adds a compare-and-set on the text; a
+        mismatch answers `409 version_conflict` with the board `seq` in
+        `currentVersion` and the card in `versions`. `expectedVersion`-style
+        board-wide CAS is not needed here; use the command endpoint for an
+        explicit full-board read.
+      parameters:
+        - $ref: "#/components/parameters/ApprovalId"
+        - $ref: "#/components/parameters/AgentSession"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchCardIntentRequest"
+      responses:
+        "200":
+          description: The applied command and the updated card.
+          headers:
+            X-Run-Id:
+              $ref: "#/components/headers/X-Run-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardIntentResponse"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/CommandUnavailable" }
   /boards/{boardId}/epics/{epicId}:
     parameters:
       - $ref: "#/components/parameters/BoardId"
@@ -1235,45 +1277,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiErrorEnvelope"
         "429": { $ref: "#/components/responses/TooManyRequests" }
-    patch:
-      tags: [Commands, Cards]
-      operationId: patchCardIntent
-      summary: Patch a card's title/description
-      description: |
-        Targeted `UPDATE_CARD`: the server loads only this card and
-        the board shell. `ifMatchVersions` pins the card version the caller
-        saw; omitted, the server pins the version it read. A stale card answers
-        `409 version_conflict` with `versions` so the client retries only this
-        card. `expectedDescription` adds a compare-and-set on the text; a
-        mismatch answers `409 version_conflict` with the board `seq` in
-        `currentVersion` and the card in `versions`. `expectedVersion`-style
-        board-wide CAS is not needed here; use the command endpoint for an
-        explicit full-board read.
-      parameters:
-        - $ref: "#/components/parameters/ApprovalId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PatchCardIntentRequest"
-      responses:
-        "200":
-          description: The applied command and the updated card.
-          headers:
-            X-Run-Id:
-              $ref: "#/components/headers/X-Run-Id"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CardIntentResponse"
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "429": { $ref: "#/components/responses/TooManyRequests" }
-        "503": { $ref: "#/components/responses/CommandUnavailable" }
   /boards/{boardId}/cards/{cardId}/claim:
     parameters:
       - $ref: "#/components/parameters/BoardId"
@@ -1291,6 +1294,7 @@ paths:
         conflicts. The response carries the fresh `card` and lease fields.
       parameters:
         - $ref: "#/components/parameters/ApprovalId"
+        - $ref: "#/components/parameters/AgentSession"
       requestBody:
         required: true
         content:
@@ -1335,6 +1339,7 @@ paths:
         targeted retry; the response names the final column and index.
       parameters:
         - $ref: "#/components/parameters/ApprovalId"
+        - $ref: "#/components/parameters/AgentSession"
       requestBody:
         required: true
         content:
@@ -1429,6 +1434,8 @@ paths:
         column whose row is missing answers `404 restore_target_missing`.
         Cards and columns return through the command log. Comments and files
         are restored in place and emit an Activity/SSE event.
+      parameters:
+        - $ref: "#/components/parameters/AgentSession"
       responses:
         "200":
           description: Restored.
@@ -1538,6 +1545,7 @@ paths:
     delete:
       tags: [Boards]
       operationId: leaveBoard
+      security: [browserSession: []]
       summary: Leave the board
       description: |
         Any accepted member may leave as themselves. An `ADMIN` may leave only
@@ -2542,6 +2550,8 @@ paths:
         `action.at` and the action-level `boardId`; a client-supplied hash is
         not accepted. `ttlMinutes` is clamped to the board policy and a
         five-minute floor. Nothing is applied.
+      parameters:
+        - $ref: "#/components/parameters/AgentSession"
       requestBody:
         required: true
         content:
@@ -2625,6 +2635,8 @@ paths:
       description: |
         The requesting token or a board `ADMIN`; a cancelled request can no
         longer be applied.
+      parameters:
+        - $ref: "#/components/parameters/AgentSession"
       responses:
         "200":
           description: Cancelled approval.
@@ -2727,9 +2739,10 @@ paths:
       operationId: getRun
       summary: Read a run with commands and pre-images
       description: |
-        A board `ADMIN` browser session gets pre-images and before-state.
-        A PAT (even its owner is a board `ADMIN`) gets the run, commands and
-        attribution without `preimages`; pre-image access is not delegated.
+        A board `ADMIN` browser session gets the available before-state
+        snapshots in `preimages`. Other callers receive the run, commands and
+        attribution with an empty `preimages` object, including PATs owned
+        by board administrators.
       responses:
         "200":
           description: Run detail.
@@ -3713,6 +3726,12 @@ paths:
           in: query
           required: true
           schema: { type: string, maxLength: 128 }
+        - name: cursor
+          in: query
+          required: false
+          description: Pass the previous page's `nextCursor` to continue.
+          schema:
+            $ref: "#/components/schemas/OwnJournalCursor"
         - name: X-Janosik-Journal-Session
           in: header
           required: true
@@ -3727,6 +3746,8 @@ paths:
                 type: object
                 required: [records]
                 properties:
+                  nextCursor:
+                    $ref: "#/components/schemas/OwnJournalCursor"
                   records:
                     type: array
                     maxItems: 50
@@ -4111,11 +4132,12 @@ components:
         The server verifies that the session belongs to the same user, token
         and board and is not closed; it stamps attribution on the write. A
         mismatch is `403 agent_session_invalid`, a closed session
-        `403 agent_session_closed`. With AGENT_REQUIRE_SESSION enabled,
-        API-key writes without a session return `403 agent_session_required`.
-        A heartbeat older than five minutes returns `403 agent_session_stale`.
-        Read operations, plan preview, and session lifecycle calls do not need
-        this header. Create and import boards with a browser sign-in.
+        `403 agent_session_closed`. With `AGENT_REQUIRE_SESSION=true`, PAT
+        board writes without a session return `403 agent_session_required`.
+        In this mode a heartbeat older than five minutes returns
+        `403 agent_session_stale`, and board creation and import require a
+        browser session. Reads, plan and rollback previews, and session
+        lifecycle calls do not require this header.
       schema:
         type: string
     Cursor:
@@ -4528,6 +4550,12 @@ components:
           schema:
             $ref: "#/components/schemas/ApiErrorEnvelope"
   schemas:
+    OwnJournalCursor:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{66}$"
+      description: |
+        Opaque cursor bound to this MCP connection and `requestId`. Continue
+        until the response omits `nextCursor`.
     ReadinessReport:
       type: object
       required: [status, db, redis]
@@ -4769,6 +4797,8 @@ components:
         - agent_paused
         - agent_session_closed
         - agent_session_invalid
+        - agent_session_required
+        - agent_session_stale
         - pat_required
         - pat_forbidden
         - pat_read_only
@@ -5684,8 +5714,12 @@ components:
               enum: [sunset, ocean, forest, candy, grape, steel]
     BoardWorkflow:
       type: object
-      description: "Optional admin-configured transition graph. Absent or `enabled: false` means every cross-column move is allowed."
-      required: [schemaVersion, enabled]
+      description: |
+        An absent workflow or `enabled: false` allows every cross-column move.
+        An enabled workflow requires at least one active transition. Transition
+        ids and source/destination pairs must be unique. A transition cannot
+        target its own source column.
+      required: [schemaVersion, enabled, doneColumnIds, transitions]
       properties:
         schemaVersion:
           type: integer
@@ -5693,16 +5727,57 @@ components:
         enabled:
           type: boolean
         initialColumnId:
-          type: [string, "null"]
+          $ref: "#/components/schemas/WorkflowId"
         doneColumnIds:
+          type: array
+          uniqueItems: true
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/WorkflowId"
+        transitions:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/WorkflowTransition"
+    WorkflowId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      not: { const: "__proto__" }
+    WorkflowTransition:
+      type: object
+      required: [id, fromColumnId, toColumnId]
+      properties:
+        id:
+          $ref: "#/components/schemas/WorkflowId"
+        fromColumnId:
+          description: A null source allows moves from any column.
+          oneOf:
+            - $ref: "#/components/schemas/WorkflowId"
+            - type: "null"
+        toColumnId:
+          $ref: "#/components/schemas/WorkflowId"
+        allowedRoles:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [ADMIN, MEMBER]
+        conditions:
           type: array
           items:
             type: string
-        transitions:
-          type: array
-          items:
-            type: object
-            additionalProperties: true
+            enum:
+              - requireAssignee
+              - requireDueDate
+              - requireDescription
+              - requireChecklistsDone
+        label:
+          type: string
+          maxLength: 100
+        enabled:
+          type: boolean
+          default: true
     BoardAgentPolicy:
       type: object
       required:
@@ -7372,7 +7447,10 @@ components:
               type: string
               const: SET_BOARD_WORKFLOW
             workflow:
-              $ref: "#/components/schemas/BoardWorkflow"
+              description: Omit this field or send null to clear the workflow.
+              oneOf:
+                - $ref: "#/components/schemas/BoardWorkflow"
+                - type: "null"
     ActionArchiveBoard:
       allOf:
         - $ref: "#/components/schemas/ActionBase"
@@ -7980,7 +8058,7 @@ components:
           $ref: "#/components/schemas/AgentRunCommandSummary"
     RunDetail:
       type: object
-      required: [run, commands]
+      required: [run, commands, preimages]
       properties:
         run:
           $ref: "#/components/schemas/AgentRun"
@@ -7991,7 +8069,7 @@ components:
         preimages:
           type: object
           additionalProperties: true
-          description: Present only for a board ADMIN browser session.
+          description: Available before-state snapshots for a board ADMIN browser session. An empty object for all other callers.
     RevertConflict:
       type: object
       required: [touch, expectedVersion, currentVersion, reason]

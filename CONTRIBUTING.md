@@ -57,8 +57,15 @@ PostgreSQL. Configure the API **before** starting the database: the dev compose
 file reads `POSTGRES_*` from `backend/.env`.
 
 ```bash
-cp backend/.env.example backend/.env                 # set JWT_SECRET
-docker compose --env-file backend/.env -f backend/docker-compose.yml up -d # PostgreSQL on :5433
+test -e backend/.env || cp backend/.env.example backend/.env
+```
+
+Set a new `JWT_SECRET` in `backend/.env` with `openssl rand -hex 32` if it is empty.
+Use separate databases for development and tests. The local Compose stack
+creates `janosik_test` when it initializes a fresh PostgreSQL volume.
+
+```bash
+docker compose --env-file backend/.env -f backend/docker-compose.yml up -d --wait
 npm run prisma:deploy -w backend
 npm run build:backend
 npm run start -w backend                             # API on :3000
@@ -80,14 +87,26 @@ master-admin CLI.
 
 ## Before you push
 
-CI runs the same gates. Run them locally first:
+**Before running backend tests**, create a disposable database such as
+`janosik_test`. Set `TEST_DATABASE_URL` in `backend/.env` or export it in
+the test shell. Confirm that it points to a different database from
+`DATABASE_URL`. Tests delete data.
+
+Run with `NODE_ENV=test`. Check the shell, `backend/.env`, `backend/.env.test`
+and `backend/.env.local` first. The migration script uses the shell and
+`backend/.env`. The API loads all three files in order, and later values
+override the shell. Stop if the test URL is missing, any test URLs disagree
+or a file changes the mode. Either process could use the app database.
+
+Install [Playwright Chromium](e2e/README.md) for the browser tests. Run these
+checks from the repository root.
 
 ```bash
 npm run lint
 npm run format:check      # `npm run format` to fix
 npm test                  # UI, shared, brand and MCP
-npm run test:backend      # Jest + Supertest, needs the dev database
-npm run test:docker -w e2e -- --pass-with-no-tests # Docker + Google Chrome
+NODE_ENV=test npm run test:backend  # Jest + Supertest on the disposable database
+npm run test:docker -w e2e -- tests/app  # Docker + Playwright Chromium
 npm run build
 npm run size -w ui
 ```

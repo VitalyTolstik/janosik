@@ -45,7 +45,9 @@ Use the instance origin in `JANOSIK_URL`. The self-host image needs
 The agent can use the MCP tools when public documentation is disabled.
 
 The skill only tells the agent _how_ to behave; the agent still needs the tools.
-Configure `@janosik/mcp` in the same harness (see [the MCP README](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md)):
+For Codex, follow the [TOML setup](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#codex-and-opencode)
+and forward `JANOSIK_TOKEN` from your environment. For Claude Desktop, use
+the following JSON with your server address and private key.
 
 ```json
 {
@@ -82,7 +84,7 @@ The agent gives the operator the next step for the observed failure. See the
 [connection checks and exact app paths](references/operations.md#first-contact).
 
 If the board uses controlled transitions, authorize the named move when
-needed. A plan approval uses the board's **Agent control → Inbox** and applies
+needed. A plan approval uses the board's **Agents → Inbox** and applies
 to a specific plan. The agent observes the decision and applies it with the
 original inputs.
 

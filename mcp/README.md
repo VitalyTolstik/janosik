@@ -9,7 +9,7 @@ machine-readable task contract, comment with a typed kind, tick checklists,
 assign people and link cards. Writes can be pinned to the board version they
 read when they use the command API (compare-and-set), so a concurrent edit is
 refused. Member and share-link tools are opt-in; agent-session tools are in the
-default set. The server exposes 87 tools across 16 groups.
+default set. The full catalog has 94 tools in 16 groups. The default configuration enables 13 groups.
 
 Board-content edits go through the command log the UI uses and stream live
 to board viewers. MCP edits do not enter the UI's local undo stack; use
@@ -22,7 +22,7 @@ read-only, and have its own per-minute rate limit. Its scope never raises the
 board role.
 
 > **Companion skill.** The tools are the "hands"; the
-> [`janosik` skill](../skills/janosik/SKILL.md) is the "behaviour" — when to
+> [`janosik` skill](https://github.com/VitalyTolstik/janosik/blob/main/skills/janosik/SKILL.md) is the "behaviour" — when to
 > comment, how to fill a card, and how to return a card with evidence when a bug
 > turns up. Install it alongside this server.
 
@@ -71,10 +71,28 @@ session and return 403 to a personal API key.
 }
 ```
 
-### Cursor / VS Code / opencode
+### Codex and OpenCode
 
-The same `command` + `env` shape works everywhere MCP is configured. For a
-local checkout, `command` can be `node` with `args: ["/path/to/mcp/dist/index.js"]`.
+**Codex.** Set `JANOSIK_TOKEN` in the environment of the process that starts
+Codex. Add the following entry to [your personal configuration](https://developers.openai.com/codex/mcp/)
+in `~/.codex/config.toml`, replacing the example origin. If you already have
+a Janosik entry, edit it in place.
+
+```toml
+[mcp_servers.janosik]
+command = "npx"
+args = ["-y", "--package=@janosik/mcp", "janosik-mcp"]
+env_vars = ["JANOSIK_TOKEN"]
+
+[mcp_servers.janosik.env]
+JANOSIK_URL = "https://boards.example.com"
+JANOSIK_APP_BASE = "/app"
+```
+
+Restart Codex, run `/mcp` and ask the agent to list the boards it can read.
+For a local build, replace the command with `node` and pass only the absolute
+path to `mcp/dist/index.js` in `args`. See the [OpenCode configuration](https://opencode.ai/docs/mcp-servers/)
+for the command array and `environment` fields.
 
 ## Shared Streamable HTTP gateway
 
@@ -601,10 +619,23 @@ when you need the structured `board`/`page` fields.
 Tool arguments are ordinary JSON. The server returns human-readable text plus
 `structuredContent`; names below omit the `janosik_` prefix.
 
+Each block shows a separate call. List boards first, replace `b1` with your
+board ID, start a session and use a column ID returned by `get_board`.
+The optional `whoami` call requires the `account` group.
+
 ```json
-{ "tool": "whoami", "arguments": { "response_format": "json" } }
 { "tool": "list_boards", "arguments": {} }
-{ "tool": "get_board", "arguments": { "boardId": "b1", "detail": "summary" } }
+```
+
+```json
+{ "tool": "start_session", "arguments": { "boardId": "b1", "name": "First task" } }
+```
+
+```json
+{ "tool": "get_board", "arguments": { "boardId": "b1", "limit": 20, "detail": "summary" } }
+```
+
+```json
 { "tool": "create_card",
   "arguments": { "boardId": "b1", "columnId": "col1", "title": "Fix login" } }
 ```
@@ -658,10 +689,15 @@ Add `approvalId` when the preview requires approval.
     "plan": { "schemaVersion": 1, "boardId": "b1", "commands": [
       { "commandId": "cg-del-1", "action": {
           "type": "DELETE_CARD", "cardId": "card-1" } } ] } } }
+```
+
+```json
 { "tool": "wait_for_decision",
   "arguments": { "boardId": "b1", "approvalId": "apr-1", "timeoutSeconds": 60 } }
+```
+
+```json
 { "tool": "get_approval", "arguments": { "boardId": "b1", "approvalId": "apr-1" } }
-{ "tool": "cancel_approval", "arguments": { "boardId": "b1", "approvalId": "apr-1" } }
 ```
 
 `request_approval` returns a pending `approval` and applies nothing. A human
@@ -673,7 +709,13 @@ per call and can be repeated until the approval expires.
 ```json
 { "tool": "list_runs",
   "arguments": { "boardId": "b1", "kind": "plan", "limit": 20 } }
+```
+
+```json
 { "tool": "get_run", "arguments": { "boardId": "b1", "runId": "run-1" } }
+```
+
+```json
 { "tool": "preview_run_revert",
   "arguments": { "boardId": "b1", "runId": "run-1" } }
 ```
@@ -687,8 +729,14 @@ browser; no MCP tool exposes it.
 ```json
 { "tool": "start_session",
   "arguments": { "boardId": "b1", "name": "nightly-fix", "model": "agent-x" } }
+```
+
+```json
 { "tool": "heartbeat",
   "arguments": { "boardId": "b1", "sessionId": "sess-1", "status": "active" } }
+```
+
+```json
 { "tool": "end_session",
   "arguments": { "boardId": "b1", "sessionId": "sess-1", "status": "completed" } }
 ```

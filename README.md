@@ -94,7 +94,10 @@ printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 Edit `.env` before continuing. Set `JWT_SECRET` to the output of
 `openssl rand -hex 32`, choose a unique `POSTGRES_PASSWORD` and set
 `PUBLIC_ORIGIN` to the public address. Keep `COOKIE_SECURE=true` behind HTTPS.
-Only use `false` for a private HTTP trial. The app applies migrations on startup.
+Only use `false` for a local HTTP trial. Set `APP_BIND_ADDRESS=127.0.0.1`
+for local use or a reverse proxy running directly on this host. Otherwise
+Compose publishes the app on all interfaces by default.
+The app applies migrations on startup.
 
 ```bash
 docker compose up -d --wait
@@ -115,14 +118,11 @@ account at `PUBLIC_ORIGIN/app/` (by default `http://localhost:3000/app/`).
 For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
 `docker compose up -d`. [First-run guide](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel)
 
-Test restoration of the database, uploads and journal before upgrading. See the [operations runbook](./docs/runbooks.md)
-for the full procedure and rollback. Migrations run when the app starts.
-
-For an installer-created instance, check the release notes and change
-`JANOSIK_TAG` in `janosik/.env` to the desired release before pulling. When a
-release changes the Compose file, update it from that same release as well.
-Back up the database, uploads, journal and `.env` before upgrading. Janosik does not
-schedule or verify server backups.
+Before upgrading, rehearse a restore of the database, uploads and journal.
+Follow the [upgrade procedure](./docs/runbooks.md#upgrade). Prepare the target
+release as `compose.next.yml` and set `JANOSIK_TAG` in `.env.next`. Keep the
+running configuration intact until you have verified the final backup.
+Janosik does not schedule or verify server backups.
 
 ### Configuration in the current source
 
@@ -174,6 +174,11 @@ test -e backend/.env || cp backend/.env.example backend/.env
 
 Set `JWT_SECRET` in `backend/.env` to the output of `openssl rand -hex 32`.
 Use the separate development and test databases from `backend/.env.example`.
+The local Compose stack creates `janosik_test` on a fresh PostgreSQL volume.
+Before running backend tests, [check the test environment](./CONTRIBUTING.md#before-you-push).
+Use `NODE_ENV=test`. The shell and backend environment files must agree on a
+disposable `TEST_DATABASE_URL` separate from `DATABASE_URL`. A missing test URL
+or a mode override can cause the suite to delete application data.
 
 ```bash
 
@@ -210,7 +215,7 @@ For self-service password signup, configure email in the
 master panel or through the `SMTP_*` environment variables. A local install
 with one-time bootstrap enabled can create its first board account without SMTP.
 
-To send mail, open **Settings → Email** in the master panel
+To send mail, open **Settings → Email service** in the master panel
 (`/app/admin/settings?tab=email` on the self-host image), pick a preset, enter
 the credentials, enable delivery and send a test email. This requires an owner
 master account.
@@ -219,7 +224,10 @@ master account.
 - **Brevo / SendGrid** — transactional email services. SendGrid uses `apikey` as the username and your API key as the password.
 - **Custom SMTP** — any host / port / TLS.
 
-**Trying it out locally (Mailpit).** The **Mailpit (sandbox)** preset sends email to a local catcher and needs no credentials. Messages appear in its web inbox instead of being sent to a real address. Start it, then open the inbox:
+**Trying it out locally (Mailpit).** When the API runs directly on the host,
+the **Mailpit (sandbox)** preset sends test mail to `localhost:1025` without
+credentials. Inside a container, `localhost` points to the container itself.
+For local development, start Mailpit and open its web inbox.
 
 ```bash
 docker run -d --name janosik-mailpit --restart unless-stopped -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
@@ -354,13 +362,13 @@ janosik-site](https://github.com/VitalyTolstik/janosik-site#updating-the-product
    npm test
    node --test log-journal/*.test.mjs
    npm run openapi:check
-   npm run test:backend   # needs the PostgreSQL test database running
-   npm run test:docker -w e2e -- tests/app  # Docker + Google Chrome
+   NODE_ENV=test npm run test:backend   # check the disposable test database first
+   npm run test:docker -w e2e -- tests/app  # Docker + Playwright Chromium
    npm run build
    npm run size
    ```
 
-3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Google Chrome Playwright suites against disposable Docker stacks, sharded across board, admin, no-mail and security jobs. New browser coverage goes in `e2e/tests/app` or `e2e/tests/admin`; see [e2e/README.md](./e2e/README.md).
+3. UI unit and component tests use Vitest + React Testing Library. Backend end-to-end tests use Jest + Supertest against PostgreSQL. CI also runs the Playwright suites in bundled Chromium against disposable Docker stacks, sharded across board, admin, no-mail and security jobs. New browser coverage goes in `e2e/tests/app` or `e2e/tests/admin`; see [e2e/README.md](./e2e/README.md).
 4. New UI strings land in both `ui/src/locales/en` and `ui/src/locales/ru` synchronously; colors come only from the design tokens in `ui/src/index.css`.
 5. Change the data model, a board operation, validation or an API contract in `@janosik/shared` first — both `ui` and `backend` compile against it.
 6. The backend follows the fixed stack in `ROADMAP.md` §7 (NestJS/Prisma/PostgreSQL/JWT) and its iteration order.

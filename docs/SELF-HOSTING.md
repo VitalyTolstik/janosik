@@ -94,8 +94,8 @@ printf '\nJANOSIK_TAG=%s\n' "$RELEASE" >> .env
 Edit `.env`:
 
 - `JWT_SECRET` — generate one: `openssl rand -hex 32`
-- `POSTGRES_PASSWORD` — pick a strong password
-- `PUBLIC_ORIGIN=http://<host-ip>:3000` (or `http://localhost:3000`)
+- `POSTGRES_PASSWORD` — run `openssl rand -hex 32` again for a separate, URL-safe password
+- `APP_BIND_ADDRESS=<host-ip>` and `PUBLIC_ORIGIN=http://<host-ip>:3000` for a trusted LAN. For local access only, use `APP_BIND_ADDRESS=127.0.0.1` and `PUBLIC_ORIGIN=http://localhost:3000`.
 - set `COOKIE_SECURE=false` for this plain-HTTP trial (the safe default is
   `true`; over HTTP the app refuses to boot rather than drop the cookie)
 
@@ -118,7 +118,7 @@ a TLS-terminating proxy forward to `localhost:3000`.
 ```
 JWT_SECRET=<openssl rand -hex 32>
 POSTGRES_USER=janosik
-POSTGRES_PASSWORD=<strong password>
+POSTGRES_PASSWORD=<run openssl rand -hex 32 again>
 POSTGRES_DB=janosik
 PUBLIC_ORIGIN=https://kanban.example.com
 COOKIE_SECURE=true
@@ -217,7 +217,7 @@ database/Redis ports stay internal.
    choose **Verify email** for an address you control. Sign in to
    `PUBLIC_ORIGIN/app/` with the user's password.
 
-   - For self-service signup, configure SMTP under **Settings → Email**
+   - For self-service signup, configure SMTP under **Settings → Email service**
      (`/app/admin/settings?tab=email`) and keep registration open. Then use
      **Create account** at `PUBLIC_ORIGIN/app/` and verify your email.
    - The local installer enables `ALLOW_BOOTSTRAP_USER=true` with open
@@ -227,7 +227,7 @@ database/Redis ports stay internal.
 
 3. **Close registration for a private instance.** Set
    `ALLOW_REGISTRATION=false` in `.env` and run `docker compose up -d`.
-   A value saved under **Settings → General → Feature flags → Open registration**
+   A value saved under **Settings → Operations → Feature flags → Open registration**
    takes precedence. Check `/api/v1/auth/config` for `allowRegistration: false`.
 
 ### Connect an MCP client
@@ -368,8 +368,9 @@ environment table.
 
 ## 4. Environment reference
 
-Every variable is documented in [`.env.example`](../.env.example). The ones
-that matter most:
+See [`.env.example`](../.env.example) for the installation template.
+Compose reads `.env` for interpolation and passes only the settings mapped
+in its service definitions. See [cache and Redis settings](#cache-and-redis-settings-in-compose).
 
 | Variable | Default | Notes |
 | --- | --- | --- |
@@ -397,7 +398,7 @@ that matter most:
 | `MAX_BOARDS_PER_USER` | `0` | Server-mode board cap per account; `0` = unlimited (product default). Local/offline mode keeps its 10-board localStorage guard. |
 | `AUDIT_RETENTION_DAYS` | `365` | Retention for the master audit trail (separate, longer window). |
 | `DB_CONNECTION_LIMIT` | `10` | Prisma pool size per API process. Keep `replicas × this` well under `POSTGRES_MAX_CONNECTIONS`. |
-| `REDIS_URL` | `redis://redis:6379` in Compose | Shared BullMQ, SSE fan-out, cache invalidation and throttler counters. Empty = single-process behaviour (the image logs a production warning). |
+| `REDIS_URL` | empty in Node.js, `redis://redis:6379` in Compose | Shared BullMQ queues, event fan-out, cache invalidation and rate-limit counters. A single Node.js process without Redis uses local queues and counters. An empty value in Compose’s `.env` keeps Redis enabled. |
 | `API_REPLICAS` | `3` | Replica count for the `docker-compose.scale.yml` overlay; `--scale app=N` overrides it for one run. |
 | `API_CPUS` / `API_MEMORY_LIMIT` | `1.0` / `1536M` | Per-replica CPU and memory ceilings in the scale overlay. The V8 heap (`NODE_OPTIONS`) must stay below the memory limit. |
 | `API_NOFILE` | `65536` | Per-replica `ulimits.nofile` (SSE connections and upload file descriptors). |
@@ -421,6 +422,41 @@ that matter most:
 | `SETTINGS_SECRET` | derived from `JWT_SECRET` | Encrypts SMTP credentials saved in the panel. |
 
 OAuth (Google / Yandex) is configured in the panel, not in `.env`.
+
+### Cache and Redis settings in Compose
+
+The bundled files pass `SHARE_AGGREGATE_CACHE_MS` and `ADMIN_METRICS_CACHE_MS`
+to the app. To tune authentication, membership, feature flag or board caches,
+map the settings explicitly. Save this override as `compose.local.yml` next to
+`docker-compose.yml`, set the desired values in `.env` and validate the files.
+
+```yaml
+services:
+  app:
+    environment:
+      AUTH_CACHE_TTL_MS: "${AUTH_CACHE_TTL_MS:-15000}"
+      AUTH_CACHE_MAX_ENTRIES: "${AUTH_CACHE_MAX_ENTRIES:-5000}"
+      MEMBERSHIP_CACHE_TTL_MS: "${MEMBERSHIP_CACHE_TTL_MS:-30000}"
+      MEMBERSHIP_CACHE_MAX_ENTRIES: "${MEMBERSHIP_CACHE_MAX_ENTRIES:-10000}"
+      FEATURE_FLAG_CACHE_MS: "${FEATURE_FLAG_CACHE_MS:-30000}"
+      FEATURE_FLAG_CACHE_MAX_ENTRIES: "${FEATURE_FLAG_CACHE_MAX_ENTRIES:-64}"
+      BOARD_AGGREGATE_CACHE_ENTRIES: "${BOARD_AGGREGATE_CACHE_ENTRIES:-32}"
+      BOARD_AGGREGATE_CACHE_BYTES: "${BOARD_AGGREGATE_CACHE_BYTES:-33554432}"
+```
+
+```bash
+docker compose -f docker-compose.yml -f compose.local.yml config --quiet
+```
+
+Include `-f docker-compose.yml -f compose.local.yml` in all Compose commands
+for this installation, including the next `up` to recreate the app. If you
+use `docker-compose.scale.yml`, put it between those two files.
+
+Both Compose files use `${REDIS_URL:-redis://redis:6379}`. An empty
+`REDIS_URL=` in `.env` still selects the bundled Redis. For a **single API
+process** only, you can add `REDIS_URL: ""` under `services.app.environment`
+in the override to use in-process queues and counters. The Redis container
+and its startup dependency remain. Keep Redis enabled for multiple replicas.
 
 ### Documentation links
 
@@ -477,7 +513,7 @@ the headers from each replica and mount their own local recovery pages.
 Without SMTP no mail is sent and password registration is unavailable, except for the one-time `ALLOW_BOOTSTRAP_USER` first account. Configure email in the master panel before opening registration. To link OAuth to an existing password account, sign in with the password, open Account → Security, and link a provider using the same email address.
 Production logs omit message contents, including codes.
 
-To send real mail, open `PUBLIC_ORIGIN/app/admin` → **Email service**, pick a
+To send real mail, open `PUBLIC_ORIGIN/app/admin` → **Settings → Email service**, pick a
 preset (Gmail / Yandex / Mail.ru / Brevo / SendGrid / custom SMTP), paste the
 credentials and enable delivery. Gmail/Yandex/Mail.ru need an **app password**
 (2-step verification on), not your login password.
@@ -517,9 +553,9 @@ docker compose logs --tail=200 app
 
 ### Upgrade
 
-Pin `JANOSIK_TAG` in `.env` to the selected release and use its matching
-Compose file. Follow the [upgrade procedure](runbooks.md#upgrade). Check the
-root redirect, SPA and API readiness independently.
+Follow the [upgrade procedure](runbooks.md#upgrade). Prepare `compose.next.yml`
+and pin `JANOSIK_TAG` in `.env.next`. Keep the running files until the final
+backup is verified. Check the root redirect, SPA and API readiness independently.
 
 For a migration that changes master session storage or TOTP validation,
 schedule a maintenance window. Drain master sign-ins and stop all API
@@ -544,14 +580,16 @@ npm run db:indexes -w backend
 npm run prisma:deploy -w backend
 ```
 
-On Compose, the same prebuild is available without starting the API:
+On Compose, confirm that PostgreSQL is running and accepting connections.
+Use the target image and skip dependencies so the migration service cannot
+start before the indexes are ready.
 
 ```bash
-docker compose run --rm --entrypoint node app scripts/db-indexes.cjs
-docker compose up -d
+docker compose run --rm --no-deps --entrypoint node app scripts/db-indexes.cjs
 ```
 
-Compose applies migrations on startup. If you skip the prebuild, allow a
+Return to the [upgrade procedure](runbooks.md#upgrade) to start the collector
+and app. Compose applies migrations on startup. If you skip the prebuild, allow a
 quiet window for the database to build missing indexes inline.
 
 ### Command log growth and retention
@@ -838,8 +876,9 @@ outer proxy's exact CIDR to `servers { trusted_proxies static … }`; do not
 trust every private address, because direct LAN clients could then spoof
 `X-Forwarded-For`.
 
-Validate the configs without starting the stack (the syntax probes use
-throwaway nginx/Caddy containers):
+Run the configuration checks from the repository root. They use temporary
+nginx, Caddy and Node.js containers to check syntax and proxy responses.
+Checks that require unavailable local images are skipped.
 
 ```bash
 docker pull nginx:1.27-alpine && docker pull caddy:2-alpine && docker pull node:24-alpine
@@ -859,6 +898,10 @@ card.
 
 #### Rolling update and rollback
 
+First complete the [backup](runbooks.md#backup) and check the
+[migration prerequisites](#upgrade), including the TOTP waiting period
+when applicable. Keep traffic paused while you switch replicas.
+
 A rollout re-creates the API service from the new image. Plain Compose replaces
 a service as a unit, so there can be a short window with no API replica ready;
 the proxy retries another upstream and SSE clients reconnect with `?since=`, but
@@ -868,11 +911,12 @@ the API completes its open streams and closes listeners (the image declares
 `STOPSIGNAL SIGTERM`), so a replica stops without waiting for the whole
 keep-alive period.
 
-The replica count comes from `API_REPLICAS` in the environment or `.env`, or
-from the overlay's default. The script never passes `--scale`, so a stale shell
-value cannot shrink a running deployment. The same sequence is wrapped in
-`deploy/scale/rollout.sh` (set `RUN_MIGRATIONS=false` when the release has no
-schema change):
+Check `API_REPLICAS` before updating. An exported value overrides `.env` and
+can reduce the number of replicas. Unset it to use `.env` or the default of 3.
+The script below uses only `docker-compose.yml` and `docker-compose.scale.yml`.
+If you also use `compose.local.yml`, follow the manual procedure instead,
+appending `-f compose.local.yml` inside the `COMPOSE` string. Set
+`RUN_MIGRATIONS=false` for the script only if the schema is unchanged.
 
 ```bash
 ./deploy/scale/rollout.sh
@@ -951,10 +995,16 @@ before enabling agent writes again.
 
 ### Stop / uninstall
 
+To stop the stack and keep its named volumes, run the following command.
+
 ```bash
-docker compose down        # stop; data in volumes survives
-docker compose down -v     # stop AND delete the database, Redis and uploads
+docker compose down
 ```
+
+**Permanent removal only.** `docker compose down -v` deletes the named
+volumes, including the database, Redis, uploads, journal and journal
+credentials. Verify an off-host backup before deleting any volumes.
+Keep all volumes during an upgrade or recovery.
 
 ---
 
@@ -965,7 +1015,11 @@ docker compose down -v     # stop AND delete the database, Redis and uploads
 | Database | Docker volume `janosik-pgdata` |
 | Redis | Docker volume `janosik-redisdata` |
 | Attachments & avatars | Docker volume `janosik-uploads` |
+| SQLite journal segments and `retention.json` | Docker volume `janosik-journal` |
+| Journal credentials | Separate volumes `janosik-journal-write`, `janosik-journal-mcp`, `janosik-journal-read`, `janosik-journal-manage` |
 | Configuration | `.env` next to `docker-compose.yml` |
+
+By default, Compose prefixes these volume names with the project name.
 
 ---
 
@@ -1010,7 +1064,10 @@ Without `SMTP_*` the app cannot deliver email. Configure SMTP in `.env` or
 configure **Email service** in the panel; production logs do not contain codes.
 
 **`docker compose up` fails with "set JWT_SECRET".**
-`.env` is missing or empty. Copy `.env.example` to `.env` and fill it in.
+Compose did not receive a value for `JWT_SECRET`. Check the installation
+directory, `.env` and shell overrides. For a new installation, set it to the
+output of `openssl rand -hex 32`. For an existing installation, recover the
+original secret from a protected backup. Preserve the rest of the configuration.
 
 ---
 
@@ -1022,7 +1079,7 @@ configure **Email service** in the panel; production logs do not contain codes.
 - [ ] Reverse proxy in front, `TRUST_PROXY=1`.
 - [ ] Only 80/443 exposed; the database and Redis stay internal.
 - [ ] Back up PostgreSQL, uploads and the journal together. Test restoration regularly.
-- [ ] `docker compose pull && docker compose up -d` applied for security fixes.
+- [ ] Apply security fixes using the [upgrade procedure](runbooks.md#upgrade).
 
 Report vulnerabilities privately — see [SECURITY.md](../SECURITY.md).
 

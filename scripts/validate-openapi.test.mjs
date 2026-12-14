@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { URL } from "node:url";
 
 import {
   API_ERROR_CODES,
@@ -40,6 +41,8 @@ test("publishes the same error codes as the shared contract and describes token 
   const { spec } = await validateOpenApi();
   const { ApiErrorCode, UpdateUserTokenRequest } = spec.components.schemas;
   assert.deepEqual(ApiErrorCode.enum, [...API_ERROR_CODES]);
+  assert.ok(ApiErrorCode.enum.includes("agent_session_required"));
+  assert.ok(ApiErrorCode.enum.includes("agent_session_stale"));
   assert.deepEqual(Object.keys(UpdateUserTokenRequest.properties).sort(), [
     "boardId",
     "journalRead",
@@ -119,6 +122,7 @@ test("describes browser-only, PAT-only, and shared board operations", async () =
     paths["/boards/{boardId}/approvals/{approvalId}/decision"].post,
     paths["/boards/{boardId}/agents/pause"].post,
     paths["/boards/{boardId}/agents/resume"].post,
+    paths["/boards/{boardId}/members/me"].delete,
     paths["/users/me/tokens/{tokenId}"].patch,
   ]) {
     assert.deepEqual(operation.security, sessionOnly, operation.operationId);
@@ -154,6 +158,110 @@ test("describes browser-only, PAT-only, and shared board operations", async () =
     "applyPlan",
   );
   assert.equal(paths["/plans/apply"], undefined);
+});
+
+test("documents card PATCH on the card and keeps context read-only", async () => {
+  const { spec } = await validateOpenApi();
+  const card = spec.paths["/boards/{boardId}/cards/{cardId}"];
+  const context = spec.paths["/boards/{boardId}/cards/{cardId}/context"];
+  assert.equal(card.get.operationId, "getBoardCardDetail");
+  assert.equal(card.patch.operationId, "patchCardIntent");
+  assert.equal(
+    card.patch.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/PatchCardIntentRequest",
+  );
+  assert.equal(context.get.operationId, "getCardIntentContext");
+  assert.equal(context.patch, undefined);
+});
+
+test("exposes the agent session header on card, restore and approval writes", async () => {
+  const { spec } = await validateOpenApi();
+  const { paths } = spec;
+  const header = spec.components.parameters.AgentSession;
+  assert.equal(header.in, "header");
+  assert.equal(header.name, "X-Agent-Session");
+  assert.equal(header.required, false);
+  assert.match(header.description, /AGENT_REQUIRE_SESSION/);
+  for (const operation of [
+    paths["/boards/{boardId}/cards/{cardId}"].patch,
+    paths["/boards/{boardId}/cards/{cardId}/claim"].post,
+    paths["/boards/{boardId}/cards/{cardId}/move"].post,
+    paths["/boards/{boardId}/deleted/{itemType}/{itemId}/restore"].post,
+    paths["/boards/{boardId}/approvals"].post,
+    paths["/boards/{boardId}/approvals/{approvalId}/cancel"].post,
+  ]) {
+    assert.ok(
+      operation.parameters?.some(
+        (parameter) =>
+          parameter.$ref === "#/components/parameters/AgentSession",
+      ),
+      operation.operationId,
+    );
+  }
+});
+
+test("paginates connection diagnostics with an optional opaque cursor", async () => {
+  const { spec } = await validateOpenApi();
+  const logs = spec.paths["/agent-diagnostics/logs"].get;
+  const cursor = logs.parameters.find(
+    (parameter) => parameter.name === "cursor",
+  );
+  const page = logs.responses[200].content["application/json"].schema;
+  assert.equal(cursor.in, "query");
+  assert.equal(cursor.required, false);
+  assert.equal(cursor.schema.$ref, "#/components/schemas/OwnJournalCursor");
+  assert.equal(page.properties.nextCursor.$ref, cursor.schema.$ref);
+  assert.equal(
+    spec.components.schemas.OwnJournalCursor.pattern,
+    "^[A-Za-z0-9_-]{66}$",
+  );
+  assert.deepEqual(page.required, ["records"]);
+  assert.equal(page.properties.records.maxItems, 50);
+});
+
+test("requires workflow arrays, allows global transitions and accepts a workflow reset", async () => {
+  const { spec } = await validateOpenApi();
+  const { BoardWorkflow, WorkflowId, WorkflowTransition } =
+    spec.components.schemas;
+  const { initialColumnId, doneColumnIds, transitions } =
+    BoardWorkflow.properties;
+  assert.deepEqual(BoardWorkflow.required, [
+    "schemaVersion",
+    "enabled",
+    "doneColumnIds",
+    "transitions",
+  ]);
+  assert.equal(initialColumnId.$ref, "#/components/schemas/WorkflowId");
+  assert.equal(WorkflowId.type, "string");
+  assert.equal(doneColumnIds.uniqueItems, true);
+  assert.equal(doneColumnIds.maxItems, 12);
+  assert.equal(transitions.maxItems, 200);
+  assert.equal(
+    transitions.items.$ref,
+    "#/components/schemas/WorkflowTransition",
+  );
+  assert.deepEqual(WorkflowTransition.required, [
+    "id",
+    "fromColumnId",
+    "toColumnId",
+  ]);
+  const { fromColumnId, toColumnId } = WorkflowTransition.properties;
+  assert.deepEqual(fromColumnId.oneOf, [initialColumnId, { type: "null" }]);
+  assert.equal(toColumnId.$ref, initialColumnId.$ref);
+  const action = spec.components.schemas.ActionSetBoardWorkflow.allOf[1];
+  assert.deepEqual(action.properties.workflow.oneOf, [
+    { $ref: "#/components/schemas/BoardWorkflow" },
+    { type: "null" },
+  ]);
+  assert.ok(!action.required.includes("workflow"));
+});
+
+test("requires the run preimages object even when the caller cannot see snapshots", async () => {
+  const { spec } = await validateOpenApi();
+  const { RunDetail, RevertPreview } = spec.components.schemas;
+  assert.deepEqual(RunDetail.required, ["run", "commands", "preimages"]);
+  assert.equal(RunDetail.properties.preimages.type, "object");
+  assert.ok(!RevertPreview.required.includes("diff"));
 });
 
 test("states that relative share expiry takes precedence and absolute expiry is still validated", async () => {
@@ -224,7 +332,7 @@ test("keeps the account-export status enum in sync with the shared contract", as
 
 test("lint catches a duplicate operationId", async () => {
   const { spec } = await validateOpenApi();
-  const copy = structuredClone(spec);
+  const copy = globalThis.structuredClone(spec);
   const [first, second] = Object.values(copy.paths).filter(
     (pathItem) => pathItem.get,
   );
@@ -237,7 +345,7 @@ test("lint catches a duplicate operationId", async () => {
 
 test("lint catches an unresolved local ref", async () => {
   const { spec } = await validateOpenApi();
-  const copy = structuredClone(spec);
+  const copy = globalThis.structuredClone(spec);
   copy.paths["/missing"] = {
     get: {
       operationId: "missingOperation",
@@ -255,7 +363,7 @@ test("lint catches an unresolved local ref", async () => {
 
 test("lint catches an undeclared path parameter", async () => {
   const { spec } = await validateOpenApi();
-  const copy = structuredClone(spec);
+  const copy = globalThis.structuredClone(spec);
   copy.paths["/boards/{missingId}/x"] = {
     get: {
       operationId: "undeclaredPathParam",
