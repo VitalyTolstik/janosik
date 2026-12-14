@@ -32,8 +32,39 @@ Use Node.js 24 and a checkout of the [Janosik repository](https://github.com/Vit
 at the same revision as your instance. From the repository root, run
 `npm ci` and `npm run build:mcp`. Replace the sample path in `args` with the
 absolute path to `mcp/dist/index.js` on the machine running the client.
-The commands below use this build. The npm package can have a different
-tool set even when the version number matches.
+The commands below use this build. For an isolated installation, pack the
+same revision into a new directory and install it there.
+
+```sh
+client=$(mktemp -d)
+npm pack -w mcp --pack-destination "$client"
+npm install --prefix "$client" --ignore-scripts "$client"/janosik-mcp-*.tgz
+echo "$client/node_modules/@janosik/mcp/dist/index.js"
+```
+
+Use the printed absolute path in `args`. Keep the installation in a private,
+persistent directory for regular use. Restart the MCP client, confirm the
+server version and read a board before attempting a change.
+
+### Compatibility
+
+The 0.7.0 candidate uses the Janosik HTTP API at `/api/v1`. For full support
+use the matching server build (tested at `47e6aa9b` on the 1.0 development
+line). The published v0.3.0 image supports the basic board read but lacks
+`/agent-diagnostics/logs`. A missing endpoint requires a server upgrade.
+Changing an API key cannot add it. Check the build commit as development
+images may still report 0.3.0. The package version and MCP protocol version
+are independent of the application release.
+
+With `JANOSIK_MCP_TOOLSETS=all`, 0.7.0 exposes 94 tools compared to 87 in
+0.6.0. The additions are `janosik_list_deleted_board_items`,
+`janosik_get_epic`, `janosik_list_comment_revisions`,
+`janosik_list_agent_sessions`, `janosik_get_agent_session`,
+`janosik_reattach_session` and `janosik_find_own_logs`.
+The default set has 83 tools. Access to own logs also requires the account
+toolset, permission on the key and the original diagnostic connection.
+
+### Connect a client
 
 1. In Janosik, open **Account → API keys** and create a key (it starts with
    `jnk_`). Choose its board scope, scope preset (`Worker` for ordinary content
@@ -960,8 +991,13 @@ The package is published to npm and listed in the
 1. Bump the version in **both** `package.json` and `server.json` (a test
    keeps them in lockstep), update the workspace entry in the root
    `package-lock.json`, and merge to `main`.
-2. Tag and push: `git tag mcp-v<version> && git push origin mcp-v<version>` (the
-   tag must equal the version you just bumped).
+2. Run `node scripts/check-release-version.mjs`, build, and check the archive
+   in an empty directory as above. Test stdio and the matching HTTP gateway
+   against an isolated instance. Verify approval and log access boundaries.
+3. After release approval, push the matching `mcp-v<version>` tag. Verify
+   the exact npm version and provenance first, then the MCP Registry entry.
+   Only then switch users from the local archive to the pinned npm version.
+   Restart the client and repeat the board read after upgrading.
 
 The `mcp-publish` job in `.github/workflows/ci.yml` runs only on an `mcp-v*` tag,
 waits for the test suite, then publishes to npm and pushes the metadata to the
