@@ -3,10 +3,12 @@
 ## Release film in English and Russian
 
 From the Janosik repository root, use Node 24 and the checked-in lockfile.
-For a dedicated editing checkout, install just this workspace.
+For a dedicated editing checkout, install just this workspace. Skip install
+scripts for this isolated install because the root Git hook setup depends on
+Husky, which is not part of the video workspace.
 
 ```sh
-npm ci -w video --include-workspace-root=false
+npm ci -w video --include-workspace-root=false --ignore-scripts
 npm run render:film -w video
 ```
 
@@ -22,7 +24,7 @@ files, `janosik-en` or `janosik-ru` with these extensions.
 | File | Contents |
 | --- | --- |
 | `.mp4` | Silent H.264, 3840 × 2160, 24 fps, 600 frames, 25 seconds |
-| `.webp` | Lossless poster from frame 42 |
+| `.webp` | 1600 × 900 WebP poster from frame 42 (quality 90) |
 | `.vtt` | Six WebVTT cues timed to the shots |
 
 ### Edit and verify

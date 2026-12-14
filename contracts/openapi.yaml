@@ -5720,6 +5720,17 @@ components:
         ids and source/destination pairs must be unique. A transition cannot
         target its own source column.
       required: [schemaVersion, enabled, doneColumnIds, transitions]
+      if:
+        properties:
+          enabled: { const: true }
+      then:
+        properties:
+          transitions:
+            type: array
+            contains:
+              type: object
+              properties:
+                enabled: { const: true }
       properties:
         schemaVersion:
           type: integer
@@ -6530,9 +6541,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/CardIntentRequest"
         - type: object
+          anyOf:
+            - required: [title]
+            - required: [description]
           properties:
             title:
               type: string
+              pattern: '\S'
               maxLength: 300
             description:
               type: string
@@ -6755,10 +6770,9 @@ components:
     ActionLegacy:
       type: object
       description: |
-        Browser undo/import actions beyond the core write path. They are part
-        of the shared reducer but not modelled field-by-field here; the same
-        command validator enforces their shape. `RESTORE_*` is refused to any
-        PAT, and `RESTORE_BOARD` is rejected by `/commands` entirely.
+        Browser undo actions beyond the core write path. The command
+        validator enforces the payload shape. Personal API keys cannot
+        submit these restore actions.
       required: [type]
       properties:
         type:
@@ -6770,10 +6784,6 @@ components:
             - RESTORE_CHECKLIST
             - RESTORE_CHECKLIST_ITEM
             - RESTORE_COLUMN_CARDS
-            - RESTORE_BOARD
-            - IMPORT_BOARDS
-            - ADD_BOARD
-            - REMOVE_BOARD
     ActionAddEpic:
       allOf:
         - $ref: "#/components/schemas/ActionBase"

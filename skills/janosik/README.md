@@ -47,14 +47,17 @@ The agent can use the MCP tools when public documentation is disabled.
 The skill only tells the agent _how_ to behave; the agent still needs the tools.
 For Codex, follow the [TOML setup](https://github.com/VitalyTolstik/janosik/blob/main/mcp/README.md#codex-and-opencode)
 and forward `JANOSIK_TOKEN` from your environment. For Claude Desktop, use
-the following JSON with your server address and private key.
+the following JSON with your server address and private key. Use Node.js 24
+and run `npm ci` and `npm run build:mcp` at the root of the same Janosik
+revision as the server. Replace the path in `args` with the absolute path
+to the built file on the machine running Claude Desktop.
 
 ```json
 {
   "mcpServers": {
     "janosik": {
-      "command": "npx",
-      "args": ["-y", "--package=@janosik/mcp", "janosik-mcp"],
+      "command": "node",
+      "args": ["/absolute/path/to/janosik/mcp/dist/index.js"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
         "JANOSIK_APP_BASE": "/app",

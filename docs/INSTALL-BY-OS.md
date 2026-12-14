@@ -92,9 +92,23 @@ npm ci
 Follow [From source, all platforms](#from-source-all-platforms) to start the
 API and UI in separate WSL terminals.
 
-Keep the terminals running while using Janosik. For a native Windows
-checkout, use Node.js **24** and Git Bash with OpenSSL for the shell
-commands below. Docker Desktop must be running.
+Keep the terminals running while using Janosik. WSL2 is the recommended path.
+If you need a native Windows checkout, install Node.js **24**, Git Bash
+with OpenSSL and Docker Desktop. Enable permission to create symbolic links
+before cloning (Windows Developer Mode can provide this). In Git Bash, clone
+into a new directory with symlinks enabled and LF line endings preserved.
+
+```bash
+git -c core.symlinks=true -c core.autocrlf=false clone https://github.com/VitalyTolstik/janosik.git
+cd janosik
+git config core.symlinks true
+git config core.autocrlf false
+test -d backend/src/shared && ! grep -q $'\r' backend/docker/init-test-db.sh && echo 'Checkout OK'
+```
+
+Continue with `npm ci` and the steps below only if you see `Checkout OK`.
+Otherwise use WSL2. The API needs the shared directory at runtime and
+PostgreSQL runs the initialization script in a Linux container.
 
 ---
 
@@ -145,7 +159,7 @@ The development UI needs the API and PostgreSQL. Configure the API before
 starting Compose, which reads `POSTGRES_*` from `backend/.env`.
 
 ```bash
-test -e backend/.env || cp backend/.env.example backend/.env
+test -e backend/.env || (umask 077 && cp backend/.env.example backend/.env)
 ```
 
 On first setup, set `JWT_SECRET` in `backend/.env` to the output of

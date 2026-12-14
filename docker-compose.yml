@@ -3,6 +3,7 @@
 # Quick start:
 #   export RELEASE=TAG    # Replace TAG with a published GitHub release tag.
 #   set -e
+#   umask 077
 #   mkdir janosik-trial
 #   cd janosik-trial
 #   curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"

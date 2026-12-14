@@ -236,6 +236,12 @@ test("requires workflow arrays, allows global transitions and accepts a workflow
   assert.equal(doneColumnIds.uniqueItems, true);
   assert.equal(doneColumnIds.maxItems, 12);
   assert.equal(transitions.maxItems, 200);
+  assert.equal(BoardWorkflow.if.properties.enabled.const, true);
+  const active = BoardWorkflow.then.properties.transitions.contains;
+  // Omitting enabled selects its default, true.
+  assert.equal(active.properties.enabled.const, true);
+  assert.equal(active.required, undefined);
+  assert.equal(WorkflowTransition.properties.enabled.default, true);
   assert.equal(
     transitions.items.$ref,
     "#/components/schemas/WorkflowTransition",
@@ -406,5 +412,28 @@ test("a docs origin can never become the default API destination", async () => {
       "https://docs.example.org/",
     );
     assert.equal(url.href, "https://" + host + "/api/v1/auth/config");
+  }
+});
+
+test("requires a card edit and excludes board lifecycle commands", async () => {
+  const { spec } = await validateOpenApi();
+  const { PatchCardIntentRequest, ActionLegacy } = spec.components.schemas;
+  const patch = PatchCardIntentRequest.allOf[1];
+  assert.deepEqual(
+    patch.anyOf.map((item) => item.required),
+    [["title"], ["description"]],
+  );
+  const title = new RegExp(patch.properties.title.pattern);
+  assert.equal(title.test("  \t\n"), false);
+  assert.equal(title.test(" Задача "), true);
+  const legacy = ActionLegacy.properties.type.enum;
+  assert.ok(legacy.includes("RESTORE_CARD"));
+  for (const action of [
+    "ADD_BOARD",
+    "REMOVE_BOARD",
+    "RESTORE_BOARD",
+    "IMPORT_BOARDS",
+  ]) {
+    assert.ok(!legacy.includes(action), action);
   }
 });

@@ -12,6 +12,14 @@ HTTPS, day-2 operations (upgrades, backups) and troubleshooting.
 
 ## What you get
 
+This guide describes the Compose file in this checkout. The installer uses
+the latest stable release. In the installation directory, run
+`docker compose config --services`. If it does not list `log-journal`, follow
+`docs/SELF-HOSTING.md` from the installed tag for scaling, backups and
+upgrades. Check that the `app` service passes `DOCS_BASE_URL` before setting
+an external help URL. Use the image, Compose files and instructions from
+one revision.
+
 `docker compose up -d` starts four containers by default. The optional MCP
 gateway is enabled with `--profile mcp`:
 
@@ -84,6 +92,7 @@ tag for the image, Compose file and environment template.
 ```bash
 : "${RELEASE:?Set RELEASE to a published tag}"
 set -e
+umask 077
 mkdir janosik
 cd janosik
 curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
@@ -234,14 +243,17 @@ database/Redis ports stay internal.
 
 MCP runs as a separate local process inside your AI client's environment; the
 Compose stack already exposes the API it needs. In Janosik, create a personal
-key under **Account → API keys**, then configure your MCP client, for example:
+key under **Account → API keys**. On the machine running the client, build MCP
+from the same source revision as your server with Node.js 24, `npm ci` and
+`npm run build:mcp` at the repository root. Set `args` to the absolute path
+to that build as in this example.
 
 ```json
 {
   "mcpServers": {
     "janosik": {
-      "command": "npx",
-      "args": ["-y", "--package=@janosik/mcp", "janosik-mcp"],
+      "command": "node",
+      "args": ["/absolute/path/to/janosik/mcp/dist/index.js"],
       "env": {
         "JANOSIK_URL": "http://localhost:3210",
         "JANOSIK_APP_BASE": "/app",
@@ -465,6 +477,9 @@ redirect to `/app/`, which hosts boards, accounts, the admin console,
 invitations and public shares. Public documentation is hosted separately.
 Keep a copy of the [offline runbook](runbooks.md) with the installation.
 
+First check that the installed Compose file forwards `DOCS_BASE_URL` to `app`.
+If it does not, use the help options documented for that release.
+
 Leave `DOCS_BASE_URL=` in `.env` until the operator has verified a permanent
 HTTPS destination. The empty setting disables links to public guides. When
 ready, set the base to the website root, optionally including its deployment
@@ -670,19 +685,35 @@ proxy. It is optional and does not change the single-container install. It and
 the `deploy/scale/` and `deploy/errors/` files ship with the source tree at the release tag; an
 installer-created directory that only has `docker-compose.yml` needs those
 files copied beside it (the compose paths are relative to the project root).
-For a local image build, uncomment `build: .` on both the base `app` service and
-the overlay's `migrate` service.
+For a local build, run `docker build -t janosik-local:dev .` at the root of
+a fresh checkout. Set `JANOSIK_IMAGE=janosik-local` and `JANOSIK_TAG=dev`
+in its configured `.env` so `app`, `migrate` and `log-journal` use the same
+image. This example assumes the optional MCP profile is off.
 
 **Proxy trust.** For the bundled single proxy, set `TRUST_PROXY=1` or omit
 the variable to use the overlay default. An explicit `TRUST_PROXY=0` in `.env`
 overrides that default. The API would then see the proxy address for all
 clients and apply rate limits to the wrong address.
 
+Before stopping the single instance, check `docker compose config --services`.
+If `log-journal` is absent, use the scaling instructions in the installed
+tag's `docs/SELF-HOSTING.md`. Do not mix files from different releases.
+The following block checks the overlay and bind mounts before downtime.
+Run it as a single block after verifying a backup. Named volumes are preserved.
+
 ```bash
-# Stop the single app first (named volumes survive), then start the proxy.
-docker compose down
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait --no-deps log-journal
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
+(
+  set -e
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml config --quiet app migrate proxy log-journal
+  for file in deploy/scale/nginx-main.conf deploy/scale/nginx.conf deploy/scale/Caddyfile \
+              deploy/errors/gateway.html deploy/errors/gateway-ru.html \
+              deploy/errors/gateway.css deploy/errors/gateway-diagnostic.txt; do
+    test -s "$file" || { echo "Missing $file" >&2; exit 1; }
+  done
+  docker compose down
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait --no-deps log-journal
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --wait proxy
+)
 ```
 
 The resulting topology is:

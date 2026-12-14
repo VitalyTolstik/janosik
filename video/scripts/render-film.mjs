@@ -33,7 +33,8 @@ for (const lang of ["en", "ru"]) {
     imageFormat: "png",
   });
   await sharp(buffer)
-    .webp({ lossless: true, effort: 3 })
+    .resize(1600)
+    .webp({ quality: 90 })
     .toFile(base + ".webp");
   await writeFile(base + ".vtt", captions(lang));
 

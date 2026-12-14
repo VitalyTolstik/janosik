@@ -84,6 +84,7 @@ See [Self-hosting](./docs/SELF-HOSTING.md) and
 ```bash
 : "${RELEASE:?Set RELEASE to a published tag}"
 set -e
+umask 077
 mkdir janosik-trial
 cd janosik-trial
 curl -fsSLo docker-compose.yml "https://raw.githubusercontent.com/VitalyTolstik/janosik/$RELEASE/docker-compose.yml"
@@ -118,7 +119,15 @@ account at `PUBLIC_ORIGIN/app/` (by default `http://localhost:3000/app/`).
 For a private instance, set `ALLOW_REGISTRATION=false` in `.env` and run
 `docker compose up -d`. [First-run guide](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel)
 
-Before upgrading, rehearse a restore of the database, uploads and journal.
+This guide describes the Compose file in this checkout. The installer uses
+the latest stable release. In the installation directory, run
+`docker compose config --services`. If it does not list `log-journal`, follow
+`docs/SELF-HOSTING.md` from the installed tag for scaling, backups and
+upgrades. Check that the `app` service passes `DOCS_BASE_URL` before setting
+an external help URL. Use the image, Compose files and instructions from
+one revision.
+
+For the four-service stack, rehearse a restore of the database, uploads and journal before upgrading.
 Follow the [upgrade procedure](./docs/runbooks.md#upgrade). Prepare the target
 release as `compose.next.yml` and set `JANOSIK_TAG` in `.env.next`. Keep the
 running configuration intact until you have verified the final backup.
@@ -149,7 +158,7 @@ See [the annotated settings](./.env.example) for the full list and [scaling guid
 
 ### Optional documentation
 
-The self-host image redirects `/` to `/app/`. It works without a marketing site.
+The image built from this checkout redirects `/` to `/app/`. It works without a marketing site.
 Set `DOCS_BASE_URL` to an external HTTPS site root in the installation's `.env`
 and recreate the app service to enable help links. Clear it to hide them.
 For backup and recovery keep the [local runbook](./docs/runbooks.md) with the release.
@@ -169,7 +178,7 @@ npm ci
 
 # 1. Configure the API FIRST — the dev compose file reads POSTGRES_* from
 #    backend/.env, so it must exist before `docker compose up`.
-test -e backend/.env || cp backend/.env.example backend/.env
+test -e backend/.env || (umask 077 && cp backend/.env.example backend/.env)
 ```
 
 Set `JWT_SECRET` in `backend/.env` to the output of `openssl rand -hex 32`.

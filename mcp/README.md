@@ -28,6 +28,13 @@ board role.
 
 ## Quick start
 
+Use Node.js 24 and a checkout of the [Janosik repository](https://github.com/VitalyTolstik/janosik)
+at the same revision as your instance. From the repository root, run
+`npm ci` and `npm run build:mcp`. Replace the sample path in `args` with the
+absolute path to `mcp/dist/index.js` on the machine running the client.
+The commands below use this build. The npm package can have a different
+tool set even when the version number matches.
+
 1. In Janosik, open **Account → API keys** and create a key (it starts with
    `jnk_`). Choose its board scope, scope preset (`Worker` for ordinary content
    writes, `Reviewer` to enter Done, `Admin` for board administration),
@@ -42,7 +49,8 @@ board role.
    | `JANOSIK_PUBLIC_ORIGIN` | `https://boards.example.com` | Optional HTTP(S) browser origin for share links, without a path. Defaults to `JANOSIK_URL`. |
    | `JANOSIK_APP_BASE` | `/app`                       | Set `/app` to build board links for the self-host image. Leave empty for a root-mounted UI. Keep `JANOSIK_URL` at the origin. |
 
-   All three can also be passed as `--url` / `--token` / `--app-base` flags.
+   `JANOSIK_URL`, `JANOSIK_TOKEN` and `JANOSIK_APP_BASE` also accept the flags
+   `--url`, `--token` and `--app-base` respectively.
    Prefer `env` for the token: a `--token` flag shows up in the local
    process list.
 
@@ -59,8 +67,8 @@ session and return 403 to a personal API key.
 {
   "mcpServers": {
     "janosik": {
-      "command": "npx",
-      "args": ["-y", "--package=@janosik/mcp", "janosik-mcp"],
+      "command": "node",
+      "args": ["/absolute/path/to/janosik/mcp/dist/index.js"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
         "JANOSIK_APP_BASE": "/app",
@@ -80,8 +88,8 @@ a Janosik entry, edit it in place.
 
 ```toml
 [mcp_servers.janosik]
-command = "npx"
-args = ["-y", "--package=@janosik/mcp", "janosik-mcp"]
+command = "node"
+args = ["/absolute/path/to/janosik/mcp/dist/index.js"]
 env_vars = ["JANOSIK_TOKEN"]
 
 [mcp_servers.janosik.env]
@@ -90,8 +98,7 @@ JANOSIK_APP_BASE = "/app"
 ```
 
 Restart Codex, run `/mcp` and ask the agent to list the boards it can read.
-For a local build, replace the command with `node` and pass only the absolute
-path to `mcp/dist/index.js` in `args`. See the [OpenCode configuration](https://opencode.ai/docs/mcp-servers/)
+See the [OpenCode configuration](https://opencode.ai/docs/mcp-servers/)
 for the command array and `environment` fields.
 
 ## Shared Streamable HTTP gateway
