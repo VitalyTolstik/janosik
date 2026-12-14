@@ -8,6 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The README now distinguishes installation from a release and running the
+  current source. [Documentation edition 1.0](docs/DOCS-COVERAGE.md) adds
+  bilingual guides to epics, saved views, agent review, request diagnostics
+  and upgrades. The guide has its own version.
+
 - Self-hosted installations now open the application at `/app/` from `/`.
   The site and bilingual documentation build independently. Set
   `DOCS_BASE_URL` to the HTTPS site root to enable help links. Leaving it
@@ -16,6 +21,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the independently versioned MCP registry manifest.
 
 ### Added
+
+- The [video workspace](video/README.md) can rebuild both edited 4K demo
+  films, posters and captions from checked-in sources.
 
 - JC-440 separates open SSE streams and presence sessions in admin observability, adds a per-process hourly chart and records uncaught browser errors and unhandled promise rejections with the UI build identifier.
 
