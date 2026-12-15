@@ -56,6 +56,9 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
 
+    adminApi.onAuthRefreshed = (next) => {
+      if (!cancelled) setAdmin(next);
+    };
     adminApi.onAuthLost = () => {
       if (cancelled) return;
       setAdmin(null);
@@ -109,6 +112,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
       adminApi.onAuthLost = null;
+      adminApi.onAuthRefreshed = null;
     };
   }, [refreshNonce]);
 

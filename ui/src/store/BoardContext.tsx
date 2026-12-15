@@ -32,6 +32,7 @@ import {
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardViewProvider } from "@/components/board/BoardViewProvider";
+import { useSlots } from "@/extensions/slots";
 import {
   BoardLiveProvider,
   cardIdsTouchedBy,
@@ -95,6 +96,7 @@ import {
 } from "@/utils/persistence";
 import { EPIC_DETAIL_PARAM, EPIC_KEY_PARAM, routes } from "@/routes";
 import {
+  readSearchUnderlay,
   readWorkspaceRoute,
   WORKSPACE_BOARD,
 } from "@/components/workspace/workspace-route";
@@ -259,6 +261,7 @@ interface BoardHistoryValue {
  */
 interface BoardAccessValue {
   role: BoardRole | undefined;
+  extensionAccess?: "ready" | "checking";
 }
 
 /** TASK-177.16 first-run choice: empty board, the legacy starter or a template. */
@@ -587,6 +590,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     ReadonlySet<string>
   >(() => new Set());
   const [roles, setRoles] = useState<Record<string, BoardRole>>({});
+  const { boardPanel } = useSlots();
+  const roleRequest = useRef({ generation: 0 });
+  const [verified, setVerified] = useState<{
+    id: string;
+    role: BoardRole;
+    panel: boolean;
+    checking?: boolean;
+  }>();
 
   /* eslint-enable react-hooks/refs */
 
@@ -805,7 +816,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       candidate.epics?.some(({ id }) => id === epicParam) === true,
     [archivedView, cardKeyParam, cardParam, epicKeyParam, epicParam],
   );
-  const address = readWorkspaceRoute(location);
+  const address = readWorkspaceRoute(location, boardPanel?.key);
   const [recentBoardId, setRecentBoardId] = useState<string>();
   const workspaceBoardId = address.params.get(WORKSPACE_BOARD);
   const globalWorkspace = address.global !== null;
@@ -2004,18 +2015,77 @@ export function BoardProvider({ children }: { children: ReactNode }) {
    * the role map, never the board snapshots: an in-progress optimistic edit
    * must survive the event.
    */
-  const refreshRoles = useCallback(async (): Promise<void> => {
-    try {
-      const summaries = await api.listBoards();
-      if (!aliveRef.current) return;
-      const nextRoles: Record<string, BoardRole> = {};
-      for (const summary of summaries) nextRoles[summary.id] = summary.role;
-      setRoles(nextRoles);
-    } catch {
-      // Best-effort: a transient failure keeps the previous role and the
-      // next focus/refetch cycle has another chance.
-    }
-  }, []);
+  const extensionBoard =
+    serverMode && boardPanel && board?.archivedAt === undefined
+      ? board?.id
+      : undefined;
+  // Account, card and other takeovers can retain the panel URL beneath
+  // them. Only Search keeps the previous screen mounted and verified.
+  const panelRequested =
+    address.screen?.kind === "board-extension" ||
+    (address.screen?.kind === "search" &&
+      !!boardPanel &&
+      readSearchUnderlay(location, boardPanel.key)?.panelId ===
+        "board-extension");
+  const refreshRoles = useCallback(
+    async (leavingPanel = false): Promise<void> => {
+      const request = ++roleRequest.current.generation;
+      if (extensionBoard) {
+        // Keep the opener mounted for focus restoration when closing the
+        // panel. Reopening still requires a new successful check.
+        setVerified((previous) => {
+          if (previous?.id !== extensionBoard) return;
+          if (leavingPanel) return { ...previous, panel: false };
+          if (previous.panel && panelRequested)
+            return { ...previous, checking: true };
+        });
+      }
+      try {
+        const summaries = await api.listBoards();
+        if (!aliveRef.current || roleRequest.current.generation !== request)
+          return;
+        const nextRoles: Record<string, BoardRole> = {};
+        for (const summary of summaries) nextRoles[summary.id] = summary.role;
+        setRoles(nextRoles);
+        if (extensionBoard) {
+          const summary = summaries.find(({ id }) => id === extensionBoard);
+          if (summary && summary.archivedAt === undefined) {
+            setVerified({
+              id: extensionBoard,
+              role: summary.role,
+              panel: panelRequested,
+            });
+          } else setVerified(undefined);
+        }
+      } catch {
+        if (
+          extensionBoard &&
+          aliveRef.current &&
+          roleRequest.current.generation === request
+        )
+          setVerified(undefined);
+        // The board itself keeps its last snapshot. Extension access remains
+        // unconfirmed until a later focus or membership check succeeds.
+      }
+    },
+    [extensionBoard, panelRequested],
+  );
+
+  // Only hosts with a board slot need the extra check on entry. A search
+  // layered over the panel retains its query and its already verified state.
+  useEffect(() => {
+    if (!extensionBoard) return;
+    // Coalesce the StrictMode setup/cleanup cycle before issuing the read.
+    const requests = roleRequest.current;
+    const generation = requests.generation;
+    queueMicrotask(() => {
+      if (generation === requests.generation)
+        void refreshRoles(!panelRequested);
+    });
+    return () => {
+      requests.generation++;
+    };
+  }, [extensionBoard, refreshRoles, panelRequested]);
 
   useEffect(() => {
     if (!serverMode || board?.id === undefined) return;
@@ -2550,6 +2620,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     if (!serverMode) return;
     const onFocus = () => {
       const boardId = activeIdRef.current;
+      if (extensionBoard) void refreshRoles();
       if (boardId !== undefined && refetchWantedRef.current.has(boardId)) {
         drainRefetch(boardId);
       } else {
@@ -2570,7 +2641,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [serverMode, refetchActiveBoard, drainRefetch]);
+  }, [
+    serverMode,
+    refetchActiveBoard,
+    drainRefetch,
+    extensionBoard,
+    refreshRoles,
+  ]);
 
   // The realtime connection (TASK-30) lives in a lazily imported chunk: it
   // is needed only once a board is on screen, and its reconnect/dedupe logic
@@ -3462,12 +3539,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const activeBoardId = board?.id;
   const access = useMemo<BoardAccessValue>(
     () => ({
+      extensionAccess:
+        verified &&
+        verified.id === activeBoardId &&
+        verified.role === roles[verified.id] &&
+        (!panelRequested || verified.panel)
+          ? verified.checking
+            ? "checking"
+            : "ready"
+          : undefined,
       role:
         activeBoardId === undefined
           ? undefined
           : (roles[activeBoardId] ?? (serverMode ? undefined : "ADMIN")),
     }),
-    [activeBoardId, roles, serverMode],
+    [activeBoardId, roles, serverMode, verified, panelRequested],
   );
 
   return (

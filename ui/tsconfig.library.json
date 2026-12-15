@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".."
+  },
+  "include": [
+    "src/vite-env.d.ts",
+    "src/mount-app.tsx",
+    "src/admin/library.ts",
+    "vite/library-plugin.ts"
+  ]
+}

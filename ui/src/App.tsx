@@ -14,6 +14,7 @@ import {
   Inbox,
   Info,
   Loader2,
+  PanelsTopLeft,
   Plus,
   Sparkles,
   UserRound,
@@ -88,6 +89,8 @@ import { useI18n } from "@/i18n";
 import { APP_BASE } from "@/utils/app-path";
 import { CARD_KEY_PARAM } from "@/utils/card-nav";
 import { allBoardsArchived } from "@/utils/board-list";
+import { useBoardExtension } from "@/extensions/use-board-extension";
+import { useSlots } from "@/extensions/slots";
 
 /**
  * The master panel lives on its own route tree and its own chunk: regular
@@ -592,6 +595,8 @@ function BoardShell() {
 
 function WorkspaceRoutes() {
   const { board } = useBoard();
+  const extension = useBoardExtension();
+  const extensionKey = useSlots().boardPanel?.key;
   const { t } = useI18n();
   const location = useLocation();
   const {
@@ -600,7 +605,7 @@ function WorkspaceRoutes() {
     back,
     workspaceSearch,
     searchUnderlay,
-  } = useWorkspaceNavigation(board);
+  } = useWorkspaceNavigation(board, extensionKey);
   const [boardScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const [panelScroll] = useState<WorkspaceScrollPositions>(() => new Map());
   const inbox = screen?.kind === "inbox";
@@ -610,17 +615,29 @@ function WorkspaceRoutes() {
   const suspendedAccount = underlay?.kind === "account";
   const accountScreen =
     screen?.kind === "account" ? screen : suspendedAccount ? underlay : null;
-  const routeKey = workspaceScreenKey(location);
+  const routeKey = workspaceScreenKey(location, extensionKey);
+  const verifyingExtension =
+    routePanel?.id === "board-extension" && extension?.checking;
   return (
     <BoardWorkspace
-      routePanel={routePanel}
-      suspendedRouteId={searchUnderlay?.panelId}
+      routePanel={
+        routePanel?.id === "board-extension" &&
+        (!extension || verifyingExtension)
+          ? undefined
+          : routePanel
+      }
+      suspendedRouteId={
+        verifyingExtension ? "board-extension" : searchUnderlay?.panelId
+      }
       searchUnderlayKey={
         searchUnderlay
-          ? workspaceScreenKey({
-              pathname: location.pathname,
-              search: searchUnderlay.params.toString(),
-            })
+          ? workspaceScreenKey(
+              {
+                pathname: location.pathname,
+                search: searchUnderlay.params.toString(),
+              },
+              extensionKey,
+            )
           : undefined
       }
       routeKey={routeKey}
@@ -651,7 +668,27 @@ function WorkspaceRoutes() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       )}
-      {boardAgents ? (
+      {(screen?.kind === "board-extension" ||
+        underlay?.kind === "board-extension") &&
+      extension ? (
+        <WorkspacePanel
+          id="board-extension"
+          title={extension.label}
+          subtitle={board?.title}
+          icon={PanelsTopLeft}
+          focusableScroll
+          preserveWhenNested
+        >
+          <Suspense
+            fallback={<Loader2 className="h-5 w-5 animate-spin" aria-hidden />}
+          >
+            <extension.Page
+              key={extension.props.boardId}
+              {...extension.props}
+            />
+          </Suspense>
+        </WorkspacePanel>
+      ) : boardAgents ? (
         <Suspense
           fallback={
             <GlobalWorkspacePanel

@@ -49,18 +49,24 @@ function searchOpenerSelectors(value: unknown) {
   if (value === "board-menu-trigger") return MENU_FOCUS;
 }
 
-export function useWorkspaceNavigation(board?: {
-  id: string;
-  archivedAt?: number;
-}) {
+export function useWorkspaceNavigation(
+  board?: {
+    id: string;
+    archivedAt?: number;
+  },
+  boardPanelKey?: string,
+) {
   const location = useLocation();
   const navigate = useNavigate();
   const action = useNavigationType();
-  const address = useMemo(() => readWorkspaceRoute(location), [location]);
+  const address = useMemo(
+    () => readWorkspaceRoute(location, boardPanelKey),
+    [location, boardPanelKey],
+  );
   const { screen, params } = address;
   const searchUnderlay = useMemo(
-    () => readSearchUnderlay(location),
-    [location],
+    () => readSearchUnderlay(location, boardPanelKey),
+    [location, boardPanelKey],
   );
   const global = address.global !== null;
   const workspaceBoardId = params.get(WORKSPACE_BOARD);
@@ -99,7 +105,7 @@ export function useWorkspaceNavigation(board?: {
   }
 
   const from = trail.from;
-  const previousScope = from ? readWorkspaceRoute(from) : null;
+  const previousScope = from ? readWorkspaceRoute(from, boardPanelKey) : null;
   const fromBoard =
     previousScope?.boardId ?? previousScope?.params.get(WORKSPACE_BOARD);
   const inheritSearch =
@@ -174,7 +180,13 @@ export function useWorkspaceNavigation(board?: {
         !current.closest('[inert], [hidden], [aria-hidden="true"]')
       )
         return;
-      const source = origin.current;
+      const source =
+        previousKind === "board-extension"
+          ? findWorkspaceFocusTarget([
+              '[data-testid="board-extension-action"]',
+              BOARD_MENU,
+            ])
+          : origin.current;
       const target =
         source?.isConnected &&
         source !== document.body &&
@@ -236,7 +248,9 @@ export function useWorkspaceNavigation(board?: {
       }
       return;
     }
-    const before = predecessor ? readWorkspaceRoute(predecessor) : null;
+    const before = predecessor
+      ? readWorkspaceRoute(predecessor, boardPanelKey)
+      : null;
     if (
       predecessor &&
       predecessor.pathname === cleanPath &&
@@ -300,7 +314,7 @@ export function useWorkspaceNavigation(board?: {
     fallback = { pathname: location.pathname, search: next.toString() };
   }
   const back =
-    predecessor && canRouteBack(predecessor, location)
+    predecessor && canRouteBack(predecessor, location, boardPanelKey)
       ? () => navigate(-1)
       : fallback
         ? () => navigate(fallback, { replace: true })
@@ -330,6 +344,7 @@ export function useWorkspaceNavigation(board?: {
       "card",
       "board-agents",
       "board-settings",
+      "board-extension",
       "search",
       "epic",
       "epic-list",

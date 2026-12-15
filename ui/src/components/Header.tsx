@@ -1,6 +1,6 @@
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
-import { ChevronRight, Info, Settings } from "lucide-react";
+import { ChevronRight, Info, PanelsTopLeft, Settings } from "lucide-react";
 
 import { AccountTrigger } from "@/components/account/AccountTrigger";
 import { BrandMark } from "@/components/BrandMark";
@@ -38,12 +38,15 @@ import {
 } from "@/store/BoardContext";
 import {
   boardWorkspaceParams,
+  BOARD_PANEL,
   BOARD_SETTINGS,
   WORKSPACE_SEARCH,
   clearBoardScreen,
   readWorkspaceRoute,
 } from "@/components/workspace/workspace-route";
 import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
+import { useBoardExtension } from "@/extensions/use-board-extension";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 type BoardAgentTab = "inbox" | "live" | "runs";
 
@@ -54,6 +57,8 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
   const navigate = useNavigate();
   const address = readWorkspaceRoute(location);
   const workspaceController = useOptionalWorkspacePanel();
+  const extension = useBoardExtension();
+  const compact = useMediaQuery("(max-width: 1023px)");
   const isAgentsPath =
     matchPath(routes.agents, location.pathname) !== null ||
     matchPath(routes.agentPattern, location.pathname) !== null;
@@ -74,6 +79,29 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
   );
   const brandRef = useRef<HTMLAnchorElement>(null);
   const settingsBoardId = isBoardRoute ? board?.id : undefined;
+  const boardAction =
+    workspace && isBoardRoute && extension && !extension.checking
+      ? {
+          label: extension.label,
+          icon: extension.Icon ? (
+            <extension.Icon {...extension.props} />
+          ) : (
+            <PanelsTopLeft size={16} />
+          ),
+          open: () => {
+            if (workspaceController?.routed?.id === "board-extension") {
+              workspaceController.closePanel("board-extension");
+              return;
+            }
+            const next = boardWorkspaceParams(location.search);
+            next.set(BOARD_PANEL, extension.key);
+            navigate({
+              pathname: routes.board(extension.props.boardId),
+              search: next.toString(),
+            });
+          },
+        }
+      : undefined;
   const scopeParam = new URLSearchParams(location.search).get("board");
   // Opening a detail from All boards keeps `scope=all` and adds the row's
   // `board` for the deep link. The visible scope stays All boards; the board
@@ -422,6 +450,28 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
             }
           />
         </div>
+        {boardAction && !compact ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 min-w-8"
+                aria-label={boardAction.label}
+                aria-expanded={
+                  workspaceController?.routed?.id === "board-extension"
+                }
+                data-testid="board-extension-action"
+                data-workspace-keep-open=""
+                onClick={boardAction.open}
+              >
+                {boardAction.icon}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{boardAction.label}</TooltipContent>
+          </Tooltip>
+        ) : null}
         {isBoardRoute ? <NotificationsBell /> : null}
         {isAgentsRoute ? (
           <NotificationsBell />
@@ -506,6 +556,7 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
           // stranded on phones/tablets (QA-02). Settings, data and help move
           // behind it instead of holding permanent header slots.
           <BoardMenu
+            boardAction={compact ? boardAction : undefined}
             onOpenSettings={openWorkflowSettings}
             onOpenSearch={(opener) => openSearchRef.current?.(opener)}
             openDataRef={openDataRef}
