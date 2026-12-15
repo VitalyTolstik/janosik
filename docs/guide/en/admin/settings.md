@@ -175,6 +175,8 @@ in the audit log with the author and target master.
 
 ## Traffic and rate limit
 
+See [self-hosted limits](../limits.md) to compare user, API key and agent session limits.
+
 `/app/admin/settings?tab=traffic` shows the live API request rate and the global rate limit.
 
 
@@ -191,10 +193,11 @@ A chart plots requests per second over the last 60 seconds, oldest first.
 The limit editor is a number stepper from 1 to 1,000,000. A source badge says
 whether the limit is `set in this panel` or `from environment (THROTTLE_LIMIT)`.
 
-The limit takes effect on the next request handled by the process that saved
-it. Other running nodes keep their current limit until restart, even when Redis
-shares the request counters. Restart the remaining API nodes to apply the
-persisted limit across the deployment.
+The API process that saved the limit applies it on the next request.
+Redis delivers the change to other replicas without a restart. If a replica
+missed the update, for example during a Redis outage, restart that replica
+to load the saved value from the database.
+
 Only the owner can edit the limit. Operators have read access.
 
 ## Demo swarm
@@ -272,7 +275,7 @@ the sign-in stay open, so an owner can switch it off.
 ### Rate limit
 
 The per-user limit is a number stepper from 1 to 100,000 requests per minute.
-An empty value disables it, leaving only the global IP limit. The limit applies
+An empty value disables this check. Route and key limits still apply. The limit applies
 to every account equally, each with its own counter. Routes under `/api/v1/admin`,
 `/api/v1/auth` and `/api/v1/health` are exempt.
 

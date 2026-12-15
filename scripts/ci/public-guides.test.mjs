@@ -39,6 +39,7 @@ test("both guides and their local media resolve from a clean checkout", () => {
     for (const page of [
       "README.md",
       "getting-started.md",
+      "limits.md",
       "user-guide/index.md",
     ]) {
       assert.ok(pages.includes(join(locale, page)), locale + "/" + page);
@@ -71,6 +72,22 @@ test("both guides and their local media resolve from a clean checkout", () => {
         entry?.isFile() || entry?.isDirectory(),
         relative(root, file) + " -> " + url,
       );
+    }
+  }
+});
+
+test("both guide indexes link to the self-hosted limits reference", () => {
+  for (const locale of ["en", "ru"]) {
+    const home = join(guide, locale);
+    assert.match(read(join(home, "README.md")), /\]\(limits\.md\)/);
+    const limits = read(join(home, "limits.md"));
+    for (const key of [
+      "MAX_BOARDS_PER_USER",
+      "THROTTLE_LIMIT",
+      "AGENT_SESSION_RATE_LIMIT",
+      "UPLOAD_RATE_LIMIT",
+    ]) {
+      assert.ok(limits.includes(key), locale + ": " + key);
     }
   }
 });

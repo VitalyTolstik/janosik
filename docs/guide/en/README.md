@@ -26,6 +26,7 @@ then decide [who can move it to Done](user-guide/workflow.md).
 
 ## On the server
 
+- [Self-hosted limits](limits.md) for board, upload and agent limits and rejected requests.
 - [Admin panel](admin/index.md) for account access, email, moderation and limits.
 - [Monitoring](admin/monitoring.md) for activity, audit and troubleshooting.
 - [Operations runbooks](runbooks.md) and a [checklist for upgrades](upgrade-checklist.md).
