@@ -1,6 +1,6 @@
 # Documentation edition 1.0
 
-The [bilingual site](https://github.com/VitalyTolstik/janosik-site) publishes the first edition of the user and administrator guides. [The snapshot manifest](https://github.com/VitalyTolstik/janosik-site/blob/main/product.json) identifies the exact product revision used for the API contract and assets.
+The [English](guide/en/README.md) and [Russian](guide/ru/README.md) guides cover Janosik 1.0.1. Both link to the [OpenAPI contract](../contracts/openapi.yaml) in the same checkout.
 
 ## What changed
 
@@ -12,7 +12,7 @@ The [bilingual site](https://github.com/VitalyTolstik/janosik-site) publishes th
 | Master console | **Fixed.** The guide distinguishes master roles, board roles, diagnostic requests and object history. Screens use disposable accounts and boards. | Follow `admin/` and `admin/monitoring/` with an operator or owner. Search for the response request ID and check the operation, object and result. |
 | Operations | **Fixed.** The upgrade checklist links to backup, restoration and post-upgrade validation. Backups include the database, uploads and all journal segments. | Compare `upgrade-checklist/` with the [operator runbook](runbooks.md) and the [Compose configuration](../docker-compose.yml). |
 | API and assets | **Verified.** The site imports seven verified files from the product checkout. The [OpenAPI contract](../contracts/openapi.yaml) validates with 112 operations. The snapshot check covers 80 audit actions in each locale. | Run `npm run openapi:check`, `npm run docs:export -- <new-directory>` and the site's `npm run verify:snapshot`. Compare the two manifests' `sha256` maps. |
-| Discovery and media | **Verified.** Both languages have 30 pages. Internal links, anchors, search, localized navigation, sitemap and metadata are covered by the site tests. The [video workspace](../video/README.md) contains the editable English and Russian demo sources. | Follow the [website verification steps](https://github.com/VitalyTolstik/janosik-site#run-locally). Run `npm run test:film -w video` before replacing a film. |
+| Discovery and media | **Verified.** Both languages have 30 pages. Internal links, anchors, search, localized navigation, sitemap and metadata are covered by the site tests. The [video workspace](../video/README.md) contains the editable English and Russian demo sources. | Run `node --test scripts/ci/public-guides.test.mjs` to check the public links. Run `npm run test:film -w video` before replacing a film. |
 
 ## Checks for the release candidate
 
