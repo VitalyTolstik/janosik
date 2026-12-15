@@ -1,0 +1,119 @@
+import { Test } from "@nestjs/testing";
+import { ConflictException } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
+import type { SqlPort, ValidatedIntent, WritePolicy } from "@janosik/sdk";
+import { PolicyGate, WritePolicyModule } from "./write-policy";
+
+const intent: ValidatedIntent = {
+  operation: "ADD_CARD",
+  boardId: "board",
+  actorId: "member",
+  apiTokenId: null,
+  commandId: "command",
+  requestHash: "digest",
+  freshCommands: 1,
+  cardsBefore: 99,
+  cardsAfter: 100,
+};
+
+class Probe {
+  readonly requires = { protocol: 1, addCard: 1 } as const;
+  readonly check = jest.fn<
+    ReturnType<WritePolicy["check"]>,
+    Parameters<WritePolicy["check"]>
+  >();
+}
+
+class Extension {}
+
+const register = (provider: Probe) =>
+  Test.createTestingModule({
+    imports: [
+      WritePolicyModule.register({
+        mode: "extended",
+        extension: {
+          module: Extension,
+          providers: [{ provide: Probe, useValue: provider }],
+          exports: [Probe],
+        },
+        policy: Probe,
+      }),
+    ],
+  }).compile();
+
+describe("write policy", () => {
+  const sql = jest.fn();
+  const tx = { $queryRaw: sql } as unknown as Prisma.TransactionClient;
+
+  beforeEach(() => sql.mockReset());
+
+  it("binds the exported provider and parameterizes values on the same transaction", async () => {
+    const probe = new Probe();
+    const context = await register(probe);
+    const value = "a value with a semicolon; and a quote'";
+    let retained: SqlPort | undefined;
+    probe.check.mockImplementation(async (port, facts) => {
+      retained = port;
+      expect(facts).toEqual(intent);
+      expect(Object.isFrozen(facts)).toBe(true);
+      expect(Object.keys(port)).toEqual(["query"]);
+      await port.query`SELECT ${value}::text`;
+      return { kind: "allow" };
+    });
+    try {
+      await context.get(PolicyGate).check(tx, intent);
+      expect(sql).toHaveBeenCalledWith(["SELECT ", "::text"], value);
+      await expect(retained!.query`SELECT 1`).rejects.toThrow("ended");
+      expect(sql).toHaveBeenCalledTimes(1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it.each([
+    { protocol: 2, addCard: 1 },
+    { protocol: 1, addCard: 1, futureAction: 1 },
+  ])("rejects unsupported requirements %j before use", async (requires) => {
+    const probe = new Probe();
+    Object.assign(probe, { requires });
+    await expect(register(probe)).rejects.toThrow("Incompatible write policy");
+    expect(probe.check).not.toHaveBeenCalled();
+  });
+
+  it("rejects a policy that the extension did not export", async () => {
+    const module = WritePolicyModule.register({
+      mode: "extended",
+      extension: { module: Extension },
+      policy: Probe,
+    });
+    await expect(
+      Test.createTestingModule({ imports: [module] }).compile(),
+    ).rejects.toThrow(/Probe/);
+  });
+
+  it("cannot execute transaction control or multiple statements", async () => {
+    const probe = new Probe();
+    probe.check.mockImplementation(async (port) => {
+      await expect(port.query`COMMIT`).rejects.toThrow("single");
+      await expect(port.query`SELECT 1; ROLLBACK`).rejects.toThrow("single");
+      return { kind: "deny", code: "probe_denied" };
+    });
+    await expect(
+      new PolicyGate(probe).check(tx, intent),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("propagates failure and closes the port even on rejection", async () => {
+    const probe = new Probe();
+    let retained: SqlPort | undefined;
+    probe.check.mockImplementation(async (port) => {
+      retained = port;
+      throw new Error("policy unavailable");
+    });
+    await expect(new PolicyGate(probe).check(tx, intent)).rejects.toThrow(
+      "policy unavailable",
+    );
+    await expect(retained!.query`SELECT 1`).rejects.toThrow("ended");
+  });
+});

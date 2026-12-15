@@ -47,6 +47,7 @@ for (const expected of [
   "ui",
   "backend",
   "shared",
+  "sdk",
   "brand",
   "video",
   "e2e",

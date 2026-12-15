@@ -1,9 +1,9 @@
 import type { ApprovalRequest } from "@prisma/client";
-import { recordHistoryEvent } from "@/common/journal-history.service";
+import { recordHistoryEvent } from "@/common/journal-events";
 import { withinWorker } from "@/common/request-context";
 import { ApprovalsService } from "./approvals.service";
 
-jest.mock("@/common/journal-history.service", () => ({
+jest.mock("@/common/journal-events", () => ({
   recordHistoryEvent: jest.fn(),
 }));
 

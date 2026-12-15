@@ -1,5 +1,5 @@
 import { JournalDelivery } from "./journal-delivery";
-import { recordHistoryEvent } from "./journal-history.service";
+import { recordHistoryEvent } from "./journal-events";
 import { outboundHttp, outboundSmtp } from "./journal-outbound";
 import { Prisma } from "@prisma/client";
 import { bootId, bootstrapFailures, dependencyState } from "./journal-runtime";
@@ -10,7 +10,7 @@ import { PasswordResetAuditService } from "@/auth/password-reset-audit.service";
 jest.mock("./journal-credentials", () => ({
   journalCredentials: () => async () => ({ Authorization: "Bearer fixture" }),
 }));
-jest.mock("./journal-history.service", () => ({
+jest.mock("./journal-events", () => ({
   recordHistoryEvent: jest.fn(),
 }));
 const history = jest.mocked(recordHistoryEvent);

@@ -24,6 +24,7 @@ RUN apt-get update \
 # Manifests first, so the dependency layer is cached across source edits.
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/package.json
+COPY sdk/package.json sdk/package.json
 COPY brand/package.json brand/package.json
 COPY ui/package.json ui/package.json
 COPY backend/package.json backend/package.json
@@ -34,6 +35,7 @@ RUN npm ci
 # together, and a change to one workspace leaves the others cached.
 FROM dependencies AS backend-build
 COPY shared/ ./shared/
+COPY sdk/src/ ./sdk/src/
 # The backend's shared-source symlink resolves inside this stage.
 COPY backend/ ./backend/
 RUN npm run build -w backend
@@ -75,6 +77,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/package.json
+COPY sdk/package.json sdk/package.json
 COPY brand/package.json brand/package.json
 COPY ui/package.json ui/package.json
 COPY backend/package.json backend/package.json

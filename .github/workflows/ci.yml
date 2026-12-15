@@ -303,6 +303,8 @@ jobs:
 
       - name: Backend typecheck/build
         run: npm run build:backend
+      - name: Build and verify the SDK and server packages
+        run: npm run pack:runtime
 
   # TASK-200.12: deployment config is code too. This lane is cheap — it
   # renders the single-node and 1/3-replica Compose shapes and runs nginx -t

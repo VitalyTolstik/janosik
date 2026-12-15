@@ -13,7 +13,7 @@ import {
   jobTarget,
 } from "./queue-journal";
 import type { JournalService } from "@/common/journal.service";
-import { recordHistoryEvent } from "@/common/journal-history.service";
+import { recordHistoryEvent } from "@/common/journal-events";
 import {
   currentRequestId,
   currentAttempt,
@@ -23,7 +23,7 @@ import { outboundSmtp } from "@/common/journal-outbound";
 import { MailQueueService } from "@/mailer/mail-queue.service";
 import { NotificationDeliveryService } from "@/mailer/notification-delivery.service";
 
-jest.mock("@/common/journal-history.service", () => ({
+jest.mock("@/common/journal-events", () => ({
   recordHistoryEvent: jest.fn(),
 }));
 const history = jest.mocked(recordHistoryEvent);

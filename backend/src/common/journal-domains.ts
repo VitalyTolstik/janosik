@@ -8,7 +8,7 @@ import {
   noteEntity,
   noteFacts,
   type JournalLinks,
-} from "./journal-entities";
+} from "./journal-links";
 import type { LoggedRequest, RequestLogEntry } from "./request-log";
 
 type Row = Record<string, unknown>;

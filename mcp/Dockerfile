@@ -17,6 +17,7 @@ WORKDIR /app
 # Manifests first, so the dependency layer stays cached while source changes.
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/package.json
+COPY sdk/package.json sdk/package.json
 COPY brand/package.json brand/package.json
 COPY ui/package.json ui/package.json
 COPY backend/package.json backend/package.json

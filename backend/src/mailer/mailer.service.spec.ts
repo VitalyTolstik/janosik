@@ -7,11 +7,11 @@ jest.mock("@/config/env", () => ({
     SMTP_FROM: "Janosik <no-reply@janosik.local>",
   },
 }));
-jest.mock("@/common/journal-history.service", () => ({
+jest.mock("@/common/journal-events", () => ({
   recordHistoryEvent: jest.fn(),
 }));
 
-import { recordHistoryEvent } from "@/common/journal-history.service";
+import { recordHistoryEvent } from "@/common/journal-events";
 import { env } from "@/config/env";
 import { MailerService } from "./mailer.service";
 

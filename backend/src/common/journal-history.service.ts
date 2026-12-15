@@ -32,6 +32,7 @@ import {
   responseDigest,
 } from "./journal-checkpoint";
 import { JournalDelivery } from "./journal-delivery";
+import { bindHistory, unbindHistory, type Reference } from "./journal-events";
 import { journalOperation } from "./journal-operation";
 import {
   journalFacts,
@@ -266,24 +267,7 @@ function dto(
   };
 }
 
-type Reference = Omit<JournalEntityRef, "ref"> & { id: string };
 type Work = () => Promise<unknown>;
-const registry: { active?: JournalHistoryService } = {};
-const early: Array<[JournalEntry, Reference[]]> = [];
-let earlyLost = false;
-/** Background publishers have no request middleware (e.g. Redis workers).
- * Bind at module initialisation. Unit tests without an app get no real IO. */
-export function recordHistoryEvent(
-  event: JournalEntry,
-  refs: Reference[] = [],
-) {
-  if (registry.active) registry.active.external(event, refs);
-  else if (early.length < 128) early.push([event, refs]);
-  else if (!earlyLost) {
-    earlyLost = true;
-    Logger.error({ event: "history_buffer_full" }, "JournalHistory");
-  }
-}
 
 @Injectable()
 export class JournalHistoryService implements OnModuleDestroy {
@@ -308,9 +292,8 @@ export class JournalHistoryService implements OnModuleDestroy {
   }
   async onModuleInit() {
     await this.initialize();
-    registry.active = this;
-    this.lost ||= earlyLost;
-    for (const [event, refs] of early.splice(0)) this.external(event, refs);
+    const buffered = bindHistory(this);
+    this.lost ||= buffered.lost;
     this.delivery.wake();
     this.checkpoint.start();
   }
@@ -465,7 +448,7 @@ export class JournalHistoryService implements OnModuleDestroy {
     while (this.pending.size) await Promise.all(this.pending);
   }
   async onModuleDestroy() {
-    if (registry.active === this) registry.active = undefined;
+    unbindHistory(this);
     this.closed = true;
     clearTimeout(this.retry);
     await this.flush();

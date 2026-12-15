@@ -26,6 +26,7 @@
   "workspaces": [
     "ui",
     "shared",
+    "sdk",
     "brand",
     "backend",
     "video",
@@ -36,6 +37,7 @@
     "dev": "npm run dev -w ui",
     "build": "npm run build -w ui",
     "build:backend": "npm run build -w backend",
+    "pack:runtime": "node scripts/pack-runtime.mjs",
     "build:mcp": "npm run build -w mcp",
     "preview": "npm run preview -w ui",
     "test": "npm run test -w ui && npm run test -w shared && npm run test -w brand && npm run test -w mcp",

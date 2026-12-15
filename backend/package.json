@@ -67,6 +67,7 @@
   },
   "comment": "`prisma` is a runtime dependency (not dev): the container entrypoint runs `prisma migrate deploy` on boot (TASK-38b).",
   "devDependencies": {
+    "@janosik/sdk": "*",
     "@nestjs/testing": "^11.1.6",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.3",

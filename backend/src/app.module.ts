@@ -1,4 +1,6 @@
-import { Module } from "@nestjs/common";
+import { Module, type DynamicModule } from "@nestjs/common";
+import type { RuntimeHost } from "./runtime";
+import { WritePolicyModule } from "./common/write-policy";
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { BullModule } from "@nestjs/bullmq";
 import { ThrottlerModule } from "@nestjs/throttler";
@@ -135,4 +137,12 @@ const sharedThrottler = createSharedThrottlerStorage();
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
   ],
 })
-export class AppModule {}
+export class AppModule {
+  static register(host: RuntimeHost): DynamicModule {
+    return {
+      module: AppModule,
+      imports:
+        host.mode === "extended" ? [WritePolicyModule.register(host)] : [],
+    };
+  }
+}

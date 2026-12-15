@@ -17,6 +17,7 @@ function check({
   tag = "",
   workspaceVersion = version,
   lockUiVersion = version,
+  sdkVersion = workspaceVersion,
   mcpVersion = "1.2.3",
   registryVersion = mcpVersion,
   descriptorVersion = mcpVersion,
@@ -28,6 +29,7 @@ function check({
       "backend",
       "ui",
       "shared",
+      "sdk",
       "video",
       "e2e",
       "mcp",
@@ -35,7 +37,12 @@ function check({
     const packages = { "": { version: rootVersion } };
     for (const dir of workspaces) {
       const name = "@janosik/" + dir;
-      const ver = dir === "mcp" ? mcpVersion : workspaceVersion;
+      const ver =
+        dir === "mcp"
+          ? mcpVersion
+          : dir === "sdk"
+            ? sdkVersion
+            : workspaceVersion;
       mkdirSync(join(cwd, dir));
       writeFileSync(
         join(cwd, dir, "package.json"),
@@ -120,6 +127,7 @@ test("checks each package and the independently versioned MCP descriptor", () =>
   for (const mismatched of [
     { workspaceVersion: "1.2.3" },
     { lockUiVersion: "9.9.9" },
+    { sdkVersion: "9.9.9" },
     { registryVersion: "1.2.4" },
     { descriptorVersion: "1.2.2" },
     { version: "1.2.3-rc..4" },
