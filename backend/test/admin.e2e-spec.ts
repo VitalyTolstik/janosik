@@ -1042,7 +1042,7 @@ describe("Admin API (e2e)", () => {
       await cleanupCommandFixture(fixture);
     });
 
-    it("does not fabricate a master audit row when replaying a normal user command (TASK-176.10)", async () => {
+    it("rejects a user command ID on the master route without fabricating an audit row", async () => {
       const fixture = await commandFixture("replay");
       const commandId = randomUUID();
       const action = {
@@ -1067,8 +1067,10 @@ describe("Admin API (e2e)", () => {
         .post(`/api/v1/admin/boards/${fixture.boardId}/commands`)
         .set("Authorization", `Bearer ${adminToken}`)
         .send({ commandId, action })
-        .expect(201);
-      expect(replay.body.seq).toBe(user.body.seq);
+        .expect(409);
+      expect(replay.body).toMatchObject({ code: "idempotency_conflict" });
+      expect(replay.body).not.toHaveProperty("seq");
+      expect(replay.body).not.toHaveProperty("versions");
       const after = await prisma.command.findFirstOrThrow({
         where: { id: commandId },
       });
