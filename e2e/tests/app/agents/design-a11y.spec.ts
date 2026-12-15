@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test, expect } from "@/fixtures/board.js";
 import { login } from "@/fixtures/auth.js";
 import { createAgentSession } from "@/helpers/agents.js";
-import { openBoardSettings } from "@/helpers/header.js";
+import { openBoardMenu, openBoardSettings } from "@/helpers/header.js";
 import { appUrl } from "@/helpers/urls.js";
 
 /**
@@ -866,4 +866,89 @@ test("Russian headings use the body stack, English keeps Space Grotesk", async (
     .first()
     .evaluate((node) => getComputedStyle(node).fontFamily);
   expect(russian).not.toContain("Space Grotesk");
+});
+
+test.describe("Agent policy panel", () => {
+  test.use({ hasTouch: true });
+  for (const [language, theme, width] of [
+    ["ru", "light", 1440],
+    ["en", "dark", 1440],
+    ["ru", "dark", 320],
+    ["en", "light", 390],
+  ] as const) {
+    test(`policy panel fits ${language} ${theme} at ${width}px`, async ({
+      page,
+      board,
+    }) => {
+      await page.setViewportSize({ width, height: width < 600 ? 740 : 900 });
+      await board.open(page);
+      await page.evaluate(
+        (mode) => localStorage.setItem("janosik-theme", mode),
+        theme,
+      );
+      const url = new URL(page.url());
+      url.searchParams.set("lng", language);
+      await page.goto(url.href);
+      await expect(page.locator("html")).toHaveAttribute("lang", language);
+      await expect(page.locator("html")).toHaveClass(
+        new RegExp(`\\b${theme}\\b`),
+      );
+      await openBoardMenu(page);
+      await page
+        .getByRole("menuitem", { name: /Board settings|Настройки доски/i })
+        .click();
+      await page.getByTestId("board-settings-agents").tap();
+      const guide = page.getByTestId("agent-policy-triggers-guide");
+      await expect(guide).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const description = await guide
+        .locator("b")
+        .evaluate(
+          (el) =>
+            el.parentElement!.clientWidth /
+            el.closest("[data-testid]")!.clientWidth,
+        );
+      expect.soft(description).toBeGreaterThan(0.65);
+      const commands = page.getByTestId("agent-policy-max-commands");
+      await commands.fill("100");
+      expect
+        .soft(await commands.evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBeLessThanOrEqual(1);
+      const keys = page.getByTestId("agents-automation-show-keys");
+      await keys.focus();
+      await keys.press("Enter");
+      const list = page.getByTestId("agent-policy-require-list");
+      await expect(list.locator("code").first()).toBeVisible();
+      const overflow = await list
+        .locator("span, code")
+        .evaluateAll((nodes) =>
+          nodes
+            .filter(
+              (el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1,
+            )
+            .map((el) => el.textContent),
+        );
+      expect.soft(overflow).toEqual([]);
+      for (const id of [
+        "agents-automation-scroll",
+        "agents-automation-footer",
+      ]) {
+        expect
+          .soft(
+            await page
+              .getByTestId(id)
+              .evaluate((el) => el.scrollWidth - el.clientWidth),
+          )
+          .toBeLessThanOrEqual(1);
+      }
+      const save = await triggerBox(page, "agent-policy-save");
+      expect(save.x + save.width).toBeLessThanOrEqual(width);
+      await page.getByTestId("agent-policy-change-destructive").tap();
+      await expect(
+        page
+          .getByTestId("agent-policy-destructive-mode")
+          .getByRole("radio", { checked: true }),
+      ).toBeFocused();
+    });
+  }
 });
