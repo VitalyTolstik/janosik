@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -23,6 +24,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import { env } from "@/config/env";
@@ -34,6 +36,7 @@ import { passwordResetEmail } from "@/mailer/templates";
 import type { ConfirmPasswordResetDto } from "./dto/password-reset.dto";
 import { MailerService } from "@/mailer/mailer.service";
 import { MailQueueService } from "@/mailer/mail-queue.service";
+import { createAccount } from "./account-provisioning";
 import { toAuthUser } from "./auth-user.mapper";
 import { USER_JWT_AUDIENCE } from "./auth.types";
 import type { AuthResponse, AuthResult, AuthUser } from "./auth.types";
@@ -107,6 +110,7 @@ export class AuthService {
     private readonly loginBackoff: LoginBackoffService,
     private readonly securityAudit: SecurityAuditService,
     private readonly hotPathCache: HotPathCacheService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /**
@@ -219,50 +223,18 @@ export class AuthService {
     // clears the flag to exercise the real flow.
     const autoVerify =
       process.env.NODE_ENV === "test" && process.env.E2E_AUTO_VERIFY === "1";
-    const createUser = (verifiedAt: Date | null) =>
-      this.prisma.user.create({
-        data: {
-          email: dto.email,
-          passwordHash,
-          displayName: dto.displayName ?? null,
-          emailVerifiedAt: verifiedAt,
-        },
-      });
-    let user: User;
-    try {
-      if (bootstrap) {
-        // One-time, race-safe bootstrap: serialize on an advisory lock and
-        // re-check the user count inside it. After the first account this
-        // path can never verify another mailbox.
-        user = await this.prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('janosik:bootstrap-user'))::text`;
-          if ((await tx.user.count()) > 0) {
-            throw new ServiceUnavailableException(
-              "Bootstrap is already complete; configure email delivery and use the normal sign-up flow",
-            );
-          }
-          return tx.user.create({
-            data: {
-              email: dto.email,
-              passwordHash,
-              displayName: dto.displayName ?? null,
-              emailVerifiedAt: new Date(),
-            },
-          });
-        });
-        this.logger.warn({ event: "bootstrap_account_created" });
-      } else {
-        user = await createUser(autoVerify ? new Date() : null);
-      }
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        throw new ConflictException("Email is already registered");
-      }
-      throw error;
-    }
+    const user = await createAccount(
+      this.prisma,
+      this.policy,
+      bootstrap ? "bootstrap" : "password",
+      {
+        email: dto.email,
+        passwordHash,
+        displayName: dto.displayName ?? null,
+        emailVerifiedAt: bootstrap || autoVerify ? new Date() : null,
+      },
+    );
+    if (bootstrap) this.logger.warn({ event: "bootstrap_account_created" });
     noteEntity("user", user.id, "target");
     noteFacts({ change: "created" });
     if (user.emailVerifiedAt === null) {

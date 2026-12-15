@@ -36,7 +36,19 @@ const intent: ValidatedIntent = {
 };
 
 class Probe {
-  readonly requires = { protocol: 2, boardCommands: 1 } as const;
+  readonly requires = {
+    protocol: 3,
+    boardCommands: 1,
+    provisioning: 1,
+  } as const;
+  readonly provision = jest.fn<
+    ReturnType<WritePolicy["provision"]>,
+    Parameters<WritePolicy["provision"]>
+  >();
+  readonly createBoards = jest.fn<
+    ReturnType<WritePolicy["createBoards"]>,
+    Parameters<WritePolicy["createBoards"]>
+  >();
   readonly check = jest.fn<
     ReturnType<WritePolicy["check"]>,
     Parameters<WritePolicy["check"]>
@@ -92,14 +104,27 @@ describe("write policy", () => {
   it.each([
     { protocol: 1, addCard: 1 },
     { protocol: 3, boardCommands: 1 },
-    { protocol: 2, boardCommands: 2 },
-    { protocol: 2, boardCommands: 1, futureAction: 1 },
+    { protocol: 2, boardCommands: 1 },
+    { protocol: 3, boardCommands: 2, provisioning: 1 },
+    { protocol: 3, boardCommands: 1, provisioning: 2 },
+    { protocol: 3, boardCommands: 1, provisioning: 1, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();
     Object.assign(probe, { requires });
     await expect(register(probe)).rejects.toThrow("Incompatible write policy");
     expect(probe.check).not.toHaveBeenCalled();
   });
+
+  it.each(["provision", "createBoards"])(
+    "rejects a missing %s method at startup",
+    async (method) => {
+      const probe = new Probe();
+      Object.assign(probe, { [method]: undefined });
+      await expect(register(probe)).rejects.toThrow(
+        "Incompatible write policy",
+      );
+    },
+  );
 
   it("rejects a policy that the extension did not export", async () => {
     const module = WritePolicyModule.register({

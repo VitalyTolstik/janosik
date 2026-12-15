@@ -107,7 +107,30 @@ export interface SqlPort {
   query<Row>(parts: TemplateStringsArray, ...values: DbValue[]): Promise<Row[]>;
 }
 
+/** Only facts about a newly inserted user. Credentials never cross this port. */
+export interface NewAccount {
+  readonly userId: string;
+  readonly source: "password" | "bootstrap" | "oauth" | "admin";
+}
+
+/**
+ * Actual rows at creation, before optional starter commands. An import has
+ * all its contents already and uses one decision for the entire envelope.
+ */
+export interface BoardCreation {
+  readonly ownerId: string;
+  readonly adminId: string | null;
+  readonly apiTokenId: string | null;
+  readonly source: "blank" | "template" | "import" | "admin";
+  readonly boards: readonly {
+    readonly boardId: string;
+    readonly usage: BoardUsage;
+  }[];
+}
+
 export interface WritePolicy {
   readonly requires: typeof capabilities;
+  provision(tx: SqlPort, account: NewAccount): Promise<Decision>;
+  createBoards(tx: SqlPort, intent: BoardCreation): Promise<Decision>;
   check(tx: SqlPort, intent: ValidatedIntent): Promise<Decision>;
 }

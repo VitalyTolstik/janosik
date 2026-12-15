@@ -16,6 +16,7 @@ import { BoardsService } from "@/boards/boards.service";
 import { CommandsService } from "@/commands/commands.service";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
+import { BoardWriteService } from "@/common/board-write.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { MaintenanceService } from "@/ops/maintenance.service";
 
@@ -181,6 +182,20 @@ describe("Boards API (e2e)", () => {
         .set(auth(adminToken))
         .expect(200);
       expect(colored.body[0].avatarColor).toBe("indigo");
+    });
+
+    it("creates starter commands inside the insert transaction without a second writer", async () => {
+      const writer = jest.spyOn(app.get(BoardWriteService), "run");
+      try {
+        await server()
+          .post("/api/v1/boards")
+          .set(auth(adminToken))
+          .send({ title: "Single transaction", template: "starter" })
+          .expect(201);
+        expect(writer).not.toHaveBeenCalled();
+      } finally {
+        writer.mockRestore();
+      }
     });
 
     it("creates the requested first-run starter with commands", async () => {
@@ -426,11 +441,20 @@ describe("Boards API (e2e)", () => {
         .expect(400);
     });
 
-    it("discards the fresh board when the starter batch fails and retries the key", async () => {
+    it("rolls back the board and all starter rows before retrying the same key", async () => {
       const commands = app.get(CommandsService);
+      const write = commands.writeInitialBatch.bind(commands);
+      let writtenId: string | undefined;
+      let writtenCount: number | undefined;
       const spy = jest
-        .spyOn(commands, "applyBatch")
-        .mockRejectedValueOnce(new Error("starter failure"));
+        .spyOn(commands, "writeInitialBatch")
+        .mockImplementationOnce(async (...args) => {
+          await write(...args);
+          const [tx, boardId] = args;
+          writtenId = boardId;
+          writtenCount = await tx.command.count({ where: { boardId } });
+          throw new Error("starter failure");
+        });
       const key = randomUUID();
       const body = { title: "Doomed starter", template: "starter" };
       await server()
@@ -440,6 +464,21 @@ describe("Boards API (e2e)", () => {
         .send(body)
         .expect(500);
       spy.mockRestore();
+
+      expect(writtenId).toBeDefined();
+      expect(writtenCount).toBe(8);
+      expect(await prisma.board.count({ where: { id: writtenId } })).toBe(0);
+      expect(
+        await prisma.boardMember.count({ where: { boardId: writtenId } }),
+      ).toBe(0);
+      expect(
+        await prisma.command.count({ where: { boardId: writtenId } }),
+      ).toBe(0);
+      expect(
+        await prisma.boardCardKeyNamespace.count({
+          where: { boardId: writtenId },
+        }),
+      ).toBe(0);
 
       const afterFailure = await server()
         .get("/api/v1/boards")
@@ -469,56 +508,13 @@ describe("Boards API (e2e)", () => {
       ).toHaveLength(1);
     });
 
-    it("keeps the key when the failed starter cannot be cleaned up", async () => {
-      const commands = app.get(CommandsService);
-      const boards = app.get(BoardsService);
-      const commandSpy = jest
-        .spyOn(commands, "applyBatch")
-        .mockRejectedValueOnce(new Error("starter failure"));
-      const cleanupSpy = jest
-        .spyOn(boards, "discardFreshBoard")
-        .mockResolvedValue(false);
-      const key = randomUUID();
-      const body = { title: "Cleanup doom", template: "starter" };
-      const failed = await server()
-        .post("/api/v1/boards")
-        .set(auth(adminToken))
-        .set("Idempotency-Key", key)
-        .send(body)
-        .expect(503);
-      commandSpy.mockRestore();
-      cleanupSpy.mockRestore();
-      expect(failed.body).toMatchObject({
-        code: "starter_cleanup_failed",
-        retryable: false,
-        details: { boardId: expect.any(String) },
-      });
-
-      // The empty board may exist; the same key must never mint a second one.
-      await server()
-        .post("/api/v1/boards")
-        .set(auth(adminToken))
-        .set("Idempotency-Key", key)
-        .send(body)
-        .expect(409);
-      const list = await server()
-        .get("/api/v1/boards")
-        .set(auth(adminToken))
-        .expect(200);
-      expect(
-        list.body.filter(
-          (board: { title: string }) => board.title === "Cleanup doom",
-        ),
-      ).toHaveLength(1);
-    });
-
     it("returns the board id when the create read itself fails", async () => {
       const boards = app.get(BoardsService);
       const readSpy = jest
         .spyOn(boards, "getAggregate")
         .mockRejectedValue(new Error("read failed"));
       const key = randomUUID();
-      const body = { title: "Create read doom", template: "starter" };
+      const body = { title: "Create read doom" };
       const failed = await server()
         .post("/api/v1/boards")
         .set(auth(adminToken))
@@ -589,17 +585,11 @@ describe("Boards API (e2e)", () => {
 
     it("keeps the key and board id when the starter aggregate read fails", async () => {
       const boards = app.get(BoardsService);
-      const original = boards.getAggregate.bind(boards);
-      let calls = 0;
-      const readSpy = jest
-        .spyOn(boards, "getAggregate")
-        .mockImplementation(async (boardId: string) => {
-          calls += 1;
-          // First call is createBoard's own return; the controller read then
-          // fails three times.
-          if (calls >= 2) throw new Error("read failed");
-          return original(boardId);
-        });
+      const readSpy = jest.spyOn(boards, "getAggregate").mockRejectedValue(
+        Object.assign(new Error("Read transaction timed out"), {
+          code: "P2028",
+        }),
+      );
       const key = randomUUID();
       const body = { title: "Read doom", template: "starter" };
       const failed = await server()

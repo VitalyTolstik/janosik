@@ -1,4 +1,8 @@
 import { BoardCascadeJournal } from "@/common/board-cascade-journal";
+import { captureCommandTransaction } from "@/common/journal-commands";
+import { PolicyGate } from "@/common/write-policy";
+import { CommandsService } from "@/commands/commands.service";
+import { checkNewBoards, initialCommands } from "./board-creation";
 import { noteEntity, noteFacts } from "@/common/journal-entities";
 import { noteMembership } from "@/common/journal-domains";
 import {
@@ -6,6 +10,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { Role, Prisma } from "@prisma/client";
@@ -41,8 +46,10 @@ import {
 import {
   type RequestAttribution,
   HUMAN_ATTRIBUTION,
+  requestAttribution,
 } from "@/auth/request-attribution";
 import {
+  assertAgentCanWriteInTransaction,
   assertAgentTokenCanWriteInTransaction,
   pauseGateFor,
 } from "@/auth/agent-pause";
@@ -191,6 +198,8 @@ export class BoardsService {
     private readonly securityAudit: SecurityAuditService,
     private readonly boardAggregates: BoardAggregateLoader,
     private readonly delivery: NotificationDeliveryService,
+    private readonly commands: CommandsService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /**
@@ -463,59 +472,116 @@ export class BoardsService {
     userId: string,
     dto: CreateBoardDto,
     principal?: AuthPrincipal,
-    internalId?: string,
+    origin: { internalId?: string; adminId?: string } = {},
   ): Promise<BoardAggregate> {
     const title = dto.title.trim();
     if (title.length === 0) {
       throw beforeWrite(new BadRequestException("title must not be blank"));
     }
-    const board = await this.prisma
-      .$transaction(
-        async (tx) =>
-          rollbackOnThrow(async () => {
-            // TASK-166 D19: the count and the insert share one transaction and
-            // one per-account advisory lock, so two parallel creates cannot both
-            // slip past an operator cap.
-            await lockBoardQuota(tx, userId);
-            // TASK-200.10: this path accepts the user as a member below;
-            // take the user-membership key before the membership insert so
-            // token revocation/account erasure cannot miss the board.
-            await lockUserMemberships(tx, [userId]);
+    const hasTemplate = dto.template != null;
+    const board = await captureCommandTransaction<{
+      id: string;
+      publish?: () => Promise<void>;
+    }>(
+      (work) =>
+        this.prisma.$transaction(work, { timeout: 15_000, maxWait: 10_000 }),
+      async (tx) =>
+        rollbackOnThrow(async () => {
+          // TASK-166 D19: the count and the insert share one transaction and
+          // one per-account advisory lock, so two parallel creates cannot both
+          // slip past an operator cap.
+          await lockBoardQuota(tx, userId);
+          // TASK-200.10: this path accepts the user as a member below;
+          // take the user-membership key before the membership insert so
+          // token revocation/account erasure cannot miss the board.
+          await lockUserMemberships(tx, [userId]);
+          if (!hasTemplate) {
             await assertAgentTokenCanWriteInTransaction(tx, principal);
-            await assertBoardQuota(tx, userId, 1);
-            const created = await tx.board.create({
-              data: { id: internalId, title },
-            });
-            // Reserve the board's card-key prefix in the same transaction as
-            // the board itself. A collision with an existing (or deleted)
-            // board is resolved with a numeric suffix under a global lock.
-            await ensureCardKeyNamespace(tx, created.id, title, {
-              backfillCompleted: true,
-            });
-            await tx.boardMember.create({
-              data: {
-                boardId: created.id,
-                userId,
-                role: Role.ADMIN,
-                acceptedAt: new Date(),
+          }
+          await assertBoardQuota(tx, userId, 1);
+          const created = await tx.board.create({
+            data: { id: origin.internalId, title },
+          });
+          if (hasTemplate) {
+            // Validate the PAT once for both the board and its commands.
+            // The new ID is needed to reject a session from another board.
+            await assertAgentCanWriteInTransaction(
+              tx,
+              created.id,
+              principal,
+              requestAttribution(principal).agentSessionId,
+            );
+          }
+          // Reserve the board's card-key prefix in the same transaction as
+          // the board itself. A collision with an existing (or deleted)
+          // board is resolved with a numeric suffix under a global lock.
+          await ensureCardKeyNamespace(tx, created.id, title, {
+            backfillCompleted: true,
+          });
+          await tx.boardMember.create({
+            data: {
+              boardId: created.id,
+              userId,
+              role: Role.ADMIN,
+              acceptedAt: new Date(),
+            },
+          });
+          const initial = initialCommands(created.id, dto);
+          if (this.policy) {
+            await checkNewBoards(
+              tx,
+              this.policy,
+              {
+                ownerId: userId,
+                apiTokenId: principal?.apiTokenId ?? null,
+                adminId: origin.adminId ?? null,
+                source: origin.adminId
+                  ? "admin"
+                  : initial
+                    ? "template"
+                    : "blank",
               },
-            });
-            return created;
-          }),
-        { timeout: 15_000, maxWait: 10_000 },
-      )
-      .catch(async (error: unknown) => {
-        // L24: only a timeout from the *write* transaction proves a rollback.
-        // A later `getAggregate` P2028 runs outside this catch and stays
-        // ambiguous, so the idempotency record is retained.
-        if (isTransactionTimeout(error)) markGuaranteedRollback(error);
-        // TASK-166.9: the refusal already carries limit/current; record one
-        // attention row, then rethrow the original 409 unchanged.
-        await this.attention.notifyLimitExceeded(userId, error, {
-          resource: "board",
-        });
-        throw error;
+              [created.id],
+            );
+          }
+          if (!initial) return { id: created.id };
+          const publish = await this.commands.writeInitialBatch(
+            tx,
+            created.id,
+            userId,
+            initial,
+            principal,
+          );
+          return { id: created.id, publish };
+        }),
+    ).catch(async (error: unknown) => {
+      // L24: only a timeout from the *write* transaction proves a rollback.
+      // A later `getAggregate` P2028 runs outside this catch and stays
+      // ambiguous, so the idempotency record is retained.
+      if (isTransactionTimeout(error)) {
+        if (hasTemplate) {
+          // Preserve the starter writer's retry contract for the whole unit.
+          const timeout = new ServiceUnavailableException({
+            message: "The board is busy — retry the request",
+            code: "board_write_timeout",
+            retryable: true,
+          });
+          markGuaranteedRollback(timeout);
+          throw timeout;
+        }
+        markGuaranteedRollback(error);
+      }
+      // TASK-166.9: the refusal already carries limit/current; record one
+      // attention row, then rethrow the original 409 unchanged.
+      await this.attention.notifyLimitExceeded(userId, error, {
+        resource: "board",
       });
+      throw error;
+    });
+    // The transaction has committed. An effect failure must never release the
+    // idempotency key or remove an already initialized board.
+    await board.publish?.();
+    const code = board.publish ? "starter_read_failed" : "board_read_failed";
     // The board and membership are committed. A failed read must not look
     // like a failed create: retry briefly, then hand the caller a recoverable
     // error with the board id so the UI can open it instead of creating a
@@ -527,7 +593,7 @@ export class BoardsService {
         if (attempt === 3) {
           throw new ServiceUnavailableException({
             message: "The board was created; open it from details.boardId",
-            code: "board_read_failed",
+            code,
             retryable: false,
             boardId: board.id,
           });
@@ -538,32 +604,10 @@ export class BoardsService {
     // Unreachable; the loop either returns or throws.
     throw new ServiceUnavailableException({
       message: "The board was created; open it from details.boardId",
-      code: "board_read_failed",
+      code,
       retryable: false,
       boardId: board.id,
     });
-  }
-
-  /**
-   * TASK-177.16: remove a board created moments ago when its starter command
-   * batch failed. The starter runs in a second transaction, so without this
-   * the empty board would survive and a retried idempotency key could mint a
-   * duplicate. Membership is removed first because the relation is required.
-   */
-  async discardFreshBoard(boardId: string): Promise<boolean> {
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      try {
-        await this.prisma.$transaction([
-          this.prisma.boardMember.deleteMany({ where: { boardId } }),
-          this.prisma.board.deleteMany({ where: { id: boardId } }),
-        ]);
-        return true;
-      } catch {
-        if (attempt === 3) return false;
-        await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
-      }
-    }
-    return false;
   }
 
   /** The whole board aggregate in the frontend `Board` shape (§7.4). */
@@ -2306,6 +2350,19 @@ export class BoardsService {
             const ids: string[] = [];
             for (const board of boards) {
               ids.push(await persistBoard(tx, board, userId));
+            }
+            if (this.policy) {
+              await checkNewBoards(
+                tx,
+                this.policy,
+                {
+                  ownerId: userId,
+                  source: "import",
+                  apiTokenId: principal?.apiTokenId ?? null,
+                  adminId: null,
+                },
+                ids,
+              );
             }
             return ids;
           }),

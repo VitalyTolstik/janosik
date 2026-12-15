@@ -5,17 +5,20 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
-import { Prisma, type User } from "@prisma/client";
+import type { User } from "@prisma/client";
 import { env } from "@/config/env";
 import type { OAuthProviderDto, OAuthProviderId } from "@janosik/shared";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import type { AuthResult } from "@/auth/auth.types";
 import { AuthService } from "@/auth/auth.service";
+import { AccountEmailTaken, createAccount } from "@/auth/account-provisioning";
 import { securityStamp } from "@/auth/security-stamp";
 import { revokeApiTokens } from "@/auth/token-revocation";
 import {
@@ -48,6 +51,7 @@ export class OAuthService {
     private readonly settings: OAuthSettingsService,
     private readonly securityAudit: SecurityAuditService,
     private readonly hotPathCache: HotPathCacheService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /** Login buttons for the sign-in screen — only configured providers. */
@@ -282,30 +286,24 @@ export class OAuthService {
       return this.sessionForExisting(provider, existing);
     }
     await this.authService.assertRegistrationOpen();
+    let created: User;
     try {
-      const created = await this.prisma.user.create({
-        data: {
-          email: profile.email,
-          passwordHash: null,
-          displayName: profile.displayName,
-          emailVerifiedAt: new Date(),
-          oauthIdentities: { create: { provider } },
-        },
+      created = await createAccount(this.prisma, this.policy, "oauth", {
+        email: profile.email,
+        passwordHash: null,
+        displayName: profile.displayName,
+        emailVerifiedAt: new Date(),
+        oauthIdentities: { create: { provider } },
       });
-      this.logger.log({ event: "oauth_account_created" });
-      return this.authService.startSession(created, "oauth");
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        const user = await this.prisma.user.findUniqueOrThrow({
-          where: { email: profile.email },
-        });
-        return this.sessionForExisting(provider, user);
-      }
-      throw error;
+      if (!(error instanceof AccountEmailTaken)) throw error;
+      const user = await this.prisma.user.findUniqueOrThrow({
+        where: { email: profile.email },
+      });
+      return this.sessionForExisting(provider, user);
     }
+    this.logger.log({ event: "oauth_account_created" });
+    return this.authService.startSession(created, "oauth");
   }
 
   private async sessionForExisting(

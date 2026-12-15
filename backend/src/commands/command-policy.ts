@@ -23,7 +23,7 @@ type ActorContext = Pick<
  * some cards and restores can use retained rows instead of the payload.
  * Include the hidden column for archived cards, but not in the column count.
  */
-async function readUsage(
+export async function readUsage(
   tx: Prisma.TransactionClient,
   boardId: string,
 ): Promise<BoardUsage> {
