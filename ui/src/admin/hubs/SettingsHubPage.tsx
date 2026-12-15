@@ -11,6 +11,8 @@ import { OpsPage } from "../OpsPage";
 import { SettingsSkeleton } from "../skeletons";
 import { TrafficSettingsPage } from "../TrafficSettingsPage";
 import { HubFrame } from "./HubTabs";
+import { useAdminPages } from "../use-admin-pages";
+import { AdminPageGuard } from "../AdminPageGuard";
 
 // These two panels carry the TOTP flow and the demo runner. They are opened
 // rarely compared with board/card moderation, so keep them out of the admin
@@ -41,6 +43,7 @@ export function SettingsHubPage() {
   const [params] = useSearchParams();
   const tab = params.get("tab") ?? "general";
   const isOwner = admin?.role === "OWNER";
+  const { settings } = useAdminPages();
 
   return (
     <HubFrame
@@ -63,7 +66,11 @@ export function SettingsHubPage() {
           <SettingsSkeleton testId="admin-settings-panel-skeleton" panels={2} />
         }
       >
-        {tab === "email" ? (
+        {settings && tab === settings.key ? (
+          <AdminPageGuard key={settings.props.role}>
+            <settings.Page {...settings.props} />
+          </AdminPageGuard>
+        ) : tab === "email" ? (
           <EmailSettingsPage />
         ) : tab === "oauth" ? (
           <OAuthSettingsPage />

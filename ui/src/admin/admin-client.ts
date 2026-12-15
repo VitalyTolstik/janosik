@@ -182,6 +182,7 @@ export class AdminApiClient {
   private accessToken: string | null = null;
   private refreshPromise: Promise<AdminAuthResponseDto | null> | null = null;
   onAuthLost: (() => void) | null = null;
+  onAuthRefreshed: ((admin: AdminUserDto) => void) | null = null;
 
   constructor(
     private readonly options: {
@@ -227,8 +228,8 @@ export class AdminApiClient {
     }
   }
 
-  me(): Promise<AdminUserDto> {
-    return this.request<AdminUserDto>("/admin/auth/me");
+  me(signal?: AbortSignal): Promise<AdminUserDto> {
+    return this.request<AdminUserDto>("/admin/auth/me", { signal });
   }
 
   /** Download an attachment blob for support analysis (admin guard). */
@@ -1079,7 +1080,10 @@ export class AdminApiClient {
         const restored = await this.refreshSession({
           operation: init.operation ?? init,
         });
-        if (restored !== null) return this.attempt<T>(path, init);
+        if (restored !== null) {
+          this.onAuthRefreshed?.(restored.admin);
+          return this.attempt<T>(path, init);
+        }
         this.accessToken = null;
         this.onAuthLost?.();
       }

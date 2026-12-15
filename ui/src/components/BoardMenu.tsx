@@ -57,6 +57,7 @@ import { accountPath } from "@/utils/account-nav";
  * unmounted with the menu.
  */
 interface BoardMenuProps {
+  boardAction?: { label: string; icon: React.ReactNode; open: () => void };
   onOpenSettings?: () => void;
   onOpenSearch?: (opener: HTMLElement | null) => void;
   openDataRef?: Ref<() => void>;
@@ -67,6 +68,7 @@ interface BoardMenuProps {
 }
 
 export function BoardMenu({
+  boardAction,
   onOpenSettings,
   onOpenSearch,
   openDataRef,
@@ -207,6 +209,12 @@ export function BoardMenu({
             >
               <LazyAnimatedIcon name="search" size={16} aria-hidden />
               {t("search.label")}
+            </DropdownMenuItem>
+          ) : null}
+          {boardAction && !dataOnly ? (
+            <DropdownMenuItem className="min-h-11" onSelect={boardAction.open}>
+              {boardAction.icon}
+              {boardAction.label}
             </DropdownMenuItem>
           ) : null}
           {isPhone && !dataOnly ? (

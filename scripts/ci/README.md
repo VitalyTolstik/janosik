@@ -19,6 +19,13 @@ Scheduled runs additionally disable retries and check quarantined cases
 separately. Website builds, Pagefind and browser checks belong to the
 standalone site workflow.
 
+On product changes, `verify-static` builds the standalone UI under
+`/app/` and packages the UI library separately. The packaging step sets
+an unused API address so a leaked build-time setting fails the browser
+test. Chromium opens both the standalone app and a clean project that
+installs the archive. See the [UI consumer checks](../../tests/ui-consumer/README.md)
+for local commands and the scope of the synthetic API.
+
 ## Publishing
 
 Only a **tag push** can publish. Releases require an explicit successful

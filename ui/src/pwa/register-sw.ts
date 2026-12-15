@@ -1,4 +1,5 @@
 import { beginAttempt } from "@/utils/client-transport";
+import { appPath } from "@/utils/app-path";
 /**
  * Registers the PWA service worker. Production-only and no-op when the
  * environment (or browser) does not support service workers, so dev
@@ -110,7 +111,7 @@ export function registerServiceWorker(): void {
 
   const registrationAttempt = beginAttempt({ requestType: "asset" });
   navigator.serviceWorker
-    .register(`${import.meta.env.BASE_URL}sw.js`)
+    .register(appPath("sw.js"))
     .then((registration) => {
       const drain = () =>
         registration.active?.postMessage({

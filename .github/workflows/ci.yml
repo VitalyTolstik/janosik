@@ -135,7 +135,21 @@ jobs:
       # `shared/`), so a dedicated typecheck step would duplicate the work.
       - name: Build (ui)
         if: needs.ci-scope.outputs.docs_only != 'true'
+        env:
+          UI_BASE: /app/
         run: npm run build -w ui
+
+      - name: Package the UI with a build-only API address
+        if: needs.ci-scope.outputs.docs_only != 'true'
+        env:
+          VITE_API_URL: https://unused.invalid/api
+        run: npm run pack:library -w ui
+
+      - name: Check the standalone app and a clean UI consumer in Chromium
+        if: needs.ci-scope.outputs.docs_only != 'true'
+        run: |
+          bash scripts/ci/install-chromium.sh
+          npm run test:library -w ui
 
       - name: CI scope tests
         run: node --test scripts/ci/*.test.mjs e2e/quarantine.test.mjs

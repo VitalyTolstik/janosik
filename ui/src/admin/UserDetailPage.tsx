@@ -42,6 +42,8 @@ import { AdminCommentHistoryButton } from "./CommentHistoryDialog";
 import { readReturnTo } from "./admin-navigation";
 import { useAdminT } from "./admin-i18n";
 import { useAdminAuth } from "./AdminAuthContext";
+import { useAdminPages } from "./use-admin-pages";
+import { AdminPageGuard } from "./AdminPageGuard";
 import {
   ChangeUserEmailDialog,
   DeleteUserDialog,
@@ -270,13 +272,14 @@ export function UserDetailPage() {
     status: number;
     requestId?: string;
   } | null>(null);
-  const [tab, setTabState] = useState<TabKey>(() => {
-    const requested = searchParams.get("tab");
-    return isTabKey(requested) ? requested : "overview";
-  });
+  const { user: extension } = useAdminPages();
+  const requested = searchParams.get("tab");
+  const tab =
+    isTabKey(requested) || (extension && requested === extension.key)
+      ? requested
+      : "overview";
 
-  const setTab = (next: TabKey) => {
-    setTabState(next);
+  const setTab = (next: TabKey | `x-${string}`) => {
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
     setSearchParams(params, { replace: true });
@@ -437,7 +440,11 @@ export function UserDetailPage() {
     }
   };
 
-  const tabs: Array<{ key: TabKey; label: string; count?: number }> = [
+  const tabs: Array<{
+    key: TabKey | `x-${string}`;
+    label: string;
+    count?: number;
+  }> = [
     {
       key: "overview",
       label: t("admin.userDetail.tab.overview"),
@@ -488,6 +495,7 @@ export function UserDetailPage() {
       count: detail.windows.activity.total,
     },
   ];
+  if (extension) tabs.push({ key: extension.key, label: extension.label });
 
   const footer = (section: AdminUserDetailSection, shown: number) => {
     const window = detail.windows[section];
@@ -913,6 +921,11 @@ export function UserDetailPage() {
         id="admin-user-tabpanel"
         aria-labelledby={`admin-user-tab-${tab}`}
       >
+        {extension && tab === extension.key ? (
+          <AdminPageGuard key={extension.props.role}>
+            <extension.Page {...extension.props} userId={user.id} />
+          </AdminPageGuard>
+        ) : null}
         {tab === "overview" ? (
           <div className="grid gap-3 p-4 lg:grid-cols-2">
             <section className="min-w-0 space-y-2">

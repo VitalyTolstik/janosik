@@ -20,14 +20,15 @@ import { WORKSPACE_SEARCH } from "@/utils/search-params";
 
 export { WORKSPACE_SEARCH };
 export const BOARD_SETTINGS = "settings";
+export const BOARD_PANEL = "panel";
 export const WORKSPACE_BOARD = "workspaceBoard";
 export const COMMENT_HISTORY = "commentHistory";
 export const ATTACHMENT_PREVIEW = "attachment";
 
-export function readWorkspaceRoute({
-  pathname,
-  search,
-}: Pick<Location, "pathname" | "search">) {
+export function readWorkspaceRoute(
+  { pathname, search }: Pick<Location, "pathname" | "search">,
+  boardPanelKey?: string,
+) {
   const params = new URLSearchParams(search);
   const boardId = matchPath(routes.boardPattern, pathname)?.params.boardId;
   const agentId = matchPath(routes.agentPattern, pathname)?.params.tokenId;
@@ -96,7 +97,11 @@ export function readWorkspaceRoute({
                   ? params.get(EPIC_CREATE_PARAM)
                     ? { kind: "epic-create" as const }
                     : { kind: "epic-list" as const }
-                  : global;
+                  : boardId &&
+                      boardPanelKey &&
+                      params.get(BOARD_PANEL) === boardPanelKey
+                    ? { kind: "board-extension" as const }
+                    : global;
 
   return { boardId, global, screen, params };
 }
@@ -112,8 +117,9 @@ function decodeRouteId(id: string) {
 
 export function workspaceScreenKey(
   location: Pick<Location, "pathname" | "search">,
+  boardPanelKey?: string,
 ) {
-  const { screen } = readWorkspaceRoute(location);
+  const { screen } = readWorkspaceRoute(location, boardPanelKey);
   if (screen?.kind === "board-agents" || screen?.kind === "board-settings") {
     // The tab is reflected in the URL, but switching tabs must not reset the
     // shared panel's route state (or animate it as a new screen). The tab is
@@ -123,17 +129,21 @@ export function workspaceScreenKey(
   return screen ? JSON.stringify(screen) : "";
 }
 
-export function readSearchUnderlay({
-  pathname,
-  search,
-}: Pick<Location, "pathname" | "search">) {
+export function readSearchUnderlay(
+  { pathname, search }: Pick<Location, "pathname" | "search">,
+  boardPanelKey?: string,
+) {
   const params = new URLSearchParams(search);
   if (params.get(WORKSPACE_SEARCH) !== "1") return null;
   params.delete(WORKSPACE_SEARCH);
-  const address = readWorkspaceRoute({ pathname, search: params.toString() });
+  const address = readWorkspaceRoute(
+    { pathname, search: params.toString() },
+    boardPanelKey,
+  );
   const kind = address.screen?.kind;
   const panelId =
     kind === "account" ||
+    kind === "board-extension" ||
     kind === "card" ||
     kind === "attachment" ||
     kind === "comment-history"
@@ -163,6 +173,7 @@ export function clearBoardScreen(params: URLSearchParams) {
     EPIC_CREATE_PARAM,
     "agents",
     BOARD_SETTINGS,
+    BOARD_PANEL,
     WORKSPACE_SEARCH,
     "approval",
     ACCOUNT_QUERY_PARAM,
@@ -191,14 +202,15 @@ export function clearCardScreen(params: URLSearchParams) {
 export function canRouteBack(
   from: Pick<Location, "pathname" | "search">,
   current: Pick<Location, "pathname" | "search">,
+  boardPanelKey?: string,
 ) {
-  const before = workspaceScreenKey(from);
+  const before = workspaceScreenKey(from, boardPanelKey);
   const crossBoard = from.pathname !== current.pathname;
   // A screen can Back to the previous screen. A clean board location also
   // counts when it belongs to a different board: a search hit or a card link
   // from another board must be able to restore the board it came from.
   return (
     (before !== "" || crossBoard) &&
-    (before !== workspaceScreenKey(current) || crossBoard)
+    (before !== workspaceScreenKey(current, boardPanelKey) || crossBoard)
   );
 }

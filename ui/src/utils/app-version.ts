@@ -1,4 +1,5 @@
 import { clientFetch, readBody } from "@/utils/client-transport";
+import { appPath } from "./app-path";
 import { useEffect, useState } from "react";
 
 /**
@@ -17,14 +18,12 @@ export interface AppVersion {
   build: string;
 }
 
-const MANIFEST_PATH = `${import.meta.env.BASE_URL}version.json`;
-
 let pending: Promise<AppVersion | null> | null = null;
 
 /** Fetch (at most once) the app version manifest; `null` when unavailable. */
 export function loadAppVersion(): Promise<AppVersion | null> {
   pending ??= clientFetch(
-    MANIFEST_PATH,
+    appPath("version.json"),
     { cache: "no-store" },
     { section: "admin", requestType: "asset" },
   )

@@ -10,14 +10,14 @@
    sans. Self-hosting the Latin subset keeps dev and production identical. */
 @font-face {
   font-family: "Space Grotesk";
-  src: url("./assets/fonts/space-grotesk-500.woff2") format("woff2");
+  src: url("./assets/fonts/space-grotesk-500.woff2?no-inline") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Space Grotesk";
-  src: url("./assets/fonts/space-grotesk-700.woff2") format("woff2");
+  src: url("./assets/fonts/space-grotesk-700.woff2?no-inline") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;

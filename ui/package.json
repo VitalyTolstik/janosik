@@ -96,6 +96,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "pack:library": "node vite.library.ts",
+    "test:library": "node ../tests/ui-consumer/run.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

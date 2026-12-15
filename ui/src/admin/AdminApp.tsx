@@ -97,7 +97,7 @@ function LegacyRedirect({ to, tab }: { to: string; tab?: string }) {
 function AdminGate() {
   const t = useAdminT();
   const { t: translate } = useI18n();
-  const { status, recovering, recoveryFailed, retryRefresh, signIn } =
+  const { status, admin, recovering, recoveryFailed, retryRefresh, signIn } =
     useAdminAuth();
 
   if (status === "boot") {
@@ -172,7 +172,7 @@ function AdminGate() {
   }
   return (
     <Routes>
-      <Route element={<AdminShell />}>
+      <Route element={<AdminShell key={admin?.id} />}>
         <Route index element={<DashboardPage />} />
 
         <Route path="users" element={<UsersPage />} />

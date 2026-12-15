@@ -30,6 +30,7 @@ import {
 } from "./admin-navigation";
 import { useAdminT, type AdminMessageKey } from "./admin-i18n";
 import { useAdminAuth } from "./AdminAuthContext";
+import { useAdminPages } from "./use-admin-pages";
 import { Badge } from "./ui";
 import {
   AttachmentDownloadButton,
@@ -83,6 +84,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
   const navigate = useNavigate();
   const location = useLocation();
   const isOwner = useAdminAuth().admin?.role === "OWNER";
+  const { user: userPage } = useAdminPages();
 
   const statusLabels = {
     active: t("admin.status.active"),
@@ -164,6 +166,22 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
           },
         ],
         actions: (user) => [
+          ...(userPage
+            ? [
+                {
+                  label: userPage.label,
+                  noToast: true,
+                  run: async () => {
+                    await navigate(
+                      withReturnTo(
+                        `${userHref(user.id)}?tab=${userPage.key}`,
+                        currentAdminPath(location),
+                      ),
+                    );
+                  },
+                },
+              ]
+            : []),
           user.disabledAt === null
             ? {
                 label: t("admin.users.action.disable"),

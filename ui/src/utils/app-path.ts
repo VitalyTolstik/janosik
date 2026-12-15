@@ -2,7 +2,20 @@
  * The app's deploy base — Vite's `base`, e.g. `/app/` when the marketing site
  * owns the site root, or `/` standalone. Keeps its trailing slash.
  */
-export const APP_BASE = import.meta.env.BASE_URL;
+export let APP_BASE = import.meta.env.BASE_URL;
+
+/** A library consumer chooses its base at the final application build. */
+export function setAppBase(base: string) {
+  if (
+    !base.startsWith("/") ||
+    base.startsWith("//") ||
+    !base.endsWith("/") ||
+    new URL(base, window.location.origin).pathname !== base
+  ) {
+    throw new Error("Invalid application base");
+  }
+  APP_BASE = base;
+}
 
 /**
  * Site-root-relative path for an in-app path:

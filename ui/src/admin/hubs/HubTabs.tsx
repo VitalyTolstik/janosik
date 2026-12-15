@@ -6,6 +6,7 @@ import { parseAdminFilterId } from "@janosik/shared";
 import { cn } from "@/lib/utils";
 import { useAdminT } from "../admin-i18n";
 import { useAdminAuth } from "../AdminAuthContext";
+import { useAdminPages } from "../use-admin-pages";
 import {
   ADMIN_HUBS,
   HUB_DEFAULT_TAB,
@@ -33,12 +34,28 @@ export function HubTabs({
   const navRef = useRef<HTMLElement | null>(null);
   const isOwner = admin?.role === "OWNER";
   const tabs = HUB_TABS[hub];
+  const { settings } = useAdminPages();
 
-  const active = params.get("tab") ?? HUB_DEFAULT_TAB[hub] ?? tabs[0]?.key;
+  const requested = params.get("tab");
   const hubEntry = ADMIN_HUBS.find((entry) => entry.key === hub);
-  const visible = tabs.filter(
-    (tab) => tab.ownerOnly !== true || isOwner || showOwnerTabs,
-  );
+  const visible = tabs
+    .filter((tab) => tab.ownerOnly !== true || isOwner || showOwnerTabs)
+    .map((tab) => ({ ...tab, label: t(tab.labelKey) }));
+  const items =
+    hub === "settings" && settings
+      ? [
+          ...visible,
+          {
+            key: settings.key,
+            label: settings.label,
+            preserves: undefined,
+            ownerOnly: false,
+          },
+        ]
+      : visible;
+  const active = items.some((tab) => tab.key === requested)
+    ? requested
+    : (HUB_DEFAULT_TAB[hub] ?? items[0]?.key);
 
   // Deep links and RU labels can put the selected tab past the right edge of
   // the scroll strip. Bring it into view whenever the active tab changes.
@@ -47,7 +64,7 @@ export function HubTabs({
       '[aria-selected="true"]',
     );
     selected?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [active, visible.length]);
+  }, [active, items.length]);
 
   if (tabs.length === 0) return null;
 
@@ -70,7 +87,7 @@ export function HubTabs({
         aria-label={t("admin.hub.tabNav")}
         className="admin-tab-strip -mb-1.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pt-1.5"
       >
-        {visible.map((tab) => {
+        {items.map((tab) => {
           const selected = active === tab.key;
           const href = hubTabHref(hub, tab.key);
           const context = new URLSearchParams();
@@ -82,7 +99,7 @@ export function HubTabs({
             <Link
               key={tab.key}
               to={
-                selected
+                selected && (requested === null || requested === active)
                   ? { search: params.toString() }
                   : context.size > 0
                     ? `${href}&${context}`
@@ -101,7 +118,7 @@ export function HubTabs({
               {tab.ownerOnly === true && !isOwner ? (
                 <Lock className="h-3 w-3 opacity-60" aria-hidden />
               ) : null}
-              {t(tab.labelKey)}
+              {tab.label}
             </Link>
           );
         })}

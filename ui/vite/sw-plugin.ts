@@ -151,7 +151,7 @@ export function stampServiceWorkerSource(
     );
 }
 
-export function serviceWorkerPlugin(): Plugin {
+export function serviceWorkerPlugin(workerSource = SW_SOURCE): Plugin {
   let base = "/";
   let root = "";
   return {
@@ -163,7 +163,7 @@ export function serviceWorkerPlugin(): Plugin {
       root = config.root;
     },
     generateBundle(_options, bundle) {
-      const source = readFileSync(SW_SOURCE, "utf8");
+      const source = readFileSync(workerSource, "utf8");
       // The version is hashed from the bundle's file names BEFORE `version.json`
       // is added, so emitting the manifest never changes the cache version.
       const version = cacheVersionFrom([
