@@ -1,16 +1,95 @@
 import type { capabilities } from "./capabilities";
 
-/** Only validated, fresh card additions reach this version of the policy. */
+/** The command transport checks this union against its complete registry. */
+export type BoardCommand =
+  | "RENAME_BOARD"
+  | "SET_BOARD_COLUMN_STYLE"
+  | "SET_BOARD_WORKFLOW"
+  | "ARCHIVE_BOARD"
+  | "UNARCHIVE_BOARD"
+  | "ADD_COLUMN"
+  | "RENAME_COLUMN"
+  | "DELETE_COLUMN"
+  | "DUPLICATE_COLUMN"
+  | "MOVE_COLUMN"
+  | "SORT_COLUMN"
+  | "SET_COLUMN_WIP_LIMIT"
+  | "SET_COLUMN_ACCENT"
+  | "SET_COLUMN_CARD_ORDER"
+  | "ADD_EPIC"
+  | "UPDATE_EPIC"
+  | "SET_EPIC_STATUS"
+  | "SET_CARD_EPIC"
+  | "DELETE_EPIC"
+  | "RESTORE_EPIC"
+  | "ADD_CARD"
+  | "UPDATE_CARD"
+  | "TOUCH_CARD"
+  | "DELETE_CARD"
+  | "ARCHIVE_CARD"
+  | "UNARCHIVE_CARD"
+  | "ARCHIVE_COLUMN_CARDS"
+  | "SET_CARD_DUE_DATE"
+  | "SET_CARD_PRIORITY"
+  | "SET_CARD_ASSIGN"
+  | "CLAIM_CARD"
+  | "SET_CARD_TASK_SPEC"
+  | "ADD_CARD_LINK"
+  | "REMOVE_CARD_LINK"
+  | "SET_CARD_COVER"
+  | "MOVE_CARD"
+  | "DUPLICATE_CARD"
+  | "SET_CARD_LABEL"
+  | "ADD_LABEL"
+  | "RENAME_LABEL"
+  | "SET_LABEL_COLOR"
+  | "DELETE_LABEL"
+  | "ADD_CHECKLIST"
+  | "RENAME_CHECKLIST"
+  | "DELETE_CHECKLIST"
+  | "ADD_CHECKLIST_ITEM"
+  | "SET_CHECKLIST_ITEM_DONE"
+  | "RENAME_CHECKLIST_ITEM"
+  | "DELETE_CHECKLIST_ITEM"
+  | "RESTORE_CARD"
+  | "RESTORE_COLUMN"
+  | "RESTORE_COLUMN_CARDS"
+  | "RESTORE_LABEL"
+  | "RESTORE_CHECKLIST"
+  | "RESTORE_CHECKLIST_ITEM";
+
+export interface BoardUsage {
+  /** Includes archived cards even if their source column was deleted. */
+  readonly cards: number;
+  readonly archivedCards: number;
+  readonly columns: number;
+  readonly epics: number;
+  readonly checklists: number;
+  readonly checklistItems: number;
+}
+
+/** A fresh command in execution order. */
+export interface ValidatedCommand {
+  readonly operation: BoardCommand;
+  readonly commandId: string;
+  readonly requestHash: string;
+  readonly changed: boolean;
+  readonly before: BoardUsage;
+  readonly after: BoardUsage;
+}
+
+/** One complete batch. Exact retries are omitted. */
 export interface ValidatedIntent {
-  readonly operation: "ADD_CARD";
+  readonly actorType: "human" | "agent" | "admin";
+  readonly actorRole: "ADMIN" | "MEMBER" | "VIEWER";
+  readonly agentSessionId: string | null;
   readonly boardId: string;
   readonly actorId: string;
   readonly apiTokenId: string | null;
-  readonly commandId: string;
-  readonly requestHash: string;
   readonly freshCommands: number;
-  readonly cardsBefore: number;
-  readonly cardsAfter: number;
+  readonly commands: readonly ValidatedCommand[];
+  readonly before: BoardUsage;
+  readonly after: BoardUsage;
 }
 
 export type Decision =

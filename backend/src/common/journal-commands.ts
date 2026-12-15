@@ -72,9 +72,10 @@ export async function runCommandTransaction<T>(
   boardId: string,
   work: (tx: Prisma.TransactionClient) => Promise<T>,
   pause?: Parameters<BoardWriteService["run"]>[2],
+  locks?: Parameters<BoardWriteService["run"]>[3],
 ) {
   const parent = currentJournalCapture();
-  if (!parent) return writer.run(boardId, work, pause);
+  if (!parent) return writer.run(boardId, work, pause, locks);
   let active: JournalCapture | undefined;
   let previous = 0;
   function settle(committed: boolean) {
@@ -97,6 +98,7 @@ export async function runCommandTransaction<T>(
         return withinJournalCapture(active, () => work(tx));
       },
       pause,
+      locks,
     );
     settle(true);
     return result;

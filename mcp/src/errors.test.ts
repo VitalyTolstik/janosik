@@ -11,6 +11,22 @@ import {
 } from "./errors.js";
 
 describe("describeError", () => {
+  it("preserves write-policy refusals for tool clients", () => {
+    const body = {
+      code: "probe_declined",
+      retryable: false,
+      message: "The write policy declined this operation.",
+    };
+    const error = new ApiError(409, body);
+    expect(errorStructuredContent(error)).toMatchObject({
+      ok: false,
+      status: 409,
+      ...body,
+    });
+    expect(describeError(error)).toContain(body.code);
+    expect(isRateLimited(error)).toBe(false);
+  });
+
   it("points at the field of a 400 validation error", () => {
     const message = describeError(
       new ApiError(400, {

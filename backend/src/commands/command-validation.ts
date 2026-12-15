@@ -1,6 +1,7 @@
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { BoardAction } from "@janosik/shared";
+import type { BoardCommand } from "@janosik/sdk";
 import { MAX_COMMAND_BYTES, validateBoardAction } from "@janosik/shared";
 import type { CreateCommandDto } from "./dto/create-command.dto";
 
@@ -79,7 +80,7 @@ export const ACTION_REGISTRY: Record<CommandActionType, true> = {
   RESTORE_LABEL: true,
   RESTORE_CHECKLIST: true,
   RESTORE_CHECKLIST_ITEM: true,
-};
+} satisfies Record<BoardCommand, true>;
 
 export const SUPPORTED_COMMAND_ACTIONS = new Set<string>(
   Object.keys(ACTION_REGISTRY),
@@ -100,10 +101,16 @@ const MAX_DATE_MS = 8.64e15;
 /** Field names whose numeric values the writers turn into `Date`s. */
 const DATE_FIELD = /^(at|startDate|dueDate|[a-zA-Z]+At)$/;
 
+type CommandAction = Extract<BoardAction, { type: CommandActionType }>;
+
+function isCommandAction(action: BoardAction): action is CommandAction {
+  return SUPPORTED_COMMAND_ACTIONS.has(action.type);
+}
+
 /** A validated command action plus the wire DTO it came from. */
 export interface PreparedCommand {
   dto: CreateCommandDto;
-  action: BoardAction;
+  action: CommandAction;
   fingerprint: string;
 }
 
@@ -119,7 +126,7 @@ export function validateCommandAction(
     allowMissingAt?: boolean;
     boardId?: string;
   } = {},
-): BoardAction {
+): CommandAction {
   // The route is authoritative: overwrite any client-supplied `boardId`
   // before the size check, validation, fingerprint and storage, so the
   // command log, delta replay and SSE frame all name the board the command
@@ -172,7 +179,7 @@ export function validateCommandAction(
       field: validation.field,
     });
   }
-  if (!SUPPORTED_COMMAND_ACTIONS.has(validation.action.type)) {
+  if (!isCommandAction(validation.action)) {
     throw new BadRequestException({
       message: `Unsupported command type: ${validation.action.type}`,
       field: "action.type",

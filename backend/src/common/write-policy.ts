@@ -7,10 +7,10 @@ import { withSqlPort } from "./transaction-bridge";
 export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
-      policy?.requires?.protocol !== 1 ||
-      policy.requires.addCard !== 1 ||
+      policy?.requires?.protocol !== 2 ||
+      policy.requires.boardCommands !== 1 ||
       Object.keys(policy.requires).some(
-        (key) => key !== "protocol" && key !== "addCard",
+        (key) => key !== "protocol" && key !== "boardCommands",
       ) ||
       typeof policy.check !== "function"
     ) {
@@ -36,6 +36,7 @@ export class PolicyGate {
       throw new Error("Invalid policy decision.");
     throw new ConflictException({
       code: decision.code,
+      retryable: false,
       message: "The write policy declined this operation.",
       ...(decision.retryAfter !== undefined
         ? { retryAfter: decision.retryAfter }

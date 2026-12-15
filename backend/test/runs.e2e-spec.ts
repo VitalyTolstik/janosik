@@ -737,6 +737,18 @@ describe("Agent runs and rollback (e2e)", () => {
     // Idempotent retry returns the same audit run.
     const retried = await revert(runId, revertCommandId).expect(200);
     expect((retried.body as RunDetailDto).run.id).toBe(detail.run.id);
+    const otherAdmin = await register(
+      "run-reviewer@example.com",
+      "Other admin",
+    );
+    await invite("run-reviewer@example.com", "ADMIN");
+    await acceptInvitation(otherAdmin.accessToken);
+    const foreign = await revert(
+      runId,
+      revertCommandId,
+      otherAdmin.accessToken,
+    ).expect(409);
+    expect(foreign.body.code).toBe("run_conflict");
     // A second, different revert is refused: one-time only.
     const second = await revert(runId).expect(409);
     expect(second.body.code).toBe("run_conflict");

@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { prepareBatch } from "./prepare-batch";
+import { CommandPolicy } from "./command-policy";
+import { assertReplayIdentity } from "./command-identity";
 import { PolicyGate } from "@/common/write-policy";
 import {
   beginCommand,
@@ -28,7 +30,6 @@ import { Prisma, Role } from "@prisma/client";
 import type { ApprovalRequest, Board as BoardRow } from "@prisma/client";
 import type {
   ActorType,
-  AddCardAction,
   Board,
   BoardAction,
   BoardScopedAction,
@@ -127,7 +128,6 @@ import {
   actionFingerprint,
   actionFingerprintWithoutRestoreAssignee,
   jsonSafe,
-  prepareCommandDto,
   type PreparedCommand,
 } from "./command-validation";
 import {
@@ -301,17 +301,24 @@ function isCommandIdConflict(error: unknown): boolean {
   );
 }
 
-/** A rejected ADD_CARD has the same field-level error in previews and live batches. */
-function cardCreationError(
-  board: Board,
-  action: AddCardAction,
-): BadRequestException {
-  return new BadRequestException(
-    newCardLabelError(action.labelIds, board.labels) ?? {
-      message: "Card was not created; check the column and card ids",
-      field: "action.newCardId",
-    },
+/** Share one pure calculation between previews and transaction steps. */
+function reduceCommand(boardId: string, board: Board, action: BoardAction) {
+  const [after = board] = boardReducer(
+    [board],
+    { ...action, boardId } as BoardAction,
+    { withActivity: false },
   );
+  const changed = stableStringify(board) !== stableStringify(after);
+  // Reject duplicate creates before later commands can edit the existing card.
+  if (!changed && action.type === "ADD_CARD") {
+    throw new BadRequestException(
+      newCardLabelError(action.labelIds, board.labels) ?? {
+        message: "Card was not created; check the column and card ids",
+        field: "action.newCardId",
+      },
+    );
+  }
+  return { after, changed };
 }
 
 /**
@@ -895,52 +902,7 @@ export class CommandsService {
     // passes the membership role resolved by `MembershipGuard`; internal
     // callers (the master panel, demo seeding) act as an ADMIN.
     const actorRole: Role = options.actorRole ?? Role.ADMIN;
-    // A batch is a set of distinct client commandIds. The partition swap no
-    // longer lets the Command PK catch a duplicate pair in the same batch, so
-    // reject it here, before the board lock and before either entry can insert.
-    const batchIds = new Set<string>();
-    for (const dto of dtos) {
-      if (batchIds.has(dto.commandId)) {
-        throw new BadRequestException({
-          message: "duplicate commandId in one batch",
-          field: "commandIds",
-          code: "idempotency_conflict",
-        });
-      }
-      batchIds.add(dto.commandId);
-    }
-    // Validate every command *before* the board lock (TASK-147 follow-up): an
-    // oversized or malformed command is a cheap 400/413, not megabytes
-    // serialized through the board writer.
-    const prepared = dtos.map((dto) => {
-      let entry: PreparedCommand;
-      try {
-        entry = this.prepareCommand(boardId, dto, {
-          ...(options.allowOversize === true ? { allowOversize: true } : {}),
-          ...(options.approvalId !== undefined
-            ? { approvalId: options.approvalId }
-            : {}),
-          ...(options.allowMissingAt === true ? { allowMissingAt: true } : {}),
-        });
-      } catch (error) {
-        markGuaranteedRollback(error);
-        throw error;
-      }
-      // TASK-166 (D23): the claim holder is the authenticated actor. A
-      // client cannot claim on behalf of another user; token/session fields
-      // are written by `command-writers` from the attribution, never from
-      // the action payload.
-      if (
-        entry.action.type === "CLAIM_CARD" &&
-        entry.action.claimedBy !== null
-      ) {
-        entry.action = { ...entry.action, claimedBy: actorId };
-        // The stored payload carries the server-normalized holder, so the
-        // retry fingerprint must be taken from that same canonical action.
-        entry.fingerprint = actionFingerprint(entry.action, boardId);
-      }
-      return entry;
-    });
+    const prepared = prepareBatch(boardId, actorId, dtos, options);
 
     // TASK-166.5: classify the whole plan before the board lock. If policy
     // requires approval and the caller sent no `X-Approval-Id`, create the
@@ -1115,6 +1077,9 @@ export class CommandsService {
             seq: true,
             id: true,
             boardId: true,
+            actorId: true,
+            actorType: true,
+            apiTokenId: true,
             payload: true,
             touches: true,
             result: true,
@@ -1125,14 +1090,12 @@ export class CommandsService {
         for (const entry of prepared) {
           const existing = existingById.get(entry.dto.commandId);
           if (!existing) continue;
-          if (existing.boardId !== boardId) {
-            throw new ConflictException({
-              message: "commandId already used on another board",
-              field: "commandId",
-              code: "id_conflict",
-              conflict: "id",
-            });
-          }
+          assertReplayIdentity(existing, {
+            boardId,
+            actorId,
+            actorType,
+            apiTokenId: attribution.apiTokenId,
+          });
           // A reused key with a different body is a client bug (or a key
           // collision), not a retry: answering with the first command's
           // result would tell the caller its *new* action was applied.
@@ -1309,6 +1272,17 @@ export class CommandsService {
         const removed = historyKey
           ? await replayRemovals(tx, boardId, existingRows)
           : undefined;
+        const commandPolicy =
+          this.policy && fresh.length > 0
+            ? await CommandPolicy.start(tx, this.policy, {
+                boardId,
+                actorId,
+                actorType,
+                actorRole,
+                apiTokenId: attribution.apiTokenId,
+                agentSessionId: attribution.agentSessionId,
+              })
+            : null;
         let changed = false;
         for (const entry of prepared) {
           const existing = existingById.get(entry.dto.commandId);
@@ -1377,7 +1351,7 @@ export class CommandsService {
           const inverse =
             runId === null ? null : inverseOf(running, entry.action);
           const outcome = await this.applyPrepared(tx, {
-            freshCommands: fresh.length,
+            commandPolicy,
             boardId,
             actorId,
             actorType,
@@ -1468,6 +1442,7 @@ export class CommandsService {
           });
         }
 
+        await commandPolicy?.check(tx, fresh.length);
         if (historyKey) {
           await persistCommand(
             tx,
@@ -1553,6 +1528,7 @@ export class CommandsService {
         };
       },
       pauseGateFor(options.principal, attribution.agentSessionId),
+      this.policy ? { lockUserId: actorId } : undefined,
     );
 
     // TASK-200.10: the transaction committed, so the final in-memory
@@ -1813,18 +1789,7 @@ export class CommandsService {
     );
     this.assertWorkflowReferences(board, entry.action);
     this.assertNoWipConflict(board, entry.action, currentVersion);
-    const state = boardReducer(
-      [board],
-      Object.assign({}, entry.action, { boardId }) as BoardAction,
-      { withActivity: false },
-    );
-    const after = state[0] ?? board;
-    if (
-      stableStringify(board) === stableStringify(after) &&
-      entry.action.type === "ADD_CARD"
-    ) {
-      throw cardCreationError(board, entry.action);
-    }
+    reduceCommand(boardId, board, entry.action);
   }
 
   /**
@@ -1873,41 +1838,6 @@ export class CommandsService {
   }
 
   /**
-   * Validate and normalize one command outside the board lock (TASK-160): the
-   * size cap, the reducer-shape check, the supported-action check, the date
-   * range and the `ifMatchVersions` cap all throw a cheap `4xx` here. The
-   * idempotency fingerprint is taken *before* the `at` clamp, so an honest
-   * retry (same body, later wall clock) still matches the stored command.
-   */
-  private prepareCommand(
-    boardId: string,
-    dto: CreateCommandDto,
-    options: {
-      allowOversize?: boolean;
-      approvalId?: string;
-      allowMissingAt?: boolean;
-    },
-  ): PreparedCommand {
-    // TASK-147 follow-up: the `ifMatchVersions` cap is enforced HERE, before
-    // `boardWrite.run` takes the per-board queue and the advisory lock — an
-    // oversized map must be a cheap 400, not 5 MB serialized through the
-    // board writer (the in-transaction check stays as defence in depth).
-    // The action itself is validated by the shared command-validation
-    // helper, so an approval plan and the live transport agree.
-    this.assertIfMatchVersionsSize(dto.ifMatchVersions);
-    return prepareCommandDto(dto, {
-      boardId,
-      ...(options.allowOversize === true ? { allowOversize: true } : {}),
-      // An approved plan is stored without `at` (it is server context, not
-      // intent); applying it stamps the server clock here. TASK-166.8 also
-      // allows the plan transport to opt in for browser callers.
-      ...(options.approvalId !== undefined || options.allowMissingAt === true
-        ? { allowMissingAt: true }
-        : {}),
-    });
-  }
-
-  /**
    * Apply one already-prepared command inside the board-write transaction
    * (TASK-160). `board` is the running aggregate — the loaded board plus the
    * effect of every earlier command in the batch; the returned `board` is the
@@ -1916,7 +1846,7 @@ export class CommandsService {
   private async applyPrepared(
     tx: Prisma.TransactionClient,
     params: {
-      freshCommands: number;
+      commandPolicy: CommandPolicy | null;
       boardId: string;
       actorId: string;
       actorType: ActorType;
@@ -2015,41 +1945,7 @@ export class CommandsService {
       });
       if (retained) effective = { ...action, epic: toEpic(retained) };
     }
-    const state = boardReducer(
-      [board],
-      Object.assign({}, effective, { boardId }) as BoardAction,
-      { withActivity: false },
-    );
-    const after = state[0] ?? board;
-    const changed = stableStringify(board) !== stableStringify(after);
-    // A create followed by field edits must not turn a duplicate or invalid
-    // ADD_CARD into edits of an existing card. Reject before writing any
-    // command row so the whole batch rolls back. A genuine commandId replay
-    // is handled above and never reaches this branch.
-    if (!changed && action.type === "ADD_CARD") {
-      throw cardCreationError(board, action);
-    }
-    if (this.policy && action.type === "ADD_CARD") {
-      // Targeted snapshots may omit other cards. Include archived cards and
-      // earlier writes from this batch under the same board lock.
-      const cardsBefore = await tx.card.count({
-        // The orphan column holds archived cards after column deletion.
-        where: { column: { boardId }, deletedAt: null },
-      });
-      await this.policy.check(tx, {
-        operation: "ADD_CARD",
-        actorId,
-        apiTokenId: attribution.apiTokenId,
-        boardId,
-        commandId: dto.commandId,
-        requestHash: createHash("sha256")
-          .update(entry.fingerprint)
-          .digest("hex"),
-        freshCommands: params.freshCommands,
-        cardsBefore,
-        cardsAfter: cardsBefore + 1,
-      });
-    }
+    const { after, changed } = reduceCommand(boardId, board, effective);
     // Freeze the display diff while both aggregates are in hand (TASK-37)
     // — the history feed reads it back; the payload stays a pure action.
     const details = changed ? commandDetails(effective, board, after) : null;
@@ -2145,6 +2041,12 @@ export class CommandsService {
         issuedEpicNumbers,
       });
     }
+    await params.commandPolicy?.record(
+      tx,
+      entry,
+      changed,
+      params.intentFingerprint,
+    );
     const versions = changed ? await collectVersions(tx, boardId, touches) : {};
     let persisted = after;
     for (const [id, issueKey] of Object.entries(issuedCardKeys)) {
@@ -3391,26 +3293,6 @@ export class CommandsService {
   }
 
   /**
-   * The precondition map's size ceiling, checked *before* the board lock
-   * (TASK-147 follow-up). Kept separate so the boundary is testable without a
-   * transaction: an oversized `ifMatchVersions` is a cheap `400`, never a
-   * multi-megabyte request that reaches the board writer.
-   */
-  private assertIfMatchVersionsSize(
-    preconditions: Record<string, number> | undefined,
-  ): void {
-    if (
-      preconditions !== undefined &&
-      Object.keys(preconditions).length > MAX_IF_MATCH_VERSIONS
-    ) {
-      throw new BadRequestException({
-        message: `Too many ifMatchVersions keys (max ${MAX_IF_MATCH_VERSIONS})`,
-        field: "ifMatchVersions",
-      });
-    }
-  }
-
-  /**
    * Enforce the per-entity preconditions from `CommandRequest.ifMatchVersions`
    * (TASK-29 §7.0): undo of a text edit must not clobber a foreign edit, so
    * every `touch` key the client sends must still hold the version it last
@@ -3748,9 +3630,6 @@ function stableStringify(value: unknown): string {
     return entry;
   });
 }
-
-/** Upper bound on the `ifMatchVersions` map a single command may carry (B1). */
-const MAX_IF_MATCH_VERSIONS = 100;
 
 /**
  * Current `version` of every `touch` target the command pins, grouped by

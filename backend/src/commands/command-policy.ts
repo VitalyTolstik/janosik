@@ -1,0 +1,106 @@
+import { createHash } from "node:crypto";
+import type {
+  BoardUsage,
+  ValidatedCommand,
+  ValidatedIntent,
+} from "@janosik/sdk";
+import type { Prisma } from "@prisma/client";
+import type { PolicyGate } from "@/common/write-policy";
+import type { PreparedCommand } from "./command-validation";
+
+type ActorContext = Pick<
+  ValidatedIntent,
+  | "actorId"
+  | "actorType"
+  | "actorRole"
+  | "apiTokenId"
+  | "agentSessionId"
+  | "boardId"
+>;
+
+/**
+ * Read persisted counts under the board lock. Targeted intents load only
+ * some cards and restores can use retained rows instead of the payload.
+ * Include the hidden column for archived cards, but not in the column count.
+ */
+async function readUsage(
+  tx: Prisma.TransactionClient,
+  boardId: string,
+): Promise<BoardUsage> {
+  const [usage] = await tx.$queryRaw<BoardUsage[]>`
+    WITH cards AS (
+      SELECT c.id, c."archivedAt"
+      FROM "Card" c JOIN "Column" col ON col.id = c."columnId"
+      WHERE col."boardId" = ${boardId} AND c."deletedAt" IS NULL
+    ), lists AS (
+      SELECT l.id FROM "Checklist" l JOIN cards ON cards.id = l."cardId"
+      WHERE l."deletedAt" IS NULL
+    )
+    SELECT
+      count(*)::int AS cards,
+      count("archivedAt")::int AS "archivedCards",
+      (SELECT count(*)::int FROM "Column" WHERE "boardId" = ${boardId} AND "deletedAt" IS NULL) AS columns,
+      (SELECT count(*)::int FROM "Epic" WHERE "boardId" = ${boardId} AND "deletedAt" IS NULL) AS epics,
+      (SELECT count(*)::int FROM lists) AS checklists,
+      (SELECT count(*)::int FROM "ChecklistItem" i JOIN lists ON lists.id = i."checklistId"
+       WHERE i."deletedAt" IS NULL) AS "checklistItems"
+    FROM cards
+  `;
+  if (!usage) throw new Error("Missing board usage");
+  return Object.freeze(usage);
+}
+
+/** One instance per transaction attempt. Never carry counts across retries. */
+export class CommandPolicy {
+  private readonly commands: ValidatedCommand[] = [];
+
+  private constructor(
+    private readonly gate: PolicyGate,
+    private readonly actor: ActorContext,
+    private readonly before: BoardUsage,
+  ) {}
+
+  static async start(
+    tx: Prisma.TransactionClient,
+    gate: PolicyGate,
+    actor: ActorContext,
+  ) {
+    return new CommandPolicy(gate, actor, await readUsage(tx, actor.boardId));
+  }
+
+  async record(
+    tx: Prisma.TransactionClient,
+    entry: PreparedCommand,
+    changed: boolean,
+    intentFingerprint?: string,
+  ) {
+    const before = this.commands.at(-1)?.after ?? this.before;
+    const after = changed ? await readUsage(tx, this.actor.boardId) : before;
+    this.commands.push(
+      Object.freeze({
+        operation: entry.action.type,
+        commandId: entry.dto.commandId,
+        requestHash: createHash("sha256")
+          .update(intentFingerprint ?? entry.fingerprint)
+          .digest("hex"),
+        changed,
+        before,
+        after,
+      }),
+    );
+  }
+
+  /** The extension sees the net result only after every core check has succeeded. */
+  async check(tx: Prisma.TransactionClient, freshCommands: number) {
+    const last = this.commands.at(-1);
+    if (!last || this.commands.length !== freshCommands)
+      throw new Error("Incomplete command batch");
+    await this.gate.check(tx, {
+      ...this.actor,
+      freshCommands,
+      commands: Object.freeze(this.commands),
+      before: this.before,
+      after: last.after,
+    });
+  }
+}

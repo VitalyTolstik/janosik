@@ -43,6 +43,7 @@ import {
 } from "./dto/card-intent.dto";
 import { CommandsService } from "./commands.service";
 import { commandDetailMap } from "./command-detail-store";
+import { assertReplayIdentity } from "./command-identity";
 import { loadTargetedBoardAggregate } from "./targeted-board";
 
 /** The authenticated caller attributes the command transport resolved. */
@@ -53,16 +54,6 @@ export interface CardIntentActor {
   attribution: RequestAttribution;
   principal?: AuthPrincipal;
   approvalId?: string;
-}
-
-/** A stored command, narrowed to what an intent replay needs. */
-interface StoredIntentCommand {
-  touches: string[];
-  boardId: string;
-  actorId: string;
-  payload: Prisma.JsonValue;
-  result: Prisma.JsonValue;
-  runId: string | null;
 }
 
 interface ReplayedCommand {
@@ -161,7 +152,7 @@ export class CardIntentsService {
     const replay = await this.replay(
       boardId,
       cardId,
-      actor.actorId,
+      actor,
       dto.commandId,
       "CLAIM_CARD",
       fingerprint,
@@ -237,7 +228,7 @@ export class CardIntentsService {
     const replay = await this.replay(
       boardId,
       cardId,
-      actor.actorId,
+      actor,
       dto.commandId,
       "MOVE_CARD",
       fingerprint,
@@ -351,7 +342,7 @@ export class CardIntentsService {
     const replay = await this.replay(
       boardId,
       cardId,
-      actor.actorId,
+      actor,
       dto.commandId,
       "UPDATE_CARD",
       fingerprint,
@@ -517,33 +508,33 @@ export class CardIntentsService {
   private async replay(
     boardId: string,
     cardId: string,
-    actorId: string,
+    actor: CardIntentActor,
     commandId: string | undefined,
     type: BoardAction["type"],
     fingerprint: string,
     legacyMatches: (payload: Record<string, unknown>) => boolean,
   ): Promise<ReplayedCommand | null> {
     if (commandId === undefined) return null;
-    const row = (await this.prisma.command.findFirst({
+    const row = await this.prisma.command.findFirst({
       where: { id: commandId },
       select: {
         boardId: true,
         actorId: true,
+        actorType: true,
+        apiTokenId: true,
         touches: true,
         payload: true,
         result: true,
         runId: true,
       },
-    })) as StoredIntentCommand | null;
+    });
     if (row === null) return null;
-    if (row.boardId !== boardId) {
-      throw new ConflictException({
-        message: "commandId already used on another board",
-        field: "commandId",
-        code: "id_conflict",
-        conflict: "id",
-      });
-    }
+    assertReplayIdentity(row, {
+      boardId,
+      actorId: actor.actorId,
+      actorType: actor.actorType,
+      apiTokenId: actor.attribution.apiTokenId,
+    });
     const detailMap = await commandDetailMap(this.prisma, boardId, [commandId]);
     const details = asRecord(detailMap.get(commandId) ?? null);
     const payload = asRecord(row.payload);
@@ -555,7 +546,7 @@ export class CardIntentsService {
       typeof storedFingerprint === "string"
         ? storedFingerprint === fingerprint ||
           storedFingerprint === fingerprint.slice(3)
-        : row.actorId === actorId && legacyMatches(payload ?? {});
+        : legacyMatches(payload ?? {});
     if (
       payload === null ||
       payload.type !== type ||

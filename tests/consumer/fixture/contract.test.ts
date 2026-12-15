@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { createRuntime, type RuntimeHost } from "@janosik/runtime";
@@ -61,10 +61,16 @@ async function exercise(host: RuntimeHost) {
       assert.equal(intent.boardId, boardId);
       assert.equal(intent.actorId, owner.id);
       assert.equal(intent.apiTokenId, null);
-      assert.equal(intent.commandId, first.commandId);
-      assert.equal(intent.cardsBefore, 0);
-      assert.equal(intent.cardsAfter, 1);
-      assert.equal(intent.operation, "ADD_CARD");
+      assert.equal(intent.commands[0].commandId, first.commandId);
+      assert.ok(
+        Object.isFrozen(intent.commands) && Object.isFrozen(intent.commands[0]),
+      );
+      assert.equal(intent.before.cards, 0);
+      assert.equal(intent.after.cards, 1);
+      assert.ok(
+        Object.isFrozen(intent.before) && Object.isFrozen(intent.after),
+      );
+      assert.equal(intent.commands[0].operation, "ADD_CARD");
       assert.ok(Object.isFrozen(intent));
     }
 
@@ -81,22 +87,53 @@ async function exercise(host: RuntimeHost) {
     assert.equal(counter.calls.length, beforeRetry);
     assert.deepEqual(await snapshot(boardId), one);
 
-    // PostgreSQL rejects the INSERT after policy evaluation.
-    const rejected = card("Rejected by test constraint");
+    // The test-only unique constraint fails at commit, after policy evaluation.
+    const rejected = card("First");
     const error = await send(rejected);
     assert.equal(error.status, 500);
     assert.deepEqual(await snapshot(boardId), one);
     if (host.mode === "extended") {
       const attempt = counter.calls.at(-1);
-      assert.equal(attempt?.intent.commandId, rejected.commandId);
+      assert.equal(attempt?.intent.commands[0].commandId, rejected.commandId);
       assert.equal(attempt?.used, 2);
       assert.equal(attempt?.decision.kind, "allow");
       const refused = await batch([card("Provisional"), card("Over limit")]);
       assert.equal(refused.status, 409);
       assert.equal(refused.body.code, "test_capacity");
       assert.deepEqual(
-        counter.calls.slice(-2).map(({ intent }) => intent.cardsBefore),
+        counter.calls
+          .at(-1)
+          ?.intent.commands.map((command) => command.before.cards),
         [1, 2],
+      );
+      const archive = {
+        commandId: randomUUID(),
+        action: {
+          type: "ARCHIVE_CARD",
+          boardId,
+          cardId: first.action.newCardId,
+          at: Date.now(),
+        },
+      };
+      const beforeMixed = counter.calls.length;
+      const fresh = card("Mixed");
+      const mixed = await batch([first, fresh, archive]);
+      assert.equal(mixed.status, 409);
+      assert.equal(mixed.body.code, "test_archive");
+      const calls = counter.calls.slice(beforeMixed);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].intent.freshCommands, 2);
+      assert.deepEqual(
+        calls[0].intent.commands.map((command) => command.commandId),
+        [fresh.commandId, archive.commandId],
+      );
+      assert.equal(
+        (
+          await db.card.findUniqueOrThrow({
+            where: { id: first.action.newCardId },
+          })
+        ).archivedAt,
+        null,
       );
     }
     assert.deepEqual(await snapshot(boardId), one);
@@ -117,7 +154,9 @@ async function exercise(host: RuntimeHost) {
         "test_capacity",
       );
       assert.deepEqual(
-        counter.calls.slice(beforeRace).map(({ intent }) => intent.cardsBefore),
+        counter.calls
+          .slice(beforeRace)
+          .map(({ intent }) => intent.before.cards),
         [1, 2],
       );
     } else assert.equal(counter.calls.length, calls);
@@ -168,7 +207,7 @@ test("installed packages enforce the write contract without a source checkout", 
   execFileSync("./node_modules/.bin/prisma", ["migrate", "deploy"]);
   t.after(() => db.$disconnect());
   await db.$executeRaw`CREATE TABLE "TestUsage" ("boardId" text PRIMARY KEY, used integer NOT NULL)`;
-  await db.$executeRaw`ALTER TABLE "Card" ADD CONSTRAINT test_failure CHECK (title <> 'Rejected by test constraint')`;
+  await db.$executeRaw`ALTER TABLE "Card" ADD CONSTRAINT test_failure UNIQUE ("columnId", title) DEFERRABLE INITIALLY DEFERRED`;
   await t.test("extended mode", () => exercise(extended));
   await t.test("standalone mode", () => exercise({ mode: "standalone" }));
 });

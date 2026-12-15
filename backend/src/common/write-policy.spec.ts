@@ -4,20 +4,39 @@ import type { Prisma } from "@prisma/client";
 import type { SqlPort, ValidatedIntent, WritePolicy } from "@janosik/sdk";
 import { PolicyGate, WritePolicyModule } from "./write-policy";
 
+const before = {
+  cards: 99,
+  archivedCards: 2,
+  columns: 3,
+  epics: 1,
+  checklists: 0,
+  checklistItems: 0,
+};
+const after = { ...before, cards: 100 };
 const intent: ValidatedIntent = {
-  operation: "ADD_CARD",
+  actorType: "human",
   boardId: "board",
   actorId: "member",
   apiTokenId: null,
-  commandId: "command",
-  requestHash: "digest",
+  commands: [
+    {
+      commandId: "command",
+      operation: "ADD_CARD",
+      requestHash: "digest",
+      changed: true,
+      before,
+      after,
+    },
+  ],
   freshCommands: 1,
-  cardsBefore: 99,
-  cardsAfter: 100,
+  actorRole: "MEMBER",
+  agentSessionId: null,
+  before,
+  after,
 };
 
 class Probe {
-  readonly requires = { protocol: 1, addCard: 1 } as const;
+  readonly requires = { protocol: 2, boardCommands: 1 } as const;
   readonly check = jest.fn<
     ReturnType<WritePolicy["check"]>,
     Parameters<WritePolicy["check"]>
@@ -71,8 +90,10 @@ describe("write policy", () => {
   });
 
   it.each([
-    { protocol: 2, addCard: 1 },
-    { protocol: 1, addCard: 1, futureAction: 1 },
+    { protocol: 1, addCard: 1 },
+    { protocol: 3, boardCommands: 1 },
+    { protocol: 2, boardCommands: 2 },
+    { protocol: 2, boardCommands: 1, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();
     Object.assign(probe, { requires });
