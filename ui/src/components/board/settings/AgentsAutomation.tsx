@@ -136,10 +136,10 @@ function PolicyNumberField({
     onChange(String(next));
   };
   return (
-    <div className="min-w-0">
+    <div className="grid min-w-0 row-span-3 grid-rows-subgrid gap-0">
       <label
         htmlFor={id}
-        className="mb-[3px] block text-ui-label font-semibold leading-[1.45] text-muted-foreground"
+        className="mb-[3px] block self-end text-ui-label font-semibold leading-[1.45] text-muted-foreground"
       >
         {label}
       </label>
@@ -390,15 +390,15 @@ export function AgentsAutomation({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col"
+      className="@container/policy flex h-full min-h-0 flex-col"
       data-testid="agent-policy-panel"
     >
       <div
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[18px] pb-5 pt-4 max-md:px-2.5 max-md:pb-4 max-md:pt-[11px]"
         data-testid="agents-automation-scroll"
       >
-        <div className="mb-3 flex items-start gap-3 max-md:flex-wrap">
-          <div className="min-w-0 flex-1">
+        <div className="mb-3 flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-[1_1_19rem]">
             <h2 className="m-0 font-agent-display text-ui-title font-bold leading-[1.25] tracking-[-0.025em]">
               {t("board.settings.agents.title")}
             </h2>
@@ -586,7 +586,7 @@ export function AgentsAutomation({
           </div>
         ) : null}
 
-        <div className="mb-3.5 grid grid-cols-1 gap-3.5 xl:grid-cols-[1.05fr_1fr]">
+        <div className="mb-3.5 grid grid-cols-1 gap-3.5 @min-[54rem]/policy:grid-cols-[1fr_1.1fr]">
           <section
             ref={destructiveSectionRef}
             className="min-w-0 border-t border-border pt-2.5 first:border-t-0 first:pt-0"
@@ -667,7 +667,7 @@ export function AgentsAutomation({
                 {t("board.settings.agents.limitsDescription")}
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-[7px] max-md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 @min-[29rem]/policy:grid-cols-3">
               <PolicyNumberField
                 id="agent-policy-max-commands"
                 testId="agent-policy-max-commands"
@@ -765,13 +765,13 @@ export function AgentsAutomation({
           <div
             role="note"
             data-testid="agent-policy-triggers-guide"
-            className="mb-2 flex flex-wrap items-start gap-2 rounded-[7px] border border-[color-mix(in_oklab,var(--primary)_30%,var(--border))] bg-primary/[0.06] px-2.5 py-2 text-ui-body leading-[1.45]"
+            className="mb-2 grid grid-cols-[auto_1fr] items-start gap-2 rounded-[7px] border border-[color-mix(in_oklab,var(--primary)_30%,var(--border))] bg-primary/[0.06] px-2.5 py-2 text-ui-body leading-[1.45]"
           >
             <Info
               className="mt-px h-3.5 w-3.5 shrink-0 text-primary"
               aria-hidden
             />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <b className="font-[650] text-foreground">
                 {t("board.settings.agents.triggersGuideTitle", {
                   count: DESTRUCTIVE_POLICY_ACTIONS.length,
@@ -787,7 +787,7 @@ export function AgentsAutomation({
               type="button"
               onClick={focusDestructiveMode}
               data-testid="agent-policy-change-destructive"
-              className="inline-flex min-h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[5px] border border-border bg-popover px-2 text-ui-label font-[650] leading-[1.45] text-foreground transition-colors hover:border-primary/50 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none max-lg:min-h-11 max-lg:min-w-0 max-lg:basis-full max-lg:whitespace-normal max-lg:px-2.5 max-lg:py-2 max-lg:text-center"
+              className="col-span-2 inline-flex min-h-8 items-center justify-center gap-1 justify-self-start @min-[29rem]/policy:col-start-2 @min-[29rem]/policy:col-span-1 rounded-[5px] border border-border bg-popover px-2 text-ui-label font-[650] leading-[1.45] text-foreground transition-colors hover:border-primary/50 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none max-lg:min-h-11 py-1.5"
             >
               {t("board.settings.agents.changeDestructiveMode")}
               <ArrowUpRight
@@ -797,7 +797,7 @@ export function AgentsAutomation({
             </button>
           </div>
           <div
-            className="grid grid-cols-1 gap-x-4 lg:grid-cols-2"
+            className="grid grid-cols-1 gap-x-4 @min-[54rem]/policy:grid-cols-2"
             data-testid="agent-policy-require-list"
           >
             {POLICY_TRIGGER_ORDER.map((action) => {
@@ -806,7 +806,7 @@ export function AgentsAutomation({
                 return (
                   <div
                     key={action}
-                    className="flex min-h-7 items-center gap-[7px] border-b border-[color-mix(in_oklab,var(--border)_62%,transparent)] py-1.5 text-ui-label leading-[1.45] last:border-b-0 max-md:min-h-11"
+                    className="grid grid-cols-[auto_1fr] items-center gap-x-[7px] gap-y-1 @min-[29rem]/policy:grid-cols-[auto_1fr_auto] border-b border-[color-mix(in_oklab,var(--border)_62%,transparent)] py-1.5 text-ui-label leading-[1.45] last:border-b-0 max-md:min-h-11"
                     data-testid={`agent-policy-require-row-${action}`}
                     data-covered="true"
                   >
@@ -814,11 +814,11 @@ export function AgentsAutomation({
                       className="h-[13px] w-[13px] shrink-0 text-muted-foreground/70"
                       aria-hidden
                     />
-                    <span className="min-w-0 flex-1 wrap-break-word text-foreground">
+                    <span className="min-w-0 wrap-anywhere text-foreground">
                       {t(ACTION_KEYS[action])}
                     </span>
                     <span
-                      className="ml-auto max-w-[55%] shrink-0 rounded-[3px] border border-border px-1 text-ui-meta wrap-anywhere leading-[1.45] text-muted-foreground"
+                      className="col-start-2 justify-self-start @min-[29rem]/policy:col-start-3 rounded-[3px] border border-border px-1 text-ui-meta wrap-anywhere leading-[1.45] text-muted-foreground"
                       data-testid={`agent-policy-covered-status-${action}`}
                       data-mode={draft.destructive}
                       title={t("board.settings.agents.coveredByMode", {
@@ -837,7 +837,7 @@ export function AgentsAutomation({
                 <div
                   key={action}
                   className={cn(
-                    "agent-check-row flex min-h-7 items-center gap-[7px] border-b border-[color-mix(in_oklab,var(--border)_62%,transparent)] py-1.5 text-ui-label leading-[1.45] last:border-b-0 max-md:min-h-11",
+                    "agent-check-row flex flex-wrap min-h-7 items-center gap-[7px] border-b border-[color-mix(in_oklab,var(--border)_62%,transparent)] py-1.5 text-ui-label leading-[1.45] last:border-b-0 max-md:min-h-11",
                     "text-foreground",
                     policy.saving && "is-disabled",
                   )}
@@ -846,7 +846,7 @@ export function AgentsAutomation({
                 >
                   <label
                     className={cn(
-                      "flex min-w-0 flex-1 items-center gap-[7px]",
+                      "flex min-w-0 flex-[1_1_16rem] items-center gap-[7px]",
                       policy.saving ? "cursor-not-allowed" : "cursor-pointer",
                     )}
                   >
@@ -868,12 +868,12 @@ export function AgentsAutomation({
                         <Check />
                       </span>
                     </span>
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0 wrap-anywhere">
                       {t(ACTION_KEYS[action])}
                     </span>
                   </label>
                   {showKeys ? (
-                    <code className="ml-auto shrink-0 whitespace-nowrap font-mono text-ui-meta text-muted-foreground">
+                    <code className="pl-5 wrap-anywhere font-mono text-ui-meta text-muted-foreground">
                       {action}
                     </code>
                   ) : null}
@@ -916,7 +916,7 @@ export function AgentsAutomation({
         data-testid="agents-automation-footer"
         className="flex min-h-12 shrink-0 flex-wrap items-center gap-2.5 border-t border-border bg-[color-mix(in_oklab,var(--surface)_82%,var(--background))] px-4 py-[9px] pb-[max(9px,env(safe-area-inset-bottom))] max-lg:flex-col max-lg:items-stretch max-lg:gap-2.5 max-lg:px-2.5 max-lg:pt-2"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-ui-label leading-[1.45] text-muted-foreground max-lg:w-full max-lg:flex-wrap">
+        <div className="flex min-w-0 flex-[1_1_25rem] flex-wrap items-center gap-x-1.5 gap-y-0.5 text-ui-label leading-[1.45] text-muted-foreground max-lg:w-full max-lg:flex-none">
           <span
             aria-hidden
             className={cn(
@@ -937,13 +937,13 @@ export function AgentsAutomation({
           </span>
           <span
             aria-hidden
-            className="h-3 w-px shrink-0 bg-border max-md:hidden"
+            className="h-3 w-px shrink-0 bg-border @max-[42rem]/policy:hidden"
           />
-          <span className="min-w-0 leading-[1.35] text-muted-foreground">
+          <span className="min-w-0 wrap-anywhere leading-[1.35] text-muted-foreground">
             {secondaryStatus}
           </span>
         </div>
-        <div className="flex flex-none items-center gap-1.5 max-lg:w-full">
+        <div className="ml-auto flex flex-none items-center justify-end gap-1.5 max-lg:w-full">
           <button
             type="button"
             onClick={policy.discard}
