@@ -1,0 +1,35 @@
+services:
+  database:
+    image: postgres:16-alpine
+    network_mode: none
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: consumer
+      POSTGRES_DB: consumer_test
+      POSTGRES_PASSWORD: local-test-only
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "consumer",
+          "-d",
+          "consumer_test",
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  consumer:
+    build: .
+    network_mode: service:database
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://consumer:local-test-only@127.0.0.1:5432/consumer_test
+      NODE_ENV: test
+      PORT: 3000
