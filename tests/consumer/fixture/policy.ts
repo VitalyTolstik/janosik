@@ -17,12 +17,18 @@ class Counter implements WritePolicy {
   }[] = [];
 
   async check(port: SqlPort, intent: ValidatedIntent): Promise<Decision> {
+    const delta = intent.after.cards - intent.before.cards;
+    const archive = intent.commands.some(
+      (command) => command.operation === "ARCHIVE_CARD",
+    );
+    if (delta === 0 && !archive) return { kind: "allow" };
     const [row] = await port.query<{ used: number }>`
-      INSERT INTO "TestUsage" ("boardId", used) VALUES (${intent.boardId}, 1)
-      ON CONFLICT ("boardId") DO UPDATE SET used = "TestUsage".used + 1
+      INSERT INTO "TestUsage" ("boardId", used) VALUES (${intent.boardId}, ${delta})
+      ON CONFLICT ("boardId") DO UPDATE SET used = "TestUsage".used + EXCLUDED.used
       RETURNING used`;
-    const decision: Decision =
-      row.used > 2
+    const decision: Decision = archive
+      ? { kind: "deny", code: "test_archive" }
+      : row.used > 2
         ? { kind: "deny", code: "test_capacity" }
         : { kind: "allow" };
     this.calls.push({ intent, used: row.used, decision });

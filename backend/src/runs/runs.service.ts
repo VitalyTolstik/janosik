@@ -347,7 +347,11 @@ export class RunsService {
       where: { boardId_clientRunId: { boardId, clientRunId: commandId } },
     });
     if (replay !== null) {
-      if (replay.kind === "revert" && replay.revertsRunId === runId) {
+      if (
+        replay.kind === "revert" &&
+        replay.revertsRunId === runId &&
+        replay.actorId === actorId
+      ) {
         return this.get(boardId, replay.id, role, principal);
       }
       throw this.conflict("clientRunId already used by another run", [], {
@@ -400,7 +404,12 @@ export class RunsService {
       }
     } catch (error) {
       if (this.isRunConflict(error)) {
-        const winner = await this.matchingRevert(boardId, runId, commandId);
+        const winner = await this.matchingRevert(
+          boardId,
+          runId,
+          commandId,
+          actorId,
+        );
         if (winner !== null) {
           return this.get(boardId, winner.id, role, principal);
         }
@@ -519,7 +528,12 @@ export class RunsService {
       // revalidation (a 409 "already reverted") or during run creation
       // (P2002). Either way, the same key on the same original run is a
       // successful replay, not an error next to a reverted banner.
-      const existing = await this.matchingRevert(boardId, runId, commandId);
+      const existing = await this.matchingRevert(
+        boardId,
+        runId,
+        commandId,
+        actorId,
+      );
       if (existing !== null) {
         return this.get(boardId, existing.id, role, principal);
       }
@@ -595,11 +609,15 @@ export class RunsService {
     boardId: string,
     runId: string,
     commandId: string,
+    actorId: string,
   ): Promise<AgentRun | null> {
     const row = await this.prisma.agentRun.findUnique({
       where: { boardId_clientRunId: { boardId, clientRunId: commandId } },
     });
-    return row !== null && row.kind === "revert" && row.revertsRunId === runId
+    return row !== null &&
+      row.kind === "revert" &&
+      row.revertsRunId === runId &&
+      row.actorId === actorId
       ? row
       : null;
   }

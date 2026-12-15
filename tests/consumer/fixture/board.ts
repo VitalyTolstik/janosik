@@ -65,6 +65,8 @@ export async function setupBoard(base: string, token: string) {
   const initial = column();
   const added = await send(initial);
   assert.equal(added.status, 200);
+  const since = added.body.seq;
+  assert.ok(typeof since === "number" && Number.isSafeInteger(since));
   const card = (title: string) =>
     command(
       {
@@ -75,7 +77,7 @@ export async function setupBoard(base: string, token: string) {
       },
       boardId,
     );
-  return { boardId, url, token, send, batch, card, column };
+  return { boardId, url, token, send, batch, card, column, since };
 }
 
 /** Stop at a committed fence command instead of relying on a delay to detect stray events. */
@@ -84,10 +86,13 @@ export async function watch(
   fence: string,
   signal: AbortSignal,
 ) {
-  const response = await fetch(board.url + "/events?since=0&presence=0", {
-    headers: { Authorization: "Bearer " + board.token },
-    signal,
-  });
+  const response = await fetch(
+    `${board.url}/events?since=${board.since}&presence=0`,
+    {
+      headers: { Authorization: "Bearer " + board.token },
+      signal,
+    },
+  );
   assert.equal(response.status, 200);
   assert.ok(response.body);
   const body = response.body;
@@ -105,7 +110,7 @@ export async function watch(
         const event = JSON.parse(line.slice(5));
         if (event.type !== "command") continue;
         if (event.commandId === fence) return ids;
-        if (event.action.type === "ADD_CARD") ids.push(event.commandId);
+        ids.push(event.commandId);
       }
     }
     throw new Error("Event stream ended before the fence command");

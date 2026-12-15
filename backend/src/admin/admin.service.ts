@@ -1275,9 +1275,8 @@ export class AdminService {
         },
       },
     );
-    // An idempotent replay must not fabricate a master audit row: the command
-    // may have been issued by a normal user (or audited by an earlier admin
-    // retry). Only a freshly written command gets the correlation.
+    // The core rejects IDs from human or agent writes. An exact master
+    // retry keeps its original audit row and must not create another.
     if (applied.applied) {
       await this.audit(admin, "board.command", "board", boardId, {
         title: board.title,

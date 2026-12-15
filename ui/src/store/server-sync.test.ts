@@ -287,6 +287,10 @@ describe("ServerSync", () => {
         "busy",
       ],
       [new ApiError(429, { message: "Too Many Requests" }), "rejected"],
+      [
+        new ApiError(409, { code: "probe_declined", retryable: false }),
+        "rejected",
+      ],
       [new ApiError(503, { message: "Service Unavailable" }), "rejected"],
       [new ApiError(400, { field: "action.title" }), "rejected"],
       [new Error("boom"), "rejected"],
