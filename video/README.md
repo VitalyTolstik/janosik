@@ -47,11 +47,11 @@ files, `janosik-en` or `janosik-ru` with these extensions.
 - Verify the four links in the site's player at **0 s** (Card), **6.5 s**
   (Plan), **11 s** (Approval) and **15 s** (Run). Check the last six seconds
   for a readable run log in both languages.
-- Copy only the six approved `janosik-{en,ru}.{mp4,webp,vtt}` exports to
-  [janosik-site](https://github.com/VitalyTolstik/janosik-site) under
-  `public/media/`. Review that repository's diff and run its site checks.
-  The two repositories publish independently. The application and MCP
-  containers do not ship the editing sources.
+- Copy the approved English demo and approval film into
+  [the public media directory](../docs/guide/media/). Keep the filenames
+  used in the [README](../README.md) and check playback after merging.
+  The website ships its own localized videos, captions and posters.
+  The application and MCP images exclude these documentation assets.
 
 ## Short feature clips
 

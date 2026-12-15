@@ -5,7 +5,7 @@ criteria. Use the assigned board card to decide what to work on. See
 [AGENTS.md](../AGENTS.md) for the workflow.
 
 Janosik 1.0 provides the self-hosted board, its REST API, and MCP access for
-agents. The public website and guides live in [janosik-site](https://github.com/VitalyTolstik/janosik-site).
+agents. Read the [English](guide/en/README.md) and [Russian](guide/ru/README.md) guides here. The website ships separately.
 The [release history](../CHANGELOG.md) covers shipped changes. The
 [operations runbooks](runbooks.md) cover backup, recovery, and releases.
 

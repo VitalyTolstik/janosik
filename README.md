@@ -1,6 +1,6 @@
 # Janosik
 
-<a href="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-en.mp4">
+<a href="https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-en.mp4">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/night.webp">
   <img src="./.github/readme/day.webp" alt="Janosik. Agents do the work. You make the call. Watch the 25-second demo." width="100%">
@@ -19,7 +19,7 @@
 
 When an agent says a task is done, what did it actually check? In Janosik, the answer stays on the card. Your team can see who took the task, what passed and which change still needs a decision.
 
-[Download the demo (25 seconds, 4K MP4, 33 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-en.mp4). Follow `RW-001` on a board that requires approval before an agent can move a card to **Done**.
+[Download the demo (25 seconds, 4K MP4, 33 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-en.mp4). Follow `RW-001` on a board that requires approval before an agent can move a card to **Done**.
 
 - `00:00` The agent claims the task and records two sign-up checks.
 - `00:06` It proposes moving one card from Code review to Done.
@@ -30,9 +30,9 @@ When an agent says a task is done, what did it actually check? In Janosik, the a
 
 Open **Board settings → Agents & automation**. You can let an agent edit a card, require approval to finish it and block deletion entirely.
 
-[![Your board. Your rules. Watch how the board blocks a deletion.](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-rules.webp)](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-rules.mp4)
+[![Your board. Your rules. Watch how the board blocks a deletion.](./docs/guide/media/janosik-rules.webp)](https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-rules.mp4)
 
-[Download the approval demo (20 seconds, 4K MP4, 31 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-rules.mp4)
+[Download the approval demo (20 seconds, 4K MP4, 31 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-rules.mp4)
 
 Here’s how we configured the demo board for `RW-001` with **Trusted CI** off.
 
@@ -73,14 +73,14 @@ Set `JANOSIK_URL` to the instance origin, `JANOSIK_APP_BASE` to `/app` for Docke
 
 Group cards into epics, link dependencies and assign work. Use Calendar to plan deadlines, Table to scan priorities and Watch to follow activity across the board.
 
-<a href="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-board.webp">
+<a href="./docs/guide/screens/board/en-board.webp">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-dark-board.webp">
-  <img src="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-board.webp" alt="Release workspace with an epic, assigned cards and a review column." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/guide/screens/board/en-dark-board.webp">
+  <img src="./docs/guide/screens/board/en-board.webp" alt="Release workspace with an epic, assigned cards and a review column." width="100%">
 </picture>
 </a>
 
-[Board](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-board.webp) · [Calendar](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-calendar.webp) · [Table](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-table.webp) · [Watch](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-watch.webp)
+[Board](./docs/guide/screens/board/en-board.webp) · [Calendar](./docs/guide/screens/board/en-calendar.webp) · [Table](./docs/guide/screens/board/en-table.webp) · [Watch](./docs/guide/screens/board/en-watch.webp)
 
 - **Coordinate.** Share permanent card links, discuss results in comments and follow mentions in your inbox.
 - **Manage flow.** Limit work in progress, control transitions and require completed checklists before review.
@@ -275,9 +275,9 @@ One example is [PR #457](https://github.com/VitalyTolstik/janosik/pull/457). It 
 
 ## Documentation
 
-Janosik 1.0.1 uses the [1.0 guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) and `@janosik/mcp@1.0.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
+Janosik 1.0.1 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.0.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
 
-- **Use Janosik** · [Getting started](https://github.com/VitalyTolstik/janosik-site/blob/main/src/content/docs/docs/getting-started.md) · [User guide](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs/user-guide) · [Russian documentation](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/ru/docs)
+- **Use Janosik** · [Getting started](./docs/guide/en/getting-started.md) · [User guide](./docs/guide/en/user-guide/index.md) · [Administration](./docs/guide/en/admin/index.md)
 - **Connect an agent** · [MCP server](./mcp/README.md) · [Install the skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md)
 - **Operate a server** · [Self-hosting](./docs/SELF-HOSTING.md) · [Backup and recovery](./docs/runbooks.md) · [Changelog](./CHANGELOG.md)
 
@@ -486,14 +486,13 @@ Saving changes requires a server connection.
 
 ### Demo and documentation exports
 
-The video workspace provides source capture and rendering tools. The
-[site repository](https://github.com/VitalyTolstik/janosik-site) serves the
-edited films, captions and posters. Keep raw recordings and credentials
-out of the published site.
+The [video workspace](./video/README.md) contains the capture and rendering tools.
+The [public guides](./docs/guide/en/README.md) and their media live in this
+repository. Keep raw recordings and credentials out of published files.
 
 Run `npm run docs:export -- /tmp/janosik-snapshot` in a clean checkout with a
-new output directory. Review the revision before [importing the snapshot in
-janosik-site](https://github.com/VitalyTolstik/janosik-site#updating-the-product-snapshot).
+new output directory. Review the revision and follow the
+[release handoff](./docs/runbooks.md#release-handoff).
 
 ## Contributing
 
