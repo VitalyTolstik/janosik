@@ -12,7 +12,7 @@ import {
   currentRequestId,
   currentJournalCapture,
 } from "./request-context";
-import { recordHistoryEvent } from "./journal-history.service";
+import { recordHistoryEvent } from "./journal-events";
 
 export type OperationTarget = {
   kind: JournalEntityKind;

@@ -1,10 +1,10 @@
-import { recordHistoryEvent } from "@/common/journal-history.service";
+import { recordHistoryEvent } from "@/common/journal-events";
 import { inWorker, jobTrace, workerTrace } from "@/ops/queue-journal";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import { AccountDeletionService } from "./account-deletion.service";
 import { ConflictException } from "@nestjs/common";
 
-jest.mock("@/common/journal-history.service", () => ({
+jest.mock("@/common/journal-events", () => ({
   recordHistoryEvent: jest.fn(),
 }));
 

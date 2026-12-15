@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { PolicyGate } from "@/common/write-policy";
 import {
   beginCommand,
   replayCommand,
@@ -669,6 +671,7 @@ export class CommandsService {
     @Optional() private readonly attention?: AttentionService,
     @Optional()
     private readonly catchUpBudget: CatchUpBudget = processCatchUpBudget,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /**
@@ -1374,6 +1377,7 @@ export class CommandsService {
           const inverse =
             runId === null ? null : inverseOf(running, entry.action);
           const outcome = await this.applyPrepared(tx, {
+            freshCommands: fresh.length,
             boardId,
             actorId,
             actorType,
@@ -1912,6 +1916,7 @@ export class CommandsService {
   private async applyPrepared(
     tx: Prisma.TransactionClient,
     params: {
+      freshCommands: number;
       boardId: string;
       actorId: string;
       actorType: ActorType;
@@ -2023,6 +2028,27 @@ export class CommandsService {
     // is handled above and never reaches this branch.
     if (!changed && action.type === "ADD_CARD") {
       throw cardCreationError(board, action);
+    }
+    if (this.policy && action.type === "ADD_CARD") {
+      // Targeted snapshots may omit other cards. Include archived cards and
+      // earlier writes from this batch under the same board lock.
+      const cardsBefore = await tx.card.count({
+        // The orphan column holds archived cards after column deletion.
+        where: { column: { boardId }, deletedAt: null },
+      });
+      await this.policy.check(tx, {
+        operation: "ADD_CARD",
+        actorId,
+        apiTokenId: attribution.apiTokenId,
+        boardId,
+        commandId: dto.commandId,
+        requestHash: createHash("sha256")
+          .update(entry.fingerprint)
+          .digest("hex"),
+        freshCommands: params.freshCommands,
+        cardsBefore,
+        cardsAfter: cardsBefore + 1,
+      });
     }
     // Freeze the display diff while both aggregates are in hand (TASK-37)
     // — the history feed reads it back; the payload stays a pure action.
