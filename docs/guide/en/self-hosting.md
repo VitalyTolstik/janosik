@@ -8,6 +8,8 @@ for backup, restore and scaling. For upgrades follow the [target release checkli
 Check that the release's Compose file
 passes `DOCS_BASE_URL` to `app` before configuring help links.
 
+See [Self-hosted limits](limits.md) for file sizes, board and card limits, request rates and agent settings.
+
 ## What the stack runs
 
 Compose runs four services by default. Run `docker compose config --services`
