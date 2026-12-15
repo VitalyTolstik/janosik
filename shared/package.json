@@ -1,6 +1,6 @@
 {
   "name": "@janosik/shared",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Shared kanban domain model, deterministic board reducer and API contract.",
   "license": "AGPL-3.0-or-later",

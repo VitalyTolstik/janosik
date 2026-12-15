@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-15
+
+### Fixed
+
+- Board settings keep approval limits, rule names, technical keys and save
+  controls readable in narrow panels in English and Russian. Approval policies
+  and permissions are unchanged.
+
+### Documentation
+
+- The README now shows an agent completing a task, explains when a board
+  administrator must approve a change and links to the API checks.
+
+The application and MCP gateway images use `v1.0.1`. The npm package
+`@janosik/mcp` and MCP Registry entry remain at `1.0.0`.
+
 ## [1.0.0] - 2026-12-15
 
 ### Upgrade
@@ -2098,7 +2114,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.1
 [1.0.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.0
 [0.3.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.3.0
 [0.2.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.2.0

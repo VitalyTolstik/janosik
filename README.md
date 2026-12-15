@@ -1,57 +1,90 @@
 # Janosik
 
-A self-hosted Kanban board where people and AI agents work on the same tasks.
-Ask an agent to check a card, review the evidence and decide whether it can
-move the card to Done. Keep the discussion, the decision and the resulting
-change on the board.
+<a href="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-en.mp4">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/night.webp">
+  <img src="./.github/readme/day.webp" alt="Janosik. Agents do the work. You make the call. Watch the 25-second demo." width="100%">
+</picture>
+</a>
 
-[![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)](https://vite.dev)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-v4-38bdf8?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![NestJS](https://img.shields.io/badge/NestJS-11-e0234e?logo=nestjs&logoColor=white)](https://nestjs.com)
-[![CI](https://github.com/VitalyTolstik/janosik/actions/workflows/ci.yml/badge.svg)](https://github.com/VitalyTolstik/janosik/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE)
+**Self-hosted Kanban for people and AI agents.** Assign a task, review the evidence and decide what the agent can change.
 
-[Install Janosik](#self-hosting-with-docker-production) ·
-[Connect an agent](#drive-it-from-an-ai-agent-mcp--skill) ·
-[Run from source](#quick-start) ·
-[English guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) ·
-[Документация](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/ru/docs)
+[Install Janosik](#self-hosting-with-docker-production) · [MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation)
 
-[![Release workspace with an epic, assigned cards and a review column](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/main/public/screens/board/en-board.webp)](https://github.com/VitalyTolstik/janosik-site/blob/main/public/screens/board/en-board.webp)
+[![Latest release](https://img.shields.io/github/v/release/VitalyTolstik/janosik?filter=v*)](https://github.com/VitalyTolstik/janosik/releases/latest)
+[![@janosik/mcp 1.0.0](https://img.shields.io/badge/%40janosik%2Fmcp-1.0.0-blue)](https://www.npmjs.com/package/@janosik/mcp/v/1.0.0)
+[![License](https://img.shields.io/badge/license-AGPL--3.0%2B-blue)](./LICENSE)
 
-## Documentation 1.0.0
+## Why Janosik?
 
-This branch targets Janosik 1.0.0, including the MCP package and skill.
-Check the [published releases](https://github.com/VitalyTolstik/janosik/releases)
-before choosing an image. The installer uses the latest stable release.
+When an agent says a task is done, what did it actually check? In Janosik, the answer stays on the card. Your team can see who took the task, what passed and which change still needs a decision.
 
-| I want to… | Start here |
-| --- | --- |
-| Run Janosik | [Self-hosting](./docs/SELF-HOSTING.md) · [Downloads](https://github.com/VitalyTolstik/janosik/releases) |
-| Connect an AI agent | [MCP server](./mcp/README.md) · [Janosik skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md) |
-| Build an integration | [OpenAPI contract](./contracts/openapi.yaml) · [User and administrator guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) |
+[Download the demo (25 seconds, 4K MP4, 33 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-en.mp4). Follow `RW-001` on a board that requires approval before an agent can move a card to **Done**.
 
-## What you can do
+- `00:00` The agent claims the task and records two sign-up checks.
+- `00:06` It proposes moving one card from Code review to Done.
+- `00:11` The board administrator reviews and approves that exact move.
+- `00:15` The agent applies the plan. Open **Agents → Runs** to inspect the command.
 
-- **Plan a release.** Start with a blank board or an example. Group cards into
-  epics, assign work, add deadlines, link dependencies and record acceptance
-  checks. Switch between Board, Calendar, Table and Watch. Save recurring
-  filters in your browser and share a link such as `?cardKey=RW-001` or
-  `?epicKey=EP-1` with a board member.
-- **Collaborate.** Invite members, set roles, follow comments and mentions
-  through the inbox and control public read-only links. Set work-in-progress
-  limits and workflow conditions. English and Russian are built in.
-- **Delegate a task.** Give an agent a scoped API key. Watch its session,
-  review a proposed plan and approve or reject it in the browser. Inspect
-  the resulting run, check for conflicts before rollback and pause writes
-  when needed. [Launch checklist](./docs/agent-launch.md) ·
-  [Проверка агентов](./docs/agent-launch.ru.md).
-- **Operate your instance.** Manage accounts, limits and email in a separate
-  master console. Follow live connection metrics, inspect the audit trail
-  and correlate events in the [private journal](./docs/local-log-journal.md).
-  Keep [backups](./docs/runbooks.md) of PostgreSQL, uploads and the journal.
+## Which actions need your approval?
+
+Open **Board settings → Agents & automation**. You can let an agent edit a card, require approval to finish it and block deletion entirely.
+
+[![Your board. Your rules. Watch how the board blocks a deletion.](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-rules.webp)](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-rules.mp4)
+
+[Download the approval demo (20 seconds, 4K MP4, 31 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/media/janosik-rules.mp4)
+
+Here’s how we configured the demo board for `RW-001` with **Trusted CI** off.
+
+- **Move to Done → Require approval.** The card stays in Code review until a board admin approves the exact plan and the agent applies it.
+- **Destructive actions → Block completely.** The API refuses deletion, even for a Trusted CI key.
+- **Change the board workflow → Require approval.** Even an agent with an Admin key must ask before changing the rules.
+
+Trusted CI keys can skip approval prompts. Keep Trusted CI off for interactive agents. [See how the API enforces these rules.](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/src/auth/token-scope.ts#L440-L472)
+
+## Working with AI agents
+
+The [MCP server](./mcp/README.md) gives an agent access to the board. The [Janosik skill](./skills/janosik/README.md) guides it through the work, from reading acceptance criteria to handing a card back for review.
+
+- **Limit access.** Give each agent its own key. Choose a board, scope and expiration. A key can only use permissions its owner already has.
+- **Set the rules.** Choose which actions require approval. An agent can request a decision over MCP. Only a board administrator can approve it in the browser.
+- **Stay in control.** Pause writes for a session, a key or the whole board. Inspect a run and preview conflicts before rolling back its changes.
+
+<details>
+<summary>Connect an MCP client and try a first task</summary>
+
+Use Node.js 24. Under **Account → API keys**, create a key for a test board. Choose Observer for this read-only exercise. Store the key in your client’s secret store.
+
+Configure a stdio server with this command.
+
+~~~sh
+npx -y @janosik/mcp@1.0.0
+~~~
+
+Set `JANOSIK_URL` to the instance origin, `JANOSIK_APP_BASE` to `/app` for Docker, and supply `JANOSIK_TOKEN` from your secret store. Install the entire skill folder, including its references.
+
+> Read the first available card on my board. Summarize the acceptance criteria and identify any blockers. Leave the board unchanged.
+
+[Client examples](./mcp/README.md#connect-a-client) · [First approval walkthrough](./docs/agent-launch.md)
+
+</details>
+
+## One board, four views
+
+Group cards into epics, link dependencies and assign work. Use Calendar to plan deadlines, Table to scan priorities and Watch to follow activity across the board.
+
+<a href="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-board.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-dark-board.webp">
+  <img src="https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-board.webp" alt="Release workspace with an epic, assigned cards and a review column." width="100%">
+</picture>
+</a>
+
+[Board](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-board.webp) · [Calendar](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-calendar.webp) · [Table](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-table.webp) · [Watch](https://raw.githubusercontent.com/VitalyTolstik/janosik-site/b961f4fdc2ac7464f068c6373d88adcfc3162175/public/screens/board/en-watch.webp)
+
+- **Coordinate.** Share permanent card links, discuss results in comments and follow mentions in your inbox.
+- **Manage flow.** Limit work in progress, control transitions and require completed checklists before review.
+- **Run your instance.** Manage accounts, inspect live connections and trace a request through the [local journal](./docs/local-log-journal.md).
 
 ## Self-hosting with Docker (production)
 
@@ -139,6 +172,9 @@ release as `compose.next.yml` and set `JANOSIK_TAG` in `.env.next`. Keep the
 running configuration intact until you have verified the final backup.
 Janosik does not schedule or verify server backups.
 
+<details>
+<summary>Configuration and optional documentation</summary>
+
 ### Configuration in the current source
 
 See [the annotated settings](./.env.example) for the full list and [scaling guide](./docs/SELF-HOSTING.md#scaling-streams-and-multiple-nodes) for multiple replicas.
@@ -168,6 +204,93 @@ The image built from this checkout redirects `/` to `/app/`. It works without a 
 Set `DOCS_BASE_URL` to an external HTTPS site root in the installation's `.env`
 and recreate the app service to enable help links. Clear it to hide them.
 For backup and recovery keep the [local runbook](./docs/runbooks.md) with the release.
+
+</details>
+
+## Architecture
+
+People work in a React app. Agents connect over MCP. Both send board edits through the same command API. A shared TypeScript reducer keeps the browser’s optimistic updates consistent with the server.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./.github/readme/arch-dark.png">
+<img src="./.github/readme/arch-light.png" alt="Team and MCP clients use the Janosik API. PostgreSQL stores board data, Redis handles queues and events, and SQLite stores the local journal." width="100%">
+</picture>
+
+The API validates permissions and board rules, commits changes to PostgreSQL and streams updates to connected browsers. Comments, attachments and access management have their own REST endpoints.
+
+[Shared model](./shared/src/store) · [Command API](./backend/src/commands) · [OpenAPI](./contracts/openapi.yaml) · [Compose stack](./docker-compose.yml)
+
+## Engineering decisions
+
+Three cases show how Janosik handles competing actions. The code and tests below are pinned to [v1.0.0](https://github.com/VitalyTolstik/janosik/tree/78c1af15c2e310ed02ba65fdeb85342f37a72631).
+
+### Two agents pick up the same card
+
+The API checks ownership inside the transaction that records the claim. A competing claim fails while the lease is active. If the first agent disappears, the lease expires and work can continue.
+
+[PR #121](https://github.com/VitalyTolstik/janosik/pull/121) · [Claim guard](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/src/commands/commands.service.ts#L3021-L3078) · [Lease tests](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/test/card-claim.e2e-spec.ts#L167-L186)
+
+### A command changes after approval
+
+Approval covers a specific plan. Before applying it, the API recalculates the plan hash. Changing a command or its ID invalidates the approval. The reviewer can inspect the new plan before anything changes.
+
+[PR #290](https://github.com/VitalyTolstik/janosik/pull/290) · [Plan validation](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/src/plans/plans.service.ts#L240-L260) · [Changed command test](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/test/agent-control-approval-security.e2e-spec.ts#L379-L465)
+
+### A teammate edits the card before rollback
+
+Janosik checks for conflicts again under the board lock. If reverting the run would overwrite a teammate’s later edit, the rollback stops and preserves their work.
+
+[PR #284](https://github.com/VitalyTolstik/janosik/pull/284) · [Revert checks](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/src/runs/runs.service.ts#L358-L399) · [Later edit test](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/test/runs.e2e-spec.ts#L1127-L1181) · [Concurrency test](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/backend/test/runs.e2e-spec.ts#L1563-L1624)
+
+<details>
+<summary>Local load tests and their limits</summary>
+
+In a local test on 14 December 2026, 100 simulated agents completed 601 cycles on a single board. Each cycle included picking a card, claiming it, commenting and moving it. At one cycle per agent every 20 seconds, the 95th percentile for a move request was 142 ms. With 500 agents writing continuously across 20 boards, it rose to 5.09 seconds.
+
+The generator and services shared a machine with 16 logical CPUs. The test used API revision `47e6aa9b` and raised rate limits. These measurements cover the HTTP API. Production capacity and end-to-end MCP latency depend on the deployment and workload.
+
+[Setup and results](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/docs/agent-capacity.md) · [Raw data](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/docs/agent-capacity-results.json) · [Reproduce the test](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/scripts/perf/README.md)
+
+</details>
+
+## About the author
+
+**[Vitali Toustsik](https://github.com/VitalyTolstik) · Creator & Maintainer**
+
+I'm a QA Automation Engineer with six years of experience and the sole creator of Janosik.
+
+I started building Janosik for my own development workflow. As I began working with multiple AI coding agents, I needed a way to coordinate their work, review proposed changes, and verify results before accepting them.
+
+My background in test automation shaped how I designed the product. Every task should have clear acceptance criteria. Every significant change should be traceable. And when something goes wrong, there should be a way to understand what happened and recover safely.
+
+I define the product direction, architectural requirements, user experience, and quality standards. I delegate implementation to AI coding agents while retaining responsibility for technical decisions, verification, and releases.
+
+## Built with Janosik
+
+**Janosik is developed using Janosik itself.**
+
+AI agents pick up tasks through MCP, follow the project's workflow, record evidence, and submit changes for review. I use the same board to prioritize work, coordinate agents, review results, and decide what ships.
+
+One example is [PR #457](https://github.com/VitalyTolstik/janosik/pull/457). It brought together 24 tasks to improve the MCP server and the skill that guides agents on this project. The [skill](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/skills/janosik/SKILL.md) now explains how to resume work after a lost connection and how to hand a completed task back for review.
+
+## Documentation
+
+Janosik 1.0.1 uses the [1.0 guides](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs) and `@janosik/mcp@1.0.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
+
+- **Use Janosik** · [Getting started](https://github.com/VitalyTolstik/janosik-site/blob/main/src/content/docs/docs/getting-started.md) · [User guide](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/docs/user-guide) · [Russian documentation](https://github.com/VitalyTolstik/janosik-site/tree/main/src/content/docs/ru/docs)
+- **Connect an agent** · [MCP server](./mcp/README.md) · [Install the skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md)
+- **Operate a server** · [Self-hosting](./docs/SELF-HOSTING.md) · [Backup and recovery](./docs/runbooks.md) · [Changelog](./CHANGELOG.md)
+
+## Community and support
+
+For public questions, bug reports and feature requests, [open an issue](https://github.com/VitalyTolstik/janosik/issues/new/choose). For private inquiries or collaboration, email [janosik.support@gmail.com](mailto:janosik.support@gmail.com). For security concerns, follow the [private reporting instructions](./SECURITY.md).
+
+Contributions are welcome. Read the [contributor guide](./CONTRIBUTING.md) for development setup, tests and commit sign-off. See the [contribution history](https://github.com/VitalyTolstik/janosik/graphs/contributors), including automated dependency updates.
+
+[AGPL-3.0-or-later](./LICENSE) · © 2026 Vitali Toustsik · [Trademark policy](./TRADEMARK.md)
+
+<details>
+<summary>Run from source and set up a master account</summary>
 
 ## Quick start
 
@@ -299,12 +422,10 @@ Rules worth knowing:
 - **Email** is required and normalized to lowercase; creating a duplicate fails with a hint to use `admin:passwd`.
 - **Audit**: every create/re-key writes an `AdminAuditLog` row (`via: "cli"`), visible on the panel's **Audit** page.
 
-## Questions and support
+</details>
 
-[Search existing questions](https://github.com/VitalyTolstik/janosik/issues?q=is%3Aissue+label%3Aquestion)
-or [choose a question or bug report](https://github.com/VitalyTolstik/janosik/issues/new/choose).
-Issues are public. Use the [private reporting instructions](./SECURITY.md)
-for security concerns.
+<details>
+<summary>MCP configuration, repository layout and contributor guide</summary>
 
 ## Drive it from an AI agent (MCP + skill)
 
@@ -313,7 +434,7 @@ for security concerns.
    for entering Done or Admin for board administration. The owner's board
    role, read-only setting, workflow and approval rules still apply. Set an
    expiry. Keep the key in the client's secret store.
-2. For Janosik 1.0.0, use Node.js 24 and configure the stdio client to run
+2. For Janosik 1.0.1, use Node.js 24 and configure the stdio client to run
    `npx -y @janosik/mcp@1.0.0`. For a [local build](./mcp/README.md#quick-start),
    use `node` with the absolute path to `mcp/dist/index.js`.
    Set `JANOSIK_URL` to the instance origin, for example
@@ -365,11 +486,10 @@ Saving changes requires a server connection.
 
 ### Demo and documentation exports
 
-From the repository root, `npm run render:film -w video` renders both edited
-homepage films, posters and captions to
-`video/artifacts/media/janosik-{en,ru}.{mp4,webp,vtt}`. Inspect the exports
-before copying them to the website. Keep raw recordings and credentials out
-of the published site.
+The video workspace provides source capture and rendering tools. The
+[site repository](https://github.com/VitalyTolstik/janosik-site) serves the
+edited films, captions and posters. Keep raw recordings and credentials
+out of the published site.
 
 Run `npm run docs:export -- /tmp/janosik-snapshot` in a clean checkout with a
 new output directory. Review the revision before [importing the snapshot in
@@ -401,6 +521,8 @@ janosik-site](https://github.com/VitalyTolstik/janosik-site#updating-the-product
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full guide — dev setup, the gate commands, and the required DCO sign-off (`git commit -s`).
 
 ---
+
+</details>
 
 ## License
 
