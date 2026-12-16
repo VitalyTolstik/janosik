@@ -27,13 +27,13 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 3, provisioning: 2, directOperations: 3 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 3, provisioning: 2, directOperations: 4 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 `ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
 The server reports the administrator behind a delegated command in `adminId` and identifies the built-in seed batch with `initialBatch`. A claim release carries `releasesClaim`. Creation reports `createdObjects` per board, including persisted import content and excluding internal storage rows. A built-in template counts as one creation and still passes the complete seed batch to `check`.
 
-A denial defaults to HTTP 409. Use `status: 429` with a positive integer `retryAfter` in seconds for temporary limits, or `status: 413` without a delay when a request must be split.
+A denial defaults to HTTP 409. Use `status: 429` with a positive integer `retryAfter` in seconds for temporary limits. Use `status: 403` for a forbidden feature or `status: 413` when a request must be split. Both 403 and 413 forbid a retry delay.
 
 | Method | When the runtime calls it |
 | --- | --- |
@@ -42,7 +42,7 @@ A denial defaults to HTTP 409. Use `status: 429` with a positive integer `retryA
 | `check(port, intent)` | After validating and applying a batch of fresh commands, including starter commands, card intents, approved plans and reverts |
 | `direct(port, intent)` | Inside the transaction that changes a resource outside the command batch, including publication by background workers |
 
-Each method receives a frozen payload and returns a `Promise<Decision>`. Return `{ kind: "allow" }` to continue or `{ kind: "deny", code }` to decline. Use a nonempty public error code and an optional nonnegative integer `retryAfter`. The server enforces its own access checks. A policy cannot grant permissions.
+Each method receives a frozen payload and returns a `Promise<Decision>`. Return `{ kind: "allow" }` to continue or `{ kind: "deny", code }` to decline. Use a nonempty public error code. A default 409 may include a nonnegative integer `retryAfter`. The server enforces its own access checks. A policy cannot grant permissions.
 
 ### Accounts
 
@@ -79,11 +79,17 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 | Area | How to account for a change |
 | --- | --- |
 | Comments | Count the live comments on the card after creation or restoration. An edit uses the existing slot. |
-| Shares | Link revocation remains available if a policy fails. Count active shares from live rows. |
+| Shares | Count unrevoked, unexpired live links on the board, including those reactivated by `admin.restore` for a board. Revocation and deletion remain available if a policy fails. |
 | Memberships | Count active pending and accepted seats together. For `member.invite`, lock usage and compare `previousExpiry` and `expiresAt` at the same instant as the seat count. Subtract the old active seat and add the requested active seat. An absent row contributes zero and a null expiry is permanent. An identical pending retry skips reservation. Accepting uses the reserved seat. A confirmed refusal releases the approval. A permitted attempt spends it even for an unknown recipient, whose provisional seat and policy writes roll back. Both paths return a masked response. |
 | Tokens and sessions | Count active resources from the transaction. A heartbeat can reactivate a stale session. Pausing an existing key does not create a new key. |
 | Attachments and exports | Separate upload from processing an existing file. Only a winning publication can finalize a job. An export that fails must release any reservation without replacing a previous result. |
 | Administration | Recheck the relevant board and affected rows on a delegated change. Distinguish the administrator from the account whose usage changes. |
+
+`share.capture` checks permission under the board lock before reading the snapshot content or copying files. Its `shareId` is null for creation and the existing ID for refresh. Charge the change once in the subsequent `share.create` or `share.update` call after the write. A refresh omits the metadata fields below.
+
+A metadata PATCH that changes a link sends `share.update` with `previousExpiry` (Unix milliseconds, or null for no expiry). Compare the previous and stored expiry at the same instant to detect reactivation. `accessExpanded` reports an enabled comment or attachment flag, a later expiry or removal of an expiry. `accessReduced` reports the reverse changes. Both can be true in one edit. These flags describe stored options even if a snapshot omitted the content.
+
+`titleChanged` compares the stored titles after normalization without exposing either title. Treat a PATCH as a pure restriction only when `accessReduced` is true and both `accessExpanded` and `titleChanged` are false.
 
 `member.update` and `admin.member.update` run after the membership is written. Read the new expiry by `membershipId` and compare it with `previousExpiry` (Unix milliseconds, or null for a permanent seat). Earlier runtimes may omit this field. `admin.member.add` also runs after the write and has no previous seat.
 

@@ -11,6 +11,7 @@ import type {
 import request from "supertest";
 import { AppModule } from "@/app.module";
 import { StorageService } from "@/attachments/storage.service";
+import { BoardsService } from "@/boards/boards.service";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
@@ -21,7 +22,7 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 3,
     provisioning: 2,
-    directOperations: 3,
+    directOperations: 4,
   } as const;
   readonly calls: DirectIntent[] = [];
   deny?: DirectIntent["operation"];
@@ -39,9 +40,10 @@ class Probe implements WritePolicy {
     expect(Object.isFrozen(intent)).toBe(true);
     this.calls.push(intent);
     await port.query`INSERT INTO "CollaborationProbe" (operation) VALUES (${intent.operation})`;
-    return intent.operation === this.deny
-      ? { kind: "deny", code: "collaboration_denied" }
-      : { kind: "allow" };
+    if (intent.operation !== this.deny) return { kind: "allow" };
+    if (intent.operation === "share.capture")
+      return { kind: "deny", code: "capture_disabled", status: 403 };
+    return { kind: "deny", code: "collaboration_denied" };
   }
 }
 
@@ -359,6 +361,79 @@ it("guards live shares, releases a denied key and skips repeated updates", async
   await patch().expect(200);
   await patch().expect(200);
   expect(await committed()).toEqual(["share.create", "share.update"]);
+  expect(policy.calls.at(-1)).toMatchObject({
+    operation: "share.update",
+    kind: "live",
+    previousExpiry: null,
+    accessExpanded: false,
+    accessReduced: false,
+    titleChanged: true,
+  });
+});
+
+it("reports access changes from locked snapshot metadata and distinguishes refresh", async () => {
+  const path = `/api/v1/boards/${boardId}/shares`;
+  const {
+    body: { id },
+  } = await api()
+    .post(path)
+    .set(owner.headers)
+    .send({ mode: "snapshot" })
+    .expect(201);
+  const url = `${path}/${id}`;
+  const actor = { actorId: owner.id, apiTokenId: null, boardId };
+  const update = {
+    ...actor,
+    operation: "share.update",
+    kind: "snapshot",
+    shareId: id,
+  };
+  const patch = async (
+    body: Record<string, unknown>,
+    previousExpiry: number | null,
+    change: "wider" | "narrower" | "mixed",
+    titleChanged = false,
+  ) => {
+    const calls = policy.calls.length;
+    await api().patch(url).set(owner.headers).send(body).expect(200);
+    expect(policy.calls.slice(calls)).toEqual([
+      {
+        ...update,
+        previousExpiry,
+        accessExpanded: change !== "narrower",
+        accessReduced: change !== "wider",
+        titleChanged,
+      },
+    ]);
+  };
+  // A raw flag can change even when the previous capture omitted the content.
+  await patch({ includeComments: true }, null, "wider");
+  await patch(
+    { includeComments: false, includeAttachments: true },
+    null,
+    "mixed",
+  );
+  await patch(
+    { includeAttachments: false, title: "Revised" },
+    null,
+    "narrower",
+    true,
+  );
+  const soon = Date.now() + 60_000;
+  const later = soon + 60_000;
+  await patch(
+    { expiresAt: new Date(soon).toISOString(), title: "  Revised  " },
+    null,
+    "narrower",
+  );
+  await patch({ expiresAt: new Date(later).toISOString() }, soon, "wider");
+  await patch({ expiresAt: new Date(soon).toISOString() }, later, "narrower");
+  await patch({ expiresAt: null }, soon, "wider");
+  await api().post(`${url}/refresh`).set(owner.headers).expect(201);
+  expect(policy.calls.slice(-2)).toEqual([
+    { ...actor, operation: "share.capture", shareId: id },
+    update,
+  ]);
 });
 
 it("lets only the owner revoke a live share when the policy is unavailable", async () => {
@@ -395,7 +470,7 @@ it("lets only the owner revoke a live share when the policy is unavailable", asy
   expect(await committed()).toEqual(["share.create"]);
 });
 
-it("discards only the attempted snapshot copies when a refresh is refused", async () => {
+it("checks capture before reading a board and cleans up copies on a later refusal", async () => {
   const storage = app.get(StorageService);
   await storage.ensureDirs();
   const storedName = storage.storedName("sample.txt");
@@ -421,16 +496,43 @@ it("discards only the attempted snapshot copies when a refresh is refused", asyn
       },
     });
     const path = `/api/v1/boards/${boardId}/shares`;
+    const aggregate = jest.spyOn(app.get(BoardsService), "getAggregateWithSeq");
+    const create = () =>
+      api()
+        .post(path)
+        .set(owner.headers)
+        .send({ mode: "snapshot", includeAttachments: true });
+    const capture = {
+      operation: "share.capture",
+      actorId: owner.id,
+      apiTokenId: null,
+      boardId,
+    };
+    policy.deny = "share.capture";
+    const refusal = await create().expect(403);
+    expect(refusal.body).toMatchObject({
+      code: "capture_disabled",
+      retryable: false,
+    });
+    expect(refusal.headers["retry-after"]).toBeUndefined();
+    expect(policy.calls).toEqual([{ ...capture, shareId: null }]);
+    expect(aggregate).not.toHaveBeenCalled();
+    expect(copies).toHaveLength(0);
+    expect(await db.boardShare.count({ where: { boardId } })).toBe(0);
+    expect(await committed()).toEqual([]);
+    policy.deny = undefined;
     const {
       body: { id },
-    } = await api()
-      .post(path)
-      .set(owner.headers)
-      .send({ mode: "snapshot", includeAttachments: true })
-      .expect(201);
+    } = await create().expect(201);
     const previous = await db.boardShareSnapshotBlob.findFirstOrThrow({
       where: { shareId: id },
     });
+    aggregate.mockClear();
+    policy.deny = "share.capture";
+    await api().post(`${path}/${id}/refresh`).set(owner.headers).expect(403);
+    expect(policy.calls.at(-1)).toEqual({ ...capture, shareId: id });
+    expect(aggregate).not.toHaveBeenCalled();
+    expect(copies).toHaveLength(1);
     policy.deny = "share.update";
     await api().post(`${path}/${id}/refresh`).set(owner.headers).expect(409);
     expect(
@@ -441,7 +543,7 @@ it("discards only the attempted snapshot copies when a refresh is refused", asyn
     ).toBe("abc");
     expect(copies).toHaveLength(2);
     await expect(readFile(copies[1])).rejects.toMatchObject({ code: "ENOENT" });
-    expect(await committed()).toEqual(["share.create"]);
+    expect(await committed()).toEqual(["share.capture", "share.create"]);
   } finally {
     await storage.remove(file);
     for (const path of copies) await storage.remove(path);

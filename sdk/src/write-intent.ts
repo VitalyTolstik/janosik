@@ -111,6 +111,7 @@ export interface ValidatedIntent {
 /** Conflicts are the default. Temporary refusals must carry a delay in seconds. */
 type Refusal =
   | { readonly status?: undefined; readonly retryAfter?: number }
+  | { readonly status: 403; readonly retryAfter?: never }
   | { readonly status: 413; readonly retryAfter?: never }
   | { readonly status: 429; readonly retryAfter: number };
 

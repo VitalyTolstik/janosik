@@ -91,6 +91,16 @@ export type ShareRow = Prisma.BoardShareGetPayload<{
   select: typeof SHARE_METADATA_SELECT;
 }>;
 
+/** Each permission can widen access even if the same edit restricts another. */
+function expandsAccess(previous: ShareRow, current: ShareRow): boolean {
+  return (
+    (!previous.includeComments && current.includeComments) ||
+    (!previous.includeAttachments && current.includeAttachments) ||
+    (previous.expiresAt !== null &&
+      (current.expiresAt === null || current.expiresAt > previous.expiresAt))
+  );
+}
+
 export function effectiveShareFlags(
   row: Pick<
     ShareRow,
@@ -204,7 +214,11 @@ export class ShareService {
           await this.assertShareCapacity(tx, boardId, mode);
           const snapshot =
             mode === "snapshot"
-              ? await this.captureSnapshot(tx, boardId, data, copies)
+              ? await this.captureSnapshot(tx, boardId, data, copies, {
+                  actorId: createdBy,
+                  apiTokenId: attribution.apiTokenId,
+                  shareId: null,
+                })
               : undefined;
           const created = await tx.boardShare.create({
             data: { ...data, ...snapshot },
@@ -236,6 +250,7 @@ export class ShareService {
     actorType: "user" | "admin",
     action: "created" | "updated" | "refreshed" | "revoked" | "deleted",
     attribution: RequestAttribution,
+    previous?: ShareRow,
   ): Promise<void> {
     await tx.boardShareAuditLog.create({
       data: {
@@ -268,6 +283,12 @@ export class ShareService {
       boardId,
       shareId: share.id,
       kind: share.mode as BoardShareMode,
+      ...(previous && {
+        previousExpiry: previous.expiresAt?.getTime() ?? null,
+        accessExpanded: expandsAccess(previous, share),
+        accessReduced: expandsAccess(share, previous),
+        titleChanged: previous.title !== share.title,
+      }),
     });
   }
 
@@ -346,6 +367,7 @@ export class ShareService {
             boardId,
             source,
             copies,
+            { actorId, apiTokenId: attribution.apiTokenId, shareId },
           );
           // Remove the previous capture in the same transaction before inserting
           // rows whose source IDs can be present in both captures.
@@ -444,6 +466,7 @@ export class ShareService {
             "user",
             "updated",
             attribution,
+            previous,
           );
           return { updated: current, changed: true };
         }),
@@ -944,7 +967,20 @@ export class ShareService {
       includeAttachments?: boolean;
     },
     copies: string[],
+    request: {
+      actorId: string;
+      apiTokenId: string | null;
+      shareId: string | null;
+    },
   ) {
+    // Check access under the board lock before reading content or copying files.
+    await this.policy?.direct(tx, {
+      operation: "share.capture",
+      boardId,
+      actorId: request.actorId,
+      apiTokenId: request.apiTokenId,
+      shareId: request.shareId,
+    });
     const { board, seq } = await this.boards.getAggregateWithSeq(boardId, tx);
     const envelope = JSON.parse(
       serializeExport([sanitizePublicBoard(board)]),

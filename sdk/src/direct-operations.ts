@@ -80,9 +80,23 @@ type CollaborationChange =
       readonly invitationId: string;
     }
   | (BoardActor & {
+      /** Permission check before snapshot capture. Charge the subsequent write only. */
+      readonly operation: "share.capture";
+      /** Null for a new snapshot, otherwise the share being refreshed. */
+      readonly shareId: string | null;
+    })
+  | (BoardActor & {
       readonly operation: "share.create" | "share.update";
       readonly shareId: string;
       readonly kind: "live" | "snapshot";
+      /** Metadata PATCH only. Unix milliseconds, or null for a permanent link. */
+      readonly previousExpiry?: number | null;
+      /** Metadata PATCH only. Any newly enabled content or extended expiry. */
+      readonly accessExpanded?: boolean;
+      /** Metadata PATCH only. Any disabled content or shortened expiry. */
+      readonly accessReduced?: boolean;
+      /** Metadata PATCH only. Whether the stored title changed after normalization. */
+      readonly titleChanged?: boolean;
     });
 
 type AgentChange =

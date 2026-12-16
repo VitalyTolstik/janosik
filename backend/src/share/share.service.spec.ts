@@ -376,14 +376,24 @@ describe("ShareService (unit)", () => {
     );
   });
 
-  it("only snapshot shares can be refreshed", async () => {
-    const { service } = makeHarness();
+  it("allows standalone snapshot creation, edits and refresh but rejects live refresh", async () => {
+    const { service, audit } = makeHarness();
     const live = await service.create("b1", "u1", { mode: "live" });
     await expect(service.refreshSnapshot(live.id, "u1")).rejects.toMatchObject({
       status: 400,
     });
     const snap = await service.create("b1", "u1", { mode: "snapshot" });
+    await service.update(snap.id, "u1", {
+      title: "Revised",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
     const refreshed = await service.refreshSnapshot(snap.id, "u1");
-    expect(refreshed.mode).toBe("snapshot");
+    expect(refreshed).toMatchObject({ mode: "snapshot", title: "Revised" });
+    expect(audit.map((entry) => entry.action)).toEqual([
+      "created",
+      "created",
+      "updated",
+      "refreshed",
+    ]);
   });
 });
