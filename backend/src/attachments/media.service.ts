@@ -23,6 +23,7 @@ import {
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
 import ffmpegPath from "ffmpeg-static";
+import { env } from "@/config/env";
 
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { PendingRecovery } from "@/common/pending-recovery";
@@ -372,9 +373,21 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   /** Spawn ffmpeg for one derivative; rejects on non-zero exit/timeout. */
   private derive(args: string[]): Promise<void> {
     return new Promise((resolve, reject) => {
+      const maxPixels = env.MEDIA_PREVIEW_MAX_PIXELS;
+      const inputLimits =
+        maxPixels > 0
+          ? ["-max_pixels", String(maxPixels), "-threads", "1"]
+          : [];
       const child = spawn(
         ffmpegPath ?? "ffmpeg",
-        [...args, "-hide_banner", "-loglevel", "error", "-nostdin"],
+        [
+          ...inputLimits,
+          ...args,
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+        ],
         // No readers on the pipes: a full stderr buffer would deadlock ffmpeg.
         { stdio: ["ignore", "ignore", "ignore"] },
       );

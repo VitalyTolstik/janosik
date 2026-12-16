@@ -67,6 +67,8 @@ export interface BoardUsage {
   readonly epics: number;
   readonly checklists: number;
   readonly checklistItems: number;
+  /** Includes inline files and attachments on archived cards. */
+  readonly attachments: number;
 }
 
 /** A fresh command in execution order. */
@@ -115,8 +117,18 @@ type Refusal =
   | { readonly status: 413; readonly retryAfter?: never }
   | { readonly status: 429; readonly retryAfter: number };
 
+/** Limits enforced during file intake after a successful reservation. */
+export interface UploadLimits {
+  readonly fileSize?: { readonly bytes: number; readonly code: string };
+  readonly videoDisabled?: { readonly code: string };
+}
+
 export type Decision =
-  | { readonly kind: "allow" }
+  | {
+      readonly kind: "allow";
+      /** Only on attachment.reserve, further bounded by the runtime. */
+      readonly uploadLimits?: UploadLimits;
+    }
   | ({ readonly kind: "deny"; readonly code: string } & Refusal);
 
 export type DbValue = string | number | boolean | bigint | Date | null;

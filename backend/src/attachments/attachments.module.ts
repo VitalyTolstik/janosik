@@ -7,6 +7,7 @@ import { CardAccessGuard } from "@/common/card-access.guard";
 import { RealtimeModule } from "@/realtime/realtime.module";
 import { queuesEnabled } from "@/ops/queue-core";
 import { AttachmentsController } from "./attachments.controller";
+import { AttachmentUploadInterceptor } from "./attachment-upload.interceptor";
 import { AttachmentsService } from "./attachments.service";
 import { MediaService } from "./media.service";
 import { MediaCommit } from "./media-commit";
@@ -36,6 +37,7 @@ import { UploadRateGuard } from "./upload-rate.guard";
   controllers: [AttachmentsController],
   providers: [
     AttachmentsService,
+    AttachmentUploadInterceptor,
     MediaCommit,
     TranscodeService,
     MediaService,

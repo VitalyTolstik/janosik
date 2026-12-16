@@ -45,6 +45,7 @@ function releasesClaim(action: PreparedCommand["action"], step: Transition) {
  * Read persisted counts under the board lock. Targeted intents load only
  * some cards and restores can use retained rows instead of the payload.
  * Include the hidden column for archived cards, but not in the column count.
+ * Count all live uploads, including inline and detached files hidden by the badge.
  */
 export async function readUsage(
   tx: Prisma.TransactionClient,
@@ -66,7 +67,9 @@ export async function readUsage(
       (SELECT count(*)::int FROM "Epic" WHERE "boardId" = ${boardId} AND "deletedAt" IS NULL) AS epics,
       (SELECT count(*)::int FROM lists) AS checklists,
       (SELECT count(*)::int FROM "ChecklistItem" i JOIN lists ON lists.id = i."checklistId"
-       WHERE i."deletedAt" IS NULL) AS "checklistItems"
+       WHERE i."deletedAt" IS NULL) AS "checklistItems",
+      (SELECT count(*)::int FROM "Attachment" a JOIN cards ON cards.id = a."cardId"
+       WHERE a."deletedAt" IS NULL) AS attachments
     FROM cards
   `;
   if (!usage) throw new Error("Missing board usage");

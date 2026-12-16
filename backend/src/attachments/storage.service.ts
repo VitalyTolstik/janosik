@@ -144,6 +144,35 @@ const PNG_SIGNATURE = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
 ]);
 const SEVEN_ZIP_SIGNATURE = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+const COMPOUND_DOCUMENT_SIGNATURE = Buffer.from([
+  0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1,
+]);
+
+/** Some older document and archive types share a family signature. */
+export function sniffLegacyDocument(
+  buffer: Buffer,
+  declared: string,
+): string | null {
+  if (
+    declared === "application/x-tar" &&
+    buffer.toString("ascii", 257, 262) === "ustar"
+  ) {
+    return declared;
+  }
+  if (
+    [
+      "application/msword",
+      "application/vnd.ms-excel",
+      "application/vnd.ms-powerpoint",
+    ].includes(declared) &&
+    buffer
+      .subarray(0, COMPOUND_DOCUMENT_SIGNATURE.length)
+      .equals(COMPOUND_DOCUMENT_SIGNATURE)
+  ) {
+    return declared;
+  }
+  return null;
+}
 
 /**
  * Self-hosted blob storage (TASK-47): files live under `UPLOAD_DIR`

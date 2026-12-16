@@ -18,9 +18,9 @@ import { wipeAll } from "./support/wipe";
 class Probe implements WritePolicy {
   readonly requires = {
     protocol: 4,
-    boardCommands: 3,
+    boardCommands: 4,
     provisioning: 2,
-    directOperations: 4,
+    directOperations: 5,
   } as const;
   async direct(): Promise<Decision> {
     return { kind: "allow" };

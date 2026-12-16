@@ -10,7 +10,9 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from "@nestjs/common";
+import type { DirectIntent, UploadLimits } from "@janosik/sdk";
 import type { Prisma } from "@prisma/client";
 import type { AttachmentDto } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
@@ -22,7 +24,7 @@ import { pauseGateFor } from "@/auth/agent-pause";
 import { env } from "@/config/env";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
-import { PolicyGate } from "@/common/write-policy";
+import { PolicyGate, WritePolicyDenied } from "@/common/write-policy";
 import { assertBoardAcceptsWrites } from "@/common/archived-board";
 import { beforeWrite, rollbackOnThrow } from "@/common/rollback-certainty";
 import {
@@ -47,6 +49,7 @@ import { FeatureFlagsService } from "@/ops/feature-flags.service";
 import {
   ATTACHMENT_MIME_ALLOWLIST,
   SIGNATURE_REQUIRED_MIME,
+  sniffLegacyDocument,
   sniffMime,
   StorageService,
 } from "./storage.service";
@@ -70,6 +73,38 @@ type RecordUpload = (
   tx: Prisma.TransactionClient,
   attachment: AttachmentDto,
 ) => Promise<void>;
+
+type UploadTarget = Omit<
+  Extract<DirectIntent, { operation: "attachment.reserve" }>,
+  "operation" | "attachmentId"
+>;
+
+export type AttachmentReservation = UploadTarget & {
+  attachmentId: string;
+  limits: UploadLimits;
+};
+
+async function isText(scratch: TemporaryUpload): Promise<boolean> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  try {
+    for await (const chunk of await scratch.stream()) {
+      if (hasBinaryControls(decoder.decode(chunk, { stream: true })))
+        return false;
+    }
+    return !hasBinaryControls(decoder.decode());
+  } catch (error) {
+    if (error instanceof TypeError) return false;
+    throw error;
+  }
+}
+
+function hasBinaryControls(text: string): boolean {
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 32 && ![9, 10, 13].includes(code)) return true;
+  }
+  return false;
+}
 
 /**
  * Card file attachments (TASK-47) — comments-style REST outside the command
@@ -106,6 +141,57 @@ export class AttachmentsService {
     this.uploads.consume(userId);
   }
 
+  async reserveUpload(
+    target: UploadTarget,
+    principal: AuthPrincipal | undefined,
+    sessionId: string | undefined,
+  ): Promise<AttachmentReservation> {
+    const policy = this.policy;
+    if (!policy)
+      throw new ServiceUnavailableException("Upload policy unavailable");
+    const { boardId, cardId, actorId } = target;
+    const attachmentId = randomUUID();
+    return this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        await assertBoardAcceptsWrites(tx, boardId);
+        const card = await tx.card.findFirst({
+          where: {
+            id: cardId,
+            deletedAt: null,
+            column: { boardId, deletedAt: null },
+          },
+          select: { id: true },
+        });
+        if (!card) throw new NotFoundException();
+        const limits = await policy.reserveAttachment(tx, {
+          ...target,
+          operation: "attachment.reserve",
+          attachmentId,
+        });
+        return { ...target, attachmentId, limits };
+      },
+      pauseGateFor(principal, sessionId),
+      { lockUserId: actorId },
+    );
+  }
+
+  async releaseUpload(reservation: AttachmentReservation): Promise<void> {
+    const policy = this.policy;
+    if (!policy) return;
+    const { actorId, apiTokenId, boardId, cardId, attachmentId } = reservation;
+    await this.prisma.$transaction((tx) =>
+      policy.direct(tx, {
+        operation: "attachment.cancel",
+        actorId,
+        apiTokenId,
+        boardId,
+        cardId,
+        attachmentId,
+      }),
+    );
+  }
+
   async create(
     cardId: string,
     user: AuthUser,
@@ -115,6 +201,7 @@ export class AttachmentsService {
     descriptionEmbed = false,
     principal?: AuthPrincipal,
     recordUpload?: RecordUpload,
+    reservation?: AttachmentReservation,
   ): Promise<AttachmentDto> {
     // multer streamed the body to a `.tmp-*` file (TASK-155). Every exit path
     // removes it; a successful upload renamed it into the blob tree already.
@@ -140,6 +227,7 @@ export class AttachmentsService {
         descriptionEmbed && !isInline,
         principal,
         recordUpload,
+        reservation,
       );
     } finally {
       await scratch.remove().catch(() => undefined);
@@ -156,7 +244,13 @@ export class AttachmentsService {
     descriptionEmbed = false,
     principal?: AuthPrincipal,
     recordUpload?: RecordUpload,
+    reservation?: AttachmentReservation,
   ): Promise<AttachmentDto> {
+    if (this.policy && !reservation) {
+      throw beforeWrite(
+        new ServiceUnavailableException("Upload reservation unavailable"),
+      );
+    }
     if (file.size <= 0) {
       throw beforeWrite(
         new BadRequestException({
@@ -186,7 +280,11 @@ export class AttachmentsService {
     // limited prefix, never the whole file (TASK-155). A client that
     // declares an image/video/archive but uploads unrecognizable bytes (HTML
     // dressed as a PNG) is refused.
-    const sniffed = sniffMime(await rollbackOnThrow(() => scratch.prefix()));
+    const prefix = await rollbackOnThrow(() => scratch.prefix());
+    const videoDisabled = reservation?.limits.videoDisabled;
+    const sniffed =
+      sniffMime(prefix) ??
+      (videoDisabled ? sniffLegacyDocument(prefix, file.mimetype) : null);
     let mimeType: string;
     if (sniffed !== null) {
       if (!ATTACHMENT_MIME_ALLOWLIST.test(sniffed)) {
@@ -205,8 +303,31 @@ export class AttachmentsService {
           field: "file",
         }),
       );
+    } else if (videoDisabled) {
+      const text =
+        file.mimetype === "text/plain" || file.mimetype === "application/json";
+      if (!text || !(await rollbackOnThrow(() => isText(scratch)))) {
+        throw beforeWrite(
+          new BadRequestException({
+            message: "File contents do not match a supported type",
+            field: "file",
+          }),
+        );
+      }
+      mimeType = file.mimetype;
     } else {
       mimeType = file.mimetype;
+    }
+    if (videoDisabled && mimeType.startsWith("video/")) {
+      throw beforeWrite(
+        new WritePolicyDenied(
+          {
+            message: "Video uploads are unavailable on this plan",
+            code: videoDisabled.code,
+          },
+          403,
+        ),
+      );
     }
 
     const card = await rollbackOnThrow(() =>
@@ -216,6 +337,16 @@ export class AttachmentsService {
       }),
     );
     if (!card) throw beforeWrite(new NotFoundException());
+    if (
+      reservation &&
+      (reservation.boardId !== card.column.boardId ||
+        reservation.cardId !== cardId ||
+        reservation.actorId !== user.id)
+    ) {
+      throw beforeWrite(
+        new ConflictException("The upload target changed; retry the request"),
+      );
+    }
 
     // Fast-fail before writing the blob; the authoritative check runs inside
     // the board lock below (TASK-100/108).
@@ -241,7 +372,7 @@ export class AttachmentsService {
     // Move the already-validated temp file into the blob tree (same
     // filesystem, atomic) instead of copying a 25 MB buffer from RAM.
     const storedPath = this.storage.attachmentPath(storedName);
-    const attachmentId = randomUUID();
+    const attachmentId = reservation?.attachmentId ?? randomUUID();
 
     // TASK-50: videos take the "ужиматор" route — the upload is playable
     // immediately; the background job swaps the blob for a compact MP4.

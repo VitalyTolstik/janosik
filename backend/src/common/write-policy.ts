@@ -4,6 +4,7 @@ import type {
   Decision,
   DirectIntent,
   NewAccount,
+  UploadLimits,
   ValidatedIntent,
   WritePolicy,
 } from "@janosik/sdk";
@@ -25,9 +26,9 @@ export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
       policy?.requires?.protocol !== 4 ||
-      policy.requires.boardCommands !== 3 ||
+      policy.requires.boardCommands !== 4 ||
       policy.requires.provisioning !== 2 ||
-      policy.requires.directOperations !== 4 ||
+      policy.requires.directOperations !== 5 ||
       Object.keys(policy.requires).some(
         (key) =>
           ![
@@ -54,6 +55,34 @@ export class PolicyGate {
       this.policy.direct(port, Object.freeze(intent)),
     );
     this.assertAllowed(decision);
+  }
+
+  async reserveAttachment(
+    tx: Prisma.TransactionClient,
+    intent: Extract<DirectIntent, { operation: "attachment.reserve" }>,
+  ): Promise<UploadLimits> {
+    const decision = await withSqlPort(tx, (port) =>
+      this.policy.direct(port, Object.freeze(intent)),
+    );
+    this.assertAllowed(decision);
+    if (decision.kind !== "allow") throw new Error("Missing upload decision.");
+    const limits = decision.uploadLimits;
+    if (limits === undefined) return {};
+    if (!limits || typeof limits !== "object" || Array.isArray(limits))
+      throw new Error("Invalid upload limit.");
+    const { fileSize, videoDisabled } = limits;
+    if (
+      (fileSize !== undefined &&
+        (!Number.isSafeInteger(fileSize?.bytes) ||
+          fileSize.bytes < 0 ||
+          typeof fileSize.code !== "string" ||
+          !fileSize.code.trim())) ||
+      (videoDisabled !== undefined &&
+        (typeof videoDisabled?.code !== "string" || !videoDisabled.code.trim()))
+    ) {
+      throw new Error("Invalid upload limit.");
+    }
+    return limits;
   }
 
   async provision(
