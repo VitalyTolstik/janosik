@@ -23,12 +23,40 @@ test("public entry points work without the website repository", () => {
       file,
     );
   }
-  const main = read(join(root, "README.md"));
   for (const name of ["janosik-en.mp4", "janosik-rules.mp4"]) {
-    assert.ok(main.includes(videoBase + name), name);
     assert.ok(statSync(join(guide, "media", name)).size > 0, name);
   }
   assert.match(read(join(root, ".dockerignore")), /^\/?docs\/?$/m);
+});
+
+test("README covers and watch links open two distinct YouTube videos", () => {
+  const main = read(join(root, "README.md"));
+  const watch = (label) => {
+    const href = main.split(`[${label}](`)[1]?.split(")")[0];
+    assert.ok(href, label);
+    const url = new URL(href);
+    assert.equal(url.origin, "https://www.youtube.com");
+    assert.equal(url.pathname, "/watch");
+    const id = url.searchParams.get("v");
+    assert.match(id ?? "", /^[\w-]{11}$/, label);
+    return { href, id };
+  };
+  const demo = watch("Watch the demo on YouTube (25 seconds)");
+  const approval = watch("Watch the approval demo on YouTube (20 seconds)");
+  assert.notEqual(demo.id, approval.id);
+
+  const hero = [...main.matchAll(/<a href="([^"]+)">(.*?)<\/a>/gs)].find(
+    ([, , content]) => content.includes("./.github/readme/day.webp"),
+  );
+  assert.equal(hero?.[1], demo.href, "Main demo cover");
+  const cover = `](./docs/guide/media/janosik-rules.webp)](${approval.href})`;
+  assert.ok(
+    main
+      .split("\n")
+      .some((line) => line.startsWith("[![") && line.includes(cover)),
+    "Approval demo cover",
+  );
+  assert.doesNotMatch(main, /janosik-(?:en|rules)\.mp4/i);
 });
 
 test("both guides and their local media resolve from a clean checkout", () => {
