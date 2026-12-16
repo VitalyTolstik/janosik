@@ -1660,6 +1660,7 @@ export class CommandsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
     // TASK-177.20: notifications run after the board transaction committed
     // and only for commands this call wrote. Replays and no-ops contribute no

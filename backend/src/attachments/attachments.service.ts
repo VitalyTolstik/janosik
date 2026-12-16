@@ -9,6 +9,7 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { AttachmentDto } from "@janosik/shared";
@@ -21,6 +22,7 @@ import { pauseGateFor } from "@/auth/agent-pause";
 import { env } from "@/config/env";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
+import { PolicyGate } from "@/common/write-policy";
 import { assertBoardAcceptsWrites } from "@/common/archived-board";
 import { beforeWrite, rollbackOnThrow } from "@/common/rollback-certainty";
 import {
@@ -49,6 +51,7 @@ import {
   StorageService,
 } from "./storage.service";
 import { MediaService } from "./media.service";
+import { commitFile } from "./file-commit";
 import { attachmentMimeFamily } from "./mime-family";
 import { TranscodeService } from "./transcode.service";
 import { UploadLimiter } from "./upload-limiter";
@@ -62,6 +65,11 @@ export interface UploadedBlob {
   /** Path of the `.tmp-*` scratch file multer streamed the body into. */
   path: string;
 }
+
+type RecordUpload = (
+  tx: Prisma.TransactionClient,
+  attachment: AttachmentDto,
+) => Promise<void>;
 
 /**
  * Card file attachments (TASK-47) — comments-style REST outside the command
@@ -83,6 +91,7 @@ export class AttachmentsService {
     private readonly media: MediaService,
     private readonly flags: FeatureFlagsService,
     private readonly approvals: ApprovalsService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /**
@@ -105,6 +114,7 @@ export class AttachmentsService {
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
     descriptionEmbed = false,
     principal?: AuthPrincipal,
+    recordUpload?: RecordUpload,
   ): Promise<AttachmentDto> {
     // multer streamed the body to a `.tmp-*` file (TASK-155). Every exit path
     // removes it; a successful upload renamed it into the blob tree already.
@@ -129,6 +139,7 @@ export class AttachmentsService {
         attribution,
         descriptionEmbed && !isInline,
         principal,
+        recordUpload,
       );
     } finally {
       await scratch.remove().catch(() => undefined);
@@ -144,6 +155,7 @@ export class AttachmentsService {
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
     descriptionEmbed = false,
     principal?: AuthPrincipal,
+    recordUpload?: RecordUpload,
   ): Promise<AttachmentDto> {
     if (file.size <= 0) {
       throw beforeWrite(
@@ -225,153 +237,167 @@ export class AttachmentsService {
 
     const fileName = this.storage.sanitizeFileName(file.originalname);
     const storedName = this.storage.storedName(fileName);
-    await this.storage.ensureDirs();
+    await rollbackOnThrow(() => this.storage.ensureDirs());
     // Move the already-validated temp file into the blob tree (same
     // filesystem, atomic) instead of copying a 25 MB buffer from RAM.
     const storedPath = this.storage.attachmentPath(storedName);
-    let committed = false;
-    try {
-      await scratch.moveTo(storedPath);
+    const attachmentId = randomUUID();
 
-      // TASK-50: videos take the "ужиматор" route — the upload is playable
-      // immediately; the background job swaps the blob for a compact MP4.
-      // The `video_transcode` flag (TASK-61) can switch it off per-user/globally.
-      const transcodeStatus =
-        mimeType.startsWith("video/") &&
-        (await this.flags.isEnabled("video_transcode", user.id))
-          ? "pending"
-          : "none";
+    // TASK-50: videos take the "ужиматор" route — the upload is playable
+    // immediately; the background job swaps the blob for a compact MP4.
+    // The `video_transcode` flag (TASK-61) can switch it off per-user/globally.
+    const transcodeStatus =
+      mimeType.startsWith("video/") &&
+      (await rollbackOnThrow(() =>
+        this.flags.isEnabled("video_transcode", user.id),
+      ))
+        ? "pending"
+        : "none";
 
-      // TASK-70: images get a thumbnail, videos a poster — generated in the
-      // background (queue `media`), never blocking the upload.
-      const derivativeStatus =
-        mimeType.startsWith("image/") || mimeType.startsWith("video/")
-          ? "pending"
-          : "none";
+    // TASK-70: images get a thumbnail, videos a poster — generated in the
+    // background (queue `media`), never blocking the upload.
+    const derivativeStatus =
+      mimeType.startsWith("image/") || mimeType.startsWith("video/")
+        ? "pending"
+        : "none";
 
-      const now = new Date();
-      // Inline media (pasted into the description/comment body) skip the
-      // card-face counter, the activity row and the SSE frame: nothing in
-      // the attachment UI changes, only the body markdown references them.
-      const created = await this.boardWrite.run(
-        card.column.boardId,
-        async (tx) => {
-          await assertBoardAcceptsWrites(tx, card.column.boardId);
-          // Authoritative cap under the board lock (TASK-100): two concurrent
-          // uploads would otherwise both pass the pre-check. Counts inline too,
-          // so pasted media cannot bypass the per-card budget (TASK-108).
-          const concurrent = await tx.attachment.count({
-            where: { cardId, deletedAt: null },
+    const now = new Date();
+    // Inline media (pasted into the description/comment body) skip the
+    // card-face counter, the activity row and the SSE frame: nothing in
+    // the attachment UI changes, only the body markdown references them.
+    await rollbackOnThrow(() => scratch.moveTo(storedPath));
+    const created = await commitFile(
+      (work) =>
+        this.boardWrite.run(
+          card.column.boardId,
+          work,
+          pauseGateFor(principal, attribution.agentSessionId),
+          { lockUserId: user.id },
+        ),
+      async (tx) => {
+        await assertBoardAcceptsWrites(tx, card.column.boardId);
+        const current = await tx.card.findFirst({
+          where: {
+            id: cardId,
+            deletedAt: null,
+            column: { boardId: card.column.boardId, deletedAt: null },
+          },
+          select: { id: true },
+        });
+        if (!current) throw new NotFoundException();
+        // Authoritative cap under the board lock (TASK-100): two concurrent
+        // uploads would otherwise both pass the pre-check. Counts inline too,
+        // so pasted media cannot bypass the per-card budget (TASK-108).
+        const concurrent = await tx.attachment.count({
+          where: { cardId, deletedAt: null },
+        });
+        if (concurrent >= LIMITS.attachmentsPerCard) {
+          throw new BadRequestException({
+            message: `Card must hold at most ${LIMITS.attachmentsPerCard} attachments`,
+            field: "file",
+            code: "attachment_limit",
+            limit: LIMITS.attachmentsPerCard,
           });
-          if (concurrent >= LIMITS.attachmentsPerCard) {
-            throw new BadRequestException({
-              message: `Card must hold at most ${LIMITS.attachmentsPerCard} attachments`,
-              field: "file",
-              code: "attachment_limit",
-              limit: LIMITS.attachmentsPerCard,
-            });
-          }
-          const row = await tx.attachment.create({
+        }
+        const row = await tx.attachment.create({
+          data: {
+            id: attachmentId,
+            cardId,
+            boardId: card.column.boardId,
+            fileName,
+            storedName,
+            mimeType,
+            mimeFamily: attachmentMimeFamily(mimeType),
+            sizeBytes: file.size,
+            uploadedById: user.id,
+            uploadedByTokenId: attribution.apiTokenId,
+            uploadedBySessionId: attribution.agentSessionId,
+            isInline,
+            descriptionEmbed,
+            descriptionDetached: descriptionEmbed,
+            transcodeStatus,
+            derivativeStatus,
+            createdAt: now,
+          },
+        });
+        await this.policy?.direct(tx, {
+          operation: "attachment.create",
+          actorId: user.id,
+          apiTokenId: attribution.apiTokenId,
+          boardId: card.column.boardId,
+          cardId,
+          attachmentId: row.id,
+          bytes: row.sizeBytes,
+          media: row.mimeType.startsWith("video/") ? "video" : "file",
+        });
+        let activityId: string | null = null;
+        if (!isInline && !descriptionEmbed) {
+          await tx.card.update({
+            where: { id: cardId },
+            data: { attachmentCount: { increment: 1 } },
+          });
+          const activity = await tx.activity.create({
             data: {
-              id: randomUUID(),
-              cardId,
               boardId: card.column.boardId,
-              fileName,
-              storedName,
-              mimeType,
-              mimeFamily: attachmentMimeFamily(mimeType),
-              sizeBytes: file.size,
-              uploadedById: user.id,
-              uploadedByTokenId: attribution.apiTokenId,
-              uploadedBySessionId: attribution.agentSessionId,
-              isInline,
-              descriptionEmbed,
-              descriptionDetached: descriptionEmbed,
-              transcodeStatus,
-              derivativeStatus,
-              createdAt: now,
+              cardId,
+              type: "attachment_added",
+              actorId: user.id,
+              actorType: attribution.actorType,
+              apiTokenId: attribution.apiTokenId,
+              agentSessionId: attribution.agentSessionId,
+              agentName: attribution.agentName,
+              details: { attachmentId: row.id, fileName },
             },
           });
-          if (!isInline && !descriptionEmbed) {
-            await tx.card.update({
-              where: { id: cardId },
-              data: { attachmentCount: { increment: 1 } },
-            });
-            const activity = await tx.activity.create({
-              data: {
-                boardId: card.column.boardId,
-                cardId,
-                type: "attachment_added",
-                actorId: user.id,
-                actorType: attribution.actorType,
-                apiTokenId: attribution.apiTokenId,
-                agentSessionId: attribution.agentSessionId,
-                agentName: attribution.agentName,
-                details: { attachmentId: row.id, fileName },
-              },
-            });
-            return { row, activityId: activity.id };
-          }
-          return { row, activityId: null };
-        },
-        pauseGateFor(principal, attribution.agentSessionId),
-      );
-
-      // The row (and its blob) are now the attachment; only failures before
-      // this point may reclaim the moved file (TASK-156).
-      committed = true;
-
-      if (created.activityId === null) {
-        const jobSource = requestJobAttribution(
-          attribution,
-          card.column.boardId,
-          user.id,
-        );
-        if (transcodeStatus === "pending") {
-          this.transcode.enqueue(created.row.id, jobSource);
+          activityId = activity.id;
         }
-        if (derivativeStatus === "pending") {
-          this.media.enqueue(created.row.id, jobSource);
-        }
-        await touchAgentSessionAfterWrite(
-          this.prisma,
-          this.realtime,
-          attribution.agentSessionId,
+        const attachment = toAttachmentDto(row);
+        await recordUpload?.(tx, attachment);
+        return { attachment, activityId };
+      },
+      async (tx) => {
+        // A fast transcode may already have replaced the original name.
+        const saved = await tx.attachment.findUnique({
+          where: { id: attachmentId },
+          select: { boardId: true, cardId: true, uploadedById: true },
+        });
+        return (
+          saved?.boardId === card.column.boardId &&
+          saved.cardId === cardId &&
+          saved.uploadedById === user.id
         );
-        return toAttachmentDto(created.row);
-      }
+      },
+      () => this.storage.remove(storedPath),
+    );
 
-      const jobSource = requestJobAttribution(
-        attribution,
-        card.column.boardId,
-        user.id,
-      );
-      if (transcodeStatus === "pending") {
-        this.transcode.enqueue(created.row.id, jobSource);
-      }
-      if (derivativeStatus === "pending") {
-        this.media.enqueue(created.row.id, jobSource);
-      }
+    const jobSource = requestJobAttribution(
+      attribution,
+      card.column.boardId,
+      user.id,
+    );
+    if (transcodeStatus === "pending") {
+      this.transcode.enqueue(created.attachment.id, jobSource);
+    }
+    if (derivativeStatus === "pending") {
+      this.media.enqueue(created.attachment.id, jobSource);
+    }
+    if (created.activityId !== null)
       this.publish(
         card.column.boardId,
         cardId,
         created.activityId,
         user.id,
         "attachment_added",
-        created.row.id,
+        created.attachment.id,
         attribution,
       );
-      await touchAgentSessionAfterWrite(
-        this.prisma,
-        this.realtime,
-        attribution.agentSessionId,
-      );
-      return toAttachmentDto(created.row);
-    } finally {
-      if (!committed) {
-        await this.storage.remove(storedPath).catch(() => undefined);
-      }
-    }
+    await touchAgentSessionAfterWrite(
+      this.prisma,
+      this.realtime,
+      attribution.agentSessionId,
+      this.policy,
+    );
+    return created.attachment;
   }
 
   async list(
@@ -629,8 +655,22 @@ export class AttachmentsService {
           // Resolve the live row under the board lock first. A concurrent
           // repeat delete sees `null` here and skips the history preflight.
           const current = await tx.attachment.findFirst({
-            where: { id: attachmentId, deletedAt: null },
-            select: { id: true, descriptionDetached: true },
+            where: {
+              id: attachmentId,
+              boardId: row.boardId,
+              deletedAt: null,
+              card: {
+                deletedAt: null,
+                column: { boardId: row.boardId, deletedAt: null },
+              },
+            },
+            select: {
+              id: true,
+              cardId: true,
+              descriptionDetached: true,
+              mimeType: true,
+              sizeBytes: true,
+            },
           });
           if (current === null) return { kind: "noop" as const };
           // TASK-185.1: verify every affected comment before the attachment
@@ -645,6 +685,16 @@ export class AttachmentsService {
             data: { deletedAt: new Date() },
           });
           if (updated.count === 0) return { kind: "noop" as const };
+          await this.policy?.direct(tx, {
+            operation: "attachment.delete",
+            actorId: user.id,
+            apiTokenId: attribution.apiTokenId,
+            boardId: row.boardId,
+            cardId: current.cardId,
+            attachmentId,
+            bytes: current.sizeBytes,
+            media: current.mimeType.startsWith("video/") ? "video" : "file",
+          });
           // TASK-108: inline media never incremented the counter, so they must
           // not decrement it either — that drift went negative over time.
           if (!row.isInline && !current.descriptionDetached) {
@@ -690,6 +740,7 @@ export class AttachmentsService {
               }
             : undefined,
         ),
+        { lockUserId: user.id },
       ),
     );
     if (removed.kind === "noop") {
@@ -749,6 +800,7 @@ export class AttachmentsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
   }
 
@@ -764,6 +816,7 @@ export class AttachmentsService {
     actorId: string,
     deletedAfter: Date,
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
+    principal?: AuthPrincipal,
   ): Promise<void> {
     const preRead = await this.prisma.attachment.findFirst({
       where: { id: attachmentId, boardId },
@@ -775,70 +828,87 @@ export class AttachmentsService {
     // Repeated restore after a lost response is a no-op, not a 404.
     if (preRead.deletedAt === null) return;
 
-    const restored = await this.boardWrite.run(boardId, async (tx) => {
-      await assertBoardAcceptsWrites(tx, boardId);
-      const row = await tx.attachment.findFirst({
-        where: {
-          id: attachmentId,
-          boardId,
-          isInline: false,
-          descriptionEmbed: false,
-          descriptionDetached: false,
-          card: { deletedAt: null, column: { deletedAt: null } },
-        },
-        select: {
-          id: true,
-          cardId: true,
-          fileName: true,
-          deletedAt: true,
-        },
-      });
-      if (!row) throw new NotFoundException("Attachment not found");
-      if (row.deletedAt === null) return null;
-      if (row.deletedAt < deletedAfter) {
-        throw new GoneException({
-          message:
-            "This file is past the retention period and can no longer be restored",
-          code: "retention_expired",
+    const restored = await this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        await assertBoardAcceptsWrites(tx, boardId);
+        const row = await tx.attachment.findFirst({
+          where: {
+            id: attachmentId,
+            boardId,
+            isInline: false,
+            descriptionEmbed: false,
+            descriptionDetached: false,
+            card: { deletedAt: null, column: { boardId, deletedAt: null } },
+          },
+          select: {
+            id: true,
+            cardId: true,
+            fileName: true,
+            deletedAt: true,
+            mimeType: true,
+            sizeBytes: true,
+          },
         });
-      }
-      const live = await tx.attachment.count({
-        where: { cardId: row.cardId, deletedAt: null },
-      });
-      if (live >= LIMITS.attachmentsPerCard) {
-        throw new ConflictException({
-          message: `Card already holds ${LIMITS.attachmentsPerCard} files`,
-          code: "attachment_limit",
-          limit: LIMITS.attachmentsPerCard,
+        if (!row) throw new NotFoundException("Attachment not found");
+        if (row.deletedAt === null) return null;
+        if (row.deletedAt < deletedAfter) {
+          throw new GoneException({
+            message:
+              "This file is past the retention period and can no longer be restored",
+            code: "retention_expired",
+          });
+        }
+        const live = await tx.attachment.count({
+          where: { cardId: row.cardId, deletedAt: null },
         });
-      }
-      await tx.attachment.update({
-        where: { id: row.id },
-        data: { deletedAt: null },
-      });
-      await tx.card.update({
-        where: { id: row.cardId },
-        data: { attachmentCount: { increment: 1 } },
-      });
-      const activity = await tx.activity.create({
-        data: {
+        if (live >= LIMITS.attachmentsPerCard) {
+          throw new ConflictException({
+            message: `Card already holds ${LIMITS.attachmentsPerCard} files`,
+            code: "attachment_limit",
+            limit: LIMITS.attachmentsPerCard,
+          });
+        }
+        await tx.attachment.update({
+          where: { id: row.id, deletedAt: row.deletedAt },
+          data: { deletedAt: null },
+        });
+        await this.policy?.direct(tx, {
+          operation: "attachment.restore",
+          actorId,
+          apiTokenId: attribution.apiTokenId,
           boardId,
           cardId: row.cardId,
-          type: "attachment_restored",
-          actorId,
-          actorType: attribution.actorType,
-          apiTokenId: attribution.apiTokenId,
-          agentSessionId: attribution.agentSessionId,
-          agentName: attribution.agentName,
-          details: { attachmentId: row.id, fileName: row.fileName },
-        },
-      });
-      return {
-        cardId: row.cardId,
-        activityId: activity.id,
-        at: activity.createdAt.getTime(),
-      };
-    });
+          attachmentId,
+          bytes: row.sizeBytes,
+          media: row.mimeType.startsWith("video/") ? "video" : "file",
+        });
+        await tx.card.update({
+          where: { id: row.cardId },
+          data: { attachmentCount: { increment: 1 } },
+        });
+        const activity = await tx.activity.create({
+          data: {
+            boardId,
+            cardId: row.cardId,
+            type: "attachment_restored",
+            actorId,
+            actorType: attribution.actorType,
+            apiTokenId: attribution.apiTokenId,
+            agentSessionId: attribution.agentSessionId,
+            agentName: attribution.agentName,
+            details: { attachmentId: row.id, fileName: row.fileName },
+          },
+        });
+        return {
+          cardId: row.cardId,
+          activityId: activity.id,
+          at: activity.createdAt.getTime(),
+        };
+      },
+      pauseGateFor(principal, attribution.agentSessionId),
+      { lockUserId: actorId },
+    );
     if (restored === null) return;
 
     this.publish(
@@ -855,6 +925,7 @@ export class AttachmentsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
   }
 

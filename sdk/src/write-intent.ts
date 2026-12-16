@@ -1,4 +1,5 @@
 import type { capabilities } from "./capabilities";
+import type { DirectIntent } from "./direct-operations";
 
 /** The command transport checks this union against its complete registry. */
 export type BoardCommand =
@@ -130,6 +131,7 @@ export interface BoardCreation {
 
 export interface WritePolicy {
   readonly requires: typeof capabilities;
+  direct(tx: SqlPort, intent: DirectIntent): Promise<Decision>;
   provision(tx: SqlPort, account: NewAccount): Promise<Decision>;
   createBoards(tx: SqlPort, intent: BoardCreation): Promise<Decision>;
   check(tx: SqlPort, intent: ValidatedIntent): Promise<Decision>;

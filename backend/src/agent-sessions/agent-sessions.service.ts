@@ -3,8 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
-import type { AgentSession } from "@prisma/client";
+import type { AgentSession, Prisma } from "@prisma/client";
 import { Role } from "@prisma/client";
 import {
   AGENT_SESSION_STALE_MS,
@@ -13,9 +14,13 @@ import {
   type BoardAgentPauseDto,
 } from "@janosik/shared";
 import type { AuthPrincipal } from "@/auth/auth-principal";
-import { assertAgentCanWriteInTransaction } from "@/auth/agent-pause";
+import {
+  assertAgentCanWriteInTransaction,
+  assertAgentTokenCanWriteInTransaction,
+} from "@/auth/agent-pause";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
+import { PolicyGate } from "@/common/write-policy";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { publishAgentHeartbeat } from "./agent-session-context";
 import type {
@@ -65,6 +70,7 @@ export class AgentSessionsService {
     private readonly prisma: PrismaService,
     private readonly boardWrite: BoardWriteService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /** `POST /boards/:id/agent-sessions` — start a session for this PAT. */
@@ -80,11 +86,7 @@ export class AgentSessionsService {
       async (tx) => {
         // Revocation and token pause take a row lock on this token. Wait for
         // them before rechecking, in the common board → token lock order.
-        const board = await tx.board.findFirst({
-          where: { id: boardId, deletedAt: null },
-          select: { id: true, agentsPausedAt: true },
-        });
-        if (!board) throw new NotFoundException("Board not found");
+        const board = await this.activeBoard(tx, boardId);
         await assertAgentCanWriteInTransaction(
           tx,
           boardId,
@@ -119,8 +121,17 @@ export class AgentSessionsService {
             },
           },
         });
+        await this.policy?.direct(tx, {
+          operation: "session.start",
+          actorId: userId,
+          boardId,
+          apiTokenId: row.apiTokenId,
+          sessionId: row.id,
+        });
         return { session: row, board };
       },
+      undefined,
+      this.policy ? { lockUserId: userId } : undefined,
     );
 
     this.realtime.publish(boardId, {
@@ -152,67 +163,89 @@ export class AgentSessionsService {
     dto: AgentSessionHeartbeatDto,
   ): Promise<AgentSessionDto> {
     const token = this.requirePat(principal, "heartbeat");
-    const session = await this.loadOwned(
-      boardId,
-      sessionId,
-      userId,
-      token.apiTokenId,
-    );
-    if (isTerminal(session)) {
-      throw new ForbiddenException({
-        message: "Agent session is closed",
-        code: "agent_session_closed",
+    const refresh = async (tx: Prisma.TransactionClient) => {
+      if (this.policy) {
+        await this.activeBoard(tx, boardId);
+        await assertAgentTokenCanWriteInTransaction(tx, principal, "heartbeat");
+        // Serialize the stale → fresh decision with concurrent heartbeats,
+        // including automatic touches from already committed board writes.
+        await tx.$queryRaw`
+          SELECT id FROM "AgentSession"
+          WHERE id = ${sessionId} AND "boardId" = ${boardId}
+            AND "apiTokenId" = ${token.apiTokenId}
+          FOR UPDATE
+        `;
+      }
+      const session = await this.loadOwned(
+        boardId,
         sessionId,
+        userId,
+        token.apiTokenId,
+        tx,
+      );
+      if (isTerminal(session)) {
+        throw new ForbiddenException({
+          message: "Agent session is closed",
+          code: "agent_session_closed",
+          sessionId,
+        });
+      }
+      if (dto.currentCardId !== undefined && dto.currentCardId !== null) {
+        await this.assertCardOnBoard(tx, boardId, dto.currentCardId);
+      }
+      // Guard the update itself against a concurrent `end`: the row must still
+      // be open at write time, not merely when it was read above.
+      const now = new Date();
+      const stale =
+        now.getTime() - session.lastHeartbeatAt.getTime() >
+        AGENT_SESSION_STALE_MS;
+      const [updated] = await tx.agentSession.updateManyAndReturn({
+        where: {
+          id: session.id,
+          endedAt: null,
+          status: { notIn: [...TERMINAL] },
+        },
+        data: {
+          lastHeartbeatAt: now,
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.currentCardId !== undefined
+            ? { currentCardId: dto.currentCardId || null }
+            : {}),
+          ...(dto.summary !== undefined ? { summary: dto.summary } : {}),
+        },
       });
-    }
-    if (dto.currentCardId !== undefined && dto.currentCardId !== null) {
-      await this.assertCardOnBoard(boardId, dto.currentCardId);
-    }
-    // Guard the update itself against a concurrent `end`: the row must still
-    // be open at write time, not merely when it was read above.
-    const now = new Date();
-    const changed = await this.prisma.agentSession.updateMany({
-      where: {
-        id: session.id,
-        endedAt: null,
-        status: { notIn: [...TERMINAL] },
-      },
-      data: {
-        lastHeartbeatAt: now,
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
-        ...(dto.currentCardId !== undefined
-          ? { currentCardId: dto.currentCardId || null }
-          : {}),
-        ...(dto.summary !== undefined ? { summary: dto.summary } : {}),
-      },
-    });
-    if (changed.count === 0) {
-      throw new ForbiddenException({
-        message: "Agent session is closed",
-        code: "agent_session_closed",
-        sessionId,
-      });
-    }
+      if (!updated) {
+        throw new ForbiddenException({
+          message: "Agent session is closed",
+          code: "agent_session_closed",
+          sessionId,
+        });
+      }
+      if (stale) {
+        await this.policy?.direct(tx, {
+          operation: "session.resume",
+          reason: "heartbeat",
+          actorId: userId,
+          boardId,
+          apiTokenId: updated.apiTokenId,
+          sessionId: updated.id,
+        });
+      }
+      return updated;
+    };
+    const updated = this.policy
+      ? await this.boardWrite.run(boardId, refresh, undefined, {
+          lockUserId: userId,
+        })
+      : await refresh(this.prisma);
     await publishAgentHeartbeat(
       this.prisma,
       this.realtime,
-      session.id,
-      now,
-      session.lastHeartbeatPublishedAt,
+      updated.id,
+      updated.lastHeartbeatAt,
+      updated.lastHeartbeatPublishedAt,
     );
-    // The successful update is the linearization point. Build the response
-    // from that snapshot instead of re-reading, so a concurrently committed
-    // `end` cannot make this 200 look like an open session with `endedAt` set.
-    const updated: AgentSession = {
-      ...session,
-      lastHeartbeatAt: now,
-      status: dto.status ?? session.status,
-      currentCardId:
-        dto.currentCardId !== undefined
-          ? dto.currentCardId || null
-          : session.currentCardId,
-      summary: dto.summary ?? session.summary,
-    };
+    // Return the update snapshot even if a concurrent end has since committed.
     return this.toDto(updated, this.tokenPauseContext(principal));
   }
 
@@ -220,6 +253,7 @@ export class AgentSessionsService {
    * `POST .../:sessionId/end` — same token, or a board ADMIN browser session.
    * Idempotent: a repeated end returns the stored terminal state. Claims held
    * by this session are released in the same board transaction.
+   * Ending and pausing are safety controls and must work at any quota.
    */
   async end(
     boardId: string,
@@ -431,39 +465,57 @@ export class AgentSessionsService {
         sessionId,
       });
     }
-    const result = await this.boardWrite.run(boardId, async (tx) => {
-      const current = await tx.agentSession.findUniqueOrThrow({
-        where: { id: session.id },
-      });
-      if (isTerminal(current)) {
-        throw new ForbiddenException({
-          message: "Agent session is closed",
-          code: "agent_session_closed",
-          sessionId,
+    const result = await this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        if (this.policy) {
+          await this.activeBoard(tx, boardId);
+          // Token revocation closes the session without the board advisory lock.
+          await tx.$queryRaw`SELECT id FROM "AgentSession" WHERE id = ${session.id} FOR UPDATE`;
+        }
+        const current = await tx.agentSession.findUniqueOrThrow({
+          where: { id: session.id },
         });
-      }
-      if (current.pausedAt === null) {
-        return { row: current, changed: false };
-      }
-      const row = await tx.agentSession.update({
-        where: { id: session.id },
-        data: { pausedAt: null, pausedBy: null, pausedReason: null },
-      });
-      await tx.activity.create({
-        data: {
-          boardId,
-          type: "agent_session_resumed",
-          actorId,
-          actorType: "human",
-          details: {
-            sessionId: session.id,
-            reason: clean(reason),
-            resumedAt: Date.now(),
+        if (isTerminal(current)) {
+          throw new ForbiddenException({
+            message: "Agent session is closed",
+            code: "agent_session_closed",
+            sessionId,
+          });
+        }
+        if (current.pausedAt === null) {
+          return { row: current, changed: false };
+        }
+        const row = await tx.agentSession.update({
+          where: { id: session.id },
+          data: { pausedAt: null, pausedBy: null, pausedReason: null },
+        });
+        await tx.activity.create({
+          data: {
+            boardId,
+            type: "agent_session_resumed",
+            actorId,
+            actorType: "human",
+            details: {
+              sessionId: session.id,
+              reason: clean(reason),
+              resumedAt: Date.now(),
+            },
           },
-        },
-      });
-      return { row, changed: true };
-    });
+        });
+        await this.policy?.direct(tx, {
+          operation: "session.resume",
+          reason: "explicit",
+          actorId,
+          boardId,
+          apiTokenId: row.apiTokenId,
+          sessionId: row.id,
+        });
+        return { row, changed: true };
+      },
+      undefined,
+      this.policy ? { lockUserIds: [actorId, session.userId] } : undefined,
+    );
     if (result.changed) {
       this.realtime.publish(boardId, {
         type: "agent",
@@ -692,11 +744,21 @@ export class AgentSessionsService {
     );
   }
 
+  private async activeBoard(tx: Prisma.TransactionClient, boardId: string) {
+    const board = await tx.board.findFirst({
+      where: { id: boardId, deletedAt: null },
+      select: { id: true, agentsPausedAt: true },
+    });
+    if (!board) throw new NotFoundException("Board not found");
+    return board;
+  }
+
   private async loadOnBoard(
     boardId: string,
     sessionId: string,
+    tx: Prisma.TransactionClient = this.prisma,
   ): Promise<AgentSession> {
-    const session = await this.prisma.agentSession.findUnique({
+    const session = await tx.agentSession.findUnique({
       where: { id: sessionId },
     });
     if (!session) {
@@ -721,8 +783,9 @@ export class AgentSessionsService {
     sessionId: string,
     userId: string,
     apiTokenId: string,
+    tx: Prisma.TransactionClient,
   ): Promise<AgentSession> {
-    const session = await this.loadOnBoard(boardId, sessionId);
+    const session = await this.loadOnBoard(boardId, sessionId, tx);
     if (session.userId !== userId || session.apiTokenId !== apiTokenId) {
       throw new ForbiddenException({
         message: "Agent session does not belong to this token and board",
@@ -734,10 +797,11 @@ export class AgentSessionsService {
   }
 
   private async assertCardOnBoard(
+    tx: Prisma.TransactionClient,
     boardId: string,
     cardId: string,
   ): Promise<void> {
-    const card = await this.prisma.card.findFirst({
+    const card = await tx.card.findFirst({
       where: { id: cardId, deletedAt: null, column: { boardId } },
       select: { id: true },
     });

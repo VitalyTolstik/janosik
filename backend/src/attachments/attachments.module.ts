@@ -9,6 +9,7 @@ import { queuesEnabled } from "@/ops/queue-core";
 import { AttachmentsController } from "./attachments.controller";
 import { AttachmentsService } from "./attachments.service";
 import { MediaService } from "./media.service";
+import { MediaCommit } from "./media-commit";
 import { MediaProcessor } from "./media.processor";
 import { UploadModule } from "./upload.module";
 import { TranscodeProcessor } from "./transcode.processor";
@@ -35,6 +36,7 @@ import { UploadRateGuard } from "./upload-rate.guard";
   controllers: [AttachmentsController],
   providers: [
     AttachmentsService,
+    MediaCommit,
     TranscodeService,
     MediaService,
     CardAccessGuard,

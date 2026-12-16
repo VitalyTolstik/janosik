@@ -1,0 +1,102 @@
+/** Server-owned facts only. Never include a key, file name, invite address or body. */
+interface BoardActor {
+  readonly actorId: string;
+  readonly apiTokenId: string | null;
+  readonly boardId: string;
+}
+
+interface Attachment extends BoardActor {
+  readonly cardId: string;
+  readonly attachmentId: string;
+}
+
+type FileChange =
+  | (Attachment & {
+      readonly operation:
+        "attachment.create" | "attachment.delete" | "attachment.restore";
+      readonly bytes: number;
+      readonly media: "video" | "file";
+    })
+  | (Attachment & {
+      readonly operation: "attachment.process";
+      readonly job: "preview" | "transcode";
+      readonly status: "ready" | "failed";
+    })
+  | {
+      readonly operation: "avatar.update";
+      readonly actorId: string;
+      readonly bytes: number;
+    }
+  | {
+      readonly operation: "export.request" | "export.finish";
+      readonly actorId: string;
+      readonly userId: string;
+      readonly exportId: string;
+      readonly status: "pending" | "ready" | "failed" | "rejected";
+    };
+
+type CollaborationChange =
+  | (BoardActor & {
+      readonly operation: "member.invite" | "member.update";
+      readonly membershipId: string;
+      readonly state: "pending" | "accepted";
+    })
+  | (BoardActor & {
+      readonly operation:
+        | "comment.create"
+        | "comment.update"
+        | "comment.delete"
+        | "comment.restore";
+      readonly cardId: string;
+      readonly commentId: string;
+      readonly characters: number;
+    })
+  | {
+      readonly operation: "invitation.accept" | "invitation.decline";
+      readonly actorId: string;
+      readonly boardId: string;
+      readonly invitationId: string;
+    }
+  | (BoardActor & {
+      readonly operation: "share.create" | "share.update";
+      readonly shareId: string;
+      readonly kind: "live" | "snapshot";
+    });
+
+type AgentChange =
+  | {
+      readonly operation: "token.create" | "token.update";
+      readonly actorId: string;
+      readonly tokenId: string;
+    }
+  | ({
+      readonly actorId: string;
+      readonly apiTokenId: string;
+      readonly boardId: string;
+      readonly sessionId: string;
+    } & (
+      | { readonly operation: "session.start" }
+      | {
+          readonly operation: "session.resume";
+          readonly reason: "explicit" | "heartbeat";
+        }
+    ));
+
+type AdministrativeChange =
+  | {
+      readonly operation: "admin.member.add" | "admin.member.update";
+      readonly actorId: string;
+      readonly boardId: string;
+      readonly membershipId: string;
+    }
+  | {
+      readonly operation: "admin.restore";
+      readonly actorId: string;
+      readonly boardId: string;
+      readonly entityType: string;
+      readonly entityId: string;
+    };
+
+/** A single direct mutation within the caller's transaction. */
+export type DirectIntent =
+  FileChange | CollaborationChange | AgentChange | AdministrativeChange;

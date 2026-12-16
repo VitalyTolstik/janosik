@@ -13,12 +13,19 @@ import { rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { Injectable, Logger, Optional, OnModuleInit } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  Optional,
+  OnModuleDestroy,
+  OnModuleInit,
+} from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
 import ffmpegPath from "ffmpeg-static";
 
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PendingRecovery } from "@/common/pending-recovery";
 import { RealtimeService } from "@/realtime/realtime.service";
 import {
   DEFAULT_JOB_OPTIONS,
@@ -31,6 +38,13 @@ import {
   type QueueStats,
 } from "@/ops/queue-core";
 import { StorageService } from "./storage.service";
+import {
+  canStartMedia,
+  LIVE_MEDIA_WHERE,
+  MediaCommit,
+  MEDIA_SOURCE,
+} from "./media-commit";
+import { MediaAttempts } from "./recover-media";
 
 /**
  * TASK-70 — media derivatives. Two cheap, ffmpeg-made previews that keep the
@@ -87,8 +101,10 @@ export function buildPosterArgs(input: string, output: string): string[] {
 }
 
 @Injectable()
-export class MediaService implements OnModuleInit {
+export class MediaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MediaService.name);
+  private readonly recovery = new PendingRecovery();
+  private readonly attempts = new MediaAttempts("derivativeStatus");
   private chain: Promise<void> = Promise.resolve();
   private readonly queued = new Set<string>();
   private processed = 0;
@@ -98,6 +114,7 @@ export class MediaService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
+    private readonly commits: MediaCommit,
     @Optional()
     @InjectQueue(MEDIA_QUEUE)
     private readonly queue?: Queue<MediaJob>,
@@ -108,22 +125,22 @@ export class MediaService implements OnModuleInit {
     return this.queue !== undefined;
   }
 
-  /** Boot recovery: rows whose derivatives never finished re-queue. */
   onModuleInit(): void {
-    void this.prisma.attachment
-      .findMany({
-        where: { deletedAt: null, derivativeStatus: "pending" },
-        select: { id: true },
-      })
-      .then((rows) => {
-        for (const { id } of rows) this.enqueue(id);
-        if (rows.length > 0) {
-          this.logger.log(`Re-queued ${rows.length} media derive job(s)`);
-        }
-      })
-      .catch(() => {
-        this.logger.error({ event: "media_boot_recovery_failed" });
-      });
+    this.recovery.start(
+      (cutoff) =>
+        this.attempts.recover(
+          this.prisma,
+          cutoff,
+          this.queue,
+          (id) => this.recovery.active && !this.queued.has(id),
+          (id) => this.enqueue(id),
+        ),
+      () => this.logger.error({ event: "media_recovery_failed" }),
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.recovery.stop();
   }
 
   /** Queue one attachment for derivative generation; safe to call twice. */
@@ -232,18 +249,19 @@ export class MediaService implements OnModuleInit {
     attachmentId: string,
     retry?: { attemptsMade: number; attempts: number },
   ): Promise<JobOutcome> {
+    return this.attempts.run(attachmentId, () =>
+      this.deriveOnce(attachmentId, retry, true),
+    );
+  }
+
+  private async deriveOnce(
+    attachmentId: string,
+    retry: { attemptsMade: number; attempts: number } | undefined,
+    allowSourceChange: boolean,
+  ): Promise<JobOutcome> {
     const row = await this.prisma.attachment.findFirst({
-      where: { id: attachmentId, deletedAt: null },
-      select: {
-        id: true,
-        cardId: true,
-        boardId: true,
-        storedName: true,
-        mimeType: true,
-        derivativeStatus: true,
-        thumbnailName: true,
-        posterName: true,
-      },
+      where: { id: attachmentId, ...LIVE_MEDIA_WHERE },
+      select: MEDIA_SOURCE,
     });
     if (row)
       jobTarget(
@@ -256,7 +274,9 @@ export class MediaService implements OnModuleInit {
           boardId: row.boardId,
         },
       );
-    if (!row) return "job_skipped";
+    if (!row || !["pending", "done"].includes(row.derivativeStatus))
+      return "job_skipped";
+    if (!(await canStartMedia(this.prisma, row))) return "job_skipped";
 
     const isImage = row.mimeType.startsWith("image/");
 
@@ -274,61 +294,47 @@ export class MediaService implements OnModuleInit {
         try {
           await stat(this.storage.attachmentPath(existing));
           return "job_skipped";
-        } catch {
-          // The derivative went missing — regenerate it below.
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
       }
     }
     const isVideo = row.mimeType.startsWith("video/");
     if (!isImage && !isVideo) {
-      await this.prisma.attachment.updateMany({
-        where: { id: row.id, deletedAt: null },
-        data: { derivativeStatus: "none" },
-      });
+      await this.commits.finish(row, { derivativeStatus: "none" });
       return "job_skipped";
     }
 
     const original = this.storage.attachmentPath(row.storedName);
     const dir = path.dirname(original);
-    const data: Record<string, string> = {};
-    const created: string[] = [];
+    const tmp = path.join(dir, `.tmp-${randomUUID()}.jpg`);
+    const name = `${isImage ? "thumb" : "poster"}-${randomUUID()}.jpg`;
+    const candidate = this.storage.attachmentPath(name);
+    // A concurrent video transcode can retire this source. In that case
+    // regenerate the poster from the new MP4, even without a Redis retry.
+    const lostRace = async (): Promise<JobOutcome> => {
+      if (isVideo && allowSourceChange) {
+        const fresh = await this.prisma.attachment.findFirst({
+          where: { id: row.id, deletedAt: null, derivativeStatus: "pending" },
+          select: { storedName: true },
+        });
+        if (fresh && fresh.storedName !== row.storedName)
+          return this.deriveOnce(attachmentId, retry, false);
+      }
+      return "job_skipped";
+    };
     try {
-      if (isImage) {
-        const tmp = path.join(dir, `.tmp-${randomUUID()}.jpg`);
-        await this.derive(buildThumbArgs(original, tmp), tmp);
-        const name = `thumb-${randomUUID()}.jpg`;
-        await rename(tmp, this.storage.attachmentPath(name));
-        data.thumbnailName = name;
-        created.push(name);
-      } else {
-        const tmp = path.join(dir, `.tmp-${randomUUID()}.jpg`);
-        await this.derive(buildPosterArgs(original, tmp), tmp);
-        const name = `poster-${randomUUID()}.jpg`;
-        await rename(tmp, this.storage.attachmentPath(name));
-        data.posterName = name;
-        created.push(name);
-      }
-      const updated = await this.prisma.attachment.updateMany({
-        where: { id: row.id, deletedAt: null },
-        data: { ...data, derivativeStatus: "done" },
-      });
-      if (updated.count === 0) {
-        for (const name of created) {
-          await rm(this.storage.attachmentPath(name), { force: true });
-        }
-        return "job_skipped";
-      }
-      this.processed += 1;
-      this.publish(row);
-      return "job_completed";
+      const args = isImage
+        ? buildThumbArgs(original, tmp)
+        : buildPosterArgs(original, tmp);
+      await this.derive(args);
+      await rename(tmp, candidate);
     } catch (error) {
       const willRetry =
         retry !== undefined && retry.attemptsMade + 1 < retry.attempts;
       if (!willRetry) {
-        await this.prisma.attachment.updateMany({
-          where: { id: row.id, deletedAt: null },
-          data: { derivativeStatus: "failed" },
-        });
+        if (!(await this.commits.finish(row, { derivativeStatus: "failed" })))
+          return lostRace();
         this.failed += 1;
       }
       this.logger.warn({
@@ -337,7 +343,20 @@ export class MediaService implements OnModuleInit {
         willRetry,
       });
       throw error;
+    } finally {
+      await rm(tmp, { force: true }).catch(() => undefined);
     }
+    const published = await this.commits.finish(
+      row,
+      isImage
+        ? { derivativeStatus: "done", thumbnailName: name }
+        : { derivativeStatus: "done", posterName: name },
+      () => rm(candidate, { force: true }),
+    );
+    if (!published) return lostRace();
+    this.processed += 1;
+    this.publish(row);
+    return "job_completed";
   }
 
   async stats(): Promise<QueueStats> {
@@ -351,7 +370,7 @@ export class MediaService implements OnModuleInit {
   }
 
   /** Spawn ffmpeg for one derivative; rejects on non-zero exit/timeout. */
-  private derive(args: string[], output: string): Promise<void> {
+  private derive(args: string[]): Promise<void> {
     return new Promise((resolve, reject) => {
       const child = spawn(
         ffmpegPath ?? "ffmpeg",
@@ -361,22 +380,18 @@ export class MediaService implements OnModuleInit {
       );
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
-        // TASK-107: don't leak the partial `.tmp-` file when ffmpeg hangs —
-        // the `close` handler may not fire after a SIGKILL.
-        void rm(output, { force: true });
         reject(new Error(`derive timed out after ${DERIVE_TIMEOUT_MS} ms`));
       }, DERIVE_TIMEOUT_MS);
       child.on("error", (error: Error) => {
         clearTimeout(timer);
-        void rm(output, { force: true }).then(() => reject(error));
+        reject(error);
       });
-      child.on("close", async (code: number | null) => {
+      child.on("close", (code: number | null) => {
         clearTimeout(timer);
         if (code === 0) {
           resolve();
           return;
         }
-        await rm(output, { force: true });
         reject(new Error(`ffmpeg exited ${code}`));
       });
     });

@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import {
   agentPausedError,
   assertAgentCanWriteInTransaction,
+  assertAgentTokenCanWriteInTransaction,
   assertAgentNotPaused,
   assertTokenNotPaused,
   isPauseExemptPath,
@@ -206,6 +207,26 @@ describe("in-transaction write gate", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("allows heartbeat through a pause but still enforces the current token scope", async () => {
+    const paused = tokenRow({ individualPausedAt: new Date() });
+    const tx = txWith(paused, {});
+    await expect(
+      assertAgentTokenCanWriteInTransaction(tx, pat(), "heartbeat"),
+    ).resolves.toEqual(paused);
+    await expect(
+      assertAgentTokenCanWriteInTransaction(tx, pat()),
+    ).rejects.toMatchObject({
+      response: { code: "agent_paused" },
+    });
+    await expect(
+      assertAgentTokenCanWriteInTransaction(
+        txWith({ ...paused, scopePreset: "observer" }, {}),
+        pat(),
+        "heartbeat",
+      ),
+    ).rejects.toMatchObject({ response: { code: "scope_denied" } });
+  });
+
   it("refuses a revoked, expired or disabled token", async () => {
     for (const token of [
       tokenRow({ revokedAt: new Date() }),
@@ -213,6 +234,13 @@ describe("in-transaction write gate", () => {
       tokenRow({ user: { disabledAt: new Date() } }),
       null,
     ]) {
+      await expect(
+        assertAgentTokenCanWriteInTransaction(
+          txWith(token, {}),
+          pat(),
+          "heartbeat",
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
       await expect(
         assertAgentCanWriteInTransaction(
           txWith(token, { agentsPausedAt: null }),

@@ -1,7 +1,10 @@
 import { Test } from "@nestjs/testing";
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import type { INestApplication } from "@nestjs/common";
+import {
+  type INestApplication,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import request from "supertest";
 import { randomUUID } from "crypto";
 
@@ -10,6 +13,7 @@ import { AppModule } from "@/app.module";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { setupApp } from "@/common/app-setup";
 import { StorageService } from "@/attachments/storage.service";
+import { RealtimeService } from "@/realtime/realtime.service";
 
 const PASSWORD = "Password123!";
 
@@ -984,6 +988,46 @@ describe("Attachments (TASK-47)", () => {
         .set(auth(member.token))
         .expect(200);
     });
+  });
+
+  it("replays an upload if publishing fails after commit", async () => {
+    const key = randomUUID();
+    const upload = () =>
+      server()
+        .post(`/api/v1/cards/${cardId}/attachments`)
+        .set(auth(admin.token))
+        .set("Idempotency-Key", key)
+        .attach("file", png, {
+          filename: "retry.png",
+          contentType: "image/png",
+        });
+    const publish = jest
+      .spyOn(app.get(RealtimeService), "publish")
+      .mockImplementationOnce(() => {
+        throw new ServiceUnavailableException();
+      });
+    try {
+      await upload().expect(503);
+    } finally {
+      publish.mockRestore();
+    }
+
+    const recorded = await db.idempotencyRecord.findFirstOrThrow({
+      where: { scope: "upload_attachment", actorKey: `user:${admin.id}`, key },
+    });
+    expect(recorded).toMatchObject({
+      status: "completed",
+      responseStatus: 201,
+    });
+    const retry = await upload().expect(201);
+    expect(retry.body).toEqual(recorded.responseBody);
+    expect(retry.body.id).toBe(recorded.resourceId);
+    expect(retry.body).not.toHaveProperty("storedName");
+    const files = await db.attachment.findMany({
+      where: { cardId, fileName: "retry.png" },
+      select: { id: true },
+    });
+    expect(files).toEqual([{ id: recorded.resourceId }]);
   });
 
   describe("avatars", () => {

@@ -341,33 +341,75 @@ it("reports completed and unfinished Redis demo cards independently", async () =
   ).toBe(true);
 });
 
+function exportDatabase(id: string) {
+  const pending = {
+    id,
+    userId: "user",
+    requestedByUserId: "user",
+    requestedByAdminId: null,
+    status: "pending",
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
+  };
+  const tx = {
+    $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
+    user: { findUnique: jest.fn().mockResolvedValue({ id: "user" }) },
+    dataExport: {
+      findUnique: jest.fn().mockResolvedValue(pending),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn(),
+    },
+  };
+  return {
+    ...tx,
+    $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+  };
+}
+
 it("retains a superseded export only when the worker actually removed it", async () => {
   const { ExportsService } = await import("@/admin/exports.service");
   const old = randomUUID(),
     current = randomUUID();
-  const dataExport = {
-    findMany: jest.fn().mockResolvedValue([{ id: old }]),
-    deleteMany: jest
-      .fn()
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValueOnce({ count: 0 }),
-  };
-  const service = Object.assign(Object.create(ExportsService.prototype), {
-    prisma: { dataExport },
-  });
-  for (const removed of [1, 0]) {
-    await runJob(journal, "exports", jobTrace(current), () =>
-      service.cleanupOtherReady("user", current, new Date()),
-    );
-    expect(events().at(-1)?.context?.removed).toBe(removed);
-    expect(
-      history.mock.calls
-        .at(-1)?.[1]
-        ?.some(
-          (ref) =>
-            ref.kind === "export" && ref.id === old && ref.role === "source",
-        ),
-    ).toBe(removed === 1);
+  const prisma = exportDatabase(current);
+  prisma.dataExport.findMany.mockResolvedValue([{ id: old }]);
+  prisma.dataExport.deleteMany
+    .mockResolvedValueOnce({ count: 1 })
+    .mockResolvedValueOnce({ count: 0 });
+  const dir = await mkdtemp(join(tmpdir(), "janosik-queue-cleanup-"));
+  const service = new ExportsService(
+    prisma as never,
+    {
+      buildUserBundle: async () => ({
+        data: {},
+        boardAccess: [],
+        filename: "bundle",
+      }),
+    } as never,
+    {
+      ensureDirs: jest.fn(),
+      attachmentPath: (name: string) => join(dir, name),
+      remove: jest.fn().mockResolvedValue(undefined),
+    } as never,
+  );
+  try {
+    for (const removed of [1, 0]) {
+      await runJob(journal, "exports", jobTrace(current), () =>
+        service.build(current),
+      );
+      expect(events().at(-1)?.context?.removed).toBe(removed);
+      expect(
+        history.mock.calls
+          .at(-1)?.[1]
+          ?.some(
+            (ref) =>
+              ref.kind === "export" && ref.id === old && ref.role === "source",
+          ),
+      ).toBe(removed === 1);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -379,23 +421,16 @@ it.each([false, true])(
     const data = { private: "private", warnings: partial ? ["private"] : [] };
     const id = randomUUID();
     const service = Object.assign(Object.create(ExportsService.prototype), {
-      prisma: {
-        dataExport: {
-          findUnique: jest
-            .fn()
-            .mockResolvedValue({ id, userId: "user", status: "pending" }),
-          update: jest.fn(),
-          findMany: jest.fn().mockResolvedValue([]),
-        },
-      },
+      prisma: exportDatabase(id),
       admin: {
         buildUserBundle: jest
           .fn()
-          .mockResolvedValue({ data, filename: "private" }),
+          .mockResolvedValue({ data, boardAccess: [], filename: "private" }),
       },
       storage: {
         ensureDirs: jest.fn(),
         attachmentPath: (name: string) => join(dir, name),
+        remove: jest.fn().mockResolvedValue(undefined),
       },
     });
     try {

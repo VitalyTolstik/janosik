@@ -536,6 +536,32 @@ describe("ApiTokenService", () => {
       expect(prismaMock.apiToken.create).not.toHaveBeenCalled();
     });
 
+    it("checks the board membership inside the transaction for both create and edit", async () => {
+      const membership = { acceptedAt: new Date(), expiresAt: null };
+      prismaMock.boardMember.findUnique.mockResolvedValue(membership);
+      prismaMock.apiToken.findFirst.mockResolvedValue(makeToken());
+      const tx = {
+        ...prismaMock,
+        boardMember: { findUnique: jest.fn().mockResolvedValue(null) },
+      };
+      prismaMock.$transaction.mockImplementation(
+        async (fn: (tx: unknown) => Promise<unknown>) => fn(tx),
+      );
+      await expect(
+        service.create(
+          "user-1",
+          { name: "Scoped", boardId: "board-9" },
+          { stamp },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.update("user-1", "token-1", { boardId: "board-9" }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(tx.boardMember.findUnique).toHaveBeenCalledTimes(2);
+      expect(prismaMock.apiToken.create).not.toHaveBeenCalled();
+      expect(prismaMock.apiToken.update).not.toHaveBeenCalled();
+    });
+
     it("rejects an out-of-range rate limit", async () => {
       await expect(
         service.create(

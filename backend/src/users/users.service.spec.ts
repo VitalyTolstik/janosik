@@ -14,6 +14,8 @@ import type { RealtimeService } from "@/realtime/realtime.service";
 import { UsersService } from "./users.service";
 
 const prismaMock = {
+  $queryRaw: async () => [],
+  $transaction: (fn: (tx: PrismaService) => Promise<unknown>) => fn(prismaMock),
   user: {
     update: jest.fn(),
     findUnique: jest.fn(),
@@ -246,6 +248,64 @@ describe("UsersService", () => {
       // not reclaim it. The `.tmp-*` scratch is gone either way.
       expect(existsSync(storage.avatarPath("probe-avatar.png"))).toBe(true);
       expect(existsSync(file.path)).toBe(false);
+    });
+
+    it("keeps the former avatar and suppresses notifications on a policy failure", async () => {
+      const direct = jest
+        .fn()
+        .mockRejectedValue(new Error("policy unavailable"));
+      const service = new UsersService(
+        prismaMock,
+        presenceMock,
+        realtimeMock,
+        storage,
+        { direct } as never,
+      );
+      await storage.ensureDirs();
+      await writeFile(storage.avatarPath("previous.png"), PNG);
+      prismaMock.user.findUnique.mockResolvedValue({
+        avatarPath: "previous.png",
+      });
+      prismaMock.user.update.mockResolvedValue(
+        makeUser({ avatarPath: "probe-avatar.png" }),
+      );
+      await expect(
+        service.uploadAvatar("user-1", await tempAvatar()),
+      ).rejects.toThrow("policy unavailable");
+      expect(direct).toHaveBeenCalledWith(prismaMock, {
+        operation: "avatar.update",
+        actorId: "user-1",
+        bytes: PNG.length,
+      });
+      expect(existsSync(storage.avatarPath("previous.png"))).toBe(true);
+      expect(existsSync(storage.avatarPath("probe-avatar.png"))).toBe(false);
+      expect(presenceMock.updateUser).not.toHaveBeenCalled();
+      expect(realtimeMock.publish).not.toHaveBeenCalled();
+    });
+
+    it("reconciles an acknowledged row after losing the avatar COMMIT reply", async () => {
+      const saved = makeUser({ avatarPath: "probe-avatar.png" });
+      prismaMock.user.update.mockResolvedValue(saved);
+      prismaMock.user.findUnique
+        .mockResolvedValueOnce(makeUser())
+        .mockResolvedValue(saved);
+      const transaction = jest.spyOn(prismaMock, "$transaction");
+      transaction.mockImplementationOnce(async (fn) => {
+        await fn(prismaMock);
+        throw new Error("COMMIT reply lost");
+      });
+      try {
+        await expect(
+          avatarService.uploadAvatar("user-1", await tempAvatar()),
+        ).resolves.toMatchObject({
+          avatarPath: "probe-avatar.png",
+        });
+        expect(transaction).toHaveBeenCalledTimes(2);
+        expect(prismaMock.user.update).toHaveBeenCalledTimes(1);
+        expect(existsSync(storage.avatarPath("probe-avatar.png"))).toBe(true);
+      } finally {
+        transaction.mockRestore();
+      }
     });
   });
 });

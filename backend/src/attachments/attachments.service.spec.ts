@@ -47,6 +47,9 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
   let root: string;
   let storage: StorageService;
   let boardWriteRun: jest.Mock;
+  let uploaded: jest.Mock;
+  let direct: jest.Mock;
+  let lookup: jest.Mock;
   let flags: { isEnabled: jest.Mock };
   let service: AttachmentsService;
 
@@ -55,6 +58,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     storage = new StorageService(root);
     // Deterministic blob names so the assertions can name the exact path.
     jest.spyOn(storage, "storedName").mockReturnValue("probe.bin");
+    lookup = jest.fn();
     const prisma = {
       card: {
         findFirst: jest.fn().mockResolvedValue({
@@ -63,9 +67,11 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
         }),
       },
       // The fast-fail pre-check passes; the authoritative one refuses below.
-      attachment: { count: jest.fn().mockResolvedValue(0) },
+      attachment: { count: jest.fn().mockResolvedValue(0), findFirst: lookup },
     };
     boardWriteRun = jest.fn();
+    uploaded = jest.fn();
+    direct = jest.fn().mockResolvedValue(undefined);
     flags = { isEnabled: jest.fn().mockResolvedValue(false) };
     service = new AttachmentsService(
       prisma as unknown as PrismaService,
@@ -78,7 +84,10 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
       {
         authorizeOperation: jest.fn().mockResolvedValue(null),
         consumeOperation: jest.fn(),
+        performOperation: (_approval: unknown, run: () => Promise<unknown>) =>
+          run(),
       } as never,
+      { direct } as never,
     );
   });
 
@@ -106,6 +115,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     boardWriteRun.mockImplementation(
       (_boardId: string, fn: (tx: unknown) => Promise<unknown>) =>
         fn({
+          card: { findFirst: async () => ({ id: "card-1" }) },
           board: {
             findFirst: jest.fn().mockResolvedValue({ archivedAt: null }),
           },
@@ -138,6 +148,32 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     expect(await onlyDirsLeft()).toEqual(["avatars"]);
   });
 
+  it("checks the real upload under the board lock and discards a denied candidate", async () => {
+    const tx = {
+      board: { findFirst: async () => ({ archivedAt: null }) },
+      card: { findFirst: async () => ({ id: "card-1" }) },
+      attachment: { count: async () => 0, create: uploaded },
+    };
+    uploaded.mockImplementation(({ data }) => data);
+    boardWriteRun.mockImplementation((_id, work) => work(tx));
+    direct.mockRejectedValue(new Error("policy denied"));
+    const file = await tempFile(MP4, ".mp4");
+    await expect(service.create("card-1", user, file, true)).rejects.toThrow(
+      "policy denied",
+    );
+    expect(direct).toHaveBeenCalledWith(tx, {
+      operation: "attachment.create",
+      actorId: user.id,
+      apiTokenId: null,
+      boardId: "board-1",
+      cardId: "card-1",
+      attachmentId: uploaded.mock.calls[0][0].data.id,
+      bytes: MP4.length,
+      media: "video",
+    });
+    expect(await onlyDirsLeft()).toEqual(["avatars"]);
+  });
+
   it("removes the renamed blob when the feature-flag read throws (video path)", async () => {
     flags.isEnabled.mockRejectedValue(new Error("flag store down"));
     const file = await tempFile(MP4, ".mp4");
@@ -148,6 +184,102 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
 
     expect(await onlyDirsLeft()).toEqual(["avatars"]);
   });
+
+  it.each(["delete", "restore"] as const)(
+    "checks only the winning attachment %s with the current stored size",
+    async (operation) => {
+      const previous = {
+        id: "att-9",
+        cardId: "card-1",
+        boardId: "board-1",
+        uploadedById: user.id,
+        uploadedByTokenId: null,
+        card: { deletedAt: null },
+        deletedAt: operation === "delete" ? null : new Date(),
+        fileName: "clip.mov",
+        sizeBytes: 123,
+        mimeType: "video/quicktime",
+      };
+      lookup.mockResolvedValue(previous);
+      const now = { ...previous, mimeType: "video/mp4", sizeBytes: 77 };
+      const tx = {
+        board: { findFirst: async () => ({ archivedAt: null }) },
+        comment: { findMany: async () => [] },
+        card: { update: jest.fn() },
+        attachment: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(now)
+            .mockResolvedValue(
+              operation === "delete" ? null : { ...now, deletedAt: null },
+            ),
+          count: async () => 1,
+          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      boardWriteRun.mockImplementation((_id, work) => work(tx));
+      direct.mockRejectedValue(new Error("policy denied"));
+      const change = () =>
+        operation === "delete"
+          ? service.remove(previous.id, user)
+          : service.restoreItem(
+              previous.boardId,
+              previous.id,
+              user.id,
+              new Date(0),
+            );
+      await expect(change()).rejects.toThrow("policy denied");
+      await expect(change()).resolves.toBeUndefined();
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledWith(tx, {
+        operation: `attachment.${operation}`,
+        actorId: user.id,
+        apiTokenId: null,
+        boardId: previous.boardId,
+        cardId: previous.cardId,
+        attachmentId: previous.id,
+        bytes: 77,
+        media: "video",
+      });
+      expect(tx.card.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
+    "keeps the staged bytes after a lost COMMIT reply (recheck available: %s)",
+    async (available) => {
+      uploaded.mockImplementation(({ data }) => data);
+      boardWriteRun
+        .mockImplementationOnce(async (_id, write) => {
+          await write({
+            board: { findFirst: async () => ({ archivedAt: null }) },
+            card: { findFirst: async () => ({ id: "card-1" }) },
+            attachment: { count: async () => 0, create: uploaded },
+          });
+          throw new Error("COMMIT reply lost");
+        })
+        .mockImplementationOnce(async (_id, verify) => {
+          if (!available) throw new Error("offline");
+          return verify({
+            attachment: {
+              findUnique: async ({ where }: { where: { id: string } }) =>
+                where.id === uploaded.mock.calls[0][0].data.id
+                  ? uploaded.mock.calls[0][0].data
+                  : null,
+            },
+          });
+        });
+      const file = await tempFile(PNG, ".png");
+      const result = service.create("card-1", user, file, true);
+      if (available)
+        await expect(result).resolves.toMatchObject({ cardId: "card-1" });
+      else await expect(result).rejects.toThrow();
+      expect(uploaded).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(await onlyDirsLeft()).toEqual(["avatars", "probe.bin"]);
+    },
+  );
 
   it("keeps the blob once the row committed, even when a later step fails", async () => {
     const row = {
@@ -170,7 +302,10 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
             count: jest.fn().mockResolvedValue(0),
             create: jest.fn().mockResolvedValue(row),
           },
-          card: { update: jest.fn() },
+          card: {
+            findFirst: async () => ({ id: "card-1" }),
+            update: jest.fn(),
+          },
           activity: { create: jest.fn().mockResolvedValue({ id: "act-1" }) },
         }),
     );

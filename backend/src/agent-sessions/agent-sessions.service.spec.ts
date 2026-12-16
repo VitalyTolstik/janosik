@@ -109,20 +109,10 @@ describe("heartbeat SSE (TASK-180.4 M27)", () => {
     const prisma = {
       agentSession: {
         findUnique: jest.fn(async () => session),
-        updateMany: jest.fn(
+        updateManyAndReturn: jest.fn(
           async ({ data }: { data: Partial<AgentSession> }) => {
             Object.assign(session, data);
-            return { count: 1 };
-          },
-        ),
-        updateManyAndReturn: jest.fn(
-          async ({
-            data,
-          }: {
-            data: Pick<AgentSession, "lastHeartbeatPublishedAt">;
-          }) => {
-            session.lastHeartbeatPublishedAt = data.lastHeartbeatPublishedAt;
-            return [{ boardId: session.boardId }];
+            return [{ ...session }];
           },
         ),
       },

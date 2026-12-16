@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { BoardInvitationDto } from "@janosik/shared";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/auth/request-attribution";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
+import { PolicyGate } from "@/common/write-policy";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { cancelInvitationMail } from "./invitation-mail";
 
@@ -36,6 +38,7 @@ export class InvitationsService {
     private readonly prisma: PrismaService,
     private readonly boardWrite: BoardWriteService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /** Pending, non-expired-board invitations of the caller, newest first. */
@@ -86,7 +89,9 @@ export class InvitationsService {
         const current = await tx.boardMember.findFirst({
           where: {
             id: invitation.id,
+            boardId: invitation.boardId,
             userId,
+            user: { disabledAt: null, emailVerifiedAt: { not: null } },
             acceptedAt: null,
             board: { deletedAt: null },
           },
@@ -119,6 +124,12 @@ export class InvitationsService {
             details: { userId, role: current.role },
           },
         });
+        await this.policy?.direct(tx, {
+          operation: "invitation.accept",
+          actorId: userId,
+          boardId: current.boardId,
+          invitationId: current.id,
+        });
         return true;
       },
       undefined,
@@ -150,31 +161,44 @@ export class InvitationsService {
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
   ): Promise<void> {
     const invitation = await this.findPending(userId, invitationId);
-    await this.boardWrite.run(invitation.boardId, async (tx) => {
-      const current = await tx.boardMember.findFirst({
-        where: {
-          id: invitation.id,
-          userId,
-          acceptedAt: null,
-          board: { deletedAt: null },
-        },
-      });
-      if (!current) throw new NotFoundException("Invitation not found");
-      await tx.boardMember.delete({ where: { id: invitation.id } });
-      await cancelInvitationMail(tx, userId, invitation.boardId);
-      await tx.activity.create({
-        data: {
-          boardId: invitation.boardId,
-          type: "member_invite_declined",
+    await this.boardWrite.run(
+      invitation.boardId,
+      async (tx) => {
+        const current = await tx.boardMember.findFirst({
+          where: {
+            id: invitation.id,
+            boardId: invitation.boardId,
+            userId,
+            user: { disabledAt: null },
+            acceptedAt: null,
+            board: { deletedAt: null },
+          },
+        });
+        if (!current) throw new NotFoundException("Invitation not found");
+        await tx.boardMember.delete({ where: { id: invitation.id } });
+        await cancelInvitationMail(tx, userId, invitation.boardId);
+        await tx.activity.create({
+          data: {
+            boardId: invitation.boardId,
+            type: "member_invite_declined",
+            actorId: userId,
+            actorType: attribution.actorType,
+            apiTokenId: attribution.apiTokenId,
+            agentSessionId: attribution.agentSessionId,
+            agentName: attribution.agentName,
+            details: { userId, role: current.role },
+          },
+        });
+        await this.policy?.direct(tx, {
+          operation: "invitation.decline",
           actorId: userId,
-          actorType: attribution.actorType,
-          apiTokenId: attribution.apiTokenId,
-          agentSessionId: attribution.agentSessionId,
-          agentName: attribution.agentName,
-          details: { userId, role: current.role },
-        },
-      });
-    });
+          boardId: current.boardId,
+          invitationId: current.id,
+        });
+      },
+      undefined,
+      { lockUserId: userId },
+    );
     noteFacts({ phase: "declined" });
     this.realtime.publishUser(userId, {
       type: "invitation.resolved",

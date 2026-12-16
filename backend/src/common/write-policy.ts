@@ -2,6 +2,7 @@ import { ConflictException, Module, type DynamicModule } from "@nestjs/common";
 import type {
   BoardCreation,
   Decision,
+  DirectIntent,
   NewAccount,
   ValidatedIntent,
   WritePolicy,
@@ -10,21 +11,42 @@ import type { Prisma } from "@prisma/client";
 import type { RuntimeHost } from "../runtime";
 import { withSqlPort } from "./transaction-bridge";
 
+/** A definitive policy refusal, distinct from an unavailable host. */
+export class WritePolicyDenied extends ConflictException {}
+
 export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
-      policy?.requires?.protocol !== 3 ||
+      policy?.requires?.protocol !== 4 ||
       policy.requires.boardCommands !== 1 ||
       policy.requires.provisioning !== 1 ||
+      policy.requires.directOperations !== 1 ||
       Object.keys(policy.requires).some(
-        (key) => !["protocol", "boardCommands", "provisioning"].includes(key),
+        (key) =>
+          ![
+            "protocol",
+            "boardCommands",
+            "provisioning",
+            "directOperations",
+          ].includes(key),
       ) ||
+      typeof policy.direct !== "function" ||
       typeof policy.provision !== "function" ||
       typeof policy.createBoards !== "function" ||
       typeof policy.check !== "function"
     ) {
       throw new Error("Incompatible write policy.");
     }
+  }
+
+  async direct(
+    tx: Prisma.TransactionClient,
+    intent: DirectIntent,
+  ): Promise<void> {
+    const decision = await withSqlPort(tx, (port) =>
+      this.policy.direct(port, Object.freeze(intent)),
+    );
+    this.assertAllowed(decision);
   }
 
   async provision(
@@ -67,7 +89,7 @@ export class PolicyGate {
         (!Number.isSafeInteger(decision.retryAfter) || decision.retryAfter < 0))
     )
       throw new Error("Invalid policy decision.");
-    throw new ConflictException({
+    throw new WritePolicyDenied({
       code: decision.code,
       retryable: false,
       message: "The write policy declined this operation.",

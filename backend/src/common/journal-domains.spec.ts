@@ -484,7 +484,7 @@ describe("verified domain history", () => {
       {
         setDeletedAt: jest
           .fn()
-          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(true)
           .mockRejectedValueOnce(new Error("not found")),
         prisma: {
           adminAuditLog: {

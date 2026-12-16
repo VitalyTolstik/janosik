@@ -1,24 +1,44 @@
-import { GoneException } from "@nestjs/common";
-import { PayloadTooLargeException } from "@nestjs/common";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import {
+  ConflictException,
+  GoneException,
+  PayloadTooLargeException,
+} from "@nestjs/common";
+import { mkdtemp, readdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PrismaService } from "@/common/prisma/prisma.service";
-import type { StorageService } from "@/attachments/storage.service";
+import { WritePolicyDenied } from "@/common/write-policy";
+import { isGuaranteedRollback } from "@/common/rollback-certainty";
+import { StorageService } from "@/attachments/storage.service";
 import type { AdminService } from "./admin.service";
 import { assertExportBundleSize, ExportsService } from "./exports.service";
 
+const pending = {
+  id: "exp-1",
+  userId: "u-1",
+  status: "pending",
+  requestedByUserId: "u-1",
+  requestedByAdminId: null,
+  expiresAt: new Date(Date.now() + 86_400_000),
+  createdAt: new Date(),
+};
+
 function makePrisma() {
-  return {
+  const prisma = {
+    $executeRaw: async () => 1,
+    $queryRaw: async () => [],
+    $transaction: (fn: (tx: PrismaService) => Promise<unknown>) => fn(prisma),
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ id: "u-1", disabledAt: null }),
+    },
     dataExport: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({ id: "exp-1", userId: "u-1", status: "pending" }),
+      findUnique: jest.fn().mockResolvedValue(pending),
       findMany: jest.fn().mockResolvedValue([]),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   } as unknown as PrismaService;
+  return prisma;
 }
 
 const storageMock = {
@@ -50,7 +70,7 @@ describe("ExportsService retry (TASK-148)", () => {
     await expect(
       service.build("exp-1", { attemptsMade: 0, attempts: 3 }),
     ).rejects.toThrow("db hiccup");
-    expect(prisma.dataExport.update).not.toHaveBeenCalled();
+    expect(prisma.dataExport.updateMany).not.toHaveBeenCalled();
   });
 
   it("settles on failed and rethrows on the final attempt", async () => {
@@ -60,9 +80,9 @@ describe("ExportsService retry (TASK-148)", () => {
     await expect(
       service.build("exp-1", { attemptsMade: 2, attempts: 3 }),
     ).rejects.toThrow("db hiccup");
-    expect(prisma.dataExport.update).toHaveBeenCalledWith({
-      where: { id: "exp-1" },
-      data: { status: "failed", error: "db hiccup" },
+    expect(prisma.dataExport.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "exp-1", status: "pending" }),
+      data: { status: "failed", error: "export_failed" },
     });
   });
 
@@ -71,9 +91,9 @@ describe("ExportsService retry (TASK-148)", () => {
     const service = new ExportsService(prisma, adminMock, storageMock);
 
     await expect(service.build("exp-1")).rejects.toThrow("db hiccup");
-    expect(prisma.dataExport.update).toHaveBeenCalledWith({
-      where: { id: "exp-1" },
-      data: { status: "failed", error: "db hiccup" },
+    expect(prisma.dataExport.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "exp-1", status: "pending" }),
+      data: { status: "failed", error: "export_failed" },
     });
   });
 
@@ -82,6 +102,19 @@ describe("ExportsService retry (TASK-148)", () => {
     expect(() => assertExportBundleSize(50 * 1024 * 1024 + 1)).toThrow(
       PayloadTooLargeException,
     );
+  });
+
+  it("masks a legacy error before the export reaches either HTTP surface", async () => {
+    const prisma = makePrisma();
+    (prisma.dataExport.findUnique as jest.Mock).mockResolvedValue({
+      ...pending,
+      status: "failed",
+      error: "EACCES: read /private/exports/example",
+    });
+    const service = new ExportsService(prisma, adminMock, storageMock);
+    await expect(service.row(pending.id)).resolves.toMatchObject({
+      error: "export_failed",
+    });
   });
 
   it("does not retry an oversized queued build", async () => {
@@ -94,9 +127,9 @@ describe("ExportsService retry (TASK-148)", () => {
     await expect(
       service.build("exp-1", { attemptsMade: 0, attempts: 3 }),
     ).resolves.toBe("job_failed");
-    expect(prisma.dataExport.update).toHaveBeenCalledWith({
-      where: { id: "exp-1" },
-      data: { status: "failed", error: "too large" },
+    expect(prisma.dataExport.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "exp-1", status: "pending" }),
+      data: { status: "failed", error: "payload_too_large" },
     });
   });
 
@@ -128,17 +161,258 @@ describe("ExportsService retry (TASK-148)", () => {
     expect(storageMock.remove).not.toHaveBeenCalled();
   });
 
+  it("never guesses the principal of a legacy job from its email", async () => {
+    const prisma = makePrisma();
+    (prisma.dataExport.findUnique as jest.Mock).mockResolvedValue({
+      ...pending,
+      requestedByUserId: null,
+      createdBy: "old@example.com",
+    });
+    const service = new ExportsService(prisma, adminMock, storageMock);
+    await expect(service.build(pending.id)).resolves.toBe("job_skipped");
+    expect(adminMock.buildUserBundle).not.toHaveBeenCalled();
+    expect(prisma.dataExport.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { error: new WritePolicyDenied("denied"), terminal: true },
+    { error: new ConflictException("other conflict"), terminal: false },
+    { error: new Error("offline"), terminal: false },
+  ])(
+    "discards only the export candidate when final policy fails ($error.message)",
+    async ({ error, terminal }) => {
+      const prisma = makePrisma();
+      const direct = jest
+        .fn()
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue(undefined);
+      (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
+        boardAccess: [],
+        filename: "new.json",
+        data: { ok: true },
+      });
+      (prisma.dataExport.findMany as jest.Mock).mockResolvedValue([
+        { id: "previous", storedName: "before.json" },
+      ]);
+      const dir = await mkdtemp(join(tmpdir(), "janosik-export-policy-"));
+      try {
+        await writeFile(join(dir, "before.json"), "{}");
+        const service = new ExportsService(
+          prisma,
+          adminMock,
+          new StorageService(dir),
+          undefined,
+          undefined,
+          { direct } as never,
+        );
+        await expect(service.build(pending.id)).rejects.toBe(error);
+        const intent = {
+          operation: "export.finish",
+          actorId: pending.userId,
+          userId: pending.userId,
+          exportId: pending.id,
+          status: "ready",
+        };
+        expect(direct).toHaveBeenNthCalledWith(1, prisma, intent);
+        expect(direct).toHaveBeenCalledTimes(terminal ? 2 : 1);
+        if (terminal)
+          expect(direct).toHaveBeenNthCalledWith(2, prisma, {
+            ...intent,
+            status: "failed",
+          });
+        // Retirement happens inside the rejected transaction. The database
+        // rolls it back, and the previous file is never removed on disk.
+        expect(prisma.dataExport.deleteMany).toHaveBeenCalledWith({
+          where: { id: { in: ["previous"] }, status: "ready" },
+        });
+        expect((await readdir(dir)).sort()).toEqual(["avatars", "before.json"]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("releases the reservation without building the bundle after access is revoked", async () => {
+    const prisma = makePrisma();
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+    const direct = jest.fn().mockResolvedValue(undefined);
+    const service = new ExportsService(
+      prisma,
+      adminMock,
+      storageMock,
+      undefined,
+      undefined,
+      { direct } as never,
+    );
+    await expect(service.build(pending.id)).resolves.toBe("job_skipped");
+    expect(adminMock.buildUserBundle).not.toHaveBeenCalled();
+    expect(direct).toHaveBeenCalledWith(prisma, {
+      operation: "export.finish",
+      actorId: pending.userId,
+      userId: pending.userId,
+      exportId: pending.id,
+      status: "failed",
+    });
+    expect(prisma.dataExport.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("reconciles an export COMMIT before removing its staged file", async () => {
+    const prisma = makePrisma();
+    const dir = await mkdtemp(join(tmpdir(), "janosik-export-lost-reply-"));
+    let ready: { storedName: string; status: string } | undefined;
+    (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
+      boardAccess: [],
+      filename: "new.json",
+      data: { ok: true },
+    });
+    (prisma.dataExport.findUnique as jest.Mock).mockImplementation(
+      async () => ({
+        ...pending,
+        ...ready,
+      }),
+    );
+    (prisma.dataExport.updateMany as jest.Mock).mockImplementation(
+      async ({ data }) => {
+        ready = data;
+        return { count: 1 };
+      },
+    );
+    let lost = false;
+    jest.spyOn(prisma, "$transaction").mockImplementation(async (fn) => {
+      const result = await fn(prisma);
+      if (ready && !lost) {
+        lost = true;
+        throw new Error("COMMIT reply lost");
+      }
+      return result;
+    });
+    try {
+      const service = new ExportsService(
+        prisma,
+        adminMock,
+        new StorageService(dir),
+      );
+      await expect(service.build(pending.id)).resolves.toBe("job_completed");
+      expect(lost).toBe(true);
+      expect(ready?.status).toBe("ready");
+      expect(await readdir(dir)).toContain(ready?.storedName);
+      await expect(service.build(pending.id)).resolves.toBe("job_skipped");
+      expect(prisma.dataExport.updateMany).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the candidate until a lost COMMIT can be verified", async () => {
+    const prisma = makePrisma();
+    const dir = await mkdtemp(join(tmpdir(), "janosik-export-offline-"));
+    (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
+      boardAccess: [],
+      filename: "new.json",
+      data: { ok: true },
+    });
+    let disconnected = false;
+    jest.spyOn(prisma, "$transaction").mockImplementation(async (fn) => {
+      if (disconnected) throw new Error("offline");
+      const result = await fn(prisma);
+      if ((prisma.dataExport.updateMany as jest.Mock).mock.calls.length) {
+        disconnected = true;
+        throw new Error("lost reply");
+      }
+      return result;
+    });
+    try {
+      const service = new ExportsService(
+        prisma,
+        adminMock,
+        new StorageService(dir),
+      );
+      const build = service.build(pending.id);
+      await expect(build).rejects.toThrow("verify");
+      await build.catch((error) =>
+        expect(isGuaranteedRollback(error)).toBe(false),
+      );
+      expect(prisma.dataExport.updateMany).toHaveBeenCalledTimes(1);
+      expect(
+        (await readdir(dir)).filter((name) => name.startsWith("export-")),
+      ).toHaveLength(1);
+      expect(prisma.dataExport.deleteMany).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("resumes a pending export on startup and falls back on queue failure", async () => {
+    const prisma = makePrisma();
+    (prisma.dataExport.findMany as jest.Mock).mockResolvedValueOnce([pending]);
+    const add = jest.fn().mockRejectedValue(new Error("offline"));
+    const service = new ExportsService(prisma, adminMock, storageMock, {
+      add,
+    } as never);
+    const build = jest
+      .spyOn(service, "build")
+      .mockResolvedValue("job_completed");
+    service.onModuleInit();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    service.onModuleDestroy();
+    expect(add).toHaveBeenCalledWith(
+      "export-user",
+      expect.objectContaining({
+        exportId: pending.id,
+        exportUserId: pending.userId,
+      }),
+      expect.objectContaining({ jobId: pending.id }),
+    );
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(build.mock.calls[0][0]).toBe(pending.id);
+  });
+
+  it("recovers a stranded export without restarting and stops polling on shutdown", async () => {
+    jest.useFakeTimers();
+    const prisma = makePrisma();
+    const findPending = prisma.dataExport.findMany as jest.Mock;
+    findPending.mockResolvedValueOnce([]).mockResolvedValue([pending]);
+    const service = new ExportsService(prisma, adminMock, storageMock);
+    const build = jest
+      .spyOn(service, "build")
+      .mockRejectedValueOnce(new Error("publication unavailable"))
+      .mockResolvedValue("job_completed");
+    const interval = 5 * 60_000;
+    try {
+      service.onModuleInit();
+      await jest.advanceTimersByTimeAsync(interval);
+      expect(findPending).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            status: "pending",
+            expiresAt: { gt: new Date() },
+            createdAt: { lte: new Date(Date.now() - interval) },
+          },
+        }),
+      );
+      expect(build).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(interval);
+      expect(build).toHaveBeenCalledTimes(2);
+      expect(build.mock.calls[1][0]).toBe(pending.id);
+      service.onModuleDestroy();
+      await jest.advanceTimersByTimeAsync(interval);
+      expect(findPending).toHaveBeenCalledTimes(3);
+    } finally {
+      service.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
   it("cleans only ready artifacts older than the one that just finished", async () => {
     const prisma = makePrisma();
     const createdAt = new Date("2026-11-10T00:00:00Z");
     (prisma.dataExport.findUnique as jest.Mock).mockResolvedValue({
-      id: "exp-1",
-      userId: "u-1",
-      status: "pending",
+      ...pending,
       createdAt,
     });
     (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
       email: "u@example.com",
+      boardAccess: [],
       generatedAt: 1,
       filename: "new.json",
       data: { ok: true },
@@ -151,14 +425,18 @@ describe("ExportsService retry (TASK-148)", () => {
     } as unknown as StorageService;
     const service = new ExportsService(prisma, adminMock, storage);
 
-    await service.build("exp-1");
-    expect(prisma.dataExport.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          createdAt: { lt: createdAt },
+    try {
+      await service.build("exp-1");
+      expect(prisma.dataExport.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            createdAt: { lt: createdAt },
+          }),
         }),
-      }),
-    );
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("records the skipped board count without copying export warnings into the journal", async () => {
@@ -166,6 +444,7 @@ describe("ExportsService retry (TASK-148)", () => {
     (prisma.dataExport.findMany as jest.Mock).mockResolvedValue([]);
     (adminMock.buildUserBundle as jest.Mock).mockResolvedValue({
       filename: "private.json",
+      boardAccess: [],
       data: { warnings: [{ boardId: "private", reason: "private reason" }] },
     });
     const dir = await mkdtemp(join(tmpdir(), "journal-export-"));
@@ -232,9 +511,13 @@ describe("ExportsService retry (TASK-148)", () => {
       attachmentPath: () => absPath,
     } as never);
 
-    await expect(service.download("exp-1")).rejects.toThrow(
-      PayloadTooLargeException,
-    );
+    try {
+      await expect(service.download("exp-1")).rejects.toThrow(
+        PayloadTooLargeException,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -248,6 +531,8 @@ it("does not pass the admin as a user to a legacy export worker", async () => {
     expiresAt: new Date(),
   };
   const prisma = {
+    adminUser: { findUnique: async () => ({ id: "operator" }) },
+    $queryRaw: async () => [],
     user: {
       findUnique: async () => ({ id: "owner", email: "owner@example.com" }),
     },
@@ -257,6 +542,7 @@ it("does not pass the admin as a user to a legacy export worker", async () => {
     dataExport: {
       findUnique: async () => row,
       findFirst: async () => null,
+      updateMany: async () => ({ count: 0 }),
       create: async () => row,
     },
     $executeRaw: jest.fn(),
@@ -264,14 +550,25 @@ it("does not pass the admin as a user to a legacy export worker", async () => {
       Array.isArray(query) ? Promise.all(query) : query(prisma),
   };
   const add = jest.fn().mockResolvedValue({});
+  const direct = jest.fn().mockResolvedValue(undefined);
   const service = new ExportsService(
     prisma as unknown as PrismaService,
     adminMock,
     storageMock,
     { add } as never,
+    undefined,
+    { direct } as never,
   );
   await service.request("owner", "admin@example.com", "operator");
+  expect(direct).toHaveBeenCalledWith(prisma, {
+    operation: "export.request",
+    actorId: "operator",
+    userId: row.userId,
+    exportId: row.id,
+    status: "pending",
+  });
   expect(add).toHaveBeenCalledTimes(1);
+  expect(add.mock.calls[0][2]).toMatchObject({ jobId: row.id });
   expect(add.mock.calls[0][1]).toMatchObject({
     exportUserId: "owner",
     exportAdminId: "operator",

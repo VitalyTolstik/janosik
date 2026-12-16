@@ -7,6 +7,7 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
 } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
@@ -32,9 +33,11 @@ import type { AuthPrincipal } from "@/auth/auth-principal";
 import { pauseGateFor } from "@/auth/agent-pause";
 import type { AgentPauseGate } from "@/auth/agent-pause";
 import { BoardWriteService } from "@/common/board-write.service";
+import { PolicyGate } from "@/common/write-policy";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import {
   beforeWrite,
+  isGuaranteedRollback,
   markGuaranteedRollback,
   rollbackOnThrow,
 } from "@/common/rollback-certainty";
@@ -129,6 +132,7 @@ export class ShareService {
     private readonly flags: FeatureFlagsService,
     private readonly boardWrite: BoardWriteService,
     private readonly storage: StorageService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /**
@@ -157,12 +161,13 @@ export class ShareService {
     // promise. Minting a link that can never resolve was the gap: gate the
     // creation path too, not only token resolution.
     await this.assertPublicSharingEnabled();
-    const board = await this.prisma.board.findFirst({
-      where: { id: boardId, deletedAt: null },
-      select: { id: true },
-    });
-    if (!board) {
-      throw beforeWrite(new NotFoundException("Board not found"));
+    // The standalone demo supplies a master email instead of a user ID.
+    if (this.policy && actorType === "admin") {
+      throw beforeWrite(
+        new ConflictException(
+          "Demo shares are unavailable with a write policy",
+        ),
+      );
     }
     const mode: BoardShareMode = dto.mode;
     const expiresAt =
@@ -193,13 +198,13 @@ export class ShareService {
       boardId,
       principal,
       attribution,
-      async (tx) =>
+      async (tx, copies) =>
         rollbackOnThrow(async () => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`board-shares:${boardId}`}, 0))`;
           await this.assertShareCapacity(tx, boardId, mode);
           const snapshot =
             mode === "snapshot"
-              ? await this.captureSnapshot(tx, boardId, data)
+              ? await this.captureSnapshot(tx, boardId, data, copies)
               : undefined;
           const created = await tx.boardShare.create({
             data: { ...data, ...snapshot },
@@ -217,7 +222,6 @@ export class ShareService {
           return created;
         }),
       { action: "share.create", approvalApplied },
-      mode === "snapshot",
     );
     noteFacts({ change: "created" });
     this.noteShare(row, "destination");
@@ -253,6 +257,17 @@ export class ShareService {
           views: share.views,
         },
       },
+    });
+    // Revocation and cleanup must work when the policy is unavailable.
+    // Capacity is derived from unrevoked, unexpired rows under the board lock.
+    if (action === "revoked" || action === "deleted") return;
+    await this.policy?.direct(tx, {
+      operation: action === "created" ? "share.create" : "share.update",
+      actorId,
+      apiTokenId: attribution.apiTokenId,
+      boardId,
+      shareId: share.id,
+      kind: share.mode as BoardShareMode,
     });
   }
 
@@ -320,13 +335,18 @@ export class ShareService {
       boardId,
       principal,
       attribution,
-      async (tx) =>
+      async (tx, copies) =>
         rollbackOnThrow(async () => {
           const source = await tx.boardShare.findUniqueOrThrow({
-            where: { id: shareId },
+            where: { id: shareId, boardId },
             select: { includeComments: true, includeAttachments: true },
           });
-          const snapshot = await this.captureSnapshot(tx, boardId, source);
+          const snapshot = await this.captureSnapshot(
+            tx,
+            boardId,
+            source,
+            copies,
+          );
           // Remove the previous capture in the same transaction before inserting
           // rows whose source IDs can be present in both captures.
           await tx.boardShareSnapshotComment.deleteMany({ where: { shareId } });
@@ -348,7 +368,6 @@ export class ShareService {
           return current;
         }),
       { action: "share.update", approvalApplied },
-      true,
     );
     noteFacts({ change: "updated" });
     this.noteShare(updated, "destination");
@@ -365,6 +384,7 @@ export class ShareService {
     approvalApplied = false,
   ): Promise<BoardShareDto> {
     const row = await this.requireShare(shareId);
+    const boardId = this.boardIdOf(row);
     const data: Prisma.BoardShareUpdateInput = {};
     if (dto.title !== undefined) {
       data.title = dto.title?.trim() || null;
@@ -375,56 +395,61 @@ export class ShareService {
     if (dto.includeAttachments !== undefined) {
       data.includeAttachments = dto.includeAttachments;
     }
-    if (dto.expiresAt !== undefined) {
-      data.expiresAt = this.parseExpiry(dto.expiresAt);
-    }
-    const updated = await this.lifecycleTransaction(
-      row.boardId,
+    const expiresAt =
+      dto.expiresAt === undefined ? undefined : this.parseExpiry(dto.expiresAt);
+    if (expiresAt !== undefined) data.expiresAt = expiresAt;
+    const { updated, changed } = await this.lifecycleTransaction(
+      boardId,
       principal,
       attribution,
       async (tx) =>
         rollbackOnThrow(async () => {
-          if (row.boardId) {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`board-shares:${row.boardId}`}, 0))`;
-            const current = await tx.boardShare.findUniqueOrThrow({
-              where: { id: row.id },
-              select: { mode: true, revokedAt: true, expiresAt: true },
-            });
-            if (
-              dto.expiresAt !== undefined &&
-              !current.revokedAt &&
-              current.expiresAt &&
-              current.expiresAt <= new Date()
-            ) {
-              await this.assertShareCapacity(
-                tx,
-                row.boardId,
-                current.mode as BoardShareMode,
-              );
-            }
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`board-shares:${boardId}`}, 0))`;
+          const previous = await tx.boardShare.findUniqueOrThrow({
+            where: { id: row.id, boardId },
+            select: SHARE_METADATA_SELECT,
+          });
+          if (
+            (data.title === undefined || data.title === previous.title) &&
+            (data.includeComments === undefined ||
+              data.includeComments === previous.includeComments) &&
+            (data.includeAttachments === undefined ||
+              data.includeAttachments === previous.includeAttachments) &&
+            (expiresAt === undefined ||
+              expiresAt?.getTime() === previous.expiresAt?.getTime())
+          )
+            return { updated: previous, changed: false };
+          if (
+            expiresAt !== undefined &&
+            !previous.revokedAt &&
+            previous.expiresAt &&
+            previous.expiresAt <= new Date()
+          ) {
+            await this.assertShareCapacity(
+              tx,
+              boardId,
+              previous.mode as BoardShareMode,
+            );
           }
           const current = await tx.boardShare.update({
             where: { id: row.id },
             data,
             select: SHARE_METADATA_SELECT,
           });
-          if (row.boardId) {
-            await this.auditShare(
-              tx,
-              current,
-              row.boardId,
-              actorId,
-              "user",
-              "updated",
-              attribution,
-            );
-          }
-          return current;
+          await this.auditShare(
+            tx,
+            current,
+            boardId,
+            actorId,
+            "user",
+            "updated",
+            attribution,
+          );
+          return { updated: current, changed: true };
         }),
       { action: "share.update", approvalApplied },
-      row.mode === "snapshot",
     );
-    noteFacts({ change: "updated" });
+    noteFacts({ change: changed ? "updated" : "unchanged" });
     this.noteShare(updated, "destination");
     return this.toDto(updated);
   }
@@ -438,36 +463,37 @@ export class ShareService {
     approvalApplied = false,
   ): Promise<BoardShareDto> {
     const row = await this.requireShare(shareId);
-    const updated = await this.lifecycleTransaction(
-      row.boardId,
+    const boardId = this.boardIdOf(row);
+    const { updated, changed } = await this.lifecycleTransaction(
+      boardId,
       principal,
       attribution,
       async (tx) =>
         rollbackOnThrow(async () => {
-          const changed = await tx.boardShare.updateMany({
-            where: { id: row.id, revokedAt: null },
+          const { count } = await tx.boardShare.updateMany({
+            where: { id: row.id, boardId, revokedAt: null },
             data: { revokedAt: new Date() },
           });
           const current = await tx.boardShare.findUniqueOrThrow({
             where: { id: row.id },
             select: SHARE_METADATA_SELECT,
           });
-          if (changed.count && row.boardId)
+          if (count)
             await this.auditShare(
               tx,
               current,
-              row.boardId,
+              boardId,
               actorId,
               "user",
               "revoked",
               attribution,
             );
-          return current;
+          return { updated: current, changed: count > 0 };
         }),
       { action: "share.revoke", approvalApplied },
     );
     noteFacts({
-      change: row.revokedAt ? "unchanged" : "updated",
+      change: changed ? "updated" : "unchanged",
       phase: "revoked",
     });
     this.noteShare(updated, "destination");
@@ -515,29 +541,41 @@ export class ShareService {
     noteFacts({ change: "deleted" });
   }
 
-  private lifecycleTransaction<T>(
-    boardId: string | null,
+  private async lifecycleTransaction<T>(
+    boardId: string,
     principal: AuthPrincipal | undefined,
     attribution: RequestAttribution,
-    work: (tx: Prisma.TransactionClient) => Promise<T>,
+    work: (tx: Prisma.TransactionClient, copies: string[]) => Promise<T>,
     lifecycle?: AgentPauseGate["lifecycle"],
-    lockBoard = false,
   ): Promise<T> {
-    if (principal?.via === "pat") {
-      if (!boardId)
-        throw new Error(
-          "Board write service is required for PAT lifecycle operations",
-        );
-      return this.boardWrite.run(
+    // The same lock rechecks human and token membership, including live links.
+    const copies: string[] = [];
+    const discard = async () => {
+      for (const name of copies.splice(0)) {
+        await this.storage.remove(this.storage.attachmentPath(name));
+      }
+    };
+    try {
+      return await this.boardWrite.run(
         boardId,
-        work,
+        async (tx) => {
+          // A retry starts only after the previous attempt rolled back.
+          if (copies.length) await discard();
+          const board = await tx.board.findFirst({
+            where: { id: boardId, deletedAt: null },
+            select: { id: true },
+          });
+          if (!board)
+            throw beforeWrite(new NotFoundException("Board not found"));
+          return work(tx, copies);
+        },
         pauseGateFor(principal, attribution.agentSessionId, lifecycle),
       );
+    } catch (error) {
+      // A lost COMMIT reply is ambiguous. Leave such files to the orphan sweep.
+      if (isGuaranteedRollback(error)) await discard();
+      throw error;
     }
-    if (lockBoard && boardId) {
-      return this.boardWrite.run(boardId, work);
-    }
-    return this.prisma.$transaction(work);
   }
 
   private noteShare(
@@ -905,6 +943,7 @@ export class ShareService {
       includeComments?: boolean;
       includeAttachments?: boolean;
     },
+    copies: string[],
   ) {
     const { board, seq } = await this.boards.getAggregateWithSeq(boardId, tx);
     const envelope = JSON.parse(
@@ -920,7 +959,7 @@ export class ShareService {
       ? await this.captureComments(tx, cardIds)
       : [];
     const blobs = flags.includeAttachments
-      ? await this.captureAttachments(tx, cardIds)
+      ? await this.captureAttachments(tx, cardIds, copies)
       : [];
     return {
       snapshot: payload as unknown as Prisma.InputJsonValue,
@@ -975,6 +1014,7 @@ export class ShareService {
   private async captureAttachments(
     tx: Prisma.TransactionClient,
     cardIds: string[],
+    copies: string[],
   ): Promise<Prisma.BoardShareSnapshotBlobCreateManyShareInput[]> {
     if (cardIds.length === 0) return [];
     // Lock the source rows while copying so transcode cannot replace the selected
@@ -999,6 +1039,8 @@ export class ShareService {
     }
     const attachments: Prisma.BoardShareSnapshotBlobCreateManyShareInput[] = [];
     for (const row of rows) {
+      const storedName = await this.storage.copyForSnapshot(row.storedName);
+      copies.push(storedName);
       attachments.push({
         attachmentId: row.id,
         cardId: row.cardId,
@@ -1006,7 +1048,7 @@ export class ShareService {
         metadata: toPublicAttachment(
           toAttachmentDto(row),
         ) as unknown as Prisma.InputJsonValue,
-        storedName: await this.storage.copyForSnapshot(row.storedName),
+        storedName,
         isInline: row.isInline,
       });
     }
