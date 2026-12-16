@@ -991,7 +991,7 @@ describe("ApiTokenService", () => {
 
       const pending = cached.authenticate("raw-token");
       await Promise.resolve();
-      cache.invalidatePat("token-1");
+      cache.invalidatePat({ tokenId: "token-1" });
       release?.(stored());
       await expect(pending).resolves.toMatchObject({ tokenId: "token-1" });
 
@@ -1066,6 +1066,7 @@ describe("ApiTokenService", () => {
       await cached.revoke("user-1", "token-1");
       expect(bus.publishInvalidation).toHaveBeenCalledWith({
         kind: "pat",
+        closeStreamsFor: "user-1",
         tokenId: "token-1",
       });
 

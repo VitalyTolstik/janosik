@@ -79,7 +79,7 @@ export class AccountDeletionService {
     );
     // Post-commit only: the token rows and `disabledAt` are visible now, so a
     // concurrent read cannot refill the cache with the pre-deletion snapshot.
-    this.hotPathCache.invalidatePat();
+    this.hotPathCache.invalidatePat({ closeStreamsFor: userId });
     return result;
   }
 
@@ -89,8 +89,8 @@ export class AccountDeletionService {
    * Calling it from inside that transaction would let a concurrent read refill
    * the cache before the disable/revoke rows commit.
    */
-  invalidatePatCache(): void {
-    this.hotPathCache.invalidatePat();
+  invalidatePatCache(userId: string): void {
+    this.hotPathCache.invalidatePat({ closeStreamsFor: userId });
   }
 
   /**
@@ -801,7 +801,7 @@ export class AccountDeletionService {
 
     // The account row and every token are gone; drop cached resolutions now
     // so no replica serves the erased user for the rest of the window.
-    this.hotPathCache.invalidatePat();
+    this.hotPathCache.invalidatePat({ closeStreamsFor: userId });
     try {
       await auditWrite("audit", () =>
         this.prisma.securityAuditLog.create({

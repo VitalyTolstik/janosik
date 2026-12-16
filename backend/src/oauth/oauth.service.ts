@@ -385,7 +385,7 @@ export class OAuthService {
     });
     // The old credentials were wiped and every PAT revoked atomically; drop
     // cached resolutions before the OAuth response can be used.
-    this.hotPathCache.invalidatePat();
+    this.hotPathCache.invalidatePat({ closeStreamsFor: userId });
     this.logger.warn({ event: "oauth_unverified_account_claimed" });
     await this.securityAudit.record({
       userId,

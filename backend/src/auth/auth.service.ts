@@ -410,7 +410,7 @@ export class AuthService {
       affected: revokedTokenIds.length,
     });
     for (const id of revokedTokenIds) noteEntity("token", id, "target");
-    this.hotPathCache.invalidatePat();
+    this.hotPathCache.invalidatePat({ closeStreamsFor: candidate.userId });
     await this.securityAudit.record({
       userId: candidate.userId,
       actorId: candidate.userId,
@@ -642,7 +642,7 @@ export class AuthService {
     });
     noteEntity("user", userId, "target");
     noteFacts({ change: "updated", affected: revokedTokenIds.length });
-    this.hotPathCache.invalidatePat();
+    this.hotPathCache.invalidatePat({ closeStreamsFor: userId });
     await this.securityAudit.record({
       userId,
       actorId: userId,

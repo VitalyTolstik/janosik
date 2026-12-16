@@ -181,7 +181,7 @@ describe("HotPathCacheService (TASK-200.5)", () => {
     cache.rememberFlag("realtime_sse", flag());
     cache.rememberFlag("public_shares", flag({ key: "public_shares" }));
 
-    cache.invalidatePat("token-1");
+    cache.invalidatePat({ tokenId: "token-1" });
     cache.invalidateFlags("realtime_sse");
 
     expect(cache.getPat("hash-1")).toBeUndefined();
@@ -256,7 +256,7 @@ describe("HotPathCacheService (TASK-200.5)", () => {
     const oldEpoch = cache.epochs.pat;
 
     const pending = cache.singleFlight("pat:hash", oldEpoch, staleLoader);
-    cache.invalidatePat("token-1");
+    cache.invalidatePat({ tokenId: "token-1" });
     const freshEpoch = cache.epochs.pat;
     expect(freshEpoch).toBeGreaterThan(oldEpoch);
 
