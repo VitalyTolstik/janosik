@@ -98,8 +98,11 @@ and `backend/.env.local` first. The migration script uses the shell and
 override the shell. Stop if the test URL is missing, any test URLs disagree
 or a file changes the mode. Either process could use the app database.
 
-Install [Playwright Chromium](e2e/README.md) for the browser tests. Run these
-checks from the repository root.
+Start with tests for the modules you changed. Pull requests run
+[fast checks and CodeQL](scripts/ci/README.md#pull-requests). The full
+suite runs nightly, on demand and before publication. For a local full
+run, install [Playwright Chromium](e2e/README.md) and run these checks
+from the repository root.
 
 ```bash
 npm run lint
@@ -127,9 +130,9 @@ Other workspaces have their own checks (`npm run openapi:check`,
   `src/locales/ru` in the same commit.
 - **Design tokens:** never hard-code colours; use the variables in
   `src/index.css`.
-- **Tests:** UI tests are Vitest + React Testing Library. Browser end-to-end
-  tests for single-user flows are intentionally out of scope; the backend e2e
-  suite is Jest + Supertest against a real PostgreSQL test database.
+- **Tests:** Use Vitest and React Testing Library for UI behavior, Jest and
+  Supertest with isolated PostgreSQL for API behavior, and Playwright for
+  browser flows that exercise the integrated application.
 
 ## Reporting bugs and proposing changes
 

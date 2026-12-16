@@ -2,100 +2,42 @@ name: CI
 
 on:
   push:
-    branches: [main]
     tags: ["v*", "mcp-v*"]
-  pull_request:
   schedule:
     - cron: "20 2 * * *"
   workflow_dispatch:
     inputs:
-      nightly_e2e:
-        description: Run the full browser suite with zero retries and the separate quarantine lane
-        type: boolean
-        default: false
-      demo_fixture_integration:
-        description: Run demo fixture integration tests on a dedicated PostgreSQL service
+      render_video:
+        description: Render marketing clips in addition to the complete test suite
         type: boolean
         default: false
 
-# One run per ref: a new push cancels the previous, still-running check.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.nightly_e2e) && 'nightly' || 'checks' }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
-# Least privilege — the workflow only reads the repository.
 permissions:
   contents: read
 
+# Keep failures reproducible. Quarantined cases run in a separate job.
 env:
-  E2E_NIGHTLY: ${{ (github.event_name == 'schedule' || inputs.nightly_e2e) && '1' || '0' }}
+  E2E_NIGHTLY: "1"
 
 jobs:
-  ci-scope:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
-      video_changed: ${{ steps.classify.outputs.video_changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: github.event_name == 'pull_request'
-        with:
-          node-version: 24
-      - name: Classify changes
-        id: classify
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          docs_only=false
-          if [[ "$EVENT" == pull_request && -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
-            if ! git diff --quiet "$BASE" HEAD -- video/; then
-              echo "video_changed=true" >> "$GITHUB_OUTPUT"
-            fi
-            # Run the classifier from the trusted base, including on fork PRs.
-            # Missing history, a missing classifier or an error keeps full CI.
-            if git show "$BASE:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs" &&
-              git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changed-files"; then
-              docs_only=$(node "$RUNNER_TEMP/docs-only.mjs" < "$RUNNER_TEMP/changed-files") || docs_only=false
-            fi
-          fi
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
-          if [[ "$docs_only" == true ]]; then
-            echo "Documentation-only PR. Running product static checks and OpenAPI contracts." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Running the full CI pipeline." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
   verify:
     if: always()
-    needs: [ci-scope, verify-static, verify-ui, verify-backend]
+    needs: [verify-static, verify-ui, verify-backend]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require all verify jobs to succeed
+      - name: Require complete, successful results
         env:
-          DOCS_ONLY: ${{ needs.ci-scope.outputs.docs_only }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e --arg docs "$DOCS_ONLY" '
-            .["ci-scope"].result == "success" and
-            (if $docs == "true" then
-                .["verify-static"].result == "success" and
-                .["verify-ui"].result == "skipped" and
-                .["verify-backend"].result == "skipped"
-              else
-                all(.[]; .result == "success")
-              end)
-          ' <<< "$NEEDS"
+          jq -e 'length == 3 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   verify-static:
-    needs: ci-scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -106,7 +48,6 @@ jobs:
           cache: npm
 
       - name: Check release version
-        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: |
@@ -121,32 +62,34 @@ jobs:
         run: npm run docs:export -- "$RUNNER_TEMP/docs-snapshot"
 
       - name: Check film sources, chapter timings and captions
-        run: npm run test:film -w video
+        run: |
+          npm run typecheck -w video
+          npm run test:film -w video
+
+      - name: Test brand assets and type-check browser scenarios
+        run: |
+          npm test -w brand
+          npm run typecheck -w e2e
 
       - name: Log journal tests
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: node --test log-journal/*.test.mjs
 
       - name: Shared tests (with coverage gate)
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run test:coverage -w shared
 
       # `npm run build -w ui` runs `tsc -b` first (which also type-checks
       # `shared/`), so a dedicated typecheck step would duplicate the work.
       - name: Build (ui)
-        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           UI_BASE: /app/
         run: npm run build -w ui
 
       - name: Package the UI with a build-only API address
-        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           VITE_API_URL: https://unused.invalid/api
         run: npm run pack:library -w ui
 
       - name: Check the standalone app and a clean UI consumer in Chromium
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: |
           bash scripts/ci/install-chromium.sh
           npm run test:library -w ui
@@ -163,7 +106,6 @@ jobs:
       # the interpolation and the token-free service before the Docker job
       # builds the image.
       - name: Validate compose config (MCP gateway profile)
-        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
           POSTGRES_USER: janosik
@@ -174,23 +116,21 @@ jobs:
       # The MCP server: type-check, unit tests and a bundle, so a broken
       # tool schema fails the build before it reaches `npx @janosik/mcp`.
       - name: MCP server typecheck
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run typecheck -w mcp
 
       - name: MCP server tests
-        if: needs.ci-scope.outputs.docs_only != 'true'
         env:
           JOURNAL_COVERAGE_DIR: ${{ runner.temp }}/journal-mcp
         run: npm run test -w mcp
 
       - name: Summarize journal coverage (mcp)
-        if: always() && needs.ci-scope.outputs.docs_only != 'true'
+        if: always()
         env:
           JOURNAL_COVERAGE_DIR: ${{ runner.temp }}/journal-mcp
         run: node scripts/ci/journal-report.mjs mcp
 
       - name: Publish journal coverage (mcp)
-        if: always() && needs.ci-scope.outputs.docs_only != 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journal-mcp
@@ -199,23 +139,18 @@ jobs:
           retention-days: 7
 
       - name: Build (MCP server)
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run build -w mcp
 
       - name: Lint (ESLint)
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run lint
 
       - name: Format (Prettier)
         run: npm run format:check
 
       - name: Bundle budget (size-limit)
-        if: needs.ci-scope.outputs.docs_only != 'true'
         run: npm run size -w ui
 
   verify-ui:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -232,8 +167,6 @@ jobs:
         run: npm run test:coverage -w ui
 
   verify-backend:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -324,8 +257,6 @@ jobs:
   # renders the single-node and 1/3-replica Compose shapes and runs nginx -t
   # and caddy validate, then verifies HTTP and UDP on isolated loopback.
   deploy-config:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -342,7 +273,6 @@ jobs:
 
   demo-fixture-integration:
     name: demo:fixture:integration
-    if: github.event_name == 'workflow_dispatch' && inputs.demo_fixture_integration
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -379,13 +309,8 @@ jobs:
           TASK176_TEST_DATABASE_URL: postgresql://task176_ci:task176_ci@127.0.0.1:5433/janosik_task176_demo
         run: npm run demo:fixture:test
 
-  # TASK-166.12: an independent security/contract lane. It is deliberately
-  # not part of `verify`/`browser-e2e`: the new backend suite uses its own
-  # database name and the browser half uses dedicated ports, so it can run
-  # beside the other lanes without sharing state.
+  # Run access checks on an isolated database and browser stack.
   security-contract:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     services:
@@ -443,29 +368,18 @@ jobs:
 
   browser-e2e:
     if: always()
-    needs: [ci-scope, browser-e2e-shard, browser-e2e-no-mail]
+    needs: [browser-e2e-shard, browser-e2e-no-mail]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require all browser jobs to succeed
+      - name: Require complete, successful results
         env:
-          DOCS_ONLY: ${{ needs.ci-scope.outputs.docs_only }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e --arg docs "$DOCS_ONLY" '
-            .["ci-scope"].result == "success" and
-            (if $docs == "true" then
-                .["browser-e2e-shard"].result == "skipped" and
-                .["browser-e2e-no-mail"].result == "skipped"
-              else
-                .["browser-e2e-shard"].result == "success" and
-                .["browser-e2e-no-mail"].result == "success"
-              end)
-          ' <<< "$NEEDS"
+          jq -e 'length == 2 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   browser-e2e-quarantine:
-    if: github.event_name == 'schedule' || inputs.nightly_e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -514,8 +428,6 @@ jobs:
           if-no-files-found: ignore
 
   browser-e2e-shard:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -588,8 +500,6 @@ jobs:
           if-no-files-found: ignore
 
   browser-e2e-no-mail:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     # Cold cache now includes the per-lane image build; keep headroom above
     # the old 10m budget.
@@ -638,29 +548,18 @@ jobs:
   # destructive and must never touch the app run above.
   browser-e2e-admin:
     if: always()
-    needs: [ci-scope, browser-e2e-admin-core, browser-e2e-admin-global]
+    needs: [browser-e2e-admin-core, browser-e2e-admin-global]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require all admin browser jobs to succeed
+      - name: Require complete, successful results
         env:
-          DOCS_ONLY: ${{ needs.ci-scope.outputs.docs_only }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e --arg docs "$DOCS_ONLY" '
-            .["ci-scope"].result == "success" and
-            (if $docs == "true" then
-                .["browser-e2e-admin-core"].result == "skipped" and
-                .["browser-e2e-admin-global"].result == "skipped"
-              else
-                all(.[]; .result == "success")
-              end)
-          ' <<< "$NEEDS"
+          jq -e 'length == 2 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   browser-e2e-admin-core:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -715,8 +614,6 @@ jobs:
           if-no-files-found: ignore
 
   browser-e2e-admin-global:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -759,14 +656,9 @@ jobs:
             e2e/test-results-admin-global-email/
           if-no-files-found: ignore
 
-  # Render changed video sources on PRs, on demand and on product tags. The
-  # standalone website imports approved exports separately.
+  # The standalone website imports approved exports separately.
   video:
-    needs: ci-scope
-    if: >-
-      (github.event_name == 'pull_request' && needs.ci-scope.outputs.video_changed == 'true') ||
-      (github.event_name == 'workflow_dispatch' && !inputs.nightly_e2e) ||
-      startsWith(github.ref, 'refs/tags/v')
+    if: inputs.render_video || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -796,10 +688,8 @@ jobs:
 
   # Publish the self-host image to GitHub Container Registry on a version tag
   # (TASK-38b). Without published images a self-hoster must build from source.
-  # Exercise each image on native hardware on PRs and before a release.
+  # Exercise the app and MCP gateway on both native architectures.
   docker:
-    needs: ci-scope
-    if: needs.ci-scope.outputs.docs_only != 'true' && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v'))
     strategy:
       fail-fast: false
       matrix:
@@ -897,50 +787,80 @@ jobs:
           test "$size" -lt $((400 * 1024 * 1024))
       - name: Smoke test self-host installation
         run: bash scripts/self-host-smoke.sh
-      - name: Set up Node for the HTTP load driver
-        if: matrix.arch == 'amd64' && github.event_name == 'pull_request'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+
+  full-report:
+    if: always()
+    needs:
+      - verify-static
+      - verify-ui
+      - verify-backend
+      - deploy-config
+      - demo-fixture-integration
+      - security-contract
+      - browser-e2e-quarantine
+      - browser-e2e-shard
+      - browser-e2e-no-mail
+      - browser-e2e-admin-core
+      - browser-e2e-admin-global
+      - docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Exercise one disposable board with 50 agents
-        if: matrix.arch == 'amd64' && github.event_name == 'pull_request'
+      - name: Summarize the full run
         env:
-          REFERENCE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          out="$RUNNER_TEMP/capacity"
-          bash scripts/perf/build-reference.sh "$REFERENCE_SHA"
-          JANOSIK_IMAGE=janosik-perf-reference JANOSIK_TAG="$REFERENCE_SHA" \
-            bash scripts/perf/run-disposable.sh pr "$out/reference"
-          bash scripts/perf/run-disposable.sh pr "$out"
-          node scripts/perf/check-capacity.mjs pr "$out/pr.json" "$out/reference/pr.json"
-      - name: Save PR load measurements
-        if: always() && matrix.arch == 'amd64' && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: perf-pr
-          path: ${{ runner.temp }}/capacity/
-          retention-days: 7
-          if-no-files-found: ignore
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/full-report.mjs
+
+  # Only tag pushes reach these jobs. Scheduled performance tests run separately.
+  release-perf:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/perf-nightly.yml
+
+  release-codeql:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
 
   publish-images:
     needs:
-      [
-        verify,
-        browser-e2e,
-        browser-e2e-admin,
-        security-contract,
-        deploy-config,
-        docker,
-      ]
+      - verify
+      - browser-e2e
+      - browser-e2e-admin
+      - browser-e2e-quarantine
+      - security-contract
+      - deploy-config
+      - demo-fixture-integration
+      - docker
+      - release-perf
+      - release-codeql
     if: >-
       github.event_name == 'push' &&
       startsWith(github.ref, 'refs/tags/v') &&
       needs.verify.result == 'success' &&
       needs.browser-e2e.result == 'success' &&
       needs.browser-e2e-admin.result == 'success' &&
+      needs.browser-e2e-quarantine.result == 'success' &&
       needs.security-contract.result == 'success' &&
       needs.deploy-config.result == 'success' &&
-      needs.docker.result == 'success'
+      needs.demo-fixture-integration.result == 'success' &&
+      needs.docker.result == 'success' &&
+      needs.release-perf.result == 'success' &&
+      needs.release-codeql.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -1069,15 +989,29 @@ jobs:
   # token to leak. Never publish a build the suite rejected (`needs`).
   mcp-publish:
     needs:
-      [verify, browser-e2e, browser-e2e-admin, security-contract, deploy-config]
+      - verify
+      - browser-e2e
+      - browser-e2e-admin
+      - browser-e2e-quarantine
+      - security-contract
+      - deploy-config
+      - demo-fixture-integration
+      - docker
+      - release-perf
+      - release-codeql
     if: >-
       github.event_name == 'push' &&
       startsWith(github.ref, 'refs/tags/mcp-v') &&
       needs.verify.result == 'success' &&
       needs.browser-e2e.result == 'success' &&
       needs.browser-e2e-admin.result == 'success' &&
+      needs.browser-e2e-quarantine.result == 'success' &&
       needs.security-contract.result == 'success' &&
-      needs.deploy-config.result == 'success'
+      needs.deploy-config.result == 'success' &&
+      needs.demo-fixture-integration.result == 'success' &&
+      needs.docker.result == 'success' &&
+      needs.release-perf.result == 'success' &&
+      needs.release-codeql.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

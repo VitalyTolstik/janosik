@@ -1,0 +1,290 @@
+name: Fast checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      docs_only: ${{ steps.plan.outputs.docs_only }}
+      ui: ${{ steps.plan.outputs.ui }}
+      ui_all: ${{ steps.plan.outputs.ui_all }}
+      security: ${{ steps.plan.outputs.security }}
+      cards: ${{ steps.plan.outputs.cards }}
+      migrations: ${{ steps.plan.outputs.migrations }}
+      shared: ${{ steps.plan.outputs.shared }}
+      consumer: ${{ steps.plan.outputs.consumer }}
+      deploy: ${{ steps.plan.outputs.deploy }}
+      video: ${{ steps.plan.outputs.video }}
+      mcp_build: ${{ steps.plan.outputs.mcp_build }}
+      extended: ${{ steps.plan.outputs.extended }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Plan checks from the trusted PR base
+        id: plan
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$(git rev-parse --verify --quiet HEAD^1)" == "$BASE" ]] &&
+            git cat-file -e "$BASE:scripts/ci/fast-scope.mjs" 2>/dev/null; then
+            git show "$BASE:scripts/ci/fast-scope.mjs" > "$RUNNER_TEMP/fast-scope.mjs"
+            git diff --no-renames --name-only -z "$BASE" HEAD -- |
+              node "$RUNNER_TEMP/fast-scope.mjs" >> "$GITHUB_OUTPUT"
+          else
+            # The first PR has no classifier on its base. Never run one from the PR head.
+            echo "Missing base classifier or history. Running all fast lanes."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            for key in ui ui_all security cards migrations shared consumer deploy video mcp_build extended; do
+              echo "$key=true" >> "$GITHUB_OUTPUT"
+            done
+          fi
+
+  # Start immediately. A push to main only repeats the small integration checks.
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - &cached-node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - &install
+        run: npm ci
+      - name: Check release, workflow and quarantine contracts
+        run: |
+          node --test scripts/ci/*.test.mjs scripts/check-release-version.test.mjs e2e/quarantine.test.mjs
+          node scripts/check-release-version.mjs
+      - name: Export documentation and validate the API contract
+        run: |
+          npm run docs:export -- "$RUNNER_TEMP/docs-snapshot"
+          npm run openapi:check
+          npm run openapi:test
+      - name: Lint and check formatting
+        if: github.event_name == 'pull_request'
+        run: |
+          npm run lint
+          npm run format:check
+
+  types:
+    needs: scope
+    if: &code needs.scope.outputs.docs_only == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - name: Type-check UI, shared, brand, MCP and Playwright
+        run: |
+          npx tsc -b ui
+          npm run typecheck -w mcp
+          npm run typecheck -w e2e
+      - name: Type-check the video workspace and verify film contracts
+        if: needs.scope.outputs.video == 'true'
+        run: |
+          npm run typecheck -w video
+          npm run test:film -w video
+
+  backend:
+    needs: scope
+    if: *code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - run: npm run prisma:generate -w backend
+      - run: npm run typecheck -w backend
+      - run: npm run test:unit -w backend
+        env:
+          DATABASE_URL: postgresql://localhost:5433/janosik_test
+          JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
+
+  packages:
+    needs: scope
+    if: *code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - name: Test shared, brand, journal and MCP
+        run: |
+          npm test -w shared
+          npm test -w brand
+          node --test log-journal/*.test.mjs
+          npm test -w mcp
+      - name: Build the MCP package
+        if: needs.scope.outputs.mcp_build == 'true'
+        run: npm run build -w mcp
+
+  ui:
+    needs: scope
+    if: needs.scope.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - name: Test affected UI modules and changed tests
+        env: &selection
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SCOPE: ${{ toJSON(needs.scope.outputs) }}
+        run: node scripts/ci/fast-tests.mjs ui
+
+  api:
+    needs: scope
+    if: >-
+      needs.scope.outputs.security == 'true' || needs.scope.outputs.cards == 'true' ||
+      needs.scope.outputs.migrations == 'true' || needs.scope.outputs.shared == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: janosik
+          POSTGRES_PASSWORD: janosik
+          POSTGRES_DB: janosik_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U janosik -d janosik_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://janosik:janosik@localhost:5433/janosik_test
+      TEST_DATABASE_URL: postgresql://janosik:janosik@localhost:5433/janosik_test
+      TASK1806_TEST_REDIS_URL: redis://localhost:6379
+      JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - run: npm run prisma:generate -w backend
+      - name: Check indexes and migrate empty and populated databases
+        if: needs.scope.outputs.migrations == 'true'
+        run: |
+          npm run test:db-indexes -w backend
+          npm run test:migration:command-log -w backend
+      - name: Test the agent control and approval contracts
+        if: needs.scope.outputs.security == 'true'
+        run: npm run test:security -w backend
+      - name: Test selected API contracts and changed test files
+        env: *selection
+        run: node scripts/ci/fast-tests.mjs api
+
+  consumer:
+    needs: scope
+    if: needs.scope.outputs.consumer == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - run: npm run prisma:generate -w backend
+      - name: Verify the SDK and server packages in isolation
+        run: npm run test:consumer
+
+  deploy:
+    needs: scope
+    if: needs.scope.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - *node
+      - name: Validate installation, Compose profiles and proxies
+        env:
+          JWT_SECRET: 00000000000000000000000000000000000000000000000000000000000000ff
+          POSTGRES_USER: janosik
+          POSTGRES_PASSWORD: janosik
+          POSTGRES_DB: janosik
+        run: |
+          bash scripts/install-public.test.sh
+          docker compose --profile mcp config > /dev/null
+          docker pull nginx:1.27-alpine
+          docker pull caddy:2-alpine
+          docker pull node:24-alpine
+          node --test scripts/deploy/scale.test.mjs
+
+  build:
+    needs: scope
+    if: needs.scope.outputs.extended == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *cached-node
+      - *install
+      - name: Verify production builds and UI bundle size
+        env:
+          UI_BASE: /app/
+        run: |
+          npm run build:backend
+          npm run build -w ui
+          npm run size -w ui
+
+  pr-fast:
+    if: always()
+    needs:
+      [
+        scope,
+        static,
+        types,
+        backend,
+        packages,
+        ui,
+        api,
+        consumer,
+        deploy,
+        build,
+      ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - *checkout
+      - *node
+      - name: Require each planned check to pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/fast-result.mjs

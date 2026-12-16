@@ -85,7 +85,7 @@ This is not classic N+1, but it is query amplification: ~30–40 statements per 
 | `docs/PERF-CAPACITY.md` | 5k board = 3.37 MB / 128 ms; 10k = 6.75 MB / 263 ms; 10 concurrent opens = 809 MB / 1,479 MB RSS; 5 writers at 10k = 3.4 cmd/s, p95 13.9 s | Single board; no agent transport; no rate limits |
 | `docs/PERF-25K-INVESTIGATION.md` | Full architectural analysis: full aggregate per command is bottleneck #1, reducer + full-board diff #2, position rewrite #3; recommends read model, aggregate-revision cache, compression/ETag, no-op detection | Planning/estimate beyond 10k; not a 500-agent benchmark; no MCP swarm |
 | `~/.janosik-dev/load/LOAD-REPORT.md` (outside repo) | Mixed load: p95 4–10 s at 200–400 VUs on one board; combined run collapses mixed RPS 258→53 and SSE fan-out p95 to 20 s; DB 44 MB with Command 15 MB; queries sub-ms | Same-host generators; pre-presence-fix SSE OOM at 3,000; no MCP concurrency |
-| `.github/workflows/ci.yml` | Correctness, security, build, browser e2e, UI bundle budget | **No load/perf gate at all**; CI runs on 4-core GitHub runners and never simulates agents |
+| `.github/workflows/ci.yml` | Correctness, security, build, browser e2e, UI bundle budget | The original investigation predates the [capacity checks](#74-ci-gates). |
 
 **Bottom line from the evidence:** Janosik has good unit-cost measurements and a strong correctness story, but **no measurement of the actual agent workload** (concurrent MCP sessions, wait-for-work polling, board-wide CAS retries, 500 agents on one or many boards). The rest of this report extrapolates from the unit costs and identifies what must be measured first.
 
@@ -406,10 +406,18 @@ These are deliberately conservative. The single-board 500-agent profile assumes 
 
 ### 7.4 CI gates
 
-- Keep the existing UI `size-limit` gate (`.github/workflows/ci.yml:132-133`).
-- Add a **nightly** perf job on a dedicated runner: S2 with 100 agents/1 board and 500 agents/20 boards, fail on >20% regression in p95 or actions/s versus a stored baseline.
-- Add a PR smoke: 50 agents/1 board for 2 minutes, fail on 5xx/429 > 1% or p95 > 2× baseline.
-- Do not run the full 500-agent suite on every PR; GitHub-hosted runners are noisy and would create false regressions.
+The [capacity workflow](../.github/workflows/perf-nightly.yml) runs nightly,
+on demand and before release. Ordinary PRs skip these load tests.
+
+- The 50-agent profile measures one board for two minutes against the latest
+  successful nightly on a different commit. A manual run can supply a base SHA.
+  The all-request p95 limit is 2× the control.
+- The 100-agent single-board and 500-agent 20-board profiles use a fixed
+  revision and a 1.2× p95 limit.
+- Both sides of every comparison must complete work without transport failures
+  and keep combined 5xx and 429 responses at or below 1%. See the
+  [measurement procedure](../scripts/perf/README.md#nightly-and-release-checks).
+- Full [CI](../.github/workflows/ci.yml) also checks the UI bundle budget.
 
 ---
 
@@ -469,7 +477,7 @@ These are deliberately conservative. The single-board 500-agent profile assumes 
 | 32 | No worker_threads/Piscina in the repo | grep over `backend/src`, `mcp/src`, `ui/src`, `shared/src` |
 | 33 | Argon2 only on login/registration; ffmpeg is a child process; uploads stream to disk | `backend/src/auth/auth.service.ts:211,368,569`; `backend/src/attachments/media.service.ts:272`; `docs/PERF-BASELINE.md:218-234` |
 | 34 | Exports are BullMQ-queued or inline only under 1,000 rows | `backend/src/admin/exports.service.ts:30-47` |
-| 35 | No Prometheus metrics, no event-loop metrics, no perf CI gate | grep over `backend/src` and `package.json`; `.github/workflows/ci.yml:24-133` |
+| 35 | Original snapshot lacked Prometheus metrics, event-loop metrics and a performance gate | `backend/src` and `package.json` at `30d1fb13`. The [current workflow](../.github/workflows/perf-nightly.yml) exercises three agent profiles. |
 | 36 | Agent buckets are in-process/per-node; effective limits multiply with replicas | `backend/src/common/rate-limit.ts:13-16`; `backend/src/common/agent-rate-limit.interceptor.ts:27-100` |
 | 37 | WSL dev box: 7,941 MB total / 2,266 used; API 123 MB, Astro 400 MB, Vite 108 MB, Vitest 415 MB, Docker 261 MB | `free -m` and `ps` on 2026-11-22 |
 | 38 | `Watch` polls the activity feed every 3 s; notifications poll every 30 s | `ui/src/components/board/WatchView.tsx:27,310-323`; `ui/src/components/NotificationsBell.tsx:88-111` |
@@ -521,7 +529,7 @@ These are deliberately conservative. The single-board 500-agent profile assumes 
 
 1. Finish aggregate-revision cache and targeted write loads; add append fast path/gap positions if MOVE/ADD still miss budgets.
 2. Partition or split the command log; cap stored description diffs; shorten agent retention if audit allows; add vacuum/bloat dashboards.
-3. Add the nightly perf job and PR smoke gate; document SLOs and capacity per host size.
+3. Use the nightly measurements to document SLOs and capacity per host size.
 4. Certify: 500 agents / 20 boards, 1,000 agents / 50 boards, 100 agents / 1 board, 500 agents / 1 board at slow cadence, 3,000 SSE.
 5. Decide on SSE gateway/Go only if measurements still show it as the top cost.
 

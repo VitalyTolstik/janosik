@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -44,9 +38,14 @@ const common = [
   "browser-e2e-admin",
   "security-contract",
   "deploy-config",
+  "demo-fixture-integration",
+  "browser-e2e-quarantine",
+  "docker",
+  "release-perf",
+  "release-codeql",
 ];
 for (const [name, tag, required] of [
-  ["publish-images", "v", [...common, "docker"]],
+  ["publish-images", "v", common],
   ["publish", "v", ["publish-images"]],
   ["mcp-publish", "mcp-v", common],
 ]) {
@@ -81,92 +80,64 @@ for (const [name, tag, required] of [
   });
 }
 
-test("scope uses the PR base during and after extraction, never the head classifier", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "janosik-scope-"));
-  t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  const git = (...args) =>
-    execFileSync("git", args, {
-      cwd,
-      env: { PATH: env.PATH, HOME: cwd },
-      encoding: "utf8",
-    }).trim();
-  const write = (file, contents) => writeFileSync(join(cwd, file), contents);
-  const commit = () => {
-    git("add", ".");
-    git(
-      "-c",
-      "user.name=CI",
-      "-c",
-      "user.email=ci@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "-qm",
-      "change",
+test("the full suite runs only at night, on demand and on release tags", () => {
+  assert.deepEqual(Object.keys(workflow.on).sort(), [
+    "push",
+    "schedule",
+    "workflow_dispatch",
+  ]);
+  assert.deepEqual(workflow.on.push, { tags: ["v*", "mcp-v*"] });
+  assert.deepEqual(workflow.on.schedule, [{ cron: "20 2 * * *" }]);
+  assert.match(workflow.concurrency.group, /github\.event_name/);
+  assert.equal(workflow.concurrency["cancel-in-progress"], false);
+  assert.equal(workflow.env.E2E_NIGHTLY, "1");
+  for (const id of jobs["full-report"].needs) {
+    assert.ok(jobs[id], id);
+    assert.equal(jobs[id].if, undefined, id);
+  }
+  assert.equal(jobs["full-report"].if, "always()");
+  assert.deepEqual(
+    jobs["browser-e2e-shard"].strategy.matrix.shard,
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+  assert.deepEqual(
+    jobs["browser-e2e-admin-core"].strategy.matrix.shard,
+    [1, 2],
+  );
+  assert.deepEqual(
+    jobs.docker.strategy.matrix.include.map(({ arch }) => arch),
+    ["amd64", "arm64"],
+  );
+  assert.equal(
+    jobs["release-perf"].uses,
+    "./.github/workflows/perf-nightly.yml",
+  );
+  assert.equal(jobs["release-codeql"].uses, "./.github/workflows/codeql.yml");
+  for (const job of ["release-perf", "release-codeql"]) {
+    assert.equal(jobs[job].if, "github.event_name == 'push'");
+  }
+});
+
+test("full aggregate checks wait for every lane and fail on incomplete results", () => {
+  for (const [id, expected] of [
+    ["verify", ["verify-static", "verify-ui", "verify-backend"]],
+    ["browser-e2e", ["browser-e2e-shard", "browser-e2e-no-mail"]],
+    [
+      "browser-e2e-admin",
+      ["browser-e2e-admin-core", "browser-e2e-admin-global"],
+    ],
+  ]) {
+    const job = jobs[id];
+    assert.deepEqual(job.needs, expected);
+    assert.equal(job.if, "always()");
+    assert.ok(
+      job.steps.some((step) =>
+        step.run?.includes('all(.[]; .result == "success")'),
+      ),
     );
-  };
-  const classify = (event) => {
-    write("output", "");
-    execFileSync(
-      "bash",
-      [
-        "-eo",
-        "pipefail",
-        "-c",
-        jobs["ci-scope"].steps.find((step) => step.id === "classify").run,
-      ],
-      {
-        cwd,
-        env: {
-          PATH: env.PATH,
-          EVENT: event,
-          BASE: git("rev-parse", "HEAD^1"),
-          RUNNER_TEMP: join(cwd, ".git"),
-          GITHUB_OUTPUT: join(cwd, "output"),
-          GITHUB_STEP_SUMMARY: join(cwd, ".git", "summary"),
-        },
-      },
-    );
-    const output = readFileSync(join(cwd, "output"), "utf8").trim();
-    rmSync(join(cwd, "output"));
-    return output;
-  };
-  git("init", "-q");
-  for (const dir of ["scripts/ci", "site/src/content/docs", "docs"])
-    mkdirSync(join(cwd, dir), { recursive: true });
-  const classifier = readFileSync(
-    new URL("./docs-only.mjs", import.meta.url),
-    "utf8",
-  );
-  write(
-    "scripts/ci/docs-only.mjs",
-    classifier.replace("^docs", "^(?:docs|site\\/src\\/content\\/docs)"),
-  );
-  write("site/src/content/docs/faq.md", "old site");
-  commit();
-  git("rm", "-q", "site/src/content/docs/faq.md");
-  write("scripts/ci/docs-only.mjs", classifier);
-  commit();
-  assert.equal(classify("pull_request"), "docs_only=false");
-  write("docs/manual.md", "product manual");
-  commit();
-  assert.equal(classify("pull_request"), "docs_only=true");
-  for (const event of ["push", "schedule", "workflow_dispatch"])
-    assert.equal(classify(event), "docs_only=false");
-  mkdirSync(join(cwd, "video"));
-  write("video/render-film.mjs", "render change");
-  commit();
-  assert.equal(classify("pull_request"), "video_changed=true\ndocs_only=false");
-  assert.equal(classify("push"), "docs_only=false");
-  assert.equal(jobs.video.needs, "ci-scope");
-  assert.match(
-    jobs.video.if,
-    /needs\.ci-scope\.outputs\.video_changed == 'true'/u,
-  );
-  write("index.ts", "product change");
-  write("scripts/ci/docs-only.mjs", 'console.log("true");');
-  commit();
-  assert.equal(classify("pull_request"), "docs_only=false");
+    for (const dependency of expected)
+      assert.ok(jobs["full-report"].needs.includes(dependency));
+  }
 });
 
 test("stable releases alone move the latest image tag", (t) => {
@@ -192,20 +163,10 @@ test("stable releases alone move the latest image tag", (t) => {
   }
 });
 
-test("PR load reuses the amd64 build and real nightly runs alongside mock contracts", () => {
-  const pr = jobs.docker.steps.find(({ run }) =>
-    run?.includes("run-disposable.sh pr "),
+test("load tests run separately from the native Docker smoke tests", () => {
+  assert.ok(
+    jobs.docker.steps.every(({ run }) => !run?.includes("run-disposable.sh")),
   );
-  assert.equal(
-    pr?.if,
-    "matrix.arch == 'amd64' && github.event_name == 'pull_request'",
-  );
-  assert.equal(
-    pr.env.REFERENCE_SHA,
-    "${{ github.event.pull_request.base.sha }}",
-  );
-  assert.match(pr.run, /build-reference\.sh/);
-  assert.match(pr.run, /check-capacity\.mjs pr .*reference\/pr\.json/);
   const perf = parse(
     readFileSync(
       new URL("../../.github/workflows/perf-nightly.yml", import.meta.url),
@@ -213,6 +174,7 @@ test("PR load reuses the amd64 build and real nightly runs alongside mock contra
     ),
   );
   assert.ok(perf.on.schedule.length);
+  assert.ok("workflow_call" in perf.on);
   assert.equal(perf.permissions.contents, "read");
   assert.ok(perf.jobs["mock-smoke"]);
   const real = perf.jobs["real-api"];

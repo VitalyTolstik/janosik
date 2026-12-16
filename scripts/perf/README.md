@@ -44,7 +44,7 @@ and `JANOSIK_TAG` to choose a different **local** image.
 | SSE5K | 5,000 SSE | 1 | 1 | 5 min ramp, 10 min hold |
 | F | 500 reads | 1 | 1,000 | one simultaneous burst |
 
-The PR and A–D profiles use S2 with `--card-intents --no-burst`. First
+The `pr` and A–D profiles use S2 with `--card-intents --no-burst`. First
 requests are spread over one cadence. The driver selects work from the
 board, reads the card context before each claim and move, then sends a
 card version precondition like the MCP client. The original S2 command
@@ -60,14 +60,13 @@ with file descriptor limits above 5,000 for the API and load generator. These se
 specific to the single test account. Leave production limits unchanged.
 The HTTP test measures neither MCP transport latency nor distinct human users.
 
-An amd64 PR reuses the already built Docker image. The real nightly job
-runs C and A on a separate runner alongside the existing mock checks. Incomplete
-runs, transport failures, zero cycles or more than 1% combined 5xx and 429
-fail the gate. The p95 limits are 2× the reference for PRs and 1.2× for
-nightly. CI builds the PR base commit or the nightly revision recorded in
-`baselines.json`, then measures each control and candidate on the same runner
-with the same driver and fresh data. Both runs must pass the non-latency
-checks. The artifact includes both reports. For example, run
+The [capacity workflow](#nightly-and-release-checks) runs C, A and `pr`
+on one amd64 runner. The name `pr` identifies the 50-agent profile. Opening or
+updating a pull request does not trigger a load test. Each pair uses the same
+driver and fresh data for both images. Incomplete runs, transport failures,
+zero cycles or more than 1% combined 5xx and 429 fail the gate for either
+image. The candidate's all-request p95 must stay within 2× the reference for
+`pr` and 1.2× for C and A. To check a pair of downloaded reports, run
 `node scripts/perf/check-capacity.mjs pr pr.json reference/pr.json`.
 The checked-in timings are local examples for runs without a control file.
 Compare only matching profiles. Refresh references from repeated
@@ -537,8 +536,8 @@ scripts/perf/
 
 ## What is intentionally not run here
 
-- No real 100/500/1,000-agent baseline is executed by the test suite. PR tests
-  use the in-process or out-of-process mock and a 1–2 process MCP smoke only.
+- `npm run perf:test` uses mocks and small fixtures. Real HTTP measurements
+  run in the separate `real-api` job.
 - No Docker, Playwright, browser, or UI metrics. Human UI work belongs in a
   separate lane (docs/PERF-AGENT-SCALE.md §7.2).
 - No heavy MCP swarm in CI. `--driver mcp` can spawn N processes, but the
@@ -547,10 +546,30 @@ scripts/perf/
   for the 200.2 endpoint; on a 404 it falls back to the full board (and the
   fallback read is counted).
 
-## Nightly CI
+## Nightly and release checks
 
-[`.github/workflows/perf-nightly.yml`](../../.github/workflows/perf-nightly.yml)
-runs `perf:lint`, `perf:test`, `perf:smoke` and `perf:mcp-smoke` on a manual
-dispatch or nightly schedule. A separate job builds the same revision and
-compares C and A against the recorded HTTP references. Both jobs use
-generated fixtures and upload their own results.
+[`perf-nightly.yml`](../../.github/workflows/perf-nightly.yml) runs at
+03:00 UTC, on manual dispatch and when release CI calls it for a `v*` or
+`mcp-v*` tag. The workflow builds local images and publishes no packages
+or images. Release CI waits for these checks on the tagged commit.
+
+- `mock-smoke` runs `perf:lint`, `perf:test`, `perf:smoke` and `perf:mcp-smoke`.
+- `real-api` builds the candidate once. C and A use the fixed revision in
+  [baselines.json](baselines.json). For 50 agents, the workflow selects
+  the newest successful scheduled run on the default branch with a different
+  commit. Manual and release runs never advance that baseline. If there is no
+  distinct scheduled revision, the initial control is the fixed revision.
+  A history lookup error or a self-comparison fails the job.
+
+To compare a candidate with a specific PR base, run the workflow on the
+candidate branch and pass the base commit's full SHA. Omitting `base_sha`
+uses the nightly selection rules.
+
+```bash
+gh workflow run perf-nightly.yml --ref "$candidate_branch" -f base_sha="$base_sha"
+```
+
+The job summary lists the candidate and both control revisions. Download
+`perf-real-api` for the HTTP measurements, including `pr.json`,
+`reference/pr.json` and `reference/pr.sha`. The mock job uploads
+`perf-smoke-results` separately.

@@ -58,10 +58,13 @@ uploads and verified backups. The [local journal](local-log-journal.md)
 defaults to ten files of 100 MiB. Its rotation does not bound PostgreSQL
 history. Monitor those volumes separately.
 
-The comparison uses all-request p95, with a 2× PR threshold and a 1.2×
-nightly threshold. CI runs both images sequentially on one runner, using the
-PR base commit or the fixed nightly revision as a control. Regression limits and target latency answer different
-questions. A passing comparison can still miss a product target. Repeat
+The [capacity checks](../scripts/perf/README.md#nightly-and-release-checks)
+run nightly, on demand and before publication. CI measures both images
+sequentially on the same runner. The 50-agent profile (`pr`) permits up to
+2× the all-request p95 of the latest successful nightly on a different commit.
+A manual run can select the exact PR base instead. Profiles C and A permit
+1.2× the p95 of the fixed reference. Regression limits and target latency
+answer different questions. A passing comparison can still miss a product target. Repeat
 measurements on the relevant GitHub runners before treating them as stable.
 For a release decision use a separate generator host, fixed resources, real
 quota settings, an MCP workload, database metrics and timed SSE delivery.
