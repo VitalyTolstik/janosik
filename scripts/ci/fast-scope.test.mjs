@@ -83,6 +83,13 @@ test("scopes direct changes without scheduling unrelated work", () => {
     "security",
   );
   expectScope(["sdk/src/write-intent.ts"], "consumer", "security");
+  for (const path of [
+    "scripts/kit/archive.mjs",
+    "scripts/pack-kit.mjs",
+    "tests/kit/run.mjs",
+  ]) {
+    expectScope([path], "consumer", "security");
+  }
   expectScope(["mcp/src/client.ts"], "mcp_build");
   expectScope(["deploy/nginx.conf"], "deploy");
   expectScope(["install.sh"], "deploy", "extended");

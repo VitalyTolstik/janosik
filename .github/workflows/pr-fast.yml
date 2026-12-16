@@ -222,6 +222,7 @@ jobs:
       - *cached-node
       - *install
       - run: npm run prisma:generate -w backend
+      - run: npm run test:kit:unit
       - name: Verify the SDK and server packages in isolation
         run: npm run test:consumer
 

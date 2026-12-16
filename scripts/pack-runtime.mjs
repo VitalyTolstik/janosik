@@ -99,6 +99,8 @@ async function build(stage) {
   }
   await rm(join(dist, "main.js"));
   await rm(join(dist, "scripts"), { recursive: true, force: true });
+  // Used only by the issue key backfill script, outside the server entry point.
+  await rm(join(dist, "cards/backfill-cli-args.js"));
 
   // Shared is compiled into the runtime. Never resolve a workspace from npm.
   const { packages } = await readManifest("package-lock.json");

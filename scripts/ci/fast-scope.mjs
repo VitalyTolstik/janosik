@@ -129,6 +129,9 @@ const rules = [
     [
       "sdk/",
       "tests/consumer/",
+      "tests/kit/",
+      "scripts/kit/",
+      "scripts/pack-kit.mjs",
       "backend/src/runtime.ts",
       "backend/src/main.ts",
       "backend/src/bootstrap.ts",

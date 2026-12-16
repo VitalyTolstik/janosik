@@ -1,31 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  cp,
-  glob,
-  lstat,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { glob, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { copyInput } from "./copy-input.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const read = async (file) => JSON.parse(await readFile(file, "utf8"));
 
-async function copyInput(file, target) {
-  assert.ok(
-    (await lstat(file)).isFile() && (await realpath(file)) === file,
-    "Expected a regular file: " + file,
-  );
-  await cp(file, target);
-}
-
-async function prepare(directory) {
+async function prepare(directory, kit) {
   const product = await read(join(root, "package.json"));
   const lock = await read(join(root, "package-lock.json"));
   const version = (name) => lock.packages["node_modules/" + name].version;
@@ -49,7 +33,7 @@ async function prepare(directory) {
   await copyInput(join(root, "package-lock.json"), lockfile);
   for (const archive of ["sdk.tgz", "runtime.tgz"]) {
     await copyInput(
-      join(root, ".artifacts/runtime", archive),
+      join(kit ? kit.archives : join(root, ".artifacts/runtime"), archive),
       join(directory, archive),
     );
   }
@@ -88,7 +72,7 @@ async function prepare(directory) {
         entry.resolved,
         manifest.dependencies[path.slice("node_modules/".length)],
       );
-      assert.equal(entry.version, product.version);
+      assert.equal(entry.version, kit ? kit.version : product.version);
       assert.ok(entry.integrity);
     } else {
       assert.ok(
@@ -123,7 +107,7 @@ async function prepare(directory) {
   ]) {
     await copyInput(join(import.meta.dirname, file), join(directory, file));
   }
-  const prisma = join(root, "backend/prisma");
+  const prisma = join(kit ? kit.ops : root, "backend/prisma");
   const inputs = [
     "schema.prisma",
     "migrations/migration_lock.toml",
@@ -132,28 +116,53 @@ async function prepare(directory) {
   for await (const file of glob(inputs, { cwd: prisma })) {
     await copyInput(join(prisma, file), join(directory, "prisma", file));
   }
-}
-
-const directory = await mkdtemp(join(tmpdir(), "janosik-consumer-"));
-const project = "consumer-" + randomUUID();
-const compose = (...args) =>
-  execFileSync(
-    "docker",
-    ["compose", "-f", "compose.yaml", "-p", project, ...args],
-    { cwd: directory, stdio: "inherit" },
-  );
-
-try {
-  assert.ok(
-    !directory.startsWith(root + sep),
-    "Use a temporary directory outside the repository",
-  );
-  await prepare(directory);
-  try {
-    compose("up", "--build", "--exit-code-from", "consumer");
-  } finally {
-    compose("down", "--volumes", "--rmi", "local");
+  if (kit) {
+    const fixtures = join(import.meta.dirname, "../kit");
+    await copyInput(
+      join(fixtures, "compose.yaml"),
+      join(directory, "kit.yaml"),
+    );
+    await copyInput(
+      join(fixtures, "operations.mjs"),
+      join(directory, "fixture/operations.mjs"),
+    );
+    for (const input of [
+      "backend/scripts/admin-cli.cjs",
+      "log-journal/*.mjs",
+      "shared/src/journal-*.json",
+    ]) {
+      for await (const file of glob(input, { cwd: kit.ops })) {
+        await copyInput(join(kit.ops, file), join(directory, "fixture", file));
+      }
+    }
   }
-} finally {
-  await rm(directory, { recursive: true, force: true });
 }
+
+export async function runConsumer(kit) {
+  const directory = await mkdtemp(join(tmpdir(), "janosik-consumer-"));
+  const project = "consumer-" + randomUUID();
+  const files = ["-f", "compose.yaml"];
+  if (kit) files.push("-f", "kit.yaml");
+  const compose = (...args) =>
+    execFileSync("docker", ["compose", ...files, "-p", project, ...args], {
+      cwd: directory,
+      stdio: "inherit",
+    });
+
+  try {
+    assert.ok(
+      !directory.startsWith(root + sep),
+      "Use a temporary directory outside the repository",
+    );
+    await prepare(directory, kit);
+    try {
+      compose("up", "--build", "--exit-code-from", "consumer");
+    } finally {
+      compose("down", "--volumes", "--rmi", "local");
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) await runConsumer();
