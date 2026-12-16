@@ -1,6 +1,6 @@
 # Janosik
 
-<a href="https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-en.mp4">
+<a href="https://www.youtube.com/watch?v=XFWTuXAjcTQ">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/night.webp">
   <img src="./.github/readme/day.webp" alt="Janosik. Agents do the work. You make the call. Watch the 25-second demo." width="100%">
@@ -19,7 +19,7 @@
 
 When an agent says a task is done, what did it actually check? In Janosik, the answer stays on the card. Your team can see who took the task, what passed and which change still needs a decision.
 
-[Download the demo (25 seconds, 4K MP4, 33 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-en.mp4). Follow `RW-001` on a board that requires approval before an agent can move a card to **Done**.
+[Watch the demo on YouTube (25 seconds)](https://www.youtube.com/watch?v=XFWTuXAjcTQ). Follow `RW-001` on a board that requires approval before an agent can move a card to **Done**.
 
 - `00:00` The agent claims the task and records two sign-up checks.
 - `00:06` It proposes moving one card from Code review to Done.
@@ -30,9 +30,9 @@ When an agent says a task is done, what did it actually check? In Janosik, the a
 
 Open **Board settings → Agents & automation**. You can let an agent edit a card, require approval to finish it and block deletion entirely.
 
-[![Your board. Your rules. Watch how the board blocks a deletion.](./docs/guide/media/janosik-rules.webp)](https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-rules.mp4)
+[![Your board. Your rules. Watch how the board blocks a deletion.](./docs/guide/media/janosik-rules.webp)](https://www.youtube.com/watch?v=GfoJ2cgMJcs)
 
-[Download the approval demo (20 seconds, 4K MP4, 31 MiB)](https://raw.githubusercontent.com/VitalyTolstik/janosik/main/docs/guide/media/janosik-rules.mp4)
+[Watch the approval demo on YouTube (20 seconds)](https://www.youtube.com/watch?v=GfoJ2cgMJcs)
 
 Here’s how we configured the demo board for `RW-001` with **Trusted CI** off.
 
