@@ -1,4 +1,6 @@
 import { ConflictException } from "@nestjs/common";
+import { CommandsService } from "@/commands/commands.service";
+import { translateException } from "@/common/api-error";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import { isGuaranteedRollback } from "@/common/rollback-certainty";
 import { invitationMailId } from "@/invitations/invitation-mail";
@@ -53,6 +55,7 @@ describe("BoardsService.listBoards", () => {
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick: jest.fn() } as never,
+      {} as never,
     );
     const summaries = await service.listBoards("u1");
 
@@ -98,6 +101,7 @@ describe("BoardsService.inviteMember — reviving a pending invite", () => {
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick: jest.fn() } as never,
+      {} as never,
     );
     return { service, update };
   }
@@ -276,6 +280,7 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick } as never,
+      {} as never,
     );
     return { service, deleteMany, createMany, update, kick };
   }
@@ -427,6 +432,7 @@ describe("BoardsService.updateMember — invitation mail (INBOX-10)", () => {
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick } as never,
+      {} as never,
     );
     return { service, deleteMany, createMany, kick };
   }
@@ -530,6 +536,7 @@ describe("BoardsService.leaveBoard (TASK-177.2)", () => {
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick: jest.fn() } as never,
+      {} as never,
     );
     return { service, remove, activity, realtime, count };
   }
@@ -618,10 +625,18 @@ describe("BoardsService.leaveBoard (TASK-177.2)", () => {
   });
 });
 
-describe("BoardsService.createBoard — membership lock", () => {
-  it("takes the user-membership lock before inserting the owner membership", async () => {
+describe("BoardsService.createBoard — transaction locks", () => {
+  function setup() {
     const order: string[] = [];
+    // Let the real starter writer reach PAT plan classification. No command
+    // persistence is needed to observe all authorization reads.
+    const stop = new Error("Reached command classification");
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{}]),
+      apiToken: {
+        findUnique: jest.fn().mockResolvedValue({ revokedAt: null }),
+      },
+      agentSession: { findUnique: jest.fn().mockResolvedValue(null) },
       $executeRaw: jest.fn(async (...args: unknown[]) => {
         order.push(`lock:${String(args[1])}`);
         return 1;
@@ -635,6 +650,8 @@ describe("BoardsService.createBoard — membership lock", () => {
       },
       board: {
         create: jest.fn().mockResolvedValue({ id: "board-1" }),
+        findUnique: jest.fn().mockResolvedValue({ agentsPausedAt: null }),
+        findFirst: jest.fn().mockRejectedValue(stop),
       },
       boardCardKeyNamespace: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -652,19 +669,72 @@ describe("BoardsService.createBoard — membership lock", () => {
         fn(tx),
       ),
     } as unknown as PrismaService;
-    const service = new BoardsService(
+    const commands = new CommandsService(
       prisma,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
+    );
+    const policy = { createBoards: jest.fn() };
+    const service = new BoardsService(
+      prisma,
+      {} as never,
+      {} as never,
+      { notifyLimitExceeded: jest.fn() } as never,
+      {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick: jest.fn() } as never,
+      commands,
+      policy as never,
     );
     jest
       .spyOn(service, "getAggregate")
       .mockResolvedValue({ id: "board-1" } as never);
+    return { service, order, tx, policy, stop };
+  }
 
+  it("checks a starter PAT once before the board policy and command plan", async () => {
+    const { service, tx, policy, stop } = setup();
+    await expect(
+      service.createBoard(
+        "user-1",
+        { title: "Board", template: "starter" },
+        {
+          via: "pat",
+          apiTokenId: "pat-1",
+        },
+      ),
+    ).rejects.toBe(stop);
+    expect(
+      tx.$queryRaw.mock.calls.filter(([, id]) => id === "pat-1"),
+    ).toHaveLength(1);
+    expect(tx.apiToken.findUnique).toHaveBeenCalledTimes(1);
+    expect(tx.board.findUnique).toHaveBeenCalledTimes(1);
+    expect(policy.createBoards).toHaveBeenCalledTimes(1);
+    expect(tx.board.findUnique.mock.invocationCallOrder[0]).toBeLessThan(
+      policy.createBoards.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("rejects an unrelated agent session before the board policy", async () => {
+    const { service, policy } = setup();
+    await expect(
+      service.createBoard(
+        "user-1",
+        { title: "Board", template: "starter" },
+        {
+          via: "pat",
+          apiTokenId: "pat-1",
+          agentSessionId: "old-session",
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: "agent_session_invalid" } });
+    expect(policy.createBoards).not.toHaveBeenCalled();
+  });
+
+  it("takes the user-membership lock before inserting the owner membership", async () => {
+    const { service, tx, order } = setup();
     await service.createBoard("user-1", { title: "Board" });
 
     // Prefix reservation takes the global key-namespace lock before the
@@ -686,7 +756,7 @@ describe("BoardsService.createBoard — membership lock", () => {
 });
 
 describe("BoardsService.createBoard — L24 rollback proof", () => {
-  it("marks a write-transaction P2028 as a guaranteed rollback", async () => {
+  function setupTimeout() {
     const timeout = Object.assign(
       new Error("Transaction already closed after timeout"),
       { code: "P2028" },
@@ -703,51 +773,30 @@ describe("BoardsService.createBoard — L24 rollback proof", () => {
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick: jest.fn() } as never,
+      {} as never,
     );
 
+    return { service, timeout, attention };
+  }
+
+  it("marks a write-transaction P2028 as a guaranteed rollback", async () => {
+    const { service, timeout, attention } = setupTimeout();
     await expect(service.createBoard("u1", { title: "Board" })).rejects.toBe(
       timeout,
     );
     expect(isGuaranteedRollback(timeout)).toBe(true);
     expect(attention.notifyLimitExceeded).toHaveBeenCalled();
   });
-});
 
-describe("BoardsService.discardFreshBoard", () => {
-  function makeService(transaction: jest.Mock) {
-    const prisma = {
-      $transaction: transaction,
-      boardMember: { deleteMany: jest.fn() },
-      board: { deleteMany: jest.fn() },
-    } as unknown as PrismaService;
-    return new BoardsService(
-      prisma,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      { load: jest.fn(), loadWithRevision: jest.fn() } as never,
-      { kick: jest.fn() } as never,
-    );
-  }
-
-  it("retries a transient cleanup failure", async () => {
-    const transaction = jest
-      .fn()
-      .mockRejectedValueOnce(new Error("busy"))
-      .mockRejectedValueOnce(new Error("busy"))
-      .mockResolvedValueOnce([{ count: 1 }, { count: 1 }]);
-    await expect(
-      makeService(transaction).discardFreshBoard("b1"),
-    ).resolves.toBe(true);
-    expect(transaction).toHaveBeenCalledTimes(3);
-  });
-
-  it("gives up after three failures", async () => {
-    const transaction = jest.fn().mockRejectedValue(new Error("down"));
-    await expect(
-      makeService(transaction).discardFreshBoard("b1"),
-    ).resolves.toBe(false);
-    expect(transaction).toHaveBeenCalledTimes(3);
+  it("marks the retryable starter timeout itself as a guaranteed rollback", async () => {
+    const { service } = setupTimeout();
+    const failure = await service
+      .createBoard("u1", { title: "Board", template: "starter" })
+      .catch((error: unknown) => error);
+    expect(translateException(failure, "test")).toMatchObject({
+      status: 503,
+      body: { code: "board_write_timeout", retryable: true },
+    });
+    expect(isGuaranteedRollback(failure)).toBe(true);
   });
 });

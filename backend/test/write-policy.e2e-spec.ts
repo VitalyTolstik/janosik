@@ -3,34 +3,72 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import type {
+  BoardCreation,
+  BoardUsage,
   Decision,
   SqlPort,
   ValidatedCommand,
   ValidatedIntent,
   WritePolicy,
 } from "@janosik/sdk";
+import { AdminService } from "@/admin/admin.service";
 import { AppModule } from "@/app.module";
 import { CommandsService } from "@/commands/commands.service";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { RealtimeService } from "@/realtime/realtime.service";
 import { wipeAll } from "./support/wipe";
 
 class Probe implements WritePolicy {
-  readonly requires = { protocol: 2, boardCommands: 1 } as const;
+  readonly requires = {
+    protocol: 3,
+    boardCommands: 1,
+    provisioning: 1,
+  } as const;
+  readonly creations: BoardCreation[] = [];
+  denyCreation = false;
   readonly intents: ValidatedIntent[] = [];
   deny?: ValidatedCommand["operation"];
   cardCap?: number;
+  itemCap?: number;
   unavailable = false;
 
+  async provision(): Promise<Decision> {
+    return { kind: "allow" };
+  }
+
+  async createBoards(port: SqlPort, intent: BoardCreation): Promise<Decision> {
+    this.creations.push(intent);
+    expect(Object.isFrozen(intent)).toBe(true);
+    expect(Object.isFrozen(intent.boards)).toBe(true);
+    for (const board of intent.boards) {
+      expect(Object.isFrozen(board)).toBe(true);
+      expect(Object.isFrozen(board.usage)).toBe(true);
+      const membership = await port.query<{ role: string }>`
+        SELECT role::text FROM "BoardMember"
+        WHERE "boardId" = ${board.boardId} AND "userId" = ${intent.ownerId}
+        AND "acceptedAt" IS NOT NULL`;
+      expect(membership).toEqual([{ role: "ADMIN" }]);
+      await port.query`INSERT INTO "BoardCreationProbe" ("boardId", "ownerId")
+        VALUES (${board.boardId}, ${intent.ownerId})`;
+    }
+    return this.denyCreation
+      ? { kind: "deny", code: "probe_creation" }
+      : { kind: "allow" };
+  }
+
   async check(port: SqlPort, intent: ValidatedIntent): Promise<Decision> {
-    const rows = await port.query<{
-      id: string;
-    }>`SELECT ${intent.boardId}::text AS id`;
-    expect(rows).toEqual([{ id: intent.boardId }]);
+    // A starter batch must see the row inserted by createBoards on this transaction.
+    const rows = await port.query<{ boardId: string }>`
+      UPDATE "BoardCreationProbe" SET commands = commands + ${intent.freshCommands}
+      WHERE "boardId" = ${intent.boardId} RETURNING "boardId"`;
+    expect(rows).toEqual([{ boardId: intent.boardId }]);
     this.intents.push(intent);
     if (this.unavailable) throw new Error("Policy test failure");
     if (
       intent.commands.some((command) => command.operation === this.deny) ||
+      (this.itemCap !== undefined &&
+        intent.after.checklistItems > this.itemCap) ||
       (this.cardCap !== undefined && intent.after.cards > this.cardCap)
     )
       return { kind: "deny", code: "probe_declined" };
@@ -57,7 +95,12 @@ beforeAll(async () => {
   app = moduleRef.createNestApplication();
   setupApp(app);
   await app.init();
-  await wipeAll(app.get(PrismaService));
+  const prisma = app.get(PrismaService);
+  await wipeAll(prisma);
+  await prisma.$executeRaw`CREATE TABLE IF NOT EXISTS "BoardCreationProbe" (
+    "boardId" text PRIMARY KEY REFERENCES "Board" ("id"),
+    "ownerId" text NOT NULL, commands integer NOT NULL DEFAULT 0
+  )`;
   const { body } = await request(app.getHttpServer())
     .post("/api/v1/auth/register")
     .send({
@@ -71,15 +114,41 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await app.get(PrismaService).$executeRaw`DROP TABLE "BoardCreationProbe"`;
   await app.close();
 });
 
-async function setup() {
+beforeEach(() => {
   const policy = app.get(Probe);
   policy.deny = undefined;
   policy.cardCap = undefined;
+  policy.itemCap = undefined;
   policy.unavailable = false;
   policy.intents.length = 0;
+  policy.denyCreation = false;
+  policy.creations.length = 0;
+});
+
+async function issueToken(scopePreset: "worker" | "admin", boardId?: string) {
+  const { body } = await request(app.getHttpServer())
+    .post("/api/v1/users/me/tokens")
+    .set(auth)
+    .send({
+      name: randomUUID(),
+      scopePreset,
+      boardId,
+      expiresAt: null,
+      trustedCi: false,
+    })
+    .expect(201);
+  return {
+    headers: { Authorization: `Bearer ${body.token}` },
+    id: body.apiToken.id as string,
+  };
+}
+
+async function setup() {
+  const policy = app.get(Probe);
   const api = request(app.getHttpServer());
   const board = await api
     .post("/api/v1/boards")
@@ -98,19 +167,7 @@ async function setup() {
       })
       .expect(200);
 
-  const createToken = async () => {
-    const { body } = await api
-      .post("/api/v1/users/me/tokens")
-      .set(auth)
-      .send({
-        name: randomUUID(),
-        scopePreset: "worker",
-        expiresAt: null,
-        trustedCi: false,
-      })
-      .expect(201);
-    return { Authorization: `Bearer ${body.token}` };
-  };
+  const createToken = async () => (await issueToken("worker")).headers;
   return {
     api,
     auth,
@@ -123,6 +180,258 @@ async function setup() {
     ownerId,
   };
 }
+
+const emptyUsage: BoardUsage = {
+  cards: 0,
+  archivedCards: 0,
+  columns: 0,
+  epics: 0,
+  checklists: 0,
+  checklistItems: 0,
+};
+
+const extensionRows = (boardId: string) =>
+  app.get(PrismaService).$queryRaw`
+    SELECT * FROM "BoardCreationProbe" WHERE "boardId" = ${boardId}`;
+
+async function expectRollback(boardId: string) {
+  const prisma = app.get(PrismaService);
+  expect(await extensionRows(boardId)).toEqual([]);
+  expect(await prisma.board.count({ where: { id: boardId } })).toBe(0);
+  expect(await prisma.boardMember.count({ where: { boardId } })).toBe(0);
+  expect(await prisma.boardCardKeyNamespace.count({ where: { boardId } })).toBe(
+    0,
+  );
+  expect(await prisma.column.count({ where: { boardId } })).toBe(0);
+  expect(await prisma.command.count({ where: { boardId } })).toBe(0);
+  expect(await prisma.commandKey.count({ where: { boardId } })).toBe(0);
+  expect(await prisma.agentRun.count({ where: { boardId } })).toBe(0);
+}
+
+it("checks account scope before a creation policy can run", async () => {
+  const { api, boardId, policy } = await setup();
+  for (const token of [
+    await issueToken("worker"),
+    await issueToken("admin", boardId),
+  ]) {
+    await api
+      .post("/api/v1/boards")
+      .set(token.headers)
+      .send({ title: "Blocked" })
+      .expect(403);
+    await api
+      .post("/api/v1/boards/import")
+      .set(token.headers)
+      .send({})
+      .expect(403);
+  }
+  expect(policy.creations).toEqual([
+    {
+      ownerId,
+      source: "blank",
+      apiTokenId: null,
+      adminId: null,
+      boards: [{ boardId, usage: emptyUsage }],
+    },
+  ]);
+  expect(policy.intents).toEqual([]);
+});
+
+it("distinguishes the master from the board owner and rolls back denied creation", async () => {
+  const prisma = app.get(PrismaService);
+  const policy = app.get(Probe);
+  const master = await prisma.adminUser.create({
+    data: {
+      email: "master@example.com",
+      role: "OWNER",
+      passwordHash: "unused",
+    },
+  });
+  const create = () =>
+    app
+      .get(AdminService)
+      .createBoard(
+        { title: "Delegated", ownerEmail: "policy@example.com" },
+        { ...master, createdAt: master.createdAt.getTime(), lastLoginAt: null },
+      );
+  policy.denyCreation = true;
+  await expect(create()).rejects.toMatchObject({ status: 409 });
+  await expectRollback(policy.creations[0].boards[0].boardId);
+  expect(
+    await prisma.adminAuditLog.count({ where: { action: "board.create" } }),
+  ).toBe(0);
+  policy.denyCreation = false;
+  const board = await create();
+  expect(policy.creations[1]).toEqual({
+    ownerId,
+    source: "admin",
+    adminId: master.id,
+    apiTokenId: null,
+    boards: [{ boardId: board.id, usage: emptyUsage }],
+  });
+  expect(await extensionRows(board.id)).toEqual([
+    { boardId: board.id, ownerId, commands: 0 },
+  ]);
+});
+
+it("rolls back both policy writes through the last starter item and publishes only the committed retry", async () => {
+  const policy = app.get(Probe);
+  const token = await issueToken("admin");
+  const key = randomUUID();
+  const create = () =>
+    request(app.getHttpServer())
+      .post("/api/v1/boards")
+      .set(token.headers)
+      .set("Idempotency-Key", key)
+      .send({ title: "Project", template: "starter" });
+  const publish = jest.spyOn(app.get(RealtimeService), "publish");
+  try {
+    policy.denyCreation = true;
+    expect((await create().expect(409)).body.code).toBe("probe_creation");
+    expect(policy.intents).toEqual([]);
+    await expectRollback(policy.creations[0].boards[0].boardId);
+
+    policy.denyCreation = false;
+    policy.itemCap = 2;
+    expect((await create().expect(409)).body.code).toBe("probe_declined");
+    const refused = policy.intents[0];
+    expect(refused.commands.at(-1)).toMatchObject({
+      operation: "ADD_CHECKLIST_ITEM",
+      before: { checklistItems: 2 },
+      after: { checklistItems: 3 },
+    });
+    expect(refused.boardId).toBe(policy.creations[1].boards[0].boardId);
+    await expectRollback(refused.boardId);
+    expect(publish).not.toHaveBeenCalled();
+
+    policy.itemCap = undefined;
+    const first = await create().expect(201);
+    const boardId: string = first.body.id;
+    expect((await create().expect(201)).body).toEqual(first.body);
+    expect(policy.creations).toHaveLength(3);
+    expect(policy.creations[2]).toEqual({
+      ownerId,
+      source: "template",
+      apiTokenId: token.id,
+      adminId: null,
+      boards: [{ boardId, usage: emptyUsage }],
+    });
+    expect(policy.intents).toHaveLength(2);
+    const committed = policy.intents[1];
+    expect(committed).toMatchObject({
+      boardId,
+      actorId: ownerId,
+      actorRole: "ADMIN",
+      actorType: "agent",
+      apiTokenId: token.id,
+      freshCommands: 8,
+      before: emptyUsage,
+      after: {
+        ...emptyUsage,
+        cards: 1,
+        columns: 3,
+        checklists: 1,
+        checklistItems: 3,
+      },
+    });
+    expect(await extensionRows(boardId)).toEqual([
+      { boardId, ownerId, commands: 8 },
+    ]);
+    expect(
+      publish.mock.calls.flatMap(([id, event]) =>
+        event.type === "command" ? [[id, event.commandId]] : [],
+      ),
+    ).toEqual(committed.commands.map(({ commandId }) => [boardId, commandId]));
+  } finally {
+    publish.mockRestore();
+  }
+});
+
+it("checks the entire remapped import once, including a server-created archive column", async () => {
+  const policy = app.get(Probe);
+  const now = Date.now();
+  const base = { createdAt: now, updatedAt: now, labels: [], columns: [] };
+  const envelope = {
+    app: "janosik",
+    schemaVersion: 1,
+    exportedAt: now,
+    boards: [
+      { ...base, id: "first", title: "Empty", cards: {} },
+      {
+        ...base,
+        id: "second",
+        title: "Archive",
+        cards: {
+          old: {
+            id: "old",
+            title: "Hidden",
+            labelIds: [],
+            archivedAt: now,
+            createdAt: now,
+            updatedAt: now,
+            checklists: [
+              {
+                id: "list",
+                title: "Steps",
+                items: [{ id: "task", text: "One", done: true }],
+              },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  const key = randomUUID();
+  const send = (preview = false) =>
+    request(app.getHttpServer())
+      .post("/api/v1/boards/import")
+      .query({ dryRun: preview })
+      .set(auth)
+      .set("Idempotency-Key", key)
+      .send(envelope);
+  await send(true).expect(201);
+  expect(policy.creations).toEqual([]);
+  policy.denyCreation = true;
+  expect((await send().expect(409)).body.code).toBe("probe_creation");
+  expect(policy.creations[0].boards).toHaveLength(2);
+  for (const { boardId } of policy.creations[0].boards)
+    await expectRollback(boardId);
+
+  policy.denyCreation = false;
+  const { body } = await send().expect(201);
+  expect((await send().expect(201)).body).toEqual(body);
+  expect(body).toHaveLength(2);
+  expect(body[0].id).not.toBe("first");
+  expect(body[1].id).not.toBe("second");
+  expect(body[1].columns).toHaveLength(1);
+  expect(policy.creations).toHaveLength(2);
+  expect(policy.creations[1]).toEqual({
+    ownerId,
+    source: "import",
+    apiTokenId: null,
+    adminId: null,
+    boards: [
+      { boardId: body[0].id, usage: emptyUsage },
+      {
+        boardId: body[1].id,
+        usage: {
+          ...emptyUsage,
+          columns: 1,
+          cards: 1,
+          archivedCards: 1,
+          checklists: 1,
+          checklistItems: 1,
+        },
+      },
+    ],
+  });
+  expect(policy.intents).toEqual([]);
+  for (const { boardId } of policy.creations[1].boards) {
+    expect(await extensionRows(boardId)).toEqual([
+      { boardId, ownerId, commands: 0 },
+    ]);
+  }
+});
 
 it("counts archived cards even when their original column no longer exists", async () => {
   const { boardId, send } = await setup();

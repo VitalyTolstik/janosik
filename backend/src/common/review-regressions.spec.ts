@@ -139,6 +139,7 @@ describe("last administrator revalidation", () => {
           loadWithRevision: jest.fn(),
         } as unknown as BoardAggregateLoader,
         { kick: jest.fn() } as never,
+        {} as never,
       );
       const call =
         operation === "demote"

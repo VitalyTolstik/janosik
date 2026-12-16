@@ -315,6 +315,13 @@ async function exercise(browser, dir, extended) {
     await expect(button).toBeFocused();
     await page.goForward();
     await expect(panel).toBeVisible();
+    // Close search and its underlying panel in one history traversal.
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("global-search-input")).toBeVisible();
+    await page.evaluate(() => history.go(-2));
+    await expect(button).toBeFocused();
+    await page.goForward();
+    await expect(panel).toBeVisible();
     boards.role = "VIEWER";
     const refreshed = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/v1/boards",

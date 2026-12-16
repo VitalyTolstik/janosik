@@ -16,7 +16,6 @@ import {
   Query,
   Req,
   Res,
-  ServiceUnavailableException,
   StreamableFile,
   UseGuards,
 } from "@nestjs/common";
@@ -56,7 +55,6 @@ import type { AuthUser } from "@/auth/auth.types";
 import { assertPatMayCreateBoard } from "@/auth/agent-pause";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import {
-  actorTypeOf,
   CurrentAgentSession,
   CurrentPrincipal,
   SessionOnlyGuard,
@@ -85,10 +83,6 @@ import {
 import { MembershipGuard } from "@/common/membership.guard";
 import { ApprovalsService } from "@/approvals/approvals.service";
 import { plainRecord } from "@/approvals/approval-plan";
-import { CommandsService } from "@/commands/commands.service";
-import { markGuaranteedRollback } from "@/common/rollback-certainty";
-import { boardStarterCommands } from "./board-starter";
-import { boardTemplateCommands } from "./board-templates";
 import { BoardsService } from "./boards.service";
 import { DeletedItemsService } from "./deleted-items.service";
 import { ReadyService } from "./ready.service";
@@ -212,7 +206,6 @@ export class BoardsController {
     private readonly deletedItems: DeletedItemsService,
     private readonly approvals: ApprovalsService,
     private readonly idempotency: IdempotencyService,
-    private readonly commands: CommandsService,
     private readonly boardRead: BoardReadService,
     private readonly readModel: BoardReadModelService,
     private readonly ready: ReadyService,
@@ -300,76 +293,7 @@ export class BoardsController {
       }),
       run: async () => {
         const board = await this.boards.createBoard(user.id, dto, principal);
-        if (template === undefined) {
-          return { body: board, status: 201, resourceId: board.id };
-        }
-        // Template content is ordinary content, so it goes through the command
-        // log as one all-or-nothing batch created by the new board's ADMIN. It
-        // is a separate transaction from the board insert, so a failure must
-        // remove that freshly created board before the idempotency key is
-        // released — otherwise an automatic 503/504 retry duplicates the board.
-        const templateLocale = dto.templateLocale ?? "en";
-        const templateCommands =
-          template === "starter"
-            ? boardStarterCommands(board.id, templateLocale)
-            : boardTemplateCommands(
-                board.id,
-                template,
-                templateLocale,
-                Date.now(),
-                dto.templateDate,
-                dto.templateUtcOffsetMinutes ?? 0,
-              );
-        try {
-          await this.commands.applyBatch(board.id, user.id, templateCommands, {
-            actorType: actorTypeOf(principal),
-            attribution: requestAttribution(principal),
-            principal,
-            ...(principal?.via === "pat"
-              ? { run: { kind: "batch" as const } }
-              : {}),
-          });
-        } catch (error) {
-          const cleaned = await this.boards.discardFreshBoard(board.id);
-          if (!cleaned) {
-            // The empty board may still exist: keep the idempotency record so
-            // a same-key retry cannot create a second one.
-            throw new ServiceUnavailableException({
-              message:
-                "The board was created, but the example could not be completed; open it from details.boardId",
-              code: "starter_cleanup_failed",
-              retryable: false,
-              boardId: board.id,
-            });
-          }
-          // The board is gone, so this key may safely run again.
-          markGuaranteedRollback(error);
-          throw error;
-        }
-        // The starter committed. A failed read is ambiguous (the board
-        // exists), so retry briefly and otherwise keep the idempotency record
-        // and ask for the same request rather than inviting a second board.
-        let withStarter: BoardAggregate | null = null;
-        for (
-          let attempt = 1;
-          attempt <= 3 && withStarter === null;
-          attempt += 1
-        ) {
-          try {
-            withStarter = await this.boards.getAggregate(board.id);
-          } catch {
-            if (attempt === 3) {
-              throw new ServiceUnavailableException({
-                message: "The board was created; open it from details.boardId",
-                code: "starter_read_failed",
-                retryable: false,
-                boardId: board.id,
-              });
-            }
-            await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
-          }
-        }
-        return { body: withStarter!, status: 201, resourceId: board.id };
+        return { body: board, status: 201, resourceId: board.id };
       },
     });
     noteFacts({

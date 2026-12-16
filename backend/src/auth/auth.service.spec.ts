@@ -273,11 +273,34 @@ describe("AuthService", () => {
       expect(stored.tokenHash).not.toBe(result.refreshToken);
     });
 
-    it("maps a unique-constraint violation to 409", async () => {
+    it("does not send mail or start a session if the account commit fails", async () => {
+      const user = makeUser();
+      prismaMock.user.create.mockResolvedValue(user);
+      prismaMock.$transaction.mockImplementationOnce(
+        async (work: (tx: PrismaService) => Promise<unknown>) => {
+          await work(prismaMock);
+          throw new Error("Commit failed");
+        },
+      );
+
+      await expect(
+        service.register({
+          email: user.email,
+          password: "correct horse battery",
+        }),
+      ).rejects.toThrow("Commit failed");
+      expect(prismaMock.emailVerificationCode.create).not.toHaveBeenCalled();
+      expect(mailQueueMock.enqueue).not.toHaveBeenCalled();
+      expect(jwtMock.signAsync).not.toHaveBeenCalled();
+      expect(prismaMock.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it("maps the email unique-constraint violation to 409", async () => {
       prismaMock.user.create.mockRejectedValue(
         new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
           code: "P2002",
           clientVersion: "test",
+          meta: { modelName: "User", target: ["email"] },
         }),
       );
 

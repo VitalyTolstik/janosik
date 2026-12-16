@@ -10,6 +10,12 @@ import {
 /** Write before deciding so every rejection must roll back a real side effect. */
 class Counter implements WritePolicy {
   readonly requires = capabilities;
+  async provision(): Promise<Decision> {
+    return { kind: "allow" };
+  }
+  async createBoards(): Promise<Decision> {
+    return { kind: "allow" };
+  }
   readonly calls: {
     intent: ValidatedIntent;
     used: number;

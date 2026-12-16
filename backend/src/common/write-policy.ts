@@ -1,5 +1,11 @@
 import { ConflictException, Module, type DynamicModule } from "@nestjs/common";
-import type { ValidatedIntent, WritePolicy } from "@janosik/sdk";
+import type {
+  BoardCreation,
+  Decision,
+  NewAccount,
+  ValidatedIntent,
+  WritePolicy,
+} from "@janosik/sdk";
 import type { Prisma } from "@prisma/client";
 import type { RuntimeHost } from "../runtime";
 import { withSqlPort } from "./transaction-bridge";
@@ -7,15 +13,38 @@ import { withSqlPort } from "./transaction-bridge";
 export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
-      policy?.requires?.protocol !== 2 ||
+      policy?.requires?.protocol !== 3 ||
       policy.requires.boardCommands !== 1 ||
+      policy.requires.provisioning !== 1 ||
       Object.keys(policy.requires).some(
-        (key) => key !== "protocol" && key !== "boardCommands",
+        (key) => !["protocol", "boardCommands", "provisioning"].includes(key),
       ) ||
+      typeof policy.provision !== "function" ||
+      typeof policy.createBoards !== "function" ||
       typeof policy.check !== "function"
     ) {
       throw new Error("Incompatible write policy.");
     }
+  }
+
+  async provision(
+    tx: Prisma.TransactionClient,
+    account: NewAccount,
+  ): Promise<void> {
+    const decision = await withSqlPort(tx, (port) =>
+      this.policy.provision(port, Object.freeze(account)),
+    );
+    this.assertAllowed(decision);
+  }
+
+  async createBoards(
+    tx: Prisma.TransactionClient,
+    intent: BoardCreation,
+  ): Promise<void> {
+    const decision = await withSqlPort(tx, (port) =>
+      this.policy.createBoards(port, Object.freeze(intent)),
+    );
+    this.assertAllowed(decision);
   }
 
   async check(
@@ -25,6 +54,10 @@ export class PolicyGate {
     const decision = await withSqlPort(tx, (port) =>
       this.policy.check(port, Object.freeze(intent)),
     );
+    this.assertAllowed(decision);
+  }
+
+  private assertAllowed(decision: Decision): void {
     if (decision?.kind === "allow") return;
     if (
       decision?.kind !== "deny" ||

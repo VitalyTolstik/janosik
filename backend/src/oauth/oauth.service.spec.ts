@@ -3,7 +3,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
-import type { User } from "@prisma/client";
+import { Prisma, type User } from "@prisma/client";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import type { AuthService } from "@/auth/auth.service";
 import { OAuthService } from "./oauth.service";
@@ -195,6 +195,25 @@ describe("OAuthService", () => {
         .mockResolvedValueOnce(jsonResponse(200, { access_token: "at" }))
         .mockResolvedValueOnce(jsonResponse(200, profile));
     };
+
+    it("never turns an unrelated unique violation into a login", async () => {
+      const { state } = await start();
+      stubGoogleRoundtrip({ email: "user@example.com", email_verified: true });
+      prismaMock.user.findFirst.mockResolvedValue(null);
+      prismaMock.user.findUniqueOrThrow.mockResolvedValue(
+        makeUser({ emailVerifiedAt: new Date() }),
+      );
+      const failure = new Prisma.PrismaClientKnownRequestError("Duplicate", {
+        code: "P2002",
+        clientVersion: "test",
+        meta: { modelName: "User", target: ["id"] },
+      });
+      prismaMock.user.create.mockRejectedValue(failure);
+
+      await expect(callback(state, state)).rejects.toBe(failure);
+      expect(prismaMock.user.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(authMock.startSession).not.toHaveBeenCalled();
+    });
 
     it("exchanges the code, reads the verified profile and provisions a new account", async () => {
       const { state } = await start();

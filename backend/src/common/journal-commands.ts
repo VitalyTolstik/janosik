@@ -74,8 +74,19 @@ export async function runCommandTransaction<T>(
   pause?: Parameters<BoardWriteService["run"]>[2],
   locks?: Parameters<BoardWriteService["run"]>[3],
 ) {
+  return captureCommandTransaction(
+    (execute) => writer.run(boardId, execute, pause, locks),
+    work,
+  );
+}
+
+/** Settle steps only when the transaction that owns them has settled. */
+export async function captureCommandTransaction<T>(
+  run: (execute: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
   const parent = currentJournalCapture();
-  if (!parent) return writer.run(boardId, work, pause, locks);
+  if (!parent) return run(work);
   let active: JournalCapture | undefined;
   let previous = 0;
   function settle(committed: boolean) {
@@ -89,17 +100,12 @@ export async function runCommandTransaction<T>(
     if (committed) parent.persistedSteps = parent.steps.length;
   }
   try {
-    const result = await writer.run(
-      boardId,
-      (tx) => {
-        const steps = parent.steps.slice(parent.persistedSteps ?? 0);
-        previous = steps.length;
-        active = { ...parent, facts: {}, steps, entities: new Map() };
-        return withinJournalCapture(active, () => work(tx));
-      },
-      pause,
-      locks,
-    );
+    const result = await run((tx) => {
+      const steps = parent.steps.slice(parent.persistedSteps ?? 0);
+      previous = steps.length;
+      active = { ...parent, facts: {}, steps, entities: new Map() };
+      return withinJournalCapture(active, () => work(tx));
+    });
     settle(true);
     return result;
   } catch (error) {

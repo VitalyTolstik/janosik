@@ -87,7 +87,7 @@ import { BoardWriteService } from "@/common/board-write.service";
 import { markGuaranteedRollback } from "@/common/rollback-certainty";
 import { ARCHIVED_BOARD_MESSAGE } from "@/common/archived-board";
 import { activeMembershipWhere } from "@/common/membership";
-import type { AuthPrincipal } from "@/auth/auth-principal";
+import { actorTypeOf, type AuthPrincipal } from "@/auth/auth-principal";
 import {
   assertAgentRule,
   classifyCommandAction,
@@ -96,6 +96,7 @@ import {
 import { pauseGateFor } from "@/auth/agent-pause";
 import {
   type RequestAttribution,
+  requestAttribution,
   attributionFields,
   HUMAN_ATTRIBUTION,
 } from "@/auth/request-attribution";
@@ -449,6 +450,17 @@ export function changedCardAssignments(
     });
   }
   return [...latest.values()];
+}
+
+interface BatchWrite {
+  responses: CommandResponse[];
+  events: InternalCommandEvent[];
+  consumedApproval: ApprovalRequest | null;
+  runId: string | null;
+  createdRun: boolean;
+  freshCommandIds: string[];
+  finalBoard: BoardAggregate | null;
+  finalRevision: bigint | null;
 }
 
 /** Result of {@link CommandsService.applyBatch}. */
@@ -891,6 +903,47 @@ export class CommandsService {
     dtos: CreateCommandDto[],
     options: ApplyOptions = {},
   ): Promise<BatchApplyResult> {
+    const batch = await this.writeBatch(boardId, actorId, dtos, options);
+    await batch.publish();
+    return batch.result;
+  }
+
+  /** Only for a board inserted by this transaction. The creator checks
+   * agent access before policy evaluation and publishes after commit. */
+  async writeInitialBatch(
+    tx: Prisma.TransactionClient,
+    boardId: string,
+    ownerId: string,
+    dtos: CreateCommandDto[],
+    principal?: AuthPrincipal,
+  ): Promise<() => Promise<void>> {
+    const attribution = requestAttribution(principal);
+    const batch = await this.writeBatch(
+      boardId,
+      ownerId,
+      dtos,
+      {
+        actorType: actorTypeOf(principal),
+        actorRole: Role.ADMIN,
+        attribution,
+        principal,
+        ...(principal?.via === "pat"
+          ? { run: { kind: "batch" as const } }
+          : {}),
+      },
+      tx,
+    );
+    return batch.publish;
+  }
+
+  private async writeBatch(
+    boardId: string,
+    actorId: string,
+    dtos: CreateCommandDto[],
+    options: ApplyOptions,
+    creation?: Prisma.TransactionClient,
+  ) {
+    const reader = creation ?? this.prisma;
     // TASK-157: who issued the commands — a person or an agent (a PAT). The
     // transport resolves it from the request principal; internal callers
     // (admin restores, the demo seeder) default to "human".
@@ -922,14 +975,14 @@ export class CommandsService {
         // the aggregate loader. The full snapshot is loaded only if the
         // classification touches a done column or the limit count creates
         // cards; an ordinary field edit/claim needs neither.
-        const boardRow = await this.prisma.board.findFirst({
+        const boardRow = await reader.board.findFirst({
           where: { id: boardId, deletedAt: null },
         });
         if (boardRow === null) throw new NotFoundException("Board not found");
         const policy = readBoardAgentPolicy(boardRow.agentPolicy);
         // Resolve commandIds before the snapshot: an exact replay must not
         // pay for a board load or re-check run limits.
-        const existing = await this.prisma.command.findMany({
+        const existing = await reader.command.findMany({
           where: {
             id: { in: prepared.map((entry) => entry.dto.commandId) },
             boardId,
@@ -951,7 +1004,7 @@ export class CommandsService {
         // the decision.
         const aggregate = snapshotNeeded
           ? await this.loadCommandBoard(
-              this.prisma,
+              reader,
               boardId,
               boardRow,
               prepared.map((entry) => entry.action),
@@ -973,7 +1026,15 @@ export class CommandsService {
         );
         // Enforce the run limits even when an approval is supplied: an approval
         // authorizes the action, not an oversized plan.
-        if (hasFresh) {
+        if (creation && requirement.requiresApproval) {
+          // An approval cannot reference a board that has not committed.
+          throw new ForbiddenException(
+            "The board template requires prior approval",
+          );
+        }
+        if (creation && hasFresh) {
+          this.approvals.assertPlanLimits(plan, policy, classificationBoard);
+        } else if (hasFresh) {
           await this.approvals.assertPlanLimitsForUser(
             plan,
             policy,
@@ -1021,21 +1082,20 @@ export class CommandsService {
       options.run?.kind ?? (prepared.length > 1 ? "batch" : "single");
     const clientRunId = options.run?.clientRunId ?? options.clientRunId ?? null;
 
-    const applied = await runCommandTransaction(
-      this.boardWrite,
-      boardId,
-      async (
-        tx,
-      ): Promise<{
-        responses: CommandResponse[];
-        events: InternalCommandEvent[];
-        consumedApproval: ApprovalRequest | null;
-        runId: string | null;
-        createdRun: boolean;
-        freshCommandIds: string[];
-        finalBoard: BoardAggregate | null;
-        finalRevision: bigint | null;
-      }> => {
+    const transact = (
+      write: (tx: Prisma.TransactionClient) => Promise<BatchWrite>,
+    ) =>
+      creation
+        ? write(creation)
+        : runCommandTransaction(
+            this.boardWrite,
+            boardId,
+            write,
+            pauseGateFor(options.principal, attribution.agentSessionId),
+            this.policy ? { lockUserId: actorId } : undefined,
+          );
+    const applied = await transact(
+      async (tx: Prisma.TransactionClient): Promise<BatchWrite> => {
         // The board write lock (BoardWriteService) already serializes every
         // command on this board — the `ifMatch` checks below see each
         // committed predecessor. We only need the board to exist; the full
@@ -1527,10 +1587,27 @@ export class CommandsService {
           finalRevision,
         };
       },
-      pauseGateFor(options.principal, attribution.agentSessionId),
-      this.policy ? { lockUserId: actorId } : undefined,
     );
 
+    return {
+      result: {
+        results: applied.responses,
+        runId: applied.runId,
+        createdRun: applied.createdRun,
+        freshCommandIds: applied.freshCommandIds,
+      },
+      publish: () =>
+        this.publishBatch(boardId, actorId, attribution, runKind, applied),
+    };
+  }
+
+  private async publishBatch(
+    boardId: string,
+    actorId: string,
+    attribution: RequestAttribution,
+    runKind: AgentRunKind,
+    applied: BatchWrite,
+  ): Promise<void> {
     // TASK-200.10: the transaction committed, so the final in-memory
     // aggregate is now the truth at `finalRevision`. Publish nothing before
     // this point: a failed batch throws above and never reaches the store.
@@ -1595,12 +1672,6 @@ export class CommandsService {
         assignments,
       });
     }
-    return {
-      results: applied.responses,
-      runId: applied.runId,
-      createdRun: applied.createdRun,
-      freshCommandIds: applied.freshCommandIds,
-    };
   }
 
   /**

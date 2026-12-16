@@ -15,6 +15,7 @@ import type {
   AdminDemoStatusDto,
 } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
 import { BoardWriteService } from "@/common/board-write.service";
 import { execution } from "@/common/journal-runtime";
 import {
@@ -150,6 +151,7 @@ export class DemoService implements OnModuleDestroy {
     private readonly flags: FeatureFlagsService,
     private readonly demoQueue: DemoQueueService,
     @Optional() private readonly journal?: JournalService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   onModuleDestroy(): void {
@@ -173,7 +175,7 @@ export class DemoService implements OnModuleDestroy {
         cards: manifest.cardIds.length,
         cardsDone: done,
         cleanupPending: true,
-        shareToken: manifest.shareToken ?? null,
+        shareToken: this.policy ? null : (manifest.shareToken ?? null),
       };
     }
     const pending = await this.prisma.demoRun.findFirst({
@@ -213,7 +215,9 @@ export class DemoService implements OnModuleDestroy {
       cardsDone: pending.progress,
       cleanupPending: true,
       shareToken:
-        pending.status === "stopping" ? null : (manifest.shareToken ?? null),
+        this.policy || pending.status === "stopping"
+          ? null
+          : (manifest.shareToken ?? null),
     };
   }
 
@@ -439,7 +443,7 @@ export class DemoService implements OnModuleDestroy {
           title: `${DEMO_BOARD_PREFIX} (${runTag})`,
         },
         undefined,
-        boardId,
+        { internalId: boardId },
       );
     }
 
@@ -526,6 +530,16 @@ export class DemoService implements OnModuleDestroy {
   }
 
   private serializeLifecycle<T>(work: () => Promise<T>): Promise<T> {
+    // Both start and stop purge earlier manifests. Until the policy covers
+    // bulk demo creation and cleanup, neither may touch a recorded run.
+    if (this.policy) {
+      return Promise.reject(
+        new ConflictException({
+          code: "demo_unavailable",
+          message: "Demo runs are unavailable with a write policy.",
+        }),
+      );
+    }
     const result = this.lifecycleTail.then(work);
     this.lifecycleTail = result.then(
       () => undefined,
@@ -604,6 +618,8 @@ export class DemoService implements OnModuleDestroy {
     runId: string,
     onProgress?: (done: number, total: number) => Promise<void> | void,
   ): Promise<JobOutcome> {
+    // A worker can pick up a job queued before the runtime mode changed.
+    if (this.policy) return "job_skipped";
     const entry = await this.prisma.demoRun.findUnique({
       where: { id: runId },
     });

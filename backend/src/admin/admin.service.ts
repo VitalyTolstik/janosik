@@ -9,6 +9,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
 import { argon2id, hash as argonHash } from "argon2";
@@ -72,6 +73,7 @@ import {
   type OAuthProviderId,
 } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
 import { SerialQueue } from "@/common/serial-queue";
 import { TtlCache } from "@/common/ttl-cache";
 import { BoardWriteService } from "@/common/board-write.service";
@@ -93,6 +95,7 @@ import {
   ShareService,
 } from "@/share/share.service";
 import { AuthService } from "@/auth/auth.service";
+import { createAccount } from "@/auth/account-provisioning";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { JwtService } from "@nestjs/jwt";
 import { CARD_ATTACHMENT_WHERE } from "@/attachments/card-attachments";
@@ -200,6 +203,7 @@ export class AdminService {
     private readonly accountDeletion: AccountDeletionService,
     private readonly securityAudit: SecurityAuditService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /**
@@ -381,24 +385,11 @@ export class AdminService {
     const password = dto.password ?? randomBytes(12).toString("base64url");
     const passwordHash = await argonHash(password, { type: argon2id });
 
-    let user;
-    try {
-      user = await this.prisma.user.create({
-        data: {
-          email: dto.email,
-          displayName: dto.displayName ?? null,
-          passwordHash,
-        },
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        throw new ConflictException("Email is already registered");
-      }
-      throw error;
-    }
+    const user = await createAccount(this.prisma, this.policy, "admin", {
+      email: dto.email,
+      displayName: dto.displayName ?? null,
+      passwordHash,
+    });
 
     await this.audit(admin, "user.create", "user", user.id, {
       email: user.email,
@@ -1026,7 +1017,12 @@ export class AdminService {
     if (!owner) {
       throw new NotFoundException("Owner not found");
     }
-    const board = await this.boards.createBoard(owner.id, { title: dto.title });
+    const board = await this.boards.createBoard(
+      owner.id,
+      { title: dto.title },
+      undefined,
+      { adminId: admin.id },
+    );
     await this.audit(admin, "board.create", "board", board.id, {
       title: board.title,
       ownerEmail: owner.email,
