@@ -27,7 +27,9 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 2, provisioning: 2, directOperations: 2 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 3, provisioning: 2, directOperations: 2 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+
+`ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
 The server reports the administrator behind a delegated command in `adminId` and identifies the built-in seed batch with `initialBatch`. A claim release carries `releasesClaim`. Creation reports `createdObjects` per board, including persisted import content and excluding internal storage rows. A built-in template counts as one creation and still passes the complete seed batch to `check`.
 

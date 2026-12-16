@@ -21,7 +21,7 @@ import { wipeAll } from "./support/wipe";
 class Probe implements WritePolicy {
   readonly requires = {
     protocol: 4,
-    boardCommands: 2,
+    boardCommands: 3,
     provisioning: 2,
     directOperations: 2,
   } as const;
@@ -342,6 +342,10 @@ it("rolls back both policy writes through the last starter item and publishes on
       actorType: "agent",
       apiTokenId: token.id,
       freshCommands: 8,
+      checklistChanges: [
+        { scope: "card", id: expect.any(String), before: 0, after: 1 },
+        { scope: "checklist", id: expect.any(String), before: 0, after: 3 },
+      ],
       before: emptyUsage,
       after: {
         ...emptyUsage,
@@ -449,6 +453,70 @@ it("checks the entire remapped import once, including a server-created archive c
       { boardId, ownerId, commands: 0 },
     ]);
   }
+});
+
+it("reports each parent when a batch keeps the same number of items on the board", async () => {
+  const { api, auth, boardId, endpoint, send, policy } = await setup();
+  const columnId = randomUUID();
+  const cardId = randomUUID();
+  const left = randomUUID();
+  const right = randomUUID();
+  const itemId = randomUUID();
+  await send({ type: "ADD_COLUMN", newColumnId: columnId, title: "Work" });
+  await send({
+    type: "ADD_CARD",
+    columnId,
+    newCardId: cardId,
+    title: "Review",
+  });
+  for (const id of [left, right]) {
+    await send({
+      type: "ADD_CHECKLIST",
+      cardId,
+      newChecklistId: id,
+      title: "Check",
+    });
+  }
+  await send({
+    type: "ADD_CHECKLIST_ITEM",
+    cardId,
+    checklistId: left,
+    newItemId: itemId,
+    text: "Before",
+  });
+  const commands = [
+    { type: "DELETE_CHECKLIST_ITEM", checklistId: left, itemId },
+    {
+      type: "ADD_CHECKLIST_ITEM",
+      checklistId: right,
+      newItemId: randomUUID(),
+      text: "After",
+    },
+  ].map((action) => ({
+    commandId: randomUUID(),
+    action: { boardId, cardId, at: Date.now(), ...action },
+  }));
+  const post = () =>
+    api
+      .post(endpoint + "/batch")
+      .set(auth)
+      .send({ commands })
+      .expect(200);
+  await post();
+  const intent = policy.intents.at(-1)!;
+  expect(intent.before.checklistItems).toBe(1);
+  expect(intent.after.checklistItems).toBe(1);
+  expect(intent.checklistChanges).toHaveLength(2);
+  expect(intent.checklistChanges).toEqual(
+    expect.arrayContaining([
+      { scope: "checklist", id: left, before: 1, after: 0 },
+      { scope: "checklist", id: right, before: 0, after: 1 },
+    ]),
+  );
+  expect(Object.isFrozen(intent.checklistChanges)).toBe(true);
+  expect(intent.checklistChanges.every(Object.isFrozen)).toBe(true);
+  await post();
+  expect(policy.intents.at(-1)).toBe(intent);
 });
 
 it("counts archived cards even when their original column no longer exists", async () => {

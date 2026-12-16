@@ -17,6 +17,7 @@ const before = {
 };
 const after = { ...before, cards: 100 };
 const intent: ValidatedIntent = {
+  checklistChanges: [],
   adminId: null,
   initialBatch: false,
   actorType: "human",
@@ -44,7 +45,7 @@ const intent: ValidatedIntent = {
 class Probe {
   readonly requires = {
     protocol: 4,
-    boardCommands: 2,
+    boardCommands: 3,
     provisioning: 2,
     directOperations: 2,
   } as const;
@@ -119,6 +120,7 @@ describe("write policy", () => {
     { protocol: 3, boardCommands: 1, provisioning: 1 },
     { protocol: 4, boardCommands: 1, provisioning: 1 },
     { ...new Probe().requires, boardCommands: 1 },
+    { ...new Probe().requires, boardCommands: 2 },
     { ...new Probe().requires, provisioning: 1 },
     { ...new Probe().requires, directOperations: 1 },
     { ...new Probe().requires, futureAction: 1 },

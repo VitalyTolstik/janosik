@@ -25,7 +25,7 @@ export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
       policy?.requires?.protocol !== 4 ||
-      policy.requires.boardCommands !== 2 ||
+      policy.requires.boardCommands !== 3 ||
       policy.requires.provisioning !== 2 ||
       policy.requires.directOperations !== 2 ||
       Object.keys(policy.requires).some(

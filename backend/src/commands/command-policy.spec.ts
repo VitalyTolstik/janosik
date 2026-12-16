@@ -40,7 +40,7 @@ it("reports a claim release only when the writer clears the previous claim", asy
     apiTokenId: null,
     agentSessionId: null,
   } as const;
-  const policy = await CommandPolicy.start(tx, gate, actor);
+  const policy = await CommandPolicy.start(tx, gate, actor, []);
   const transitions = [
     { changed: true, before: board(), after: board(100) },
     { changed: true, before: board(100), after: board(200) },
@@ -69,6 +69,7 @@ it("reports a claim release only when the writer clears the previous claim", asy
     tx,
     expect.objectContaining({
       ...actor,
+      checklistChanges: [],
       commands: [false, false, true, false].map((releasesClaim) =>
         expect.objectContaining({ releasesClaim }),
       ),
