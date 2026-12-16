@@ -13,7 +13,6 @@ import type {
 } from "@janosik/sdk";
 import { AdminService } from "@/admin/admin.service";
 import { AppModule } from "@/app.module";
-import { CommandsService } from "@/commands/commands.service";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
@@ -22,8 +21,8 @@ import { wipeAll } from "./support/wipe";
 class Probe implements WritePolicy {
   readonly requires = {
     protocol: 4,
-    boardCommands: 1,
-    provisioning: 1,
+    boardCommands: 2,
+    provisioning: 2,
     directOperations: 2,
   } as const;
   async direct(): Promise<Decision> {
@@ -33,6 +32,7 @@ class Probe implements WritePolicy {
   denyCreation = false;
   readonly intents: ValidatedIntent[] = [];
   deny?: ValidatedCommand["operation"];
+  refusal?: Extract<Decision, { kind: "deny" }>;
   cardCap?: number;
   itemCap?: number;
   unavailable = false;
@@ -68,6 +68,7 @@ class Probe implements WritePolicy {
       WHERE "boardId" = ${intent.boardId} RETURNING "boardId"`;
     expect(rows).toEqual([{ boardId: intent.boardId }]);
     this.intents.push(intent);
+    if (this.refusal) return this.refusal;
     if (this.unavailable) throw new Error("Policy test failure");
     if (
       intent.commands.some((command) => command.operation === this.deny) ||
@@ -125,6 +126,7 @@ afterAll(async () => {
 beforeEach(() => {
   const policy = app.get(Probe);
   policy.deny = undefined;
+  policy.refusal = undefined;
   policy.cardCap = undefined;
   policy.itemCap = undefined;
   policy.unavailable = false;
@@ -235,28 +237,37 @@ it("checks account scope before a creation policy can run", async () => {
       source: "blank",
       apiTokenId: null,
       adminId: null,
-      boards: [{ boardId, usage: emptyUsage }],
+      boards: [{ boardId, createdObjects: 1, usage: emptyUsage }],
     },
   ]);
   expect(policy.intents).toEqual([]);
 });
 
-it("distinguishes the master from the board owner and rolls back denied creation", async () => {
-  const prisma = app.get(PrismaService);
-  const policy = app.get(Probe);
-  const master = await prisma.adminUser.create({
+async function newMaster() {
+  const master = await app.get(PrismaService).adminUser.create({
     data: {
-      email: "master@example.com",
+      email: `${randomUUID()}@example.com`,
       role: "OWNER",
       passwordHash: "unused",
     },
   });
+  return {
+    ...master,
+    createdAt: master.createdAt.getTime(),
+    lastLoginAt: null,
+  };
+}
+
+it("distinguishes the master from the board owner and rolls back denied creation", async () => {
+  const prisma = app.get(PrismaService);
+  const policy = app.get(Probe);
+  const master = await newMaster();
   const create = () =>
     app
       .get(AdminService)
       .createBoard(
         { title: "Delegated", ownerEmail: "policy@example.com" },
-        { ...master, createdAt: master.createdAt.getTime(), lastLoginAt: null },
+        master,
       );
   policy.denyCreation = true;
   await expect(create()).rejects.toMatchObject({ status: 409 });
@@ -271,7 +282,7 @@ it("distinguishes the master from the board owner and rolls back denied creation
     source: "admin",
     adminId: master.id,
     apiTokenId: null,
-    boards: [{ boardId: board.id, usage: emptyUsage }],
+    boards: [{ boardId: board.id, createdObjects: 1, usage: emptyUsage }],
   });
   expect(await extensionRows(board.id)).toEqual([
     { boardId: board.id, ownerId, commands: 0 },
@@ -318,12 +329,14 @@ it("rolls back both policy writes through the last starter item and publishes on
       source: "template",
       apiTokenId: token.id,
       adminId: null,
-      boards: [{ boardId, usage: emptyUsage }],
+      boards: [{ boardId, createdObjects: 1, usage: emptyUsage }],
     });
     expect(policy.intents).toHaveLength(2);
     const committed = policy.intents[1];
     expect(committed).toMatchObject({
       boardId,
+      adminId: null,
+      initialBatch: true,
       actorId: ownerId,
       actorRole: "ADMIN",
       actorType: "agent",
@@ -415,9 +428,10 @@ it("checks the entire remapped import once, including a server-created archive c
     apiTokenId: null,
     adminId: null,
     boards: [
-      { boardId: body[0].id, usage: emptyUsage },
+      { boardId: body[0].id, createdObjects: 1, usage: emptyUsage },
       {
         boardId: body[1].id,
+        createdObjects: 4,
         usage: {
           ...emptyUsage,
           columns: 1,
@@ -545,6 +559,36 @@ it("keeps approved plans reusable after a policy denial and charges only the fir
   expect(policy.intents).toHaveLength(4);
 });
 
+it("advertises a delay only for temporary policy refusals and rolls back both", async () => {
+  const { api, auth, boardId, endpoint, policy, prisma } = await setup();
+  const command = {
+    commandId: randomUUID(),
+    action: {
+      type: "ADD_COLUMN",
+      newColumnId: randomUUID(),
+      boardId,
+      title: "Backlog",
+      at: Date.now(),
+    },
+  };
+  const send = () => api.post(endpoint).set(auth).send(command);
+  policy.refusal = { kind: "deny", code: "busy", status: 429, retryAfter: 12 };
+  const busy = await send().expect(429).expect("Retry-After", "12");
+  expect(busy.body).toMatchObject({
+    code: "busy",
+    retryable: true,
+    retryAfter: 12,
+  });
+  policy.refusal = { kind: "deny", code: "size", status: 413 };
+  const large = await send().expect(413);
+  expect(large.headers["retry-after"]).toBeUndefined();
+  expect(large.body).toMatchObject({ code: "size", retryable: false });
+  expect(await prisma.column.count({ where: { boardId } })).toBe(0);
+  policy.refusal = undefined;
+  await send().expect(200);
+  expect(await prisma.column.count({ where: { boardId } })).toBe(1);
+});
+
 it("rejects session and key writes equally, including after a policy failure", async () => {
   const { api, auth, boardId, endpoint, createToken, policy, prisma } =
     await setup();
@@ -609,6 +653,19 @@ it("keeps the original claim hash after rollback and binds targeted replays to t
   await prisma.commandDetail.deleteMany({ where: { commandId } });
   await claim(anotherKey).expect(409);
   expect(policy.intents).toHaveLength(4);
+  const release = () =>
+    api
+      .post(`/api/v1/boards/${boardId}/cards/${cardId}/claim`)
+      .set(token)
+      .send({ commandId: randomUUID(), release: true });
+  await release().expect(200);
+  expect(policy.intents.at(-1)?.commands[0]).toMatchObject({
+    operation: "CLAIM_CARD",
+    releasesClaim: true,
+    changed: true,
+  });
+  await release().expect(200);
+  expect(policy.intents.at(-1)?.commands[0]?.releasesClaim).toBe(false);
 });
 
 it("checks a net-zero replacement once and never exposes a partially invalid batch to the policy", async () => {
@@ -660,21 +717,25 @@ it("checks a net-zero replacement once and never exposes a partially invalid bat
 
 it("keeps a delegated master command distinct from an owner's session", async () => {
   const { boardId, endpoint, api, policy } = await setup();
+  const master = await newMaster();
   const command = {
     commandId: randomUUID(),
     action: {
-      type: "ADD_COLUMN",
+      type: "ADD_COLUMN" as const,
       newColumnId: randomUUID(),
       boardId,
       title: "List",
       at: Date.now(),
     },
   };
-  await app
-    .get(CommandsService)
-    .apply(boardId, ownerId, command, { actorType: "admin" });
+  await app.get(AdminService).applyBoardCommand(boardId, command, master);
   expect(policy.intents).toMatchObject([
-    { actorType: "admin", actorId: ownerId },
+    {
+      actorType: "admin",
+      actorId: ownerId,
+      adminId: master.id,
+      initialBatch: false,
+    },
   ]);
   await api.post(endpoint).set(auth).send(command).expect(409);
   expect(policy.intents).toHaveLength(1);

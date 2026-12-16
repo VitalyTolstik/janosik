@@ -4,6 +4,7 @@ import type {
   ValidatedCommand,
   ValidatedIntent,
 } from "@janosik/sdk";
+import { type Board, cardOf } from "@janosik/shared";
 import type { Prisma } from "@prisma/client";
 import type { PolicyGate } from "@/common/write-policy";
 import type { PreparedCommand } from "./command-validation";
@@ -13,10 +14,27 @@ type ActorContext = Pick<
   | "actorId"
   | "actorType"
   | "actorRole"
+  | "adminId"
+  | "initialBatch"
   | "apiTokenId"
   | "agentSessionId"
   | "boardId"
 >;
+
+type Transition = { changed: boolean; before: Board; after: Board };
+
+/** Match the normalized card state used by the writer, including run reverts. */
+function releasesClaim(action: PreparedCommand["action"], step: Transition) {
+  if (!step.changed || action.type !== "CLAIM_CARD") return false;
+  const previous = cardOf(step.before, action.cardId);
+  const current = cardOf(step.after, action.cardId);
+  return (
+    previous?.claimedBy !== undefined &&
+    current !== undefined &&
+    current.claimedBy === undefined &&
+    current.leaseUntil === undefined
+  );
+}
 
 /**
  * Read persisted counts under the board lock. Targeted intents load only
@@ -71,10 +89,11 @@ export class CommandPolicy {
   async record(
     tx: Prisma.TransactionClient,
     entry: PreparedCommand,
-    changed: boolean,
+    step: Transition,
     intentFingerprint?: string,
   ) {
     const before = this.commands.at(-1)?.after ?? this.before;
+    const { changed } = step;
     const after = changed ? await readUsage(tx, this.actor.boardId) : before;
     this.commands.push(
       Object.freeze({
@@ -84,6 +103,7 @@ export class CommandPolicy {
           .update(intentFingerprint ?? entry.fingerprint)
           .digest("hex"),
         changed,
+        releasesClaim: releasesClaim(entry.action, step),
         before,
         after,
       }),

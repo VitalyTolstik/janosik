@@ -32,7 +32,7 @@ export async function persistBoard(
   tx: Prisma.TransactionClient,
   board: Board,
   userId: string,
-): Promise<string> {
+) {
   const created = await tx.board.create({
     data: {
       title: board.title,
@@ -316,7 +316,18 @@ export async function persistBoard(
   }
   await insertChunks((data) => tx.cardLink.createMany({ data }), linkRows);
 
-  return created.id;
+  // Count persisted user objects once. The storage column for archived
+  // cards and the card-to-label joins are internal implementation details.
+  const createdObjects =
+    1 +
+    board.columns.length +
+    board.labels.length +
+    epicRows.length +
+    cardRows.length +
+    checklistRows.length +
+    itemRows.length +
+    linkRows.length;
+  return { boardId: created.id, createdObjects };
 }
 
 async function insertChunks<T>(

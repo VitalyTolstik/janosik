@@ -547,7 +547,7 @@ export class BoardsService {
                     ? "template"
                     : "blank",
               },
-              [created.id],
+              [{ boardId: created.id, createdObjects: 1 }],
             );
           }
           if (!initial) return { id: created.id };
@@ -557,6 +557,7 @@ export class BoardsService {
             userId,
             initial,
             principal,
+            origin.adminId,
           );
           return { id: created.id, publish };
         }),
@@ -2417,9 +2418,9 @@ export class BoardsService {
             await lockUserMemberships(tx, [userId]);
             await assertAgentTokenCanWriteInTransaction(tx, principal);
             await assertBoardQuota(tx, userId, boards.length);
-            const ids: string[] = [];
+            const imported = [];
             for (const board of boards) {
-              ids.push(await persistBoard(tx, board, userId));
+              imported.push(await persistBoard(tx, board, userId));
             }
             if (this.policy) {
               await checkNewBoards(
@@ -2431,10 +2432,10 @@ export class BoardsService {
                   apiTokenId: principal?.apiTokenId ?? null,
                   adminId: null,
                 },
-                ids,
+                imported,
               );
             }
-            return ids;
+            return imported.map(({ boardId }) => boardId);
           }),
         { timeout: IMPORT_TIMEOUT_MS, maxWait: 10_000 },
       );

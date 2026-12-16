@@ -1,4 +1,4 @@
-import { ConflictException, Module, type DynamicModule } from "@nestjs/common";
+import { HttpException, Module, type DynamicModule } from "@nestjs/common";
 import type {
   BoardCreation,
   Decision,
@@ -12,14 +12,21 @@ import type { RuntimeHost } from "../runtime";
 import { withSqlPort } from "./transaction-bridge";
 
 /** A definitive policy refusal, distinct from an unavailable host. */
-export class WritePolicyDenied extends ConflictException {}
+export class WritePolicyDenied extends HttpException {
+  constructor(
+    body: string | Record<string, unknown> = "Conflict",
+    status: 409 | 413 | 429 = 409,
+  ) {
+    super(body, status);
+  }
+}
 
 export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
       policy?.requires?.protocol !== 4 ||
-      policy.requires.boardCommands !== 1 ||
-      policy.requires.provisioning !== 1 ||
+      policy.requires.boardCommands !== 2 ||
+      policy.requires.provisioning !== 2 ||
       policy.requires.directOperations !== 2 ||
       Object.keys(policy.requires).some(
         (key) =>
@@ -85,18 +92,24 @@ export class PolicyGate {
       decision?.kind !== "deny" ||
       typeof decision.code !== "string" ||
       !decision.code.trim() ||
+      (decision.status !== undefined &&
+        decision.status !== 413 &&
+        decision.status !== 429) ||
+      (decision.status === 413 && decision.retryAfter !== undefined) ||
+      (decision.status === 429 && !decision.retryAfter) ||
       (decision.retryAfter !== undefined &&
         (!Number.isSafeInteger(decision.retryAfter) || decision.retryAfter < 0))
     )
       throw new Error("Invalid policy decision.");
-    throw new WritePolicyDenied({
+    const body = {
       code: decision.code,
-      retryable: false,
+      retryable: decision.status === 429,
       message: "The write policy declined this operation.",
       ...(decision.retryAfter !== undefined
         ? { retryAfter: decision.retryAfter }
         : {}),
-    });
+    };
+    throw new WritePolicyDenied(body, decision.status);
   }
 }
 

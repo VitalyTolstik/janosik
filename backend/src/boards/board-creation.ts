@@ -27,12 +27,12 @@ export async function checkNewBoards(
   tx: Prisma.TransactionClient,
   gate: PolicyGate,
   actor: Omit<BoardCreation, "boards">,
-  ids: readonly string[],
+  records: readonly { boardId: string; createdObjects: number }[],
 ) {
   const boards: BoardCreation["boards"][number][] = [];
-  for (const boardId of ids) {
+  for (const { boardId, createdObjects } of records) {
     const usage = await readUsage(tx, boardId);
-    boards.push(Object.freeze({ boardId, usage }));
+    boards.push(Object.freeze({ boardId, createdObjects, usage }));
   }
   await gate.createBoards(tx, { ...actor, boards: Object.freeze(boards) });
 }

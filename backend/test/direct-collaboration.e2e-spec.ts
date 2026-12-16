@@ -19,8 +19,8 @@ import { wipeAll } from "./support/wipe";
 class Probe implements WritePolicy {
   readonly requires = {
     protocol: 4,
-    boardCommands: 1,
-    provisioning: 1,
+    boardCommands: 2,
+    provisioning: 2,
     directOperations: 2,
   } as const;
   readonly calls: DirectIntent[] = [];
