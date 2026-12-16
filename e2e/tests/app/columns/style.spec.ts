@@ -246,9 +246,7 @@ test("renders all nine accent shapes in light and dark", async ({
   ] as const;
 
   const metrics = () =>
-    columnSection(page, "Todo").evaluate((element) => {
-      const section = getComputedStyle(element);
-      const before = getComputedStyle(element, "::before");
+    columnSection(page, "Todo").evaluate(async (element) => {
       const head = element.querySelector<HTMLElement>(
         ".janosik-column-accent-head",
       );
@@ -261,6 +259,16 @@ test("renders all nine accent shapes in light and dark", async ({
       if (!head || !heading || !dotmark) {
         throw new Error("Accent head, heading or dotmark is missing");
       }
+      // Measure the settled shape even when the browser delays the first frame.
+      const transitions = [element, head, heading].flatMap((node) =>
+        node
+          .getAnimations()
+          .filter((animation) => animation instanceof CSSTransition),
+      );
+      await Promise.all(transitions.map((transition) => transition.finished));
+
+      const section = getComputedStyle(element);
+      const before = getComputedStyle(element, "::before");
       const after = getComputedStyle(heading, "::after");
       return {
         backgroundImage: section.backgroundImage,
@@ -294,15 +302,13 @@ test("renders all nine accent shapes in light and dark", async ({
       // Open and select with the keyboard: moving the pointer across the
       // gap between the nested menus can close the submenu before the click.
       await page.getByTestId("column-style-menu").press("ArrowRight");
-      await page.getByTestId(`column-style-menu-${style}`).press("Enter");
+      await saveStyle(page, board.id, "SET_BOARD_COLUMN_STYLE", () =>
+        page.getByTestId(`column-style-menu-${style}`).press("Enter"),
+      );
       await expect(columnSection(page, "Todo")).toHaveAttribute(
         "data-column-accent-style",
         style,
       );
-      // Colour/box-shadow transitions are 150 ms (brand tokens); read the
-      // computed values after they settle so the assertions see the shape,
-      // not an intermediate frame.
-      await page.waitForTimeout(200);
       seen[`${theme}:${style}`] = await metrics();
     }
     await page.keyboard.press("Escape");

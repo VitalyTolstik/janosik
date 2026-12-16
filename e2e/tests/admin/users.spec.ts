@@ -483,6 +483,14 @@ test("U13: user detail shows eight counters and nine populated tabs", async ({
       await expect(counter).toContainText(/[1-9]/);
     }
 
+    const panel = page.locator("#admin-user-tabpanel");
+    const openTab = async (key: string) => {
+      const tabId = `admin-user-tab-${key}`;
+      await page.getByTestId(tabId).click();
+      // The previous table can still be visible while the router changes tabs.
+      await expect(panel).toHaveAttribute("aria-labelledby", tabId);
+    };
+
     for (const key of [
       "memberships",
       "cards",
@@ -494,14 +502,16 @@ test("U13: user detail shows eight counters and nine populated tabs", async ({
       "commands",
       "activity",
     ]) {
-      await page.getByTestId(`admin-user-tab-${key}`).click();
+      await openTab(key);
       await expect(
-        page.getByTestId("admin-table-scroll").getByRole("row").nth(1),
+        panel.getByTestId("admin-table-scroll").getByRole("row").nth(1),
       ).toBeVisible();
     }
 
-    await page.getByTestId("admin-user-tab-memberships").click();
-    await page.getByRole("link", { name: seeded.boardTitle }).click();
+    await openTab("memberships");
+    await panel
+      .getByRole("link", { name: seeded.boardTitle, exact: true })
+      .click();
     await expect(page).toHaveURL((url) => {
       return (
         url.pathname.endsWith(`/admin/boards/${board.id}`) &&
