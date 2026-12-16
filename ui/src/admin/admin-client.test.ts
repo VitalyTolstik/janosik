@@ -45,6 +45,7 @@ function makeFetch(
 
 const ADMIN = {
   id: "master-1",
+  role: "OWNER" as const,
   email: "master@example.com",
   displayName: "Master",
   createdAt: 1,
@@ -117,6 +118,117 @@ describe("AdminApiClient", () => {
     await api.refreshSession();
     expect(calls[0].headers.Authorization).toBeUndefined();
     expect(calls[1].headers.Authorization).toBeUndefined();
+  });
+
+  it("uses the master session and its refresh for extension reads and writes", async () => {
+    const { api, calls } = client((call, index) => {
+      if (call.url.endsWith("/admin/auth/login"))
+        return json({ accessToken: "original", admin: ADMIN });
+      if (call.url.endsWith("/admin/auth/refresh"))
+        return json({ accessToken: "refreshed", admin: ADMIN });
+      return index === 1 ? json({}, 401) : json({ enabled: true });
+    });
+    const url = "http://api.test/api/v1/admin/extensions/x-test/mode";
+    const body = { enabled: false };
+    const headers = { Authorization: "Bearer refreshed" };
+    await api.login(ADMIN.email, "secret");
+    await expect(
+      api.requestExtension("x-test", { method: "GET", path: "mode" }, ADMIN),
+    ).resolves.toEqual({ enabled: true });
+    await api.requestExtension(
+      "x-test",
+      { method: "PUT", path: "mode", body },
+      ADMIN,
+    );
+    expect(calls).toMatchObject([
+      { url: "http://api.test/api/v1/admin/auth/login" },
+      { url, method: "GET", headers: { Authorization: "Bearer original" } },
+      { url: "http://api.test/api/v1/admin/auth/refresh" },
+      { url, method: "GET", headers, body: undefined },
+      { url, method: "PUT", headers, body },
+    ]);
+  });
+
+  it.each([
+    { ...ADMIN, id: "master-2" },
+    { ...ADMIN, role: "OPERATOR" as const },
+  ])(
+    "never repeats a page write after refresh returns $id / $role",
+    async (next) => {
+      const { api, calls } = client((call) => {
+        if (call.url.endsWith("/admin/auth/login"))
+          return json({ accessToken: "original", admin: ADMIN });
+        if (call.url.endsWith("/admin/auth/refresh"))
+          return json({ accessToken: "refreshed", admin: next });
+        return json({}, 401);
+      });
+      const refreshed = vi.fn();
+      api.onAuthRefreshed = refreshed;
+      await api.login(ADMIN.email, "secret");
+      const write = () =>
+        api.requestExtension(
+          "x-test",
+          { method: "PUT", path: "mode", body: { enabled: false } },
+          ADMIN,
+        );
+      await expect(write()).rejects.toMatchObject({ status: 403 });
+      expect(refreshed).toHaveBeenCalledWith(next);
+      // A callback retained by the old page must also fail before its first send.
+      await expect(write()).rejects.toMatchObject({ status: 403 });
+      expect(calls.map(({ method }) => method)).toEqual([
+        "POST",
+        "PUT",
+        "POST",
+      ]);
+      expect(calls[1].headers.Authorization).toBe("Bearer original");
+    },
+  );
+
+  it("invalidates the previous role on a master session check", async () => {
+    const { api, calls } = client((call) =>
+      call.url.endsWith("/admin/auth/login")
+        ? json({ accessToken: "original", admin: ADMIN })
+        : json({ ...ADMIN, role: "OPERATOR" }),
+    );
+    await api.login(ADMIN.email, "secret");
+    await api.me();
+    await expect(
+      api.requestExtension("x-test", { method: "PUT", path: "mode" }, ADMIN),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("rejects extension URL, method and transport overrides before fetching", async () => {
+    const { api, calls } = client(() => json({}));
+    const read = { method: "GET", path: "mode" } as const;
+    await expect(
+      api.requestExtension("x-../test", read, ADMIN),
+    ).rejects.toThrow(TypeError);
+    for (const path of [
+      "",
+      "https://other.test",
+      "/admin/auth/me",
+      "../test",
+      "%2f",
+      "mode?key=1",
+      "mode#fragment",
+    ]) {
+      await expect(
+        api.requestExtension("x-test", { ...read, path }, ADMIN),
+      ).rejects.toThrow(TypeError);
+    }
+    const extraHeaders = { ...read, headers: { Authorization: "override" } };
+    await expect(
+      api.requestExtension("x-test", extraHeaders, ADMIN),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      api.requestExtension("x-test", { ...read, body: {} }, ADMIN),
+    ).rejects.toThrow(TypeError);
+    const invalidMethod = { ...read, method: "DELETE" } as const;
+    // @ts-expect-error A JavaScript entry point can ignore the method union.
+    const rejected = api.requestExtension("x-test", invalidMethod, ADMIN);
+    await expect(rejected).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
   });
 
   it("retries exactly once after a refresh on 401", async () => {

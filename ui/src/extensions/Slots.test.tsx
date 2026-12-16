@@ -17,7 +17,7 @@ import {
   FakeAdminServer,
 } from "@/admin/test/fake-admin-server";
 import { FakeServer } from "@/test/fake-server";
-import type { AppSlots, BoardSlotProps } from "./contract";
+import type { AppSlots, BoardSlotProps, SettingsPageProps } from "./contract";
 import { prepareSlots, SlotsContext } from "./slots";
 
 const board = {
@@ -63,6 +63,108 @@ function hold() {
   });
   return { promise, release };
 }
+
+function visibilityStore() {
+  let visible = true;
+  const listeners = new Set<() => void>();
+  return {
+    listeners,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getSnapshot: () => visible,
+    hide() {
+      visible = false;
+      listeners.forEach((notify) => notify());
+    },
+    show() {
+      visible = true;
+      listeners.forEach((notify) => notify());
+    },
+  };
+}
+
+it("removes the board action and active panel on a live visibility change", async () => {
+  vi.stubGlobal("fetch", new FakeServer([board]).handle);
+  const boardVisibility = visibilityStore();
+  const dispose = visit("/board/board-1?panel=x-test", {
+    boardVisibility,
+    boardPanel: {
+      key: "x-test",
+      label,
+      roles: ["ADMIN"],
+      load: async () => ({ default: () => <p>Active extension</p> }),
+    },
+  });
+  await screen.findByText("Active extension");
+  expect(screen.getByTestId("board-extension-action")).toBeVisible();
+  const workspace = screen.getByTestId("board-workspace");
+  act(() => boardVisibility.hide());
+  expect(screen.queryByTestId("board-extension-action")).toBeNull();
+  expect(screen.queryByText("Active extension")).toBeNull();
+  expect(workspace).toBeInTheDocument();
+  expect(workspace).toHaveAttribute("data-panel-open", "false");
+  dispose();
+  expect(boardVisibility.listeners.size).toBe(0);
+});
+
+it.each(["hidden at entry", "hidden after opening"])(
+  "rechecks the deep link after a missed demotion while %s",
+  async (state) => {
+    const server = new FakeServer([board]);
+    vi.stubGlobal("fetch", server.handle);
+    const boardVisibility = visibilityStore();
+    if (state === "hidden at entry") boardVisibility.hide();
+    const page = vi.fn(() => <p>Restricted panel</p>);
+    const load = vi.fn(async () => ({ default: page }));
+    const dispose = visit("/board/board-1?panel=x-test", {
+      boardVisibility,
+      boardPanel: { key: "x-test", label, roles: ["ADMIN"], load },
+    });
+    await screen.findByTestId("header-undo");
+    if (state === "hidden after opening") {
+      await screen.findByText("Restricted panel");
+      act(() => boardVisibility.hide());
+      page.mockClear();
+      load.mockClear();
+    }
+    await waitFor(() => expect(server.hasEventStream(board.id)).toBe(true));
+    expect(screen.queryByText("Restricted panel")).toBeNull();
+    expect(window.location.search).toBe("?panel=x-test");
+    const list = vi.spyOn(api, "listBoards");
+    server.role = "VIEWER";
+    act(() => boardVisibility.show());
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("header-undo")).toBeNull());
+    expect(screen.queryByTestId("board-extension-action")).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+    expect(page).not.toHaveBeenCalled();
+    dispose();
+  },
+);
+
+it("removes the action from an open compact board menu", async () => {
+  const media = window.matchMedia.bind(window);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    ...media(query),
+    matches: query === "(max-width: 1023px)",
+  }));
+  vi.stubGlobal("fetch", new FakeServer([board]).handle);
+  const boardVisibility = visibilityStore();
+  const load = vi.fn(async () => ({ default: () => <div /> }));
+  const dispose = visit("/board/board-1", {
+    boardVisibility,
+    boardPanel: { key: "x-test", label, roles: ["ADMIN"], load },
+  });
+  await userEvent.click(await screen.findByTestId("board-menu-trigger"));
+  const action = await screen.findByRole("menuitem", { name: label.en });
+  act(() => boardVisibility.hide());
+  expect(action).not.toBeInTheDocument();
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  expect(load).not.toHaveBeenCalled();
+  dispose();
+});
 
 it.each(["", "?account=profile&panel=x-access"])(
   "rechecks a missed demotion when opening over %s and never imports the panel",
@@ -216,7 +318,7 @@ it("loads a board panel only after opening it and drops it on live demotion", as
   dispose();
 });
 
-it.each(["archived", "forbidden", "unknown key"])(
+it.each(["archived", "forbidden", "unknown key", "hidden"])(
   "ignores an %s board panel deep link",
   async (reason) => {
     const server = new FakeServer([
@@ -225,9 +327,12 @@ it.each(["archived", "forbidden", "unknown key"])(
     if (reason === "forbidden") server.role = "VIEWER";
     vi.stubGlobal("fetch", server.handle);
     const load = vi.fn(async () => ({ default: () => <div /> }));
+    const boardVisibility = visibilityStore();
+    if (reason === "hidden") boardVisibility.hide();
     const dispose = visit(
       `/board/board-1?archived=1&panel=${reason === "unknown key" ? "x-other" : "x-test"}`,
       {
+        boardVisibility,
         boardPanel: { key: "x-test", label, roles: ["ADMIN"], load },
       },
     );
@@ -240,6 +345,54 @@ it.each(["archived", "forbidden", "unknown key"])(
     dispose();
   },
 );
+
+it.each([
+  ["/admin/settings?tab=x-settings", "x-settings"],
+  ["/admin/users/u-1?tab=x-user", "x-user"],
+])("binds requests to the active master page at %s", async (path, key) => {
+  const server = new FakeAdminServer({
+    ...emptyAdminState(),
+    users: [adminUser()],
+  });
+  vi.stubGlobal("fetch", server.fetchImpl);
+  const send = vi.spyOn(adminApi, "requestExtension").mockResolvedValue({});
+  const page = {
+    label,
+    roles: ["OWNER"] as const,
+    load: async () => ({
+      default: ({ request }: SettingsPageProps) => (
+        <button onClick={() => void request({ method: "GET", path: "mode" })}>
+          Read mode
+        </button>
+      ),
+    }),
+  };
+  const dispose = visit(path, {
+    settingsPage: { ...page, key: "x-settings" },
+    userPage: { ...page, key: "x-user" },
+  });
+  const read = await screen.findByRole("button", { name: "Read mode" });
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.click(read);
+  const input = { method: "GET", path: "mode" };
+  expect(send).toHaveBeenCalledWith(key, input, {
+    id: server.state.admins[0].id,
+    role: "OWNER",
+  });
+  server.state.admins[0] = { ...server.state.admins[0], id: "master-2" };
+  server.failNextStatuses.push({ path: "/admin/metrics", status: 401 });
+  await act(async () => {
+    await adminApi.metrics();
+  });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Read mode" }),
+  );
+  expect(send).toHaveBeenLastCalledWith(key, input, {
+    id: "master-2",
+    role: "OWNER",
+  });
+  dispose();
+});
 
 it("checks master rights before resolving a direct user extension", async () => {
   const server = new FakeAdminServer({

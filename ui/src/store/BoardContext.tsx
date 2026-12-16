@@ -32,7 +32,7 @@ import {
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardViewProvider } from "@/components/board/BoardViewProvider";
-import { useSlots } from "@/extensions/slots";
+import { useVisibleBoardPanel } from "@/extensions/slots";
 import {
   BoardLiveProvider,
   cardIdsTouchedBy,
@@ -590,10 +590,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     ReadonlySet<string>
   >(() => new Set());
   const [roles, setRoles] = useState<Record<string, BoardRole>>({});
-  const { boardPanel } = useSlots();
+  const boardPanel = useVisibleBoardPanel();
   const roleRequest = useRef({ generation: 0 });
   const [verified, setVerified] = useState<{
-    id: string;
+    board: { id: string };
     role: BoardRole;
     panel: boolean;
     checking?: boolean;
@@ -2015,10 +2015,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
    * the role map, never the board snapshots: an in-progress optimistic edit
    * must survive the event.
    */
-  const extensionBoard =
-    serverMode && boardPanel && board?.archivedAt === undefined
-      ? board?.id
-      : undefined;
+  const extensionBoardId =
+    serverMode && board?.archivedAt === undefined ? board?.id : undefined;
+  // Verification belongs to one uninterrupted visible visit. Returning to
+  // the same board and URL after a hide must require a fresh membership read.
+  const extensionBoard = useMemo(
+    () =>
+      boardPanel && extensionBoardId ? { id: extensionBoardId } : undefined,
+    [boardPanel, extensionBoardId],
+  );
   // Account, card and other takeovers can retain the panel URL beneath
   // them. Only Search keeps the previous screen mounted and verified.
   const panelRequested =
@@ -2034,7 +2039,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // Keep the opener mounted for focus restoration when closing the
         // panel. Reopening still requires a new successful check.
         setVerified((previous) => {
-          if (previous?.id !== extensionBoard) return;
+          if (previous?.board !== extensionBoard) return;
           if (leavingPanel) return { ...previous, panel: false };
           if (previous.panel && panelRequested)
             return { ...previous, checking: true };
@@ -2048,10 +2053,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         for (const summary of summaries) nextRoles[summary.id] = summary.role;
         setRoles(nextRoles);
         if (extensionBoard) {
-          const summary = summaries.find(({ id }) => id === extensionBoard);
+          const summary = summaries.find(({ id }) => id === extensionBoard.id);
           if (summary && summary.archivedAt === undefined) {
             setVerified({
-              id: extensionBoard,
+              board: extensionBoard,
               role: summary.role,
               panel: panelRequested,
             });
@@ -3541,8 +3546,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     () => ({
       extensionAccess:
         verified &&
-        verified.id === activeBoardId &&
-        verified.role === roles[verified.id] &&
+        verified.board === extensionBoard &&
+        verified.role === roles[verified.board.id] &&
         (!panelRequested || verified.panel)
           ? verified.checking
             ? "checking"
@@ -3553,7 +3558,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           ? undefined
           : (roles[activeBoardId] ?? (serverMode ? undefined : "ADMIN")),
     }),
-    [activeBoardId, roles, serverMode, verified, panelRequested],
+    [
+      activeBoardId,
+      roles,
+      serverMode,
+      extensionBoard,
+      verified,
+      panelRequested,
+    ],
   );
 
   return (

@@ -10,9 +10,19 @@ export interface BoardSlotProps {
   locale: Locale;
 }
 
+export interface AdminExtensionRequest {
+  method: "GET" | "PUT";
+  /** One lowercase URL segment under the current page's extension key. */
+  path: string;
+  /** Optional JSON payload for PUT only. */
+  body?: unknown;
+}
+
 export interface SettingsPageProps {
   role: MasterRole;
   locale: Locale;
+  /** Uses the current master session without exposing its credentials. */
+  request: (input: AdminExtensionRequest) => Promise<unknown>;
 }
 
 export interface UserPageProps extends SettingsPageProps {
@@ -32,6 +42,11 @@ export interface AppSlots {
   /** Decorative content inside the native button and mobile menu row. */
   boardAction?: ComponentType<BoardSlotProps>;
   boardPanel?: PageSlot<BoardSlotProps>;
+  /** Hide both entry points and the panel without remounting the app. */
+  boardVisibility?: {
+    subscribe(listener: () => void): () => void;
+    getSnapshot(): boolean;
+  };
   settingsPage?: PageSlot<SettingsPageProps>;
   userPage?: PageSlot<UserPageProps>;
 }
