@@ -56,7 +56,10 @@ type CollaborationChange =
         | "comment.restore";
       readonly cardId: string;
       readonly commentId: string;
+      /** Unicode code points in the stored text. */
       readonly characters: number;
+      /** Only on comment.update. Count before this edit under the board lock. */
+      readonly previousCharacters?: number;
     })
   | {
       readonly operation: "invitation.accept" | "invitation.decline";

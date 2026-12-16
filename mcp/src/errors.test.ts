@@ -27,6 +27,30 @@ describe("describeError", () => {
     expect(isRateLimited(error)).toBe(false);
   });
 
+  it("asks the agent to shorten a comment rejected by the write policy", () => {
+    const body = {
+      code: "free_comment_size",
+      retryable: false,
+      message: "The write policy declined this operation.",
+    };
+    const error = new ApiError(413, body);
+    expect(errorStructuredContent(error)).toMatchObject({
+      ok: false,
+      status: 413,
+      ...body,
+    });
+    const message = describeError(error);
+    expect(message).toContain("Shorten the comment");
+    expect(message).not.toMatch(/attachment|byte|file/i);
+    expect(isRateLimited(error)).toBe(false);
+  });
+
+  it("keeps the byte limit for oversized payloads unrelated to comments", () => {
+    expect(describeError(new ApiError(413, { limit: 512 }))).toContain(
+      "512-byte limit",
+    );
+  });
+
   it("points at the field of a 400 validation error", () => {
     const message = describeError(
       new ApiError(400, {

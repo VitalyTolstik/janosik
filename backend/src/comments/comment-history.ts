@@ -270,6 +270,8 @@ export type WriteCommentUpdateResult =
   | {
       status: "written";
       comment: CommentWithAuthor;
+      /** The body read under the board lock, including for kind-only edits. */
+      previousText: string;
       activityId: string;
       revisionId: string | null;
       at: number;
@@ -444,6 +446,7 @@ export async function writeCommentUpdate(
   return {
     status: "written",
     comment: row,
+    previousText: comment.text,
     activityId: activity.id,
     revisionId,
     at: activity.createdAt.getTime(),

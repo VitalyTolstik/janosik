@@ -78,11 +78,14 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 
 | Area | How to account for a change |
 | --- | --- |
-| Comments and shares | Charge only a new resource. Read the resulting rows to distinguish edits and restores. Link revocation remains available if a policy fails. Count active shares from live rows. |
+| Comments | Count the live comments on the card after creation or restoration. An edit uses the existing slot. |
+| Shares | Link revocation remains available if a policy fails. Count active shares from live rows. |
 | Memberships | Count active pending and accepted seats together. For `member.invite`, lock usage and compare `previousExpiry` and `expiresAt` at the same instant as the seat count. Subtract the old active seat and add the requested active seat. An absent row contributes zero and a null expiry is permanent. An identical pending retry skips reservation. Accepting uses the reserved seat. A confirmed refusal releases the approval. A permitted attempt spends it even for an unknown recipient, whose provisional seat and policy writes roll back. Both paths return a masked response. |
 | Tokens and sessions | Count active resources from the transaction. A heartbeat can reactivate a stale session. Pausing an existing key does not create a new key. |
 | Attachments and exports | Separate upload from processing an existing file. Only a winning publication can finalize a job. An export that fails must release any reservation without replacing a previous result. |
 | Administration | Recheck the relevant board and affected rows on a delegated change. Distinguish the administrator from the account whose usage changes. |
+
+Comment operations report `characters` in Unicode code points of the stored text, including Markdown. For `comment.update`, `previousCharacters` counts the text read under the board lock immediately before this edit. A kind-only edit reports equal counts. A no-op skips the policy. Earlier runtimes may omit `previousCharacters`. Treat a missing count as unknown. Neither body is sent to the policy.
 
 Never refuse a release because an account is over capacity. Derive remaining capacity from live rows, including after security revocation, voluntary departure, erasure and retention sweeps. These housekeeping and safety paths can run independently of the policy. Claims and run reverts already pass through the command contract. The operation inventory in the backend tests records the coordinator or exemption for each handler and worker.
 

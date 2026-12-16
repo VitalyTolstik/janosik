@@ -298,9 +298,15 @@ describe("CardComments", () => {
     expect(row).not.toHaveTextContent("?");
   });
 
-  it.each(["success", "failure", "newer draft"] as const)(
+  it.each([
+    ["success", 201, undefined],
+    ["failure", 500, undefined],
+    ["comment count limit", 409, "free_limit_exceeded"],
+    ["comment length limit", 413, "free_comment_size"],
+    ["newer draft", 201, undefined],
+  ] as const)(
     "settles an in-flight send after reopening (%s)",
-    async (outcome) => {
+    async (outcome, status, code) => {
       const server = new FakeServer([seedBoard()]);
       const cardId = `pending-${outcome}`;
       let release!: () => void;
@@ -310,8 +316,11 @@ describe("CardComments", () => {
       const handler: FetchHandler = async (input, init) => {
         if (init?.method === "POST" && String(input).endsWith("/comments")) {
           await gate;
-          if (outcome === "failure") {
-            return Response.json({ message: "Send failed" }, { status: 500 });
+          if (status !== 201) {
+            return Response.json(
+              { message: "Send failed", code, retryable: false },
+              { status },
+            );
           }
         }
         return server.handle(input, init);
@@ -343,17 +352,14 @@ describe("CardComments", () => {
 
       await act(async () => release());
       const expected =
-        outcome === "success"
-          ? ""
-          : outcome === "failure"
-            ? text
-            : "The next comment";
+        outcome === "success" ? "" : status !== 201 ? text : "The next comment";
       const expectedKind = outcome === "success" ? "Note" : "Question";
       expect(screen.getByTestId("comment-input")).toHaveValue(expected);
       expect(screen.getByTestId("comment-kind")).toHaveTextContent(
         expectedKind,
       );
-      if (outcome === "failure") {
+      if (status !== 201) {
+        expect(screen.queryByTestId("comment")).not.toBeInTheDocument();
         expect(screen.getByTestId("comment-send")).toBeEnabled();
         expect(
           await screen.findByText("Could not send the comment"),

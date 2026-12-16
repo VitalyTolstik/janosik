@@ -176,6 +176,47 @@ it("keeps two tokens of the same author separate when editing comments", async (
     .expect(200);
 });
 
+it("reports only stored code point counts across text and kind edits", async () => {
+  const commentId = randomUUID();
+  const identity = {
+    boardId,
+    cardId,
+    commentId,
+    actorId: owner.id,
+    apiTokenId: writer.id,
+  };
+  await api()
+    .post(`/api/v1/cards/${cardId}/comments`)
+    .set(writer.headers)
+    .send({ text: "  🚀e\u0301  ", commandId: commentId })
+    .expect(201);
+  const edit = (body: { text?: string; kind?: string }) =>
+    api()
+      .patch(`/api/v1/comments/${commentId}`)
+      .set(writer.headers)
+      .send(body)
+      .expect(200);
+  await edit({ text: "  🌍  " });
+  await edit({ kind: "evidence" });
+  await edit({ text: "🌍", kind: "evidence" });
+  expect(policy.calls).toEqual([
+    { ...identity, operation: "comment.create", characters: 3 },
+    {
+      ...identity,
+      operation: "comment.update",
+      previousCharacters: 3,
+      characters: 1,
+    },
+    {
+      ...identity,
+      operation: "comment.update",
+      previousCharacters: 1,
+      characters: 1,
+    },
+  ]);
+  expect(await db.commentRevision.count({ where: { commentId } })).toBe(1);
+});
+
 it("keeps activity, revisions, events and counters atomic across comment retries", async () => {
   const { headers } = writer;
   const id = randomUUID();

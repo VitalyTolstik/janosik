@@ -738,6 +738,9 @@ function describeApiErrorBody(error: ApiError): string {
         : "Error: the change conflicted with the current board state.";
     }
     case 413:
+      if (code === "free_comment_size") {
+        return "Error: this comment is too long. Shorten the comment before sending it again.";
+      }
       return typeof body.limit === "number"
         ? `Error: the payload is over the ${body.limit}-byte limit. Reduce it and retry; repeating the same body cannot succeed.`
         : "Error: the file is too large for the attachment limit. Reduce it and retry.";
