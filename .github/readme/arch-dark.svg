@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="888" height="376" viewBox="0 0 888 376" role="img" aria-labelledby="title description" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" fill="#eff6ff">
+  <title id="title">Janosik architecture</title>
+  <desc id="description">People use the React app and agents connect through the MCP server. The NestJS API checks permissions and board rules and streams updates to the app over SSE. PostgreSQL stores board data, Redis handles queues and events, and SQLite stores the local journal.</desc>
+  <defs>
+    <radialGradient id="sky">
+      <stop stop-color="#152f58"/>
+      <stop offset="1" stop-color="#0a111c"/>
+    </radialGradient>
+    <linearGradient id="api" x1="0" x2=".28" y1="0" y2="1">
+      <stop stop-color="#184a95"/>
+      <stop offset="1" stop-color="#102751"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" x2="1" y1="1" y2="0">
+      <stop stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r=".9" fill="#839dbc" opacity=".21"/>
+    </pattern>
+    <clipPath id="window">
+      <rect x="320" y="41" width="228" height="294" rx="22"/>
+    </clipPath>
+  </defs>
+
+  <rect x="1" y="1" width="886" height="374" rx="22" fill="url(#sky)" stroke="#2b3c53"/>
+  <rect x="1" y="1" width="886" height="374" rx="22" fill="url(#grid)"/>
+
+  <!-- Solid arrows carry edits. The dashed arrow returns updates to the browser. -->
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M222 88H316m-7-6 7 6-7 6" stroke="#61b4ff"/>
+    <path d="M320 142H226" stroke="#55dccf" stroke-dasharray="5 6"/>
+    <path d="m233 136-7 6 7 6" stroke="#55dccf"/>
+    <path d="M222 276H316m-7-6 7 6-7 6" stroke="#bba0ff"/>
+    <path d="M548 126h16q15 0 15-15V87q0-15 15-15h28m-7-6 7 6-7 6
+             M548 188h74m-7-6 7 6-7 6
+             M548 250h16q15 0 15 15v24q0 15 15 15h28m-7-6 7 6-7 6" stroke="#839dbc"/>
+  </g>
+  <g text-anchor="middle" font-size="16" font-weight="600">
+    <text x="271" y="76" fill="#61b4ff">Edits</text>
+    <text x="271" y="130" fill="#55dccf">SSE</text>
+    <text x="271" y="264" fill="#bba0ff">Edits</text>
+  </g>
+
+  <!-- Clients -->
+  <g text-anchor="middle">
+    <rect x="24" y="26" width="198" height="146" rx="16" fill="#101c2c" stroke="#2b3c53" stroke-width="1.25"/>
+    <g transform="translate(99 46)" fill="none" stroke="#61b4ff" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="1" y="1" width="46" height="36" rx="6" fill="#61b4ff" fill-opacity=".09"/>
+      <path d="M2 11h44M8 6h.1m5 0h.1m5 0h.1"/>
+      <path d="M9 18v12m10-12v7m10-7v10m10-10v4" stroke-width="4.5"/>
+    </g>
+    <text x="123" y="120" font-size="23" font-weight="700" letter-spacing="-.6">Team</text>
+    <text x="123" y="146" font-size="18" fill="#a5bad4">React app</text>
+    <rect x="24" y="204" width="198" height="146" rx="16" fill="#101c2c" stroke="#2b3c53" stroke-width="1.25"/>
+    <g transform="translate(99 220)" fill="none" stroke="#bba0ff" stroke-width="2.4" stroke-linecap="round">
+      <rect x="5" y="12" width="38" height="29" rx="9" fill="#bba0ff" fill-opacity=".1"/>
+      <path d="M24 11V5M1 23v7m46-7v7"/>
+      <circle cx="24" cy="3" r="2" fill="#bba0ff"/>
+      <path d="M17 23v6m14-6v6" stroke-width="3.6"/>
+    </g>
+    <text x="123" y="298" font-size="23" font-weight="700" letter-spacing="-.6">AI agents</text>
+    <text x="123" y="324" font-size="18" fill="#a5bad4">MCP server</text>
+  </g>
+
+  <!-- Command API -->
+  <rect x="315" y="36" width="238" height="304" rx="27" fill="#3989fa" opacity=".12"/>
+  <rect x="320" y="41" width="228" height="294" rx="22" fill="url(#api)" stroke="#478cdd" stroke-width="1.4"/>
+  <g clip-path="url(#window)" stroke="#bfe4ff" fill="none" opacity=".12">
+    <circle cx="434" cy="96" r="50"/>
+    <circle cx="434" cy="96" r="76"/>
+    <circle cx="434" cy="96" r="102"/>
+  </g>
+  <g transform="translate(407 68) scale(1.6875)">
+    <rect width="32" height="32" rx="8" fill="url(#mark)" stroke="#90d5ff" stroke-width=".65"/>
+    <g transform="translate(8 8) scale(.67)" fill="#fff">
+      <path d="M14.086 18.412A2 2 0 0112.67 19H5v-7.672a2 2 0 01.586-1.414L11.75 3.75a6 6 0 118.49 8.49z"/>
+      <path d="M16 8 2 22" stroke="#fff" stroke-width="1.7" stroke-linecap="round" fill="none" opacity=".9"/>
+      <path d="M16.5 15H9" stroke="#fff" stroke-width="1.1" stroke-linecap="round" fill="none" opacity=".65"/>
+    </g>
+  </g>
+  <g text-anchor="middle">
+    <text x="434" y="163" fill="#fff" font-size="27" font-weight="700" letter-spacing="-.9">Janosik API</text>
+    <text x="434" y="190" fill="#dbeeff" font-size="18">NestJS</text>
+  </g>
+  <path d="M344 214h180" stroke="#b0d7ff" opacity=".4"/>
+  <g stroke="#b5ecff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <path d="M365 237l9 4v6q0 7-9 11-9-4-9-11v-6zM361 247l3 3 5-6"/>
+    <rect x="355" y="281" width="8" height="7" rx="2"/>
+    <rect x="367" y="292" width="8" height="7" rx="2"/>
+    <path d="M359 289v4q0 3 3 3h4"/>
+  </g>
+  <g fill="#fff" font-size="18" font-weight="500">
+    <text x="387" y="254">Permissions</text>
+    <text x="387" y="296">Board rules</text>
+  </g>
+
+  <!-- Data services -->
+  <g transform="translate(626 26)">
+    <rect x="0" y="0" width="238" height="92" rx="16" fill="#101c2c" stroke="#2b3c53" stroke-width="1.25"/>
+    <g transform="translate(20 26)" stroke="#61b4ff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <ellipse cx="20" cy="8" rx="16" ry="6" fill="#61b4ff" fill-opacity=".14"/>
+      <path d="M4 8v24a16 6 0 0 0 32 0V8M4 20a16 6 0 0 0 32 0"/>
+    </g>
+    <text x="77" y="41" font-weight="700" font-size="21" letter-spacing="-.6">PostgreSQL</text>
+    <text x="77" y="66" font-size="17" fill="#a5bad4">Board data</text>
+  </g>
+  <g transform="translate(626 142)">
+    <rect x="0" y="0" width="238" height="92" rx="16" fill="#101c2c" stroke="#2b3c53" stroke-width="1.25"/>
+    <g transform="translate(20 26)" stroke="#ff8b79" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M2 11 20 3l18 8-18 8z" fill="#ff8b79" fill-opacity=".16"/>
+      <path d="m3 20 17 8 17-8M3 29l17 8 17-8"/>
+    </g>
+    <text x="77" y="41" font-weight="700" font-size="21" letter-spacing="-.6">Redis</text>
+    <text x="77" y="66" font-size="17" fill="#a5bad4">Queues &amp; events</text>
+  </g>
+  <g transform="translate(626 258)">
+    <rect x="0" y="0" width="238" height="92" rx="16" fill="#101c2c" stroke="#2b3c53" stroke-width="1.25"/>
+    <g transform="translate(20 26)" stroke="#fabb66" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <rect x="6" y="3" width="29" height="34" rx="4" fill="#fabb66" fill-opacity=".09"/>
+      <path d="M13 4v32M19 13h10m-10 7h8"/>
+    </g>
+    <text x="77" y="41" font-weight="700" font-size="21" letter-spacing="-.6">SQLite</text>
+    <text x="77" y="66" font-size="17" fill="#a5bad4">Local journal</text>
+  </g>
+</svg>

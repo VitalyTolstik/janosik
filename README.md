@@ -212,8 +212,8 @@ For backup and recovery keep the [local runbook](./docs/runbooks.md) with the re
 People work in a React app. Agents connect over MCP. Both send board edits through the same command API. A shared TypeScript reducer keeps the browser’s optimistic updates consistent with the server.
 
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="./.github/readme/arch-dark.png">
-<img src="./.github/readme/arch-light.png" alt="Team and MCP clients use the Janosik API. PostgreSQL stores board data, Redis handles queues and events, and SQLite stores the local journal." width="100%">
+<source media="(prefers-color-scheme: dark)" srcset="./.github/readme/arch-dark.svg">
+<img src="./.github/readme/arch-light.svg" alt="The React app and MCP server send edits to the Janosik API. The API checks permissions and board rules and streams updates to the app over SSE. PostgreSQL stores board data, Redis handles queues and events, and SQLite stores the local journal." width="100%">
 </picture>
 
 The API validates permissions and board rules, commits changes to PostgreSQL and streams updates to connected browsers. Comments, attachments and access management have their own REST endpoints.
