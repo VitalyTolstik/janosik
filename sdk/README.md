@@ -85,7 +85,7 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 | Attachments and exports | Separate upload from processing an existing file. Only a winning publication can finalize a job. An export that fails must release any reservation without replacing a previous result. |
 | Administration | Recheck the relevant board and affected rows on a delegated change. Distinguish the administrator from the account whose usage changes. |
 
-Comment operations report `characters` in Unicode code points of the stored text, including Markdown. For `comment.update`, `previousCharacters` counts the text read under the board lock immediately before this edit. A kind-only edit reports equal counts. A no-op skips the policy. Earlier runtimes may omit `previousCharacters`. Treat a missing count as unknown. Neither body is sent to the policy.
+Comment operations report `characters` in Unicode code points of the stored text, including Markdown. For `comment.update`, `previousCharacters` counts the text read under the board lock immediately before this edit. `textChanged` distinguishes a text replacement from a kind-only edit. A no-op skips the policy. Earlier runtimes may omit these two fields. Neither body is sent to the policy.
 
 Never refuse a release because an account is over capacity. Derive remaining capacity from live rows, including after security revocation, voluntary departure, erasure and retention sweeps. These housekeeping and safety paths can run independently of the policy. Claims and run reverts already pass through the command contract. The operation inventory in the backend tests records the coordinator or exemption for each handler and worker.
 

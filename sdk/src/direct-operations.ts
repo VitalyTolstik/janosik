@@ -60,6 +60,8 @@ type CollaborationChange =
       readonly characters: number;
       /** Only on comment.update. Count before this edit under the board lock. */
       readonly previousCharacters?: number;
+      /** Only on comment.update. False when the edit changed only the kind. */
+      readonly textChanged?: boolean;
     })
   | {
       readonly operation: "invitation.accept" | "invitation.decline";

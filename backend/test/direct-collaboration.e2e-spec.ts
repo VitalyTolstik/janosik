@@ -206,12 +206,14 @@ it("reports only stored code point counts across text and kind edits", async () 
       operation: "comment.update",
       previousCharacters: 3,
       characters: 1,
+      textChanged: true,
     },
     {
       ...identity,
       operation: "comment.update",
       previousCharacters: 1,
       characters: 1,
+      textChanged: false,
     },
   ]);
   expect(await db.commentRevision.count({ where: { commentId } })).toBe(1);

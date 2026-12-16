@@ -490,7 +490,7 @@ export class CommentsService {
           userId,
           attribution,
           written.comment,
-          written.previousText,
+          { text: written.previousText, textChanged: written.textChanged },
         );
         return {
           gap: false as const,
@@ -750,7 +750,7 @@ export class CommentsService {
     actorId: string,
     attribution: RequestAttribution,
     comment: Pick<Comment, "id" | "cardId" | "text">,
-    previousText?: string,
+    edit?: { text: string; textChanged: boolean },
   ): Promise<void> {
     await this.policy?.direct(tx, {
       operation,
@@ -760,8 +760,11 @@ export class CommentsService {
       cardId: comment.cardId,
       commentId: comment.id,
       characters: Array.from(comment.text).length,
-      ...(previousText !== undefined
-        ? { previousCharacters: Array.from(previousText).length }
+      ...(edit !== undefined
+        ? {
+            previousCharacters: Array.from(edit.text).length,
+            textChanged: edit.textChanged,
+          }
         : {}),
     });
   }
