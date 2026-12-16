@@ -387,6 +387,14 @@ it("distinguishes an abort, a timeout, construction failure, offline and a broke
 it("keeps retry headers on the admin session, including raw file requests and anonymous public reads", async () => {
   const { AdminApiClient } = await import("@/admin/admin-client");
   const { fetchPublicBoard } = await import("@/share/share-api");
+  const admin = {
+    id: "master-1",
+    email: "master@example.com",
+    role: "OWNER",
+    displayName: "Master",
+    createdAt: 1,
+    lastLoginAt: null,
+  };
   const seen: Headers[] = [];
   const fetchImpl: typeof fetch = async (url, init) => {
     const headers = new Headers(init?.headers);
@@ -396,11 +404,15 @@ it("keeps retry headers on the admin session, including raw file requests and an
       expect(headers.has("Authorization")).toBe(false);
     }
     if (seen.length === 1) return Response.json({}, { status: 401 });
-    return Response.json({ accessToken: "private" });
+    if (String(url).endsWith("/admin/auth/refresh"))
+      return Response.json({ accessToken: "private", admin });
+    if (String(url).endsWith("/admin/auth/me")) return Response.json(admin);
+    return Response.json({});
   };
   const client = new AdminApiClient({ fetchImpl });
-  await client.me();
+  expect(await client.me()).toEqual(admin);
   await client.downloadExport("hidden");
+  expect(seen[3].get("Authorization")).toBe("Bearer private");
   vi.stubGlobal("fetch", fetchImpl);
   await fetchPublicBoard("private-token");
   expect(seen.map((h) => h.get("X-Client-Section"))).toEqual([
