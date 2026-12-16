@@ -207,9 +207,10 @@ target validation, the file-only reset authorization must be refused, and no
 file value may reach the target guard, reset authorization or child
 environment.
 
-Run the opt-in integration suite before merging or rolling out fixture changes.
-In GitHub Actions, manually run **CI** with `demo_fixture_integration` enabled
-to start the `demo:fixture:integration` job on dedicated PostgreSQL 16.
+Run the integration suite before merging or rolling out fixture changes.
+The full CI workflow runs `demo:fixture:integration` on a dedicated
+PostgreSQL 16 service. Use `gh workflow run ci.yml --ref <branch>` to
+check a proposed revision before merging.
 
 To run locally, build the backend and set
 `TASK176_INTEGRATION_ALLOW=1` and `TASK176_TEST_DATABASE_URL` for a separate

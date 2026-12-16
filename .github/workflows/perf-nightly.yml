@@ -1,9 +1,16 @@
 name: perf-nightly
 
-# Retain the fast mock contracts and measure the real API on its own runner.
+# Manual base_sha comparisons and release tag calls only measure local images.
+# Publication remains in the caller after all required checks pass.
 
 on:
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Optional full PR base SHA for the 50-agent comparison
+        type: string
+        required: false
   schedule:
     - cron: "0 3 * * *"
 
@@ -34,14 +41,25 @@ jobs:
 
   real-api:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      - name: Select a control revision for 50 agents
+        id: reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: node scripts/perf/resolve-reference.mjs
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the measured revision
+        id: candidate
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -64,6 +82,19 @@ jobs:
               node scripts/perf/check-capacity.mjs "$profile" "$out/$profile.json" "$out/reference/$profile.json" || status=1
           done
           exit "$status"
+      - name: Compare one disposable board with 50 agents on this runner
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        env:
+          REFERENCE_SHA: ${{ steps.reference.outputs.sha }}
+        run: |
+          out="$RUNNER_TEMP/capacity"
+          mkdir -p "$out/reference"
+          printf '%s\n' "$REFERENCE_SHA" > "$out/reference/pr.sha"
+          bash scripts/perf/build-reference.sh "$REFERENCE_SHA"
+          JANOSIK_IMAGE=janosik-perf-reference JANOSIK_TAG="$REFERENCE_SHA" \
+            bash scripts/perf/run-disposable.sh pr "$out/reference"
+          bash scripts/perf/run-disposable.sh pr "$out"
+          node scripts/perf/check-capacity.mjs pr "$out/pr.json" "$out/reference/pr.json"
       - name: Save real API reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

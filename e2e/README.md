@@ -14,21 +14,19 @@ npx playwright install --with-deps chromium
 
 ## CI and reruns
 
-PRs that only edit Markdown under `docs/` run static and API contract checks.
-Other PRs, pushes to main, and release tags run the full
-pipeline. The `verify`, `browser-e2e`, and `browser-e2e-admin` check names
-are stable in both paths. The scope was classified against the PR base before
-tests start.
+Regular pull requests use [targeted checks](../scripts/ci/README.md#pull-requests).
+The full browser suite runs nightly, on manual dispatch and on release tags.
+A merge to `main` runs the integration checks and CodeQL without repeating browser shards.
 
 For a runner or browser installation failure, use **Re-run failed jobs** in
 the Actions run, or run `gh run rerun <run-id> --failed` against the same
 commit. With CLI, `gh run rerun --job <database-id>` targets a specific job and
 the aggregate checks that depend on it. Get job IDs with
-`gh run view <run-id> --json jobs`. A new commit automatically gets a fresh run.
+`gh run view <run-id> --json jobs`. Dispatch the full workflow on a new commit to verify a fix.
 
 The scheduled CI run executes the full pipeline at 02:20 UTC with browser
 retries disabled and traces retained on failure. Use the same mode on demand
-with `gh workflow run ci.yml -f nightly_e2e=true`. For a local equivalent, set
+with `gh workflow run ci.yml --ref main`. For a local equivalent, set
 `E2E_NIGHTLY=1` when running the isolated Compose suites below.
 
 To quarantine a confirmed flaky browser test, use its Janosik ticket as a
