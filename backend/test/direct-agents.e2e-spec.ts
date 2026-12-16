@@ -17,6 +17,7 @@ import { touchAgentSessionAfterWrite } from "@/agent-sessions/agent-session-cont
 import { AgentSessionsService } from "@/agent-sessions/agent-sessions.service";
 import { setupApp } from "@/common/app-setup";
 import * as locks from "@/common/board-locks";
+import * as clock from "@/common/database-clock";
 import { PolicyGate } from "@/common/write-policy";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
@@ -27,10 +28,11 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 4,
     provisioning: 2,
-    directOperations: 6,
+    directOperations: 7,
   } as const;
   readonly calls: DirectIntent[] = [];
   deny = false;
+  denyRenewal = false;
   async check(): Promise<Decision> {
     return { kind: "allow" };
   }
@@ -64,9 +66,9 @@ class Probe implements WritePolicy {
         break;
       }
     }
-    return this.deny
-      ? { kind: "deny", code: "agents_denied" }
-      : { kind: "allow" };
+    const deny =
+      intent.operation === "session.heartbeat" ? this.denyRenewal : this.deny;
+    return deny ? { kind: "deny", code: "agents_denied" } : { kind: "allow" };
   }
 }
 
@@ -145,6 +147,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   policy.deny = false;
+  policy.denyRenewal = false;
   const { body } = await post("/api/v1/boards", admin.headers, {
     title: "Agents",
     template: "starter",
@@ -293,6 +296,7 @@ it("rolls back a denied start or resume and charges only the winning retry", asy
     operation: "session.resume",
     reason: "explicit",
     actorId: admin.id,
+    sessionOwnerId: agent.id,
     boardId,
     apiTokenId: key.id,
     sessionId: id,
@@ -318,9 +322,9 @@ it("does not revive a session that expired while waiting for its owner's lock", 
     .mockImplementationOnce(async (tx, ids) => {
       await lock(tx, ids);
       jest
-        .spyOn(Date, "now")
-        .mockReturnValue(
-          lastHeartbeatAt.getTime() + AGENT_SESSION_STALE_MS + 1,
+        .spyOn(clock, "databaseNow")
+        .mockResolvedValueOnce(
+          new Date(lastHeartbeatAt.getTime() + AGENT_SESSION_STALE_MS),
         );
     });
   await touchAgentSessionAfterWrite(db, realtime, id, app.get(PolicyGate));
@@ -376,17 +380,27 @@ it("requires explicit recovery for a stale session and renews concurrent heartbe
 
   policy.deny = false;
   await Promise.all([heartbeat().expect(200), heartbeat().expect(200)]);
-  policy.deny = true;
-  await heartbeat().expect(200);
+  policy.denyRenewal = true;
+  await heartbeat().expect(409);
   const intent = {
     operation: "session.resume",
     reason: "heartbeat",
     actorId: agent.id,
+    sessionOwnerId: agent.id,
     boardId,
     apiTokenId: key.id,
     sessionId: id,
   };
-  expect(policy.calls).toEqual([intent, intent]);
+  const renewal = {
+    operation: "session.heartbeat",
+    source: "heartbeat",
+    actorId: agent.id,
+    boardId,
+    apiTokenId: key.id,
+    sessionId: id,
+    previousHeartbeatAt: expect.any(Number),
+  };
+  expect(policy.calls).toEqual([intent, intent, renewal, renewal]);
   expect((await read()).lastHeartbeatAt.getTime()).toBeGreaterThan(
     stale.getTime(),
   );
@@ -470,5 +484,15 @@ it("allows safety controls, end, revocation and cleanup even when all allocation
   expect((await readSession(first)).status).toBe("completed");
   expect((await readSession(second)).status).toBe("cancelled");
   expect(await db.apiToken.findUnique({ where: { id: key.id } })).toBeNull();
-  expect(policy.calls).toEqual([]);
+  expect(policy.calls).toEqual([
+    {
+      operation: "session.heartbeat",
+      source: "heartbeat",
+      actorId: agent.id,
+      apiTokenId: key.id,
+      boardId,
+      sessionId: first,
+      previousHeartbeatAt: expect.any(Number),
+    },
+  ]);
 });

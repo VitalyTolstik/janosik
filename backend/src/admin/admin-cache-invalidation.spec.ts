@@ -14,9 +14,15 @@ describe("AdminService PAT cache invalidation (TASK-200.5)", () => {
           name: "CI",
           user: { email: "u@example.com" },
         }),
-        findMany: jest.fn().mockResolvedValue([{ id: "token-1" }]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: "token-1", userId: "user-1", boardId: null },
+          ]),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      agentSession: { updateMany: jest.fn() },
+      approvalRequest: { updateMany: jest.fn() },
       user: {
         findUnique: jest.fn().mockResolvedValue({ id: "user-1" }),
       },
@@ -30,6 +36,7 @@ describe("AdminService PAT cache invalidation (TASK-200.5)", () => {
         ),
       },
       realtime,
+      releaseRevokedClaims: jest.fn(),
       audit: jest.fn(),
       securityAudit: { record: jest.fn() },
     };
@@ -48,11 +55,13 @@ describe("AdminService PAT cache invalidation (TASK-200.5)", () => {
     expect(target.realtime.publishInvalidation).toHaveBeenCalledWith({
       kind: "pat",
       tokenId: "token-1",
+      closeStreamsFor: "user-1",
     });
   });
 
   it("invalidates a user's whole PAT map even when no rows changed", async () => {
     const target = service();
+    target.prisma.apiToken.findMany.mockResolvedValue([]);
     const call = AdminService.prototype.revokeUserTokens as (
       this: typeof target,
       userId: string,
@@ -63,6 +72,7 @@ describe("AdminService PAT cache invalidation (TASK-200.5)", () => {
 
     expect(target.realtime.publishInvalidation).toHaveBeenCalledWith({
       kind: "pat",
+      closeStreamsFor: "user-1",
     });
   });
 

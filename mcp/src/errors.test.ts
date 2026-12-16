@@ -70,6 +70,12 @@ describe("describeError", () => {
     expect(describeError(new ApiError(403, {}))).toMatch(/permission/i);
   });
 
+  it("explains how to replace an expired session", () => {
+    const error = new ApiError(403, { code: "agent_session_expired" });
+    expect(describeError(error)).toContain("janosik_start_session");
+    expect(isRateLimited(error)).toBe(false);
+  });
+
   it("explains scope_denied with the required preset and no blind retry", () => {
     const message = describeError(
       new ApiError(403, {

@@ -207,7 +207,8 @@ export const httpReviews = [
       "deleteAccount",
     ],
     [POST, token, "createToken", "replaceToken"],
-    [POST, safety, "pauseToken", "resumeToken"],
+    [POST, safety, "pauseToken"],
+    [POST, token, "resumeToken"],
     [PATCH, token, "updateToken"],
     [DELETE, safety, "revokeToken", "deleteRevokedToken"],
   ),
@@ -331,8 +332,16 @@ export const httpReviews = [
     [POST, session, "start", "heartbeat", "resume"],
     [POST, safety, "end", "pause"],
   ),
-  ...routes(BoardAgentsController, [POST, safety, "pause", "resume"]),
-  ...routes(AccountAgentsController, [POST, safety, "pauseAll", "resumeAll"]),
+  ...routes(
+    BoardAgentsController,
+    [POST, safety, "pause"],
+    [POST, session, "resume"],
+  ),
+  ...routes(
+    AccountAgentsController,
+    [POST, safety, "pauseAll"],
+    [POST, token, "resumeAll"],
+  ),
   ...routes(AgentsOverviewController, [GET, read, "getOverview"]),
   ...routes(
     CommentsController,

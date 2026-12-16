@@ -32,7 +32,7 @@ function row(overrides: Partial<AgentSession> = {}): AgentSession {
 
 describe("toAgentSessionDto", () => {
   it("computes stale after five minutes without a heartbeat", () => {
-    const now = 2_000 + AGENT_SESSION_STALE_MS;
+    const now = 2_000 + AGENT_SESSION_STALE_MS - 1;
     expect(
       toAgentSessionDto(row(), { tokenPaused: false, boardPausedAt: null }, now)
         .stale,

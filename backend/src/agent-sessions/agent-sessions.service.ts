@@ -20,7 +20,9 @@ import {
 } from "@/auth/agent-pause";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
+import { databaseNow } from "@/common/database-clock";
 import { PolicyGate } from "@/common/write-policy";
+import { env } from "@/config/env";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { publishAgentHeartbeat } from "./agent-session-context";
 import type {
@@ -102,6 +104,9 @@ export class AgentSessionsService {
             name: clean(dto.name),
             clientName: clean(dto.clientName),
             model: clean(dto.model),
+            ...(this.policy || env.AGENT_REQUIRE_SESSION
+              ? { lastHeartbeatAt: await databaseNow(tx) }
+              : {}),
           },
         });
         await tx.activity.create({
@@ -146,7 +151,9 @@ export class AgentSessionsService {
         tokenPaused: principal?.tokenIdentity?.paused ?? false,
         boardPausedAt: board.agentsPausedAt,
       },
-      Date.now(),
+      this.policy || env.AGENT_REQUIRE_SESSION
+        ? session.lastHeartbeatAt.getTime()
+        : Date.now(),
     );
   }
 
@@ -195,10 +202,13 @@ export class AgentSessionsService {
       }
       // Guard the update itself against a concurrent `end`: the row must still
       // be open at write time, not merely when it was read above.
-      const now = new Date();
+      const now =
+        this.policy || env.AGENT_REQUIRE_SESSION
+          ? await databaseNow(tx)
+          : new Date();
+      const previousHeartbeatAt = session.lastHeartbeatAt.getTime();
       const stale =
-        now.getTime() - session.lastHeartbeatAt.getTime() >
-        AGENT_SESSION_STALE_MS;
+        now.getTime() - previousHeartbeatAt >= AGENT_SESSION_STALE_MS;
       const [updated] = await tx.agentSession.updateManyAndReturn({
         where: {
           id: session.id,
@@ -226,9 +236,20 @@ export class AgentSessionsService {
           operation: "session.resume",
           reason: "heartbeat",
           actorId: userId,
+          sessionOwnerId: userId,
           boardId,
           apiTokenId: updated.apiTokenId,
           sessionId: updated.id,
+        });
+      } else {
+        await this.policy?.direct(tx, {
+          operation: "session.heartbeat",
+          source: "heartbeat",
+          actorId: userId,
+          boardId,
+          apiTokenId: updated.apiTokenId,
+          sessionId: updated.id,
+          previousHeartbeatAt,
         });
       }
       return updated;
@@ -507,6 +528,7 @@ export class AgentSessionsService {
           operation: "session.resume",
           reason: "explicit",
           actorId,
+          sessionOwnerId: row.userId,
           boardId,
           apiTokenId: row.apiTokenId,
           sessionId: row.id,
@@ -645,6 +667,12 @@ export class AgentSessionsService {
           details: { reason: clean(reason), resumedAt: Date.now() },
         },
       });
+      await this.policy?.direct(tx, {
+        operation: "session.resumeScope",
+        actorId,
+        scope: "board",
+        boardId,
+      });
       return { row: updated, changed: true };
     });
     if (result.changed) {
@@ -685,7 +713,7 @@ export class AgentSessionsService {
       this.tokenPauseContexts(rows.map((row) => row.apiTokenId)),
       this.sessionCardContexts(boardId, rows),
     ]);
-    const now = Date.now();
+    const now = await this.sessionNow();
     return rows.map((row) => ({
       ...toAgentSessionDto(
         row,
@@ -888,6 +916,12 @@ export class AgentSessionsService {
     );
   }
 
+  private async sessionNow(): Promise<number> {
+    return this.policy || env.AGENT_REQUIRE_SESSION
+      ? (await databaseNow(this.prisma)).getTime()
+      : Date.now();
+  }
+
   /** The full DTO also needs the board pause overlay. */
   private async toDto(
     session: AgentSession,
@@ -903,7 +937,7 @@ export class AgentSessionsService {
         tokenPaused: token.tokenPaused,
         boardPausedAt: board?.agentsPausedAt ?? null,
       },
-      Date.now(),
+      await this.sessionNow(),
     );
   }
 }
@@ -935,7 +969,8 @@ export function toAgentSessionDto(
     startedAt: row.startedAt.getTime(),
     lastHeartbeatAt: row.lastHeartbeatAt.getTime(),
     stale:
-      !terminal && now - row.lastHeartbeatAt.getTime() > AGENT_SESSION_STALE_MS,
+      !terminal &&
+      now - row.lastHeartbeatAt.getTime() >= AGENT_SESSION_STALE_MS,
     paused,
     pausedAt: terminal ? null : (row.pausedAt?.getTime() ?? null),
     pausedBy: terminal ? null : row.pausedBy,

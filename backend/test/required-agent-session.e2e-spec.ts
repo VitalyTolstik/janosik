@@ -9,6 +9,7 @@ import { AGENT_SESSION_STALE_MS } from "@janosik/shared";
 import request from "supertest";
 import { AppModule } from "@/app.module";
 import { setupApp } from "@/common/app-setup";
+import * as clock from "@/common/database-clock";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { wipeAll } from "./support/wipe";
 
@@ -155,7 +156,17 @@ describe("Required board agent sessions", () => {
       .send(add)
       .expect(403)
       .expect(({ body }) => expect(body.code).toBe("agent_session_stale"));
-    await heartbeat();
+    const databaseTime = new Date(Date.now() + 60_000);
+    const renewalClock = jest
+      .spyOn(clock, "databaseNow")
+      .mockResolvedValue(databaseTime);
+    try {
+      expect((await heartbeat()).body.lastHeartbeatAt).toBe(
+        databaseTime.getTime(),
+      );
+    } finally {
+      renewalClock.mockRestore();
+    }
     await api
       .post(route + "/commands")
       .set(active)
