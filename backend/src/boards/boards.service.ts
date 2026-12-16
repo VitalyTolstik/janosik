@@ -2106,6 +2106,16 @@ export class BoardsService {
             },
           });
         }
+        // A pending invitation needs fresh copy after a role or expiry change.
+        // A refusal rolls back the edit and preserves the preceding letter.
+        const mailId = accepted
+          ? null
+          : await stageInvitationMail(tx, {
+              invitation: row,
+              boardTitle: row.board.title,
+              inviter: row.invitedBy,
+              recipient: row.user,
+            });
         await this.policy?.direct(tx, {
           operation: "member.update",
           actorId,
@@ -2114,26 +2124,8 @@ export class BoardsService {
           membershipId: row.id,
           previousExpiry: member.expiresAt?.getTime() ?? null,
           state: accepted ? "accepted" : "pending",
+          invitationStaged: mailId !== null,
         });
-        // A pending invitation needs fresh copy after a role or expiry change.
-        // A refusal rolls back the edit and preserves the preceding letter.
-        if (!accepted) {
-          const mailId = await stageInvitationMail(tx, {
-            invitation: row,
-            boardTitle: row.board.title,
-            inviter: row.invitedBy,
-            recipient: row.user,
-          });
-          if (mailId !== null) {
-            await this.policy?.direct(tx, {
-              operation: "invitation.mail",
-              actorId,
-              apiTokenId: attribution.apiTokenId,
-              boardId,
-              membershipChanged: true,
-            });
-          }
-        }
         return { row, roleChanged, expiryChanged, accepted };
       },
       pauseGateFor(principal, attribution.agentSessionId, {

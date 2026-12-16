@@ -55,6 +55,8 @@ type CollaborationChange =
       /** Expiry before the update in Unix milliseconds. Null means no expiry. */
       readonly previousExpiry?: number | null;
       readonly state: "pending" | "accepted";
+      /** True only when the update staged a fresh invitation email. */
+      readonly invitationStaged?: boolean;
     })
   | (BoardActor & {
       readonly operation:

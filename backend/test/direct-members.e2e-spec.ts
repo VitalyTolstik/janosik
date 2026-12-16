@@ -50,7 +50,10 @@ class Probe implements WritePolicy {
       WHERE id = ${intent.membershipId} AND "boardId" = ${intent.boardId}`;
     } else return { kind: "allow" };
     const decision =
-      intent.operation === "invitation.mail"
+      intent.operation === "invitation.mail" ||
+      (intent.operation === "member.update" &&
+        intent.invitationStaged &&
+        this.decision === "allow")
         ? this.mailDecision
         : this.decision;
     if (decision === "error") throw new Error("Extension unavailable");
@@ -432,7 +435,6 @@ it("counts a changed or revived invitation once and keeps cancellation available
     "member.invite",
     "invitation.mail",
     "member.update",
-    "invitation.mail",
   ]);
   const mail = { operation: "invitation.mail", membershipChanged: true };
   expect(policy.calls).toMatchObject([
@@ -440,21 +442,20 @@ it("counts a changed or revived invitation once and keeps cancellation available
     mail,
     { operation: "member.invite", previousExpiry: 2, expiresAt: null },
     mail,
-    { operation: "member.update" },
-    { operation: "member.update" },
-    mail,
+    { operation: "member.update", invitationStaged: true },
+    { operation: "member.update", invitationStaged: true },
     {
       operation: "member.update",
       membershipId: id,
       previousExpiry: null,
       state: "pending",
+      invitationStaged: true,
     },
-    mail,
   ]);
   policy.decision = "deny";
   await api().delete(`${members()}/${guest.id}`).set(owner.headers).expect(200);
   expect(await membership()).toBeNull();
-  expect(policy.calls).toHaveLength(9);
+  expect(policy.calls).toHaveLength(7);
 });
 
 it("checks role and approval first and lets an approved agent retry a rolled-back update", async () => {
@@ -491,6 +492,7 @@ it("checks role and approval first and lets an approved agent retry a rolled-bac
     membershipId: id,
     previousExpiry: null,
     state: "accepted",
+    invitationStaged: false,
   };
   expect(policy.calls).toEqual([intent, intent]);
   expect(await committed()).toEqual(["member.update"]);
