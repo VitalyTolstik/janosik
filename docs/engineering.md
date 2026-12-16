@@ -44,6 +44,24 @@ The client and server share the [board reducer](../shared/src/store/board-reduce
    events, audit, authorization, and associated MCP tools. Preserve the privacy
    of public board projections.
 
+### Card keys during recovery
+
+Restore the issued `issueKey` from the saved PostgreSQL row. Ignore keys in
+client snapshots, including undo, redo and run rollback. A retained legacy
+row without a key uses the normal allocator. Retry `card_keys_backfilling`
+when the ordered backfill owns the sequence.
+
+Archiving does not start the purge clock. Never issue a replacement key
+or reuse a retired key. Recovery depends on the entry point.
+
+- A direct restore command fails atomically with `404 restore_target_missing`
+  when a required row has been purged. Whole-board restore only revives
+  surviving rows deleted with that board.
+- Recently deleted checks the retention deadline. It can return
+  `410 retention_expired` before the next cleanup sweep removes the row.
+- A run rollback preview marks a missing target as `missing`. Applying it
+  returns `409 run_conflict`. Expired run history yields `409 run_expired`.
+
 ## API, data, and diagnostics
 
 - Follow the [environment schema](../backend/src/config/env.ts) and

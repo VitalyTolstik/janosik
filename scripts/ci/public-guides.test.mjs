@@ -14,7 +14,8 @@ test("public entry points work without the website repository", () => {
   for (const file of [
     "README.md",
     "video/README.md",
-    "docs/DOCS-COVERAGE.md",
+    "docs/guide/en/README.md",
+    "docs/guide/ru/README.md",
     "docs/ROADMAP.md",
   ]) {
     assert.doesNotMatch(

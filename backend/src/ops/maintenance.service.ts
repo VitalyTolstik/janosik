@@ -160,12 +160,9 @@ export const PURGE_CHUNK = 500;
 /** Safety bound on chunks per table per run (500 × 200 = 100k rows). */
 const PURGE_MAX_CHUNKS = 200;
 /**
- * TASK-200.11: the command log is the only table whose inflow alone can beat
- * the generic budget (50 commands/s = 4.32M/day; 100k/hour = 2.4M/day). A
- * dedicated 1,000-row chunk × 1,000 chunks allows 1M command rows per run per
- * table, i.e. 24M/day at the hourly cadence — above target load — while still
- * bounding a single run. This is a drain budget, not a retention guarantee;
- * see the size plan in `docs/TASK-200.11-command-log-partitioning.md`.
+ * At 50 commands/s the log grows by 4.32M rows/day. The generic hourly
+ * purge can remove at most 2.4M rows/day. The command log gets a separate
+ * budget of up to 1M rows per table per run to keep up with that load.
  */
 export const COMMAND_PURGE_CHUNK = 1_000;
 export const COMMAND_PURGE_MAX_CHUNKS = 1_000;

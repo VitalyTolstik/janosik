@@ -12,9 +12,7 @@ export const DEFAULT_BASE_URL = "http://localhost:3000/api/v1";
 export const MAX_DURATION_MS = 6 * 60 * 60 * 1000;
 
 /**
- * Scenario defaults from `docs/PERF-AGENT-SCALE.md` §7.1 and
- * `docs/TASK-200-agent-scale-performance.md` §200.1. `durationMs` is the work
- * window *after* the S4 ramp; S5 uses `rampMs + holdMs`.
+ * S4 measures `durationMs` after the ramp. S5 uses `rampMs + holdMs`.
  */
 export const SCENARIO_DEFS = {
   S1: {
@@ -59,8 +57,6 @@ export const SCENARIO_DEFS = {
   S5: {
     id: "S5",
     title: "SSE ramp",
-    // The approved profile in docs/PERF-AGENT-SCALE.md §7.1 is 0 → 5,000
-    // streams; the task spec repeats 5,000. Keep 5,000 explicit.
     defaults: { sse: 5_000, rampMs: 300_000, holdMs: 600_000 },
   },
   S6: {
@@ -766,7 +762,7 @@ export function publicConfig(config) {
 /** Usage text shared by the CLI and `--help`. */
 export function usage() {
   return [
-    "Janosik agent-scale perf harness (TASK-200.1)",
+    "Janosik agent load tests",
     "",
     "Usage:",
     "  node scripts/perf/agent-scale.mjs --scenario S2 [options]",
@@ -775,7 +771,7 @@ export function usage() {
     "Secrets: set JANOSIK_PERF_TOKEN (pool) or pass --token-file; argv token flags are rejected.",
     "URLs with credentials: use JANOSIK_PERF_BASE_URL/PG_URL/REDIS_URL or --*-file; credential-bearing argv is rejected.",
     "",
-    "Scenarios (docs/PERF-AGENT-SCALE.md §7.1):",
+    "Scenarios:",
     ...ALL_SCENARIOS.map((id) => `  ${id}  ${SCENARIO_DEFS[id].title}`),
     "  all     S1–S6 (heavy; dedicated host only)",
     "  smoke   S1, S2, S3, S6 against an in-process mock (--mock required)",
@@ -804,7 +800,7 @@ export function usage() {
     "      --jitter <0..1>       cadence jitter fraction (default 0.2)",
     "      --seed <n>            deterministic jitter/mix seed (default 200001)",
     "      --lease-ms <ms>       CLAIM_CARD lease (default 300000)",
-    "      --idle-endpoint <e>   board | ready (default board; ready is 200.2)",
+    "      --idle-endpoint <e>   board | ready (default board)",
     "      --driver <http|mcp>   HTTP PAT loop (default) or real MCP stdio (S1/S2/S4 only; not S3/S5/S6)",
     "      --mcp-processes <n>   MCP process count (default: agents)",
     "      --shared-identity     allow more agents than PATs (same identity)",
