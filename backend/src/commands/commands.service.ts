@@ -1338,16 +1338,21 @@ export class CommandsService {
           : undefined;
         const commandPolicy =
           this.policy && fresh.length > 0
-            ? await CommandPolicy.start(tx, this.policy, {
-                boardId,
-                actorId,
-                actorType,
-                actorRole,
-                adminId: options.adminId ?? null,
-                initialBatch: creation !== undefined,
-                apiTokenId: attribution.apiTokenId,
-                agentSessionId: attribution.agentSessionId,
-              })
+            ? await CommandPolicy.start(
+                tx,
+                this.policy,
+                {
+                  boardId,
+                  actorId,
+                  actorType,
+                  actorRole,
+                  adminId: options.adminId ?? null,
+                  initialBatch: creation !== undefined,
+                  apiTokenId: attribution.apiTokenId,
+                  agentSessionId: attribution.agentSessionId,
+                },
+                fresh,
+              )
             : null;
         let changed = false;
         for (const entry of prepared) {

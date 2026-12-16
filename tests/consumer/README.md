@@ -9,3 +9,5 @@ At runtime the consumer and disposable PostgreSQL share a loopback-only network 
 The extended host writes a synthetic counter in the current transaction. A second command can reject the entire batch. An intentional database constraint failure tests rollback after a policy allowed the operation. The resulting HTTP 500 is expected once per mode. A final committed column creation delimits the event stream so the test can check exactly which card additions reached subscribers.
 
 The standalone run uses a separate board in the same disposable database. Both competing writes must succeed and the counter must remain untouched. Compose removes the test containers, volumes and local image on exit.
+
+The fixture pulls the official Node.js and PostgreSQL images from Amazon ECR Public so a Docker Hub login failure on a shared runner cannot block this test. When updating a tag, compare its manifest digest in both registries with `docker buildx imagetools inspect` and pin the matching digest.

@@ -4,6 +4,7 @@ export type {
   BoardCommand,
   BoardCreation,
   BoardUsage,
+  ChecklistChange,
   DbValue,
   Decision,
   NewAccount,

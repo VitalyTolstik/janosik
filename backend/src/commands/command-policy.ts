@@ -8,6 +8,11 @@ import { type Board, cardOf } from "@janosik/shared";
 import type { Prisma } from "@prisma/client";
 import type { PolicyGate } from "@/common/write-policy";
 import type { PreparedCommand } from "./command-validation";
+import {
+  affectsChecklists,
+  checklistChanges,
+  checklistUsage,
+} from "./checklist-usage";
 
 type ActorContext = Pick<
   ValidatedIntent,
@@ -76,14 +81,21 @@ export class CommandPolicy {
     private readonly gate: PolicyGate,
     private readonly actor: ActorContext,
     private readonly before: BoardUsage,
+    private readonly lists:
+      Awaited<ReturnType<typeof checklistUsage>> | undefined,
   ) {}
 
   static async start(
     tx: Prisma.TransactionClient,
     gate: PolicyGate,
     actor: ActorContext,
+    fresh: readonly PreparedCommand[],
   ) {
-    return new CommandPolicy(gate, actor, await readUsage(tx, actor.boardId));
+    const before = await readUsage(tx, actor.boardId);
+    const lists = fresh.some(affectsChecklists)
+      ? await checklistUsage(tx, actor.boardId, before.checklists)
+      : undefined;
+    return new CommandPolicy(gate, actor, before, lists);
   }
 
   async record(
@@ -119,6 +131,12 @@ export class CommandPolicy {
       ...this.actor,
       freshCommands,
       commands: Object.freeze(this.commands),
+      checklistChanges: this.lists
+        ? checklistChanges(
+            this.lists,
+            await checklistUsage(tx, this.actor.boardId, last.after.checklists),
+          )
+        : Object.freeze([]),
       before: this.before,
       after: last.after,
     });

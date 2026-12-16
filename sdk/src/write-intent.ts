@@ -81,6 +81,14 @@ export interface ValidatedCommand {
   readonly after: BoardUsage;
 }
 
+/** Live lists per card, or live items per checklist, across an entire batch. */
+export interface ChecklistChange {
+  readonly scope: "card" | "checklist";
+  readonly id: string;
+  readonly before: number;
+  readonly after: number;
+}
+
 /** One complete batch. Exact retries are omitted. */
 export interface ValidatedIntent {
   /** The real administrator behind a delegated board write, when present. */
@@ -95,6 +103,7 @@ export interface ValidatedIntent {
   readonly apiTokenId: string | null;
   readonly freshCommands: number;
   readonly commands: readonly ValidatedCommand[];
+  readonly checklistChanges: readonly ChecklistChange[];
   readonly before: BoardUsage;
   readonly after: BoardUsage;
 }
