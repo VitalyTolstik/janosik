@@ -12,6 +12,14 @@ interface Attachment extends BoardActor {
 
 type FileChange =
   | (Attachment & {
+      /** Reserve the slot before multipart parsing. The ID is server-generated. */
+      readonly operation: "attachment.reserve";
+    })
+  | (Attachment & {
+      /** Release an unconsumed reservation. Safe to repeat after commit. */
+      readonly operation: "attachment.cancel";
+    })
+  | (Attachment & {
       readonly operation:
         "attachment.create" | "attachment.delete" | "attachment.restore";
       readonly bytes: number;

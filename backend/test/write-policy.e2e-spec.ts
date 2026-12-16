@@ -21,9 +21,9 @@ import { wipeAll } from "./support/wipe";
 class Probe implements WritePolicy {
   readonly requires = {
     protocol: 4,
-    boardCommands: 3,
+    boardCommands: 4,
     provisioning: 2,
-    directOperations: 4,
+    directOperations: 5,
   } as const;
   async direct(): Promise<Decision> {
     return { kind: "allow" };
@@ -194,6 +194,7 @@ const emptyUsage: BoardUsage = {
   epics: 0,
   checklists: 0,
   checklistItems: 0,
+  attachments: 0,
 };
 
 const extensionRows = (boardId: string) =>
@@ -517,6 +518,60 @@ it("reports each parent when a batch keeps the same number of items on the board
   expect(intent.checklistChanges.every(Object.isFrozen)).toBe(true);
   await post();
   expect(policy.intents.at(-1)).toBe(intent);
+});
+
+it("counts retained uploads when a card is restored and archived", async () => {
+  const { api, boardId, send, prisma, policy } = await setup();
+  const columnId = randomUUID();
+  const cardId = randomUUID();
+  await send({ type: "ADD_COLUMN", newColumnId: columnId, title: "Work" });
+  await send({ type: "ADD_CARD", columnId, newCardId: cardId, title: "Files" });
+  // The client snapshot predates the files. Only one will appear on the badge.
+  const { body } = await api
+    .get(`/api/v1/boards/${boardId}`)
+    .set(auth)
+    .expect(200);
+  const file = {
+    boardId,
+    cardId,
+    uploadedById: ownerId,
+    fileName: "report.txt",
+    mimeType: "text/plain",
+    sizeBytes: 123,
+  };
+  await prisma.attachment.createMany({
+    data: [
+      { ...file, storedName: randomUUID() },
+      { ...file, storedName: randomUUID(), isInline: true },
+      {
+        ...file,
+        storedName: randomUUID(),
+        descriptionEmbed: true,
+        descriptionDetached: true,
+      },
+      { ...file, storedName: randomUUID(), deletedAt: new Date() },
+    ],
+  });
+  await send({ type: "DELETE_CARD", cardId });
+  await send({
+    type: "RESTORE_CARD",
+    card: body.cards[cardId],
+    columnId,
+    index: 0,
+  });
+  expect(
+    await prisma.card.findUniqueOrThrow({ where: { id: cardId } }),
+  ).toMatchObject({ attachmentCount: 1 });
+  await send({ type: "ARCHIVE_CARD", cardId });
+  expect(policy.intents.slice(-3)).toMatchObject([
+    { before: { attachments: 3 }, after: { attachments: 0 } },
+    {
+      before: { attachments: 0 },
+      after: { attachments: 3 },
+      commands: [{ operation: "RESTORE_CARD", after: { attachments: 3 } }],
+    },
+    { after: { archivedCards: 1, attachments: 3 } },
+  ]);
 });
 
 it("counts archived cards even when their original column no longer exists", async () => {

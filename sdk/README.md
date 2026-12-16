@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 3, provisioning: 2, directOperations: 4 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 4, provisioning: 2, directOperations: 5 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 `ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
@@ -64,7 +64,7 @@ The host receives one frozen intent after all fresh commands pass the core check
 
 The intent carries the effective actor, role, key and session identifiers. A master-panel operation uses `actorType: "admin"` and the ID of the board user on whose behalf the command runs. A personal key is distinct from its owner's browser session. Targeted requests use the stable client intent for hashing, including field presence and excluding server-generated lease and position values.
 
-The server reads counts from the transaction's uncommitted rows to account for targeted reads and restores. Totals include archived cards even when their column was deleted. Checklist totals cover all live cards. A failed policy check rolls back these rows.
+The server reads counts from the transaction's uncommitted rows to account for targeted reads and restores. Totals include archived cards even when their column was deleted. Checklist and attachment totals cover all live cards, including inline and detached description files. A failed policy check rolls back these rows.
 
 ### Transaction boundaries
 
@@ -96,6 +96,8 @@ A metadata PATCH that changes a link sends `share.update` with `previousExpiry` 
 `invitation.mail` runs inside POST only after a new invitation enters the mail queue. With `membershipChanged: true`, `member.invite` already covered the membership write. With `false`, an identical pending invitation queued a letter without reserving another seat. PATCH reports `member.update.invitationStaged` so policy can check the membership and mail windows together. Duplicate queue entries and SMTP retries do not consume another send. Check sender capacity at reservation even for unknown addresses and charge only a staged letter. A refusal rolls back the transaction. POST keeps its masked response and PATCH reports the refusal.
 
 Comment operations report `characters` in Unicode code points of the stored text, including Markdown. For `comment.update`, `previousCharacters` counts the text read under the board lock immediately before this edit. `textChanged` distinguishes a text replacement from a kind-only edit. A no-op skips the policy. Earlier runtimes may omit these two fields. Neither body is sent to the policy.
+
+`attachment.reserve` runs after access checks and before reading the multipart body. Use the generated attachment ID to reserve a slot. The allowed decision may carry `uploadLimits.fileSize` (bytes and refusal code) or `uploadLimits.videoDisabled` (refusal code). Core applies its own size ceiling and checks media from the stored bytes. Recheck rules and confirm the same slot in `attachment.create`, using the actual size and detected media family. A completed, matching upload replay creates no reservation or attachment. `attachment.cancel` releases pending capacity even if the request, board or slot was closed in the meantime. It can arrive after a successful commit. Make cancellation idempotent and expire reservations abandoned on process shutdown.
 
 Never refuse a release because an account is over capacity. Derive remaining capacity from live rows, including after security revocation, voluntary departure, erasure and retention sweeps. These housekeeping and safety paths can run independently of the policy. Claims and run reverts already pass through the command contract. The operation inventory in the backend tests records the coordinator or exemption for each handler and worker.
 

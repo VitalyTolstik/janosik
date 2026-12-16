@@ -16,6 +16,7 @@ import {
 import {
   extensionForMime,
   mimeForExtension,
+  sniffLegacyDocument,
   sniffMime,
   StorageService,
 } from "./storage.service";
@@ -136,6 +137,27 @@ describe("StorageService.send", () => {
 });
 
 /** TASK-76: the server type comes from the bytes, never the client header. */
+describe("legacy document signatures", () => {
+  it("accepts TAR and legacy Office files by family signature", () => {
+    const tar = Buffer.alloc(512);
+    tar.write("ustar", 257, "ascii");
+    const office = Buffer.from("d0cf11e0a1b11ae1", "hex");
+    expect(sniffLegacyDocument(tar, "application/x-tar")).toBe(
+      "application/x-tar",
+    );
+    expect(sniffLegacyDocument(office, "application/msword")).toBe(
+      "application/msword",
+    );
+    expect(sniffLegacyDocument(office, "application/x-tar")).toBeNull();
+    expect(
+      sniffLegacyDocument(
+        Buffer.from("notes"),
+        "application/vnd.ms-powerpoint",
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("sniffMime", () => {
   it("recognises the image families the allowlist accepts", () => {
     expect(

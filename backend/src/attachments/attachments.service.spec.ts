@@ -111,6 +111,27 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
   const onlyDirsLeft = async (): Promise<string[]> =>
     (await readdir(root)).sort();
 
+  function createReserved(file: UploadedBlob, inline = false) {
+    return service.create(
+      "card-1",
+      user,
+      file,
+      inline,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      {
+        cardId: "card-1",
+        boardId: "board-1",
+        actorId: user.id,
+        apiTokenId: null,
+        attachmentId: "att-1",
+        limits: {},
+      },
+    );
+  }
+
   it("removes the renamed blob when the in-lock quota check refuses (lost race)", async () => {
     boardWriteRun.mockImplementation(
       (_boardId: string, fn: (tx: unknown) => Promise<unknown>) =>
@@ -127,9 +148,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     );
     const file = await tempFile(PNG, ".png");
 
-    await expect(service.create("card-1", user, file)).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(createReserved(file)).rejects.toThrow(BadRequestException);
 
     expect(await onlyDirsLeft()).toEqual(["avatars"]);
   });
@@ -143,7 +162,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     );
     const file = await tempFile(PNG, ".png");
 
-    await expect(service.create("card-1", user, file)).rejects.toThrow();
+    await expect(createReserved(file)).rejects.toThrow();
 
     expect(await onlyDirsLeft()).toEqual(["avatars"]);
   });
@@ -158,9 +177,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     boardWriteRun.mockImplementation((_id, work) => work(tx));
     direct.mockRejectedValue(new Error("policy denied"));
     const file = await tempFile(MP4, ".mp4");
-    await expect(service.create("card-1", user, file, true)).rejects.toThrow(
-      "policy denied",
-    );
+    await expect(createReserved(file, true)).rejects.toThrow("policy denied");
     expect(direct).toHaveBeenCalledWith(tx, {
       operation: "attachment.create",
       actorId: user.id,
@@ -178,9 +195,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     flags.isEnabled.mockRejectedValue(new Error("flag store down"));
     const file = await tempFile(MP4, ".mp4");
 
-    await expect(service.create("card-1", user, file)).rejects.toThrow(
-      "flag store down",
-    );
+    await expect(createReserved(file)).rejects.toThrow("flag store down");
 
     expect(await onlyDirsLeft()).toEqual(["avatars"]);
   });
@@ -271,7 +286,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
           });
         });
       const file = await tempFile(PNG, ".png");
-      const result = service.create("card-1", user, file, true);
+      const result = createReserved(file, true);
       if (available)
         await expect(result).resolves.toMatchObject({ cardId: "card-1" });
       else await expect(result).rejects.toThrow();
@@ -311,7 +326,7 @@ describe("AttachmentsService.create — blob cleanup after the rename (TASK-156,
     );
     const file = await tempFile(PNG, ".png");
 
-    await expect(service.create("card-1", user, file)).resolves.toMatchObject({
+    await expect(createReserved(file)).resolves.toMatchObject({
       id: "att-1",
     });
 

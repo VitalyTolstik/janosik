@@ -14,6 +14,7 @@ const before = {
   epics: 1,
   checklists: 0,
   checklistItems: 0,
+  attachments: 0,
 };
 const after = { ...before, cards: 100 };
 const intent: ValidatedIntent = {
@@ -45,9 +46,9 @@ const intent: ValidatedIntent = {
 class Probe {
   readonly requires = {
     protocol: 4,
-    boardCommands: 3,
+    boardCommands: 4,
     provisioning: 2,
-    directOperations: 4,
+    directOperations: 5,
   } as const;
   readonly direct = jest.fn<
     ReturnType<WritePolicy["direct"]>,

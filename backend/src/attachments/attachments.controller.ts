@@ -1,5 +1,6 @@
 import { noteFacts } from "@/common/journal-entities";
 import {
+  BadRequestException,
   Controller,
   Delete,
   Get,
@@ -12,14 +13,11 @@ import {
   Query,
   Req,
   Res,
-  UploadedFile,
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
 import type { Request, Response } from "express";
 import type { AttachmentDto } from "@janosik/shared";
-import { LIMITS } from "@janosik/shared";
 
 import { BoardRoles } from "@/common/board-roles.decorator";
 import { CardAccessGuard } from "@/common/card-access.guard";
@@ -37,7 +35,10 @@ import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import { CurrentAgentSession, CurrentPrincipal } from "@/auth/auth-principal";
 import { requestAttribution } from "@/auth/request-attribution";
 import { AttachmentsService } from "./attachments.service";
-import type { UploadedBlob } from "./attachments.service";
+import {
+  AttachmentUploadInterceptor,
+  type AttachmentUploadRequest,
+} from "./attachment-upload.interceptor";
 import { MediaService } from "./media.service";
 import { StorageService } from "./storage.service";
 import { UploadRateGuard } from "./upload-rate.guard";
@@ -72,29 +73,33 @@ export class AttachmentsController {
   // The upload budget runs before the multipart body is read (TASK-147
   // follow-up): a guard, not a service check, is what bounds peak memory.
   @UseGuards(UploadRateGuard)
-  @UseInterceptors(
-    FileInterceptor("file", {
-      limits: { files: 1, fileSize: LIMITS.attachmentSize },
-    }),
-  )
+  @UseInterceptors(AttachmentUploadInterceptor)
   async create(
     @Param("cardId") cardId: string,
     @CurrentUser() user: AuthUser,
     @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @CurrentAgentSession() session: AgentSessionContext | undefined,
-    @UploadedFile() file: UploadedBlob,
+    @Req() request: AttachmentUploadRequest,
     @Query("inline") inline?: string,
     @Query("description") description?: string,
     @Headers("idempotency-key") rawKey?: string,
   ): Promise<AttachmentDto> {
     const isInline = inline === "1" || inline === "true";
     const isDescription = description === "1" || description === "true";
-    const scratch = file?.path
-      ? await this.storage.temporaryUpload(file.path)
-      : undefined;
+    const { file, uploadAdmission } = request;
+    const reservation =
+      uploadAdmission?.kind === "reserved"
+        ? uploadAdmission.reservation
+        : undefined;
+    if (!file?.path)
+      throw new BadRequestException({
+        message: "File is required",
+        field: "file",
+      });
+    const scratch = await this.storage.temporaryUpload(file.path);
     try {
       const key = normalizeIdempotencyKey(rawKey);
-      if (key === undefined || scratch === undefined) {
+      if (key === undefined) {
         return await this.attachments.create(
           cardId,
           user,
@@ -103,6 +108,8 @@ export class AttachmentsController {
           requestAttribution(principal, session?.id),
           isDescription,
           principal,
+          undefined,
+          reservation,
         );
       }
       // The fingerprint covers the blob bytes too: the same key with another
@@ -128,6 +135,7 @@ export class AttachmentsController {
         key,
         actorKey: idempotencyActorKey(user.id, principal),
         requestHash,
+        replayOnly: uploadAdmission?.kind === "replay",
         run: async (complete) => {
           const attachment = await this.attachments.create(
             cardId,
@@ -138,6 +146,7 @@ export class AttachmentsController {
             isDescription,
             principal,
             async (tx, body) => complete?.(tx, uploadResult(body)),
+            reservation,
           );
           return uploadResult(attachment);
         },
@@ -149,7 +158,7 @@ export class AttachmentsController {
       // reaches the service cleanup, so the retry's temporary upload must
       // still be dropped here. A successful create has already renamed it,
       // and `force` makes that a no-op.
-      await scratch?.remove();
+      await scratch.remove();
     }
   }
 

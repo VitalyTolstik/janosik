@@ -130,6 +130,7 @@ services:
       SSE_MAX_BUFFER_BYTES: ${SSE_MAX_BUFFER_BYTES:-131072}
       SSE_SLOW_CLOSE_MS: ${SSE_SLOW_CLOSE_MS:-60000}
       UPLOAD_RATE_LIMIT: ${UPLOAD_RATE_LIMIT:-60}
+      MEDIA_PREVIEW_MAX_PIXELS: ${MEDIA_PREVIEW_MAX_PIXELS:-0}
       # 0 = no proxy in front (the port is published directly). Set to 1 when
       # you put nginx/Caddy/Traefik in front, so rate limits and the audit log
       # see the real client IP.

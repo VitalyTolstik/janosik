@@ -346,6 +346,11 @@ export const env = cleanEnv(process.env, {
     default: "",
     example: "/var/lib/janosik/uploads",
   }),
+  MEDIA_PREVIEW_MAX_PIXELS: nonNegativeInt({
+    desc: "Maximum decoded pixels per preview frame; zero uses the decoder default",
+    default: 0,
+    example: "16777216",
+  }),
   // Built SPA directory (TASK-38b). When set, the API also serves the static
   // frontend and falls back to `index.html` for client-side routes, so one
   // container serves the whole app. Empty = API only (dev, e2e, nginx setups).

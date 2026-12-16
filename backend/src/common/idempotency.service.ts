@@ -63,6 +63,8 @@ interface RunOptions<T> {
   actorKey: string;
   /** Stable hash of the whole request that must be identical on a replay. */
   requestHash: string;
+  /** Never start a new write after admitting an upload solely for replay. */
+  replayOnly?: boolean;
   /** A keyed write may store its response in its own transaction. */
   run: (complete?: CompleteRequest<NoInfer<T>>) => Promise<RunResult<T>>;
 }
@@ -146,6 +148,66 @@ export async function hashUploadRequest(
 export class IdempotencyService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async completedUploadBytes(
+    actorKey: string,
+    key: string,
+  ): Promise<number | null> {
+    const record = await this.prisma.idempotencyRecord.findUnique({
+      where: {
+        scope_actorKey_key: { scope: "upload_attachment", actorKey, key },
+        status: "completed",
+        expiresAt: { gt: new Date() },
+      },
+      select: { responseBody: true },
+    });
+    const body = record?.responseBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+    const { sizeBytes } = body;
+    return typeof sizeBytes === "number" &&
+      Number.isSafeInteger(sizeBytes) &&
+      sizeBytes > 0
+      ? sizeBytes
+      : null;
+  }
+
+  private existingOutcome<T>(
+    existing: {
+      requestHash: string;
+      status: string;
+      responseBody: Prisma.JsonValue;
+      resourceId: string | null;
+    },
+    key: string,
+    requestHash: string,
+  ): IdempotencyOutcome<T> {
+    if (existing.requestHash !== requestHash) {
+      throw new ConflictException({
+        message:
+          "Idempotency-Key was already used with a different request body",
+        code: "idempotency_conflict",
+        key,
+        field: "Idempotency-Key",
+        retryable: false,
+      });
+    }
+    if (existing.status !== "completed") {
+      throw new ConflictException({
+        message:
+          "A request with this Idempotency-Key is still running; retry shortly",
+        code: "idempotency_in_progress",
+        key,
+        field: "Idempotency-Key",
+        retryable: true,
+        retryAfter: 1,
+      });
+    }
+    return {
+      body: existing.responseBody as T,
+      resourceId: existing.resourceId,
+      replayed: true,
+    };
+  }
+
   /**
    * Execute `run` once per `(scope, actorKey, key)`. Without a key this is a
    * transparent pass-through, so existing callers need no changes.
@@ -155,6 +217,27 @@ export class IdempotencyService {
     attempt = 0,
   ): Promise<IdempotencyOutcome<T>> {
     const { scope, key, actorKey, requestHash, run } = options;
+    if (options.replayOnly) {
+      const completed =
+        key === undefined
+          ? null
+          : await this.prisma.idempotencyRecord.findUnique({
+              where: {
+                scope_actorKey_key: { scope, actorKey, key },
+                status: "completed",
+                expiresAt: { gt: new Date() },
+              },
+            });
+      if (!completed || key === undefined) {
+        throw new ConflictException({
+          message: "The saved response expired; retry the request",
+          code: "idempotency_replay_expired",
+          field: "Idempotency-Key",
+          retryable: true,
+        });
+      }
+      return this.existingOutcome<T>(completed, key, requestHash);
+    }
     if (key === undefined) {
       const result = await run();
       return {
@@ -212,32 +295,7 @@ export class IdempotencyService {
         }
         return this.run(options, attempt + 1);
       }
-      if (existing.requestHash !== requestHash) {
-        throw new ConflictException({
-          message:
-            "Idempotency-Key was already used with a different request body",
-          code: "idempotency_conflict",
-          key,
-          field: "Idempotency-Key",
-          retryable: false,
-        });
-      }
-      if (existing.status !== "completed") {
-        throw new ConflictException({
-          message:
-            "A request with this Idempotency-Key is still running; retry shortly",
-          code: "idempotency_in_progress",
-          key,
-          field: "Idempotency-Key",
-          retryable: true,
-          retryAfter: 1,
-        });
-      }
-      return {
-        body: existing.responseBody as T,
-        resourceId: existing.resourceId,
-        replayed: true,
-      };
+      return this.existingOutcome<T>(existing, key, requestHash);
     }
 
     const pending = { id: record.id, status: "in_progress" };

@@ -9,6 +9,7 @@ export type {
   Decision,
   NewAccount,
   SqlPort,
+  UploadLimits,
   ValidatedCommand,
   ValidatedIntent,
   WritePolicy,
