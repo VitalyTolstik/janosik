@@ -7,25 +7,52 @@ type RecoveryQueue = {
   getJob(id: string): Promise<Pick<Job, "getState" | "retry"> | undefined>;
 };
 
+// Reuse the recovery sweep. A persistent refusal should not run ffmpeg every five minutes.
+const REFUSAL_BACKOFF_MINUTES = [5, 15, 30, 60];
+
 /** Each queue owns its attempts. A preview refusal must not block transcoding. */
 export class MediaAttempts {
   private readonly running = new Set<string>();
-  private readonly denied = new Set<string>();
+  private readonly denied = new Map<
+    string,
+    { failures: number; retryAt: number }
+  >();
 
   constructor(
     private readonly status: "derivativeStatus" | "transcodeStatus",
   ) {}
 
+  private blocked(id: string): boolean {
+    return (
+      this.running.has(id) || (this.denied.get(id)?.retryAt ?? 0) > Date.now()
+    );
+  }
+
   async run(id: string, work: () => Promise<JobOutcome>): Promise<JobOutcome> {
-    if (this.running.has(id) || this.denied.has(id)) return "job_skipped";
+    if (this.blocked(id)) return "job_skipped";
     this.running.add(id);
     try {
-      return await work();
+      const outcome = await work();
+      this.denied.delete(id);
+      return outcome;
     } catch (error) {
       if (!(error instanceof WritePolicyDenied)) throw error;
-      // The write rolled back. Leave a competing worker's result untouched
-      // and suppress retries of this reservation until restart.
-      this.denied.add(id);
+      // The transaction rolled back. Leave the source and any competing
+      // worker's result untouched until recovery rechecks the pending row.
+      const failures = this.denied.get(id)?.failures ?? 0;
+      const step = Math.min(failures, REFUSAL_BACKOFF_MINUTES.length - 1);
+      const response = error.getResponse();
+      const retryAfter =
+        typeof response === "object" &&
+        "retryAfter" in response &&
+        typeof response.retryAfter === "number"
+          ? response.retryAfter
+          : 0;
+      const seconds = Math.max(REFUSAL_BACKOFF_MINUTES[step] * 60, retryAfter);
+      this.denied.set(id, {
+        failures: failures + 1,
+        retryAt: Date.now() + seconds * 1000,
+      });
       return "job_skipped";
     } finally {
       this.running.delete(id);
@@ -42,27 +69,30 @@ export class MediaAttempts {
     // Include recent refusals solely to prune ids no longer pending. Only
     // retire entries observed before the query, as another job can finish
     // while this scan is in flight.
-    const denied = [...this.denied];
+    const denied = new Map(this.denied);
     const age = cutoff ? { createdAt: { lte: cutoff } } : {};
     const rows = await prisma.attachment.findMany({
       where: {
         deletedAt: null,
         [this.status]: "pending",
-        ...(cutoff && denied.length > 0
-          ? { OR: [age, { id: { in: denied } }] }
+        ...(cutoff && denied.size > 0
+          ? { OR: [age, { id: { in: [...denied.keys()] } }] }
           : age),
       },
       select: { id: true },
     });
-    if (denied.length > 0) {
+    if (denied.size > 0) {
       const pending = new Set(rows.map(({ id }) => id));
-      for (const id of denied) if (!pending.has(id)) this.denied.delete(id);
+      for (const [id, refusal] of denied) {
+        if (!pending.has(id) && this.denied.get(id) === refusal)
+          this.denied.delete(id);
+      }
     }
     await recoverMedia(
       rows,
       queue,
       enqueue,
-      (id) => available(id) && !this.running.has(id) && !this.denied.has(id),
+      (id) => available(id) && !this.blocked(id),
     );
   }
 }

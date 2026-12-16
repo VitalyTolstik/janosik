@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { WritePolicyDenied } from "@/common/write-policy";
@@ -29,6 +29,7 @@ afterEach(async () => {
 
 async function localWorker(
   Service: typeof MediaService | typeof TranscodeService,
+  queue?: { getJob: jest.Mock; add: jest.Mock },
 ) {
   const field: "derivativeStatus" | "transcodeStatus" =
     Service === MediaService ? "derivativeStatus" : "transcodeStatus";
@@ -47,7 +48,9 @@ async function localWorker(
   const findMany = jest.fn(async () =>
     source[field] === "pending" ? [{ id: source.id }] : [],
   );
-  const boardMember = { findFirst: async () => ({ id: "membership" }) };
+  const boardMember = {
+    findFirst: jest.fn().mockResolvedValue({ id: "membership" }),
+  };
   const prisma = {
     attachment: { findMany, findFirst: async () => ({ ...source }) },
     boardMember,
@@ -75,6 +78,7 @@ async function localWorker(
     { attachmentPath } as never,
     { publish } as never,
     new MediaCommit({ run } as never, { direct } as never),
+    queue as never,
   );
   const generate = jest.fn(async (output: string) =>
     writeFile(output, "candidate"),
@@ -105,6 +109,7 @@ async function localWorker(
     source,
     field,
     findMany,
+    boardMember,
     run,
     direct,
     generate,
@@ -179,18 +184,111 @@ describe.each([MediaService, TranscodeService])("%p recovery", (Service) => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
-  it("suppresses a policy refusal until the pending row leaves the recovery set", async () => {
+  it("recovers the same pending row after a refusal without a restart", async () => {
     const { service, source, field, direct, generate, publish, drain } =
       await localWorker(Service);
     direct.mockRejectedValueOnce(new WritePolicyDenied());
     await expect(service.process(source.id)).resolves.toBe("job_skipped");
     service.onModuleInit();
-    await drain(interval * 2);
+    await drain(interval - 1);
+    await expect(service.process(source.id)).resolves.toBe("job_skipped");
     expect(source[field]).toBe("pending");
     expect(source.storedName).toBe("clip.mov");
     expect(generate).toHaveBeenCalledTimes(1);
     expect(direct).toHaveBeenCalledTimes(1);
     expect(publish).not.toHaveBeenCalled();
+    expect(await readdir(dir)).toEqual(["clip.mov"]);
+    expect(await readFile(path.join(dir, "clip.mov"), "utf8")).toBe("source");
+
+    await drain(1);
+    expect(source[field]).toBe("done");
+    await drain(interval * 2);
+    service.onModuleDestroy();
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(direct).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("backs off repeated refusals and caps the delay at one hour", async () => {
+    const { service, source, field, direct, generate, publish, drain } =
+      await localWorker(Service);
+    direct.mockRejectedValue(new WritePolicyDenied());
+    service.onModuleInit();
+    await drain(0);
+    for (const [i, sweeps] of [1, 3, 6, 12, 12].entries()) {
+      await drain(sweeps * interval - 1);
+      expect(generate).toHaveBeenCalledTimes(i + 1);
+      await drain(1);
+      expect(direct).toHaveBeenCalledTimes(i + 2);
+      expect(await readdir(dir)).toEqual(["clip.mov"]);
+    }
+    service.onModuleDestroy();
+    expect(source[field]).toBe("pending");
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("honors retryAfter and retries a retained Redis job once", async () => {
+    const retry = jest.fn().mockResolvedValue(undefined);
+    const queue = {
+      add: jest.fn(),
+      getJob: jest.fn().mockResolvedValue({
+        getState: async () => "completed",
+        retry,
+      }),
+    };
+    const { service, source, field, direct, generate, publish, drain } =
+      await localWorker(Service, queue);
+    direct.mockRejectedValueOnce(new WritePolicyDenied({ retryAfter: 420 }));
+    await expect(service.process(source.id)).resolves.toBe("job_skipped");
+    service.onModuleInit();
+    await drain(interval);
+    expect(queue.getJob).not.toHaveBeenCalled();
+    await drain(interval);
+    expect(retry).toHaveBeenCalledWith("completed", {
+      resetAttemptsMade: true,
+    });
+    await expect(service.process(source.id)).resolves.toBe("job_completed");
+    await drain(interval);
+    service.onModuleDestroy();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(source[field]).toBe("done");
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks access before encoding after a refusal", async () => {
+    const {
+      service,
+      source,
+      field,
+      boardMember,
+      direct,
+      generate,
+      publish,
+      drain,
+    } = await localWorker(Service);
+    direct.mockRejectedValueOnce(new WritePolicyDenied());
+    await service.process(source.id);
+    boardMember.findFirst.mockClear().mockResolvedValue(null);
+    service.onModuleInit();
+    await drain(interval);
+    service.onModuleDestroy();
+    expect(boardMember.findFirst).toHaveBeenCalledTimes(1);
+    expect(source[field]).toBe("pending");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(direct).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
+    expect(await readdir(dir)).toEqual(["clip.mov"]);
+  });
+
+  it("forgets a refusal when a pending row leaves the recovery set", async () => {
+    const { service, source, field, direct, generate, publish, drain } =
+      await localWorker(Service);
+    direct.mockRejectedValueOnce(new WritePolicyDenied({ retryAfter: 3600 }));
+    await service.process(source.id);
+    service.onModuleInit();
+    await drain(0);
 
     // A competing instance won. A sweep must leave its result intact.
     source[field] = "done";

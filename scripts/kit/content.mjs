@@ -1,6 +1,7 @@
 // Keep diagnostics limited to a filename and a reason. Never log matched bytes.
 const markers = new Map([
-  ["Janosik token", /\bjnk_[\w-]{24,}/u],
+  // OAuth refresh tokens carry the login timestamp, or 0 for legacy sessions.
+  ["Janosik token", /\b(?:jnk_[\w-]{24,}|jnko_(?:\d{13}|0)_[\w-]{64})/u],
   ["GitHub token", /\b(?:gh[pousr]_|github_pat_)[\w-]{30,}/u],
   ["private key", /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/u],
   [

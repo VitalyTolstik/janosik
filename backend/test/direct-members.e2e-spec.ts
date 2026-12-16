@@ -19,7 +19,7 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 1,
     provisioning: 1,
-    directOperations: 1,
+    directOperations: 2,
   } as const;
   readonly calls: DirectIntent[] = [];
   decision: "allow" | "deny" | "error" = "allow";
@@ -40,10 +40,13 @@ class Probe implements WritePolicy {
       intent.operation !== "member.update"
     )
       return { kind: "allow" };
-    // The policy sees the same membership that the writer just persisted.
-    await port.query`INSERT INTO "MemberProbe" (operation)
+    if (intent.operation === "member.invite") {
+      await port.query`INSERT INTO "MemberProbe" (operation) VALUES (${intent.operation})`;
+    } else {
+      await port.query`INSERT INTO "MemberProbe" (operation)
       SELECT ${intent.operation} FROM "BoardMember"
       WHERE id = ${intent.membershipId} AND "boardId" = ${intent.boardId}`;
+    }
     if (this.decision === "error") throw new Error("Extension unavailable");
     return this.decision === "deny"
       ? { kind: "deny", code: "member_denied" }
@@ -212,7 +215,8 @@ it.each(["address", "verification"])(
     // An unverified mailbox can retain a pending invitation. A changed
     // mailbox no longer identifies the intended recipient.
     expect(invitations).toBe(field === "address" ? 0 : 1);
-    expect(policy.calls).toHaveLength(invitations);
+    expect(policy.calls).toHaveLength(1);
+    expect(await committed()).toHaveLength(invitations);
     expect(
       await db.notificationMail.count({
         where: { userId: recipient.id, kind: "invitation" },
@@ -231,7 +235,9 @@ it("masks refused invitations and charges only the winning concurrent invite", a
       .send({ email, role: "MEMBER" })
       .expect(201);
   const unknown = await invite("unknown@example.com");
-  expect(policy.calls).toEqual([]);
+  expect(policy.calls).toHaveLength(1);
+  expect(await committed()).toEqual([]);
+  policy.calls.length = 0;
   expect(unknown.body).toMatchObject({ userId: "", displayName: null });
   const masked = { ...unknown.body, email: guest.email };
   for (const decision of ["deny", "error"] as const) {
@@ -261,12 +267,59 @@ it("masks refused invitations and charges only the winning concurrent invite", a
       actorId: owner.id,
       apiTokenId: null,
       boardId,
-      membershipId: (await membership())?.id,
-      state: "pending",
+      previousExpiry: "absent",
+      expiresAt: null,
     },
   ]);
   expect(await committed()).toEqual(["member.invite"]);
   expect(events).toHaveBeenCalledTimes(1);
+});
+
+it("keeps approval and replay outcomes independent of recipient existence", async () => {
+  const invite = (email: string, approvalId?: string) =>
+    api()
+      .post(members())
+      .set(agent.headers)
+      .set(approvalId ? { "X-Approval-Id": approvalId } : {})
+      .send({ email, role: "MEMBER" });
+  async function approve(email: string) {
+    const { body } = await invite(email).expect(409);
+    expect(body.code).toBe("approval_required");
+    await api()
+      .post(`/api/v1/boards/${boardId}/approvals/${body.approvalId}/decision`)
+      .set(owner.headers)
+      .send({ decision: "approve", planHash: body.planHash })
+      .expect(200);
+    return body.approvalId as string;
+  }
+  const status = (id: string) =>
+    db.approvalRequest.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, consumedAt: true },
+    });
+  const missing = "absent@example.com";
+  const unused = await approve(missing);
+  const approved = await approve(guest.email);
+  const unclaimed = { status: "approved", consumedAt: null };
+  for (const decision of ["deny", "error"] as const) {
+    policy.decision = decision;
+    const masked = await invite(missing, unused).expect(201);
+    expect(await status(unused)).toEqual(unclaimed);
+    const reply = await invite(guest.email, approved).expect(201);
+    expect(reply.body).toEqual({ ...masked.body, email: guest.email });
+    expect(await status(approved)).toEqual(unclaimed);
+    expect(await membership()).toBeNull();
+    expect(await committed()).toEqual([]);
+  }
+  policy.decision = "allow";
+  const masked = await invite(missing, unused).expect(201);
+  const success = await invite(guest.email, approved).expect(201);
+  expect(success.body).toEqual({ ...masked.body, email: guest.email });
+  expect((await status(unused)).status).toBe("consumed");
+  expect((await status(approved)).status).toBe("consumed");
+  await invite(missing, unused).expect(409);
+  await invite(guest.email, approved).expect(409);
+  expect(await committed()).toEqual(["member.invite"]);
 });
 
 it("counts a changed or revived invitation once and keeps cancellation available", async () => {
@@ -312,6 +365,10 @@ it("counts a changed or revived invitation once and keeps cancellation available
     "member.update",
   ]);
   expect(policy.calls).toHaveLength(4);
+  expect(policy.calls.slice(0, 2)).toMatchObject([
+    { operation: "member.invite", previousExpiry: 1, expiresAt: 2 },
+    { operation: "member.invite", previousExpiry: 2, expiresAt: null },
+  ]);
   expect(policy.calls.at(-1)).toMatchObject({
     operation: "member.update",
     membershipId: id,

@@ -20,7 +20,7 @@ export class PolicyGate {
       policy?.requires?.protocol !== 4 ||
       policy.requires.boardCommands !== 1 ||
       policy.requires.provisioning !== 1 ||
-      policy.requires.directOperations !== 1 ||
+      policy.requires.directOperations !== 2 ||
       Object.keys(policy.requires).some(
         (key) =>
           ![
