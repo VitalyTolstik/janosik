@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { log } from "node:console";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { argv, env } from "node:process";
+import { argv, chdir, env } from "node:process";
 
 /** Compare the synthetic PR merge with the same base used for classification. */
 export function changedFiles(base, cwd = process.cwd()) {
@@ -87,14 +87,15 @@ export function selectUiTests(all, affected, changes) {
   return all.filter((spec) => wanted.has(spec.moduleId));
 }
 
-export async function runUi(changes) {
+async function runUi(changes) {
+  // Match npm test -w ui. Tests read files from cwd as well as Vite's root.
+  chdir("ui");
   const { createVitest } = await import("vitest/node");
   const sources = changes?.filter(
     (path) => !/\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path),
   );
   const related = sources?.length ? sources : changes;
   const vitest = await createVitest({
-    root: resolve("ui"),
     watch: false,
     related,
   });
