@@ -90,7 +90,7 @@ export function renderMarkdown(report) {
     `**API** ${escapeInline(report.config.baseUrl)} · **Generator** node ${escapeInline(report.environment.node)} on ${escapeInline(`${report.environment.platform}/${report.environment.arch}`)}  `,
   );
   lines.push(
-    `**Scenarios** ${report.scenarios.map((scenario) => scenario.id).join(", ")} · **Boards** ${(report.config.resolvedBoards ?? []).map((id) => escapeInline(id)).join(", ") || "—"} · **Tokens** ${report.config.tokenCount} · **Labels** S1–S6 from docs/PERF-AGENT-SCALE.md §7.1`,
+    `**Scenarios** ${report.scenarios.map((scenario) => scenario.id).join(", ")} · **Boards** ${(report.config.resolvedBoards ?? []).map((id) => escapeInline(id)).join(", ") || "—"} · **Tokens** ${report.config.tokenCount}`,
   );
   if (report.config.requireOk === true) {
     lines.push("**Gate** `--require-ok`: any partial scenario exits 1");
@@ -320,7 +320,7 @@ export function renderMarkdown(report) {
   lines.push("## Reading the numbers");
   lines.push("");
   lines.push(
-    "- This is a harness baseline, not a capacity certificate: run the generator on a separate host from the API (docs/PERF-AGENT-SCALE.md §7.1).",
+    "- For capacity measurements, run the load generator on a separate host from the API.",
   );
   lines.push(
     "- `409` is an expected CAS conflict, `429` an expected rate limit, and a `400` claim-lease conflict is expected contention too; they have separate counts/rates and are excluded from the main `Unexp %` rate. `5xx`, network failures and other unexpected 4xx degrade a measured run to `partial` above the documented small thresholds; zero successful 2xx responses is `failed`.",
@@ -329,7 +329,7 @@ export function renderMarkdown(report) {
     "- `ok` means successful work was measured; `partial` means the board drained, a claim/stream degraded, or unexpected 4xx/5xx crossed the threshold; `failed` means zero successful 2xx work, zero requests or fatal auth; `interrupted` means SIGINT/SIGTERM.",
   );
   lines.push(
-    "- S1 currently polls the full board (`GET /boards/:id`); `--idle-endpoint ready` measures the 200.2 endpoint once it exists and falls back to the board on 404.",
+    "- S1 polls the full board by default. With `--idle-endpoint ready`, it calls `GET /boards/:id/ready` and falls back to the full board on 404.",
   );
   lines.push(
     "- API RSS comes from `--api-probe` (heap + event-loop lag) or `--api-pid` (/proc VmRSS); generator RSS/lag is sampled in-process and is not an API measurement. `API peak RSS*` for `api-proc` is `/proc` VmHWM, the process **lifetime** peak; for `api-preload` it is the scenario-window peak.",

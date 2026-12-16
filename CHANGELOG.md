@@ -46,7 +46,7 @@ The application and MCP gateway images use `v1.0.1`. The npm package
   opt out. The in-app mention row is unchanged.
 
 - The README now distinguishes installation from a release and running the
-  current source. [Documentation edition 1.0](docs/DOCS-COVERAGE.md) adds
+  current source. [Documentation edition 1.0](docs/guide/en/README.md) adds
   bilingual guides to epics, saved views, agent review, request diagnostics
   and upgrades. The guide has its own version.
 
@@ -68,13 +68,13 @@ The application and MCP gateway images use `v1.0.1`. The npm package
 - The MCP client starts over stdio with `npx -y @janosik/mcp@1.0.0`.
   It supports session reattachment, epic details, comment revisions and
   scoped access to the agent's own diagnostic events.
-- [Agent capacity checks](docs/agent-capacity.md) exercise a disposable
+- [Agent capacity checks](scripts/perf/README.md) exercise a disposable
   self-hosted API on pull requests and nightly runs. The reports separate
   command latency, concurrent reads, SSE memory use and incomplete work.
 - The [local journal](docs/local-log-journal.md) links requests and entity
   history across API, MCP, browser and proxy events. Instance administrators
   can search retained events and inspect storage in Observability.
-- [Release checks](docs/ROADMAP-DONE.md#task-168) distinguish the regular
+- [Release checks](e2e/README.md#ci-and-reruns) distinguish the regular
   Playwright runs from the nightly zero-retry suite and separate quarantine.
   They also identify the mobile, administrator and access-event tests.
 
@@ -478,9 +478,8 @@ The application and MCP gateway images use `v1.0.1`. The npm package
   `admin` and `commands-*` suites run on the partitioned schema. New tests
   cover the caps, UTC partition naming/expiry, ensure/drop jobs, routing,
   pruning, trigger deletion, whole-month retention, PK/index shape and an
-  empty-plus-existing-data migration check. Design, migration/rollback and
-  the 30-day size plan: `docs/TASK-200.11-command-log-partitioning.md`;
-  self-hosting retention notes are updated in EN/RU.
+  empty-plus-existing-data migration check. Self-hosting retention notes
+  are updated in EN/RU.
 
 - TASK-200.8 shared MCP Streamable HTTP gateway. `@janosik/mcp` now ships a
   separate `janosik-mcp-http` binary and `ghcr.io/vitalytolstik/janosik-mcp`
@@ -865,8 +864,7 @@ The application and MCP gateway images use `v1.0.1`. The npm package
   the same writer with `attachment_deleted` attribution and aborts on a gap.
   Hard purge, demo cleanup and GDPR erase explicitly remove revisions and their
   Activity snapshots before comments/users; exports still exclude them. The
-  read API and UI remain in later 185.x subtasks. See
-  [the foundation notes](docs/TASK-185.1-comment-history-foundation.md).
+  read API and UI remain in later 185.x subtasks.
 
 - TASK-185.1 hardening. An attachment-delete gap now releases its claimed
   destructive approval instead of burning it; a plain repeated attachment
@@ -961,8 +959,7 @@ The application and MCP gateway images use `v1.0.1`. The npm package
   column kept in step by a database trigger; measured indexes cover the 25k
   card, comment, attachment, card-link, label and people facets. The Cards list
   subtitle now reads `Cards across every board: N` instead of `N cards` (which
-  produced `1 cards`). See
-  [the acceptance record](docs/TASK-181.7-acceptance.md).
+  produced `1 cards`).
 
 - TASK-177.1 share link editing: every non-revoked share row now has `Edit`,
   which reuses the create form to change the label, comments/attachments
@@ -1134,9 +1131,8 @@ The application and MCP gateway images use `v1.0.1`. The npm package
   URL state keeps `?token/?status/?time/?q` and adds
   `?section/?session/?agent/?approval/?run` (`approval`/`run` require
   `?board=`), while `/agents/:tokenId` remains a canonical token → sessions
-  deep link. Testids for the board modal, `/agents`, runs and the Board
-  Settings rail are documented in
-  [`docs/TASK-179-url-testid-migration.md`](docs/TASK-179-url-testid-migration.md);
+  deep link. The migration covered test IDs for the board modal, `/agents`,
+  runs and the Board Settings rail.
   EN/RU docs cover the new surfaces, permissions and deep links. Unit, browser
   and mobile coverage was extended without weakening existing expectations.
 
@@ -1400,9 +1396,8 @@ The application and MCP gateway images use `v1.0.1`. The npm package
 - TASK-166.0 launch policy/ADR: frozen agent identity and session
   attribution, scope presets with explicit legacy-token grandfathering,
   approval/plan-hash lifecycle, run boundaries and rollback, pause/kill
-  semantics, the REST/MCP action matrix, and the additive error envelope
-  (`docs/TASK-166-launch-agent-control.md`). Docs-only: no product behaviour
-  changes; W1 (166.1–166.6) is unblocked.
+  semantics, the REST/MCP action matrix, and the additive error envelope.
+  This documentation update unblocks W1 (166.1–166.6).
 - TASK-166.1 agent identity and sessions: every command, activity row,
   comment, attachment and claim written through a personal API token now
   carries `apiTokenId`, the optional `agentSessionId`, `runId` and the token
@@ -1629,8 +1624,7 @@ The application and MCP gateway images use `v1.0.1`. The npm package
   the 2026-11-10 load test: a 5×1000 board renders in ~0.63 s with 50 cards in
   the DOM and 76 MB of JS heap, and the API reads its 3.37 MB payload in
   ~128 ms. A 10k-card board on five columns needs 2000/column and is heavier on
-  writes and memory, so it was not chosen; archived cards do not count. See
-  [`docs/PERF-CAPACITY.md`](docs/PERF-CAPACITY.md).
+  writes and memory, so it was not chosen. Archived cards do not count.
 - The admin omnibox is now a command palette: `Ctrl/Cmd+K` still opens it and
   entity result test ids are unchanged, but it also offers the eight hubs,
   theme/density actions, recent pages and shortcut help. `?` opens a shortcut
@@ -1938,8 +1932,7 @@ The application and MCP gateway images use `v1.0.1`. The npm package
     and its fields as a single batch to `POST /boards/:id/commands/batch`,
     which the server applies in one transaction under the board's write lock.
     On a 200-card board this roughly doubles write throughput (≈43 → ≈102
-    commands/s) and more than halves per-command latency (TASK-160;
-    `docs/PERF-ONE-BOARD.md`).
+    commands/s) and more than halves per-command latency (TASK-160).
 
 - **Agent skill (`skills/janosik`).** A behaviour playbook for agents working a
   board through the MCP tools: read before writing, claim and fill a card so it

@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 
-// TASK-200.1 — agent-scale performance harness.
-//
-// This is a reproducible driver, not a capacity certificate. It runs S1–S6
-// from docs/PERF-AGENT-SCALE.md §7.1 with a PAT-backed HTTP agent loop or real
-// MCP stdio processes, and writes a JSON + Markdown report containing the
-// commit, effective config, per-scenario status and the measurement windows.
+// Run S1–S6 with an HTTP agent loop or MCP stdio processes. The JSON and
+// Markdown reports include the commit, effective configuration, scenario
+// status and measurement windows.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";

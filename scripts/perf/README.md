@@ -1,14 +1,12 @@
-# Agent-scale perf harness (TASK-200.1)
+# Agent load tests
 
-Reproducible S1–S6 driver for
-[`docs/PERF-AGENT-SCALE.md`](../../docs/PERF-AGENT-SCALE.md) §7 and
-[`docs/TASK-200-agent-scale-performance.md`](../../docs/TASK-200-agent-scale-performance.md)
-§200.1. It drives the **real HTTP agent path** with PATs:
+The harness runs six scenarios (S1–S6). The HTTP agent uses personal
+access tokens to perform a work cycle.
 
-`GET /boards/:id` → `CLAIM_CARD` → `POST /cards/:id/comments` → `MOVE_CARD`,
+`GET /boards/:id` → `CLAIM_CARD` → `POST /cards/:id/comments` → `MOVE_CARD`
 
-plus idle polling, human readers, SSE, read bursts, and an optional real MCP
-stdio driver (`ready → claim → comment → move`).
+Other workloads cover idle polling, human readers, SSE and read bursts.
+The optional MCP driver runs `ready → claim → comment → move` over stdio.
 
 For capacity certification run the generator on a **host separate from the
 API**. The disposable CI tests below run on the same host to catch regressions.
@@ -73,8 +71,8 @@ Compare only matching profiles. Refresh references from repeated
 successful runs on equivalent hardware in a reviewed change, recording the
 revision, environment and measurement. Never use a failed run to relax a limit.
 
-See [capacity measurements and limits](../../docs/agent-capacity.md) for
-the observed results, outstanding checks and deployment guidance.
+The [December 2026 benchmark](https://github.com/VitalyTolstik/janosik/blob/78c1af15c2e310ed02ba65fdeb85342f37a72631/docs/agent-capacity.md)
+records the test environment, measured results and limitations of that run.
 
 ## Quick start (no Docker)
 
@@ -538,13 +536,11 @@ scripts/perf/
 
 - `npm run perf:test` uses mocks and small fixtures. Real HTTP measurements
   run in the separate `real-api` job.
-- No Docker, Playwright, browser, or UI metrics. Human UI work belongs in a
-  separate lane (docs/PERF-AGENT-SCALE.md §7.2).
+- The harness measures API traffic. Measure browser rendering separately.
 - No heavy MCP swarm in CI. `--driver mcp` can spawn N processes, but the
   nightly gate and `perf:mcp-smoke` cap smoke runs at two.
-- S1 measures the full-board read by default. `--idle-endpoint ready` is wired
-  for the 200.2 endpoint; on a 404 it falls back to the full board (and the
-  fallback read is counted).
+- S1 reads the full board by default. With `--idle-endpoint ready`, it calls
+  `GET /boards/:id/ready` and counts a fallback board read on a 404.
 
 ## Nightly and release checks
 
