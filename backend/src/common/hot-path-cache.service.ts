@@ -156,15 +156,16 @@ export class HotPathCacheService {
   }
 
   /**
-   * A token was revoked, re-scoped, paused or resumed. `tokenId` is carried
-   * on the bus for observability; every replica may drop the whole PAT map
-   * because token-control writes are rare and correctness beats a few
-   * re-lookups.
+   * All replicas drop the PAT cache. After revocation or a scope change,
+   * also end the owner's affected streams. Pause and resume use the normal
+   * agent notification path and only need the cache refresh here.
    */
-  invalidatePat(tokenId?: string): void {
+  invalidatePat(
+    target: { tokenId?: string; closeStreamsFor?: string } = {},
+  ): void {
     this.pats.clear();
     this.patEpoch += 1;
-    this.realtime.publishInvalidation({ kind: "pat", tokenId });
+    this.realtime.publishInvalidation({ kind: "pat", ...target });
   }
 
   // ------------------------------------------------------------- membership

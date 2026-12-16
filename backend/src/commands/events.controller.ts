@@ -306,6 +306,7 @@ export class EventsController implements OnModuleDestroy {
     return new Observable<MessageEvent>((subscriber) => {
       const closeStream = (): void => subscriber.complete();
       this.streamClosers.add(closeStream);
+      subscriber.add(() => this.streamClosers.delete(closeStream));
       const send = (data: object | string): void => {
         if (!subscriber.closed) {
           subscriber.next({ data } as MessageEvent);
@@ -337,7 +338,6 @@ export class EventsController implements OnModuleDestroy {
           // Lost a race for `clientId` after the pre-check in `events()`:
           // release the tracking we took and end with the real error instead
           // of leaking it (A9).
-          this.streamClosers.delete(closeStream);
           releaseTracking();
           subscriber.error(error);
           return;
@@ -346,6 +346,20 @@ export class EventsController implements OnModuleDestroy {
 
       const liveRef: { subscription?: Subscription } = {};
       try {
+        if (principal?.via === "pat" && user) {
+          subscriber.add(
+            this.realtime.onInvalidation((event) => {
+              if (event.kind !== "pat" || event.closeStreamsFor !== user.id)
+                return;
+              if (
+                event.tokenId === undefined ||
+                event.tokenId === principal.apiTokenId
+              ) {
+                closeStream();
+              }
+            }),
+          );
+        }
         liveRef.subscription = this.realtime
           .watch(boardId)
           .subscribe((event) => {
@@ -487,7 +501,6 @@ export class EventsController implements OnModuleDestroy {
       keepAlive.start();
 
       return () => {
-        this.streamClosers.delete(closeStream);
         keepAlive.stop();
         this.keepAlives.delete(keepAlive);
         sequencer.close();

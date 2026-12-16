@@ -215,7 +215,7 @@ export class AccountDataService {
     });
     // The outer transaction owns the credential check; invalidate only after
     // the disable/token revocation rows are committed.
-    this.accountDeletion.invalidatePatCache();
+    this.accountDeletion.invalidatePatCache(userId);
     noteFacts({ phase: "pending" });
     return { status: "scheduled", deleteAfter: deleteAfter.getTime() };
   }

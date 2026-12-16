@@ -13,6 +13,7 @@ import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { securityStamp } from "@/auth/security-stamp";
+import { ApiTokenService } from "@/auth/api-token.service";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { sseTiming } from "@/realtime/sse-timing";
 import { refreshCookieValue } from "./support/cookies";
@@ -244,22 +245,44 @@ describe("SSE authz (e2e)", () => {
     expect(await closesWithin(open, 700)).toBe(false);
   });
 
-  it("M6: closes a PAT stream when the token is revoked", async () => {
+  it("ends only the selected PAT stream before the next keep-alive", async () => {
     const owner = await sharedAccount();
-    const created = await server()
-      .post("/api/v1/users/me/tokens")
-      .set(auth(owner.token))
-      .send({ name: "revoke-agent", scopePreset: "observer", expiresAt: null })
-      .expect(201);
-    const pat = created.body.token as string;
-    const open = await openStream(owner.boardId, pat);
-    expect(open.status).toBe(200);
-
+    const create = (name: string) =>
+      server()
+        .post("/api/v1/users/me/tokens")
+        .set(auth(owner.token))
+        .send({ name, scopePreset: "observer", expiresAt: null })
+        .expect(201);
+    const first = await create("revoke-agent");
+    const second = await create("other-agent");
+    const connect = async (token: string) => {
+      const previous = sseTiming.keepAliveMs;
+      try {
+        sseTiming.keepAliveMs = 60_000;
+        const stream = await openStream(owner.boardId, token);
+        expect(stream.status).toBe(200);
+        return stream;
+      } finally {
+        sseTiming.keepAliveMs = previous;
+      }
+    };
+    const open = await connect(first.body.token as string);
+    const sibling = await connect(second.body.token as string);
     await server()
-      .delete(`/api/v1/users/me/tokens/${created.body.apiToken.id as string}`)
+      .patch(`/api/v1/users/me/tokens/${second.body.apiToken.id as string}`)
+      .set(auth(owner.token))
+      .send({ name: "renamed-agent" })
+      .expect(200);
+    await server()
+      .delete(`/api/v1/users/me/tokens/${first.body.apiToken.id as string}`)
       .set(auth(owner.token))
       .expect(200);
     expect(await closesWithin(open)).toBe(true);
+    expect(await closesWithin(sibling, 350)).toBe(false);
+
+    const remaining = await connect(second.body.token as string);
+    await app.get(ApiTokenService).revokeAll(owner.userId);
+    expect(await closesWithin(remaining)).toBe(true);
   });
 
   it("M6: closes a PAT stream when the token expires", async () => {

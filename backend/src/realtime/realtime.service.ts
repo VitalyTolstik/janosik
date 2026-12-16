@@ -50,7 +50,7 @@ export type SubscriberAdmission =
  * `throttle` carries a new live global request limit (TASK-200.12).
  */
 export type CacheInvalidation =
-  | { kind: "pat"; tokenId?: string }
+  | { kind: "pat"; tokenId?: string; closeStreamsFor?: string }
   | { kind: "membership"; boardId: string; userId: string }
   | { kind: "board"; boardId: string }
   | { kind: "flags"; key?: string }
@@ -728,7 +728,11 @@ function isCacheInvalidation(value: unknown): value is CacheInvalidation {
   const event = value as Record<string, unknown>;
   switch (event.kind) {
     case "pat":
-      return event.tokenId === undefined || typeof event.tokenId === "string";
+      return (
+        (event.tokenId === undefined || typeof event.tokenId === "string") &&
+        (event.closeStreamsFor === undefined ||
+          typeof event.closeStreamsFor === "string")
+      );
     case "membership":
       return (
         typeof event.boardId === "string" && typeof event.userId === "string"

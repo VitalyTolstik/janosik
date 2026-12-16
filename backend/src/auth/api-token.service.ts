@@ -268,7 +268,7 @@ export class ApiTokenService {
     });
     // Invalidate even when the transaction found no live rows: another
     // replica may still hold a positive entry from before its own frame.
-    this.hotPathCache.invalidatePat();
+    this.hotPathCache.invalidatePat({ closeStreamsFor: userId });
     if (result.revokedCount > 0) {
       for (const token of candidates) {
         await this.attention.notifyTokenRevoked({
@@ -493,7 +493,11 @@ export class ApiTokenService {
     );
     // Scope/preset/board/rate-limit edits change what the key may do; drop
     // the cached resolution before the next agent request can use it.
-    this.hotPathCache.invalidatePat(tokenId);
+    const boardScopeChanged =
+      token.boardId !== updated.boardId && updated.boardId !== null;
+    this.hotPathCache.invalidatePat(
+      boardScopeChanged ? { tokenId, closeStreamsFor: userId } : { tokenId },
+    );
     noteEntity("board", token.boardId, "source", token.boardId ?? undefined);
     noteEntity(
       "board",
@@ -611,7 +615,7 @@ export class ApiTokenService {
     );
     // Invalidate even when the row was already revoked: another replica may
     // still hold a positive entry from before its own invalidation.
-    this.hotPathCache.invalidatePat(tokenId);
+    this.hotPathCache.invalidatePat({ tokenId, closeStreamsFor: userId });
     // Claims are released after the kill committed. The first query returns
     // without board locks when the token holds none, so DELETE never waits
     // on a board lock it does not need.
@@ -677,7 +681,7 @@ export class ApiTokenService {
     noteFacts({ change: "deleted" });
     // A revoked key is already uncacheable, but another replica may still hold
     // a positive resolution from before the revoke frame reached it.
-    this.hotPathCache.invalidatePat(tokenId);
+    this.hotPathCache.invalidatePat({ tokenId, closeStreamsFor: userId });
     await this.securityAudit.record({
       userId,
       actorId: userId,
@@ -725,7 +729,7 @@ export class ApiTokenService {
     });
     // Pause/resume invalidates even on an idempotent no-op: a replica may
     // still hold an older identity from before the first transition.
-    this.hotPathCache.invalidatePat(tokenId);
+    this.hotPathCache.invalidatePat({ tokenId });
     noteFacts({
       change: result.count ? "updated" : "unchanged",
       affected: result.count,
@@ -771,7 +775,7 @@ export class ApiTokenService {
         individualPausedReason: null,
       },
     });
-    this.hotPathCache.invalidatePat(tokenId);
+    this.hotPathCache.invalidatePat({ tokenId });
     noteFacts({
       change: result.count ? "updated" : "unchanged",
       affected: result.count,
