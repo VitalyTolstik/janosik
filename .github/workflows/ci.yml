@@ -250,8 +250,11 @@ jobs:
 
       - name: Backend typecheck/build
         run: npm run build:backend
-      - name: Build and test the SDK and server packages in isolation
-        run: npm run test:consumer
+      - name: Build and consume the complete core kit in isolation
+        run: |
+          npm run test:kit:unit
+          npm run pack:kit
+          npm run test:kit
 
   # TASK-200.12: deployment config is code too. This lane is cheap — it
   # renders the single-node and 1/3-replica Compose shapes and runs nginx -t

@@ -1,0 +1,4 @@
+services:
+  consumer:
+    command:
+      ["node", "--test", "--test-timeout=90000", "fixture/operations.mjs"]

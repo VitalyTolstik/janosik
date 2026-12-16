@@ -4,6 +4,7 @@
 **/dist-http
 **/coverage
 **/.turbo
+.artifacts
 
 # Local environment and data.
 .env
