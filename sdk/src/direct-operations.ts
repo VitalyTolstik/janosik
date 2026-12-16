@@ -130,8 +130,28 @@ type AgentChange =
       | {
           readonly operation: "session.resume";
           readonly reason: "explicit" | "heartbeat";
+          /** The session's account, which may differ from the requesting actor. */
+          readonly sessionOwnerId: string;
         }
-    ));
+      | {
+          readonly operation: "session.heartbeat";
+          readonly source: "heartbeat" | "write";
+          /** Previous persisted heartbeat in Unix milliseconds. */
+          readonly previousHeartbeatAt: number;
+        }
+    ))
+  | {
+      readonly operation: "session.resumeScope";
+      readonly actorId: string;
+      readonly scope: "board";
+      readonly boardId: string;
+    }
+  | {
+      readonly operation: "session.resumeScope";
+      readonly actorId: string;
+      readonly scope: "keys";
+      readonly apiTokenIds: readonly string[];
+    };
 
 type AdministrativeChange =
   | {

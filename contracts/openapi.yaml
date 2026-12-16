@@ -2102,6 +2102,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /boards/{boardId}/agent-sessions/{sessionId}:
     parameters:
@@ -2133,9 +2134,9 @@ paths:
       security: [personalApiToken: []]
       summary: Heartbeat an agent session
       description: |
-        PAT only; the same token that owns the session. Allowed while paused
-        so an agent can finish cleanly. Omitting heartbeat for five minutes
-        makes the session `stale`.
+        Requires the PAT that owns the session. Fresh heartbeats are accepted
+        while paused. After five minutes without a heartbeat, the session is
+        stale. If the policy returns `agent_session_expired`, start a new session.
       requestBody:
         required: true
         content:
@@ -2241,6 +2242,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /boards/{boardId}/agents/pause:
     parameters:
@@ -2295,6 +2297,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /agents/overview:
     get:
@@ -2486,6 +2489,7 @@ paths:
                 $ref: "#/components/schemas/AgentStopAllPause"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /boards/{boardId}/approvals:
     parameters:
@@ -3954,6 +3958,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /announcements/active:
     get:

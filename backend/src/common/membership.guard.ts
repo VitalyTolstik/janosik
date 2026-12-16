@@ -32,6 +32,7 @@ import {
   TOKEN_SCOPE_KEY,
 } from "@/auth/token-scope.decorator";
 import { resolveAgentSessionHeader } from "@/agent-sessions/agent-session-context";
+import { databaseNow } from "@/common/database-clock";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { env } from "@/config/env";
@@ -335,7 +336,12 @@ export class MembershipGuard extends JwtAuthGuard implements CanActivate {
       checksSession &&
       request.auth?.via === "pat"
     ) {
-      assertRequiredAgentSession(request.agentSession);
+      assertRequiredAgentSession(
+        request.agentSession,
+        request.agentSession
+          ? (await databaseNow(this.prisma)).getTime()
+          : undefined,
+      );
     }
     if (write)
       setBoardWriteContext(boardId, user.id, membership.id, membership.role);

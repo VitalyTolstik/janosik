@@ -17,12 +17,12 @@ import { BoardsService } from "@/boards/boards.service";
 import { MaintenanceService } from "@/ops/maintenance.service";
 import { MailerService } from "@/mailer/mailer.service";
 import { StorageService } from "@/attachments/storage.service";
+import { testAdminAccess } from "./support/admin-session";
 
 const EMAIL = "limits@example.com";
 const OTHER_EMAIL = "limits-other@example.com";
 const PASSWORD = "correct horse battery";
 const ADMIN_EMAIL = "limits-admin@example.com";
-const ADMIN_PASSWORD = "master password 123";
 
 /**
  * TASK-166.6 — limits and data safety. Every test starts from a clean slate
@@ -139,8 +139,7 @@ describe("Limits & data safety (e2e)", () => {
   }
 
   async function loginAdmin(): Promise<string> {
-    const passwordHash = await argonHash(ADMIN_PASSWORD, { type: argon2id });
-    await prisma.adminUser.create({
+    const admin = await prisma.adminUser.create({
       data: {
         email: ADMIN_EMAIL,
         displayName: "Master",
@@ -148,11 +147,7 @@ describe("Limits & data safety (e2e)", () => {
         passwordHash,
       },
     });
-    const login = await server()
-      .post("/api/v1/admin/auth/login")
-      .send({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD })
-      .expect(200);
-    return login.body.accessToken as string;
+    return testAdminAccess(prisma, jwt, admin.id);
   }
 
   describe("board cap (D19)", () => {
@@ -479,6 +474,89 @@ describe("Limits & data safety (e2e)", () => {
         "token.revoked",
       ]);
     });
+
+    it.each(["single", "bulk"])(
+      "stops the selected agents on %s admin key revocation",
+      async (scope) => {
+        const { id: boardId } = await createBoardWith(token, "Agent controls");
+        const admin = auth(await loginAdmin());
+        const start = async (name: string) => {
+          const key = await prisma.apiToken.create({
+            data: { userId, name, tokenHash: randomUUID() },
+          });
+          return prisma.agentSession.create({
+            data: { userId, boardId, apiTokenId: key.id },
+          });
+        };
+        const first = await start("Worker");
+        const second = await start("Reviewer");
+        const expiresAt = new Date(Date.now() + 60_000);
+        const approval = await prisma.approvalRequest.create({
+          data: {
+            boardId,
+            requestedBy: userId,
+            requestedByTokenId: first.apiTokenId,
+            agentSessionId: first.id,
+            kind: "done",
+            actionType: "MOVE_CARD",
+            summary: "Move to done",
+            plan: {},
+            planHash: randomUUID(),
+            expiresAt,
+          },
+        });
+        const card = await prisma.card.create({
+          data: {
+            id: randomUUID(),
+            title: "Assigned",
+            position: 0,
+            column: {
+              create: { id: randomUUID(), boardId, title: "Work", position: 0 },
+            },
+            claimedBy: userId,
+            claimedByTokenId: first.apiTokenId,
+            claimedBySessionId: first.id,
+            leaseUntil: expiresAt,
+          },
+        });
+        const route =
+          scope === "single"
+            ? `/api/v1/admin/tokens/${first.apiTokenId}/revoke`
+            : `/api/v1/admin/users/${userId}/tokens/revoke`;
+        const revoke = () => server().post(route).set(admin).expect(201);
+        expect((await revoke()).body.revoked).toBe(scope === "single" ? 1 : 2);
+        const session = (id: string) =>
+          prisma.agentSession.findUniqueOrThrow({ where: { id } });
+        const key = await prisma.apiToken.findUniqueOrThrow({
+          where: { id: first.apiTokenId },
+        });
+        expect(key.revokedAt).toBeInstanceOf(Date);
+        const closed = {
+          status: "cancelled",
+          endReason: "cancelled",
+          endedAt: key.revokedAt,
+        };
+        expect(await session(first.id)).toMatchObject(closed);
+        expect(await session(second.id)).toMatchObject(
+          scope === "single" ? { status: "active", endedAt: null } : closed,
+        );
+        expect(
+          await prisma.approvalRequest.findUniqueOrThrow({
+            where: { id: approval.id },
+          }),
+        ).toMatchObject({ status: "cancelled", decidedAt: key.revokedAt });
+        expect(
+          await prisma.card.findUniqueOrThrow({ where: { id: card.id } }),
+        ).toMatchObject({
+          claimedBy: null,
+          claimedByTokenId: null,
+          claimedBySessionId: null,
+          leaseUntil: null,
+        });
+        expect((await revoke()).body.revoked).toBe(0);
+        expect(await session(first.id)).toMatchObject(closed);
+      },
+    );
 
     it("records a bulk admin revocation as a user event with token ids", async () => {
       const created = await server()

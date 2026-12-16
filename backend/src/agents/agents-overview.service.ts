@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type {
   AgentRun,
@@ -33,7 +34,10 @@ import {
 import { toAgentSessionDto } from "@/agent-sessions/agent-sessions.service";
 import { approvalImpacts } from "@/approvals/approval-impact";
 import { activeMembershipWhere } from "@/common/membership";
+import { databaseNow } from "@/common/database-clock";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
+import { env } from "@/config/env";
 import { runToDto } from "@/runs/runs.service";
 import { loadCommandSummaries } from "@/runs/run-summary";
 import type { AgentsOverviewQueryDto } from "./dto/agents-overview.dto";
@@ -100,13 +104,19 @@ interface Page<T> {
  */
 @Injectable()
 export class AgentsOverviewService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly policy?: PolicyGate,
+  ) {}
 
   async overview(
     userId: string,
     query: AgentsOverviewQueryDto,
   ): Promise<AgentsOverviewResponse> {
-    const now = new Date();
+    const now =
+      this.policy || env.AGENT_REQUIRE_SESSION
+        ? await databaseNow(this.prisma)
+        : new Date();
     const section = query.section ?? "approvals";
     const boardId = query.boardId ?? null;
     const q = normalizeSearch(query.q);
@@ -1537,7 +1547,7 @@ function staleSessionWhere(now: Date): Prisma.AgentSessionWhereInput {
       liveSessionWhere(),
       {
         lastHeartbeatAt: {
-          lt: new Date(now.getTime() - AGENT_SESSION_STALE_MS),
+          lte: new Date(now.getTime() - AGENT_SESSION_STALE_MS),
         },
       },
     ],

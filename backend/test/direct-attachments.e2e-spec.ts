@@ -27,7 +27,7 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 4,
     provisioning: 2,
-    directOperations: 6,
+    directOperations: 7,
   } as const;
   readonly calls: DirectIntent[] = [];
   deny?: "attachment.reserve" | "attachment.create";

@@ -5,6 +5,7 @@ import {
   type ApiTokenIdentityDto,
 } from "@janosik/shared";
 import { env } from "@/config/env";
+import { databaseNow } from "@/common/database-clock";
 import type { AuthPrincipal } from "./auth-principal";
 import type { LifecycleAction } from "./token-scope";
 
@@ -141,6 +142,7 @@ export function assertAgentNotPaused(snapshot: AgentPauseSnapshot): void {
 /** Enforce presence and freshness after ownership, closure and pause checks. */
 export function assertRequiredAgentSession(
   session: { id: string; lastHeartbeatAt: Date } | null | undefined,
+  now: number = Date.now(),
 ): void {
   if (!session) {
     throw new ForbiddenException({
@@ -149,7 +151,7 @@ export function assertRequiredAgentSession(
       retryable: false,
     });
   }
-  if (Date.now() - session.lastHeartbeatAt.getTime() > AGENT_SESSION_STALE_MS) {
+  if (now - session.lastHeartbeatAt.getTime() >= AGENT_SESSION_STALE_MS) {
     throw new ForbiddenException({
       code: "agent_session_stale",
       message: "Refresh the agent session with a heartbeat before writing",
@@ -249,7 +251,8 @@ export async function assertAgentCanWriteInTransaction(
       at: session.pausedAt.getTime(),
     });
   }
-  if (requireSession) assertRequiredAgentSession(session);
+  if (requireSession)
+    assertRequiredAgentSession(session, (await databaseNow(tx)).getTime());
 }
 
 /** Lock the token before the final check, serializing writes with revoke/pause. */

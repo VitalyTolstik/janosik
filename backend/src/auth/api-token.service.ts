@@ -874,19 +874,7 @@ export class ApiTokenService {
       noteFacts({ phase: "revoked", change: "unchanged" });
       return toUserTokenDto(token);
     }
-    const result = await this.prisma.apiToken.updateMany({
-      where: {
-        id: tokenId,
-        userId,
-        revokedAt: null,
-        individualPausedAt: { not: null },
-      },
-      data: {
-        individualPausedAt: null,
-        individualPausedBy: null,
-        individualPausedReason: null,
-      },
-    });
+    const result = await this.resumeTokenScope(userId, tokenId);
     this.hotPathCache.invalidatePat({ tokenId });
     noteFacts({
       change: result.count ? "updated" : "unchanged",
@@ -911,6 +899,50 @@ export class ApiTokenService {
     return toUserTokenDto(
       await this.prisma.apiToken.findUniqueOrThrow({ where: { id: tokenId } }),
     );
+  }
+
+  /** Clear just one pause source. Check the entire changed set before commit. */
+  private async resumeTokenScope(userId: string, tokenId?: string) {
+    const update: Prisma.ApiTokenUpdateManyArgs =
+      tokenId === undefined
+        ? {
+            where: { userId, revokedAt: null, stopAllPausedAt: { not: null } },
+            data: { stopAllPausedAt: null, stopAllPausedBy: null },
+          }
+        : {
+            where: {
+              id: tokenId,
+              userId,
+              revokedAt: null,
+              individualPausedAt: { not: null },
+            },
+            data: {
+              individualPausedAt: null,
+              individualPausedBy: null,
+              individualPausedReason: null,
+            },
+          };
+    const policy = this.policy;
+    if (!policy && tokenId !== undefined)
+      return this.prisma.apiToken.updateMany(update);
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockTokenOwner(tx, userId);
+      if (!policy) return tx.apiToken.updateMany(update);
+      const changed = await tx.apiToken.updateManyAndReturn({
+        ...update,
+        select: { id: true },
+      });
+      if (changed.length > 0) {
+        await policy.direct(tx, {
+          operation: "session.resumeScope",
+          actorId: userId,
+          scope: "keys",
+          apiTokenIds: Object.freeze(changed.map(({ id }) => id).sort()),
+        });
+      }
+      return { count: changed.length };
+    });
   }
 
   /**
@@ -971,13 +1003,7 @@ export class ApiTokenService {
     userId: string,
     reason: string | undefined,
   ): Promise<AgentStopAllPauseDto> {
-    const result = await this.prisma.$transaction(async (tx) => {
-      await this.lockTokenOwner(tx, userId);
-      return tx.apiToken.updateMany({
-        where: { userId, revokedAt: null, stopAllPausedAt: { not: null } },
-        data: { stopAllPausedAt: null, stopAllPausedBy: null },
-      });
-    });
+    const result = await this.resumeTokenScope(userId);
     this.hotPathCache.invalidatePat();
     noteFacts({
       change: result.count ? "updated" : "unchanged",

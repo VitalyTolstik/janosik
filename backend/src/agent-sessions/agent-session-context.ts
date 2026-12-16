@@ -2,10 +2,12 @@ import { ForbiddenException, Logger } from "@nestjs/common";
 import { AGENT_SESSION_STALE_MS } from "@janosik/shared";
 import type { Prisma } from "@prisma/client";
 import { lockUserMemberships } from "@/common/board-locks";
+import { databaseNow } from "@/common/database-clock";
 import type { PolicyGate } from "@/common/write-policy";
 import type { RealtimeService } from "@/realtime/realtime.service";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
+import { env } from "@/config/env";
 
 /** How often a successful write may refresh `AgentSession.lastHeartbeatAt`. */
 export const AGENT_SESSION_WRITE_HEARTBEAT_MS = 60_000;
@@ -103,7 +105,7 @@ export async function publishAgentHeartbeat(
       where: {
         id: sessionId,
         endedAt: null,
-        ...(freshSince ? { lastHeartbeatAt: { gte: freshSince } } : {}),
+        ...(freshSince ? { lastHeartbeatAt: { gt: freshSince } } : {}),
         OR: [
           { lastHeartbeatPublishedAt: null },
           { lastHeartbeatPublishedAt: { lte: publishBefore } },
@@ -139,18 +141,15 @@ export async function touchAgentSessionAfterWrite(
 ): Promise<void> {
   if (!sessionId) return;
   const stamp = async (tx: Prisma.TransactionClient) => {
-    // Sample the clock after acquiring the owner's lock. A new session may
-    // have taken the last slot while this write was waiting to commit.
-    const now = new Date(Date.now());
+    const now = env.AGENT_REQUIRE_SESSION
+      ? await databaseNow(tx)
+      : new Date(Date.now());
     const cutoff = new Date(now.getTime() - AGENT_SESSION_WRITE_HEARTBEAT_MS);
-    const freshSince = policy
-      ? new Date(now.getTime() - AGENT_SESSION_STALE_MS)
-      : undefined;
     await tx.agentSession.updateMany({
       where: {
         id: sessionId,
         endedAt: null,
-        lastHeartbeatAt: { lte: cutoff, gte: freshSince },
+        lastHeartbeatAt: { lte: cutoff },
       },
       data: { lastHeartbeatAt: now },
     });
@@ -160,13 +159,48 @@ export async function touchAgentSessionAfterWrite(
   try {
     if (policy) {
       now = await prisma.$transaction(async (tx) => {
-        const owner = await tx.agentSession.findUnique({
+        const previous = await tx.agentSession.findUnique({
           where: { id: sessionId },
-          select: { userId: true },
+          select: {
+            userId: true,
+            boardId: true,
+            apiTokenId: true,
+            lastHeartbeatAt: true,
+          },
         });
-        if (!owner) return;
-        await lockUserMemberships(tx, [owner.userId]);
-        return stamp(tx);
+        if (!previous) return;
+        await lockUserMemberships(tx, [previous.userId]);
+        const now = await databaseNow(tx);
+        const freshSince = new Date(now.getTime() - AGENT_SESSION_STALE_MS);
+        const cutoff = new Date(
+          now.getTime() - AGENT_SESSION_WRITE_HEARTBEAT_MS,
+        );
+        // An automatic stamp can refresh the same live generation. It cannot
+        // revive an expired session or overwrite a more recent heartbeat.
+        const updated = await tx.agentSession.updateMany({
+          where: {
+            id: sessionId,
+            endedAt: null,
+            lastHeartbeatAt: {
+              equals: previous.lastHeartbeatAt,
+              lte: cutoff,
+              gt: freshSince,
+            },
+          },
+          data: { lastHeartbeatAt: now },
+        });
+        if (updated.count) {
+          await policy.direct(tx, {
+            operation: "session.heartbeat",
+            source: "write",
+            actorId: previous.userId,
+            boardId: previous.boardId,
+            apiTokenId: previous.apiTokenId,
+            sessionId,
+            previousHeartbeatAt: previous.lastHeartbeatAt.getTime(),
+          });
+        }
+        return now;
       });
     } else {
       now = await stamp(prisma);
@@ -183,6 +217,6 @@ export async function touchAgentSessionAfterWrite(
     sessionId,
     now,
     null,
-    policy ? new Date(Date.now() - AGENT_SESSION_STALE_MS) : undefined,
+    policy ? new Date(now.getTime() - AGENT_SESSION_STALE_MS) : undefined,
   );
 }

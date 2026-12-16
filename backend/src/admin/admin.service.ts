@@ -97,6 +97,10 @@ import {
 } from "@/share/share.service";
 import { AuthService } from "@/auth/auth.service";
 import { createAccount } from "@/auth/account-provisioning";
+import {
+  releaseRevokedTokenClaims,
+  revokeApiTokens,
+} from "@/auth/token-revocation";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
 import { JwtService } from "@nestjs/jwt";
 import { CARD_ATTACHMENT_WHERE } from "@/attachments/card-attachments";
@@ -640,27 +644,23 @@ export class AdminService {
     if (!user) {
       throw new NotFoundException("User not found");
     }
-    const { tokens, revoked } = await this.prisma.$transaction(async (tx) => {
-      // Include a replacement committed while this operation was waiting.
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
-      const tokens = await tx.apiToken.findMany({
-        where: { userId, revokedAt: null },
-        select: { id: true },
-      });
-      const revoked = await tx.apiToken.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      return { tokens, revoked };
-    });
-    this.realtime.publishInvalidation({ kind: "pat" });
-    for (const token of tokens) noteEntity("token", token.id, "target");
-    noteFacts({ scope: "all", affected: revoked.count, phase: "revoked" });
+    const { tokenIds, revokedCount } = await this.prisma.$transaction(
+      async (tx) => {
+        // Include a replacement committed while this operation was waiting.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
+        return revokeApiTokens(tx, { userId, revokedAt: null }, new Date(), {
+          killOnly: true,
+        });
+      },
+    );
+    this.realtime.publishInvalidation({ kind: "pat", closeStreamsFor: userId });
+    for (const id of tokenIds) noteEntity("token", id, "target");
+    noteFacts({ scope: "all", affected: revokedCount, phase: "revoked" });
     await this.audit(admin, "user.tokens_revoked", "user", userId, {
       email: user.email,
-      revoked: revoked.count,
+      revoked: revokedCount,
     });
-    if (revoked.count > 0) {
+    if (revokedCount > 0) {
       await this.securityAudit.record({
         userId,
         actorId: admin.id,
@@ -670,16 +670,17 @@ export class AdminService {
         targetId: userId,
         details: {
           reason: "admin_user_tokens_revoked",
-          revoked: revoked.count,
-          tokenIds: tokens.map((token) => token.id),
+          revoked: revokedCount,
+          tokenIds,
         },
       });
     }
+    await this.releaseRevokedClaims(tokenIds);
     noteFacts({
-      affected: revoked.count,
-      change: revoked.count ? "updated" : "unchanged",
+      affected: revokedCount,
+      change: revokedCount ? "updated" : "unchanged",
     });
-    return { revoked: revoked.count };
+    return { revoked: revokedCount };
   }
 
   // ---------------------------------------------------------------- masters
@@ -2068,14 +2069,17 @@ export class AdminService {
     }
     noteEntity("token", token.id, "target");
     noteEntity("user", token.userId, "target");
-    const revoked = await this.prisma.apiToken.updateMany({
-      where: { id: tokenId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    const { tokenIds, revokedCount } = await this.prisma.$transaction((tx) =>
+      revokeApiTokens(tx, { id: tokenId }, new Date(), { killOnly: true }),
+    );
     // TASK-200.5: a no-op revoke on this node may still leave a positive
     // cached resolution on another replica.
-    this.realtime.publishInvalidation({ kind: "pat", tokenId });
-    if (revoked.count > 0) {
+    this.realtime.publishInvalidation({
+      kind: "pat",
+      tokenId,
+      closeStreamsFor: token.userId,
+    });
+    if (revokedCount > 0) {
       await this.audit(admin, "token.revoke", "token", tokenId, {
         userEmail: token.user.email,
         name: token.name,
@@ -2090,11 +2094,25 @@ export class AdminService {
         details: { reason: "admin_revoke", name: token.name },
       });
     }
+    await this.releaseRevokedClaims(tokenIds);
     noteFacts({
-      affected: revoked.count,
-      change: revoked.count ? "updated" : "unchanged",
+      affected: revokedCount,
+      change: revokedCount ? "updated" : "unchanged",
     });
-    return { revoked: revoked.count };
+    return { revoked: revokedCount };
+  }
+
+  /** Board locks must never delay the commit that stops agents and cancels approvals. */
+  private async releaseRevokedClaims(tokenIds: readonly string[]) {
+    if (!tokenIds.length) return;
+    try {
+      await this.prisma.$transaction((tx) =>
+        releaseRevokedTokenClaims(tx, tokenIds),
+      );
+    } catch {
+      // The kill has committed. Remaining claims will expire with their leases.
+      this.logger.warn({ event: "admin_revoked_claim_cleanup_failed" });
+    }
   }
 
   // -------------------------------------------------------------- comments
