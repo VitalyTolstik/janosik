@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 4, provisioning: 2, directOperations: 5 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 4, provisioning: 2, directOperations: 6 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 `ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
@@ -98,6 +98,8 @@ A metadata PATCH that changes a link sends `share.update` with `previousExpiry` 
 Comment operations report `characters` in Unicode code points of the stored text, including Markdown. For `comment.update`, `previousCharacters` counts the text read under the board lock immediately before this edit. `textChanged` distinguishes a text replacement from a kind-only edit. A no-op skips the policy. Earlier runtimes may omit these two fields. Neither body is sent to the policy.
 
 `attachment.reserve` runs after access checks and before reading the multipart body. Use the generated attachment ID to reserve a slot. The allowed decision may carry `uploadLimits.fileSize` (bytes and refusal code) or `uploadLimits.videoDisabled` (refusal code). Core applies its own size ceiling and checks media from the stored bytes. Recheck rules and confirm the same slot in `attachment.create`, using the actual size and detected media family. A completed, matching upload replay creates no reservation or attachment. `attachment.cancel` releases pending capacity even if the request, board or slot was closed in the meantime. It can arrive after a successful commit. Make cancellation idempotent and expire reservations abandoned on process shutdown.
+
+`token.create.replacedTokenId` identifies the active key revoked in the same transaction. The new key has the same scopes, expiry, rate setting and pause state. A policy can count one issuance while measuring zero growth in active keys. A refusal rolls back the replacement, revocation and session changes. The port receives IDs only.
 
 Never refuse a release because an account is over capacity. Derive remaining capacity from live rows, including after security revocation, voluntary departure, erasure and retention sweeps. These housekeeping and safety paths can run independently of the policy. Claims and run reverts already pass through the command contract. The operation inventory in the backend tests records the coordinator or exemption for each handler and worker.
 

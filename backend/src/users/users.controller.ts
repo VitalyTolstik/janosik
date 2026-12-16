@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -231,6 +232,17 @@ export class UsersController {
       allowTrustedCi: true,
       stamp: principal?.stamp,
     });
+  }
+
+  @UseGuards(SessionOnlyGuard)
+  @Post("me/tokens/:id/replace")
+  @Header("Cache-Control", "no-store")
+  replaceToken(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @CurrentPrincipal() principal: AuthPrincipal | undefined,
+  ): Promise<CreateUserTokenResponse> {
+    return this.apiTokens.replace(user.id, id, principal?.stamp);
   }
 
   @UseGuards(SessionOnlyGuard)

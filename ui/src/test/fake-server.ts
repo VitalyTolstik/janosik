@@ -692,6 +692,32 @@ export class FakeServer {
       };
       return json(201, response);
     }
+    const replaceMatch =
+      /^\/api\/v1\/users\/me\/tokens\/([^/]+)\/replace$/.exec(path);
+    if (replaceMatch && method === "POST") {
+      const id = decodeURIComponent(replaceMatch[1]);
+      const previous = this.apiTokens.find((item) => item.id === id);
+      if (!previous) return json(404, { message: "API token not found" });
+      const now = Date.now();
+      if (
+        previous.revokedAt !== null ||
+        (previous.expiresAt !== null && previous.expiresAt <= now)
+      ) {
+        return json(409, { code: "token_inactive" });
+      }
+      const apiToken = {
+        ...previous,
+        id: crypto.randomUUID(),
+        createdAt: now,
+        lastUsedAt: null,
+      };
+      previous.revokedAt = now;
+      this.apiTokens.unshift(apiToken);
+      return json(201, {
+        token: `jnk_fake-token-${this.apiTokens.length}`,
+        apiToken: structuredClone(apiToken),
+      } satisfies CreateUserTokenResponse);
+    }
     const tokenMatch = /^\/api\/v1\/users\/me\/tokens\/([^/]+)$/.exec(path);
     if (tokenMatch && method === "DELETE") {
       const token = this.apiTokens.find((item) => item.id === tokenMatch[1]);

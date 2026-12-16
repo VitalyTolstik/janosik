@@ -797,6 +797,14 @@ export class ApiClient {
     );
   }
 
+  /** Rotate in one session-only request. The new secret cannot be replayed. */
+  replaceToken(id: string): Promise<CreateUserTokenResponse> {
+    return this.request<CreateUserTokenResponse>(
+      `/users/me/tokens/${encodeURIComponent(id)}/replace`,
+      { method: "POST" },
+    );
+  }
+
   /** `DELETE /users/me/tokens/:id` — revoke (idempotent). */
   revokeToken(id: string): Promise<{ status: "ok" }> {
     return this.request<{ status: "ok" }>(

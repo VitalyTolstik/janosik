@@ -10,6 +10,7 @@ import { MaintenanceGuard } from "@/ops/maintenance.guard";
 import { RealtimeFlagGuard } from "@/realtime/realtime-flag.guard";
 import { ShareAccessGuard } from "@/share/share-access.guard";
 import { ShareThrottlerGuard } from "@/share/share-throttler.guard";
+import { ShareTrafficGuard } from "@/share/share-traffic.guard";
 import { exempt, operation, type Decision, type Review } from "./decision";
 
 function guard(owner: Type<CanActivate>, decision: Decision): Review {
@@ -54,6 +55,10 @@ export const guardReviews = [
   guard(SessionOnlyGuard, exempt("Reject non-session access.")),
   guard(UploadRateGuard, exempt("Transient upload budget.")),
   guard(ShareThrottlerGuard, exempt("Transient share traffic budget.")),
+  guard(
+    ShareTrafficGuard,
+    exempt("Transient public traffic budgets by source and instance."),
+  ),
   guard(
     ShareAccessGuard,
     exempt("Resolve share access and current board state."),

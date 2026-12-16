@@ -157,6 +157,194 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     expect(row).toHaveTextContent("Read-only");
   });
 
+  it("offers inline replacement only for a live key and restores focus on cancel or Escape", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token(),
+      token({ id: "expired", expiresAt: Date.now() - 1 }),
+      token({ id: "revoked", revokedAt: Date.now() }),
+    );
+    renderTokens(server);
+    const user = userEvent.setup();
+    const opener = await screen.findByTestId("token-replace");
+    await user.click(opener);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Replace “Release bot”?")).toBeVisible();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    await user.click(cancel);
+    expect(opener).toHaveFocus();
+    await user.keyboard("{Enter}{Escape}");
+    expect(opener).toHaveFocus();
+    expect(screen.queryByTestId("token-replace-confirm")).toBeNull();
+    expect(server.requests.some(({ method }) => method === "POST")).toBe(false);
+  });
+
+  it("replaces a paused key once, reveals its secret only until Done and keeps its limits", async () => {
+    const server = new FakeServer();
+    const original = token({
+      boardId: "board-1",
+      expiresAt: Date.now() + 86_400_000,
+      paused: true,
+      individualPausedAt: Date.now(),
+      individualPausedReason: "Maintenance",
+      rateLimitPerMinute: 42,
+      scopePreset: "reviewer",
+      effectiveTokenScope: "reviewer",
+    });
+    server.apiTokens.push(original);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderTokens(server, async (input, init) => {
+      if (init?.method === "POST") await gate;
+      return server.handle(input, init);
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("token-replace"));
+    const confirm = screen.getByTestId("token-replace-confirm");
+    await user.dblClick(confirm);
+    expect(confirm).toBeDisabled();
+    expect(screen.getByTestId("token-revoke")).toBeDisabled();
+    expect(original.revokedAt).toBeNull();
+    release();
+
+    const reveal = await screen.findByTestId("token-reveal");
+    expect(screen.getByTestId("token-copy")).toHaveFocus();
+    expect(screen.queryByTestId("token-list")).toBeNull();
+    expect(reveal).toHaveTextContent(/^jnk_/);
+    const secret = reveal.textContent!;
+    await user.click(screen.getByTestId("token-copy"));
+    expect(await navigator.clipboard.readText()).toBe(secret);
+    await user.click(screen.getByTestId("token-done"));
+    expect(screen.getByTestId("account-tokens-heading")).toHaveFocus();
+    const list = await screen.findByTestId("token-list");
+    expect(screen.queryByText(secret)).toBeNull();
+    expect(within(list).getByTestId("token-delete")).toBeVisible();
+    expect(within(list).getByTestId("token-resume")).toBeVisible();
+    expect(server.requests.filter(({ method }) => method === "POST")).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/users/me/tokens/token-1/replace",
+        body: undefined,
+      },
+    ]);
+    expect(original.revokedAt).not.toBeNull();
+    expect(server.apiTokens).toHaveLength(2);
+    expect(server.apiTokens[0]).toMatchObject({
+      ...original,
+      id: expect.not.stringMatching(/^token-1$/),
+      createdAt: expect.any(Number),
+      revokedAt: null,
+    });
+  });
+
+  it("leaves the old key active and focuses its action when replacement is denied", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(token());
+    renderTokens(server);
+    const opener = await screen.findByTestId("token-replace");
+    await userEvent.click(opener);
+    server.failNextRequest(429, { message: "Too many requests" });
+    await userEvent.click(screen.getByTestId("token-replace-confirm"));
+    expect(
+      await screen.findByText("Key not replaced. Try again later."),
+    ).toBeVisible();
+    expect(opener).toHaveFocus();
+    expect(server.apiTokens).toHaveLength(1);
+    expect(server.apiTokens[0].revokedAt).toBeNull();
+    expect(screen.getByTestId("token-revoke")).toBeEnabled();
+    expect(screen.queryByTestId("token-reveal")).toBeNull();
+  });
+
+  it("reconciles a lost reply without issuing another key or showing stale controls", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(token());
+    renderTokens(server, async (input, init) => {
+      const response = await server.handle(input, init);
+      if (init?.method === "POST") throw new TypeError("Connection lost");
+      return response;
+    });
+    await userEvent.click(await screen.findByTestId("token-replace"));
+    await userEvent.click(screen.getByTestId("token-replace-confirm"));
+    expect(
+      await screen.findByText(/Could not confirm the replacement/),
+    ).toBeVisible();
+    expect(await screen.findByTestId("token-delete")).toBeVisible();
+    expect(screen.getByTestId("token-replace")).toBeEnabled();
+    expect(screen.getByTestId("account-tokens-heading")).toHaveFocus();
+    expect(screen.queryByTestId("token-reveal")).toBeNull();
+    expect(server.requests.map(({ method }) => method)).toEqual([
+      "GET",
+      "POST",
+      "GET",
+    ]);
+  });
+
+  it("keeps stale actions hidden after a lost replacement and offline refresh until Retry succeeds", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(
+      token({ paused: true, individualPausedAt: Date.now() }),
+    );
+    let release!: () => void;
+    const earlierRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    renderTokens(server, async (input, init) => {
+      const response = await server.handle(input, init);
+      if (init?.method === "POST") {
+        if (String(input).endsWith("/replace"))
+          throw new TypeError("Reply lost");
+      } else {
+        const read = ++reads;
+        if (read === 2) await earlierRead; // Resume captured the old list.
+        if (read === 3) throw new TypeError("Offline");
+      }
+      return response;
+    });
+    await userEvent.click(await screen.findByTestId("token-resume"));
+    await userEvent.click(screen.getByTestId("token-replace"));
+    await userEvent.click(screen.getByTestId("token-replace-confirm"));
+    expect(
+      await screen.findByText("Could not load your API keys"),
+    ).toBeVisible();
+    expect(screen.queryByTestId("token-list")).toBeNull();
+    await act(async () => release());
+    expect(screen.queryByTestId("token-replace")).toBeNull();
+    expect(screen.queryByTestId("token-revoke")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const oldRow = (await screen.findByTestId("token-delete")).closest("li")!;
+    expect(oldRow).toHaveAttribute("data-token-id", "token-1");
+    expect(within(oldRow).queryByTestId("token-replace")).toBeNull();
+    expect(screen.getByTestId("token-replace")).toBeEnabled();
+    expect(screen.queryByTestId("token-reveal")).toBeNull();
+    expect(reads).toBe(4);
+    expect(
+      server.requests.filter((r) => r.method === "POST").map((r) => r.path),
+    ).toEqual([
+      "/api/v1/users/me/tokens/token-1/resume",
+      "/api/v1/users/me/tokens/token-1/replace",
+    ]);
+  });
+
+  it("removes the action if the key expired during confirmation", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(token());
+    renderTokens(server);
+    await userEvent.click(await screen.findByTestId("token-replace"));
+    server.apiTokens[0].expiresAt = Date.now() - 1;
+    await userEvent.click(screen.getByTestId("token-replace-confirm"));
+    expect(
+      await screen.findByText("This key has expired or been revoked."),
+    ).toBeVisible();
+    expect(screen.queryByTestId("token-replace")).toBeNull();
+    expect(screen.getByTestId("account-tokens-heading")).toHaveFocus();
+    expect(server.apiTokens).toHaveLength(1);
+    expect(server.apiTokens[0].revokedAt).toBeNull();
+  });
+
   it("revokes only after the confirmation", async () => {
     const server = new FakeServer();
     server.apiTokens.push({
@@ -403,6 +591,7 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     const row = await screen.findByTestId("token-row");
     for (const [testId, label] of [
       ["token-edit", "Edit: Release bot"],
+      ["token-replace", "Replace: Release bot"],
       ["token-pause", "Pause: Release bot"],
       ["token-revoke", "Revoke: Release bot"],
     ] as const) {

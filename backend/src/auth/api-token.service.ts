@@ -253,12 +253,16 @@ export class ApiTokenService {
    * the old credential.
    */
   async revokeAll(userId: string): Promise<number> {
-    const candidates = await this.prisma.apiToken.findMany({
-      where: { userId, revokedAt: null },
-      select: { id: true, name: true },
-    });
-    const result = await this.prisma.$transaction((tx) =>
-      revokeApiTokens(tx, { userId, revokedAt: null }),
+    const { candidates, result } = await this.prisma.$transaction(
+      async (tx) => {
+        await this.lockTokenOwner(tx, userId);
+        const candidates = await tx.apiToken.findMany({
+          where: { userId, revokedAt: null },
+          select: { id: true, name: true },
+        });
+        const result = await revokeApiTokens(tx, { userId, revokedAt: null });
+        return { candidates, result };
+      },
     );
     for (const id of result.tokenIds) noteEntity("token", id, "target");
     noteFacts({
@@ -341,14 +345,7 @@ export class ApiTokenService {
       // A request that passed the guard before a password reset or OAuth
       // claim must not mint a long-lived key after the credentials changed.
       await this.lockTokenOwner(tx, userId, boardId);
-      const current = await tx.user.findUnique({ where: { id: userId } });
-      if (
-        !current ||
-        current.disabledAt !== null ||
-        securityStamp(current) !== options.stamp
-      ) {
-        throw new UnauthorizedException("Credentials changed; sign in again");
-      }
+      await this.assertTokenOwner(tx, userId, options.stamp);
       if (boardId) await this.assertBoardScope(tx, userId, boardId);
       const row = await tx.apiToken.create({
         data: {
@@ -387,6 +384,100 @@ export class ApiTokenService {
     });
     noteEntity("token", created.id, "target", created.boardId ?? undefined);
     noteFacts({ change: "created" });
+    return { token, apiToken: toUserTokenDto(created) };
+  }
+
+  /** Replace the credential while keeping its configuration and pause state. */
+  async replace(
+    userId: string,
+    tokenId: string,
+    stamp: string | undefined,
+  ): Promise<CreateUserTokenResponse> {
+    const token = this.generate();
+    const { previous, created } = await this.prisma.$transaction(async (tx) => {
+      await this.lockTokenOwner(tx, userId);
+      await this.assertTokenOwner(tx, userId, stamp);
+      // Revoke takes membership and board locks in the same order as the
+      // session and claim writers. A failure below rolls back the entire kill.
+      const revoked = await revokeApiTokens(tx, {
+        id: tokenId,
+        userId,
+        revokedAt: null,
+      });
+      const previous = await tx.apiToken.findFirst({
+        where: { id: tokenId, userId },
+      });
+      if (!previous) throw new NotFoundException("API token not found");
+      if (
+        revoked.revokedCount !== 1 ||
+        (previous.expiresAt !== null &&
+          previous.expiresAt.getTime() <= Date.now())
+      ) {
+        throw new ConflictException({
+          message: "Only an active API token can be replaced",
+          code: "token_inactive",
+        });
+      }
+      if (previous.boardId)
+        await this.assertBoardScope(tx, userId, previous.boardId);
+      const created = await tx.apiToken.create({
+        data: {
+          userId,
+          name: previous.name,
+          tokenHash: this.hashToken(token),
+          boardId: previous.boardId,
+          expiresAt: previous.expiresAt,
+          scopePreset: previous.scopePreset,
+          trustedCi: previous.trustedCi,
+          readOnly: previous.readOnly,
+          journalRead: previous.journalRead,
+          rateLimitPerMinute: previous.rateLimitPerMinute,
+          individualPausedAt: previous.individualPausedAt,
+          individualPausedBy: previous.individualPausedBy,
+          individualPausedReason: previous.individualPausedReason,
+          stopAllPausedAt: previous.stopAllPausedAt,
+          stopAllPausedBy: previous.stopAllPausedBy,
+        },
+      });
+      await this.policy?.direct(tx, {
+        operation: "token.create",
+        actorId: userId,
+        tokenId: created.id,
+        replacedTokenId: previous.id,
+      });
+      await this.securityAudit.recordInTransaction(tx, {
+        userId,
+        actorId: userId,
+        action: "token.created",
+        targetType: "api_token",
+        targetId: created.id,
+        details: { replacedTokenId: previous.id },
+      });
+      await this.securityAudit.recordInTransaction(tx, {
+        userId,
+        actorId: userId,
+        action: "token.revoked",
+        targetType: "api_token",
+        targetId: previous.id,
+        details: { reason: "replaced", replacementId: created.id },
+      });
+      return { previous, created };
+    });
+
+    this.hotPathCache.invalidatePat({ tokenId, closeStreamsFor: userId });
+    noteEntity("token", previous.id, "source", previous.boardId ?? undefined);
+    noteEntity("token", created.id, "target", created.boardId ?? undefined);
+    noteFacts({ change: "created" });
+    // Auditing is already committed. Delivery failures cannot hide the new secret.
+    void Promise.allSettled([
+      this.publishTokenState([tokenId], "ended"),
+      this.attention.notifyTokenRevoked({
+        userId,
+        tokenId,
+        tokenName: previous.name,
+        reason: "revoked",
+      }),
+    ]);
     return { token, apiToken: toUserTokenDto(created) };
   }
 
@@ -534,6 +625,22 @@ export class ApiTokenService {
     // references to the user available to an in-flight board writer.
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
     if (boardId) await lockBoardWrites(tx, [boardId]);
+  }
+
+  private async assertTokenOwner(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    stamp: string | undefined,
+  ): Promise<void> {
+    const current = await tx.user.findUnique({ where: { id: userId } });
+    if (
+      !current ||
+      current.disabledAt !== null ||
+      !stamp ||
+      securityStamp(current) !== stamp
+    ) {
+      throw new UnauthorizedException("Credentials changed; sign in again");
+    }
   }
 
   private normalizeBoardScope(requested: string | null): string | null {
@@ -720,7 +827,7 @@ export class ApiTokenService {
     }
     const pausedAt = new Date();
     const result = await this.prisma.apiToken.updateMany({
-      where: { id: tokenId, userId, individualPausedAt: null },
+      where: { id: tokenId, userId, revokedAt: null, individualPausedAt: null },
       data: {
         individualPausedAt: pausedAt,
         individualPausedBy: userId,
@@ -768,7 +875,12 @@ export class ApiTokenService {
       return toUserTokenDto(token);
     }
     const result = await this.prisma.apiToken.updateMany({
-      where: { id: tokenId, userId, individualPausedAt: { not: null } },
+      where: {
+        id: tokenId,
+        userId,
+        revokedAt: null,
+        individualPausedAt: { not: null },
+      },
       data: {
         individualPausedAt: null,
         individualPausedBy: null,
@@ -811,14 +923,18 @@ export class ApiTokenService {
     reason: string | undefined,
   ): Promise<AgentStopAllPauseDto> {
     const now = new Date();
-    const result = await this.prisma.apiToken.updateMany({
-      where: { userId, revokedAt: null, stopAllPausedAt: null },
-      data: { stopAllPausedAt: now, stopAllPausedBy: userId },
-    });
-    const latest = await this.prisma.apiToken.findFirst({
-      where: { userId, revokedAt: null, stopAllPausedAt: { not: null } },
-      orderBy: { stopAllPausedAt: "desc" },
-      select: { stopAllPausedAt: true, stopAllPausedBy: true },
+    const { result, latest } = await this.prisma.$transaction(async (tx) => {
+      await this.lockTokenOwner(tx, userId);
+      const result = await tx.apiToken.updateMany({
+        where: { userId, revokedAt: null, stopAllPausedAt: null },
+        data: { stopAllPausedAt: now, stopAllPausedBy: userId },
+      });
+      const latest = await tx.apiToken.findFirst({
+        where: { userId, revokedAt: null, stopAllPausedAt: { not: null } },
+        orderBy: { stopAllPausedAt: "desc" },
+        select: { stopAllPausedAt: true, stopAllPausedBy: true },
+      });
+      return { result, latest };
     });
     // The bulk switch may be an idempotent no-op on this node while another
     // replica still serves a cached token identity.
@@ -855,9 +971,12 @@ export class ApiTokenService {
     userId: string,
     reason: string | undefined,
   ): Promise<AgentStopAllPauseDto> {
-    const result = await this.prisma.apiToken.updateMany({
-      where: { userId, revokedAt: null, stopAllPausedAt: { not: null } },
-      data: { stopAllPausedAt: null, stopAllPausedBy: null },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockTokenOwner(tx, userId);
+      return tx.apiToken.updateMany({
+        where: { userId, revokedAt: null, stopAllPausedAt: { not: null } },
+        data: { stopAllPausedAt: null, stopAllPausedBy: null },
+      });
     });
     this.hotPathCache.invalidatePat();
     noteFacts({

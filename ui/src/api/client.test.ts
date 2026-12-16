@@ -694,6 +694,22 @@ describe("ApiClient", () => {
     ]);
   });
 
+  it("replaces a key with a bodyless POST and never retries a lost reply", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new TypeError("Connection lost"));
+    const client = new ApiClient({ baseUrl: "/api/v1", fetchImpl });
+    client.setAccessToken("session");
+    await expect(client.replaceToken("a/b")).rejects.toMatchObject({
+      status: 0,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("/api/v1/users/me/tokens/a%2Fb/replace");
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBeUndefined();
+  });
+
   /** TASK-177.11: the PATCH body carries only the fields the author changed. */
   it("edits a comment's kind without resending an unchanged text", async () => {
     const bodies: unknown[] = [];

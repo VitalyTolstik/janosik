@@ -227,6 +227,7 @@
   "POST users/me/notifications/read-all",
   "POST users/me/tokens",
   "POST users/me/tokens/:id/pause",
+  "POST users/me/tokens/:id/replace",
   "POST users/me/tokens/:id/resume",
   "PUT admin/email-settings",
   "PUT admin/email-templates/:key",

@@ -3708,6 +3708,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /agent-diagnostics/logs:
     get:
@@ -3837,6 +3839,34 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /users/me/tokens/{tokenId}/replace:
+    parameters:
+      - $ref: "#/components/parameters/TokenId"
+    post:
+      tags: [Account]
+      operationId: replaceApiToken
+      security: [browserSession: []]
+      summary: Replace an active personal API token
+      description: |
+        Browser session owner only. Creates a fresh secret and revokes the
+        previous key atomically. The new key inherits the previous scope,
+        expiry, request limit and pause state. Sessions and claims of the
+        old key end on success. The response displays the new secret once.
+      responses:
+        "201":
+          description: The replacement token and its metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateUserTokenResponse"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /users/me/tokens/{tokenId}/permanent:
     parameters:
       - $ref: "#/components/parameters/TokenId"

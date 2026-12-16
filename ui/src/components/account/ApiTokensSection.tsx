@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Ban,
   CirclePause,
@@ -6,11 +14,12 @@ import {
   KeyRound,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { type ScopePreset, type UserTokenDto } from "@janosik/shared";
 
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +36,11 @@ import { useToast } from "@/components/Toast";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
+import { TokenReveal } from "./TokenReveal";
+
+type Replacement =
+  | { stage: "confirm" | "pending"; id: string }
+  | { stage: "reveal"; token: string };
 
 /** TASK-166 preset labels; the preset never raises the board role. */
 const SCOPE_PRESET_LABELS: Record<ScopePreset, MessageKey> = {
@@ -44,7 +58,7 @@ const SCOPE_PRESET_LABELS: Record<ScopePreset, MessageKey> = {
  *
  * RP-08: create and edit are nested views of the account panel (`onOpenCreate`
  * / `onOpenEdit` navigate there); the section itself keeps the list and the
- * revoke/delete/pause confirmations.
+ * replace/revoke/delete/pause confirmations.
  */
 export function ApiTokensSection({
   onOpenCreate,
@@ -57,6 +71,7 @@ export function ApiTokensSection({
   const toast = useToast();
   const [tokens, setTokens] = useState<UserTokenDto[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const latestLoad = useRef(0);
   const [revokeTarget, setRevokeTarget] = useState<UserTokenDto | null>(null);
   // JC-088: a revoked key's record can be removed once it is inert.
   const [deleteTarget, setDeleteTarget] = useState<UserTokenDto | null>(null);
@@ -64,6 +79,8 @@ export function ApiTokensSection({
   const [pauseTarget, setPauseTarget] = useState<UserTokenDto | null>(null);
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
+  const [replacement, setReplacement] = useState<Replacement | null>(null);
+  const replaceOpener = useRef<HTMLButtonElement | null>(null);
   // JC-088 focus handling: the Delete opener disappears with the row, so the
   // section heading (or the restored opener on cancel) receives focus instead.
   const tokensHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -71,17 +88,53 @@ export function ApiTokensSection({
   const deleteTargetIdRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
+    // A slow refresh after pause/resume may still describe a key we just replaced.
+    const request = ++latestLoad.current;
     try {
-      setTokens(await api.listTokens());
+      const current = await api.listTokens();
+      if (request !== latestLoad.current) return;
+      setTokens(current);
       setLoadError(false);
     } catch {
-      setLoadError(true);
+      if (request === latestLoad.current) setLoadError(true);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useLayoutEffect(() => {
+    const opener = replaceOpener.current;
+    if (replacement !== null || !opener) return;
+    // On success the revoked row no longer offers Replace.
+    (opener.isConnected ? opener : tokensHeadingRef.current)?.focus();
+    replaceOpener.current = null;
+  }, [replacement]);
+
+  const replace = async () => {
+    if (replacement?.stage !== "confirm") return;
+    setReplacement({ ...replacement, stage: "pending" });
+    try {
+      const created = await api.replaceToken(replacement.id);
+      setReplacement({ stage: "reveal", token: created.token });
+    } catch (error) {
+      setReplacement(null);
+      if (error instanceof ApiError && error.status === 429) {
+        toast.error(t("account.tokens.replaceRateLimited"));
+        return;
+      }
+      toast.error(
+        error instanceof ApiError && error.code === "token_inactive"
+          ? t("account.tokens.replaceInactive")
+          : t("account.tokens.replaceError"),
+      );
+    }
+    // A lost reply can follow a commit. Hide old actions until a fresh GET succeeds.
+    setTokens(null);
+    setLoadError(false);
+    void load();
+  };
 
   const revoke = async () => {
     if (revokeTarget === null) return;
@@ -182,6 +235,17 @@ export function ApiTokensSection({
     }
   };
 
+  if (replacement?.stage === "reveal") {
+    return (
+      <TokenReveal
+        replaced
+        token={replacement.token}
+        onDone={() => setReplacement(null)}
+      />
+    );
+  }
+
+  const busy = agentBusy || replacement !== null;
   const stopAllSource =
     tokens?.find(
       (token) => token.revokedAt === null && token.stopAllPausedAt !== null,
@@ -213,6 +277,7 @@ export function ApiTokensSection({
         <Button
           size="sm"
           data-testid="token-create"
+          disabled={replacement !== null || tokens === null}
           className="bg-action-primary hover:bg-[#1d4ed8] max-lg:min-h-11"
           onClick={onOpenCreate}
         >
@@ -222,9 +287,24 @@ export function ApiTokensSection({
       </header>
 
       {loadError ? (
-        <p className="text-ui-label text-danger">
-          {t("account.tokens.loadError")}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-ui-label text-danger">
+            {t("account.tokens.loadError")}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="max-lg:min-h-11"
+            onClick={() => {
+              tokensHeadingRef.current?.focus();
+              setLoadError(false);
+              void load();
+            }}
+          >
+            {t("sync.retry")}
+          </Button>
+        </div>
       ) : null}
 
       {tokens !== null && hasLiveTokens ? (
@@ -269,7 +349,7 @@ export function ApiTokensSection({
               size="sm"
               variant="outline"
               data-testid="token-stop-all-resume"
-              disabled={agentBusy}
+              disabled={busy}
               onClick={() => void resumeAll()}
             >
               <CirclePlay className="h-4 w-4" aria-hidden />
@@ -281,6 +361,7 @@ export function ApiTokensSection({
               size="sm"
               variant="outline"
               data-testid="token-stop-all"
+              disabled={busy}
               onClick={() => setStopAllOpen(true)}
             >
               <CirclePause className="h-4 w-4" aria-hidden />
@@ -328,7 +409,21 @@ export function ApiTokensSection({
               key={token.id}
               token={token}
               lang={lang}
-              busy={agentBusy}
+              busy={busy}
+              onReplace={(opener) => {
+                replaceOpener.current = opener;
+                setReplacement({ stage: "confirm", id: token.id });
+              }}
+              replacement={
+                replacement?.id === token.id ? (
+                  <ReplacePrompt
+                    name={token.name}
+                    pending={replacement.stage === "pending"}
+                    onConfirm={() => void replace()}
+                    onCancel={() => setReplacement(null)}
+                  />
+                ) : null
+              }
               onPause={() => setPauseTarget(token)}
               onResume={() => void resumeToken(token)}
               onRevoke={() => setRevokeTarget(token)}
@@ -439,6 +534,8 @@ function TokenRow({
   token,
   lang,
   busy,
+  onReplace,
+  replacement,
   onPause,
   onResume,
   onRevoke,
@@ -448,6 +545,8 @@ function TokenRow({
   token: UserTokenDto;
   lang: Parameters<typeof formatDateOnly>[1];
   busy: boolean;
+  onReplace: (opener: HTMLButtonElement) => void;
+  replacement: ReactNode;
   onPause: () => void;
   onResume: () => void;
   onRevoke: () => void;
@@ -582,7 +681,7 @@ function TokenRow({
           ) : null}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex flex-wrap items-center gap-0.5">
         {token.revokedAt === null ? (
           <>
             <Button
@@ -600,6 +699,25 @@ function TokenRow({
                 {t("account.tokens.edit")}
               </span>
             </Button>
+            {!expired ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="token-replace"
+                aria-label={`${t("account.tokens.replace")}: ${token.name}`}
+                title={t("account.tokens.replace")}
+                aria-expanded={Boolean(replacement)}
+                disabled={busy}
+                onClick={(event) => onReplace(event.currentTarget)}
+                className="max-lg:min-h-11 max-lg:min-w-11"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden />
+                <span className="sr-only lg:hidden">
+                  {t("account.tokens.replace")}
+                </span>
+              </Button>
+            ) : null}
             {individual ? (
               <Button
                 type="button"
@@ -638,6 +756,7 @@ function TokenRow({
               size="sm"
               variant="ghost"
               data-testid="token-revoke"
+              disabled={busy}
               aria-label={`${t("account.tokens.revoke")}: ${token.name}`}
               className="text-danger hover:bg-danger/10 hover:text-(--chip-red) max-lg:min-h-11 max-lg:min-w-11"
               onClick={onRevoke}
@@ -654,6 +773,7 @@ function TokenRow({
             size="sm"
             variant="ghost"
             data-testid="token-delete"
+            disabled={busy}
             aria-label={`${t("account.tokens.delete")}: ${token.name}`}
             className="text-danger hover:bg-danger/10 hover:text-(--chip-red) max-lg:min-h-11 max-lg:min-w-11"
             onClick={onDelete}
@@ -665,7 +785,77 @@ function TokenRow({
           </Button>
         )}
       </div>
+      {replacement}
     </li>
+  );
+}
+
+function ReplacePrompt({
+  name,
+  pending,
+  onConfirm,
+  onCancel,
+}: {
+  name: string;
+  pending: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const title = useId();
+  const description = useId();
+  const prompt = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (pending) prompt.current?.focus();
+  }, [pending]);
+
+  return (
+    <div
+      role="group"
+      ref={prompt}
+      tabIndex={-1}
+      aria-labelledby={title}
+      aria-describedby={description}
+      aria-busy={pending}
+      className="min-w-0 basis-full space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        if (!pending) onCancel();
+      }}
+    >
+      <p id={title} className="wrap-anywhere text-ui-body font-medium">
+        {t("account.tokens.replaceTitle", { name })}
+      </p>
+      <p id={description} className="text-ui-meta text-muted-foreground">
+        {t("account.tokens.replaceDescription")}
+      </p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="max-lg:min-h-11"
+          autoFocus
+          disabled={pending}
+          onClick={onCancel}
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          className="max-lg:min-h-11"
+          data-testid="token-replace-confirm"
+          disabled={pending}
+          onClick={onConfirm}
+        >
+          {pending
+            ? t("account.tokens.replacing")
+            : t("account.tokens.replace")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

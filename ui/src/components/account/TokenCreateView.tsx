@@ -5,10 +5,9 @@ import {
   API_TOKEN_RATE_MIN,
   SCOPE_PRESETS,
   type BoardSummary,
-  type CreateUserTokenResponse,
   type ScopePreset,
 } from "@janosik/shared";
-import { Check, ChevronDown, Copy } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 
 import { api } from "@/api/client";
 import { Button } from "@/components/ui/button";
@@ -26,6 +25,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { useToast } from "@/components/Toast";
 import { useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
+import { TokenReveal } from "./TokenReveal";
 
 /** TASK-166 preset labels; the preset never raises the board role. */
 const SCOPE_PRESET_LABELS: Record<ScopePreset, MessageKey> = {
@@ -73,8 +73,7 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
   const [rateLimit, setRateLimit] = useState("");
   const [rateError, setRateError] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [reveal, setReveal] = useState<CreateUserTokenResponse | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [reveal, setReveal] = useState<string | null>(null);
   // `trustedCi` is meaningless for an observer/read-only key: scope is checked
   // before the destructive gate, so it cannot raise the preset.
   const trustedCiDisabled = readOnly || scopePreset === "observer";
@@ -130,7 +129,7 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
         rateLimitPerMinute:
           rate !== null && Number.isInteger(rate) ? rate : null,
       });
-      setReveal(created);
+      setReveal(created.token);
     } catch {
       toast.error(t("account.tokens.createError"));
     } finally {
@@ -138,59 +137,8 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
     }
   };
 
-  const copyToken = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(token);
-    } catch {
-      if (!copyFallback(token)) {
-        toast.error(t("account.tokens.copyFailed"));
-        return;
-      }
-    }
-    setCopied(true);
-    toast.success(t("account.tokens.copied"));
-  };
-
   if (reveal !== null) {
-    return (
-      <section className="space-y-4" data-testid="token-create-view">
-        <header className="space-y-1">
-          <h3 className="text-ui-heading font-semibold">
-            {t("account.tokens.revealTitle")}
-          </h3>
-          <p className="text-ui-body text-muted-foreground">
-            {t("account.tokens.revealWarning")}
-          </p>
-        </header>
-        <div className="flex items-start gap-2 rounded-md border bg-muted/40 p-3">
-          <code
-            data-testid="token-reveal"
-            className="min-w-0 flex-1 break-all font-mono text-ui-meta text-foreground"
-          >
-            {reveal.token}
-          </code>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            data-testid="token-copy"
-            aria-label={t("account.tokens.copy")}
-            onClick={() => void copyToken(reveal.token)}
-          >
-            {copied ? (
-              <Check className="h-4 w-4 text-success" aria-hidden />
-            ) : (
-              <Copy className="h-4 w-4" aria-hidden />
-            )}
-          </Button>
-        </div>
-        <div className="flex justify-end">
-          <Button type="button" data-testid="token-done" onClick={onDone}>
-            {t("account.tokens.done")}
-          </Button>
-        </div>
-      </section>
-    );
+    return <TokenReveal token={reveal} onDone={onDone} />;
   }
 
   return (
@@ -422,22 +370,4 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
       </form>
     </section>
   );
-}
-
-/** Clipboard fallback for browsers/contexts without the async API. */
-function copyFallback(text: string): boolean {
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const copied = document.execCommand("copy");
-    document.body.removeChild(area);
-    return copied;
-  } catch {
-    return false;
-  }
 }
