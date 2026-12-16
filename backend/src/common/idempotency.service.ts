@@ -41,6 +41,21 @@ interface RunResult<T> {
   resourceId?: string | null;
 }
 
+type CompleteRequest<T> = (
+  tx: Prisma.TransactionClient,
+  result: RunResult<T>,
+) => Promise<void>;
+
+function completionData<T>(result: RunResult<T>) {
+  return {
+    status: "completed",
+    responseStatus: result.status ?? 200,
+    responseBody: result.body as unknown as Prisma.InputJsonValue,
+    resourceId: result.resourceId ?? null,
+    expiresAt: new Date(Date.now() + IDEMPOTENCY_TTL_HOURS * 60 * 60 * 1000),
+  };
+}
+
 interface RunOptions<T> {
   scope: IdempotencyScope;
   key: string | undefined;
@@ -48,7 +63,8 @@ interface RunOptions<T> {
   actorKey: string;
   /** Stable hash of the whole request that must be identical on a replay. */
   requestHash: string;
-  run: () => Promise<RunResult<T>>;
+  /** A keyed write may store its response in its own transaction. */
+  run: (complete?: CompleteRequest<NoInfer<T>>) => Promise<RunResult<T>>;
 }
 
 const KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
@@ -224,9 +240,20 @@ export class IdempotencyService {
       };
     }
 
+    const pending = { id: record.id, status: "in_progress" };
+    let completedInTransaction = false;
     let result: RunResult<T>;
     try {
-      result = await run();
+      result = await run(async (tx, response) => {
+        // Every transaction attempt must still own its reservation. An
+        // expired and replaced record causes the whole write to roll back.
+        await tx.idempotencyRecord.update({
+          where: pending,
+          data: completionData(response),
+          select: { id: true },
+        });
+        completedInTransaction = true;
+      });
     } catch (error) {
       // A failure after commit is indistinguishable from a failed response.
       // Only reopen when the operation explicitly proved it rolled back.
@@ -238,7 +265,7 @@ export class IdempotencyService {
       // code here let a committed board be created twice.
       if (isGuaranteedRollback(error)) {
         await this.prisma.idempotencyRecord
-          .delete({ where: { id: record.id } })
+          .delete({ where: pending })
           .catch(() => undefined);
       }
       throw error;
@@ -248,20 +275,11 @@ export class IdempotencyService {
     // record would let a retry duplicate the write; keep it `in_progress`
     // instead. The caller still gets its committed result, and a retry gets
     // `409 idempotency_in_progress` until the lease/sweep expires.
-    await this.prisma.idempotencyRecord
-      .update({
-        where: { id: record.id },
-        data: {
-          status: "completed",
-          responseStatus: result.status ?? 200,
-          responseBody: result.body as unknown as Prisma.InputJsonValue,
-          resourceId: result.resourceId ?? null,
-          expiresAt: new Date(
-            Date.now() + IDEMPOTENCY_TTL_HOURS * 60 * 60 * 1000,
-          ),
-        },
-      })
-      .catch(() => undefined);
+    if (!completedInTransaction) {
+      await this.prisma.idempotencyRecord
+        .update({ where: { id: record.id }, data: completionData(result) })
+        .catch(() => undefined);
+    }
     return {
       body: result.body,
       resourceId: result.resourceId ?? null,

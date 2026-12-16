@@ -17,10 +17,14 @@ import { wipeAll } from "./support/wipe";
 
 class Probe implements WritePolicy {
   readonly requires = {
-    protocol: 3,
+    protocol: 4,
     boardCommands: 1,
     provisioning: 1,
+    directOperations: 1,
   } as const;
+  async direct(): Promise<Decision> {
+    return { kind: "allow" };
+  }
   readonly calls: NewAccount[] = [];
   deny = false;
   failure?: Error;

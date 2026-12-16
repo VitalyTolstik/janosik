@@ -77,6 +77,7 @@ import { PolicyGate } from "@/common/write-policy";
 import { SerialQueue } from "@/common/serial-queue";
 import { TtlCache } from "@/common/ttl-cache";
 import { BoardWriteService } from "@/common/board-write.service";
+import { lockBoardWrites } from "@/common/board-locks";
 import { activeMembershipWhere } from "@/common/membership";
 import { TrafficService } from "@/common/traffic.service";
 import { RealtimeService } from "@/realtime/realtime.service";
@@ -163,6 +164,15 @@ interface DayCountRow {
 }
 
 const SPARKLINE_DAYS = 14;
+
+export interface UserBundle {
+  email: string;
+  generatedAt: number;
+  filename: string;
+  data: Record<string, unknown>;
+  /** Publication checks only. Never serialize this alongside the user data. */
+  boardAccess: { boardId: string; membershipId: string }[];
+}
 
 /**
  * Master-account data plane (§7.4, TASK-36): cross-tenant reads, metrics and
@@ -2516,39 +2526,69 @@ export class AdminService {
     id: string,
     admin: AdminPrincipal,
   ): Promise<AdminShareRowDto> {
-    const existing = await this.prisma.boardShare.findUnique({
-      where: { id },
-      select: {
-        ...SHARE_METADATA_SELECT,
-        board: { select: { title: true, deletedAt: true, archivedAt: true } },
-      },
+    const { revoked, updated } = await this.prisma.$transaction(async (tx) => {
+      const share = await tx.boardShare.findUnique({
+        where: { id },
+        select: { boardId: true },
+      });
+      if (!share) throw new NotFoundException("Share not found");
+      // Serialize with board delete/restore. A cascade revocation is temporary
+      // and an explicit revoke must replace its marker, even in the same ms.
+      const candidates: Prisma.BoardShareWhereInput[] = [{ revokedAt: null }];
+      const revokedAt = new Date();
+      if (share.boardId) {
+        await lockBoardWrites(tx, [share.boardId]);
+        const board = await tx.board.findUnique({
+          where: { id: share.boardId },
+          select: { deletedAt: true },
+        });
+        const stamp = board?.deletedAt;
+        if (stamp) {
+          candidates.push({
+            boardId: share.boardId,
+            mode: "live",
+            revokedAt: stamp,
+          });
+          if (stamp.getTime() === revokedAt.getTime())
+            revokedAt.setTime(stamp.getTime() + 1);
+        }
+      }
+      const revoked = await tx.boardShare.updateMany({
+        where: { id, OR: candidates },
+        data: { revokedAt },
+      });
+      const updated = await tx.boardShare.findUnique({
+        where: { id },
+        select: {
+          ...SHARE_METADATA_SELECT,
+          board: { select: { title: true, deletedAt: true, archivedAt: true } },
+        },
+      });
+      return { revoked, updated };
     });
-    if (!existing) {
+    if (!updated) {
       throw new NotFoundException("Share not found");
     }
-    noteEntity("share", existing.id, "target", existing.boardId ?? undefined);
+    noteEntity("share", updated.id, "target", updated.boardId ?? undefined);
     noteFacts({
-      change: existing.revokedAt ? "unchanged" : "updated",
-      variant: existing.mode === "live" ? "live" : "snapshot",
+      change: revoked.count ? "updated" : "unchanged",
+      variant: updated.mode === "live" ? "live" : "snapshot",
     });
-    const updated = await this.prisma.boardShare.update({
-      where: { id },
-      data: { revokedAt: existing.revokedAt ?? new Date() },
-      select: SHARE_METADATA_SELECT,
-    });
-    await this.audit(admin, "share.revoked", "share", id, {
-      boardId: existing.boardId,
-      mode: existing.mode,
-    });
+    if (revoked.count) {
+      await this.audit(admin, "share.revoked", "share", id, {
+        boardId: updated.boardId,
+        mode: updated.mode,
+      });
+    }
     return {
       id: updated.id,
       token: updated.token,
       boardId: updated.boardId,
-      boardTitle: existing.board?.title ?? null,
+      boardTitle: updated.board?.title ?? null,
       boardDeleted:
-        existing.board === null ||
-        existing.board.deletedAt !== null ||
-        existing.board.archivedAt !== null,
+        updated.board === null ||
+        updated.board.deletedAt !== null ||
+        updated.board.archivedAt !== null,
       mode: updated.mode as AdminShareRowDto["mode"],
       title: updated.title,
       includeComments: updated.includeComments,
@@ -3005,27 +3045,36 @@ export class AdminService {
 
   // --------------------------------------------- membership (TASK-60)
 
+  /** Recheck after waiting for the board writer. Both master roles may moderate boards. */
+  private async assertActiveAdmin(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+  ) {
+    const active = await tx.adminUser.findUnique({
+      where: { id: actorId, disabledAt: null },
+      select: { id: true },
+    });
+    if (!active) throw new ForbiddenException();
+  }
+
+  private async assertLiveBoard(tx: Prisma.TransactionClient, boardId: string) {
+    const board = await tx.board.findFirst({
+      where: { id: boardId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!board) throw new NotFoundException("Board not found");
+  }
+
   async addBoardMember(
     boardId: string,
     dto: AdminAddBoardMemberRequest,
     admin: AdminPrincipal,
   ): Promise<{ status: "ok" }> {
-    const board = await this.prisma.board.findFirst({
-      where: { id: boardId, deletedAt: null },
-      select: { id: true },
-    });
-    if (!board) throw new NotFoundException("Board not found");
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
+      select: { id: true, email: true },
     });
     if (!user) throw new NotFoundException("User not found");
-    const existing = await this.prisma.boardMember.findUnique({
-      where: { boardId_userId: { boardId, userId: user.id } },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new ConflictException("User is already a member of this board");
-    }
     const role = normalizeRole(dto.role);
     // TASK-200.10: same user-membership key as invitation accept. The board
     // write queue plus the user lock keep a concurrent revocation/erasure
@@ -3033,6 +3082,13 @@ export class AdminService {
     await this.boardWrite.run(
       boardId,
       async (tx) => {
+        await this.assertActiveAdmin(tx, admin.id);
+        await this.assertLiveBoard(tx, boardId);
+        const recipient = await tx.user.findUnique({
+          where: { id: user.id, email: dto.email },
+          select: { id: true },
+        });
+        if (!recipient) throw new NotFoundException("User not found");
         const current = await tx.boardMember.findUnique({
           where: { boardId_userId: { boardId, userId: user.id } },
           select: { id: true },
@@ -3052,7 +3108,13 @@ export class AdminService {
             invitedById: null,
           },
         });
-        if (added) noteMembership(added);
+        await this.policy?.direct(tx, {
+          operation: "admin.member.add",
+          actorId: admin.id,
+          boardId,
+          membershipId: added.id,
+        });
+        noteMembership(added);
       },
       undefined,
       { lockUserId: user.id },
@@ -3078,32 +3140,59 @@ export class AdminService {
     dto: AdminUpdateBoardMemberRequest,
     admin: AdminPrincipal,
   ): Promise<{ status: "ok" }> {
-    const member = await this.prisma.boardMember.findFirst({
+    const target = await this.prisma.boardMember.findFirst({
       where: { id: memberId, boardId },
+      select: { userId: true },
     });
-    if (!member) throw new NotFoundException("Membership not found");
+    if (!target) throw new NotFoundException("Membership not found");
+    const member = await this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        await this.assertActiveAdmin(tx, admin.id);
+        const current = await tx.boardMember.findFirst({
+          where: { id: memberId, boardId, userId: target.userId },
+        });
+        if (!current) throw new NotFoundException("Membership not found");
+        const role =
+          dto.role === undefined ? current.role : normalizeRole(dto.role);
+        const expiresAt =
+          dto.expiresAt === undefined
+            ? current.expiresAt
+            : dto.expiresAt === null
+              ? null
+              : new Date(dto.expiresAt);
+        const accepted = dto.accepted ?? current.acceptedAt !== null;
+        const data: Prisma.BoardMemberUpdateInput = {};
+        if (role !== current.role) data.role = role;
+        if (expiresAt?.getTime() !== current.expiresAt?.getTime())
+          data.expiresAt = expiresAt;
+        if (accepted !== (current.acceptedAt !== null))
+          data.acceptedAt = accepted ? new Date() : null;
+        if (!Object.keys(data).length) return null;
+
+        // A pure reduction or revocation must remain available during a denial.
+        // A mixed patch that also expands any grant still needs a decision.
+        const expands =
+          (accepted && current.acceptedAt === null) ||
+          ROLE_LEVEL[role] > ROLE_LEVEL[current.role] ||
+          (current.expiresAt !== null &&
+            (expiresAt === null || expiresAt > current.expiresAt));
+        if (expands) await this.assertLiveBoard(tx, boardId);
+        await tx.boardMember.update({ where: { id: memberId }, data });
+        if (expands)
+          await this.policy?.direct(tx, {
+            operation: "admin.member.update",
+            actorId: admin.id,
+            boardId,
+            membershipId: memberId,
+          });
+        return current;
+      },
+      undefined,
+      { lockUserId: target.userId },
+    );
+    if (!member) return { status: "ok" };
     noteMembership(member);
-    const data: Prisma.BoardMemberUpdateInput = {};
-    if (dto.role !== undefined) data.role = normalizeRole(dto.role);
-    if (dto.expiresAt !== undefined) {
-      data.expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
-    }
-    if (dto.accepted !== undefined) {
-      data.acceptedAt = dto.accepted ? new Date() : null;
-    }
-    if (dto.accepted === true) {
-      // Accepting a pending invite is a membership acceptance path too.
-      await this.boardWrite.run(
-        boardId,
-        async (tx) => {
-          await tx.boardMember.update({ where: { id: memberId }, data });
-        },
-        undefined,
-        { lockUserId: member.userId },
-      );
-    } else {
-      await this.prisma.boardMember.update({ where: { id: memberId }, data });
-    }
     noteFacts({
       change: "updated",
       role: (dto.role ?? member.role)?.toLowerCase() as
@@ -3137,7 +3226,18 @@ export class AdminService {
     });
     if (!member) throw new NotFoundException("Membership not found");
     noteMembership(member);
-    await this.prisma.boardMember.delete({ where: { id: memberId } });
+    await this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        await this.assertActiveAdmin(tx, admin.id);
+        const removed = await tx.boardMember.deleteMany({
+          where: { id: memberId, boardId, userId: member.userId },
+        });
+        if (!removed.count) throw new NotFoundException("Membership not found");
+      },
+      undefined,
+      { lockUserId: member.userId },
+    );
     noteFacts({ change: "deleted" });
     await this.audit(admin, "board.member_removed", "board", boardId, {
       memberId,
@@ -3156,29 +3256,47 @@ export class AdminService {
     userId: string,
     admin: AdminPrincipal,
   ): Promise<{ status: "ok" }> {
-    const board = await this.prisma.board.findFirst({
-      where: { id: boardId, deletedAt: null },
-      select: { id: true },
-    });
-    if (!board) throw new NotFoundException("Board not found");
-    const target = await this.prisma.boardMember.findUnique({
-      where: { boardId_userId: { boardId, userId } },
-    });
-    if (!target || target.acceptedAt === null) {
-      throw new BadRequestException(
-        "The new owner must be an accepted member of the board",
-      );
-    }
-    await this.prisma.$transaction([
-      this.prisma.boardMember.updateMany({
-        where: { boardId, role: "ADMIN", NOT: { id: target.id } },
-        data: { role: "MEMBER" },
-      }),
-      this.prisma.boardMember.update({
-        where: { id: target.id },
-        data: { role: "ADMIN" },
-      }),
-    ]);
+    const target = await this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        await this.assertActiveAdmin(tx, admin.id);
+        await this.assertLiveBoard(tx, boardId);
+        const member = await tx.boardMember.findFirst({
+          where: {
+            boardId,
+            userId,
+            acceptedAt: { not: null },
+            expiresAt: null,
+            user: { disabledAt: null },
+          },
+        });
+        if (!member) {
+          throw new BadRequestException(
+            "The new owner must be an active, accepted member without an expiry",
+          );
+        }
+        const demoted = await tx.boardMember.updateMany({
+          where: { boardId, role: "ADMIN", NOT: { id: member.id } },
+          data: { role: "MEMBER" },
+        });
+        // An existing owner gains no new access. Only other owners lose it.
+        if (member.role === "ADMIN") return demoted.count ? member : null;
+        await tx.boardMember.update({
+          where: { id: member.id },
+          data: { role: "ADMIN" },
+        });
+        await this.policy?.direct(tx, {
+          operation: "admin.member.update",
+          actorId: admin.id,
+          boardId,
+          membershipId: member.id,
+        });
+        return member;
+      },
+      undefined,
+      { lockUserId: userId },
+    );
+    if (!target) return { status: "ok" };
     noteEntity("member", target.id, "destination", boardId);
     noteEntity("user", target.userId, "destination", boardId);
     noteFacts({ role: "admin", changedFields: ["role"] });
@@ -3200,13 +3318,12 @@ export class AdminService {
     if (!row) throw new NotFoundException("Attachment not found");
     noteEntity("attachment", row.id, "target", row.boardId);
     noteEntity("card", row.cardId, "parent", row.boardId);
-    await this.boardWrite.run(row.boardId, async (tx) => {
-      await tx.attachment.update({
-        where: { id: attachmentId },
-        data: { deletedAt: new Date() },
-      });
-      await this.recountCardAttachments(tx, row.cardId);
-    });
+    const removed = await this.changeAttachmentDeletion(
+      row,
+      new Date(),
+      admin.id,
+    );
+    if (!removed) return { status: "ok" };
     // TASK-88: keep the blob — a soft-deleted attachment can be restored
     // (`restoreEntity`) and must stream again; the purge sweep reclaims it.
     await this.audit(admin, "attachment.delete", "attachment", attachmentId, {
@@ -3224,7 +3341,8 @@ export class AdminService {
     id: string,
     admin: AdminPrincipal,
   ): Promise<{ status: "ok" }> {
-    await this.setDeletedAt(entity, id, null, admin.id);
+    const restored = await this.setDeletedAt(entity, id, null, admin.id);
+    if (!restored) return { status: "ok" };
     const kind = adminEntityKind(entity);
     if (kind) noteEntity(kind, id, "target");
     noteFacts({ change: "restored" });
@@ -3247,11 +3365,16 @@ export class AdminService {
     const failed: string[] = [];
     for (const id of ordered) {
       try {
-        if (action === "delete")
-          await this.setDeletedAt(entity, id, new Date(), admin.id);
-        else if (action === "restore")
-          await this.setDeletedAt(entity, id, null, admin.id);
-        else if (action === "archive") await this.setArchived(entity, id, true);
+        if (action === "delete" || action === "restore") {
+          const changed = await this.setDeletedAt(
+            entity,
+            id,
+            action === "delete" ? new Date() : null,
+            admin.id,
+          );
+          if (!changed) continue;
+        } else if (action === "archive")
+          await this.setArchived(entity, id, true);
         else await this.setArchived(entity, id, false);
         const kind = adminEntityKind(entity);
         if (kind) noteEntity(kind, id, "target");
@@ -3372,18 +3495,72 @@ export class AdminService {
     }
   }
 
+  private async changeAttachmentDeletion(
+    row: { id: string; boardId: string; cardId: string },
+    when: Date | null,
+    actorId: string,
+  ) {
+    return this.changeDeletedItem(
+      row.boardId,
+      "attachments",
+      row.id,
+      actorId,
+      when,
+      async (tx) => {
+        const updated = await tx.attachment.updateMany({
+          where: {
+            id: row.id,
+            boardId: row.boardId,
+            cardId: row.cardId,
+            deletedAt: when ? null : { not: null },
+          },
+          data: { deletedAt: when },
+        });
+        if (updated.count) await this.recountCardAttachments(tx, row.cardId);
+        return updated;
+      },
+    );
+  }
+
+  /** One decision for a real restoration. Purges and soft deletes remain available. */
+  private async changeDeletedItem(
+    boardId: string,
+    entityType: string,
+    entityId: string,
+    actorId: string,
+    when: Date | null,
+    write: (tx: Prisma.TransactionClient) => Promise<{ count: number }>,
+  ): Promise<boolean> {
+    return this.boardWrite.run(boardId, async (tx) => {
+      await this.assertActiveAdmin(tx, actorId);
+      if (when === null) await this.assertLiveBoard(tx, boardId);
+      const { count } = await write(tx);
+      if (!count) return false;
+      if (when === null)
+        await this.policy?.direct(tx, {
+          operation: "admin.restore",
+          actorId,
+          boardId,
+          entityType,
+          entityId,
+        });
+      return true;
+    });
+  }
+
   /** Maps an entity name to its table update for `deletedAt`-style columns. */
   private async setDeletedAt(
     entity: string,
     id: string,
     when: Date | null,
     actorId: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const deletedAt = when === null ? { not: null } : null;
     switch (entity) {
       case "boards": {
         if (when !== null) {
           await this.boards.deleteBoard(id, actorId, ADMIN_ATTRIBUTION);
-          return;
+          return true;
         }
         // Full subtree restore (TASK-156): undo the exact cascade
         // `deleteBoard` performed. Children deleted individually before the
@@ -3391,6 +3568,7 @@ export class AdminService {
         // shares revoked by the board delete are revived; snapshot shares
         // were never touched.
         const cascade = await this.boardWrite.run(id, async (tx) => {
+          await this.assertActiveAdmin(tx, actorId);
           const journal = new BoardCascadeJournal(id);
           const board = await tx.board.findUnique({
             where: { id },
@@ -3477,7 +3655,7 @@ export class AdminService {
             "share",
             await tx.boardShare.updateManyAndReturn({
               select: { id: true },
-              where: { boardId: id, revokedAt: stamp },
+              where: { boardId: id, mode: "live", revokedAt: stamp },
               data: { revokedAt: null },
             }),
           );
@@ -3501,10 +3679,17 @@ export class AdminService {
             where: { id },
             data: { deletedAt: null, version: { increment: 1 } },
           });
+          await this.policy?.direct(tx, {
+            operation: "admin.restore",
+            actorId,
+            boardId: id,
+            entityType: entity,
+            entityId: id,
+          });
           return journal;
         });
         cascade.committed("restored");
-        return;
+        return true;
       }
       case "cards": {
         const card = await this.prisma.card.findUnique({
@@ -3520,7 +3705,7 @@ export class AdminService {
             type: "DELETE_CARD",
             cardId: id,
           });
-          return;
+          return true;
         }
         const snapshot = await loadCardRestore(this.prisma, id);
         if (!snapshot) throw restoreTargetMissing("card");
@@ -3536,7 +3721,7 @@ export class AdminService {
             ? { columnId: snapshot.columnId, index: snapshot.index }
             : {}),
         });
-        return;
+        return true;
       }
       case "columns": {
         const column = await this.prisma.column.findUnique({
@@ -3552,7 +3737,7 @@ export class AdminService {
             type: "DELETE_COLUMN",
             columnId: id,
           });
-          return;
+          return true;
         }
         const snapshot = await loadColumnRestore(this.prisma, id);
         if (!snapshot) throw restoreTargetMissing("column");
@@ -3562,7 +3747,7 @@ export class AdminService {
           index: snapshot.index,
           cards: snapshot.cards,
         });
-        return;
+        return true;
       }
       case "labels": {
         const row = await this.prisma.label.findUnique({
@@ -3570,13 +3755,18 @@ export class AdminService {
           select: { boardId: true },
         });
         if (!row) throw new NotFoundException("Label not found");
-        await this.boardWrite.run(row.boardId, (tx) =>
-          tx.label.update({
-            where: { id },
-            data: { deletedAt: when, version: { increment: 1 } },
-          }),
+        return this.changeDeletedItem(
+          row.boardId,
+          entity,
+          id,
+          actorId,
+          when,
+          (tx) =>
+            tx.label.updateMany({
+              where: { id, boardId: row.boardId, deletedAt },
+              data: { deletedAt: when, version: { increment: 1 } },
+            }),
         );
-        return;
       }
       case "checklists": {
         const row = await this.prisma.checklist.findUnique({
@@ -3586,13 +3776,19 @@ export class AdminService {
           },
         });
         if (!row) throw new NotFoundException("Checklist not found");
-        await this.boardWrite.run(row.card.column.boardId, (tx) =>
-          tx.checklist.update({
-            where: { id },
-            data: { deletedAt: when, version: { increment: 1 } },
-          }),
+        const boardId = row.card.column.boardId;
+        return this.changeDeletedItem(
+          boardId,
+          entity,
+          id,
+          actorId,
+          when,
+          (tx) =>
+            tx.checklist.updateMany({
+              where: { id, deletedAt, card: { column: { boardId } } },
+              data: { deletedAt: when, version: { increment: 1 } },
+            }),
         );
-        return;
       }
       case "checklistItems": {
         const row = await this.prisma.checklistItem.findUnique({
@@ -3606,13 +3802,23 @@ export class AdminService {
           },
         });
         if (!row) throw new NotFoundException("Checklist item not found");
-        await this.boardWrite.run(row.checklist.card.column.boardId, (tx) =>
-          tx.checklistItem.update({
-            where: { id },
-            data: { deletedAt: when, version: { increment: 1 } },
-          }),
+        const boardId = row.checklist.card.column.boardId;
+        return this.changeDeletedItem(
+          boardId,
+          entity,
+          id,
+          actorId,
+          when,
+          (tx) =>
+            tx.checklistItem.updateMany({
+              where: {
+                id,
+                deletedAt,
+                checklist: { card: { column: { boardId } } },
+              },
+              data: { deletedAt: when, version: { increment: 1 } },
+            }),
         );
-        return;
       }
       case "cardLinks": {
         const row = await this.prisma.cardLink.findUnique({
@@ -3620,13 +3826,18 @@ export class AdminService {
           select: { boardId: true },
         });
         if (!row) throw new NotFoundException("Card link not found");
-        await this.boardWrite.run(row.boardId, (tx) =>
-          tx.cardLink.update({
-            where: { id },
-            data: { deletedAt: when },
-          }),
+        return this.changeDeletedItem(
+          row.boardId,
+          entity,
+          id,
+          actorId,
+          when,
+          (tx) =>
+            tx.cardLink.updateMany({
+              where: { id, boardId: row.boardId, deletedAt },
+              data: { deletedAt: when },
+            }),
         );
-        return;
       }
       case "comments": {
         const row = await this.prisma.comment.findUnique({
@@ -3640,13 +3851,18 @@ export class AdminService {
         if (!row) throw new NotFoundException("Comment not found");
         const boardId = row.card.column.boardId;
         if (when === null) {
-          await this.boardWrite.run(boardId, (tx) =>
-            tx.comment.update({
-              where: { id },
-              data: { deletedAt: when },
-            }),
+          return this.changeDeletedItem(
+            boardId,
+            entity,
+            id,
+            actorId,
+            when,
+            (tx) =>
+              tx.comment.updateMany({
+                where: { id, deletedAt, card: { column: { boardId } } },
+                data: { deletedAt: when },
+              }),
           );
-          return;
         }
         // TASK-185.2: deleting through a master entity/bulk action runs under
         // the board-write lock and publishes one tombstone only on a real
@@ -3662,21 +3878,14 @@ export class AdminService {
         if (removed) {
           this.publishMasterCommentDeleted(boardId, row.cardId, id);
         }
-        return;
+        return removed;
       }
       case "attachments": {
         const row = await this.prisma.attachment.findUnique({
           where: { id },
         });
         if (!row) throw new NotFoundException("Attachment not found");
-        await this.boardWrite.run(row.boardId, async (tx) => {
-          await tx.attachment.update({
-            where: { id },
-            data: { deletedAt: when },
-          });
-          await this.recountCardAttachments(tx, row.cardId);
-        });
-        return;
+        return this.changeAttachmentDeletion(row, when, actorId);
       }
       default:
         throw new NotFoundException(
@@ -3751,21 +3960,11 @@ export class AdminService {
    * TASK-63/71: the raw GDPR bundle for one user. Shared by the synchronous
    * export (small users) and the `exports` queue (large users, TASK-71).
    */
-  async buildUserBundle(userId: string): Promise<{
-    email: string;
-    generatedAt: number;
-    filename: string;
-    data: Record<string, unknown>;
-  }> {
+  async buildUserBundle(userId: string): Promise<UserBundle> {
     return this.bundleQueue.run(() => this.buildUserBundleOnce(userId));
   }
 
-  private async buildUserBundleOnce(userId: string): Promise<{
-    email: string;
-    generatedAt: number;
-    filename: string;
-    data: Record<string, unknown>;
-  }> {
+  private async buildUserBundleOnce(userId: string): Promise<UserBundle> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -3849,6 +4048,7 @@ export class AdminService {
     // unbounded memory spike. A board is skipped with a visible warning, not
     // silently, and a grossly oversized board is rejected before getAggregate.
     const boardEnvelopes: unknown[] = [];
+    const boardAccess: UserBundle["boardAccess"] = [];
     const warnings: Array<{ boardId: string; reason: string }> = [];
     let boardBytes = 0;
     for (const membership of accessibleBoards) {
@@ -3860,13 +4060,19 @@ export class AdminService {
         const size = Buffer.byteLength(JSON.stringify(envelope), "utf8");
         const nextBytes = addBoardToBundleBudget(boardBytes, size);
         boardEnvelopes.push(envelope);
+        boardAccess.push({
+          boardId: membership.boardId,
+          membershipId: membership.id,
+        });
         boardBytes = nextBytes;
       } catch (error) {
         // A single board over its own limit is skipped with a warning; the
         // combined bundle over 50 MB is a hard 413, never a partial file.
         if (error instanceof BundleTooLargeException) throw error;
-        const reason = error instanceof Error ? error.message : String(error);
-        warnings.push({ boardId: membership.boardId, reason });
+        warnings.push({
+          boardId: membership.boardId,
+          reason: "export_board_skipped",
+        });
         this.logger.warn({ event: "export_board_skipped" });
       }
     }
@@ -3917,6 +4123,7 @@ export class AdminService {
       generatedAt,
       filename: `janosik-user-${user.id}-${generatedAt}.json`,
       data,
+      boardAccess,
     };
   }
 
@@ -3986,6 +4193,7 @@ export class AdminService {
 }
 
 const VALID_ROLES = new Set<Role>(["ADMIN", "MEMBER", "VIEWER" as Role]);
+const ROLE_LEVEL: Record<Role, number> = { VIEWER: 0, MEMBER: 1, ADMIN: 2 };
 
 function normalizeRole(raw: string | undefined): Role {
   const value = (raw ?? "MEMBER").toUpperCase() as Role;

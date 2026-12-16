@@ -373,9 +373,12 @@ describe("MaintenanceService", () => {
   it("deletes expired export artifacts", async () => {
     const prisma = makePrisma();
     (prisma.dataExport.findMany as jest.Mock).mockResolvedValue([
+      { id: "exp-1", storedName: "stale-name.json" },
+      { id: "exp-2", storedName: "still-referenced.json" },
+    ]);
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       { id: "exp-1", storedName: "export-1.json" },
     ]);
-    (prisma.dataExport.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     const service = new MaintenanceService(
       prisma,
       storageMock,
@@ -387,7 +390,30 @@ describe("MaintenanceService", () => {
     );
     const removed = await service.sweepExports();
     expect(removed).toBe(1);
+    expect(storageMock.remove).toHaveBeenCalledTimes(1);
     expect(storageMock.remove).toHaveBeenCalledWith("/blobs/export-1.json");
+  });
+
+  it("preserves export bytes when the database cannot confirm a purge", async () => {
+    const prisma = makePrisma();
+    (prisma.dataExport.findMany as jest.Mock).mockResolvedValue([
+      { id: "exp-1", storedName: "keep.json" },
+    ]);
+    (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("lost reply"));
+    (prisma.dataExport.deleteMany as jest.Mock).mockRejectedValue(
+      new Error("lost reply"),
+    );
+    const service = new MaintenanceService(
+      prisma,
+      storageMock,
+      opsMock,
+      accountDeletionMock,
+      attentionMock,
+      approvalsMock,
+      boardWriteMock,
+    );
+    await expect(service.sweepExports()).rejects.toThrow("lost reply");
+    expect(storageMock.remove).not.toHaveBeenCalled();
   });
 
   it("removes blobs no row references", async () => {

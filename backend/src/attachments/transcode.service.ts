@@ -13,12 +13,19 @@ import { rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { Injectable, Logger, Optional, OnModuleInit } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  Optional,
+  OnModuleDestroy,
+  OnModuleInit,
+} from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
 import ffmpegPath from "ffmpeg-static";
 
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PendingRecovery } from "@/common/pending-recovery";
 import { RealtimeService } from "@/realtime/realtime.service";
 import {
   DEFAULT_JOB_OPTIONS,
@@ -31,6 +38,13 @@ import {
   type QueueStats,
 } from "@/ops/queue-core";
 import { StorageService } from "./storage.service";
+import {
+  canStartMedia,
+  LIVE_MEDIA_WHERE,
+  MediaCommit,
+  MEDIA_SOURCE,
+} from "./media-commit";
+import { MediaAttempts } from "./recover-media";
 
 /**
  * TASK-50 — the video "ужиматор". Every video upload is re-encoded in the
@@ -88,8 +102,10 @@ export interface TranscodeJob extends AttributedJob {
 }
 
 @Injectable()
-export class TranscodeService implements OnModuleInit {
+export class TranscodeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TranscodeService.name);
+  private readonly recovery = new PendingRecovery();
+  private readonly attempts = new MediaAttempts("transcodeStatus");
   /** In-process fallback: one encode at a time, the rest wait in line. */
   private chain: Promise<void> = Promise.resolve();
   /** Ids already queued (dedupes boot-recovery vs. upload enqueue). */
@@ -101,6 +117,7 @@ export class TranscodeService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
+    private readonly commits: MediaCommit,
     @Optional()
     @InjectQueue(TRANSCODE_QUEUE)
     private readonly queue?: Queue<TranscodeJob>,
@@ -112,22 +129,22 @@ export class TranscodeService implements OnModuleInit {
     return this.queue !== undefined;
   }
 
-  /** Boot recovery: rows stuck in `pending` (restart mid-encode) re-queue. */
   onModuleInit(): void {
-    void this.prisma.attachment
-      .findMany({
-        where: { deletedAt: null, transcodeStatus: "pending" },
-        select: { id: true },
-      })
-      .then((rows) => {
-        for (const { id } of rows) this.enqueue(id);
-        if (rows.length > 0) {
-          this.logger.log(`Re-queued ${rows.length} pending video encode(s)`);
-        }
-      })
-      .catch(() => {
-        this.logger.error({ event: "transcode_boot_recovery_failed" });
-      });
+    this.recovery.start(
+      (cutoff) =>
+        this.attempts.recover(
+          this.prisma,
+          cutoff,
+          this.queue,
+          (id) => this.recovery.active && !this.queued.has(id),
+          (id) => this.enqueue(id),
+        ),
+      () => this.logger.error({ event: "transcode_recovery_failed" }),
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.recovery.stop();
   }
 
   /** Queue one attachment for encoding; safe to call twice for the same id. */
@@ -239,16 +256,18 @@ export class TranscodeService implements OnModuleInit {
     attachmentId: string,
     retry?: { attemptsMade: number; attempts: number },
   ): Promise<JobOutcome> {
+    return this.attempts.run(attachmentId, () =>
+      this.transcodeOnce(attachmentId, retry),
+    );
+  }
+
+  private async transcodeOnce(
+    attachmentId: string,
+    retry?: { attemptsMade: number; attempts: number },
+  ): Promise<JobOutcome> {
     const row = await this.prisma.attachment.findFirst({
-      where: { id: attachmentId, deletedAt: null },
-      select: {
-        id: true,
-        cardId: true,
-        boardId: true,
-        storedName: true,
-        mimeType: true,
-        transcodeStatus: true,
-      },
+      where: { id: attachmentId, ...LIVE_MEDIA_WHERE },
+      select: MEDIA_SOURCE,
     });
     if (row)
       jobTarget(
@@ -263,12 +282,14 @@ export class TranscodeService implements OnModuleInit {
       );
     // Deleted (or already finished by a previous boot's queue) meanwhile.
     if (!row || row.transcodeStatus !== "pending") return "job_skipped";
+    if (!(await canStartMedia(this.prisma, row))) return "job_skipped";
 
     const original = this.storage.attachmentPath(row.storedName);
     const tmpOutput = path.join(
       path.dirname(original),
       `.tmp-${randomUUID()}.mp4`,
     );
+    let replace: { name: string; path: string; size: number } | undefined;
     try {
       await this.encode(original, tmpOutput);
 
@@ -276,48 +297,16 @@ export class TranscodeService implements OnModuleInit {
         stat(tmpOutput),
         stat(original),
       ]);
-      if (row.mimeType === "video/mp4" && encoded.size >= source.size) {
-        await rm(tmpOutput, { force: true });
-        const updated = await this.prisma.attachment.updateMany({
-          where: { id: row.id, deletedAt: null, transcodeStatus: "pending" },
-          data: { transcodeStatus: "done" },
-        });
-        if (updated.count === 0) return "job_skipped";
-        this.processed += 1;
-        this.publish(row);
-        return "job_skipped";
+      if (row.mimeType !== "video/mp4" || encoded.size < source.size) {
+        const name = `${randomUUID()}.mp4`;
+        replace = {
+          name,
+          path: this.storage.attachmentPath(name),
+          size: encoded.size,
+        };
+        await rename(tmpOutput, replace.path);
       }
-
-      // A poster-quality re-encode: swap the blob, update the metadata —
-      // the content URL never changes, so players just keep working.
-      const finalName = `${randomUUID()}.mp4`;
-      const finalPath = this.storage.attachmentPath(finalName);
-      await rename(tmpOutput, finalPath);
-      const { size } = await stat(finalPath);
-      const updated = await this.prisma.attachment.updateMany({
-        where: { id: row.id, deletedAt: null, transcodeStatus: "pending" },
-        data: {
-          storedName: finalName,
-          mimeType: "video/mp4",
-          mimeFamily: "video",
-          sizeBytes: size,
-          transcodeStatus: "done",
-        },
-      });
-      // The loser of a race with delete/remove: drop the fresh MP4 too.
-      if (updated.count === 0) {
-        await rm(finalPath, { force: true });
-        return "job_skipped";
-      }
-      await rm(original, { force: true });
-      this.processed += 1;
-      this.logger.log(
-        `Encoded ${row.id}: ${(size / 1024 / 1024).toFixed(1)} MB mp4`,
-      );
-      this.publish(row);
-      return "job_completed";
     } catch (error) {
-      await rm(tmpOutput, { force: true });
       // TASK-87: while BullMQ still has attempts left, leave the row
       // `pending` so the next attempt's guard does not no-op it. Only the
       // final attempt — or the in-process fallback, which never retries —
@@ -325,15 +314,36 @@ export class TranscodeService implements OnModuleInit {
       const willRetry =
         retry !== undefined && retry.attemptsMade + 1 < retry.attempts;
       if (!willRetry) {
-        await this.prisma.attachment.updateMany({
-          where: { id: row.id, deletedAt: null },
-          data: { transcodeStatus: "failed" },
-        });
+        if (!(await this.commits.finish(row, { transcodeStatus: "failed" })))
+          return "job_skipped";
         this.failed += 1;
+        this.publish(row);
       }
-      this.publish(row);
       throw error;
+    } finally {
+      await rm(tmpOutput, { force: true }).catch(() => undefined);
     }
+
+    // Finalization errors must never turn a committed transcode into "failed".
+    const candidate = replace;
+    const published = candidate
+      ? await this.commits.finish(
+          row,
+          {
+            transcodeStatus: "done",
+            storedName: candidate.name,
+            mimeType: "video/mp4",
+            mimeFamily: "video",
+            sizeBytes: candidate.size,
+          },
+          () => rm(candidate.path, { force: true }),
+        )
+      : await this.commits.finish(row, { transcodeStatus: "done" });
+    if (!published) return "job_skipped";
+    if (candidate) await rm(original, { force: true }).catch(() => undefined);
+    this.processed += 1;
+    this.publish(row);
+    return candidate ? "job_completed" : "job_skipped";
   }
 
   /** Queue counts for observability (DB counts live in ObservabilityService). */

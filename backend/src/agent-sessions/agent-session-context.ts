@@ -1,4 +1,8 @@
 import { ForbiddenException, Logger } from "@nestjs/common";
+import { AGENT_SESSION_STALE_MS } from "@janosik/shared";
+import type { Prisma } from "@prisma/client";
+import { lockUserMemberships } from "@/common/board-locks";
+import type { PolicyGate } from "@/common/write-policy";
 import type { RealtimeService } from "@/realtime/realtime.service";
 import type { PrismaService } from "@/common/prisma/prisma.service";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
@@ -86,6 +90,7 @@ export async function publishAgentHeartbeat(
   sessionId: string,
   now: Date,
   lastHeartbeatPublishedAt: Date | null = null,
+  freshSince?: Date,
 ): Promise<void> {
   const publishBefore = new Date(now.getTime() - HEARTBEAT_SSE_INTERVAL_MS);
   if (
@@ -98,6 +103,7 @@ export async function publishAgentHeartbeat(
       where: {
         id: sessionId,
         endedAt: null,
+        ...(freshSince ? { lastHeartbeatAt: { gte: freshSince } } : {}),
         OR: [
           { lastHeartbeatPublishedAt: null },
           { lastHeartbeatPublishedAt: { lte: publishBefore } },
@@ -129,21 +135,54 @@ export async function touchAgentSessionAfterWrite(
   prisma: PrismaService,
   realtime: RealtimeService,
   sessionId: string | null | undefined,
+  policy: PolicyGate | undefined,
 ): Promise<void> {
   if (!sessionId) return;
-  const now = new Date();
-  const cutoff = new Date(now.getTime() - AGENT_SESSION_WRITE_HEARTBEAT_MS);
-  try {
-    await prisma.agentSession.updateMany({
+  const stamp = async (tx: Prisma.TransactionClient) => {
+    // Sample the clock after acquiring the owner's lock. A new session may
+    // have taken the last slot while this write was waiting to commit.
+    const now = new Date(Date.now());
+    const cutoff = new Date(now.getTime() - AGENT_SESSION_WRITE_HEARTBEAT_MS);
+    const freshSince = policy
+      ? new Date(now.getTime() - AGENT_SESSION_STALE_MS)
+      : undefined;
+    await tx.agentSession.updateMany({
       where: {
         id: sessionId,
         endedAt: null,
-        lastHeartbeatAt: { lte: cutoff },
+        lastHeartbeatAt: { lte: cutoff, gte: freshSince },
       },
       data: { lastHeartbeatAt: now },
     });
+    return now;
+  };
+  let now: Date | undefined;
+  try {
+    if (policy) {
+      now = await prisma.$transaction(async (tx) => {
+        const owner = await tx.agentSession.findUnique({
+          where: { id: sessionId },
+          select: { userId: true },
+        });
+        if (!owner) return;
+        await lockUserMemberships(tx, [owner.userId]);
+        return stamp(tx);
+      });
+    } else {
+      now = await stamp(prisma);
+    }
   } catch {
     logger.warn({ event: "agent_heartbeat_stamp_failed" });
+    if (policy) return;
+    now = new Date();
   }
-  await publishAgentHeartbeat(prisma, realtime, sessionId, now);
+  if (!now) return;
+  await publishAgentHeartbeat(
+    prisma,
+    realtime,
+    sessionId,
+    now,
+    null,
+    policy ? new Date(Date.now() - AGENT_SESSION_STALE_MS) : undefined,
+  );
 }

@@ -27,13 +27,14 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 3 requires `{ protocol: 3, boardCommands: 1, provisioning: 1 }`. Set `readonly requires = capabilities` and implement all three methods below. A protocol 2 host must add both provisioning methods before upgrading. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 1, provisioning: 1, directOperations: 1 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 | Method | When the runtime calls it |
 | --- | --- |
 | `provision(port, account)` | After inserting a user and any initial OAuth identity |
 | `createBoards(port, intent)` | After inserting the boards, their accepted owner memberships and any imported content |
 | `check(port, intent)` | After validating and applying a batch of fresh commands, including starter commands, card intents, approved plans and reverts |
+| `direct(port, intent)` | Inside the transaction that changes a resource outside the command batch, including publication by background workers |
 
 Each method receives a frozen payload and returns a `Promise<Decision>`. Return `{ kind: "allow" }` to continue or `{ kind: "deny", code }` to decline. Use a nonempty public error code and an optional nonnegative integer `retryAfter`. The server enforces its own access checks. A policy cannot grant permissions.
 
@@ -61,8 +62,22 @@ The server reads counts from the transaction's uncommitted rows to account for t
 
 ### Transaction boundaries
 
-The host must keep usage changes in the same transaction. Acquire any required membership locks by sorted user ID before sorted board IDs. Then lock the policy revision, ownership records by stable ID and usage rows by scope and metric in a consistent order. Do not acquire another board lock from a policy. A denial, invalid decision or exception during a policy call rolls back the transaction, including usage and any approval consumption. Events are published only after commit.
+The host must keep usage changes in the same transaction. Acquire any required membership locks by sorted user ID before sorted board IDs. Then lock the policy revision, ownership records by stable ID and usage rows by scope and metric in a consistent order. Do not acquire another board lock from a policy. A denial, invalid decision or exception rolls back the policy writes and the refused mutation. Approval consumption also rolls back except for masked invitations, which follow the same rules as an unknown recipient. Events are published only after commit.
 
 Use the tagged `port.query` method to bind values on the current transaction. Await every query before returning. Each call gets its own port, which expires when that method returns. The port provides no commit, rollback, event publishing or raw client access. An extension executes in the server process with its database privileges. Only install trusted code.
 
-Separate membership changes, invitations, sharing, comments, keys, sessions, attachments, media processing and maintenance jobs remain outside these hooks. Extended mode disables demo creation, execution and cleanup, including previously queued runs.
+### Direct operations
+
+Use the `operation` field of `DirectIntent` to distinguish resources. The server supplies identifiers and relevant measurements such as byte counts. Keep user text, invite addresses, key material and file names out of the policy. Check the current schema and policy revision on the supplied port on every call, including background processing. Throw if the host cannot safely decide.
+
+| Area | How to account for a change |
+| --- | --- |
+| Comments and shares | Charge only a new resource. Read the resulting rows to distinguish edits and restores. Link revocation remains available if a policy fails. Count active shares from live rows. |
+| Memberships | Count pending and accepted seats together. Accepting an invitation consumes the reserved seat. An invitation refusal rolls back the seat, notification and policy writes. The masked response and any one-use approval consumption match an unknown recipient so the outcome cannot disclose registration. |
+| Tokens and sessions | Count active resources from the transaction. A heartbeat can reactivate a stale session. Pausing an existing key does not create a new key. |
+| Attachments and exports | Separate upload from processing an existing file. Only a winning publication can finalize a job. An export that fails must release any reservation without replacing a previous result. |
+| Administration | Recheck the relevant board and affected rows on a delegated change. Distinguish the administrator from the account whose usage changes. |
+
+Never refuse a release because an account is over capacity. Derive remaining capacity from live rows, including after security revocation, voluntary departure, erasure and retention sweeps. These housekeeping and safety paths can run independently of the policy. Claims and run reverts already pass through the command contract. The operation inventory in the backend tests records the coordinator or exemption for each handler and worker.
+
+Extended mode disables demo creation, execution and cleanup, including previously queued runs.

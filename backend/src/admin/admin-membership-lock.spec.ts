@@ -13,6 +13,8 @@ describe("AdminService.addBoardMember membership lock", () => {
     };
     const create = jest.fn().mockResolvedValue({});
     const tx = {
+      ...prisma,
+      adminUser: { findUnique: jest.fn().mockResolvedValue({ id: "admin-1" }) },
       boardMember: {
         findUnique: jest.fn().mockResolvedValue(null),
         create,
@@ -62,13 +64,21 @@ describe("AdminService.addBoardMember membership lock", () => {
   it("accepts a pending member through the user-locked board writer", async () => {
     const prisma = {
       boardMember: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ id: "member-1", userId: "user-1" }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: "member-1",
+          userId: "user-1",
+          role: "MEMBER",
+          expiresAt: null,
+          acceptedAt: null,
+        }),
       },
     };
     const update = jest.fn().mockResolvedValue({});
-    const tx = { boardMember: { update } };
+    const tx = {
+      board: { findFirst: jest.fn().mockResolvedValue({ id: "board-1" }) },
+      adminUser: { findUnique: jest.fn().mockResolvedValue({ id: "admin-1" }) },
+      boardMember: { ...prisma.boardMember, update },
+    };
     const run = jest.fn(
       async (
         _boardId: string,

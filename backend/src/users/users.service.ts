@@ -3,12 +3,14 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
 import type { AuthUser } from "@/auth/auth.types";
 import { toAuthUser } from "@/auth/auth-user.mapper";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
 import { PresenceService } from "@/realtime/presence.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import {
@@ -18,6 +20,7 @@ import {
   StorageService,
 } from "@/attachments/storage.service";
 import type { UploadedBlob } from "@/attachments/attachments.service";
+import { commitFile } from "@/attachments/file-commit";
 import type { TemporaryUpload } from "@/attachments/upload-storage";
 import { LIMITS } from "@janosik/shared";
 import type { UpdateProfileDto } from "./dto/update-profile.dto";
@@ -30,6 +33,7 @@ export class UsersService {
     private readonly presence: PresenceService,
     private readonly realtime: RealtimeService,
     private readonly storage: StorageService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /** Apply only the provided keys and return the fresh public projection. */
@@ -74,7 +78,8 @@ export class UsersService {
       ],
     });
     const fresh = toAuthUser(user);
-    await this.announceProfile(userId, dto, fresh);
+    if (dto.displayName !== undefined || dto.avatarColor !== undefined)
+      await this.announceProfile(userId, fresh);
     return fresh;
   }
 
@@ -127,11 +132,6 @@ export class UsersService {
       });
     }
 
-    const previous = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { avatarPath: true },
-    });
-    if (!previous) throw new NotFoundException();
     noteEntity("avatar", userId, "target");
     noteFacts({ fileClass: "image", byteCount: file.size });
 
@@ -145,45 +145,53 @@ export class UsersService {
     // the caller's `finally` removes the temp on every exit path.
     await scratch.moveTo(storedPath);
 
-    let committed = false;
-    try {
-      const user = await this.prisma.user.update({
-        where: { id: userId },
-        data: { avatarPath: storedName },
-      });
-      // The row points at the blob now — a later step (presence, board
-      // fan-out) must not reclaim it (TASK-156).
-      committed = true;
-      noteFacts({ change: "updated", changedFields: ["profile"] });
-
-      if (previous.avatarPath) {
-        await this.storage.remove(this.storage.avatarPath(previous.avatarPath));
-      }
-
-      const fresh = toAuthUser(user);
-      this.presence.updateUser(userId, {
-        displayName: fresh.displayName,
-        avatarColor: fresh.avatarColor,
-        avatarPath: fresh.avatarPath,
-      });
-      const boards = await this.prisma.boardMember.findMany({
-        where: { userId, acceptedAt: { not: null } },
-        select: { boardId: true },
-      });
-      for (const { boardId } of boards) {
-        this.realtime.publish(boardId, {
-          type: "membership",
-          boardId,
-          userId,
-          change: "updated",
+    const { user, previous } = await commitFile(
+      (work) =>
+        this.prisma.$transaction(async (tx) => {
+          // Serialize both publication and recovery on the row being changed.
+          // No board membership is involved in an avatar update.
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
+          return work(tx);
+        }),
+      async (tx) => {
+        const previous = await tx.user.findUnique({
+          where: { id: userId, disabledAt: null },
+          select: { avatarPath: true },
         });
-      }
-      return fresh;
-    } finally {
-      if (!committed) {
-        await this.storage.remove(storedPath).catch(() => undefined);
-      }
+        if (!previous) throw new NotFoundException();
+        const user = await tx.user.update({
+          where: {
+            id: userId,
+            disabledAt: null,
+            avatarPath: previous.avatarPath,
+          },
+          data: { avatarPath: storedName },
+        });
+        await this.policy?.direct(tx, {
+          operation: "avatar.update",
+          actorId: userId,
+          bytes: file.size,
+        });
+        return { user, previous };
+      },
+      async (tx) => {
+        const current = await tx.user.findUnique({
+          where: { id: userId },
+          select: { avatarPath: true },
+        });
+        return current?.avatarPath === storedName;
+      },
+      () => this.storage.remove(storedPath),
+    );
+    noteFacts({ change: "updated", changedFields: ["profile"] });
+
+    if (previous.avatarPath) {
+      await this.storage.remove(this.storage.avatarPath(previous.avatarPath));
     }
+
+    const fresh = toAuthUser(user);
+    await this.announceProfile(userId, fresh);
+    return fresh;
   }
 
   /** Resolve the stored avatar blob for streaming (404 when absent). */
@@ -210,12 +218,7 @@ export class UsersService {
    * faces and the table view re-read the directory. An empty patch stays
    * silent, mirroring the no-op PATCH of the member directory.
    */
-  private async announceProfile(
-    userId: string,
-    dto: UpdateProfileDto,
-    user: AuthUser,
-  ): Promise<void> {
-    if (dto.displayName === undefined && dto.avatarColor === undefined) return;
+  private async announceProfile(userId: string, user: AuthUser): Promise<void> {
     this.presence.updateUser(userId, {
       displayName: user.displayName,
       avatarColor: user.avatarColor,

@@ -118,12 +118,17 @@ export class AttachmentsController {
         },
         await scratch.stream(),
       );
-      const outcome = await this.idempotency.run({
+      const uploadResult = (body: AttachmentDto) => ({
+        body,
+        status: HttpStatus.CREATED,
+        resourceId: body.id,
+      });
+      const outcome = await this.idempotency.run<AttachmentDto>({
         scope: "upload_attachment",
         key,
         actorKey: idempotencyActorKey(user.id, principal),
         requestHash,
-        run: async () => {
+        run: async (complete) => {
           const attachment = await this.attachments.create(
             cardId,
             user,
@@ -132,8 +137,9 @@ export class AttachmentsController {
             requestAttribution(principal, session?.id),
             isDescription,
             principal,
+            async (tx, body) => complete?.(tx, uploadResult(body)),
           );
-          return { body: attachment, status: 201, resourceId: attachment.id };
+          return uploadResult(attachment);
         },
       });
       if (outcome.replayed) noteFacts({ change: "replayed" });

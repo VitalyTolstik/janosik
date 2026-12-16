@@ -203,6 +203,7 @@ export class DeletedItemsService {
         user.id,
         cutoff,
         attribution,
+        principal,
       );
       return { status: "ok" };
     }
@@ -213,6 +214,7 @@ export class DeletedItemsService {
         user.id,
         cutoff,
         attribution,
+        principal,
       );
       return { status: "ok" };
     }

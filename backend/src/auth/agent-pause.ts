@@ -256,6 +256,7 @@ export async function assertAgentCanWriteInTransaction(
 export async function assertAgentTokenCanWriteInTransaction(
   tx: Prisma.TransactionClient,
   principal: AuthPrincipal | undefined,
+  operation: "write" | "heartbeat" = "write",
 ) {
   if (principal?.via !== "pat" || principal.apiTokenId === undefined)
     return null;
@@ -289,7 +290,9 @@ export async function assertAgentTokenCanWriteInTransaction(
     tokenIndividualPausedAt: token.individualPausedAt,
     tokenStopAllPausedAt: token.stopAllPausedAt,
   });
-  if (pause !== null) throw agentPausedError(pause);
+  // Heartbeats remain available during a pause, subject to all credential checks.
+  if (pause !== null && operation !== "heartbeat")
+    throw agentPausedError(pause);
   // A scope edit that committed while this write was queued invalidates the
   // authenticated snapshot; force a retry with freshly resolved permissions.
   if (

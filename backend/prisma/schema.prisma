@@ -1083,7 +1083,10 @@ model DataExport {
   storedName String?
   sizeBytes  Int?
   error      String?
-  createdBy  String // master email (snapshot)
+  createdBy  String // requester email (snapshot)
+  // A legacy request has neither id. Never infer its authority from an email.
+  requestedByAdminId String?
+  requestedByUserId  String?
   createdAt  DateTime @default(now())
   expiresAt  DateTime
 

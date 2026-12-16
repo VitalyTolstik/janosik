@@ -213,6 +213,8 @@ export class BoardWriteService {
                 const current = await tx.boardMember.findUnique({
                   where: {
                     boardId_userId: { boardId, userId: membership.userId },
+                    user: { disabledAt: null },
+                    board: { deletedAt: null },
                   },
                   select: {
                     id: true,

@@ -1,4 +1,5 @@
 export { capabilities } from "./capabilities";
+export type { DirectIntent } from "./direct-operations";
 export type {
   BoardCommand,
   BoardCreation,

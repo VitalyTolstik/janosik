@@ -5,9 +5,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
-import type { ApiToken } from "@prisma/client";
+import type { ApiToken, Prisma } from "@prisma/client";
 import {
   API_TOKEN_MAX_TTL_DAYS,
   API_TOKEN_PREFIX,
@@ -24,6 +25,8 @@ import {
 } from "@janosik/shared";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { lockBoardWrites } from "@/common/board-locks";
+import { PolicyGate } from "@/common/write-policy";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import { AttentionService } from "@/notifications/attention.service";
@@ -94,6 +97,7 @@ export class ApiTokenService {
     private readonly attention: AttentionService,
     private readonly realtime: RealtimeService,
     private readonly hotPathCache: HotPathCacheService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   /** Only the sha256 hash is persisted; also reused by the password change. */
@@ -329,11 +333,14 @@ export class ApiTokenService {
       throw new UnauthorizedException("Credentials changed; sign in again");
     }
     const token = this.generate();
-    const scope = await this.resolveScope(userId, dto);
+    const boardId = this.normalizeBoardScope(dto.boardId ?? null);
+    const rateLimitPerMinute = this.resolveRateLimit(
+      dto.rateLimitPerMinute ?? null,
+    );
     const created = await this.prisma.$transaction(async (tx) => {
       // A request that passed the guard before a password reset or OAuth
       // claim must not mint a long-lived key after the credentials changed.
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      await this.lockTokenOwner(tx, userId, boardId);
       const current = await tx.user.findUnique({ where: { id: userId } });
       if (
         !current ||
@@ -342,7 +349,8 @@ export class ApiTokenService {
       ) {
         throw new UnauthorizedException("Credentials changed; sign in again");
       }
-      return tx.apiToken.create({
+      if (boardId) await this.assertBoardScope(tx, userId, boardId);
+      const row = await tx.apiToken.create({
         data: {
           userId,
           name: dto.name,
@@ -350,9 +358,17 @@ export class ApiTokenService {
           expiresAt: this.resolveExpiresAt(dto.expiresAt),
           scopePreset: dto.scopePreset ?? "worker",
           trustedCi: dto.trustedCi === true,
-          ...scope,
+          boardId,
+          readOnly: dto.readOnly === true,
+          rateLimitPerMinute,
         },
       });
+      await this.policy?.direct(tx, {
+        operation: "token.create",
+        actorId: userId,
+        tokenId: row.id,
+      });
+      return row;
     });
     // The plaintext leaves the server exactly here, exactly once.
     await this.securityAudit.record({
@@ -401,7 +417,7 @@ export class ApiTokenService {
     const boardId =
       dto.boardId === undefined
         ? undefined
-        : await this.resolveBoardScope(userId, dto.boardId);
+        : this.normalizeBoardScope(dto.boardId);
     const rateLimitPerMinute =
       dto.rateLimitPerMinute === undefined
         ? undefined
@@ -409,9 +425,10 @@ export class ApiTokenService {
 
     const { token, updated, changed } = await this.prisma.$transaction(
       async (tx) => {
+        await this.lockTokenOwner(tx, userId, boardId);
         await tx.$queryRaw`SELECT id FROM "ApiToken" WHERE id = ${tokenId} AND "userId" = ${userId} FOR UPDATE`;
         const token = await tx.apiToken.findFirst({
-          where: { id: tokenId, userId },
+          where: { id: tokenId, userId, user: { disabledAt: null } },
         });
         if (!token) throw new NotFoundException("API token not found");
         noteEntity("token", token.id, "target", token.boardId ?? undefined);
@@ -421,6 +438,7 @@ export class ApiTokenService {
             code: "token_revoked",
           });
         }
+        if (boardId) await this.assertBoardScope(tx, userId, boardId);
         const readOnly = dto.readOnly ?? token.readOnly;
         const scopePreset =
           dto.scopePreset !== undefined
@@ -455,7 +473,7 @@ export class ApiTokenService {
         const changed = Object.entries(before).some(
           ([key, value]) => value !== after[key as keyof typeof after],
         );
-        if (changed)
+        if (changed) {
           await this.securityAudit.recordInTransaction(tx, {
             userId,
             actorId: userId,
@@ -464,6 +482,12 @@ export class ApiTokenService {
             targetId: tokenId,
             details: { before, after },
           });
+          await this.policy?.direct(tx, {
+            operation: "token.update",
+            actorId: userId,
+            tokenId: updated.id,
+          });
+        }
         return { token, updated, changed };
       },
     );
@@ -497,30 +521,18 @@ export class ApiTokenService {
     return toUserTokenDto(updated);
   }
 
-  /**
-   * Validate the requested scope (TASK-157): a board scope must name a board
-   * the owner is an active member of (otherwise the token would be useless),
-   * and a rate limit must be a positive integer within bounds.
-   */
-  private async resolveScope(
+  private async lockTokenOwner(
+    tx: Prisma.TransactionClient,
     userId: string,
-    dto: CreateUserTokenRequest,
-  ): Promise<{
-    boardId: string | null;
-    readOnly: boolean;
-    rateLimitPerMinute: number | null;
-  }> {
-    return {
-      boardId: await this.resolveBoardScope(userId, dto.boardId ?? null),
-      readOnly: dto.readOnly === true,
-      rateLimitPerMinute: this.resolveRateLimit(dto.rateLimitPerMinute ?? null),
-    };
+    boardId?: string | null,
+  ): Promise<void> {
+    // Serialize the owner's keys with credential changes. Leave foreign-key
+    // references to the user available to an in-flight board writer.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+    if (boardId) await lockBoardWrites(tx, [boardId]);
   }
 
-  private async resolveBoardScope(
-    userId: string,
-    requested: string | null,
-  ): Promise<string | null> {
+  private normalizeBoardScope(requested: string | null): string | null {
     if (requested === null) return null;
     const boardId = requested.trim();
     if (boardId === "") {
@@ -529,8 +541,19 @@ export class ApiTokenService {
         field: "boardId",
       });
     }
-    const membership = await this.prisma.boardMember.findUnique({
-      where: { boardId_userId: { boardId, userId } },
+    return boardId;
+  }
+
+  private async assertBoardScope(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    boardId: string,
+  ): Promise<void> {
+    const membership = await tx.boardMember.findUnique({
+      where: {
+        boardId_userId: { boardId, userId },
+        board: { deletedAt: null },
+      },
       select: { acceptedAt: true, expiresAt: true },
     });
     if (
@@ -544,7 +567,6 @@ export class ApiTokenService {
         field: "boardId",
       });
     }
-    return boardId;
   }
 
   private resolveRateLimit(requested: number | null): number | null {
@@ -562,7 +584,11 @@ export class ApiTokenService {
     return requested;
   }
 
-  /** Idempotent: revoking an already-revoked token keeps the first stamp. */
+  /**
+   * Revocation, cleanup and pause controls must remain usable at quota.
+   * Resuming a paused token reuses its existing allocation.
+   * Idempotent: revoking an already-revoked token keeps the first stamp.
+   */
   async revoke(userId: string, tokenId: string): Promise<void> {
     const token = await this.prisma.apiToken.findFirst({
       where: { id: tokenId, userId },

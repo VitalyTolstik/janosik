@@ -78,6 +78,7 @@ describe("BoardsService.inviteMember — reviving a pending invite", () => {
   function makeService(existing: Record<string, unknown> | null) {
     const update = jest.fn();
     const tx = {
+      user: { findFirst: jest.fn().mockResolvedValue(invitee) },
       boardMember: {
         findUnique: jest.fn().mockResolvedValue(existing),
         update,
@@ -255,6 +256,7 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
       invitedBy: inviter,
     }));
     const tx = {
+      user: { findFirst: jest.fn().mockResolvedValue(user) },
       boardMember: {
         findUnique: jest.fn().mockResolvedValue(existing),
         update,

@@ -1156,26 +1156,33 @@ export class MaintenanceService {
 
   /** Expired background data exports (TASK-71): files + rows. */
   async sweepExports(): Promise<number> {
+    const cutoff = new Date();
     return this.purgeChunks(
       (take) =>
         this.prisma.dataExport.findMany({
-          where: { expiresAt: { lt: new Date() } },
-          select: { id: true, storedName: true },
+          where: { expiresAt: { lt: cutoff } },
+          select: { id: true },
           take,
         }),
       async (rows) => {
-        for (const row of rows) {
+        // A single statement confirms which rows still qualified at deletion.
+        // A lost reply leaves the bytes for sweepOrphanBlobs.
+        const deleted = await this.prisma.$queryRaw<
+          { storedName: string | null }[]
+        >`
+          DELETE FROM "DataExport"
+          WHERE "id" IN (${Prisma.join(rows.map((row) => row.id))})
+            AND "expiresAt" < ${cutoff}
+          RETURNING "storedName"
+        `;
+        for (const row of deleted) {
           if (row.storedName) {
             await this.storage
               .remove(this.storage.attachmentPath(row.storedName))
               .catch(() => undefined);
           }
         }
-        return (
-          await this.prisma.dataExport.deleteMany({
-            where: { id: { in: rows.map((row) => row.id) } },
-          })
-        ).count;
+        return deleted.length;
       },
       "export",
     );

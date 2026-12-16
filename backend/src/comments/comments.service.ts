@@ -6,6 +6,7 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { Comment } from "@prisma/client";
@@ -20,6 +21,7 @@ import {
 } from "@janosik/shared";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
+import { PolicyGate } from "@/common/write-policy";
 import { activeMembershipWhere } from "@/common/membership";
 import { assertBoardAcceptsWrites } from "@/common/archived-board";
 import { beforeWrite, rollbackOnThrow } from "@/common/rollback-certainty";
@@ -64,6 +66,19 @@ type CommentWithAuthor = Comment & {
   author?: { displayName: string | null; email: string } | null;
 };
 
+/** Browser sessions act for the author. A token must respect an existing
+ * token attribution, while older rows may have none. */
+function isOtherAuthorToken(
+  comment: Pick<Comment, "apiTokenId">,
+  attribution: RequestAttribution,
+): boolean {
+  return (
+    attribution.actorType === "agent" &&
+    comment.apiTokenId !== null &&
+    comment.apiTokenId !== attribution.apiTokenId
+  );
+}
+
 /**
  * Card comments (§7.4, TASK-28) — plain text, ordinary REST.
  *
@@ -84,6 +99,7 @@ export class CommentsService {
     private readonly boardWrite: BoardWriteService,
     private readonly realtime: RealtimeService,
     private readonly attention: AttentionService,
+    @Optional() private readonly policy?: PolicyGate,
   ) {}
 
   async create(
@@ -148,21 +164,22 @@ export class CommentsService {
       }
     }
 
-    // TASK-177.12: mentions are explicit `https://janosik.invalid/mention/<userId>` links.
-    // Resolve and validate them before the write so a comment can never carry
-    // a recipient outside the board's active roster.
-    const mentionUserIds = await this.assertMentionMembers(boardId, text);
-
     let created: {
       comment: CommentWithAuthor;
       activityId: string;
       boardId: string;
+      mentionUserIds: string[];
     };
     try {
       created = await this.boardWrite.run(
         boardId,
         async (tx) => {
           await assertBoardAcceptsWrites(tx, boardId);
+          const mentionUserIds = await this.assertMentionMembers(
+            tx,
+            boardId,
+            text,
+          );
           const comment = await tx.comment.create({
             include: AUTHOR_INCLUDE,
             data: {
@@ -182,10 +199,15 @@ export class CommentsService {
           // the commenter becomes `Card.lastActorId`, so a reload seeds the
           // same face the live SSE stamp just showed. `updatedAt` follows
           // automatically (`@updatedAt`).
-          await tx.card.update({
-            where: { id: cardId },
+          const touched = await tx.card.updateMany({
+            where: {
+              id: cardId,
+              deletedAt: null,
+              column: { boardId, deletedAt: null },
+            },
             data: { lastActorId: authorId },
           });
+          if (!touched.count) throw new NotFoundException("Card not found");
           const activity = await tx.activity.create({
             data: {
               boardId,
@@ -200,10 +222,19 @@ export class CommentsService {
               details: { commentId: comment.id, text },
             },
           });
+          await this.checkComment(
+            tx,
+            "comment.create",
+            boardId,
+            authorId,
+            attribution,
+            comment,
+          );
           return {
             comment,
             activityId: activity.id,
             boardId,
+            mentionUserIds,
           };
         },
         pauseGateFor(principal, attribution.agentSessionId),
@@ -213,7 +244,11 @@ export class CommentsService {
       if (
         id !== undefined &&
         error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
+        error.code === "P2002" &&
+        error.meta?.modelName === "Comment" &&
+        Array.isArray(error.meta.target) &&
+        error.meta.target.length === 1 &&
+        error.meta.target[0] === "id"
       ) {
         const existing = await this.prisma.comment.findUnique({
           where: { id },
@@ -265,6 +300,7 @@ export class CommentsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
     // TASK-166.9: only typed, agent-authored blocker/handoff comments raise
     // the human attention flag. The service is best-effort and never fails
@@ -283,14 +319,14 @@ export class CommentsService {
     }
     // TASK-177.12: one attention row per mentioned active member, never for
     // the author. The service is best-effort and cannot fail the write.
-    if (mentionUserIds.length > 0) {
+    if (created.mentionUserIds.length > 0) {
       await this.attention.notifyCommentMention({
         boardId,
         cardId,
         commentId: created.comment.id,
         authorId,
         actorName: commentActorName(created.comment, attribution.agentName),
-        mentionedUserIds: mentionUserIds,
+        mentionedUserIds: created.mentionUserIds,
         excerpt: commentPlainExcerpt(text),
       });
     }
@@ -352,6 +388,7 @@ export class CommentsService {
         select: {
           id: true,
           authorId: true,
+          apiTokenId: true,
           cardId: true,
           text: true,
           kind: true,
@@ -364,29 +401,28 @@ export class CommentsService {
     if (!comment) {
       throw beforeWrite(new NotFoundException("Comment not found"));
     }
-    if (comment.authorId !== userId) {
-      throw beforeWrite(
-        new ForbiddenException({
-          message: "Only the author can edit a comment",
-          code: "scope_denied",
-          requiredScope: "worker",
-          action: "comment.update",
-        }),
-      );
-    }
+    const authorize = (row: Pick<Comment, "authorId" | "apiTokenId">) => {
+      if (row.authorId !== userId || isOtherAuthorToken(row, attribution)) {
+        throw beforeWrite(
+          new ForbiddenException({
+            message: "Only the author can edit a comment",
+            code: "scope_denied",
+            requiredScope: "worker",
+            action: "comment.update",
+          }),
+        );
+      }
+    };
+    authorize(comment);
     const boardId = comment.card.column.boardId;
-    // TASK-177.12: validate the new recipient set before the write. The
-    // added/removed diff is computed again inside the board lock from the
-    // actual before/after text, so a concurrent edit cannot leave stale rows.
-    if (textProvided) {
-      await this.assertMentionMembers(boardId, text ?? comment.text);
-    }
     let addedMentionIds: string[] = [];
 
     const updated = await this.boardWrite.run(
       boardId,
       async (tx) => {
         await assertBoardAcceptsWrites(tx, boardId);
+        if (text !== undefined)
+          await this.assertMentionMembers(tx, boardId, text);
         // TASK-185.1: the common writer re-reads the live row under the lock,
         // reconciles the cutover chain before the no-op comparison and writes
         // one revision + Activity for a real text change.
@@ -398,16 +434,7 @@ export class CommentsService {
           editorId: userId,
           attribution,
           cause: "author_edit",
-          authorize: (current) => {
-            if (current.authorId !== userId) {
-              throw new ForbiddenException({
-                message: "Only the author can edit a comment",
-                code: "scope_denied",
-                requiredScope: "worker",
-                action: "comment.update",
-              });
-            }
-          },
+          authorize,
           reconcileMedia: async (beforeText, afterText) => {
             await reconcileDescriptionAttachments(
               tx,
@@ -456,6 +483,14 @@ export class CommentsService {
             comment: written.comment,
           };
         }
+        await this.checkComment(
+          tx,
+          "comment.update",
+          boardId,
+          userId,
+          attribution,
+          written.comment,
+        );
         return {
           gap: false as const,
           changed: true as const,
@@ -490,6 +525,7 @@ export class CommentsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
     // TASK-166.9 + TASK-177.11: type changed to blocker/handoff on an
     // agent-authored comment. If the original comment already raised the flag,
@@ -623,11 +659,7 @@ export class CommentsService {
             action: "comment.delete",
           });
         }
-        if (
-          attribution.actorType === "agent" &&
-          comment.apiTokenId !== null &&
-          comment.apiTokenId !== attribution.apiTokenId
-        ) {
+        if (isOtherAuthorToken(comment, attribution)) {
           throw new ForbiddenException({
             message: "Only the author token can delete a comment",
             code: "scope_denied",
@@ -670,6 +702,14 @@ export class CommentsService {
         // TASK-177.12: mention rows and their queued letters go with the
         // tombstone in the same transaction.
         await deleteCommentMentionAttention(tx, comment.id);
+        await this.checkComment(
+          tx,
+          "comment.delete",
+          preRead.card.column.boardId,
+          userId,
+          attribution,
+          comment,
+        );
         return {
           activityId: activity.id,
           boardId: preRead.card.column.boardId,
@@ -693,7 +733,32 @@ export class CommentsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
+  }
+
+  /** Count the persisted text in Unicode code points, without disclosing it. */
+  private async checkComment(
+    tx: Prisma.TransactionClient,
+    operation:
+      | "comment.create"
+      | "comment.update"
+      | "comment.delete"
+      | "comment.restore",
+    boardId: string,
+    actorId: string,
+    attribution: RequestAttribution,
+    comment: Pick<Comment, "id" | "cardId" | "text">,
+  ): Promise<void> {
+    await this.policy?.direct(tx, {
+      operation,
+      actorId,
+      apiTokenId: attribution.apiTokenId,
+      boardId,
+      cardId: comment.cardId,
+      commentId: comment.id,
+      characters: Array.from(comment.text).length,
+    });
   }
 
   /**
@@ -703,12 +768,13 @@ export class CommentsService {
    * drop, which would lose the author's intent).
    */
   private async assertMentionMembers(
+    tx: Prisma.TransactionClient,
     boardId: string,
     text: string,
   ): Promise<string[]> {
     const ids = extractMentionUserIds(text);
     if (ids.length === 0) return [];
-    const rows = await this.prisma.boardMember.findMany({
+    const rows = await tx.boardMember.findMany({
       where: {
         boardId,
         userId: { in: ids },
@@ -745,6 +811,7 @@ export class CommentsService {
     actorId: string,
     deletedAfter: Date,
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
+    principal?: AuthPrincipal,
   ): Promise<void> {
     const preRead = await this.prisma.comment.findFirst({
       where: {
@@ -757,53 +824,65 @@ export class CommentsService {
     // Repeated restore after a lost response is a no-op, not a 404.
     if (preRead.deletedAt === null) return;
 
-    const restored = await this.boardWrite.run(boardId, async (tx) => {
-      await assertBoardAcceptsWrites(tx, boardId);
-      const comment = await tx.comment.findFirst({
-        where: {
-          id: commentId,
-          card: {
-            deletedAt: null,
-            column: { boardId, deletedAt: null },
+    const restored = await this.boardWrite.run(
+      boardId,
+      async (tx) => {
+        await assertBoardAcceptsWrites(tx, boardId);
+        const comment = await tx.comment.findFirst({
+          where: {
+            id: commentId,
+            card: {
+              deletedAt: null,
+              column: { boardId, deletedAt: null },
+            },
           },
-        },
-        select: { id: true, cardId: true, text: true, deletedAt: true },
-      });
-      if (!comment) throw new NotFoundException("Comment not found");
-      if (comment.deletedAt === null) return null;
-      if (comment.deletedAt < deletedAfter) {
-        throw new GoneException({
-          message:
-            "This comment is past the retention period and can no longer be restored",
-          code: "retention_expired",
+          select: { id: true, cardId: true, text: true, deletedAt: true },
         });
-      }
-      await tx.comment.update({
-        where: { id: comment.id },
-        data: { deletedAt: null },
-      });
-      const activity = await tx.activity.create({
-        data: {
+        if (!comment) throw new NotFoundException("Comment not found");
+        if (comment.deletedAt === null) return null;
+        if (comment.deletedAt < deletedAfter) {
+          throw new GoneException({
+            message:
+              "This comment is past the retention period and can no longer be restored",
+            code: "retention_expired",
+          });
+        }
+        await tx.comment.update({
+          where: { id: comment.id },
+          data: { deletedAt: null },
+        });
+        const activity = await tx.activity.create({
+          data: {
+            boardId,
+            cardId: comment.cardId,
+            type: "comment_restored",
+            // TASK-185.2: the typed link keeps purge/erase and the liveness
+            // projection working without parsing the free-JSON snapshot.
+            commentId: comment.id,
+            actorId,
+            actorType: attribution.actorType,
+            apiTokenId: attribution.apiTokenId,
+            agentSessionId: attribution.agentSessionId,
+            agentName: attribution.agentName,
+            details: { commentId: comment.id, text: comment.text },
+          },
+        });
+        await this.checkComment(
+          tx,
+          "comment.restore",
           boardId,
-          cardId: comment.cardId,
-          type: "comment_restored",
-          // TASK-185.2: the typed link keeps purge/erase and the liveness
-          // projection working without parsing the free-JSON snapshot.
-          commentId: comment.id,
           actorId,
-          actorType: attribution.actorType,
-          apiTokenId: attribution.apiTokenId,
-          agentSessionId: attribution.agentSessionId,
-          agentName: attribution.agentName,
-          details: { commentId: comment.id, text: comment.text },
-        },
-      });
-      return {
-        activityId: activity.id,
-        cardId: comment.cardId,
-        at: activity.createdAt.getTime(),
-      };
-    });
+          attribution,
+          comment,
+        );
+        return {
+          activityId: activity.id,
+          cardId: comment.cardId,
+          at: activity.createdAt.getTime(),
+        };
+      },
+      pauseGateFor(principal, attribution.agentSessionId),
+    );
     if (restored === null) return;
 
     this.publishActivity(
@@ -820,6 +899,7 @@ export class CommentsService {
       this.prisma,
       this.realtime,
       attribution.agentSessionId,
+      this.policy,
     );
   }
 

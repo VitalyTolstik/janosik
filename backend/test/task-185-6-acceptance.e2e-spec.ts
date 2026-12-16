@@ -48,6 +48,7 @@ describe("Comment history acceptance (TASK-185.6, e2e)", () => {
   let owner: { token: string; id: string };
   let other: { token: string; id: string };
   let masterToken: string;
+  let masterId: string;
 
   const server = () => request(app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -80,6 +81,7 @@ describe("Comment history acceptance (TASK-185.6, e2e)", () => {
       },
     });
     masterToken = await testAdminAccess(prisma, jwt, master.id);
+    masterId = master.id;
   });
 
   afterAll(async () => {
@@ -823,6 +825,7 @@ describe("Comment history acceptance (TASK-185.6, e2e)", () => {
         userEmail: OWNER_EMAIL,
         filename: `janosik-user-${owner.id}.json`,
         createdBy: MASTER_EMAIL,
+        requestedByAdminId: masterId,
         expiresAt: new Date(Date.now() + 86_400_000),
       },
     });

@@ -78,6 +78,59 @@ describe("IdempotencyService (TASK-166.4)", () => {
     );
   });
 
+  it("stores the response only once, inside the upload transaction", async () => {
+    const prisma = makePrisma();
+    const tx = makePrisma();
+    prisma.idempotencyRecord.create.mockResolvedValue({ id: "rec-1" });
+    const service = new IdempotencyService(prisma as unknown as PrismaService);
+    const result = {
+      body: { id: "file-1" },
+      status: 201,
+      resourceId: "file-1",
+    };
+    await service.run({
+      ...base,
+      scope: "upload_attachment",
+      run: async (complete) => {
+        await complete?.(tx as unknown as Prisma.TransactionClient, result);
+        return result;
+      },
+    });
+    expect(tx.idempotencyRecord.update).toHaveBeenCalledWith({
+      where: { id: "rec-1", status: "in_progress" },
+      data: {
+        status: "completed",
+        responseStatus: 201,
+        responseBody: result.body,
+        resourceId: "file-1",
+        expiresAt: expect.any(Date),
+      },
+      select: { id: true },
+    });
+    expect(prisma.idempotencyRecord.update).not.toHaveBeenCalled();
+  });
+
+  it("propagates a transactional recording failure to the writer", async () => {
+    const prisma = makePrisma();
+    const tx = makePrisma();
+    prisma.idempotencyRecord.create.mockResolvedValue({ id: "rec-1" });
+    const failure = new Error("reservation expired");
+    tx.idempotencyRecord.update.mockRejectedValue(failure);
+    const service = new IdempotencyService(prisma as unknown as PrismaService);
+    await expect(
+      service.run({
+        ...base,
+        scope: "upload_attachment",
+        run: async (complete) => {
+          const result = { body: { id: "file-1" } };
+          await complete?.(tx as unknown as Prisma.TransactionClient, result);
+          return result;
+        },
+      }),
+    ).rejects.toBe(failure);
+    expect(prisma.idempotencyRecord.update).not.toHaveBeenCalled();
+  });
+
   it("replays the stored body for the same key and hash", async () => {
     const prisma = makePrisma();
     prisma.idempotencyRecord.create.mockRejectedValue(duplicateKeyError());
@@ -164,7 +217,7 @@ describe("IdempotencyService (TASK-166.4)", () => {
       }),
     ).rejects.toThrow("write failed");
     expect(prisma.idempotencyRecord.delete).toHaveBeenCalledWith({
-      where: { id: "rec-1" },
+      where: { id: "rec-1", status: "in_progress" },
     });
   });
 
@@ -186,7 +239,7 @@ describe("IdempotencyService (TASK-166.4)", () => {
       }),
     ).rejects.toBe(timeout);
     expect(prisma.idempotencyRecord.delete).toHaveBeenCalledWith({
-      where: { id: "rec-1" },
+      where: { id: "rec-1", status: "in_progress" },
     });
   });
 

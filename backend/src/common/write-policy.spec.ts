@@ -37,10 +37,15 @@ const intent: ValidatedIntent = {
 
 class Probe {
   readonly requires = {
-    protocol: 3,
+    protocol: 4,
     boardCommands: 1,
     provisioning: 1,
+    directOperations: 1,
   } as const;
+  readonly direct = jest.fn<
+    ReturnType<WritePolicy["direct"]>,
+    Parameters<WritePolicy["direct"]>
+  >();
   readonly provision = jest.fn<
     ReturnType<WritePolicy["provision"]>,
     Parameters<WritePolicy["provision"]>
@@ -105,9 +110,12 @@ describe("write policy", () => {
     { protocol: 1, addCard: 1 },
     { protocol: 3, boardCommands: 1 },
     { protocol: 2, boardCommands: 1 },
-    { protocol: 3, boardCommands: 2, provisioning: 1 },
-    { protocol: 3, boardCommands: 1, provisioning: 2 },
-    { protocol: 3, boardCommands: 1, provisioning: 1, futureAction: 1 },
+    { protocol: 3, boardCommands: 1, provisioning: 1 },
+    { protocol: 4, boardCommands: 1, provisioning: 1 },
+    { ...new Probe().requires, boardCommands: 2 },
+    { ...new Probe().requires, provisioning: 2 },
+    { ...new Probe().requires, directOperations: 2 },
+    { ...new Probe().requires, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();
     Object.assign(probe, { requires });
@@ -115,7 +123,7 @@ describe("write policy", () => {
     expect(probe.check).not.toHaveBeenCalled();
   });
 
-  it.each(["provision", "createBoards"])(
+  it.each(["provision", "createBoards", "direct", "check"])(
     "rejects a missing %s method at startup",
     async (method) => {
       const probe = new Probe();

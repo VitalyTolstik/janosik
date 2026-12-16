@@ -544,6 +544,7 @@ describe("Limits & data safety (e2e)", () => {
       expect(text).not.toContain("passwordHash");
       expect(text).not.toContain("tokenHash");
       expect(text).not.toContain("refreshToken");
+      expect(text).not.toContain("membershipId");
     });
 
     it("reports skipped oversized boards instead of silently dropping them", async () => {
@@ -572,7 +573,7 @@ describe("Limits & data safety (e2e)", () => {
         ).toBe(good.id);
         expect(data.warnings).toContainEqual({
           boardId: skipped.id,
-          reason: "board preflight too large",
+          reason: "export_board_skipped",
         });
       } finally {
         spy.mockRestore();
@@ -626,6 +627,7 @@ describe("Limits & data safety (e2e)", () => {
       await prisma.dataExport.create({
         data: {
           userId,
+          requestedByUserId: userId,
           userEmail: EMAIL,
           filename: "pending.json",
           createdBy: EMAIL,
@@ -638,6 +640,119 @@ describe("Limits & data safety (e2e)", () => {
         .expect(409);
       expect(res.body.code).toBe("export_in_progress");
     });
+
+    it("retries an unattributed legacy job without publishing a revoked board or retiring the last ready file", async () => {
+      const requestExport = () =>
+        server().post("/api/v1/users/me/export").set(auth(token)).expect(202);
+      const first = await requestExport();
+      const previous = await downloadBundle(first.body.id);
+      const legacy = await prisma.dataExport.create({
+        data: {
+          userId,
+          userEmail: EMAIL,
+          filename: "old.json",
+          createdBy: EMAIL,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const board = await createBoardWith(token, "New private board");
+      const boards = app.get(BoardsService);
+      const aggregate = boards.getAggregate.bind(boards);
+      const spy = jest
+        .spyOn(boards, "getAggregate")
+        .mockImplementationOnce(async (boardId) => {
+          const snapshot = await aggregate(boardId);
+          // Even a new grant for the same board may not publish the old snapshot.
+          await prisma.boardMember.delete({
+            where: { boardId_userId: { boardId, userId } },
+          });
+          await prisma.boardMember.create({
+            data: { boardId, userId, role: "MEMBER", acceptedAt: new Date() },
+          });
+          return snapshot;
+        });
+      try {
+        const retry = await requestExport();
+        expect(spy).toHaveBeenCalledWith(board.id);
+        expect(retry.body.status).toBe("failed");
+        expect(
+          await prisma.dataExport.findUnique({ where: { id: legacy.id } }),
+        ).toMatchObject({
+          status: "failed",
+          requestedByAdminId: null,
+          requestedByUserId: null,
+        });
+        expect(
+          await prisma.dataExport.findUnique({ where: { id: retry.body.id } }),
+        ).toMatchObject({
+          status: "failed",
+          storedName: null,
+          sizeBytes: null,
+        });
+        const latest = await server()
+          .get("/api/v1/users/me/export/latest")
+          .set(auth(token))
+          .expect(200);
+        expect(latest.body).toMatchObject({
+          status: "ready",
+          id: first.body.id,
+        });
+        expect(await downloadBundle(first.body.id)).toEqual(previous);
+        expect((await requestExport()).body.status).toBe("ready");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it.each(["viewer", "expired", "unaccepted", "deleted"])(
+      "rechecks %s board access before publishing a master-requested export",
+      async (change) => {
+        const board = await createBoardWith(token, "Private board");
+        const adminToken = await loginAdmin();
+        const boards = app.get(BoardsService);
+        const aggregate = boards.getAggregate.bind(boards);
+        const spy = jest
+          .spyOn(boards, "getAggregate")
+          .mockImplementationOnce(async (boardId) => {
+            const snapshot = await aggregate(boardId);
+            if (change === "deleted") {
+              await prisma.board.update({
+                where: { id: boardId },
+                data: { deletedAt: new Date() },
+              });
+            } else {
+              await prisma.boardMember.update({
+                where: { boardId_userId: { boardId, userId } },
+                data:
+                  change === "viewer"
+                    ? { role: "VIEWER" }
+                    : change === "expired"
+                      ? { expiresAt: new Date(0) }
+                      : { acceptedAt: null },
+              });
+            }
+            return snapshot;
+          });
+        try {
+          const response = await server()
+            .post(`/api/v1/admin/users/${userId}/export`)
+            .set(auth(adminToken))
+            .expect(201);
+          expect(spy).toHaveBeenCalledWith(board.id);
+          expect(response.body.status).toBe("failed");
+          expect(
+            await prisma.dataExport.findUnique({
+              where: { id: response.body.id },
+            }),
+          ).toMatchObject({
+            status: "failed",
+            storedName: null,
+          });
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
 
     it("replaces the previous ready export instead of piling up artifacts", async () => {
       const first = await server()
@@ -668,6 +783,7 @@ describe("Limits & data safety (e2e)", () => {
       await prisma.dataExport.create({
         data: {
           userId,
+          requestedByUserId: userId,
           userEmail: EMAIL,
           status: "pending",
           filename: "new-pending.json",
