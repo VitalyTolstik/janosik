@@ -3187,6 +3187,7 @@ export class AdminService {
             actorId: admin.id,
             boardId,
             membershipId: memberId,
+            previousExpiry: current.expiresAt?.getTime() ?? null,
           });
         return current;
       },
@@ -3292,6 +3293,7 @@ export class AdminService {
           actorId: admin.id,
           boardId,
           membershipId: member.id,
+          previousExpiry: member.expiresAt?.getTime() ?? null,
         });
         return member;
       },

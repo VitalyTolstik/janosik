@@ -1789,23 +1789,37 @@ export class BoardsService {
           // the transactional letter in the same transaction. The helper is
           // a no-op for an unknown/unverified/disabled account, so the
           // invite response stays non-enumerating.
-          const stage = async (invitation: {
-            id: string;
-            boardId: string;
-            userId: string;
-            role: Role;
-            expiresAt: Date | null;
-            board: { title: string };
-            invitedBy: { displayName: string | null; email: string } | null;
-          }) => {
-            if (canNotify) {
-              noteMembership(invitation, true);
-              await stageInvitationMail(tx, {
-                invitation,
-                boardTitle: invitation.board.title,
-                inviter: invitation.invitedBy,
-                recipient: user,
+          const stage = async (
+            invitation: {
+              id: string;
+              boardId: string;
+              userId: string;
+              role: Role;
+              expiresAt: Date | null;
+              board: { title: string };
+              invitedBy: { displayName: string | null; email: string } | null;
+            },
+            membershipChanged: boolean,
+          ) => {
+            if (!canNotify) return;
+            noteMembership(invitation, true);
+            const mailId = await stageInvitationMail(tx, {
+              invitation,
+              boardTitle: invitation.board.title,
+              inviter: invitation.invitedBy,
+              recipient: user,
+            });
+            if (mailId === null) return;
+            try {
+              await this.policy?.direct(tx, {
+                operation: "invitation.mail",
+                actorId,
+                apiTokenId: attribution.apiTokenId,
+                boardId,
+                membershipChanged,
               });
+            } catch {
+              throw new InvitationPolicyFailure();
             }
           };
           const existing = await tx.boardMember.findUnique({
@@ -1859,7 +1873,7 @@ export class BoardsService {
                   },
                 },
               });
-              await stage(revived);
+              await stage(revived, true);
               return { created: null, canNotify };
             }
             if (existing.acceptedAt === null) {
@@ -1889,13 +1903,13 @@ export class BoardsService {
                     invitedBy: { select: { displayName: true, email: true } },
                   },
                 });
-                await stage(revived);
+                await stage(revived, true);
               } else if (!expired) {
                 // A truly identical repeat is not a new invitation, but it is
                 // still a retry: `skipDuplicates` keeps an already-staged (or
                 // already-sent) letter from being created twice, and revives
                 // the letter if the first invite predated verification.
-                await stage(existing);
+                await stage(existing, false);
               }
               return { created: null, canNotify };
             }
@@ -1933,7 +1947,7 @@ export class BoardsService {
               },
             },
           });
-          await stage(created);
+          await stage(created, true);
           return { created, canNotify };
         },
         pauseGateFor(principal, attribution.agentSessionId, {
@@ -2092,25 +2106,25 @@ export class BoardsService {
             },
           });
         }
-        // INBOX-10: a pending invitation is actionable copy. Re-stage its
-        // letter for the new identity in the same transaction so the old
-        // queued letter is superseded and the recipient never reads a stale
-        // role/expiry.
-        if (!accepted) {
-          await stageInvitationMail(tx, {
-            invitation: row,
-            boardTitle: row.board.title,
-            inviter: row.invitedBy,
-            recipient: row.user,
-          });
-        }
+        // A pending invitation needs fresh copy after a role or expiry change.
+        // A refusal rolls back the edit and preserves the preceding letter.
+        const mailId = accepted
+          ? null
+          : await stageInvitationMail(tx, {
+              invitation: row,
+              boardTitle: row.board.title,
+              inviter: row.invitedBy,
+              recipient: row.user,
+            });
         await this.policy?.direct(tx, {
           operation: "member.update",
           actorId,
           apiTokenId: attribution.apiTokenId,
           boardId,
           membershipId: row.id,
+          previousExpiry: member.expiresAt?.getTime() ?? null,
           state: accepted ? "accepted" : "pending",
+          invitationStaged: mailId !== null,
         });
         return { row, roleChanged, expiryChanged, accepted };
       },

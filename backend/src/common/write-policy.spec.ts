@@ -47,7 +47,7 @@ class Probe {
     protocol: 4,
     boardCommands: 3,
     provisioning: 2,
-    directOperations: 2,
+    directOperations: 3,
   } as const;
   readonly direct = jest.fn<
     ReturnType<WritePolicy["direct"]>,
@@ -123,6 +123,7 @@ describe("write policy", () => {
     { ...new Probe().requires, boardCommands: 2 },
     { ...new Probe().requires, provisioning: 1 },
     { ...new Probe().requires, directOperations: 1 },
+    { ...new Probe().requires, directOperations: 2 },
     { ...new Probe().requires, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();

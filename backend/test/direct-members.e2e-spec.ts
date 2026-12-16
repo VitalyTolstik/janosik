@@ -19,10 +19,11 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 3,
     provisioning: 2,
-    directOperations: 2,
+    directOperations: 3,
   } as const;
   readonly calls: DirectIntent[] = [];
   decision: "allow" | "deny" | "error" = "allow";
+  mailDecision: "allow" | "deny" | "error" = "allow";
   async check(): Promise<Decision> {
     return { kind: "allow" };
   }
@@ -35,20 +36,28 @@ class Probe implements WritePolicy {
 
   async direct(port: SqlPort, intent: DirectIntent): Promise<Decision> {
     this.calls.push(intent);
-    if (
-      intent.operation !== "member.invite" &&
-      intent.operation !== "member.update"
-    )
-      return { kind: "allow" };
-    if (intent.operation === "member.invite") {
+    if (intent.operation === "invitation.mail") {
+      await port.query`INSERT INTO "MemberProbe" (operation)
+        SELECT ${intent.operation} WHERE EXISTS (
+          SELECT FROM "NotificationMail" WHERE kind = 'invitation'
+            AND ${intent.boardId} = ANY("boardIds") AND "finishedAt" IS NULL
+        )`;
+    } else if (intent.operation === "member.invite") {
       await port.query`INSERT INTO "MemberProbe" (operation) VALUES (${intent.operation})`;
-    } else {
+    } else if (intent.operation === "member.update") {
       await port.query`INSERT INTO "MemberProbe" (operation)
       SELECT ${intent.operation} FROM "BoardMember"
       WHERE id = ${intent.membershipId} AND "boardId" = ${intent.boardId}`;
-    }
-    if (this.decision === "error") throw new Error("Extension unavailable");
-    return this.decision === "deny"
+    } else return { kind: "allow" };
+    const decision =
+      intent.operation === "invitation.mail" ||
+      (intent.operation === "member.update" &&
+        intent.invitationStaged &&
+        this.decision === "allow")
+        ? this.mailDecision
+        : this.decision;
+    if (decision === "error") throw new Error("Extension unavailable");
+    return decision === "deny"
       ? { kind: "deny", code: "member_denied" }
       : { kind: "allow" };
   }
@@ -131,6 +140,7 @@ beforeEach(async () => {
   await db.$executeRaw`TRUNCATE "MemberProbe"`;
   policy.calls.length = 0;
   policy.decision = "allow";
+  policy.mailDecision = "allow";
 });
 
 afterEach(() => {
@@ -246,6 +256,13 @@ it("masks refused invitations and charges only the winning concurrent invite", a
     expect(await membership()).toBeNull();
   }
   expect(policy.calls).toHaveLength(2);
+  policy.decision = "allow";
+  for (const decision of ["deny", "error"] as const) {
+    policy.mailDecision = decision;
+    expect((await invite(guest.email)).body).toEqual(masked);
+    expect(policy.calls.at(-1)?.operation).toBe("invitation.mail");
+    expect(await membership()).toBeNull();
+  }
   expect(
     await db.activity.count({ where: { boardId, type: "member_invited" } }),
   ).toBe(0);
@@ -257,7 +274,7 @@ it("masks refused invitations and charges only the winning concurrent invite", a
   expect(await committed()).toEqual([]);
   expect(events).not.toHaveBeenCalled();
 
-  policy.decision = "allow";
+  policy.mailDecision = "allow";
   policy.calls.length = 0;
   const replies = await Promise.all([invite(guest.email), invite(guest.email)]);
   expect(replies.map(({ body }) => body)).toEqual([masked, masked]);
@@ -270,9 +287,46 @@ it("masks refused invitations and charges only the winning concurrent invite", a
       previousExpiry: "absent",
       expiresAt: null,
     },
+    {
+      operation: "invitation.mail",
+      actorId: owner.id,
+      apiTokenId: null,
+      boardId,
+      membershipChanged: true,
+    },
   ]);
-  expect(await committed()).toEqual(["member.invite"]);
+  expect(await committed()).toEqual(["member.invite", "invitation.mail"]);
   expect(events).toHaveBeenCalledTimes(1);
+});
+
+it("reports a fresh letter on an identical pending retry only once", async () => {
+  // An invitation can predate verification or outlive a terminal mail error.
+  await db.boardMember.create({
+    data: { boardId, userId: guest.id, invitedById: owner.id, role: "MEMBER" },
+  });
+  const invite = () =>
+    api()
+      .post(members())
+      .set(owner.headers)
+      .send({ email: guest.email.toUpperCase(), role: "MEMBER" })
+      .expect(201);
+  const events = jest.spyOn(app.get(RealtimeService), "publishUser");
+  policy.mailDecision = "deny";
+  const refused = await invite();
+  expect(await committed()).toEqual([]);
+  policy.mailDecision = "allow";
+  expect((await invite()).body).toEqual(refused.body);
+  await invite();
+  const mail = {
+    operation: "invitation.mail",
+    actorId: owner.id,
+    apiTokenId: null,
+    boardId,
+    membershipChanged: false,
+  };
+  expect(policy.calls).toEqual([mail, mail]);
+  expect(await committed()).toEqual(["invitation.mail"]);
+  expect(events).not.toHaveBeenCalled();
 });
 
 it("keeps approval and replay outcomes independent of recipient existence", async () => {
@@ -313,13 +367,25 @@ it("keeps approval and replay outcomes independent of recipient existence", asyn
   }
   policy.decision = "allow";
   const masked = await invite(missing, unused).expect(201);
+  policy.mailDecision = "deny";
+  const denied = await invite(guest.email, approved).expect(201);
+  expect(denied.body).toEqual({ ...masked.body, email: guest.email });
+  expect(await status(approved)).toEqual(unclaimed);
+  expect(await committed()).toEqual([]);
+  policy.mailDecision = "allow";
   const success = await invite(guest.email, approved).expect(201);
   expect(success.body).toEqual({ ...masked.body, email: guest.email });
   expect((await status(unused)).status).toBe("consumed");
   expect((await status(approved)).status).toBe("consumed");
   await invite(missing, unused).expect(409);
   await invite(guest.email, approved).expect(409);
-  expect(await committed()).toEqual(["member.invite"]);
+  expect(await committed()).toEqual(["member.invite", "invitation.mail"]);
+  expect(policy.calls.at(-1)).toMatchObject({
+    operation: "invitation.mail",
+    actorId: owner.id,
+    apiTokenId: agent.id,
+    membershipChanged: true,
+  });
 });
 
 it("counts a changed or revived invitation once and keeps cancellation available", async () => {
@@ -357,27 +423,39 @@ it("counts a changed or revived invitation once and keeps cancellation available
   await patch().expect(409);
   expect((await membership())?.role).toBe("MEMBER");
   policy.decision = "allow";
+  policy.mailDecision = "deny";
+  await patch().expect(409);
+  expect((await membership())?.role).toBe("MEMBER");
+  policy.mailDecision = "allow";
   await patch().expect(200);
   await patch().expect(200);
   expect(await committed()).toEqual([
     "member.invite",
+    "invitation.mail",
     "member.invite",
+    "invitation.mail",
     "member.update",
   ]);
-  expect(policy.calls).toHaveLength(4);
-  expect(policy.calls.slice(0, 2)).toMatchObject([
+  const mail = { operation: "invitation.mail", membershipChanged: true };
+  expect(policy.calls).toMatchObject([
     { operation: "member.invite", previousExpiry: 1, expiresAt: 2 },
+    mail,
     { operation: "member.invite", previousExpiry: 2, expiresAt: null },
+    mail,
+    { operation: "member.update", invitationStaged: true },
+    { operation: "member.update", invitationStaged: true },
+    {
+      operation: "member.update",
+      membershipId: id,
+      previousExpiry: null,
+      state: "pending",
+      invitationStaged: true,
+    },
   ]);
-  expect(policy.calls.at(-1)).toMatchObject({
-    operation: "member.update",
-    membershipId: id,
-    state: "pending",
-  });
   policy.decision = "deny";
   await api().delete(`${members()}/${guest.id}`).set(owner.headers).expect(200);
   expect(await membership()).toBeNull();
-  expect(policy.calls).toHaveLength(4);
+  expect(policy.calls).toHaveLength(7);
 });
 
 it("checks role and approval first and lets an approved agent retry a rolled-back update", async () => {
@@ -412,7 +490,9 @@ it("checks role and approval first and lets an approved agent retry a rolled-bac
     apiTokenId: agent.id,
     boardId,
     membershipId: id,
+    previousExpiry: null,
     state: "accepted",
+    invitationStaged: false,
   };
   expect(policy.calls).toEqual([intent, intent]);
   expect(await committed()).toEqual(["member.update"]);

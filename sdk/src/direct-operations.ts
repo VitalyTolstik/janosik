@@ -37,6 +37,12 @@ type FileChange =
 
 type CollaborationChange =
   | (BoardActor & {
+      /** One newly staged outbox row, never an SMTP retry or deduplicated letter. */
+      readonly operation: "invitation.mail";
+      /** False when an identical pending invitation staged a new letter by itself. */
+      readonly membershipChanged: boolean;
+    })
+  | (BoardActor & {
       /** Reserve before writing. Unknown recipients roll the reservation back. */
       readonly operation: "member.invite";
       /** Unix milliseconds. Null means no expiry. Compare both after taking the usage lock. */
@@ -46,7 +52,11 @@ type CollaborationChange =
   | (BoardActor & {
       readonly operation: "member.update";
       readonly membershipId: string;
+      /** Expiry before the update in Unix milliseconds. Null means no expiry. */
+      readonly previousExpiry?: number | null;
       readonly state: "pending" | "accepted";
+      /** True only when the update staged a fresh invitation email. */
+      readonly invitationStaged?: boolean;
     })
   | (BoardActor & {
       readonly operation:
@@ -100,6 +110,8 @@ type AdministrativeChange =
       readonly actorId: string;
       readonly boardId: string;
       readonly membershipId: string;
+      /** Only on update. Previous expiry in Unix milliseconds, or null for no expiry. */
+      readonly previousExpiry?: number | null;
     }
   | {
       readonly operation: "admin.restore";
