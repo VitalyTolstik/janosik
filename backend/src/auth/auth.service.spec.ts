@@ -253,6 +253,13 @@ describe("AuthService", () => {
       );
       const { passwordHash } = prismaMock.user.create.mock.calls[0][0].data;
       expect(passwordHash.startsWith("$argon2id$")).toBe(true);
+      // Strict PHC readers require memory, time and parallelism in this order.
+      const parameters = (passwordHash as string).split("$")[3].split(",");
+      expect(parameters.map((field) => field.split("=")[0])).toEqual([
+        "m",
+        "t",
+        "p",
+      ]);
       expect(await argon2.verify(passwordHash, "correct horse battery")).toBe(
         true,
       );
