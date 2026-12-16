@@ -160,6 +160,14 @@ export function useWorkspaceNavigation(
   const restoreFocus = useRef(true);
   const origin = useRef<HTMLElement | null>(null);
   const previousKind = previousScope?.screen?.kind;
+  // Escape in search followed immediately by Back may skip rendering the
+  // underlying panel. Its opener still owns focus when both layers close.
+  const restoreBoardAction =
+    previousKind === "board-extension" ||
+    (previousKind === "search" &&
+      from !== undefined &&
+      fromBoard === board?.id &&
+      readSearchUnderlay(from, boardPanelKey)?.panelId === "board-extension");
   useLayoutEffect(() => {
     if (screen) {
       if (!previousKind && document.activeElement instanceof HTMLElement) {
@@ -180,13 +188,12 @@ export function useWorkspaceNavigation(
         !current.closest('[inert], [hidden], [aria-hidden="true"]')
       )
         return;
-      const source =
-        previousKind === "board-extension"
-          ? findWorkspaceFocusTarget([
-              '[data-testid="board-extension-action"]',
-              BOARD_MENU,
-            ])
-          : origin.current;
+      const source = restoreBoardAction
+        ? findWorkspaceFocusTarget([
+            '[data-testid="board-extension-action"]',
+            BOARD_MENU,
+          ])
+        : origin.current;
       const target =
         source?.isConnected &&
         source !== document.body &&
@@ -200,7 +207,7 @@ export function useWorkspaceNavigation(
       target?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(focus);
-  }, [previousKind, location.key, screen]);
+  }, [previousKind, location.key, screen, restoreBoardAction]);
 
   const background = boardWorkspaceParams(params);
   const cleanPath = board ? routes.board(board.id) : routes.home;
