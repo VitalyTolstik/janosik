@@ -21,7 +21,7 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 1,
     provisioning: 1,
-    directOperations: 1,
+    directOperations: 2,
   } as const;
   readonly calls: DirectIntent[] = [];
   deny?: DirectIntent["operation"];

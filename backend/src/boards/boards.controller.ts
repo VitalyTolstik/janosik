@@ -1058,12 +1058,14 @@ export class BoardsController {
         approval !== null,
       ),
     );
-    if (approval !== null) {
+    if (approval !== null && !result.consumeApproval) {
+      await this.approvals.releaseOperation(approval);
+    } else if (approval !== null) {
       await this.approvals.consumeOperation(approval, user.id, principal, {
         operation: "member.invite",
       });
     }
-    return result;
+    return result.response;
   }
 
   @UseGuards(MembershipGuard)

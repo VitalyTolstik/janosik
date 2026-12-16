@@ -3,7 +3,25 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { verifyKit } from "./verify.mjs";
+import { packOps } from "./archive.mjs";
+import { inspectKit, verifyKit } from "./verify.mjs";
+
+test("the packer rejects Janosik API and OAuth tokens without disclosing them", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "kit-markers-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const name = "backend/scripts/admin-cli.cjs";
+  for (const token of [
+    "jnk_" + "-_".repeat(21) + "A",
+    "jnko_1700000000000_" + "Z9_-".repeat(16),
+    "jnko_0_" + "-_".repeat(32),
+  ]) {
+    const archive = await packOps(new Map([[name, Buffer.from(token)]]));
+    await writeFile(join(root, "ops.tar"), archive);
+    await assert.rejects(inspectKit(root, "a".repeat(40)), {
+      message: "Janosik token in " + name,
+    });
+  }
+});
 
 test("rejects extra files, unknown revisions and stale hashes before extracting ops", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "kit-verification-"));

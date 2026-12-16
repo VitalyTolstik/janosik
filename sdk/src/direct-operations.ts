@@ -37,7 +37,14 @@ type FileChange =
 
 type CollaborationChange =
   | (BoardActor & {
-      readonly operation: "member.invite" | "member.update";
+      /** Reserve before writing. Unknown recipients roll the reservation back. */
+      readonly operation: "member.invite";
+      /** Unix milliseconds. Null means no expiry. Compare both after taking the usage lock. */
+      readonly previousExpiry: number | null | "absent";
+      readonly expiresAt: number | null;
+    })
+  | (BoardActor & {
+      readonly operation: "member.update";
       readonly membershipId: string;
       readonly state: "pending" | "accepted";
     })

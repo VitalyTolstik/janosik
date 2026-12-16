@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 1, provisioning: 1, directOperations: 1 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 1, provisioning: 1, directOperations: 2 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 | Method | When the runtime calls it |
 | --- | --- |
@@ -62,7 +62,7 @@ The server reads counts from the transaction's uncommitted rows to account for t
 
 ### Transaction boundaries
 
-The host must keep usage changes in the same transaction. Acquire any required membership locks by sorted user ID before sorted board IDs. Then lock the policy revision, ownership records by stable ID and usage rows by scope and metric in a consistent order. Do not acquire another board lock from a policy. A denial, invalid decision or exception rolls back the policy writes and the refused mutation. Approval consumption also rolls back except for masked invitations, which follow the same rules as an unknown recipient. Events are published only after commit.
+The host must keep usage changes in the same transaction. Acquire any required membership locks by sorted user ID before sorted board IDs. Then lock the policy revision, ownership records by stable ID and usage rows by scope and metric in a consistent order. Do not acquire another board lock from a policy. A denial, invalid decision or exception rolls back the policy writes and the refused mutation. A confirmed rollback releases the approval claim. An uncertain commit keeps the claim reserved. Events are published only after commit.
 
 Use the tagged `port.query` method to bind values on the current transaction. Await every query before returning. Each call gets its own port, which expires when that method returns. The port provides no commit, rollback, event publishing or raw client access. An extension executes in the server process with its database privileges. Only install trusted code.
 
@@ -73,11 +73,13 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 | Area | How to account for a change |
 | --- | --- |
 | Comments and shares | Charge only a new resource. Read the resulting rows to distinguish edits and restores. Link revocation remains available if a policy fails. Count active shares from live rows. |
-| Memberships | Count pending and accepted seats together. Accepting an invitation consumes the reserved seat. An invitation refusal rolls back the seat, notification and policy writes. The masked response and any one-use approval consumption match an unknown recipient so the outcome cannot disclose registration. |
+| Memberships | Count active pending and accepted seats together. For `member.invite`, lock usage and compare `previousExpiry` and `expiresAt` at the same instant as the seat count. Subtract the old active seat and add the requested active seat. An absent row contributes zero and a null expiry is permanent. An identical pending retry skips reservation. Accepting uses the reserved seat. A confirmed refusal releases the approval. A permitted attempt spends it even for an unknown recipient, whose provisional seat and policy writes roll back. Both paths return a masked response. |
 | Tokens and sessions | Count active resources from the transaction. A heartbeat can reactivate a stale session. Pausing an existing key does not create a new key. |
 | Attachments and exports | Separate upload from processing an existing file. Only a winning publication can finalize a job. An export that fails must release any reservation without replacing a previous result. |
 | Administration | Recheck the relevant board and affected rows on a delegated change. Distinguish the administrator from the account whose usage changes. |
 
 Never refuse a release because an account is over capacity. Derive remaining capacity from live rows, including after security revocation, voluntary departure, erasure and retention sweeps. These housekeeping and safety paths can run independently of the policy. Claims and run reverts already pass through the command contract. The operation inventory in the backend tests records the coordinator or exemption for each handler and worker.
+
+If the policy refuses `attachment.process`, the worker discards the candidate and leaves the job pending. Recovery can retry on a subsequent sweep after 5, 15, 30 and then 60 minutes per consecutive refusal. A longer `retryAfter` in seconds takes precedence. Each process keeps separate delays for preview and transcode. Restarting clears those delays. The database transaction checks the policy again and publishes only the winning result.
 
 Extended mode disables demo creation, execution and cleanup, including previously queued runs.

@@ -94,6 +94,9 @@ import type { UpdateMemberDto } from "./dto/update-member.dto";
 /** A refused invitation must roll back before its outcome is masked. */
 class InvitationPolicyFailure extends Error {}
 
+/** Undo a provisional seat without disclosing whether the recipient exists. */
+class NoInvitationRecipient extends Error {}
+
 /**
  * Import timeout (TASK-149, B16). An interactive Prisma transaction defaults to
  * 5 s; a large envelope (several boards × 2400 cards) hits that and rolls back
@@ -1717,7 +1720,7 @@ export class BoardsService {
     attribution: RequestAttribution = HUMAN_ATTRIBUTION,
     principal?: AuthPrincipal,
     approvalApplied = false,
-  ): Promise<BoardMemberDto> {
+  ): Promise<{ response: BoardMemberDto; consumeApproval: boolean }> {
     const email = dto.email.trim().toLowerCase();
     const expiresAt = this.resolveExpiresAt(dto.role, dto.expiresAt, null);
     const masked: BoardMemberDto = {
@@ -1744,41 +1747,56 @@ export class BoardsService {
       .run(
         boardId,
         async (tx) => {
-          // Even unknown addresses pass the same locked membership, token
-          // and approval checks. Only actual row changes reach the policy.
-          if (!target) return undefined;
-          const user = await tx.user.findFirst({
-            where: {
-              id: target.id,
-              email: { equals: email, mode: "insensitive" },
-            },
-            select: {
-              id: true,
-              email: true,
-              emailVerifiedAt: true,
-              disabledAt: true,
-              locale: true,
-            },
-          });
-          if (!user) return undefined;
+          const reserve = async (previous?: { expiresAt: Date | null }) => {
+            try {
+              await this.policy?.direct(tx, {
+                operation: "member.invite",
+                actorId,
+                apiTokenId: attribution.apiTokenId,
+                boardId,
+                previousExpiry: previous
+                  ? (previous.expiresAt?.getTime() ?? null)
+                  : "absent",
+                expiresAt: expiresAt?.getTime() ?? null,
+              });
+            } catch {
+              throw new InvitationPolicyFailure();
+            }
+          };
+          const user =
+            target &&
+            (await tx.user.findFirst({
+              where: {
+                id: target.id,
+                email: { equals: email, mode: "insensitive" },
+              },
+              select: {
+                id: true,
+                email: true,
+                emailVerifiedAt: true,
+                disabledAt: true,
+                locale: true,
+              },
+            }));
+          if (!user) {
+            await reserve();
+            throw new NoInvitationRecipient();
+          }
           const canNotify =
             user.emailVerifiedAt !== null && user.disabledAt === null;
           // INBOX-10: every branch that leaves a pending invitation stages
           // the transactional letter in the same transaction. The helper is
           // a no-op for an unknown/unverified/disabled account, so the
           // invite response stays non-enumerating.
-          const stage = async (
-            invitation: {
-              id: string;
-              boardId: string;
-              userId: string;
-              role: Role;
-              expiresAt: Date | null;
-              board: { title: string };
-              invitedBy: { displayName: string | null; email: string } | null;
-            },
-            change: "invite" | "retry",
-          ) => {
+          const stage = async (invitation: {
+            id: string;
+            boardId: string;
+            userId: string;
+            role: Role;
+            expiresAt: Date | null;
+            board: { title: string };
+            invitedBy: { displayName: string | null; email: string } | null;
+          }) => {
             if (canNotify) {
               noteMembership(invitation, true);
               await stageInvitationMail(tx, {
@@ -1787,21 +1805,6 @@ export class BoardsService {
                 inviter: invitation.invitedBy,
                 recipient: user,
               });
-            }
-            if (change === "retry") return;
-            try {
-              await this.policy?.direct(tx, {
-                operation: "member.invite",
-                actorId,
-                apiTokenId: attribution.apiTokenId,
-                boardId,
-                membershipId: invitation.id,
-                state: "pending",
-              });
-            } catch {
-              // A distinct response for a refusal or a host failure would
-              // disclose that this address belongs to an existing account.
-              throw new InvitationPolicyFailure();
             }
           };
           const existing = await tx.boardMember.findUnique({
@@ -1824,6 +1827,7 @@ export class BoardsService {
                 noteMembership(existing);
                 throw new ConflictException("User is already a board member");
               }
+              await reserve(existing);
               const revived = await tx.boardMember.update({
                 where: { id: existing.id },
                 data: {
@@ -1854,7 +1858,7 @@ export class BoardsService {
                   },
                 },
               });
-              await stage(revived, "invite");
+              await stage(revived);
               return { created: null, canNotify };
             }
             if (existing.acceptedAt === null) {
@@ -1875,6 +1879,7 @@ export class BoardsService {
                 (existing.expiresAt?.getTime() ?? null);
               // A retry with the same past expiry cannot revive the invite.
               if (roleChanged || ttlChanged) {
+                await reserve(existing);
                 const revived = await tx.boardMember.update({
                   where: { id: existing.id },
                   data: { role: dto.role, expiresAt, invitedById: actorId },
@@ -1883,18 +1888,19 @@ export class BoardsService {
                     invitedBy: { select: { displayName: true, email: true } },
                   },
                 });
-                await stage(revived, "invite");
+                await stage(revived);
               } else if (!expired) {
                 // A truly identical repeat is not a new invitation, but it is
                 // still a retry: `skipDuplicates` keeps an already-staged (or
                 // already-sent) letter from being created twice, and revives
                 // the letter if the first invite predated verification.
-                await stage(existing, "retry");
+                await stage(existing);
               }
               return { created: null, canNotify };
             }
             throw new ConflictException("User is already a board member");
           }
+          await reserve();
           const created = await tx.boardMember.create({
             data: {
               boardId,
@@ -1926,7 +1932,7 @@ export class BoardsService {
               },
             },
           });
-          await stage(created, "invite");
+          await stage(created);
           return { created, canNotify };
         },
         pauseGateFor(principal, attribution.agentSessionId, {
@@ -1936,7 +1942,11 @@ export class BoardsService {
         { lockUserIds: target ? [actorId, target.id] : [actorId] },
       )
       .catch((error: unknown) => {
-        if (error instanceof InvitationPolicyFailure) return undefined;
+        if (isGuaranteedRollback(error)) {
+          if (error instanceof InvitationPolicyFailure)
+            return "refused" as const;
+          if (error instanceof NoInvitationRecipient) return "unused" as const;
+        }
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
           error.code === "P2002"
@@ -1948,8 +1958,10 @@ export class BoardsService {
         }
         throw error;
       });
-    // Keep approval consumption identical to an unknown recipient, too.
-    if (result === undefined) return masked;
+    // A permitted attempt spends its approval even when the reservation
+    // rolled back for a missing recipient. Replays must look identical too.
+    if (typeof result === "string")
+      return { response: masked, consumeApproval: result === "unused" };
     // INBOX-09: only a newly created pending row reaches the invitee's
     // personal stream. A revive/update of an existing pending invite keeps
     // the same feed row and is reconciled by the normal list/poll refresh; a
@@ -1975,7 +1987,7 @@ export class BoardsService {
     // Wake the durable dispatcher right after the commit so the letter does
     // not wait for the periodic pass. Harmless when no row was staged.
     if (canNotify) void this.delivery.kick();
-    return masked;
+    return { response: masked, consumeApproval: true };
   }
 
   /**
