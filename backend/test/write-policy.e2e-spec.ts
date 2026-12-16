@@ -23,7 +23,7 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 4,
     provisioning: 2,
-    directOperations: 5,
+    directOperations: 6,
   } as const;
   async direct(): Promise<Decision> {
     return { kind: "allow" };

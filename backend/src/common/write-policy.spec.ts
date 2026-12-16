@@ -48,7 +48,7 @@ class Probe {
     protocol: 4,
     boardCommands: 4,
     provisioning: 2,
-    directOperations: 5,
+    directOperations: 6,
   } as const;
   readonly direct = jest.fn<
     ReturnType<WritePolicy["direct"]>,

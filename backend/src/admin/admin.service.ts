@@ -640,13 +640,18 @@ export class AdminService {
     if (!user) {
       throw new NotFoundException("User not found");
     }
-    const tokens = await this.prisma.apiToken.findMany({
-      where: { userId, revokedAt: null },
-      select: { id: true },
-    });
-    const revoked = await this.prisma.apiToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const { tokens, revoked } = await this.prisma.$transaction(async (tx) => {
+      // Include a replacement committed while this operation was waiting.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
+      const tokens = await tx.apiToken.findMany({
+        where: { userId, revokedAt: null },
+        select: { id: true },
+      });
+      const revoked = await tx.apiToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return { tokens, revoked };
     });
     this.realtime.publishInvalidation({ kind: "pat" });
     for (const token of tokens) noteEntity("token", token.id, "target");

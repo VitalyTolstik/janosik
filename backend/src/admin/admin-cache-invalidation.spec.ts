@@ -23,7 +23,12 @@ describe("AdminService PAT cache invalidation (TASK-200.5)", () => {
     };
     const realtime = { publishInvalidation: jest.fn() };
     return {
-      prisma,
+      prisma: {
+        ...prisma,
+        $transaction: jest.fn((work: (tx: object) => Promise<unknown>) =>
+          work({ ...prisma, $queryRaw: jest.fn() }),
+        ),
+      },
       realtime,
       audit: jest.fn(),
       securityAudit: { record: jest.fn() },

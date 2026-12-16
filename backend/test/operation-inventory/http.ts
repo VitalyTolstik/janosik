@@ -206,7 +206,7 @@ export const httpReviews = [
       ),
       "deleteAccount",
     ],
-    [POST, token, "createToken"],
+    [POST, token, "createToken", "replaceToken"],
     [POST, safety, "pauseToken", "resumeToken"],
     [PATCH, token, "updateToken"],
     [DELETE, safety, "revokeToken", "deleteRevokedToken"],

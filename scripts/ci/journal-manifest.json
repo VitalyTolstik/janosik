@@ -228,6 +228,7 @@
     "POST users/me/notifications/read-all": "inbox.post",
     "POST users/me/tokens": "tokens.post",
     "POST users/me/tokens/:id/pause": "tokens.post",
+    "POST users/me/tokens/:id/replace": "tokens.post",
     "POST users/me/tokens/:id/resume": "tokens.post",
     "PUT admin/email-settings": "admin.mail.put",
     "PUT admin/email-templates/:key": "admin.mail.put",

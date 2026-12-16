@@ -40,7 +40,7 @@ export const RequireFreshApiToken = () => SetMetadata(FRESH_API_TOKEN, true);
 const PAT_SESSION_ONLY_PATHS = [
   /\/boards\/[^/]+\/agents\/(?:pause|resume)\/?$/,
   /\/boards\/[^/]+\/agent-sessions\/[^/]+\/(?:pause|resume)\/?$/,
-  /\/users\/me\/tokens\/[^/]+\/(?:pause|resume)\/?$/,
+  /\/users\/me\/tokens\/[^/]+\/(?:pause|resume|replace)\/?$/,
   /\/agents\/(?:pause-all|resume-all)\/?$/,
 ];
 

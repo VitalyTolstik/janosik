@@ -768,7 +768,12 @@ describe("ApiTokenService", () => {
         stopAllPausedAt: null,
       });
       expect(prismaMock.apiToken.updateMany).toHaveBeenCalledWith({
-        where: { id: "token-1", userId: "user-1", individualPausedAt: null },
+        where: {
+          id: "token-1",
+          userId: "user-1",
+          revokedAt: null,
+          individualPausedAt: null,
+        },
         data: {
           individualPausedAt: expect.any(Date),
           individualPausedBy: "user-1",
@@ -787,6 +792,7 @@ describe("ApiTokenService", () => {
         where: {
           id: "token-1",
           userId: "user-1",
+          revokedAt: null,
           individualPausedAt: { not: null },
         },
         data: {

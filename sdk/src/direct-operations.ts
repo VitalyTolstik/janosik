@@ -109,7 +109,14 @@ type CollaborationChange =
 
 type AgentChange =
   | {
-      readonly operation: "token.create" | "token.update";
+      readonly operation: "token.create";
+      readonly actorId: string;
+      readonly tokenId: string;
+      /** Present when this transaction revoked an active key it replaced. */
+      readonly replacedTokenId?: string;
+    }
+  | {
+      readonly operation: "token.update";
       readonly actorId: string;
       readonly tokenId: string;
     }
