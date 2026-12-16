@@ -81,6 +81,8 @@ import type {
   CommandResponse,
 } from "@janosik/shared";
 import { ApiError, apiBaseUrl } from "@/api/client";
+import type { AdminExtensionRequest } from "@/extensions/contract";
+import { isExtensionKey } from "@/extensions/slots";
 
 function journalParams(query: JournalQuery | JournalHistoryQuery) {
   const params = new URLSearchParams();
@@ -168,18 +170,21 @@ export interface AdminListParams extends AdminFilters {
   offset?: number;
 }
 
+type MasterIdentity = Pick<AdminUserDto, "id" | "role">;
+
 interface RequestInitLike {
   operation?: object;
   method?: string;
   body?: unknown;
   auth?: boolean;
+  expectedMaster?: MasterIdentity;
   /** Keep the request alive through a page unload (board commands). */
   keepalive?: boolean;
   signal?: AbortSignal;
 }
 
 export class AdminApiClient {
-  private accessToken: string | null = null;
+  private session: (MasterIdentity & { accessToken: string }) | null = null;
   private refreshPromise: Promise<AdminAuthResponseDto | null> | null = null;
   onAuthLost: (() => void) | null = null;
   onAuthRefreshed: ((admin: AdminUserDto) => void) | null = null;
@@ -192,11 +197,15 @@ export class AdminApiClient {
   ) {}
 
   getAccessToken(): string | null {
-    return this.accessToken;
+    return this.session?.accessToken ?? null;
   }
 
   clearAccessToken(): void {
-    this.accessToken = null;
+    this.session = null;
+  }
+
+  private applySession({ accessToken, admin }: AdminAuthResponseDto): void {
+    this.session = { accessToken, id: admin.id, role: admin.role };
   }
 
   async login(
@@ -212,7 +221,7 @@ export class AdminApiClient {
         auth: false,
       },
     );
-    this.accessToken = response.accessToken;
+    this.applySession(response);
     return response;
   }
 
@@ -224,12 +233,22 @@ export class AdminApiClient {
         auth: false,
       });
     } finally {
-      this.accessToken = null;
+      this.clearAccessToken();
     }
   }
 
-  me(signal?: AbortSignal): Promise<AdminUserDto> {
-    return this.request<AdminUserDto>("/admin/auth/me", { signal });
+  async me(signal?: AbortSignal): Promise<AdminUserDto> {
+    const session = this.session;
+    const admin = await this.request<AdminUserDto>("/admin/auth/me", {
+      signal,
+    });
+    // A focus check can discover a role change without issuing a new token.
+    if (session && session === this.session) {
+      if (session.id !== admin.id) this.clearAccessToken();
+      else if (session.role !== admin.role)
+        this.session = { ...session, role: admin.role };
+    }
+    return admin;
   }
 
   /** Download an attachment blob for support analysis (admin guard). */
@@ -262,7 +281,7 @@ export class AdminApiClient {
         "/admin/auth/refresh",
         { method: "POST", body: {}, auth: false, signal, operation },
       );
-      this.accessToken = response.accessToken;
+      this.applySession(response);
       return response;
     } catch (error) {
       // QA-A3: only an explicit "no session" answer logs the master out.
@@ -273,7 +292,7 @@ export class AdminApiClient {
         error instanceof ApiError &&
         (error.status === 401 || error.status === 403)
       ) {
-        this.accessToken = null;
+        this.clearAccessToken();
         return null;
       }
       throw error;
@@ -282,6 +301,31 @@ export class AdminApiClient {
 
   metrics(): Promise<AdminMetricsDto> {
     return this.request<AdminMetricsDto>("/admin/metrics");
+  }
+
+  async requestExtension(
+    key: `x-${string}`,
+    input: AdminExtensionRequest,
+    { id, role }: MasterIdentity,
+  ): Promise<unknown> {
+    const { method, path, body } = input;
+    if (
+      !isExtensionKey(key) ||
+      typeof path !== "string" ||
+      !/^[a-z0-9][a-z0-9-]*$/.test(path) ||
+      (method !== "GET" && method !== "PUT") ||
+      (method === "GET" && body !== undefined) ||
+      Object.keys(input).some(
+        (field) => field !== "method" && field !== "path" && field !== "body",
+      )
+    ) {
+      throw new TypeError("Invalid admin extension request");
+    }
+    return this.request(`/admin/extensions/${key}/${path}`, {
+      method,
+      body,
+      expectedMaster: { id, role },
+    });
   }
 
   // ------------------------------------------------- admin v2 (TASK-48)
@@ -942,8 +986,8 @@ export class AdminApiClient {
   private async downloadBlob(path: string): Promise<Blob> {
     const base = this.options.baseUrl ?? apiBaseUrl();
     const headers: Record<string, string> = {};
-    if (this.accessToken !== null)
-      headers.Authorization = `Bearer ${this.accessToken}`;
+    if (this.session)
+      headers.Authorization = `Bearer ${this.session.accessToken}`;
     const fetchImpl = this.options.fetchImpl ?? fetch;
     const response = await clientFetch(
       `${base}${path}`,
@@ -1084,7 +1128,7 @@ export class AdminApiClient {
           this.onAuthRefreshed?.(restored.admin);
           return this.attempt<T>(path, init);
         }
-        this.accessToken = null;
+        this.clearAccessToken();
         this.onAuthLost?.();
       }
       throw error;
@@ -1092,11 +1136,21 @@ export class AdminApiClient {
   }
 
   private async attempt<T>(path: string, init: RequestInitLike): Promise<T> {
+    // Check both the initial send and the retry after a shared refresh.
+    const { expectedMaster } = init;
+    const session = this.session;
+    if (
+      expectedMaster &&
+      (!session ||
+        session.id !== expectedMaster.id ||
+        session.role !== expectedMaster.role)
+    )
+      throw new ApiError(403, null);
     const base = this.options.baseUrl ?? apiBaseUrl();
     const headers: Record<string, string> = {};
     if (init.body !== undefined) headers["Content-Type"] = "application/json";
-    if (init.auth !== false && this.accessToken !== null) {
-      headers.Authorization = `Bearer ${this.accessToken}`;
+    if (init.auth !== false && session) {
+      headers.Authorization = `Bearer ${session.accessToken}`;
     }
 
     const fetchImpl = this.options.fetchImpl ?? fetch;
