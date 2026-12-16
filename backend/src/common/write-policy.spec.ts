@@ -47,7 +47,7 @@ class Probe {
     protocol: 4,
     boardCommands: 3,
     provisioning: 2,
-    directOperations: 3,
+    directOperations: 4,
   } as const;
   readonly direct = jest.fn<
     ReturnType<WritePolicy["direct"]>,
@@ -124,6 +124,7 @@ describe("write policy", () => {
     { ...new Probe().requires, provisioning: 1 },
     { ...new Probe().requires, directOperations: 1 },
     { ...new Probe().requires, directOperations: 2 },
+    { ...new Probe().requires, directOperations: 3 },
     { ...new Probe().requires, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();
@@ -207,6 +208,27 @@ describe("write policy", () => {
       status: 413,
       retryAfter: 1,
     });
+    await expect(gate.check(tx, intent)).rejects.toThrow(
+      "Invalid policy decision",
+    );
+  });
+
+  it("rejects a retry delay on a 403 decision", async () => {
+    const probe = new Probe();
+    const gate = new PolicyGate(probe);
+    const refusal = {
+      kind: "deny",
+      code: "feature_disabled",
+      status: 403,
+    } as const;
+    probe.check.mockResolvedValueOnce(refusal);
+    await expect(gate.check(tx, intent)).rejects.toMatchObject({
+      status: 403,
+      name: WritePolicyDenied.name,
+      response: { code: "feature_disabled", retryable: false },
+    });
+    // @ts-expect-error Waiting does not enable a forbidden feature.
+    probe.check.mockResolvedValueOnce({ ...refusal, retryAfter: 1 });
     await expect(gate.check(tx, intent)).rejects.toThrow(
       "Invalid policy decision",
     );

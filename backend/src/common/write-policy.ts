@@ -15,7 +15,7 @@ import { withSqlPort } from "./transaction-bridge";
 export class WritePolicyDenied extends HttpException {
   constructor(
     body: string | Record<string, unknown> = "Conflict",
-    status: 409 | 413 | 429 = 409,
+    status: 403 | 409 | 413 | 429 = 409,
   ) {
     super(body, status);
   }
@@ -27,7 +27,7 @@ export class PolicyGate {
       policy?.requires?.protocol !== 4 ||
       policy.requires.boardCommands !== 3 ||
       policy.requires.provisioning !== 2 ||
-      policy.requires.directOperations !== 3 ||
+      policy.requires.directOperations !== 4 ||
       Object.keys(policy.requires).some(
         (key) =>
           ![
@@ -93,9 +93,11 @@ export class PolicyGate {
       typeof decision.code !== "string" ||
       !decision.code.trim() ||
       (decision.status !== undefined &&
+        decision.status !== 403 &&
         decision.status !== 413 &&
         decision.status !== 429) ||
-      (decision.status === 413 && decision.retryAfter !== undefined) ||
+      ((decision.status === 403 || decision.status === 413) &&
+        decision.retryAfter !== undefined) ||
       (decision.status === 429 && !decision.retryAfter) ||
       (decision.retryAfter !== undefined &&
         (!Number.isSafeInteger(decision.retryAfter) || decision.retryAfter < 0))

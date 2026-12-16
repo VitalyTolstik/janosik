@@ -98,6 +98,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     limit: number,
     blockDuration: number,
     throttlerName: string,
+    fallback: ThrottlerStorage = this.fallback,
   ): Promise<{
     totalHits: number;
     timeToExpire: number;
@@ -120,13 +121,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       this.noteState(false, started);
     } catch {
       this.noteState(true, started);
-      return this.fallback.increment(
-        key,
-        ttl,
-        limit,
-        blockDuration,
-        throttlerName,
-      );
+      return fallback.increment(key, ttl, limit, blockDuration, throttlerName);
     }
     const [hits, ttlMs, blocked, blockMs] = reply;
     return {

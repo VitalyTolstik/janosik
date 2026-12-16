@@ -40,6 +40,7 @@ import { RealtimeFlagGuard } from "@/realtime/realtime-flag.guard";
 import { CurrentShare } from "./current-share.decorator";
 import { ShareAccessGuard } from "./share-access.guard";
 import { ShareThrottlerGuard } from "./share-throttler.guard";
+import { ShareTrafficGuard } from "./share-traffic.guard";
 import { ShareService } from "./share.service";
 import { stripPrivateReferences } from "./private-reference";
 
@@ -305,7 +306,7 @@ export function sanitizePublicFrame(
  * `X-Robots-Tag: noindex` — a share is "only by link".
  */
 @Controller("share")
-@UseGuards(ShareThrottlerGuard)
+@UseGuards(ShareTrafficGuard, ShareThrottlerGuard)
 export class ShareController {
   private readonly logger = new Logger(ShareController.name);
   // Public and member projections must never share sequence-keyed bytes.
@@ -501,7 +502,9 @@ export class ShareController {
   ): Promise<void> {
     const png = await this.shares.ogImage(share);
     res.setHeader("Content-Type", "image/png");
-    res.setHeader("Cache-Control", "public, max-age=300");
+    if (!res.hasHeader("Cache-Control")) {
+      res.setHeader("Cache-Control", "public, max-age=300");
+    }
     res.send(png);
   }
 

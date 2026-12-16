@@ -11,6 +11,7 @@ import { RealtimeModule } from "@/realtime/realtime.module";
 import { BoardSharesController } from "./board-shares.controller";
 import { ShareAccessGuard } from "./share-access.guard";
 import { ShareThrottlerGuard } from "./share-throttler.guard";
+import { ShareTrafficGuard } from "./share-traffic.guard";
 import { ShareController } from "./share.controller";
 import { ShareService } from "./share.service";
 
@@ -34,6 +35,7 @@ import { ShareService } from "./share.service";
   providers: [
     ShareService,
     ShareAccessGuard,
+    ShareTrafficGuard,
     ShareThrottlerGuard,
     RealtimeFlagGuard,
     MembershipGuard,

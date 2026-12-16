@@ -433,6 +433,14 @@ export const env = cleanEnv(process.env, {
     default: 365,
     example: "365",
   }),
+  SHARE_INSTANCE_RATE_LIMIT: budgetInt(Number.MAX_SAFE_INTEGER)({
+    desc: "Requests per minute across all public shares (0 = disabled)",
+    default: 0,
+  }),
+  SHARE_SOURCE_RATE_LIMIT: budgetInt(Number.MAX_SAFE_INTEGER)({
+    desc: "Requests per minute per client IP across public shares (0 = disabled)",
+    default: 0,
+  }),
   // Per-token budget of the public share contour (requests/min). Keys by the
   // share token, not the IP, so one hammered link is bounded regardless of
   // how many readers hit it. The OG preview is heavier, hence a tighter one.
