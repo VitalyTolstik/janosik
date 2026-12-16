@@ -36,9 +36,9 @@
              M548 250h16q15 0 15 15v24q0 15 15 15h28m-7-6 7 6-7 6" stroke="#627d9f"/>
   </g>
   <g text-anchor="middle" font-size="16" font-weight="600">
-    <text x="271" y="76" fill="#1672d9">Edits</text>
-    <text x="271" y="130" fill="#037f74">SSE</text>
-    <text x="271" y="264" fill="#7852d1">Edits</text>
+    <text x="271" y="76" fill="#105bb8">Edits</text>
+    <text x="271" y="130" fill="#00685f">SSE</text>
+    <text x="271" y="264" fill="#6743bd">Edits</text>
   </g>
 
   <!-- Clients -->
