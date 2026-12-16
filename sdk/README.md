@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 3, provisioning: 2, directOperations: 2 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 3, provisioning: 2, directOperations: 3 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 `ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
@@ -84,6 +84,10 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 | Tokens and sessions | Count active resources from the transaction. A heartbeat can reactivate a stale session. Pausing an existing key does not create a new key. |
 | Attachments and exports | Separate upload from processing an existing file. Only a winning publication can finalize a job. An export that fails must release any reservation without replacing a previous result. |
 | Administration | Recheck the relevant board and affected rows on a delegated change. Distinguish the administrator from the account whose usage changes. |
+
+`member.update` and `admin.member.update` run after the membership is written. Read the new expiry by `membershipId` and compare it with `previousExpiry` (Unix milliseconds, or null for a permanent seat). Earlier runtimes may omit this field. `admin.member.add` also runs after the write and has no previous seat.
+
+`invitation.mail` runs in the same transaction only when a new invitation enters the mail queue. With `membershipChanged: true`, `member.invite` or `member.update` already covered the change. With `false`, an identical pending invitation queued a fresh letter without reserving another seat. Duplicate queue entries and SMTP retries emit no event. Check sender capacity at reservation even for unknown addresses, then charge delivery only on `invitation.mail`. A refusal rolls back the transaction. POST keeps its masked response and PATCH reports the refusal.
 
 Comment operations report `characters` in Unicode code points of the stored text, including Markdown. For `comment.update`, `previousCharacters` counts the text read under the board lock immediately before this edit. `textChanged` distinguishes a text replacement from a kind-only edit. A no-op skips the policy. Earlier runtimes may omit these two fields. Neither body is sent to the policy.
 

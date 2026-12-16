@@ -3,5 +3,5 @@ export const capabilities = Object.freeze({
   protocol: 4,
   boardCommands: 3,
   provisioning: 2,
-  directOperations: 2,
+  directOperations: 3,
 } as const);

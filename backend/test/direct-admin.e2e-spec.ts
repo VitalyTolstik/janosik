@@ -21,7 +21,7 @@ class Probe implements WritePolicy {
     protocol: 4,
     boardCommands: 3,
     provisioning: 2,
-    directOperations: 2,
+    directOperations: 3,
   } as const;
   readonly writes: DirectIntent[] = [];
   readonly commands: ValidatedIntent[] = [];
@@ -212,6 +212,7 @@ it("checks acceptance, promotion and expiry extension, but leaves reductions and
       actorId,
       boardId,
       membershipId: id,
+      previousExpiry: expiresAt.getTime(),
     }),
   );
 });
@@ -235,7 +236,13 @@ it("rolls back both sides of an owner transfer", async () => {
     }),
   ).toEqual([{ userId: ownerId }]);
   expect(policy.writes).toEqual([
-    { operation: "admin.member.update", actorId, boardId, membershipId: id },
+    {
+      operation: "admin.member.update",
+      actorId,
+      boardId,
+      membershipId: id,
+      previousExpiry: null,
+    },
   ]);
 });
 

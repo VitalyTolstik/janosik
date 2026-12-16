@@ -56,6 +56,20 @@ describe("invitationMailId (INBOX-10)", () => {
 });
 
 describe("invitation letter staging (INBOX-10)", () => {
+  it("reports no new letter when the outbox already holds this identity", async () => {
+    const { tx, createMany } = txMock();
+    createMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      stageInvitationMail(tx, {
+        invitation,
+        boardTitle: "Launch",
+        inviter: null,
+        recipient,
+      }),
+    ).resolves.toBeNull();
+    expect(createMany).toHaveBeenCalledTimes(1);
+  });
+
   it("skips an unverified account without touching the outbox", async () => {
     const { tx, deleteMany, createMany } = txMock();
     await expect(

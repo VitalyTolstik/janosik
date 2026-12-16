@@ -78,6 +78,7 @@ function inviterLabel(
  * A changed invitation supersedes older *pending* letters for the same
  * board/account (different identity); the identical id is skipped by the
  * unique outbox key instead of being cancelled and re-created.
+ * Return the id only when this transaction inserted a new letter.
  */
 export async function stageInvitationMail(
   tx: Prisma.TransactionClient,
@@ -120,7 +121,7 @@ export async function stageInvitationMail(
       id: { not: id },
     },
   });
-  await tx.notificationMail.createMany({
+  const { count } = await tx.notificationMail.createMany({
     data: [
       {
         id,
@@ -133,7 +134,7 @@ export async function stageInvitationMail(
     ],
     skipDuplicates: true,
   });
-  return id;
+  return count === 1 ? id : null;
 }
 
 /**
