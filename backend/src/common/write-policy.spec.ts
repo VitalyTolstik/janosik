@@ -1,8 +1,11 @@
 import { Test } from "@nestjs/testing";
-import { ConflictException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { SqlPort, ValidatedIntent, WritePolicy } from "@janosik/sdk";
-import { PolicyGate, WritePolicyModule } from "./write-policy";
+import {
+  PolicyGate,
+  WritePolicyDenied,
+  WritePolicyModule,
+} from "./write-policy";
 
 const before = {
   cards: 99,
@@ -14,6 +17,8 @@ const before = {
 };
 const after = { ...before, cards: 100 };
 const intent: ValidatedIntent = {
+  adminId: null,
+  initialBatch: false,
   actorType: "human",
   boardId: "board",
   actorId: "member",
@@ -24,6 +29,7 @@ const intent: ValidatedIntent = {
       operation: "ADD_CARD",
       requestHash: "digest",
       changed: true,
+      releasesClaim: false,
       before,
       after,
     },
@@ -38,8 +44,8 @@ const intent: ValidatedIntent = {
 class Probe {
   readonly requires = {
     protocol: 4,
-    boardCommands: 1,
-    provisioning: 1,
+    boardCommands: 2,
+    provisioning: 2,
     directOperations: 2,
   } as const;
   readonly direct = jest.fn<
@@ -112,8 +118,8 @@ describe("write policy", () => {
     { protocol: 2, boardCommands: 1 },
     { protocol: 3, boardCommands: 1, provisioning: 1 },
     { protocol: 4, boardCommands: 1, provisioning: 1 },
-    { ...new Probe().requires, boardCommands: 2 },
-    { ...new Probe().requires, provisioning: 2 },
+    { ...new Probe().requires, boardCommands: 1 },
+    { ...new Probe().requires, provisioning: 1 },
     { ...new Probe().requires, directOperations: 1 },
     { ...new Probe().requires, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
@@ -152,10 +158,55 @@ describe("write policy", () => {
       await expect(port.query`SELECT 1; ROLLBACK`).rejects.toThrow("single");
       return { kind: "deny", code: "probe_denied" };
     });
-    await expect(
-      new PolicyGate(probe).check(tx, intent),
-    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(new PolicyGate(probe).check(tx, intent)).rejects.toMatchObject(
+      { status: 409, name: WritePolicyDenied.name },
+    );
     expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("preserves temporary and permanent policy responses", async () => {
+    const probe = new Probe();
+    const gate = new PolicyGate(probe);
+    probe.check.mockResolvedValueOnce({
+      kind: "deny",
+      code: "busy",
+      status: 429,
+      retryAfter: 12,
+    });
+    await expect(gate.check(tx, intent)).rejects.toMatchObject({
+      status: 429,
+      name: WritePolicyDenied.name,
+      response: { code: "busy", retryable: true, retryAfter: 12 },
+    });
+    probe.check.mockResolvedValueOnce({
+      kind: "deny",
+      code: "large",
+      status: 413,
+    });
+    await expect(gate.check(tx, intent)).rejects.toMatchObject({
+      status: 413,
+      name: WritePolicyDenied.name,
+      response: { code: "large", retryable: false },
+    });
+    // @ts-expect-error A JavaScript policy may omit a required delay.
+    probe.check.mockResolvedValueOnce({
+      kind: "deny",
+      code: "busy",
+      status: 429,
+    });
+    await expect(gate.check(tx, intent)).rejects.toThrow(
+      "Invalid policy decision",
+    );
+    // @ts-expect-error An oversized request cannot be retried after a delay.
+    probe.check.mockResolvedValueOnce({
+      kind: "deny",
+      code: "large",
+      status: 413,
+      retryAfter: 1,
+    });
+    await expect(gate.check(tx, intent)).rejects.toThrow(
+      "Invalid policy decision",
+    );
   });
 
   it("propagates failure and closes the port even on rejection", async () => {

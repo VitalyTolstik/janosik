@@ -1051,7 +1051,7 @@ export class AdminService {
     if (!board) {
       throw new NotFoundException("Board not found");
     }
-    await this.commandAsOwner(boardId, {
+    await this.commandAsOwner(boardId, admin.id, {
       type: archived ? "ARCHIVE_BOARD" : "UNARCHIVE_BOARD",
     });
     await this.audit(
@@ -1136,6 +1136,7 @@ export class AdminService {
       },
       {
         actorType: "admin",
+        adminId: admin.id,
         beforeApplyFresh: async (tx) => {
           // TASK-176.8/176.9: the board aggregate deliberately excludes
           // deleted cards, so a fresh admin field edit of one would be a
@@ -1620,6 +1621,7 @@ export class AdminService {
    */
   private async commandAsOwner(
     boardId: string,
+    adminId: string,
     action: Record<string, unknown>,
   ): Promise<{ response: CommandResponse; actorEmail: string }> {
     const owner = await this.prisma.boardMember.findFirst({
@@ -1637,7 +1639,7 @@ export class AdminService {
         commandId: randomUUID(),
         action: { ...action, boardId, at: Date.now() },
       },
-      { allowOversize: true, actorType: "admin" },
+      { allowOversize: true, actorType: "admin", adminId },
     );
     return { response, actorEmail: owner.user.email };
   }
@@ -1861,7 +1863,7 @@ export class AdminService {
             ? { columnId: card.columnId }
             : {}),
         };
-    await this.commandAsOwner(card.column.boardId, action);
+    await this.commandAsOwner(card.column.boardId, admin.id, action);
     await this.audit(
       admin,
       archived ? "card.archive" : "card.unarchive",
@@ -1889,7 +1891,7 @@ export class AdminService {
       throw new NotFoundException("Card not found");
     }
     noteEntity("card", card.id, "target", card.column.boardId);
-    await this.commandAsOwner(card.column.boardId, {
+    await this.commandAsOwner(card.column.boardId, admin.id, {
       type: "DELETE_CARD",
       cardId,
     });
@@ -3373,9 +3375,9 @@ export class AdminService {
             admin.id,
           );
           if (!changed) continue;
-        } else if (action === "archive")
-          await this.setArchived(entity, id, true);
-        else await this.setArchived(entity, id, false);
+        } else {
+          await this.setArchived(entity, id, action === "archive", admin.id);
+        }
         const kind = adminEntityKind(entity);
         if (kind) noteEntity(kind, id, "target");
         affected += 1;
@@ -3701,7 +3703,7 @@ export class AdminService {
           throw new NotFoundException("Card not found");
         }
         if (when !== null) {
-          await this.commandAsOwner(card.column.boardId, {
+          await this.commandAsOwner(card.column.boardId, actorId, {
             type: "DELETE_CARD",
             cardId: id,
           });
@@ -3714,7 +3716,7 @@ export class AdminService {
             "Restore the card's column before restoring the card",
           );
         }
-        await this.commandAsOwner(snapshot.boardId, {
+        await this.commandAsOwner(snapshot.boardId, actorId, {
           type: "RESTORE_CARD",
           card: snapshot.card,
           ...(snapshot.columnId !== null
@@ -3733,7 +3735,7 @@ export class AdminService {
           throw new NotFoundException("Column not found");
         }
         if (when !== null) {
-          await this.commandAsOwner(column.boardId, {
+          await this.commandAsOwner(column.boardId, actorId, {
             type: "DELETE_COLUMN",
             columnId: id,
           });
@@ -3741,7 +3743,7 @@ export class AdminService {
         }
         const snapshot = await loadColumnRestore(this.prisma, id);
         if (!snapshot) throw restoreTargetMissing("column");
-        await this.commandAsOwner(snapshot.boardId, {
+        await this.commandAsOwner(snapshot.boardId, actorId, {
           type: "RESTORE_COLUMN",
           column: snapshot.column,
           index: snapshot.index,
@@ -3898,6 +3900,7 @@ export class AdminService {
     entity: string,
     id: string,
     archived: boolean,
+    adminId: string,
   ): Promise<void> {
     if (entity === "boards") {
       const board = await this.prisma.board.findUnique({
@@ -3905,7 +3908,7 @@ export class AdminService {
         select: { id: true },
       });
       if (!board) throw new NotFoundException("Board not found");
-      await this.commandAsOwner(id, {
+      await this.commandAsOwner(id, adminId, {
         type: archived ? "ARCHIVE_BOARD" : "UNARCHIVE_BOARD",
       });
       return;
@@ -3931,7 +3934,7 @@ export class AdminService {
               ? { columnId: card.columnId }
               : {}),
           };
-      await this.commandAsOwner(card.column.boardId, action);
+      await this.commandAsOwner(card.column.boardId, adminId, action);
       return;
     }
     throw new NotFoundException(`Entity ${entity} does not support archive`);

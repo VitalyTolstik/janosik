@@ -604,6 +604,8 @@ export interface ApplyOptions {
   allowOversize?: boolean;
   actorType?: ActorType;
   actorRole?: Role;
+  /** Authenticated master, separate from the user acting on the board. */
+  adminId?: string;
   /** TASK-166 attribution; the server fills it from the principal. */
   attribution?: RequestAttribution;
   /** TASK-166 scope/destructive gate; only the REST transport passes it. */
@@ -916,6 +918,7 @@ export class CommandsService {
     ownerId: string,
     dtos: CreateCommandDto[],
     principal?: AuthPrincipal,
+    adminId?: string,
   ): Promise<() => Promise<void>> {
     const attribution = requestAttribution(principal);
     const batch = await this.writeBatch(
@@ -925,6 +928,7 @@ export class CommandsService {
       {
         actorType: actorTypeOf(principal),
         actorRole: Role.ADMIN,
+        adminId,
         attribution,
         principal,
         ...(principal?.via === "pat"
@@ -1339,6 +1343,8 @@ export class CommandsService {
                 actorId,
                 actorType,
                 actorRole,
+                adminId: options.adminId ?? null,
+                initialBatch: creation !== undefined,
                 apiTokenId: attribution.apiTokenId,
                 agentSessionId: attribution.agentSessionId,
               })
@@ -2116,7 +2122,7 @@ export class CommandsService {
     await params.commandPolicy?.record(
       tx,
       entry,
-      changed,
+      { changed, before: board, after },
       params.intentFingerprint,
     );
     const versions = changed ? await collectVersions(tx, boardId, touches) : {};

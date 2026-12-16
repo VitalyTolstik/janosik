@@ -75,12 +75,18 @@ export interface ValidatedCommand {
   readonly commandId: string;
   readonly requestHash: string;
   readonly changed: boolean;
+  /** The validated claim operation explicitly releases a card. */
+  readonly releasesClaim: boolean;
   readonly before: BoardUsage;
   readonly after: BoardUsage;
 }
 
 /** One complete batch. Exact retries are omitted. */
 export interface ValidatedIntent {
+  /** The real administrator behind a delegated board write, when present. */
+  readonly adminId: string | null;
+  /** True only for the built-in seed inside the board creation transaction. */
+  readonly initialBatch: boolean;
   readonly actorType: "human" | "agent" | "admin";
   readonly actorRole: "ADMIN" | "MEMBER" | "VIEWER";
   readonly agentSessionId: string | null;
@@ -93,13 +99,15 @@ export interface ValidatedIntent {
   readonly after: BoardUsage;
 }
 
+/** Conflicts are the default. Temporary refusals must carry a delay in seconds. */
+type Refusal =
+  | { readonly status?: undefined; readonly retryAfter?: number }
+  | { readonly status: 413; readonly retryAfter?: never }
+  | { readonly status: 429; readonly retryAfter: number };
+
 export type Decision =
   | { readonly kind: "allow" }
-  | {
-      readonly kind: "deny";
-      readonly code: string;
-      readonly retryAfter?: number;
-    };
+  | ({ readonly kind: "deny"; readonly code: string } & Refusal);
 
 export type DbValue = string | number | boolean | bigint | Date | null;
 
@@ -125,6 +133,8 @@ export interface BoardCreation {
   readonly source: "blank" | "template" | "import" | "admin";
   readonly boards: readonly {
     readonly boardId: string;
+    /** Includes the board itself. Omits internal placeholders and join rows. */
+    readonly createdObjects: number;
     readonly usage: BoardUsage;
   }[];
 }
