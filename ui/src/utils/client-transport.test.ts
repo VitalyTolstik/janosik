@@ -188,6 +188,7 @@ it("keeps a write's operation through a lost answer, a 401 and a refresh, and sc
           displayName: null,
           avatarColor: null,
           avatarPath: null,
+          createdAt: 1,
         },
       } satisfies AuthResponseDto);
     bodies.push(init?.body);
