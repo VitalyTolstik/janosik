@@ -1,9 +1,12 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { AppModule } from "@/app.module";
+import { AuthService } from "@/auth/auth.service";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
+import { JournalHistoryService } from "@/common/journal-history.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { MailerService } from "@/mailer/mailer.service";
 import { wipeAll } from "./support/wipe";
@@ -159,6 +162,92 @@ describe("Registration email verification (e2e)", () => {
       .post("/api/v1/auth/verify-email/resend")
       .set("Authorization", `Bearer ${accessToken}`)
       .expect(400);
+  });
+
+  it("resends and confirms a hosted registration by email without signing in", async () => {
+    enabledSpy.mockReturnValue(true);
+    const flow = jest
+      .spyOn(app.get(AuthService), "emailFirstRegistration", "get")
+      .mockReturnValue(true);
+    const email = "hosted-registration@example.com";
+    const credentials = { email, password: PASSWORD };
+    const resend = () => server().post("/api/v1/auth/registration/resend");
+    const deliveries = () => mailer.outbox.filter((mail) => mail.to === email);
+    const waitForDeliveries = async (count: number) => {
+      for (
+        let attempt = 0;
+        deliveries().length < count && attempt < 100;
+        attempt++
+      ) {
+        await delay(20);
+      }
+      expect(deliveries().length).toBe(count);
+    };
+    const confirm = (code: string) =>
+      server()
+        .post("/api/v1/auth/registration/confirm")
+        .send({ ...credentials, code });
+    try {
+      const registration = await server()
+        .post("/api/v1/auth/register")
+        .send(credentials)
+        .expect(202, { status: "check_email" });
+      expect(registration.headers["set-cookie"]).toBeUndefined();
+
+      const pending = await prisma.user.findUniqueOrThrow({ where: { email } });
+      expect(pending.emailVerifiedAt).toBeNull();
+      await waitForDeliveries(1);
+      await prisma.emailVerificationCode.updateMany({
+        where: { userId: pending.id },
+        data: { createdAt: new Date(Date.now() - 3_600_000) },
+      });
+
+      const badResend = await resend().send({ email }).expect(400);
+      const resent = await resend()
+        .send(credentials)
+        .expect(202, { status: "check_email" });
+      await waitForDeliveries(2);
+
+      const code = lastCodeSentTo(email);
+      const invalidCode = wrongCode(code);
+      const refused = await confirm(invalidCode).expect(400);
+      const confirmation = await confirm(code).expect(200, {
+        status: "verified",
+      });
+      expect(confirmation.headers["set-cookie"]).toBeUndefined();
+      const replay = await confirm(code).expect(400);
+      await app.get(JournalHistoryService).flush();
+      const rows = await prisma.journalAttempt.findMany({
+        where: {
+          requestId: {
+            in: [badResend, resent, refused, confirmation, replay].map(
+              (response) => response.headers["x-request-id"],
+            ),
+          },
+          method: "POST",
+        },
+        select: {
+          event: true,
+          steps: true,
+          quotaAudits: true,
+          queued: { select: { record: true } },
+        },
+      });
+      expect(rows.length).toBe(5);
+      for (const row of rows) {
+        expect(row.event).toBe("auth.email.post");
+        const serialized = JSON.stringify(row);
+        expect(serialized.includes(email)).toBe(false);
+        expect(serialized.includes(PASSWORD)).toBe(false);
+        expect(serialized.includes(JSON.stringify(code))).toBe(false);
+        expect(serialized.includes(JSON.stringify(invalidCode))).toBe(false);
+      }
+      expect(
+        await prisma.user.findUniqueOrThrow({ where: { email } }),
+      ).toMatchObject({ emailVerifiedAt: expect.any(Date) });
+    } finally {
+      flow.mockRestore();
+    }
   });
 
   it("refuses password registration when no mail transport is configured", async () => {
