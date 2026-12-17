@@ -138,7 +138,7 @@ describe("LoginPage", () => {
     expect(link).toHaveAttribute("href", "http://localhost:4321/");
   });
 
-  it.each([null, "https://example.org/help/"])(
+  it.each([null, "http://example.org/help/"])(
     "has no site return link on sign-in or registration with %s",
     async (docsBaseUrl) => {
       const config = vi.spyOn(api, "authConfig").mockResolvedValue({
@@ -159,6 +159,26 @@ describe("LoginPage", () => {
       }
     },
   );
+
+  it("uses the configured home on sign-in and registration without sending the referrer", async () => {
+    vi.stubEnv("DEV", false);
+    vi.spyOn(api, "authConfig").mockResolvedValue({
+      allowRegistration: true,
+      allowPublicShares: true,
+      docsBaseUrl: "https://example.org/help",
+      limits: { boards: null, importBytes: 1024 },
+    });
+    renderPage(["/board/private?card=example"]);
+    const link = await screen.findByTestId("auth-back-to-site");
+    expect(link).toHaveAttribute("href", "https://example.org/help/");
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+    fireEvent.click(screen.getByTestId("login-toggle"));
+    expect(screen.getByTestId("login-display-name")).toBeInTheDocument();
+    expect(screen.getByTestId("auth-back-to-site")).toHaveAttribute(
+      "href",
+      "https://example.org/help/",
+    );
+  });
 
   it("keeps response metadata and raw failures out of registration errors", async () => {
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {

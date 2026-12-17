@@ -135,6 +135,23 @@ describe("AdminApp", () => {
     expect(screen.queryByTestId("admin-login-back-to-site")).toBeNull();
   });
 
+  it("links to the configured site on master sign-in without sending the referrer", async () => {
+    vi.stubEnv("DEV", false);
+    const server = serverWith();
+    server.sessionAlive = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/auth/config")
+        ? Promise.resolve(
+            Response.json({ docsBaseUrl: "https://example.org/help" }),
+          )
+        : server.fetchImpl(input, init),
+    );
+    renderAdmin("/admin/settings?tab=email");
+    const link = await screen.findByTestId("admin-login-back-to-site");
+    expect(link).toHaveAttribute("href", "https://example.org/help/");
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+  });
+
   it("rejects wrong credentials with an inline error", async () => {
     const server = serverWith();
     server.sessionAlive = false;

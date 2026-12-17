@@ -20,7 +20,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { useSlots } from "@/extensions/slots";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/utils/app-path";
-import { devSiteHomeUrl } from "@/utils/docs-url";
+import { siteHomeUrl } from "@/utils/docs-url";
 import type { OAuthProviderDto } from "@janosik/shared";
 
 /**
@@ -100,10 +100,11 @@ export function LoginPage() {
   const formVersion = useRef(0);
   const [oauthProviders, setOauthProviders] = useState<OAuthProviderDto[]>([]);
   const [allowRegistration, setAllowRegistration] = useState(true);
+  const [docsBaseUrl, setDocsBaseUrl] = useState<string | null>(null);
 
   const isRegister =
     allowRegistration && searchParams.get("mode") === "register";
-  const siteUrl = devSiteHomeUrl(lang);
+  const siteUrl = siteHomeUrl(docsBaseUrl, lang);
 
   // An old submission must not advance a different route to confirmation.
   useLayoutEffect(() => {
@@ -158,6 +159,7 @@ export function LoginPage() {
       .then((config) => {
         if (cancelled) return;
         setAllowRegistration(config.allowRegistration);
+        setDocsBaseUrl(config.docsBaseUrl);
       })
       .catch(() => undefined);
     return () => {

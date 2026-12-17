@@ -14,10 +14,11 @@ import { BrandMark } from "@/components/BrandMark";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useDocsBaseUrl } from "@/hooks/use-docs-base-url";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/i18n";
 import { ApiError } from "@/api/client";
-import { devSiteHomeUrl } from "@/utils/docs-url";
+import { siteHomeUrl } from "@/utils/docs-url";
 import { useAdminT } from "./admin-i18n";
 import { useAdminAuth } from "./AdminAuthContext";
 import { fieldError } from "./validation";
@@ -39,7 +40,7 @@ interface LoginError {
 export function AdminLoginPage() {
   const t = useAdminT();
   const { lang } = useI18n();
-  const siteUrl = devSiteHomeUrl(lang);
+  const siteUrl = siteHomeUrl(useDocsBaseUrl(), lang);
   const { login } = useAdminAuth();
   const { theme, setTheme } = useTheme();
   const [email, setEmail] = useState("");

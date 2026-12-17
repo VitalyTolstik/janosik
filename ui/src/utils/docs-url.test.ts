@@ -1,6 +1,11 @@
 /// <reference types="vitest/jsdom" />
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentRollbackDocsUrl, devSiteHomeUrl, docsPageUrl } from "./docs-url";
+import {
+  agentRollbackDocsUrl,
+  devSiteHomeUrl,
+  docsPageUrl,
+  siteHomeUrl,
+} from "./docs-url";
 
 describe("local site preview", () => {
   const originalUrl = window.location.href;
@@ -48,6 +53,7 @@ describe("external documentation", () => {
   it.each([null, "", "/app/", "http://example.org", "https://example.org?x=1"])(
     "leaves every destination absent for %j",
     (base) => {
+      expect(siteHomeUrl(base, "ru")).toBeNull();
       expect(docsPageUrl(base, "ru")).toBeNull();
       expect(docsPageUrl(base, "en", "mcp")).toBeNull();
       expect(agentRollbackDocsUrl(base, "ru")).toBeNull();
@@ -62,6 +68,9 @@ describe("external documentation", () => {
     (lang, path, anchor) => {
       const base = "https://example.org/help";
       const docs = base + "/" + path;
+      expect(siteHomeUrl(base, lang)).toBe(
+        base + (lang === "ru" ? "/ru/" : "/"),
+      );
       expect(docsPageUrl(base, lang)).toBe(docs);
       expect(docsPageUrl(base + "/", lang, "mcp")).toBe(docs + "mcp/");
       expect(docsPageUrl(base, lang, "security")).toBe(docs + "security/");

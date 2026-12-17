@@ -492,10 +492,13 @@ First check that the installed Compose file forwards `DOCS_BASE_URL` to `app`.
 If it does not, use the help options documented for that release.
 
 Leave `DOCS_BASE_URL=` in `.env` until the operator has verified a permanent
-HTTPS destination. The empty setting disables links to public guides. When
+HTTPS destination. The empty setting disables links to public guides and the
+return link on both sign-in screens. When
 ready, set the base to the website root, optionally including its deployment
 prefix. Exclude credentials, query, fragment, language and `/docs/` suffix.
-The UI appends `docs/` for English or `ru/docs/` for Russian.
+The UI appends `docs/` for English or `ru/docs/` for Russian. The sign-in
+links open the site root for English and append `ru/` for Russian without
+sending the application URL as a referrer.
 A missing or invalid address yields `docsBaseUrl: null` in
 `GET /api/v1/auth/config`.
 
