@@ -16,6 +16,7 @@ import {
   serializeExport,
   type Board,
   type BoardRole,
+  type QuotaDetailsV1,
 } from "@janosik/shared";
 
 export interface DataMenuController {
@@ -28,7 +29,10 @@ export interface DataMenuController {
   onMenuOpenChange: (open: boolean) => void;
   handleExport: () => Promise<void>;
   handleExportBoard: () => Promise<void>;
-  handleFileChosen: (file: File | undefined) => Promise<void>;
+  handleFileChosen: (
+    file: File,
+    onQuota?: (quota: QuotaDetailsV1) => void,
+  ) => Promise<void>;
   handleBackupNow: () => Promise<void>;
   archiveOpen: boolean;
   setArchiveOpen: (open: boolean) => void;
@@ -168,9 +172,8 @@ export function useDataMenu(): DataMenuController {
     }
   }, [exportBoard, menuBoard, t, toast]);
 
-  const handleFileChosen = useCallback(
-    async (file: File | undefined) => {
-      if (!file) return;
+  const handleFileChosen = useCallback<DataMenuController["handleFileChosen"]>(
+    async (file, onQuota) => {
       // Refuse oversized files before reading them into memory.
       if (file.size > MAX_IMPORT_BYTES) {
         toast.error(t("data.importTooLarge"));
@@ -187,7 +190,7 @@ export function useDataMenu(): DataMenuController {
         // Server mode: the boards land in the database, then the list is
         // re-hydrated; a refusal is reported by the provider and resolves
         // `false`, so this handler does not add a success toast on top.
-        const imported = await importBoards(boards);
+        const imported = await importBoards(boards, onQuota);
         if (imported === false) return;
         toast.success(t("data.importSuccess"));
       } catch {

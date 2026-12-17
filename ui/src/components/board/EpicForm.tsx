@@ -14,6 +14,9 @@ import {
 import { SelectField, type SelectOption } from "@/components/ui/select-field";
 import { formatDateOnly, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useComposerLabels } from "@/hooks/use-composer-labels";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
+import type { CardSubmission } from "@/store/BoardContext";
 
 // Same editor as card details, loaded on demand: opening/creating an epic is
 // the only path that needs MDXEditor in this dialog, and the board itself
@@ -329,55 +332,68 @@ export function EpicForm({
 /** Small inline form for "+ Add subtask" in the detail modal. */
 export function EpicSubtaskForm({
   title,
+  initial,
   onSubmit,
   onCancel,
 }: {
   title: string;
-  onSubmit: (title: string) => void;
+  initial?: { title: string; message: string };
+  onSubmit: (title: string) => CardSubmission | void;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
   const id = useId();
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initial?.title ?? "");
+  const [message, setMessage] = useState(initial?.message);
+  const { submit, feedback, inputRef, pending } = useComposerLabels();
   return (
-    <form
-      noValidate
-      className="flex items-center gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!value.trim()) return;
-        onSubmit(value.trim());
-        setValue("");
-      }}
-    >
-      <label htmlFor={id} className="sr-only">
-        {title}
-      </label>
-      <Input
-        id={id}
-        autoFocus
-        value={value}
-        maxLength={LIMITS.cardTitle}
-        placeholder={title}
-        data-testid="epic-subtask-input"
-        className="max-[1025px]:h-11"
-        onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            onCancel();
-          }
+    <>
+      <form
+        noValidate
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!value.trim()) return;
+          setMessage(undefined);
+          submit(
+            () => onSubmit(value.trim()),
+            () => setValue(""),
+          );
         }}
-      />
-      <Button
-        type="submit"
-        size="sm"
-        className="max-[1025px]:h-11"
-        disabled={!value.trim()}
       >
-        {t("epic.addSubtask")}
-      </Button>
-    </form>
+        <label htmlFor={id} className="sr-only">
+          {title}
+        </label>
+        <Input
+          id={id}
+          autoFocus
+          ref={inputRef}
+          readOnly={pending}
+          aria-describedby={feedback.describedBy}
+          value={value}
+          maxLength={LIMITS.cardTitle}
+          placeholder={title}
+          data-testid="epic-subtask-input"
+          className="max-[1025px]:h-11"
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              onCancel();
+            }
+          }}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          className="max-[1025px]:h-11"
+          disabled={pending || !value.trim()}
+        >
+          {t("epic.addSubtask")}
+        </Button>
+      </form>
+      {message ? <QuotaRefusalMessage message={message} /> : feedback.alert}
+    </>
   );
 }

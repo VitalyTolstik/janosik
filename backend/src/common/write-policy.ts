@@ -54,6 +54,17 @@ function publicQuota(raw: unknown): QuotaDetailsV1 | undefined {
   return readQuotaDetails(raw) ?? unavailable();
 }
 
+function redactedAccountQuota(quota: QuotaDetailsV1 | undefined): boolean {
+  return (
+    quota?.scope === "account" &&
+    quota.limit === undefined &&
+    quota.used === undefined &&
+    quota.reserved === undefined &&
+    quota.remaining === undefined &&
+    quota.resetAt === undefined
+  );
+}
+
 function blockedUploadAudit(input: unknown): QuotaAuditFact | undefined {
   const fact = readQuotaAuditFact(input);
   return fact?.decision === "blocked" ? fact : undefined;
@@ -258,12 +269,18 @@ export class PolicyGate {
         decision.status !== 429) ||
       ((decision.status === 403 || decision.status === 413) &&
         decision.retryAfter !== undefined) ||
-      (decision.status === 429 && !decision.retryAfter) ||
+      (decision.status === 429 && decision.retryAfter === 0) ||
       (decision.retryAfter !== undefined &&
         (!Number.isSafeInteger(decision.retryAfter) || decision.retryAfter < 0))
     )
       unavailable();
     const quota = publicQuota(decision.quota);
+    if (
+      decision.status === 429 &&
+      decision.retryAfter === undefined &&
+      (!discloseQuota || !redactedAccountQuota(quota))
+    )
+      unavailable();
     const body = {
       code: decision.code,
       retryable: decision.status === 429,

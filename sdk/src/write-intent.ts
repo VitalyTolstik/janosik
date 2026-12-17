@@ -139,12 +139,26 @@ export interface ValidatedIntent extends BatchAdmission {
   readonly after: BoardUsage;
 }
 
-/** Conflicts are the default. Temporary refusals must carry a delay in seconds. */
+/** Conflicts are the default. Only redacted account refusals can omit a temporary delay. */
 type Refusal =
   | { readonly status?: undefined; readonly retryAfter?: number }
   | { readonly status: 403; readonly retryAfter?: never }
   | { readonly status: 413; readonly retryAfter?: never }
-  | { readonly status: 429; readonly retryAfter: number };
+  | { readonly status: 429; readonly retryAfter: number }
+  | {
+      readonly status: 429;
+      readonly retryAfter?: never;
+      readonly quota: RedactedAccountQuota;
+    };
+
+type RedactedAccountQuota = QuotaDetailsV1 & {
+  readonly scope: "account";
+  readonly used?: never;
+  readonly reserved?: never;
+  readonly limit?: never;
+  readonly remaining?: never;
+  readonly resetAt?: never;
+};
 
 /** Public values only. Omit counters unless this caller may see them. */
 export interface QuotaDetailsV1 {

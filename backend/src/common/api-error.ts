@@ -7,6 +7,7 @@ import type {
   WorkflowConflictDetails,
 } from "@janosik/shared";
 import { currentRequestId } from "./request-context";
+import { WritePolicyDenied } from "./write-policy-errors";
 
 /**
  * TASK-166.4: the single translation from a thrown exception to the public
@@ -276,6 +277,7 @@ export function apiErrorEnvelope(
   status: number,
   rawBody: unknown,
   requestId: string = currentRequestId() ?? "",
+  defaultRetryDelay = true,
 ): ApiErrorEnvelope {
   const body = asRecord(rawBody);
   const code = codeOf(status, body);
@@ -296,8 +298,11 @@ export function apiErrorEnvelope(
   const conflict = isConflict(body?.conflict) ? body.conflict : undefined;
   const retryAfter =
     numberField(body?.retryAfter) ??
-    (code === "idempotency_in_progress" ? 1 : undefined) ??
-    (status === HttpStatus.TOO_MANY_REQUESTS ? 1 : undefined);
+    (defaultRetryDelay &&
+    (code === "idempotency_in_progress" ||
+      status === HttpStatus.TOO_MANY_REQUESTS)
+      ? 1
+      : undefined);
   const explicitRetryable = body?.retryable;
   const retryable =
     typeof explicitRetryable === "boolean"
@@ -437,7 +442,15 @@ export function translateException(
   const status = statusOf(exception);
   const body = bodyOf(exception);
   if (body !== undefined) {
-    return { status, body: apiErrorEnvelope(status, body, requestId) };
+    return {
+      status,
+      body: apiErrorEnvelope(
+        status,
+        body,
+        requestId,
+        !(exception instanceof WritePolicyDenied),
+      ),
+    };
   }
   return {
     status,

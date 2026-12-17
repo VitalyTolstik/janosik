@@ -28,6 +28,7 @@ import {
   type BoardState,
   type BoardTemplateSelection,
   type ColumnSortBy,
+  type QuotaDetailsV1,
   type UpdateCardAction,
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
@@ -285,13 +286,18 @@ export interface AddBoardOptions {
  * replaced, so `useBoardActions()` consumers never re-render because of it
  * and its members are safe `useCallback`/`useMemo` dependencies.
  */
+type QuotaHandler = (quota: QuotaDetailsV1) => void;
+
 interface DispatchOptions {
   silentFailure?: boolean;
   onFailure?: (failure: SendFailure) => void;
+  /** Show a typed refusal at its source instead of duplicating it in a toast. */
+  onQuota?: QuotaHandler;
 }
 
 export type CardCreationResult =
-  { ok: true; cardId: string } | { ok: false; unavailableLabelId?: string };
+  | { ok: true; cardId: string }
+  | { ok: false; unavailableLabelId?: string; quota?: QuotaDetailsV1 };
 
 /** Local creation is synchronous. Server creation settles after the ADD_CARD response. */
 export type CardSubmission = CardCreationResult | Promise<CardCreationResult>;
@@ -367,7 +373,7 @@ interface BoardActionsValue {
   updateCardAndWait: (
     cardId: string,
     patch: CardPatch,
-    opts?: { quiet?: boolean },
+    opts?: { quiet?: boolean; onQuota?: QuotaHandler; silentFailure?: boolean },
   ) => Promise<boolean>;
   /** Stamps the card's `updatedAt` after a burst of quiet live edits. */
   touchCard: (cardId: string) => void;
@@ -383,10 +389,19 @@ interface BoardActionsValue {
   renameLabel: (labelId: string, name: string) => void;
   setLabelColor: (labelId: string, color: Label["color"]) => void;
   deleteLabel: (labelId: string) => void;
-  addChecklist: (cardId: string, title: string) => void;
+  addChecklist: (
+    cardId: string,
+    title: string,
+    opts?: DispatchOptions,
+  ) => void | Promise<boolean>;
   renameChecklist: (cardId: string, checklistId: string, title: string) => void;
   deleteChecklist: (cardId: string, checklistId: string) => void;
-  addChecklistItem: (cardId: string, checklistId: string, text: string) => void;
+  addChecklistItem: (
+    cardId: string,
+    checklistId: string,
+    text: string,
+    opts?: DispatchOptions,
+  ) => void | Promise<boolean>;
   toggleChecklistItem: (
     cardId: string,
     checklistId: string,
@@ -434,8 +449,16 @@ interface BoardActionsValue {
     linkType: CardLinkType,
   ) => void;
   setCardCover: (cardId: string, cover?: CardCover) => void;
-  duplicateCard: (cardId: string, title?: string) => void;
-  duplicateColumn: (columnId: string, title?: string) => void;
+  duplicateCard: (
+    cardId: string,
+    title?: string,
+    opts?: DispatchOptions,
+  ) => void | Promise<boolean>;
+  duplicateColumn: (
+    columnId: string,
+    title?: string,
+    opts?: DispatchOptions,
+  ) => void | Promise<boolean>;
   moveCard: (
     cardId: string,
     fromColumnId: string,
@@ -473,6 +496,7 @@ interface BoardActionsValue {
     options?: AddBoardOptions,
     /** Called instead of the generic toast for a template contract 400. */
     onTemplateContractError?: (error: unknown) => void,
+    onQuota?: QuotaHandler,
   ) => string | null | Promise<string | null>;
   /** Removes a board; the caller must navigate away from it first/after. */
   removeBoard: (boardId: string) => void | Promise<void>;
@@ -495,7 +519,10 @@ interface BoardActionsValue {
    * server. Server mode resolves `false` when the request was refused (the
    * error toast is already shown), so the caller can skip its success toast.
    */
-  importBoards: (boards: BoardState) => void | Promise<boolean>;
+  importBoards: (
+    boards: BoardState,
+    onQuota?: QuotaHandler,
+  ) => void | Promise<boolean>;
   /** Read every board for export, refusing incomplete or stale snapshots. */
   exportBoards: () => Promise<BoardState>;
   /**
@@ -686,7 +713,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
    * first, so it is the one that acts — and its command id is the one that
    * was actually sent (so its history step reverts the whole coalesced run).
    */
-  const handledOutcomesRef = useRef(new WeakSet<object>());
+  const handledOutcomesRef = useRef(
+    new WeakMap<object, { quotaReported: boolean }>(),
+  );
 
   // Stops async hydration/refetch from applying after unmount (logout).
   // StrictMode runs setup → cleanup → setup on mount: `aliveRef` must be
@@ -2877,11 +2906,23 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       );
       const sent = pending.then(async (outcome) => {
         // One coalesced send → one set of side effects (see the ref's note).
-        if (handledOutcomesRef.current.has(outcome)) {
+        const handled = handledOutcomesRef.current.get(outcome);
+        const report = handled ?? { quotaReported: false };
+        // A quiet title and description can share one server response while
+        // retaining distinct drafts. Deliver the refusal to each editor.
+        const quota =
+          !outcome.ok && outcome.failure.kind === "rejected" && formatQuotaError
+            ? outcome.failure.quota
+            : undefined;
+        if (quota && opts?.onQuota) {
+          report.quotaReported = true;
+          opts.onQuota(quota);
+        }
+        if (handled) {
           drainRefetch(boardId);
           return outcome.ok;
         }
-        handledOutcomesRef.current.add(outcome);
+        handledOutcomesRef.current.set(outcome, report);
         if (outcome.ok) {
           mergeVersions(boardId, outcome.versions);
           mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
@@ -2979,7 +3020,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             opts?.silentFailure !== true &&
             outcome.failure.kind !== "skipped"
           ) {
-            showFailure(outcome.failure, scoped.type);
+            // ServerSync settles every waiter in the same turn, newest first.
+            // An older waiter may own the only visible editor for this error.
+            if (
+              quota &&
+              scoped.type === "UPDATE_CARD" &&
+              scoped.quiet &&
+              !report.quotaReported
+            ) {
+              await Promise.resolve();
+            }
+            if (!report.quotaReported)
+              showFailure(outcome.failure, scoped.type);
           }
           if (
             (scoped.type === "UNARCHIVE_CARD" &&
@@ -3014,6 +3066,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       mergeVersions,
       mergeIssuedKeys,
       showFailure,
+      formatQuotaError,
       rollbackStep,
       live,
       bumpEpoch,
@@ -3211,7 +3264,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   const importBoards = useCallback(
-    (boards: BoardState): void | Promise<boolean> => {
+    (boards: BoardState, onQuota?: QuotaHandler): void | Promise<boolean> => {
       if (serverMode) {
         // The server keeps the existing boards and adds the imported ones;
         // re-hydrating shows the whole set (import resets history, exactly
@@ -3220,10 +3273,27 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // announce success on top of that refusal.
         return trackBoardMutation(() =>
           api.importBoards(toEnvelope(normalizeBoards(boards))),
-        )
-          .then(() => hydrateBoards())
-          .then(() => true)
-          .catch((error: unknown) => {
+        ).then(
+          async () => {
+            // The import is committed. A failed read must never offer to
+            // submit the file again and create another set of boards.
+            try {
+              await hydrateBoards();
+            } catch {
+              toast.error(t("sync.loadFailed"));
+            }
+            return true;
+          },
+          (error: unknown) => {
+            if (
+              formatQuotaError &&
+              onQuota &&
+              error instanceof ApiError &&
+              error.quota
+            ) {
+              onQuota(error.quota);
+              return false;
+            }
             // TASK-166: an operator cap is a limit, not a generic sync
             // failure — say how many boards are allowed.
             const limit =
@@ -3236,7 +3306,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
                 : t("data.importError"),
             );
             return false;
-          });
+          },
+        );
       }
       // A new data set invalidates any previous history.
       clearHistory();
@@ -3247,6 +3318,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       clearHistory,
       serverMode,
       hydrateBoards,
+      formatQuotaError,
       toast,
       t,
       trackBoardMutation,
@@ -3258,6 +3330,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       title: string,
       options?: AddBoardOptions,
       onTemplateContractError?: (error: unknown) => void,
+      onQuota?: QuotaHandler,
     ): string | null | Promise<string | null> => {
       const resolved = title.trim();
       if (resolved.length === 0) return null;
@@ -3271,6 +3344,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             setRoles((prev) => ({ ...prev, [created.id]: "ADMIN" }));
             return created.id;
           } catch (error) {
+            if (
+              formatQuotaError &&
+              onQuota &&
+              error instanceof ApiError &&
+              error.quota
+            ) {
+              onQuota(error.quota);
+              return null;
+            }
             // New UI against an older server (or an unknown template ID):
             // keep the generic sync toast out of the way and let the picker
             // offer the empty-board fallback.
@@ -3455,7 +3537,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       });
       return id;
     },
-    [apply, serverMode, toast, t, trackBoardMutation],
+    [apply, serverMode, toast, t, trackBoardMutation, formatQuotaError],
   );
 
   const removeBoard = useCallback(
@@ -3776,6 +3858,7 @@ function createBoardActions(
       if (!boardId) return { ok: false };
       const cardId = createId();
       let unavailableLabelId: string | undefined;
+      let quota: QuotaDetailsV1 | undefined;
       const result = dispatch(
         {
           type: "ADD_CARD",
@@ -3794,10 +3877,16 @@ function createBoardActions(
             const index = unavailableLabelIndex(failure);
             if (index !== undefined) unavailableLabelId = labelIds?.[index];
           },
+          onQuota: (details) => {
+            quota = details;
+          },
         },
       );
       const finish = (ok: boolean): CardCreationResult => {
-        if (!ok) return { ok: false, unavailableLabelId };
+        if (!ok)
+          return quota
+            ? { ok: false, quota }
+            : { ok: false, unavailableLabelId };
         // A calendar create can settle after navigation or a concurrent insert.
         // Only the confirmed card on the original board receives the due date.
         if (dueDate !== undefined) setCardDueDate(cardId, dueDate, boardId);
@@ -3824,7 +3913,11 @@ function createBoardActions(
     updateCardAndWait: async (
       cardId: string,
       patch: CardPatch,
-      opts?: { quiet?: boolean },
+      opts?: {
+        quiet?: boolean;
+        onQuota?: QuotaHandler;
+        silentFailure?: boolean;
+      },
     ) => {
       const result = dispatch(
         {
@@ -3836,7 +3929,7 @@ function createBoardActions(
           at: Date.now(),
         },
         // The restore UI shows its own specific failure copy.
-        { silentFailure: true },
+        { silentFailure: opts?.silentFailure ?? true, onQuota: opts?.onQuota },
       );
       // Local mode has no server round-trip: the reducer already applied it.
       return result === undefined ? true : await result;
@@ -3891,15 +3984,18 @@ function createBoardActions(
       dispatch({ type: "SET_LABEL_COLOR", labelId, color, at: Date.now() }),
     deleteLabel: (labelId: string) =>
       dispatch({ type: "DELETE_LABEL", labelId, at: Date.now() }),
-    addChecklist: (cardId: string, title: string) =>
-      dispatch({
-        type: "ADD_CHECKLIST",
-        cardId,
-        newChecklistId: createId(),
-        title,
-        activityIds: ids(1),
-        at: Date.now(),
-      }),
+    addChecklist: (cardId: string, title: string, opts?: DispatchOptions) =>
+      dispatch(
+        {
+          type: "ADD_CHECKLIST",
+          cardId,
+          newChecklistId: createId(),
+          title,
+          activityIds: ids(1),
+          at: Date.now(),
+        },
+        opts,
+      ),
     renameChecklist: (cardId: string, checklistId: string, title: string) =>
       dispatch({
         type: "RENAME_CHECKLIST",
@@ -3917,16 +4013,24 @@ function createBoardActions(
         activityIds: ids(1),
         at: Date.now(),
       }),
-    addChecklistItem: (cardId: string, checklistId: string, text: string) =>
-      dispatch({
-        type: "ADD_CHECKLIST_ITEM",
-        cardId,
-        checklistId,
-        newItemId: createId(),
-        text,
-        activityIds: ids(1),
-        at: Date.now(),
-      }),
+    addChecklistItem: (
+      cardId: string,
+      checklistId: string,
+      text: string,
+      opts?: DispatchOptions,
+    ) =>
+      dispatch(
+        {
+          type: "ADD_CHECKLIST_ITEM",
+          cardId,
+          checklistId,
+          newItemId: createId(),
+          text,
+          activityIds: ids(1),
+          at: Date.now(),
+        },
+        opts,
+      ),
     toggleChecklistItem: (
       cardId: string,
       checklistId: string,
@@ -4053,28 +4157,38 @@ function createBoardActions(
         activityIds: ids(1),
         at: Date.now(),
       }),
-    duplicateCard: (cardId: string, title?: string) =>
-      dispatch({
-        type: "DUPLICATE_CARD",
-        cardId,
-        newCardId: createId(),
-        title,
-        activityIds: ids(1),
-        at: Date.now(),
-      }),
-    duplicateColumn: (columnId: string, title?: string) => {
+    duplicateCard: (cardId: string, title?: string, opts?: DispatchOptions) =>
+      dispatch(
+        {
+          type: "DUPLICATE_CARD",
+          cardId,
+          newCardId: createId(),
+          title,
+          activityIds: ids(1),
+          at: Date.now(),
+        },
+        opts,
+      ),
+    duplicateColumn: (
+      columnId: string,
+      title?: string,
+      opts?: DispatchOptions,
+    ) => {
       const column = getBoard()?.columns.find((c) => c.id === columnId);
       const count = column?.cardIds.length ?? 0;
-      dispatch({
-        type: "DUPLICATE_COLUMN",
-        columnId,
-        newColumnId: createId(),
-        // One id per source card, positionally matched by the reducer.
-        newCardIds: ids(count),
-        title,
-        activityIds: ids(count),
-        at: Date.now(),
-      });
+      return dispatch(
+        {
+          type: "DUPLICATE_COLUMN",
+          columnId,
+          newColumnId: createId(),
+          // One id per source card, positionally matched by the reducer.
+          newCardIds: ids(count),
+          title,
+          activityIds: ids(count),
+          at: Date.now(),
+        },
+        opts,
+      );
     },
     moveCard: (
       cardId: string,

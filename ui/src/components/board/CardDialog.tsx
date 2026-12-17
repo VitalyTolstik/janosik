@@ -4,6 +4,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -86,6 +87,9 @@ import {
 import { api, ApiError } from "@/api/client";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { useAuth } from "@/auth/AuthContext";
+import { useSlots } from "@/extensions/slots";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
 import {
   embedMarkdown,
   appendAttachmentMarkdown,
@@ -153,34 +157,35 @@ const TITLE_COMMIT_DELAY_MS = 400;
 
 /**
  * Description drafts held back because someone else changed the card while
- * they were being typed (C3). Kept per `board:card`, outside the component,
+ * they were being typed (C3), or the host declined the write. Kept per
+ * account, board and card, outside the component,
  * so closing or switching the dialog never overwrites the other writer's
  * newer text and reopening the card can ask again. Scoping by board (not just
  * the card id, TASK-147 follow-up) keeps ids from ever colliding across
  * boards. Cleared when the user decides.
  */
-const conflictedDrafts = new Map<string, string>();
+interface HeldDraft {
+  value: string;
+  refusal?: string;
+}
+const conflictedDrafts = new Map<string, HeldDraft>();
 
 /** Title drafts withheld by the same rule (TASK-156). */
-const heldTitles = new Map<string, string>();
+const heldTitles = new Map<string, HeldDraft>();
 
 /** Keep the module-level draft maps bounded (review follow-up). */
 const MAX_HELD_DRAFTS = 50;
 function rememberDraft(
-  drafts: Map<string, string>,
+  drafts: Map<string, HeldDraft>,
   key: string,
   value: string,
+  refusal = drafts.get(key)?.refusal,
 ): void {
   if (!drafts.has(key) && drafts.size >= MAX_HELD_DRAFTS) {
     const oldest = drafts.keys().next().value;
     if (oldest !== undefined) drafts.delete(oldest);
   }
-  drafts.set(key, value);
-}
-
-/** The module-map key for one card's conflict draft. */
-function conflictedKey(boardId: string, cardId: string): string {
-  return `${boardId}:${cardId}`;
+  drafts.set(key, { value, refusal });
 }
 
 /** Four text-xl lines plus the textarea padding/border: past this it scrolls. */
@@ -190,7 +195,14 @@ const TITLE_MAX_HEIGHT = 132;
  * Card detail popover: edit the title, pick a label, move the card to another
  * column and delete it (with confirmation). Title changes are saved live.
  */
-export function CardDialog({
+export function CardDialog(props: CardDialogProps) {
+  const { user, status } = useAuth();
+  if (status === "boot") return null;
+  // Local and signed-in editors cannot reuse one another's in-flight state.
+  return <CardEditor key={user ? `user:${user.id}` : "local"} {...props} />;
+}
+
+function CardEditor({
   cardId,
   open,
   readOnly = false,
@@ -227,6 +239,10 @@ export function CardDialog({
   // optional in the store; an empty id only happens before a board loads,
   // when this dialog is not really open.
   const boardId = board?.id ?? "";
+  const draftKey = useCallback(
+    (target: string) => JSON.stringify([user?.id ?? null, boardId, target]),
+    [user?.id, boardId],
+  );
   // Declared before the handlers so event callbacks can reference it without
   // a temporal-dead-zone access (TASK-156).
   // A card that was already visible and then left the store was deleted; an
@@ -239,6 +255,23 @@ export function CardDialog({
     setSeenCardFor(cardId);
   }
   const { t, lang } = useI18n();
+  const { formatQuotaError } = useSlots();
+  const quotaMessage = useQuotaMessage();
+  const duplicateRequest = useRef<symbol | null>(null);
+  const [duplicatePending, setDuplicatePending] = useState(false);
+  const [duplicateFailure, setDuplicateFailure] = useState<{
+    cardId: string;
+    message: string;
+  }>();
+  const duplicateErrorId = useId();
+  const duplicateAction = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    setDuplicatePending(false);
+    setDuplicateFailure(undefined);
+    return () => {
+      duplicateRequest.current = null;
+    };
+  }, [cardId, open]);
   const closeNewEpicRef = useRef<(() => void) | null>(null);
   const onNewEpicOpenChange = useCallback((close: (() => void) | null) => {
     closeNewEpicRef.current = close;
@@ -274,6 +307,9 @@ export function CardDialog({
   const liveCardIdRef = useRef(cardId);
   useLayoutEffect(() => {
     liveCardIdRef.current = cardId;
+    return () => {
+      liveCardIdRef.current = null;
+    };
   }, [cardId]);
   // TASK-177.4 UX fix: Radix listens on document capture, so the inline task
   // spec editor must announce itself before Escape reaches the dialog. A ref
@@ -407,9 +443,17 @@ export function CardDialog({
   // asks whether to reload or keep mine, and blur no longer overwrites the
   // other change behind the user's back.
   const liveDescription = board?.cards[cardId ?? ""]?.description ?? "";
-  const descriptionKey = open && cardId ? conflictedKey(boardId, cardId) : "";
+  const descriptionKey = open && cardId ? draftKey(cardId) : "";
+  const activeKey = useRef(descriptionKey);
+  useLayoutEffect(() => {
+    activeKey.current = descriptionKey;
+    return () => {
+      activeKey.current = "";
+    };
+  }, [descriptionKey]);
   const [descriptionSync, setDescriptionSync] = useState({
-    key: descriptionKey,
+    // A remount for an already open card must restore that author's draft.
+    key: "",
     seen: liveDescription,
     dirty: false,
     conflict: false,
@@ -419,14 +463,19 @@ export function CardDialog({
   // an unresolved conflict; the editor shows it instead of the stored text
   // so «Keep mine» still commits what the user typed.
   const [heldDraft, setHeldDraft] = useState<string | null>(null);
+  const [descriptionQuota, setDescriptionQuota] = useState<string>();
+  const [pasteQuota, setPasteQuota] = useState<string>();
   if (descriptionSync.key !== descriptionKey) {
+    setPasteQuota(undefined);
     // Another card (or the dialog reopened): start from what is stored —
     // unless an unresolved conflict draft was kept for this card (C3), in
     // which case ask again with the user's text restored.
-    const held = descriptionKey
+    const restored = descriptionKey
       ? conflictedDrafts.get(descriptionKey)
       : undefined;
+    const held = restored?.value;
     const heldConflicts = held !== undefined && held !== liveDescription;
+    setDescriptionQuota(heldConflicts ? restored?.refusal : undefined);
     if (held !== undefined && !heldConflicts) {
       conflictedDrafts.delete(descriptionKey);
     }
@@ -453,28 +502,71 @@ export function CardDialog({
     );
   }
 
+  // The sync queue can combine title and description in one command.
+  // Track each field separately, and stamp the card only after acceptance.
+  const pendingWrites = useRef(new Map<string, symbol>());
+  const saveField = useCallback(
+    (
+      target: string,
+      patch: { title: string } | { description: string },
+      retain: (
+        key: string,
+        active: boolean,
+        message: string | undefined,
+      ) => void,
+    ) => {
+      if (!formatQuotaError) {
+        updateCard(target, patch, { quiet: true });
+        if ("title" in patch) {
+          // The title idle gap already debounced this edit.
+          if (touchTimerRef.current !== null) {
+            window.clearTimeout(touchTimerRef.current);
+            touchTimerRef.current = null;
+          }
+          touchTargetRef.current = null;
+          touchCardRef.current(target);
+        } else {
+          scheduleTouch(target);
+        }
+        return;
+      }
+
+      const key = draftKey(target);
+      const field = ("title" in patch ? "title:" : "description:") + key;
+      const request = Symbol();
+      pendingWrites.current.set(field, request);
+      void updateCardAndWait(target, patch, {
+        quiet: true,
+        silentFailure: false,
+        onQuota: (details) => {
+          if (pendingWrites.current.get(field) !== request) return;
+          retain(key, activeKey.current === key, quotaMessage(details));
+        },
+      }).then((accepted) => {
+        if (pendingWrites.current.get(field) !== request) return;
+        pendingWrites.current.delete(field);
+        if (accepted && activeKey.current === key) scheduleTouch(target);
+      });
+    },
+    [updateCard, updateCardAndWait, draftKey, quotaMessage, formatQuotaError],
+  );
+
   const flushStagedDescription = useCallback(
     (force = false) => {
       const staged = descriptionDraftRef.current;
       if (!staged) return;
-      if (
-        !force &&
-        conflictedDrafts.has(conflictedKey(boardId, staged.cardId))
-      ) {
+      if (!force && conflictedDrafts.has(draftKey(staged.cardId))) {
         // Unresolved conflict: never overwrite the other writer's newer text
         // on blur, close, card switch or pagehide (C3). Keep the draft with
         // the card so reopening it can ask again.
-        rememberDraft(
-          conflictedDrafts,
-          conflictedKey(boardId, staged.cardId),
-          staged.value,
-        );
+        rememberDraft(conflictedDrafts, draftKey(staged.cardId), staged.value);
         descriptionDraftRef.current = null;
         return;
       }
-      conflictedDrafts.delete(conflictedKey(boardId, staged.cardId));
+      conflictedDrafts.delete(draftKey(staged.cardId));
       descriptionDraftRef.current = null;
       setHeldDraft(null);
+      setDescriptionQuota(undefined);
       // Committed by this dialog: the store's new text is not a foreign one.
       setDescriptionSync((prev) => ({
         ...prev,
@@ -482,16 +574,36 @@ export function CardDialog({
         dirty: false,
         conflict: false,
       }));
-      updateCard(
+      saveField(
         staged.cardId,
         { description: staged.value },
-        {
-          quiet: true,
+        (key, active, message) => {
+          // Hold the submitted draft (or more recent typing) behind the
+          // same explicit choice as a concurrent edit. Blur and pagehide
+          // must never resend a refused write.
+          const newer = descriptionDraftRef.current;
+          const value =
+            active && newer?.cardId === staged.cardId
+              ? newer.value
+              : staged.value;
+          rememberDraft(conflictedDrafts, key, value, message);
+          if (!active) return;
+          setDescriptionQuota(message);
+          setHeldDraft(value);
+          setDescriptionSync((prev) =>
+            prev.key === key
+              ? {
+                  ...prev,
+                  seen: value,
+                  dirty: true,
+                  conflict: true,
+                }
+              : prev,
+          );
         },
       );
-      scheduleTouch(staged.cardId);
     },
-    [updateCard, boardId],
+    [saveField, draftKey, setHeldDraft, setDescriptionSync],
   );
   const flushDescriptionRef = useRef(flushStagedDescription);
   useEffect(() => {
@@ -503,17 +615,13 @@ export function CardDialog({
     if (!descriptionSync.conflict) return;
     const staged = descriptionDraftRef.current;
     if (staged !== null) {
-      rememberDraft(
-        conflictedDrafts,
-        conflictedKey(boardId, staged.cardId),
-        staged.value,
-      );
+      rememberDraft(conflictedDrafts, draftKey(staged.cardId), staged.value);
     }
   }, [
     descriptionSync.conflict,
     descriptionSync.epoch,
     descriptionSync.dirty,
-    boardId,
+    draftKey,
   ]);
   // U-3: the provider flushes the draft before the tab hides or unloads and
   // before logout — typing that never blurred must not be lost.
@@ -524,7 +632,8 @@ export function CardDialog({
   /** Conflict notice: drop my draft and show the stored description. */
   const reloadDescription = () => {
     descriptionDraftRef.current = null;
-    if (cardId) conflictedDrafts.delete(conflictedKey(boardId, cardId));
+    setDescriptionQuota(undefined);
+    if (cardId) conflictedDrafts.delete(draftKey(cardId));
     setHeldDraft(null);
     setDescriptionSync((prev) => ({
       ...prev,
@@ -536,9 +645,10 @@ export function CardDialog({
   };
   /** Conflict notice: my draft wins — commit it now, knowingly. */
   const keepMyDescription = () => {
-    if (descriptionDraftRef.current === null && heldDraft !== null && cardId) {
-      // A draft restored from a previous opening of this dialog.
-      descriptionDraftRef.current = { cardId, value: heldDraft };
+    if (descriptionDraftRef.current === null && cardId) {
+      // A pagehide flush may have moved a newer edit into the per-card store.
+      const value = conflictedDrafts.get(descriptionKey)?.value ?? heldDraft;
+      if (value !== null) descriptionDraftRef.current = { cardId, value };
     }
     if (descriptionDraftRef.current === null) {
       setDescriptionSync((prev) => ({
@@ -562,6 +672,8 @@ export function CardDialog({
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
+    setPasteQuota(undefined);
+    const editor = descriptionEditorRef.current;
     void (async () => {
       let ok = 0;
       for (const file of files) {
@@ -569,12 +681,29 @@ export function CardDialog({
           const attachment = await api.uploadAttachment(card.id, file, {
             description: true,
           });
-          descriptionEditorRef.current?.insertMarkdown(
-            embedMarkdown(file, attachment.id),
-          );
+          if (
+            editor !== descriptionEditorRef.current ||
+            liveCardIdRef.current !== card.id
+          )
+            return;
+          editor?.insertMarkdown(embedMarkdown(file, attachment.id));
           ok += 1;
         } catch (error) {
-          if (error instanceof ApiError && error.status === 413) {
+          if (
+            editor !== descriptionEditorRef.current ||
+            liveCardIdRef.current !== card.id
+          )
+            return;
+          const message = quotaMessage(error);
+          if (message) {
+            setPasteQuota(message);
+            return;
+          }
+          if (
+            error instanceof ApiError &&
+            error.status === 413 &&
+            !error.quotaRefused
+          ) {
             toast.error(
               t("card.attachments.tooLarge", {
                 max: LIMITS.attachmentSize / 1024 / 1024,
@@ -624,10 +753,7 @@ export function CardDialog({
   const titleDirtyRef = useRef(false);
   const titleConflictRef = useRef(false);
   const [titleConflict, setTitleConflict] = useState(false);
-  const updateCardRef = useRef(updateCard);
-  useEffect(() => {
-    updateCardRef.current = updateCard;
-  }, [updateCard]);
+  const [titleQuota, setTitleQuota] = useState<string>();
   const flushTitle = useCallback(
     (force = false) => {
       if (titleTimerRef.current !== null) {
@@ -655,26 +781,32 @@ export function CardDialog({
       }
       if (!force && titleConflictRef.current) {
         // Never overwrite the other writer's newer title on blur/close.
-        rememberDraft(heldTitles, conflictedKey(boardId, target), value);
+        rememberDraft(heldTitles, draftKey(target), value);
         return;
       }
-      heldTitles.delete(conflictedKey(boardId, target));
+      heldTitles.delete(draftKey(target));
       titleMineRef.current = "";
       titleSeenRef.current = trimmed;
       titleDirtyRef.current = false;
       titleConflictRef.current = false;
       setTitleConflict(false);
-      updateCardRef.current(target, { title: trimmed }, { quiet: true });
-      // The idle gap already played the debounce role; stamp now so "updated"
-      // and the undo precondition line up with the write. A pending description
-      // touch would otherwise stamp the card a second time for the same burst.
-      if (touchTimerRef.current !== null) {
-        window.clearTimeout(touchTimerRef.current);
-        touchTimerRef.current = null;
-      }
-      touchCardRef.current(target);
+      setTitleQuota(undefined);
+      saveField(target, { title: trimmed }, (key, active, message) => {
+        const draft =
+          active && titleDirtyRef.current && titleDraftRef.current.trim()
+            ? titleDraftRef.current
+            : value;
+        rememberDraft(heldTitles, key, draft, message);
+        if (!active) return;
+        titleDraftRef.current = draft;
+        titleDirtyRef.current = true;
+        titleConflictRef.current = true;
+        setTitleDraft(draft);
+        setTitleQuota(message);
+        setTitleConflict(true);
+      });
     },
-    [board?.cards, boardId],
+    [board?.cards, draftKey, saveField],
   );
   const flushTitleRef = useRef(flushTitle);
   useEffect(() => {
@@ -690,9 +822,11 @@ export function CardDialog({
   );
   useEffect(() => {
     if (!cardId) return;
-    const key = conflictedKey(boardId, cardId);
+    const key = draftKey(cardId);
     const stored = board?.cards[cardId]?.title ?? "";
-    const held = heldTitles.get(key);
+    const restored = heldTitles.get(key);
+    const held = restored?.value;
+    setTitleQuota(restored?.refusal);
     titleSeenRef.current = stored;
     titleDirtyRef.current = held !== undefined;
     titleTargetRef.current = held !== undefined ? cardId : null;
@@ -731,7 +865,8 @@ export function CardDialog({
   const reloadTitle = () => {
     if (!cardId) return;
     const stored = board?.cards[cardId]?.title ?? "";
-    heldTitles.delete(conflictedKey(boardId, cardId));
+    heldTitles.delete(draftKey(cardId));
+    setTitleQuota(undefined);
     titleTargetRef.current = null;
     titleSeenRef.current = stored;
     titleDraftRef.current = stored;
@@ -785,7 +920,7 @@ export function CardDialog({
     // A blank draft must not be written or reverted under the user's hands
     // while they are still editing: the hint explains the rule, and blur or
     // close restores the stored title (QA-14 review).
-    if (value.trim() === "") return;
+    if (titleConflictRef.current || value.trim() === "") return;
     titleTimerRef.current = window.setTimeout(() => {
       titleTimerRef.current = null;
       flushTitleRef.current();
@@ -839,24 +974,13 @@ export function CardDialog({
           cardId: card.id,
           value: clamped,
         };
-        rememberDraft(
-          conflictedDrafts,
-          conflictedKey(boardId, card.id),
-          clamped,
-        );
+        rememberDraft(conflictedDrafts, draftKey(card.id), clamped);
         return;
       }
       // Oversized pastes clamp immediately — this path still commits right
       // away, staging stays empty.
-      descriptionDraftRef.current = null;
-      setDescriptionSync((prev) => ({
-        ...prev,
-        seen: clamped,
-        dirty: false,
-        conflict: false,
-      }));
-      updateCard(card.id, { description: clamped }, { quiet: true });
-      scheduleTouch(card.id);
+      descriptionDraftRef.current = { cardId: card.id, value: clamped };
+      flushStagedDescription();
       setOverflowTick((n) => n + 1);
       return;
     }
@@ -868,11 +992,7 @@ export function CardDialog({
       value: description,
     };
     if (descriptionSync.conflict) {
-      rememberDraft(
-        conflictedDrafts,
-        conflictedKey(boardId, card.id),
-        description,
-      );
+      rememberDraft(conflictedDrafts, draftKey(card.id), description);
     }
     if (!descriptionSync.dirty) {
       setDescriptionSync((prev) =>
@@ -927,7 +1047,7 @@ export function CardDialog({
       return { ok: false, reason: "limit" };
     }
     descriptionDraftRef.current = null;
-    conflictedDrafts.delete(conflictedKey(boardId, card.id));
+    conflictedDrafts.delete(draftKey(card.id));
     setHeldDraft(null);
     setDescriptionSync((prev) => ({
       ...prev,
@@ -937,8 +1057,17 @@ export function CardDialog({
       epoch: prev.epoch + 1,
     }));
     let saved: boolean;
+    let refusal: string | undefined;
     try {
-      saved = await updateCardAndWait(card.id, { description: next });
+      saved = await updateCardAndWait(
+        card.id,
+        { description: next },
+        {
+          onQuota: (details) => {
+            refusal = quotaMessage(details);
+          },
+        },
+      );
     } catch {
       saved = false;
     }
@@ -971,7 +1100,7 @@ export function CardDialog({
           epoch: prev.epoch + 1,
         }));
       }
-      return { ok: false, reason: "error" };
+      return { ok: false, reason: "error", message: refusal };
     }
     return { ok: true };
   };
@@ -1241,12 +1370,43 @@ export function CardDialog({
     onOpenChange(false);
   };
 
-  // The duplicate lands right below the original with all content copied;
-  // close the dialog so the user sees it on the board.
-  const handleDuplicate = () => {
-    duplicateCard(card.id, t("card.duplicateTitle", { title: card.title }));
-    onOpenChange(false);
+  // Keep the original open until the host has admitted the copy.
+  const handleDuplicate = async () => {
+    if (duplicateRequest.current) return;
+    const title = t("card.duplicateTitle", { title: card.title });
+    if (!formatQuotaError) {
+      duplicateCard(card.id, title);
+      onOpenChange(false);
+      return;
+    }
+
+    const request = Symbol();
+    duplicateRequest.current = request;
+    setDuplicatePending(true);
+    setDuplicateFailure(undefined);
+    try {
+      const committed = await duplicateCard(card.id, title, {
+        onQuota: (quota) => {
+          if (duplicateRequest.current !== request) return;
+          const message = quotaMessage(quota);
+          if (!message) return;
+          setDuplicateFailure({ cardId: card.id, message });
+          if (document.activeElement === document.body) {
+            duplicateAction.current?.focus({ preventScroll: true });
+          }
+        },
+      });
+      if (duplicateRequest.current === request && committed !== false)
+        onOpenChange(false);
+    } finally {
+      if (duplicateRequest.current === request) {
+        duplicateRequest.current = null;
+        setDuplicatePending(false);
+      }
+    }
   };
+  const duplicateMessage =
+    duplicateFailure?.cardId === card.id ? duplicateFailure.message : undefined;
 
   const handleCreateLabel = (name: string, color: LabelColor) => {
     const label = { id: createId(), name, color };
@@ -1288,10 +1448,12 @@ export function CardDialog({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={duplicateAction}
           variant="ghost"
           size="icon"
           className="h-8 w-8 max-lg:h-11 max-lg:w-11"
           aria-label={t("card.actions")}
+          aria-describedby={duplicateMessage ? duplicateErrorId : undefined}
         >
           <MoreHorizontal className="h-4 w-4" />
         </Button>
@@ -1314,13 +1476,13 @@ export function CardDialog({
               // Keep the item focusable: a truly disabled menu item
               // skips keyboard focus, so neither keyboard nor touch
               // users could learn why duplication is unavailable.
-              aria-disabled={duplicateDisabled || undefined}
+              aria-disabled={duplicateDisabled || duplicatePending || undefined}
               className={duplicateDisabled ? "opacity-50" : undefined}
               title={duplicateDisabled ? duplicateDisabledReason : undefined}
               onSelect={
                 duplicateDisabled
                   ? () => toast.info(duplicateDisabledReason)
-                  : handleDuplicate
+                  : () => void handleDuplicate()
               }
             >
               <CopyPlus className="h-4 w-4" />
@@ -1351,6 +1513,9 @@ export function CardDialog({
   // Card heading shared by the dialog and the workspace panel.
   const cardHeading = (
     <>
+      {duplicateMessage && (
+        <QuotaRefusalMessage id={duplicateErrorId} message={duplicateMessage} />
+      )}
       {board?.archivedAt !== undefined ? (
         <ArchivedBoardNotice
           boardId={board.id}
@@ -1402,6 +1567,9 @@ export function CardDialog({
                   showRemaining(titleDraft.length, LIMITS.cardTitle)
                     ? "card-title-counter"
                     : null,
+                  titleConflict && !readOnly
+                    ? "card-title-conflict-hint"
+                    : null,
                 ]
                   .filter((id): id is string => id !== null)
                   .join(" ") || undefined
@@ -1438,7 +1606,9 @@ export function CardDialog({
             data-testid="card-title-conflict"
             className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-ui-body text-foreground"
           >
-            <span className="min-w-0 flex-1">{t("card.titleConflict")}</span>
+            <span id="card-title-conflict-hint" className="min-w-0 flex-1">
+              {titleQuota ?? t("card.titleConflict")}
+            </span>
             <Button
               type="button"
               size="sm"
@@ -1724,7 +1894,7 @@ export function CardDialog({
                 className="mb-1.5 flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-ui-body text-foreground"
               >
                 <span className="min-w-0 flex-1">
-                  {t("card.descriptionConflict")}
+                  {descriptionQuota ?? t("card.descriptionConflict")}
                 </span>
                 <Button
                   type="button"
@@ -1767,6 +1937,9 @@ export function CardDialog({
                 placeholder={t("card.descriptionPlaceholder")}
               />
             </div>
+            {pasteQuota && !readOnly ? (
+              <QuotaRefusalMessage message={pasteQuota} />
+            ) : null}
           </Suspense>
           <LimitCounter
             length={(card.description ?? "").length}
@@ -1828,6 +2001,7 @@ export function CardDialog({
         />
 
         <CardChecklists
+          key={`checklists:${card.id}`}
           cardId={card.id}
           checklists={card.checklists ?? []}
           readOnly={readOnly}

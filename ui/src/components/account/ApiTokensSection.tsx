@@ -33,13 +33,15 @@ import {
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/Toast";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
 import { TokenReveal } from "./TokenReveal";
 
 type Replacement =
-  | { stage: "confirm" | "pending"; id: string }
+  | { stage: "confirm" | "pending"; id: string; refusal?: string }
   | { stage: "reveal"; token: string };
 
 /** TASK-166 preset labels; the preset never raises the board role. */
@@ -69,6 +71,7 @@ export function ApiTokensSection({
 }) {
   const { t, lang } = useI18n();
   const toast = useToast();
+  const quotaMessage = useQuotaMessage();
   const [tokens, setTokens] = useState<UserTokenDto[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const latestLoad = useRef(0);
@@ -80,6 +83,7 @@ export function ApiTokensSection({
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
   const [replacement, setReplacement] = useState<Replacement | null>(null);
+  const [resumeRefusal, setResumeRefusal] = useState<string | null>(null);
   const replaceOpener = useRef<HTMLButtonElement | null>(null);
   // JC-088 focus handling: the Delete opener disappears with the row, so the
   // section heading (or the restored opener on cancel) receives focus instead.
@@ -114,11 +118,16 @@ export function ApiTokensSection({
 
   const replace = async () => {
     if (replacement?.stage !== "confirm") return;
-    setReplacement({ ...replacement, stage: "pending" });
+    setReplacement({ stage: "pending", id: replacement.id });
     try {
       const created = await api.replaceToken(replacement.id);
       setReplacement({ stage: "reveal", token: created.token });
     } catch (error) {
+      const refusal = quotaMessage(error);
+      if (refusal) {
+        setReplacement({ stage: "confirm", id: replacement.id, refusal });
+        return;
+      }
       setReplacement(null);
       if (error instanceof ApiError && error.status === 429) {
         toast.error(t("account.tokens.replaceRateLimited"));
@@ -193,12 +202,15 @@ export function ApiTokensSection({
 
   const resumeToken = async (token: UserTokenDto) => {
     setAgentBusy(true);
+    setResumeRefusal(null);
     try {
       await api.resumeToken(token.id);
       toast.success(t("account.tokens.resumedToast"));
       void load();
-    } catch {
-      toast.error(t("account.tokens.resumeError"));
+    } catch (error) {
+      const refusal = quotaMessage(error);
+      if (refusal) setResumeRefusal(refusal);
+      else toast.error(t("account.tokens.resumeError"));
     } finally {
       setAgentBusy(false);
     }
@@ -224,12 +236,15 @@ export function ApiTokensSection({
 
   const resumeAll = async () => {
     setAgentBusy(true);
+    setResumeRefusal(null);
     try {
       await api.resumeAllTokens();
       toast.success(t("account.tokens.stopAllResumedToast"));
       void load();
-    } catch {
-      toast.error(t("account.tokens.stopAllResumeError"));
+    } catch (error) {
+      const refusal = quotaMessage(error);
+      if (refusal) setResumeRefusal(refusal);
+      else toast.error(t("account.tokens.stopAllResumeError"));
     } finally {
       setAgentBusy(false);
     }
@@ -402,6 +417,7 @@ export function ApiTokensSection({
         </div>
       ) : null}
 
+      {resumeRefusal && <QuotaRefusalMessage message={resumeRefusal} />}
       {tokens !== null && tokens.length > 0 ? (
         <ul className="divide-y rounded-lg border" data-testid="token-list">
           {tokens.map((token) => (
@@ -419,6 +435,7 @@ export function ApiTokensSection({
                   <ReplacePrompt
                     name={token.name}
                     pending={replacement.stage === "pending"}
+                    refusal={replacement.refusal}
                     onConfirm={() => void replace()}
                     onCancel={() => setReplacement(null)}
                   />
@@ -793,11 +810,13 @@ function TokenRow({
 function ReplacePrompt({
   name,
   pending,
+  refusal,
   onConfirm,
   onCancel,
 }: {
   name: string;
   pending: boolean;
+  refusal: string | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -830,6 +849,7 @@ function ReplacePrompt({
       <p id={description} className="text-ui-meta text-muted-foreground">
         {t("account.tokens.replaceDescription")}
       </p>
+      {refusal && <QuotaRefusalMessage message={refusal} />}
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"

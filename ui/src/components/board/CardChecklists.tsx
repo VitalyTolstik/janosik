@@ -32,6 +32,8 @@ import { useBoardActions } from "@/store/BoardContext";
 import type { Checklist } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
+import { useChecklistInput, type AddEntry } from "./use-checklist-input";
 
 /**
  * Subtask checklists inside the card dialog (TASK-3).
@@ -69,6 +71,7 @@ export function CardChecklists({
   // Adding from a collapsed header must reveal the new checklist.
   const [expanded, setExpanded] = useState(true);
   const draftRef = useRef("");
+  const listQuota = useQuotaFeedback();
 
   const commitTitle = (checklistId: string) => {
     const title = draftRef.current.trim();
@@ -113,9 +116,13 @@ export function CardChecklists({
                   size="sm"
                   className="h-7 gap-1 px-2 text-ui-label text-muted-foreground hover:text-foreground"
                   disabled={checklists.length >= LIMITS.checklistsPerCard}
+                  aria-describedby={listQuota.describedBy}
                   onClick={() => {
                     setExpanded(true);
-                    addChecklist(cardId, t("checklist.defaultTitle"));
+                    listQuota.clear();
+                    void addChecklist(cardId, t("checklist.defaultTitle"), {
+                      onQuota: listQuota.report,
+                    });
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -132,6 +139,7 @@ export function CardChecklists({
         )
       }
     >
+      {listQuota.alert}
       {checklists.length === 0 ? (
         <p
           data-testid="checklists-empty"
@@ -154,8 +162,13 @@ export function CardChecklists({
           onCommitTitle={() => commitTitle(checklist.id)}
           onCancelTitle={() => setEditingTitleId(null)}
           onRename={(title) => renameChecklist(cardId, checklist.id, title)}
-          onDelete={() => deleteChecklist(cardId, checklist.id)}
-          onAddItem={(text) => addChecklistItem(cardId, checklist.id, text)}
+          onDelete={() => {
+            listQuota.clear();
+            deleteChecklist(cardId, checklist.id);
+          }}
+          onAddItem={(text, options) =>
+            addChecklistItem(cardId, checklist.id, text, options)
+          }
           onToggleItem={(itemId) =>
             toggleChecklistItem(cardId, checklist.id, itemId)
           }
@@ -185,7 +198,7 @@ interface ChecklistCardProps {
   onCancelTitle: () => void;
   onRename: (title: string) => void;
   onDelete: () => void;
-  onAddItem: (text: string) => void;
+  onAddItem: AddEntry;
   onToggleItem: (itemId: string) => void;
   onEditItem: (itemId: string, draft: string) => void;
   onCommitItem: (itemId: string) => void;
@@ -210,7 +223,7 @@ function ChecklistCard({
   onDeleteItem,
 }: ChecklistCardProps) {
   const { t } = useI18n();
-  const [newItem, setNewItem] = useState("");
+  const newItem = useChecklistInput(onAddItem);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // One checklist folds on its own: with several lists (some already
   // finished) the section stays scannable without touching the others.
@@ -381,25 +394,24 @@ function ChecklistCard({
           className="mt-2 flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            const text = newItem.trim();
-            if (!text) return;
-            onAddItem(text);
-            setNewItem("");
+            void newItem.submit();
           }}
         >
           <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground/60" />
           <Input
             name="checklist-new-item"
-            value={newItem}
+            {...newItem.input}
             maxLength={LIMITS.checklistItem}
-            disabled={checklist.items.length >= LIMITS.itemsPerChecklist}
-            onChange={(e) => setNewItem(e.target.value)}
+            disabled={
+              !newItem.input.readOnly &&
+              checklist.items.length >= LIMITS.itemsPerChecklist
+            }
             placeholder={t("checklist.itemPlaceholder")}
             aria-label={t("checklist.itemPlaceholder")}
             className="h-8 border-none bg-transparent px-0 text-ui-body shadow-none focus-visible:ring-0"
           />
           <LimitCounter
-            length={newItem.length}
+            length={newItem.input.value.length}
             limit={LIMITS.checklistItem}
             position="below"
             className="left-6"
@@ -408,6 +420,7 @@ function ChecklistCard({
         </form>
       ) : null}
 
+      {expanded && !readOnly ? newItem.alert : null}
       {/* Deleting a checklist wipes its items — ask first (same pattern as
           card/column/label deletion). */}
       <ConfirmDialog

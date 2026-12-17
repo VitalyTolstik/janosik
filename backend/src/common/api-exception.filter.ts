@@ -123,7 +123,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
     // generic fallback; mirror it into the body instead so clients see the
     // same number in both places.
     const headerValue = firstHeader(response.getHeader("Retry-After"));
-    const parsedHeader = toSeconds(headerValue);
+    const redactedDelay =
+      exception instanceof WritePolicyDenied &&
+      status === 429 &&
+      body.retryAfter === undefined;
+    if (redactedDelay && headerValue !== undefined)
+      response.removeHeader("Retry-After");
+    const parsedHeader = redactedDelay ? undefined : toSeconds(headerValue);
     const oauthNavigation =
       request.method === "GET" && request.headers?.accept?.includes("text/html")
         ? /^\/api\/v1\/auth\/oauth\/[^/]+\/(start|callback)$/.exec(request.path)

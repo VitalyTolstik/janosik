@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { useToast } from "@/components/Toast";
 import { api, ApiError } from "@/api/client";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { MentionPicker } from "@/components/board/MentionPicker";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { useBoardMembersList } from "@/store/board-live";
@@ -56,6 +57,7 @@ export interface CommentComposerEditorHandle {
 
 interface CommentComposerEditorProps {
   cardId: string;
+  describedBy?: string;
   /** Board roster used by the `@` picker (TASK-177.12). */
   boardId: string;
   /** The draft markdown — read once per mount (the parent remounts to reset). */
@@ -147,6 +149,7 @@ export const CommentComposerEditor = forwardRef<
   {
     cardId,
     boardId,
+    describedBy,
     value,
     onChange,
     onSubmit,
@@ -158,6 +161,7 @@ export const CommentComposerEditor = forwardRef<
 ) {
   const { lang, t } = useI18n();
   const toast = useToast();
+  const pasteQuota = useQuotaFeedback();
   const openProfile = useOpenProfile();
   const methodsRef = useRef<MDXEditorMethods | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -199,6 +203,11 @@ export const CommentComposerEditor = forwardRef<
     // ARIA 1.2 combobox: the editor is a textbox *with autocomplete*, so
     // every combobox attribute is valid only after the role is switched.
     editable.setAttribute("role", "combobox");
+    const descriptions = [describedBy, pasteQuota.describedBy]
+      .filter(Boolean)
+      .join(" ");
+    if (descriptions) editable.setAttribute("aria-describedby", descriptions);
+    else editable.removeAttribute("aria-describedby");
     editable.setAttribute("aria-autocomplete", "list");
     editable.setAttribute("aria-haspopup", "listbox");
     editable.setAttribute("aria-expanded", mentionOpen ? "true" : "false");
@@ -213,7 +222,14 @@ export const CommentComposerEditor = forwardRef<
     } else {
       editable.removeAttribute("aria-activedescendant");
     }
-  }, [lang, mentionActiveId, mentionListId, mentionOpen]);
+  }, [
+    describedBy,
+    lang,
+    mentionActiveId,
+    mentionListId,
+    mentionOpen,
+    pasteQuota.describedBy,
+  ]);
 
   /** Caret context used by the `@` trigger (block boundaries are openings). */
   const caretContext = (): { previous: string | null; inCode: boolean } => {
@@ -270,6 +286,7 @@ export const CommentComposerEditor = forwardRef<
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
+    pasteQuota.clear();
     void (async () => {
       for (const file of files) {
         try {
@@ -280,7 +297,12 @@ export const CommentComposerEditor = forwardRef<
             embedMarkdown(file, attachment.id),
           );
         } catch (error) {
-          if (error instanceof ApiError && error.status === 413) {
+          if (pasteQuota.report(error)) return;
+          if (
+            error instanceof ApiError &&
+            error.status === 413 &&
+            !error.quotaRefused
+          ) {
             toast.error(
               t("card.attachments.tooLarge", {
                 max: LIMITS.attachmentSize / 1024 / 1024,
@@ -381,6 +403,7 @@ export const CommentComposerEditor = forwardRef<
           plugins={commentEditorPlugins}
         />
       </JanosikLinkEditorContext.Provider>
+      {pasteQuota.alert}
       {mentionOpen ? (
         <MentionPicker
           members={members}

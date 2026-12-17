@@ -1476,6 +1476,8 @@ function TableCardComposer({
     toggleLabel,
     pending,
     submit: submitCard,
+    feedback,
+    inputRef,
   } = useComposerLabels(labels);
 
   const selected = columns.find((col) => col.id === columnId);
@@ -1496,6 +1498,8 @@ function TableCardComposer({
       <Input
         autoFocus
         name="table-composer"
+        ref={inputRef}
+        aria-describedby={feedback.describedBy}
         value={title}
         readOnly={pending}
         maxLength={LIMITS.cardTitle}
@@ -1508,6 +1512,7 @@ function TableCardComposer({
         }}
         className="h-8 text-ui-body"
       />
+      {feedback.alert}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

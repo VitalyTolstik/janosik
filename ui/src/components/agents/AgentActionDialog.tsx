@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Pause, Play, Square } from "lucide-react";
 
 import type { AgentSessionDto } from "@janosik/shared";
@@ -14,7 +14,12 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/Toast";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { useI18n } from "@/i18n";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
+import { useSlots } from "@/extensions/slots";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { cn } from "@/lib/utils";
 
 export type AgentSessionAction = "pause" | "resume" | "end";
@@ -58,16 +63,39 @@ export function AgentActionDialog({
 }) {
   const { t } = useI18n();
   const toast = useToast();
+  const quotaMessage = useQuotaMessage();
+  const { formatQuotaError } = useSlots();
+  const workspace = useOptionalWorkspacePanel();
+  const sidePanel = Boolean(workspace && formatQuotaError);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const refusalId = useId();
+  const active = useRef(true);
+  const submitting = useRef(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (refusal && !busy && document.activeElement === document.body) {
+      confirmRef.current?.focus({ preventScroll: true });
+    }
+  }, [busy, refusal]);
 
   // The dialog is mounted/unmounted by the parent action state, so restore
   // focus explicitly: a nested Dialog inside the Agent Control modal loses
   // the browser's default return target when the whole content unmounts.
   useEffect(() => {
-    const active = document.activeElement;
-    returnFocusRef.current = active instanceof HTMLElement ? active : null;
+    if (sidePanel) return;
+    const focused = document.activeElement;
+    returnFocusRef.current = focused instanceof HTMLElement ? focused : null;
     return () => {
       const target = returnFocusRef.current;
       if (target === null) return;
@@ -80,7 +108,7 @@ export function AgentActionDialog({
         }
       }, 0);
     };
-  }, []);
+  }, [sidePanel]);
 
   const title =
     action === "pause"
@@ -101,14 +129,21 @@ export function AgentActionDialog({
         ? t("agents.action.confirmResume")
         : t("agents.action.confirmEnd");
   const Icon = action === "pause" ? Pause : action === "resume" ? Play : Square;
-  const agentLabel = row.agentLabel ?? row.tokenName ?? row.name ?? row.id;
+  const agentLabel =
+    row.agentLabel ??
+    row.tokenName ??
+    row.name ??
+    (formatQuotaError ? row.boardTitle : row.id);
   const reasonPlaceholder =
     action === "resume"
       ? t("agents.action.resumeReasonPlaceholder")
       : t("agents.action.reasonPlaceholder");
 
   const submit = async (): Promise<void> => {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
+    setRefusal(null);
     try {
       const updated =
         action === "pause"
@@ -136,8 +171,17 @@ export function AgentActionDialog({
               : "agents.toast.ended",
         ),
       );
-      onClose();
+      if (active.current) onClose();
     } catch (error) {
+      const refusal =
+        quotaMessage(error) ??
+        (error instanceof ApiError && error.code === "agent_session_expired"
+          ? t("agents.toast.expiredSession")
+          : undefined);
+      if (refusal) {
+        if (active.current) setRefusal(refusal);
+        return;
+      }
       const status = error instanceof ApiError ? error.status : undefined;
       const message = t(
         status === 403
@@ -150,10 +194,109 @@ export function AgentActionDialog({
       );
       toast.error(message);
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      if (active.current) setBusy(false);
     }
   };
 
+  const controls = (
+    <>
+      <div className="px-4 pb-0.5">
+        {action === "end" ? (
+          <p
+            data-testid="agent-end-target"
+            className="mt-[10px] rounded-r-[5px] border-l-2 border-warning bg-[color-mix(in_oklab,var(--warning)_6%,transparent)] px-[9px] py-[7.25px] text-ui-body leading-[1.5] text-foreground"
+          >
+            {agentLabel}
+            {row.name !== null && row.name !== agentLabel
+              ? ` · ${row.name}`
+              : ""}
+            {row.cardTitle != null && row.cardTitle !== ""
+              ? ` · ${row.cardTitle}`
+              : ""}
+          </p>
+        ) : (
+          // The field keeps the prototype's line box around the inline-block
+          // textarea; that baseline gap is part of the 244 px dialog height.
+          <div className="mt-[10px] mb-[2px] text-ui-label leading-[1.55]">
+            <label
+              htmlFor="agent-action-reason"
+              className="block text-ui-micro leading-[15.5px] font-semibold text-muted-foreground"
+            >
+              {t("agents.action.reason")}
+            </label>
+            <Textarea
+              ref={reasonRef}
+              id="agent-action-reason"
+              value={reason}
+              maxLength={REASON_MAX}
+              rows={2}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder={reasonPlaceholder}
+              data-testid="agent-action-reason"
+              className="mt-[3px] min-h-[70px] resize-y rounded-[6px] border-border bg-background px-2 py-2 text-ui-body leading-[1.55] !inline-block focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15"
+              autoFocus={!sidePanel}
+            />
+          </div>
+        )}
+      </div>
+
+      {refusal && (
+        <div className="px-4">
+          <QuotaRefusalMessage id={refusalId} message={refusal} />
+        </div>
+      )}
+      <DialogFooter className="!flex-row items-center justify-end gap-[7px] px-4 pt-3 pb-3.5">
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={onClose}
+          data-testid="agent-action-cancel"
+          className="!gap-[6px] h-7 min-w-[61px] !py-0 rounded-[6px] px-[9px] !leading-none text-ui-label font-[650] text-muted-foreground max-xl:min-h-11"
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          ref={confirmRef}
+          variant="default"
+          disabled={busy}
+          aria-describedby={refusal ? refusalId : undefined}
+          onClick={() => void submit()}
+          data-testid="agent-action-confirm"
+          className={cn(
+            "!gap-[6px] h-7 !py-0 rounded-[6px] px-[9px] !leading-none text-ui-label font-[650] max-xl:min-h-11",
+            action === "end" ? "min-w-[93px]" : "min-w-[107px]",
+            action === "end"
+              ? "!bg-[var(--agent-danger-strong)] shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:!bg-[color-mix(in_oklab,var(--agent-danger-strong)_88%,#000)]"
+              : "!bg-[var(--agent-primary-strong)] shadow-[inset_0_1px_0_rgb(255_255_255/0.16)] hover:!bg-[color-mix(in_oklab,var(--agent-primary-strong)_88%,#fff)]",
+          )}
+        >
+          {busy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : null}
+          {busy ? t("agents.action.busy") : confirmLabel}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+  if (sidePanel) {
+    return (
+      <WorkspaceDialog
+        open
+        nested
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        title={title}
+        description={body}
+        icon={Icon}
+        initialFocusRef={action === "end" ? confirmRef : reasonRef}
+        testId="agent-action-dialog"
+      >
+        {controls}
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog
       open
@@ -187,75 +330,7 @@ export function AgentActionDialog({
             </DialogDescription>
           </div>
         </div>
-
-        <div className="px-4 pb-0.5">
-          {action === "end" ? (
-            <p
-              data-testid="agent-end-target"
-              className="mt-[10px] rounded-r-[5px] border-l-2 border-warning bg-[color-mix(in_oklab,var(--warning)_6%,transparent)] px-[9px] py-[7.25px] text-ui-body leading-[1.5] text-foreground"
-            >
-              {agentLabel}
-              {row.name !== null && row.name !== agentLabel
-                ? ` · ${row.name}`
-                : ""}
-              {row.cardTitle != null && row.cardTitle !== ""
-                ? ` · ${row.cardTitle}`
-                : ""}
-            </p>
-          ) : (
-            // The field keeps the prototype's line box around the inline-block
-            // textarea; that baseline gap is part of the 244 px dialog height.
-            <div className="mt-[10px] mb-[2px] text-ui-label leading-[1.55]">
-              <label
-                htmlFor="agent-action-reason"
-                className="block text-ui-micro leading-[15.5px] font-semibold text-muted-foreground"
-              >
-                {t("agents.action.reason")}
-              </label>
-              <Textarea
-                id="agent-action-reason"
-                value={reason}
-                maxLength={REASON_MAX}
-                rows={2}
-                onChange={(event) => setReason(event.target.value)}
-                placeholder={reasonPlaceholder}
-                data-testid="agent-action-reason"
-                className="mt-[3px] min-h-[70px] resize-y rounded-[6px] border-border bg-background px-2 py-2 text-ui-body leading-[1.55] !inline-block focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15"
-                autoFocus
-              />
-            </div>
-          )}
-        </div>
-
-        <DialogFooter className="!flex-row items-center justify-end gap-[7px] px-4 pt-3 pb-3.5">
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={onClose}
-            data-testid="agent-action-cancel"
-            className="!gap-[6px] h-7 min-w-[61px] !py-0 rounded-[6px] px-[9px] !leading-none text-ui-label font-[650] text-muted-foreground max-xl:min-h-11"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            variant="default"
-            disabled={busy}
-            onClick={() => void submit()}
-            data-testid="agent-action-confirm"
-            className={cn(
-              "!gap-[6px] h-7 !py-0 rounded-[6px] px-[9px] !leading-none text-ui-label font-[650] max-xl:min-h-11",
-              action === "end" ? "min-w-[93px]" : "min-w-[107px]",
-              action === "end"
-                ? "!bg-[var(--agent-danger-strong)] shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:!bg-[color-mix(in_oklab,var(--agent-danger-strong)_88%,#000)]"
-                : "!bg-[var(--agent-primary-strong)] shadow-[inset_0_1px_0_rgb(255_255_255/0.16)] hover:!bg-[color-mix(in_oklab,var(--agent-primary-strong)_88%,#fff)]",
-            )}
-          >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            ) : null}
-            {busy ? t("agents.action.busy") : confirmLabel}
-          </Button>
-        </DialogFooter>
+        {controls}
       </DialogContent>
     </Dialog>
   );

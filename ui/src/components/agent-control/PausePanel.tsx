@@ -19,6 +19,8 @@ import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/Toast";
 import { formatDate, useI18n } from "@/i18n";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
 import { useBoardLive } from "@/store/board-live";
@@ -470,6 +472,7 @@ function AgentActionInline({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const quotaMessage = useQuotaMessage();
   const title =
     action === "pause"
       ? t("agents.action.pauseTitle")
@@ -527,6 +530,16 @@ function AgentActionInline({
       );
       onClose();
     } catch (submitError) {
+      const refusal =
+        quotaMessage(submitError) ??
+        (submitError instanceof ApiError &&
+        submitError.code === "agent_session_expired"
+          ? t("agents.toast.expiredSession")
+          : undefined);
+      if (refusal) {
+        setError(refusal);
+        return;
+      }
       const message =
         submitError instanceof ApiError
           ? submitError.status === 403
@@ -613,9 +626,7 @@ function AgentActionInline({
       )}
       {error !== null ? (
         <div className="mt-1.5">
-          <p role="alert" className="text-ui-meta text-[color:var(--danger)]">
-            {error}
-          </p>
+          <QuotaRefusalMessage message={error} />
         </div>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
@@ -767,6 +778,7 @@ export function PausePanel({
 }) {
   const { t } = useI18n();
   const toast = useToast();
+  const quotaMessage = useQuotaMessage();
   const { board } = useBoardState();
   const { refreshBoards } = useBoardActions();
   const live = useBoardLive();
@@ -958,8 +970,10 @@ export function PausePanel({
       setBoardDialog(null);
       refreshAll();
     } catch (error) {
-      setBoardError(sessionError(error, t));
-      toast.error(sessionError(error, t));
+      const refusal = quotaMessage(error);
+      const message = refusal ?? sessionError(error, t);
+      setBoardError(message);
+      if (!refusal) toast.error(message);
     } finally {
       setBoardBusy(false);
     }

@@ -37,6 +37,8 @@ import { AgentConfirmDialog } from "./AgentConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/Toast";
 import { formatDate, formatDateOnly, useHour12, useI18n } from "@/i18n";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { useBoardLive } from "@/store/board-live";
 import { cn } from "@/lib/utils";
 import { appShareUrl } from "@/utils/app-path";
@@ -332,6 +334,7 @@ export function RunDetail({
   onOpenSession,
 }: RunDetailProps) {
   const { t, lang } = useI18n();
+  const quotaMessage = useQuotaMessage();
   const hour12 = useHour12();
   const toast = useToast();
   const live = useBoardLive();
@@ -343,7 +346,10 @@ export function RunDetail({
   const [preview, setPreview] = useState<RevertPreviewDto | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<unknown>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{
+    message: string;
+    refusal: boolean;
+  } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [hashCopied, setHashCopied] = useState(false);
@@ -457,10 +463,14 @@ export function RunDetail({
       setRevision((value) => value + 1);
       onChanged?.(updated);
     } catch (error) {
-      // Keep the key: the commit may have succeeded with a lost response.
-      setActionError(runErrorText(error, t));
+      const refusal = quotaMessage(error);
+      setActionError({
+        message: refusal ?? runErrorText(error, t),
+        refusal: refusal !== undefined,
+      });
       setConfirmOpen(false);
-      setRevision((value) => value + 1);
+      // Refresh ambiguous outcomes. A quota refusal confirms that nothing committed.
+      if (!refusal) setRevision((value) => value + 1);
     } finally {
       setReverting(false);
     }
@@ -971,11 +981,14 @@ export function RunDetail({
 
           {actionError !== null ? (
             <div
-              role="alert"
               data-testid="agent-run-action-error"
               className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-body text-[color:var(--agent-tone-danger)]"
             >
-              <p>{actionError}</p>
+              {actionError.refusal ? (
+                <QuotaRefusalMessage message={actionError.message} />
+              ) : (
+                <p role="alert">{actionError.message}</p>
+              )}
             </div>
           ) : null}
         </Section>

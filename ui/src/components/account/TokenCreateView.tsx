@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   API_TOKEN_NAME_MAX,
   API_TOKEN_RATE_MAX,
@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { NumberStepper } from "@/components/ui/number-stepper";
 import { SelectField } from "@/components/ui/select-field";
 import { useToast } from "@/components/Toast";
+import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { TokenReveal } from "./TokenReveal";
@@ -62,6 +64,7 @@ function expiryIso(preset: ExpiryPreset): string | null {
 export function TokenCreateView({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const quotaMessage = useQuotaMessage();
   const [name, setName] = useState("");
   const [preset, setPreset] = useState<ExpiryPreset>("never");
   // Scopes (TASK-157): board, read-only and a per-token rate limit.
@@ -74,6 +77,8 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
   const [rateError, setRateError] = useState(false);
   const [creating, setCreating] = useState(false);
   const [reveal, setReveal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
   // `trustedCi` is meaningless for an observer/read-only key: scope is checked
   // before the destructive gate, so it cannot raise the preset.
   const trustedCiDisabled = readOnly || scopePreset === "observer";
@@ -92,6 +97,11 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (refusal !== null && document.activeElement === document.body)
+      submitButton.current?.focus();
+  }, [refusal]);
 
   const changeScopePreset = (value: ScopePreset) => {
     setScopePreset(value);
@@ -118,6 +128,7 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
     }
     setRateError(false);
     setCreating(true);
+    setRefusal(null);
     try {
       const created = await api.createToken({
         name: name.trim(),
@@ -130,8 +141,10 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
           rate !== null && Number.isInteger(rate) ? rate : null,
       });
       setReveal(created.token);
-    } catch {
-      toast.error(t("account.tokens.createError"));
+    } catch (error) {
+      const message = quotaMessage(error);
+      if (message) setRefusal(message);
+      else toast.error(t("account.tokens.createError"));
     } finally {
       setCreating(false);
     }
@@ -355,11 +368,13 @@ export function TokenCreateView({ onDone }: { onDone: () => void }) {
             </p>
           )}
         </div>
+        {refusal && <QuotaRefusalMessage message={refusal} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={onDone}>
             {t("common.cancel")}
           </Button>
           <Button
+            ref={submitButton}
             type="submit"
             data-testid="token-create-submit"
             disabled={name.trim() === "" || creating}

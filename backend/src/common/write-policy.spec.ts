@@ -262,6 +262,56 @@ describe("write policy", () => {
     );
   });
 
+  it("keeps redacted account throttles definitive without publishing a delay", async () => {
+    const probe = new Probe();
+    const gate = new PolicyGate(probe);
+    const quota = {
+      version: 1,
+      metric: "newBoards",
+      scope: "account",
+      unit: "boards/owner/24h",
+      requested: 1,
+    } as const;
+    const refusal = {
+      kind: "deny",
+      code: "free_write_rate",
+      status: 429,
+      quota,
+    } as const;
+    probe.check.mockResolvedValueOnce(refusal);
+    const error = await gate
+      .check(tx, intent)
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(WritePolicyDenied);
+    expect((error as WritePolicyDenied).getResponse()).toEqual({
+      code: "free_write_rate",
+      retryable: true,
+      message: "The write policy declined this operation.",
+      details: { quota },
+    });
+    probe.provision.mockResolvedValueOnce(refusal);
+    await expect(
+      gate.provision(tx, { userId: "new", source: "password" }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    for (const patch of [
+      { limit: 2 },
+      { used: 2 },
+      { reserved: 0 },
+      { remaining: 0 },
+      { resetAt: 123 },
+      { scope: "board" },
+    ]) {
+      probe.check.mockResolvedValueOnce({
+        ...refusal,
+        quota: { ...quota, ...patch },
+      } as Decision);
+      await expect(gate.check(tx, intent)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    }
+  });
+
   const quota = {
     version: 1,
     metric: "cards",

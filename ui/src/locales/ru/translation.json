@@ -3017,6 +3017,7 @@
   "agents.toast.failed": "Не удалось обновить сессию",
   "agents.toast.forbidden": "Управлять сессией может только администратор доски",
   "agents.toast.closed": "Сессия уже закрыта",
+  "agents.toast.expiredSession": "Сессия истекла. Попросите агента начать новую.",
   "agents.toast.offline": "Вы офлайн. Изменения не сохранены.",
   "agents.attribution.token": "токен",
   "agents.attribution.session": "сессия",

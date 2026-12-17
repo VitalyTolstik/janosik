@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import {
   Archive,
   Download,
@@ -22,6 +22,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import { useSlots } from "@/extensions/slots";
 import { LazyAnimatedIcon } from "@/components/ui/lazy-animated-icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -176,6 +180,47 @@ export function DataMenuDialogs({
     setRulesOpen,
   } = menu;
   const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  const { formatQuotaError } = useSlots();
+  const feedback = useQuotaFeedback();
+  const [file, setFile] = useState<File>();
+  const [pending, setPending] = useState(false);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const active = useRef<object | null>(null);
+
+  const closeImport = () => {
+    active.current = null;
+    setPending(false);
+    setFile(undefined);
+    feedback.clear();
+  };
+
+  const importFile = async (selected: File) => {
+    if (active.current) return;
+    if (!workspace || !formatQuotaError) {
+      await handleFileChosen(selected);
+      return;
+    }
+    // Keep the user's file in this panel only. A refusal never schedules
+    // another import, even if the quota changes while the panel is open.
+    const attempt = {};
+    active.current = attempt;
+    setFile(selected);
+    setPending(true);
+    feedback.clear();
+    let refused = false;
+    try {
+      await handleFileChosen(selected, (quota) => {
+        if (active.current === attempt) refused = feedback.report(quota);
+      });
+    } finally {
+      if (active.current === attempt) {
+        active.current = null;
+        setPending(false);
+        if (!refused) setFile(undefined);
+      }
+    }
+  };
   return (
     <>
       <input
@@ -187,10 +232,41 @@ export function DataMenuDialogs({
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          void handleFileChosen(file);
+          if (file) void importFile(file);
           e.target.value = "";
         }}
       />
+      {file && workspace ? (
+        <WorkspaceDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) closeImport();
+          }}
+          returnFocusRef={returnFocusRef}
+          title={t("data.import")}
+          icon={Upload}
+          testId="import-workspace-panel"
+          initialFocusRef={submitRef}
+          contentClassName="space-y-3"
+        >
+          <p className="break-all text-ui-body">{file.name}</p>
+          {feedback.alert}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              ref={submitRef}
+              aria-describedby={feedback.describedBy}
+              aria-disabled={pending}
+              aria-busy={pending}
+              onClick={() => void importFile(file)}
+            >
+              {t("data.import")}
+            </Button>
+            <Button variant="outline" disabled={pending} onClick={closeImport}>
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </WorkspaceDialog>
+      ) : null}
       <ArchiveDialog
         open={archiveOpen}
         onOpenChange={setArchiveOpen}

@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AuthProvider } from "@/auth/AuthContext";
+import { AuthContext, AuthProvider, useAuth } from "@/auth/AuthContext";
 import { BoardSection } from "@/components/BoardSection";
 import { createSeedBoard, LIMITS, type AttachmentDto } from "@janosik/shared";
 import type { Board } from "@janosik/shared";
@@ -23,7 +23,8 @@ import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { I18nProvider } from "@/i18n";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { ToastProvider } from "@/components/Toast";
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
+import { SlotsContext, prepareSlots } from "@/extensions/slots";
 import { FakeServer } from "@/test/fake-server";
 
 /**
@@ -89,7 +90,7 @@ vi.mock("@/components/editor/CommentEditor", () => ({
   CommentBody: ({ text }: { text: string }) => <p>{text}</p>,
 }));
 
-function renderBoard(entry = "/") {
+function renderBoard(entry = "/", slots = prepareSlots({})) {
   return render(
     <ThemeProvider>
       <BoardBackgroundProvider>
@@ -110,11 +111,22 @@ function renderBoard(entry = "/") {
         </BoardGlassProvider>
       </BoardBackgroundProvider>
     </ThemeProvider>,
+    {
+      wrapper: ({ children }) => (
+        <SlotsContext.Provider value={slots}>{children}</SlotsContext.Provider>
+      ),
+    },
   );
 }
 
 function RestoreSwitchHarness() {
   const [cardId, setCardId] = useState("card-1");
+  const [otherUser, setOtherUser] = useState(false);
+  const auth = useAuth();
+  const user =
+    otherUser && auth.user
+      ? { ...auth.user, id: "second-principal" }
+      : auth.user;
   const { updateCard } = useBoard();
   return (
     <>
@@ -127,12 +139,20 @@ function RestoreSwitchHarness() {
       >
         Remote edit
       </button>
-      <CardDialog cardId={cardId} open onOpenChange={() => {}} />
+      <button
+        type="button"
+        onClick={() => setOtherUser((wasOther) => !wasOther)}
+      >
+        Switch principal
+      </button>
+      <AuthContext.Provider value={{ ...auth, user }}>
+        <CardDialog cardId={cardId} open onOpenChange={() => {}} />
+      </AuthContext.Provider>
     </>
   );
 }
 
-function renderRestoreSwitchHarness() {
+function renderRestoreSwitchHarness(slots = prepareSlots({})) {
   return render(
     <ThemeProvider>
       <BoardBackgroundProvider>
@@ -153,6 +173,11 @@ function renderRestoreSwitchHarness() {
         </BoardGlassProvider>
       </BoardBackgroundProvider>
     </ThemeProvider>,
+    {
+      wrapper: ({ children }) => (
+        <SlotsContext.Provider value={slots}>{children}</SlotsContext.Provider>
+      ),
+    },
   );
 }
 
@@ -322,6 +347,212 @@ describe("CardDialog comment drafts", () => {
     expect(screen.getByTestId("comment-kind")).toHaveTextContent("Question");
     await userEvent.click(screen.getByTestId("comment-cancel"));
   });
+});
+
+describe("CardDialog quota refusals", () => {
+  const slots = prepareSlots({
+    formatQuotaError: ({ metric, limit }) => `${metric} limit ${limit}`,
+  });
+  const entry = "/board/board-main?card=card-1";
+  const quota = {
+    version: 1,
+    scope: "account",
+    metric: "writes",
+    unit: "changes/min",
+    limit: 7,
+  };
+  let server: FakeServer;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
+    api.clearAccessToken();
+    api.onAuthLost = null;
+    server = new FakeServer([createSeedBoard()]);
+    vi.stubGlobal("fetch", server.handle);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("holds the refused description until Keep mine, even after correcting and blurring", async () => {
+    server.failNextCommand(429, { details: { quota } });
+    const writes = () =>
+      server.requests.filter((r) => r.path.endsWith("/commands"));
+    renderBoard(entry, slots);
+    const editor = await screen.findByTestId("description-editor");
+    fireEvent.change(editor, { target: { value: "Keep my draft" } });
+    fireEvent.blur(editor);
+    expect(await screen.findByText("writes limit 7")).toBeInTheDocument();
+    const held = screen.getByTestId("description-editor");
+    expect(held).toHaveValue("Keep my draft");
+    fireEvent.change(held, { target: { value: "Edited draft" } });
+    fireEvent.blur(held);
+    fireEvent(window, new Event("pagehide"));
+    expect(writes()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("card-description-conflict-keep"));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]?.body).toMatchObject({
+      action: { description: "Edited draft" },
+    });
+  });
+
+  it("preserves both refused fields for their author only when one write is coalesced", async () => {
+    server.failNextCommand(429, { details: { quota } });
+    const writes = () =>
+      server.requests.filter((r) => r.path.endsWith("/commands"));
+    renderRestoreSwitchHarness(slots);
+    const editor = await screen.findByTestId("description-editor");
+    const title = screen.getByLabelText("Title");
+    await waitFor(() => expect(title).not.toHaveValue(""));
+    const savedTitle = (title as HTMLTextAreaElement).value;
+    const savedDescription = (editor as HTMLTextAreaElement).value;
+    fireEvent.change(title, { target: { value: "Private title" } });
+    fireEvent.blur(title);
+    fireEvent.change(editor, { target: { value: "Private description" } });
+    fireEvent.blur(editor);
+    expect(await screen.findByTestId("card-title-conflict")).toHaveTextContent(
+      "writes limit 7",
+    );
+    expect(
+      await screen.findByTestId("card-description-conflict"),
+    ).toHaveTextContent("writes limit 7");
+    expect(writes()).toHaveLength(1);
+    expect(title).toHaveValue("Private title");
+    expect(editor).toHaveValue("Private description");
+    fireEvent.change(title, { target: { value: "Revised title" } });
+    fireEvent.blur(title);
+    fireEvent.click(screen.getByText("Switch principal"));
+    expect(await screen.findByLabelText("Title")).toHaveValue(savedTitle);
+    expect(await screen.findByTestId("description-editor")).toHaveValue(
+      savedDescription,
+    );
+    expect(screen.queryByText("writes limit 7")).toBeNull();
+    fireEvent.click(screen.getByText("Switch principal"));
+    expect(await screen.findByLabelText("Title")).toHaveValue("Revised title");
+    expect(await screen.findByTestId("description-editor")).toHaveValue(
+      "Private description",
+    );
+    expect(screen.getByTestId("card-title-conflict")).toHaveTextContent(
+      "writes limit 7",
+    );
+    expect(screen.getByTestId("card-description-conflict")).toHaveTextContent(
+      "writes limit 7",
+    );
+    expect(writes()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("card-description-conflict-reload"));
+    fireEvent.click(screen.getByTestId("card-title-conflict-keep"));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]?.body).toMatchObject({
+      action: { title: "Revised title" },
+    });
+  });
+
+  it("keeps the checklist input focused after a refusal and retries only on submit", async () => {
+    renderBoard(entry, slots);
+    fireEvent.click(await screen.findByText("Add checklist"));
+    const input = await screen.findByPlaceholderText("Add an item…");
+    await waitFor(() =>
+      expect(
+        server.boards.get("board-main")?.cards["card-1"].checklists,
+      ).toHaveLength(1),
+    );
+    server.failNextCommand(409, {
+      details: {
+        quota: {
+          ...quota,
+          scope: "checklist",
+          metric: "lists",
+          dimension: "items",
+        },
+      },
+    });
+    input.focus();
+    fireEvent.change(input, { target: { value: "Next item" } });
+    fireEvent.submit(input.closest("form")!);
+    const refusal = await screen.findByText("lists limit 7");
+    expect(input).toHaveAttribute("aria-describedby", refusal.id);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Next item");
+    fireEvent.change(input, { target: { value: "Revised item" } });
+    expect(screen.queryByText("lists limit 7")).toBeNull();
+    expect(
+      server.requests.filter((r) => r.path.endsWith("/commands")),
+    ).toHaveLength(2);
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(screen.getByText("Revised item")).toBeInTheDocument();
+  });
+
+  it("counts the submitted Unicode text against the last real comment limit", async () => {
+    const create = vi.spyOn(api, "createComment").mockRejectedValueOnce(
+      new ApiError(413, {
+        details: {
+          quota: {
+            ...quota,
+            metric: "commentText",
+            scope: "comment",
+            unit: "characters/comment",
+            limit: 2,
+          },
+        },
+      }),
+    );
+    renderBoard(entry, slots);
+    const input = await screen.findByTestId("comment-input");
+    fireEvent.change(input, { target: { value: "  👋ab  " } });
+    fireEvent.click(screen.getByTestId("comment-send"));
+    await screen.findByText("commentText limit 2");
+    expect(input).toHaveValue("  👋ab  ");
+    expect(screen.getByTestId("comment-counter")).toHaveTextContent("3/2");
+    fireEvent.change(input, { target: { value: "👋a" } });
+    expect(screen.getByTestId("comment-counter")).toHaveTextContent("2/2");
+    expect(create).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("comment-send"));
+    await waitFor(() =>
+      expect(screen.getByTestId("comment-input")).toHaveValue(""),
+    );
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["picker", "paste"])(
+    "shows the server file limit on %s and preserves the description",
+    async (source) => {
+      const upload = vi.spyOn(api, "uploadAttachment").mockRejectedValue(
+        new ApiError(413, {
+          details: {
+            quota: {
+              ...quota,
+              metric: "files",
+              unit: "bytes/file",
+              limit: 2048,
+            },
+          },
+        }),
+      );
+      renderBoard(entry, slots);
+      const editor = await screen.findByTestId("description-editor");
+      fireEvent.change(editor, { target: { value: "Keep this draft" } });
+      const file = new File(["bits"], "image.png", { type: "image/png" });
+      if (source === "picker") {
+        fireEvent.change(await screen.findByTestId("card-attachments-input"), {
+          target: { files: [file] },
+        });
+      } else {
+        fireEvent.paste(editor, { clipboardData: { files: [file, file] } });
+      }
+      expect(await screen.findByText("files limit 2048")).toHaveAttribute(
+        "role",
+        "alert",
+      );
+      expect(screen.queryByText(/25 MB/)).toBeNull();
+      expect(editor).toHaveValue("Keep this draft");
+      expect(upload).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("CardDialog read-model deep links (TASK-200.9)", () => {

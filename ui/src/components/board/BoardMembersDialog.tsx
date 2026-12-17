@@ -27,6 +27,8 @@ import {
 } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { useAuth } from "@/auth/AuthContext";
 import {
   TimePickerPanel,
@@ -520,6 +522,8 @@ export function BoardMembersPanel({
   const [role, setRole] = useState<BoardRole>("MEMBER");
   const [expiry, setExpiry] = useState<number | null>(null);
   const [inviting, setInviting] = useState(false);
+  const inviteQuota = useQuotaFeedback();
+  const quotaMessage = useQuotaMessage();
 
   // Client-side filter over the roster — boards can hold a lot of members,
   // and the list scrolls inside the dialog.
@@ -591,6 +595,8 @@ export function BoardMembersPanel({
 
   async function handleInvite(event: FormEvent) {
     event.preventDefault();
+    if (inviting) return;
+    inviteQuota.clear();
     const input = event.currentTarget.querySelector<HTMLInputElement>(
       'input[type="email"]',
     );
@@ -629,7 +635,8 @@ export function BoardMembersPanel({
       // so the list is refetched.
       await load();
     } catch (error) {
-      toast.error(membershipError(error, t));
+      if (!inviteQuota.report(error, input))
+        toast.error(membershipError(error, t));
     } finally {
       setInviting(false);
     }
@@ -644,7 +651,7 @@ export function BoardMembersPanel({
       );
       toast.success(t("board.members.roleChanged"));
     } catch (error) {
-      toast.error(membershipError(error, t));
+      toast.error(quotaMessage(error) ?? membershipError(error, t));
     } finally {
       setPendingUserId(null);
     }
@@ -667,7 +674,7 @@ export function BoardMembersPanel({
       );
       toast.success(t("board.members.expiryChanged"));
     } catch (error) {
-      toast.error(membershipError(error, t));
+      toast.error(quotaMessage(error) ?? membershipError(error, t));
     } finally {
       setPendingUserId(null);
     }
@@ -696,7 +703,7 @@ export function BoardMembersPanel({
       );
       toast.success(t("board.members.roleChanged"));
     } catch (error) {
-      toast.error(membershipError(error, t));
+      toast.error(quotaMessage(error) ?? membershipError(error, t));
     } finally {
       setPendingUserId(null);
     }
@@ -719,7 +726,7 @@ export function BoardMembersPanel({
       );
       toast.success(t("board.members.expiryChanged"));
     } catch (error) {
-      toast.error(membershipError(error, t));
+      toast.error(quotaMessage(error) ?? membershipError(error, t));
     } finally {
       setPendingUserId(null);
     }
@@ -749,7 +756,7 @@ export function BoardMembersPanel({
       setConfirmRemoveId(null);
       toast.success(t("board.members.removed"));
     } catch (error) {
-      toast.error(membershipError(error, t));
+      toast.error(quotaMessage(error) ?? membershipError(error, t));
     } finally {
       setPendingUserId(null);
     }
@@ -763,7 +770,7 @@ export function BoardMembersPanel({
       setPending((prev) => prev.filter((row) => row.id !== invitation.id));
       toast.success(t("board.members.pending.cancelled"));
     } catch (error) {
-      toast.error(membershipError(error, t));
+      toast.error(quotaMessage(error) ?? membershipError(error, t));
     } finally {
       setPendingUserId(null);
     }
@@ -1189,7 +1196,9 @@ export function BoardMembersPanel({
               type="email"
               invalid={inviteEmailError}
               aria-describedby={
-                inviteEmailError ? "invite-email-error" : undefined
+                inviteEmailError
+                  ? "invite-email-error"
+                  : inviteQuota.describedBy
               }
               required
               value={email}
@@ -1198,6 +1207,7 @@ export function BoardMembersPanel({
               onChange={(event) => {
                 setEmail(event.target.value);
                 setInviteEmailError(false);
+                inviteQuota.clear();
               }}
               className="h-9 flex-1"
             />
@@ -1207,6 +1217,7 @@ export function BoardMembersPanel({
               onChange={setRole}
             />
           </div>
+          {inviteQuota.alert}
           {inviteEmailError && (
             <p
               id="invite-email-error"
