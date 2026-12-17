@@ -20,7 +20,7 @@ const uiAssets = [
 
 const uiExports = {
   ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
-  "./admin": { types: "./dist/admin.d.ts", import: "./dist/admin.js" },
+  "./admin": { types: "./dist/admin/library.d.ts", import: "./dist/admin.js" },
   "./style.css": "./dist/style.css",
   "./index.html": "./index.html",
   "./vite": { types: "./vite/index.d.ts", import: "./vite/index.js" },
@@ -140,7 +140,8 @@ function packageFiles(kind) {
       "dist/index.js",
       "dist/index.d.ts",
       "dist/admin.js",
-      "dist/admin.d.ts",
+      "dist/admin/library.d.ts",
+      "dist/components/ui/number-stepper.d.ts",
       "dist/extensions/contract.d.ts",
       "vite/index.js",
       "vite/index.d.ts",

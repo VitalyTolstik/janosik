@@ -126,10 +126,16 @@ async function pack(stage: string, npm: string) {
 
   // Only public declarations cross the package boundary.
   await mkdir(join(dist, "extensions"));
+  await mkdir(join(dist, "admin"));
+  await mkdir(join(dist, "components/ui"), { recursive: true });
   for (const [source, target] of [
     ["src/mount-app.d.ts", "dist/index.d.ts"],
     ["src/extensions/contract.d.ts", "dist/extensions/contract.d.ts"],
-    ["src/admin/library.d.ts", "dist/admin.d.ts"],
+    ["src/admin/library.d.ts", "dist/admin/library.d.ts"],
+    [
+      "src/components/ui/number-stepper.d.ts",
+      "dist/components/ui/number-stepper.d.ts",
+    ],
     ["vite/library-plugin.d.ts", "vite/index.d.ts"],
   ]) {
     await copyFile(join(types, "ui", source), join(dir, target));
@@ -154,7 +160,10 @@ async function pack(stage: string, npm: string) {
     type: "module",
     exports: {
       ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
-      "./admin": { types: "./dist/admin.d.ts", import: "./dist/admin.js" },
+      "./admin": {
+        types: "./dist/admin/library.d.ts",
+        import: "./dist/admin.js",
+      },
       "./style.css": "./dist/style.css",
       "./index.html": "./index.html",
       "./vite": { types: "./vite/index.d.ts", import: "./vite/index.js" },

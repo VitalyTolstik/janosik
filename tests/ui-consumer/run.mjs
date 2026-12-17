@@ -300,6 +300,10 @@ async function exercise(browser, dir, extended) {
     await go("admin/settings?tab=x-settings");
     const heading = page.getByRole("heading", { name: "Probe OWNER ru" });
     await expect(heading).toBeVisible();
+    const limit = page.getByRole("textbox", { name: "Probe limit" });
+    await expect(limit).toHaveValue("2");
+    await limit.press("ArrowUp");
+    await expect(limit).toHaveValue("3");
     await expect(
       page.getByRole("tab", { name: "Проверка настроек" }),
     ).toHaveAttribute("aria-selected", "true");
