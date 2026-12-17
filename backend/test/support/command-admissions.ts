@@ -15,7 +15,7 @@ export class CommandAdmissions implements Pick<
     protocol: 4,
     boardCommands: 5,
     provisioning: 2,
-    directOperations: 8,
+    directOperations: 9,
     policyErrors: 1,
     policyAudits: 1,
   } as const;

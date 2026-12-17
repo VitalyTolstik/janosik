@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 8, policyErrors: 1, policyAudits: 1 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 9, policyErrors: 1, policyAudits: 1 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 An extension can call `tx.recordQuotaAudit?.(fact)` during a policy check. A fact uses a rule revision, a metric token, a quota scope and a decision. Before, after and limit counts are optional. The runtime records allowed observations after the transaction succeeds. A blocking fact is attached to the refusal. For file-size and video restrictions, attach the blocking fact to the matching upload rule so it is recorded if intake actually rejects the upload. These facts appear in the master journal.
 
@@ -117,6 +117,7 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 
 | Area | How to account for a change |
 | --- | --- |
+| Settings | `profile.update` covers one change to the caller's profile or preferences. `board.agent-policy.update` identifies both the actor and board. A version-only save still advances the policy version without calling the extension. |
 | Comments | Count the live comments on the card after creation or restoration. An edit uses the existing slot. |
 | Shares | Count unrevoked, unexpired live links on the board, including those reactivated by `admin.restore` for a board. Revocation and deletion remain available if a policy fails. |
 | Memberships | Count active pending and accepted seats together. For `member.invite`, lock usage and compare `previousExpiry` and `expiresAt` at the same instant as the seat count. Subtract the old active seat and add the requested active seat. An absent row contributes zero and a null expiry is permanent. An identical pending retry skips reservation. Accepting uses the reserved seat. A confirmed refusal releases the approval. A permitted attempt spends it even for an unknown recipient, whose provisional seat and policy writes roll back. Both paths return a masked response. |

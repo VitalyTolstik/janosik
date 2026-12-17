@@ -544,3 +544,49 @@ it("checks capture before reading a board and cleans up copies on a later refusa
     for (const path of copies) await storage.remove(path);
   }
 });
+
+it("commits one profile admission for concurrent identical edits and rolls back a refusal", async () => {
+  const change = (displayName: string) =>
+    api().patch("/api/v1/users/me").set(owner.headers).send({ displayName });
+  await Promise.all([change("Ada").expect(200), change("Ada").expect(200)]);
+  expect(policy.calls).toEqual([
+    { operation: "profile.update", actorId: owner.id },
+  ]);
+  policy.deny = "profile.update";
+  await change("Grace").expect(409);
+  expect(await committed()).toEqual(["profile.update"]);
+  const user = await db.user.findUniqueOrThrow({ where: { id: owner.id } });
+  expect(user.displayName).toBe("Ada");
+});
+
+it("rolls back a rejected board policy together with its version and activity", async () => {
+  const path = `/api/v1/boards/${boardId}/agent-policy`;
+  const { body: initial } = await api()
+    .get(path)
+    .set(owner.headers)
+    .expect(200);
+  const save = () =>
+    api()
+      .patch(path)
+      .set(owner.headers)
+      .send({
+        version: initial.version,
+        policy: { ...initial.effective, maxCardsPerRun: 7 },
+      });
+  policy.deny = "board.agent-policy.update";
+  await save().expect(409);
+  expect(policy.calls).toEqual([
+    {
+      operation: "board.agent-policy.update",
+      actorId: owner.id,
+      boardId,
+      apiTokenId: null,
+    },
+  ]);
+  expect(await committed()).toEqual([]);
+  const { body: after } = await api().get(path).set(owner.headers).expect(200);
+  expect(after).toEqual(initial);
+  policy.deny = undefined;
+  await save().expect(200);
+  expect(await committed()).toEqual(["board.agent-policy.update"]);
+});

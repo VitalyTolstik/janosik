@@ -3550,7 +3550,10 @@ paths:
       operationId: updateProfile
       security: [browserSession: []]
       summary: Update the caller's profile
-      description: Browser session only. Only provided keys are written; `null` clears a field.
+      description: |
+        Browser session only. Only changed fields are written. Use `null` to
+        clear a display name, avatar color or locale. A concurrent edit can
+        return 409. Refresh the profile before trying again.
       requestBody:
         required: true
         content:
@@ -3567,6 +3570,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
     delete:
       tags: [Account]

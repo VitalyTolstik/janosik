@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { User } from "@prisma/client";
 import { StorageService } from "@/attachments/storage.service";
@@ -56,31 +57,49 @@ const makeUser = (overrides: Partial<User> = {}): User => ({
 });
 
 describe("UsersService", () => {
-  let service: UsersService;
-
   beforeEach(() => {
     jest.resetAllMocks();
     prismaMock.boardMember.findMany.mockResolvedValue([]);
-    service = new UsersService(
-      prismaMock,
-      presenceMock,
-      realtimeMock,
-      storageMock,
-    );
   });
 
   describe("updateProfile", () => {
-    it("writes only the provided keys and returns the fresh projection", async () => {
-      prismaMock.user.update.mockResolvedValue(
-        makeUser({ displayName: "Vera", avatarColor: "pink" }),
-      );
+    const tx = {
+      user: { findUnique: jest.fn(), updateManyAndReturn: jest.fn() },
+    };
+    const prisma = {
+      boardMember: prismaMock.boardMember,
+      $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+    } as unknown as PrismaService;
+    const direct = jest.fn();
+    const service = new UsersService(
+      prisma,
+      presenceMock,
+      realtimeMock,
+      storageMock,
+      { direct } as never,
+    );
 
-      const result = await service.updateProfile("user-1", {
+    beforeEach(() => {
+      tx.user.findUnique.mockResolvedValue(makeUser());
+    });
+
+    it("writes only the provided keys and returns the fresh projection without a policy", async () => {
+      const standalone = new UsersService(
+        prisma,
+        presenceMock,
+        realtimeMock,
+        storageMock,
+      );
+      tx.user.updateManyAndReturn.mockResolvedValue([
+        makeUser({ displayName: "Vera", avatarColor: "pink" }),
+      ]);
+
+      const result = await standalone.updateProfile("user-1", {
         displayName: "Vera",
       });
 
-      expect(prismaMock.user.update).toHaveBeenCalledWith({
-        where: { id: "user-1" },
+      expect(tx.user.updateManyAndReturn).toHaveBeenCalledWith({
+        where: { id: "user-1", disabledAt: null, displayName: null },
         data: { displayName: "Vera" },
       });
       expect(result).toEqual({
@@ -95,35 +114,74 @@ describe("UsersService", () => {
       });
     });
 
-    it("clears a field with null", async () => {
-      prismaMock.user.update.mockResolvedValue(makeUser());
+    it("charges once for clearing multiple fields with null", async () => {
+      tx.user.findUnique.mockResolvedValue(
+        makeUser({ displayName: "Vera", avatarColor: "pink", locale: "ru" }),
+      );
+      tx.user.updateManyAndReturn.mockResolvedValue([makeUser()]);
 
       await service.updateProfile("user-1", {
         displayName: null,
         avatarColor: null,
+        locale: null,
       });
 
-      expect(prismaMock.user.update).toHaveBeenCalledWith({
-        where: { id: "user-1" },
-        data: { displayName: null, avatarColor: null },
+      expect(tx.user.updateManyAndReturn).toHaveBeenCalledWith({
+        where: {
+          id: "user-1",
+          disabledAt: null,
+          displayName: "Vera",
+          avatarColor: "pink",
+          locale: "ru",
+        },
+        data: { displayName: null, avatarColor: null, locale: null },
+      });
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledWith(tx, {
+        operation: "profile.update",
+        actorId: "user-1",
       });
     });
 
-    it("passes an empty patch through untouched", async () => {
-      prismaMock.user.update.mockResolvedValue(makeUser());
+    it("charges for preference changes without announcing unchanged identity fields", async () => {
+      const preferences = {
+        notifyDigest: false,
+        notifyAttention: false,
+        notifyMentions: false,
+        locale: "en",
+      } as const;
+      tx.user.updateManyAndReturn.mockResolvedValue([makeUser(preferences)]);
 
-      await service.updateProfile("user-1", {});
-
-      expect(prismaMock.user.update).toHaveBeenCalledWith({
-        where: { id: "user-1" },
-        data: {},
+      const result = await service.updateProfile("user-1", {
+        ...preferences,
+        displayName: null,
       });
+      expect(result).toMatchObject(preferences);
+      expect(tx.user.updateManyAndReturn).toHaveBeenCalledWith({
+        where: {
+          id: "user-1",
+          disabledAt: null,
+          notifyDigest: true,
+          notifyAttention: true,
+          notifyMentions: true,
+          locale: null,
+          displayName: null,
+        },
+        data: preferences,
+      });
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledWith(tx, {
+        operation: "profile.update",
+        actorId: "user-1",
+      });
+      expect(presenceMock.updateUser).not.toHaveBeenCalled();
+      expect(prismaMock.boardMember.findMany).not.toHaveBeenCalled();
     });
 
     it("rewrites live identities and refreshes every board's directory", async () => {
-      prismaMock.user.update.mockResolvedValue(
+      tx.user.updateManyAndReturn.mockResolvedValue([
         makeUser({ displayName: "Vera", avatarColor: "pink" }),
-      );
+      ]);
       prismaMock.boardMember.findMany.mockResolvedValue([
         { boardId: "board-1" },
         { boardId: "board-2" },
@@ -158,11 +216,103 @@ describe("UsersService", () => {
       });
     });
 
-    it("keeps an empty patch silent for presence and members", async () => {
-      prismaMock.user.update.mockResolvedValue(makeUser());
+    it.each([
+      {},
+      { displayName: null, locale: null, notifyDigest: true },
+      { notifyMentions: null } as never,
+    ])(
+      "skips unchanged patches without charging or publishing %j",
+      async (dto) => {
+        await expect(
+          service.updateProfile("user-1", dto),
+        ).resolves.toMatchObject({
+          id: "user-1",
+        });
+        expect(tx.user.updateManyAndReturn).not.toHaveBeenCalled();
+        expect(direct).not.toHaveBeenCalled();
+        expect(presenceMock.updateUser).not.toHaveBeenCalled();
+        expect(prismaMock.boardMember.findMany).not.toHaveBeenCalled();
+        expect(realtimeMock.publish).not.toHaveBeenCalled();
+      },
+    );
 
-      await service.updateProfile("user-1", {});
+    it("does not charge again when another request applied the same patch", async () => {
+      tx.user.findUnique
+        .mockResolvedValueOnce(makeUser())
+        .mockResolvedValueOnce(makeUser({ displayName: "Vera" }));
+      tx.user.updateManyAndReturn.mockResolvedValueOnce([]);
 
+      await expect(
+        service.updateProfile("user-1", { displayName: "Vera" }),
+      ).resolves.toMatchObject({ displayName: "Vera" });
+      expect(tx.user.updateManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(direct).not.toHaveBeenCalled();
+      expect(presenceMock.updateUser).not.toHaveBeenCalled();
+      expect(realtimeMock.publish).not.toHaveBeenCalled();
+    });
+
+    it("recomputes pending changes after a concurrent partial update", async () => {
+      tx.user.findUnique
+        .mockResolvedValueOnce(makeUser())
+        .mockResolvedValueOnce(makeUser({ displayName: "Vera" }));
+      tx.user.updateManyAndReturn
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          makeUser({ displayName: "Vera", notifyDigest: false }),
+        ]);
+
+      await service.updateProfile("user-1", {
+        displayName: "Vera",
+        notifyDigest: false,
+      });
+
+      expect(tx.user.updateManyAndReturn).toHaveBeenNthCalledWith(2, {
+        where: {
+          id: "user-1",
+          disabledAt: null,
+          displayName: "Vera",
+          notifyDigest: true,
+        },
+        data: { notifyDigest: false },
+      });
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(presenceMock.updateUser).not.toHaveBeenCalled();
+    });
+
+    it("stops after three conflicts without charging or publishing", async () => {
+      tx.user.updateManyAndReturn
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await expect(
+        service.updateProfile("user-1", { displayName: "Vera" }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(tx.user.findUnique).toHaveBeenCalledTimes(3);
+      expect(tx.user.updateManyAndReturn).toHaveBeenCalledTimes(3);
+      expect(direct).not.toHaveBeenCalled();
+      expect(presenceMock.updateUser).not.toHaveBeenCalled();
+      expect(realtimeMock.publish).not.toHaveBeenCalled();
+    });
+
+    it("rejects the transaction before publishing when policy declines the change", async () => {
+      const denied = new Error("quota exceeded");
+      direct.mockRejectedValueOnce(denied);
+      tx.user.updateManyAndReturn.mockResolvedValue([
+        makeUser({ displayName: "Vera" }),
+      ]);
+      const transaction = jest.spyOn(prisma, "$transaction");
+      try {
+        await expect(
+          service.updateProfile("user-1", { displayName: "Vera" }),
+        ).rejects.toBe(denied);
+        await expect(transaction.mock.results[0].value).rejects.toBe(denied);
+      } finally {
+        transaction.mockRestore();
+      }
+
+      expect(tx.user.updateManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledTimes(1);
       expect(presenceMock.updateUser).not.toHaveBeenCalled();
       expect(prismaMock.boardMember.findMany).not.toHaveBeenCalled();
       expect(realtimeMock.publish).not.toHaveBeenCalled();

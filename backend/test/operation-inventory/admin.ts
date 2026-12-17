@@ -1,5 +1,6 @@
 import { RequestMethod } from "@nestjs/common";
 import { AdminAuthController } from "@/admin/admin-auth.controller";
+import { AdminExtensionKeysController } from "@/admin/admin-extension-keys.controller";
 import { AdminJournalController } from "@/admin/admin-journal.controller";
 import { AdminController } from "@/admin/admin.controller";
 import { AnnouncementsController } from "@/admin/announcements.controller";
@@ -61,6 +62,15 @@ const demo = operation(
 );
 
 export const adminReviews = [
+  ...routes(AdminExtensionKeysController, [
+    PUT,
+    operation(
+      "ApiTokenService.pauseSelectedForMaster",
+      "Pause selected user keys with owner attribution and audit",
+      "Revalidate the owner session, revision and key sets under lock.",
+    ),
+    "pauseUserKeys",
+  ]),
   ...routes(
     AdminAuthController,
     [GET, read, "me"],

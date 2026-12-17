@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { BoardCascadeJournal } from "@/common/board-cascade-journal";
 import { captureCommandTransaction } from "@/common/journal-commands";
 import { PolicyGate } from "@/common/write-policy";
@@ -104,6 +105,12 @@ const HOSTED_INVITEE = {
   emailVerifiedAt: { not: null },
   disabledAt: null,
 } satisfies Prisma.UserWhereInput;
+
+/** Approval actions form a set. Explicit defaults are distinct from a reset. */
+function comparableAgentPolicy(policy: BoardAgentPolicy | null) {
+  if (policy === null) return null;
+  return { ...policy, requireApprovalFor: new Set(policy.requireApprovalFor) };
+}
 
 /**
  * Import timeout (TASK-149, B16). An interactive Prisma transaction defaults to
@@ -337,6 +344,22 @@ export class BoardsService {
           : validateBoardAgentPolicy(current.agentPolicy);
       const beforePolicy =
         beforeChecked?.ok === true ? beforeChecked.policy : null;
+      // Repeated saves still advance the version and leave an audit trail.
+      // Replacing an invalid stored policy is always a change, even on reset.
+      if (
+        beforeChecked?.ok === false ||
+        !isDeepStrictEqual(
+          comparableAgentPolicy(beforePolicy),
+          comparableAgentPolicy(policy),
+        )
+      ) {
+        await this.policy?.direct(tx, {
+          operation: "board.agent-policy.update",
+          actorId,
+          boardId,
+          apiTokenId: null,
+        });
+      }
       await tx.activity.create({
         data: {
           boardId,

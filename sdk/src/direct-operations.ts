@@ -43,6 +43,17 @@ type FileChange =
       readonly status: "pending" | "ready" | "failed" | "rejected";
     };
 
+type SettingsChange =
+  | {
+      /** One change to the signed-in user's profile or preferences. */
+      readonly operation: "profile.update";
+      readonly actorId: string;
+    }
+  | (BoardActor & {
+      /** Changes to the stored policy, excluding version-only saves. */
+      readonly operation: "board.agent-policy.update";
+    });
+
 type CollaborationChange =
   | (BoardActor & {
       /** One newly staged outbox row, never an SMTP retry or deduplicated letter. */
@@ -181,4 +192,8 @@ type AdministrativeChange =
 
 /** A single direct mutation within the caller's transaction. */
 export type DirectIntent =
-  FileChange | CollaborationChange | AgentChange | AdministrativeChange;
+  | FileChange
+  | SettingsChange
+  | CollaborationChange
+  | AgentChange
+  | AdministrativeChange;
