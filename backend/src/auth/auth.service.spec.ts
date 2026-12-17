@@ -10,6 +10,7 @@ import { Prisma, type User } from "@prisma/client";
 import argon2 from "argon2";
 import { createHash } from "node:crypto";
 import type { PrismaService } from "@/common/prisma/prisma.service";
+import { type PolicyGate, WritePolicyUnavailable } from "@/common/write-policy";
 import type { MailerService } from "@/mailer/mailer.service";
 import type { MailQueueService } from "@/mailer/mail-queue.service";
 import {
@@ -204,12 +205,17 @@ describe("AuthService", () => {
   });
 
   describe("email-first registration", () => {
+    const admitRegistration = jest.fn();
+    const provision = jest.fn();
     const credentials = {
       email: "user@example.com",
       password: "a temporary registration password",
     };
 
     beforeEach(() => {
+      admitRegistration.mockResolvedValue(undefined);
+      provision.mockResolvedValue(undefined);
+      jest.mocked(flagsMock.isEnabled).mockResolvedValue(true);
       service = new AuthService(
         prismaMock,
         jwtMock,
@@ -220,7 +226,11 @@ describe("AuthService", () => {
         new LoginBackoffService(),
         { record: jest.fn() } as never,
         hotPathCacheMock as never,
-        undefined,
+        {
+          hasRegistrationAdmission: true,
+          admitRegistration,
+          provision,
+        } as unknown as PolicyGate,
         "email-first",
       );
     });
@@ -261,6 +271,109 @@ describe("AuthService", () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(prismaMock.user.create).not.toHaveBeenCalled();
       expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("stops a hosted signup before provisioning if registration closes after preflight", async () => {
+      jest
+        .mocked(flagsMock.assertEnabled)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new ForbiddenException());
+      prismaMock.user.create.mockResolvedValue(makeUser());
+
+      await expect(
+        service.beginRegistration(credentials, "en"),
+      ).resolves.toEqual({
+        status: "check_email",
+      });
+      expect(flagsMock.assertEnabled).toHaveBeenNthCalledWith(
+        2,
+        "registration_open",
+        undefined,
+        prismaMock,
+      );
+      expect(prismaMock.user.create).toHaveBeenCalledTimes(1);
+      expect(provision).not.toHaveBeenCalled();
+      expect(prismaMock.emailVerificationCode.create).not.toHaveBeenCalled();
+      expect(mailQueueMock.enqueue).not.toHaveBeenCalled();
+      expect(jwtMock.signAsync).not.toHaveBeenCalled();
+    });
+
+    it("hides signup and returns a generic unavailable response before reading an address", async () => {
+      admitRegistration.mockRejectedValue(new Error("Private policy state"));
+
+      await expect(service.publicConfig()).resolves.toMatchObject({
+        allowRegistration: false,
+        registrationFlow: "email-first",
+      });
+      for (const action of [
+        () => service.beginRegistration(credentials, "en"),
+        () => service.resendRegistration(credentials, "en"),
+        () => service.confirmRegistration({ ...credentials, code: "123456" }),
+      ]) {
+        await expect(action()).rejects.toBeInstanceOf(WritePolicyUnavailable);
+      }
+      expect(admitRegistration.mock.calls).toEqual(
+        Array.from({ length: 4 }, () => [prismaMock, { userId: null }]),
+      );
+      expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+      expect(prismaMock.user.create).not.toHaveBeenCalled();
+      expect(mailQueueMock.enqueue).not.toHaveBeenCalled();
+      expect(jwtMock.signAsync).not.toHaveBeenCalled();
+    });
+
+    it("keeps a valid code unconsumed if hosted admission changes before confirmation", async () => {
+      const user = makeUser({
+        passwordHash: await argon2.hash(credentials.password),
+      });
+      const code = "123456";
+      prismaMock.user.findUnique.mockResolvedValue(user);
+      prismaMock.emailVerificationCode.findFirst.mockResolvedValue({
+        id: "email-code",
+        codeHash: sha256("email-verify:" + user.id + ":" + code),
+        consumedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      prismaMock.emailVerificationCode.updateMany.mockResolvedValue({
+        count: 1,
+      });
+      admitRegistration
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new WritePolicyUnavailable());
+
+      await expect(
+        service.confirmRegistration({ ...credentials, code }),
+      ).rejects.toBeInstanceOf(WritePolicyUnavailable);
+      expect(admitRegistration.mock.calls).toEqual([
+        [prismaMock, { userId: null }],
+        [prismaMock, { userId: user.id }],
+      ]);
+      expect(
+        prismaMock.emailVerificationCode.updateMany,
+      ).not.toHaveBeenCalled();
+      expect(prismaMock.user.update).not.toHaveBeenCalled();
+      expect(jwtMock.signAsync).not.toHaveBeenCalled();
+    });
+
+    it("keeps resend neutral if hosted admission changes before the code is issued", async () => {
+      const user = makeUser({
+        passwordHash: await argon2.hash(credentials.password),
+      });
+      prismaMock.user.findUnique.mockResolvedValue(user);
+      admitRegistration
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new WritePolicyUnavailable());
+
+      await expect(
+        service.resendRegistration(credentials, "en"),
+      ).resolves.toEqual({
+        status: "check_email",
+      });
+      expect(admitRegistration.mock.calls).toEqual([
+        [prismaMock, { userId: null }],
+        [prismaMock, { userId: user.id }],
+      ]);
+      expect(prismaMock.emailVerificationCode.create).not.toHaveBeenCalled();
+      expect(mailQueueMock.enqueue).not.toHaveBeenCalled();
     });
 
     it("keeps a recently issued code and gives resend the same acknowledgement", async () => {

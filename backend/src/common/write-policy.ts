@@ -18,6 +18,7 @@ import type {
   NewAccount,
   QuotaAuditFact,
   QuotaDetailsV1,
+  RegistrationAdmission,
   SqlPort,
   UploadLimits,
   ValidatedIntent,
@@ -134,6 +135,8 @@ export class PolicyGate {
       typeof policy.admitExecution !== "function" ||
       typeof policy.admitBatch !== "function" ||
       typeof policy.direct !== "function" ||
+      (policy.admitRegistration !== undefined &&
+        typeof policy.admitRegistration !== "function") ||
       typeof policy.provision !== "function" ||
       typeof policy.createBoards !== "function" ||
       typeof policy.check !== "function"
@@ -213,6 +216,23 @@ export class PolicyGate {
         },
       }),
     };
+  }
+
+  get hasRegistrationAdmission(): boolean {
+    return this.policy.admitRegistration !== undefined;
+  }
+
+  async admitRegistration(
+    tx: Prisma.TransactionClient,
+    intent: RegistrationAdmission,
+  ): Promise<void> {
+    const admit = this.policy.admitRegistration;
+    if (!admit) return;
+    const { decision } = await evaluate(tx, (port) =>
+      admit.call(this.policy, port, Object.freeze(intent)),
+    );
+    // Registration failures must not disclose policy codes, audit facts or account data.
+    if (decision?.kind !== "allow") unavailable();
   }
 
   async provision(

@@ -283,24 +283,33 @@ export class OAuthService {
       where: { email: { equals: profile.email, mode: "insensitive" } },
     });
     if (existing !== null) {
-      return this.sessionForExisting(provider, existing);
+      return this.sessionForExisting(provider, existing, profile.email);
     }
     await this.authService.assertRegistrationOpen();
+    await this.authService.assertRegistrationAdmission(null);
     let created: User;
     try {
-      created = await createAccount(this.prisma, this.policy, "oauth", {
-        email: profile.email,
-        passwordHash: null,
-        displayName: profile.displayName,
-        emailVerifiedAt: new Date(),
-        oauthIdentities: { create: { provider } },
-      });
+      created = await createAccount(
+        this.prisma,
+        this.policy,
+        "oauth",
+        {
+          email: profile.email,
+          passwordHash: null,
+          displayName: profile.displayName,
+          emailVerifiedAt: new Date(),
+          oauthIdentities: { create: { provider } },
+        },
+        this.authService.emailFirstRegistration
+          ? (tx) => this.authService.assertRegistrationOpen(tx)
+          : undefined,
+      );
     } catch (error) {
       if (!(error instanceof AccountEmailTaken)) throw error;
       const user = await this.prisma.user.findUniqueOrThrow({
         where: { email: profile.email },
       });
-      return this.sessionForExisting(provider, user);
+      return this.sessionForExisting(provider, user, profile.email);
     }
     this.logger.log({ event: "oauth_account_created" });
     return this.authService.startSession(created, "oauth");
@@ -309,6 +318,7 @@ export class OAuthService {
   private async sessionForExisting(
     provider: OAuthProviderId,
     existing: User,
+    provenEmail: string,
   ): Promise<AuthResult> {
     if (existing.disabledAt !== null) {
       throw new ForbiddenException("Account is disabled");
@@ -329,7 +339,7 @@ export class OAuthService {
     }
     const user =
       existing.emailVerifiedAt === null
-        ? await this.claimUnverifiedAccount(existing.id)
+        ? await this.claimUnverifiedAccount(existing.id, provenEmail)
         : existing;
     if (user.passwordHash !== null && !linked)
       throw new ForbiddenException(
@@ -355,7 +365,10 @@ export class OAuthService {
    * stamped verified. One transaction — a crash can never leave a verified
    * account that still carries the squatter's credentials.
    */
-  private async claimUnverifiedAccount(userId: string): Promise<User> {
+  private async claimUnverifiedAccount(
+    userId: string,
+    provenEmail: string,
+  ): Promise<User> {
     const now = new Date();
     const { user, tokenIds } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
@@ -364,10 +377,16 @@ export class OAuthService {
       });
       if (current.disabledAt !== null)
         throw new ForbiddenException("Account is disabled");
+      if (normalizeEmail(current.email) !== provenEmail)
+        throw new ForbiddenException(
+          "Account email does not match the provider",
+        );
       if (current.emailVerifiedAt !== null)
         return { user: current, tokenIds: [] };
-      if (this.authService.emailFirstRegistration)
+      if (this.authService.emailFirstRegistration) {
         await this.authService.assertRegistrationOpen(tx);
+        await this.authService.assertRegistrationAdmission(userId, tx);
+      }
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now },

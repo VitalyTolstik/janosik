@@ -1,8 +1,13 @@
-import { ConflictException } from "@nestjs/common";
+import { ConflictException, HttpException } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
+import type { AuthConfigResponse } from "@janosik/shared";
 import { CommandsService } from "@/commands/commands.service";
 import { translateException } from "@/common/api-error";
 import type { PrismaService } from "@/common/prisma/prisma.service";
-import { isGuaranteedRollback } from "@/common/rollback-certainty";
+import {
+  isGuaranteedRollback,
+  rollbackOnThrow,
+} from "@/common/rollback-certainty";
 import { invitationMailId } from "@/invitations/invitation-mail";
 import { BoardsService } from "./boards.service";
 
@@ -240,23 +245,35 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
   const board = { title: "Launch" };
 
   function makeService(
-    user: TestInvitee,
+    user: TestInvitee | null,
     existing: Record<string, unknown> | null,
     created: Record<string, unknown> | null = null,
+    registrationFlow?: AuthConfigResponse["registrationFlow"],
   ) {
     const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
     const update = jest.fn().mockImplementation(async () => ({
       id: "m-1",
       boardId: "board-1",
-      userId: user.id,
+      userId: user?.id,
       role: "VIEWER",
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
       board,
       invitedBy: inviter,
     }));
+    const findUser = jest.fn(({ where }: { where: Prisma.UserWhereInput }) =>
+      Promise.resolve(
+        user === null ||
+          (where.emailVerifiedAt !== undefined &&
+            user.emailVerifiedAt === null) ||
+          (where.disabledAt === null && user.disabledAt !== null)
+          ? null
+          : user,
+      ),
+    );
+    const findPending = jest.fn().mockResolvedValue([]);
     const tx = {
-      user: { findFirst: jest.fn().mockResolvedValue(user) },
+      user: { findFirst: findUser },
       boardMember: {
         findUnique: jest.fn().mockResolvedValue(existing),
         update,
@@ -266,28 +283,44 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
       notificationMail: { deleteMany, createMany },
     };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue(user) },
+      user: tx.user,
+      boardMember: { findMany: findPending },
     } as unknown as PrismaService;
     const boardWrite = {
       run: jest.fn((_boardId: string, fn: (tx: unknown) => Promise<unknown>) =>
-        fn(tx),
+        rollbackOnThrow(() => fn(tx)),
       ),
     };
     const kick = jest.fn().mockResolvedValue(undefined);
+    const publishUser = jest.fn();
+    const direct = jest.fn().mockResolvedValue(undefined);
     const service = new BoardsService(
       prisma,
       boardWrite as never,
-      { publish: jest.fn(), publishUser: jest.fn() } as never,
+      { publish: jest.fn(), publishUser } as never,
       {} as never,
       {} as never,
       { load: jest.fn(), loadWithRevision: jest.fn() } as never,
       { kick } as never,
       {} as never,
+      { direct } as never,
+      registrationFlow,
     );
-    return { service, deleteMany, createMany, update, kick };
+    return {
+      service,
+      deleteMany,
+      createMany,
+      update,
+      kick,
+      publishUser,
+      direct,
+      findUser,
+      findPending,
+      tx,
+    };
   }
 
-  it("stages one deterministic letter for a verified account", async () => {
+  it("stages one deterministic letter for an eligible hosted account", async () => {
     const created = {
       id: "m-new",
       boardId: "board-1",
@@ -298,10 +331,11 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
       board,
       invitedBy: inviter,
     };
-    const { service, deleteMany, createMany, kick } = makeService(
+    const { service, deleteMany, createMany, kick, publishUser } = makeService(
       verifiedInvitee,
       null,
       created,
+      "email-first",
     );
 
     await service.inviteMember("board-1", "u-owner", {
@@ -336,12 +370,16 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
       ],
       skipDuplicates: true,
     });
+    expect(publishUser).toHaveBeenCalledWith(
+      verifiedInvitee.id,
+      expect.objectContaining({ type: "invitation.created" }),
+    );
     // INBOX-10: wake the durable dispatcher after the commit.
     expect(kick).toHaveBeenCalledTimes(1);
   });
 
   it("does not stage a letter for an unverified account", async () => {
-    const { service, deleteMany, createMany, kick } = makeService(
+    const { service, deleteMany, createMany, kick, tx } = makeService(
       { ...verifiedInvitee, emailVerifiedAt: null },
       null,
       {
@@ -360,9 +398,111 @@ describe("BoardsService.inviteMember — invitation letter (INBOX-10)", () => {
       role: "MEMBER",
     });
 
+    expect(tx.boardMember.create).toHaveBeenCalledTimes(1);
     expect(deleteMany).not.toHaveBeenCalled();
     expect(createMany).not.toHaveBeenCalled();
     expect(kick).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unknown", null],
+    ["unverified", { ...verifiedInvitee, emailVerifiedAt: null }],
+    ["disabled", { ...verifiedInvitee, disabledAt: new Date() }],
+  ] as const)(
+    "returns the same hosted no-op when the recipient is %s",
+    async (_, user) => {
+      const { service, createMany, kick, publishUser, direct, tx } =
+        makeService(user, null, null, "email-first");
+      const dto = { email: verifiedInvitee.email, role: "MEMBER" } as const;
+      const response = {
+        userId: "",
+        displayName: null,
+        email: verifiedInvitee.email,
+        role: dto.role,
+        expiresAt: null,
+        avatarColor: null,
+        avatarPath: null,
+      };
+
+      await expect(
+        service.inviteMember("board-1", "u-owner", dto),
+      ).resolves.toEqual({
+        response,
+        consumeApproval: true,
+      });
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledWith(tx, {
+        operation: "member.invite",
+        actorId: "u-owner",
+        apiTokenId: null,
+        boardId: "board-1",
+        previousExpiry: "absent",
+        expiresAt: null,
+      });
+      direct.mockRejectedValueOnce(new HttpException("Policy declined", 429));
+      await expect(
+        service.inviteMember("board-1", "u-owner", dto),
+      ).resolves.toEqual({
+        response,
+        consumeApproval: false,
+      });
+
+      expect(tx.boardMember.findUnique).not.toHaveBeenCalled();
+      expect(tx.boardMember.create).not.toHaveBeenCalled();
+      expect(tx.activity.create).not.toHaveBeenCalled();
+      expect(createMany).not.toHaveBeenCalled();
+      expect(kick).not.toHaveBeenCalled();
+      expect(publishUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rechecks hosted eligibility inside the board write transaction", async () => {
+    const { service, findUser, tx } = makeService(
+      verifiedInvitee,
+      null,
+      null,
+      "email-first",
+    );
+    findUser.mockResolvedValueOnce(verifiedInvitee).mockResolvedValueOnce(null);
+
+    await service.inviteMember("board-1", "u-owner", {
+      email: verifiedInvitee.email,
+      role: "MEMBER",
+    });
+
+    expect(findUser).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          id: verifiedInvitee.id,
+          email: { equals: verifiedInvitee.email, mode: "insensitive" },
+          emailVerifiedAt: { not: null },
+          disabledAt: null,
+        },
+      }),
+    );
+    expect(tx.boardMember.create).not.toHaveBeenCalled();
+  });
+
+  it("lists hosted pending invites only for active verified accounts", async () => {
+    const { service, findPending } = makeService(
+      null,
+      null,
+      null,
+      "email-first",
+    );
+
+    await service.listPendingInvitations("board-1");
+
+    expect(findPending).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          boardId: "board-1",
+          acceptedAt: null,
+          user: { emailVerifiedAt: { not: null }, disabledAt: null },
+        },
+      }),
+    );
   });
 
   it("uses the same identity for a repeated pending invitation", async () => {

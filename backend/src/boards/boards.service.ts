@@ -8,6 +8,7 @@ import { noteMembership } from "@/common/journal-domains";
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
   Optional,
@@ -15,6 +16,7 @@ import {
 } from "@nestjs/common";
 import { Role, Prisma } from "@prisma/client";
 import type {
+  AuthConfigResponse,
   BoardAgentPolicy,
   Board,
   BoardAgentPolicyStateDto,
@@ -48,6 +50,7 @@ import {
   HUMAN_ATTRIBUTION,
   requestAttribution,
 } from "@/auth/request-attribution";
+import { REGISTRATION_FLOW } from "@/auth/registration-flow";
 import {
   assertAgentCanWriteInTransaction,
   assertAgentTokenCanWriteInTransaction,
@@ -96,6 +99,11 @@ class InvitationPolicyFailure extends Error {}
 
 /** Undo a provisional seat without disclosing whether the recipient exists. */
 class NoInvitationRecipient extends Error {}
+
+const HOSTED_INVITEE = {
+  emailVerifiedAt: { not: null },
+  disabledAt: null,
+} satisfies Prisma.UserWhereInput;
 
 /**
  * Import timeout (TASK-149, B16). An interactive Prisma transaction defaults to
@@ -206,6 +214,10 @@ export class BoardsService {
     private readonly delivery: NotificationDeliveryService,
     private readonly commands: CommandsService,
     @Optional() private readonly policy?: PolicyGate,
+    @Optional()
+    @Inject(REGISTRATION_FLOW)
+    private readonly registrationFlow?:
+      AuthConfigResponse["registrationFlow"] | null,
   ) {}
 
   /**
@@ -1681,7 +1693,15 @@ export class BoardsService {
     boardId: string,
   ): Promise<BoardPendingInvitationDto[]> {
     const rows = await this.prisma.boardMember.findMany({
-      where: { boardId, acceptedAt: null },
+      where: {
+        boardId,
+        acceptedAt: null,
+        // A pending row can predate hosted registration or survive a
+        // disabled or unverified account. Keep it hidden while ineligible.
+        ...(this.registrationFlow === "email-first"
+          ? { user: HOSTED_INVITEE }
+          : {}),
+      },
       include: { user: true },
       orderBy: { createdAt: "asc" },
     });
@@ -1710,9 +1730,10 @@ export class BoardsService {
    * an account exists for the address. An unknown address, a known one and a
    * repeat invite of a still-pending invitee all answer the same `201` with
    * the same masked projection (`userId: ""`, no profile fields) — only an
-   * already-*accepted* member is a `409`, and those are on the board's own
-   * member list anyway. An unverified account (B-1) gets the pending row,
-   * but `InvitationsService` hides it until the address is confirmed.
+   * already-*accepted* eligible member is a `409`, and those are on the
+   * board's own member list anyway. In hosted registration an ineligible
+   * recipient takes the same rollback path as an unknown address. Legacy
+   * registration can create a pending row before address confirmation.
    */
   async inviteMember(
     boardId: string,
@@ -1735,8 +1756,12 @@ export class BoardsService {
     };
     // Resolve only the key needed to lock this account. Its address and
     // verification may change while this request waits for the board.
+    const recipient = {
+      email: { equals: email, mode: "insensitive" },
+      ...(this.registrationFlow === "email-first" ? HOSTED_INVITEE : {}),
+    } satisfies Prisma.UserWhereInput;
     const target = await this.prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: recipient,
       select: { id: true },
     });
 
@@ -1769,7 +1794,7 @@ export class BoardsService {
             (await tx.user.findFirst({
               where: {
                 id: target.id,
-                email: { equals: email, mode: "insensitive" },
+                ...recipient,
               },
               select: {
                 id: true,

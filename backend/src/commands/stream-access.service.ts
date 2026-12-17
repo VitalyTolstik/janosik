@@ -91,8 +91,7 @@ export class StreamAccessService {
    * Re-validate an open personal inbox stream (INBOX-09). Only a browser
    * session may hold one, so a PAT is always refused. The checks mirror the
    * board stream's JWT branch: token expiry, disabled account, security stamp
-   * and the refresh family (logout). A transient database error is caught by
-   * the caller and keeps the stream open for the next tick.
+   * and the refresh family (logout). Query failures propagate to the caller.
    */
   async userStreamAllowed(
     userId: string,

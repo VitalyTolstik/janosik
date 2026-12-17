@@ -24,6 +24,8 @@ import { RealtimeService } from "@/realtime/realtime.service";
 import { SseConnection, SseFrameStore } from "@/realtime/sse-frames";
 import { keepAliveProfile } from "@/realtime/sse-timing";
 
+const MAX_PENDING_INBOX_EVENTS = 64;
+
 /**
  * `GET /users/me/events` — the personal inbox stream (INBOX-09).
  *
@@ -33,9 +35,8 @@ import { keepAliveProfile } from "@/realtime/sse-timing";
  * or focus refetch in the client heals a missed frame, and the 30 s poll
  * remains the fallback when the stream is unavailable.
  *
- * The keep-alive tick also re-validates the session (expiry, security stamp,
- * refresh family), so a logout or credential change closes the stream instead
- * of leaving a readable inbox behind.
+ * A fresh session check gates each batch of inbox events and every later
+ * keep-alive. A closed stream reconnects and refetches the inbox.
  */
 @Controller("users/me")
 @UseGuards(JwtAuthGuard, SessionOnlyGuard)
@@ -100,8 +101,16 @@ export class UserEventsController implements OnModuleDestroy {
     let hasSyncError = false;
     let syncError: unknown;
     try {
-      owner.subscription = this.stream(user, principal, releaseTracking, () =>
-        connection.open(),
+      owner.subscription = this.stream(
+        user,
+        principal,
+        releaseTracking,
+        () => connection.open(),
+        () => {
+          // Drop pending frames before ending the response.
+          connection.dispose();
+          res.end();
+        },
       ).subscribe({
         next: (message) => connection.write(message.data),
         error: (error: unknown) => {
@@ -149,6 +158,7 @@ export class UserEventsController implements OnModuleDestroy {
     principal: AuthPrincipal | undefined,
     releaseTracking: () => void,
     onOpen: () => void,
+    abortResponse: () => void,
   ): Observable<MessageEvent> {
     return new Observable<MessageEvent>((subscriber) => {
       const closeStream = (): void => subscriber.complete();
@@ -157,11 +167,47 @@ export class UserEventsController implements OnModuleDestroy {
         if (!subscriber.closed)
           subscriber.next({ data: event } as MessageEvent);
       };
+      const pending: UserSseEvent[] = [];
+      let opened = false;
+      let checking = false;
+      let heartbeat = false;
+      const abort = (): void => {
+        abortResponse();
+        subscriber.complete();
+      };
+      const drain = async (): Promise<void> => {
+        if (!opened || checking) return;
+        checking = true;
+        try {
+          while (!subscriber.closed && (heartbeat || pending.length > 0)) {
+            // Events arriving during this check belong to the next batch.
+            const events = pending.splice(0);
+            const sendHeartbeat = heartbeat;
+            heartbeat = false;
+            if (!(await this.access.userStreamAllowed(user.id, principal))) {
+              if (!subscriber.closed) abort();
+              return;
+            }
+            for (const event of events) send(event);
+            if (sendHeartbeat) send({ type: "keepalive" });
+          }
+        } catch {
+          this.logger.warn({ event: "inbox_stream_access_check_failed" });
+          if (!subscriber.closed) abort();
+        } finally {
+          checking = false;
+        }
+      };
       let live: Subscription;
       try {
-        live = this.realtime
-          .watchUser(user.id)
-          .subscribe((event) => send(event));
+        live = this.realtime.watchUser(user.id).subscribe((event) => {
+          if (pending.length >= MAX_PENDING_INBOX_EVENTS) {
+            abort();
+            return;
+          }
+          pending.push(event);
+          void drain();
+        });
       } catch (error) {
         this.streamClosers.delete(closeStream);
         releaseTracking();
@@ -177,21 +223,15 @@ export class UserEventsController implements OnModuleDestroy {
         subscriber.error(error);
         return;
       }
-      // An immediate beat doubles as the "stream established" frame; later
-      // ticks keep proxies open and close the stream when the session dies.
+      // The first heartbeat confirms the stream is open and carries no inbox data.
       send({ type: "keepalive" });
+      opened = true;
+      if (pending.length > 0) void drain();
       const keepAlive = new KeepAliveScheduler({
         ...keepAliveProfile(false),
-        task: async () => {
-          send({ type: "keepalive" });
-          let allowed = true;
-          try {
-            allowed = await this.access.userStreamAllowed(user.id, principal);
-          } catch {
-            // A transient database error keeps the stream open for the next tick.
-            this.logger.warn({ event: "inbox_stream_access_check_failed" });
-          }
-          if (!allowed) subscriber.complete();
+        task: () => {
+          heartbeat = true;
+          return drain();
         },
       });
       this.keepAlives.add(keepAlive);

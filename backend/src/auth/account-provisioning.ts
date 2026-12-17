@@ -17,6 +17,7 @@ export function createAccount(
   policy: PolicyGate | undefined,
   source: NewAccount["source"],
   data: Prisma.UserCreateInput,
+  admit?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<User> {
   return prisma.$transaction(async (tx) => {
     // Bootstrap must see an earlier concurrent signup on any route. Ordinary
@@ -49,6 +50,7 @@ export function createAccount(
       throw error;
     }
 
+    await admit?.(tx);
     await policy?.provision(tx, { userId: user.id, source });
     return user;
   });
