@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 
-import type { SettingsPageProps } from "@/extensions/contract";
+import type {
+  SettingsPageProps,
+  UserListPageProps,
+} from "@/extensions/contract";
 import { useSlots } from "@/extensions/slots";
 import { useI18n } from "@/i18n";
 import { useAdminAuth } from "./AdminAuthContext";
@@ -12,6 +15,19 @@ function bindRequest(
   role: SettingsPageProps["role"],
 ): SettingsPageProps["request"] {
   return (input) => adminApi.requestExtension(key, input, { id, role });
+}
+
+function bindCreateUser(
+  id: string,
+  role: UserListPageProps["role"],
+): UserListPageProps["createUser"] {
+  return async ({ email, displayName, password }, { signal } = {}) => {
+    const { user, temporaryPassword } = await adminApi.createUser(
+      { email, displayName, password },
+      { signal, expectedMaster: { id, role } },
+    );
+    return { user: { email: user.email }, temporaryPassword };
+  };
 }
 
 /** Use the master session, never a board membership or a URL-supplied role. */
@@ -44,6 +60,7 @@ export function useAdminPages() {
                 locale: lang,
                 role,
                 request: bindRequest(userListPage.key, id, role),
+                createUser: bindCreateUser(id, role),
               },
             }
           : undefined,

@@ -1,7 +1,7 @@
-import type { SettingsPageProps } from "@janosik/ui";
+import type { UserListPageProps } from "@janosik/ui";
 import { Link, useLocation } from "react-router-dom";
 
-export default function ProbeUserList({ role, locale }: SettingsPageProps) {
+export default function ProbeUserList({ role, locale }: UserListPageProps) {
   const { pathname, search } = useLocation();
   const detail = new URLSearchParams({
     tab: "x-user",
