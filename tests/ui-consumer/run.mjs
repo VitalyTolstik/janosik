@@ -292,10 +292,20 @@ async function exercise(browser, dir, extended) {
     await expect(title).toBeVisible();
     assert.ok((await title.boundingBox()).width >= 60);
     await expect(button).toHaveCount(0);
+    // Keep the exiting menu mounted while testing the first Escape.
+    await page.addStyleTag({
+      content:
+        "@keyframes test-menu-exit { from { opacity: 1; } to { opacity: 0; } } " +
+        '[role="menu"][data-state="closed"] { animation: test-menu-exit 1400ms both !important; }',
+    });
     const menu = page.getByTestId("board-menu-trigger");
     await menu.click();
     await page.getByRole("menuitem", { name: "Проверка доски" }).click();
     await expect(panel).toHaveText("board-1|ADMIN|ru|ru|/board/board-1|0");
+    assert.equal(
+      await page.locator('[role="menu"][data-state="closed"]').count(),
+      0,
+    );
     await page.keyboard.press("Escape");
     await expect(menu).toBeFocused();
     admin.sessionRole = "OWNER";
