@@ -170,6 +170,7 @@ export class AttachmentUploadInterceptor implements NestInterceptor {
             code: sizeRule.code,
           },
           413,
+          sizeRule.quota,
         );
       }
       throw error;

@@ -192,7 +192,13 @@ it("does not mistake even a policy P2002 for an OAuth signup race", async () => 
     clientVersion: "test",
     meta: { modelName: "User", target: ["email"] },
   });
-  await expect(login()).rejects.toBe(probe.failure);
+  await expect(login()).rejects.toMatchObject({
+    status: 503,
+    response: {
+      code: "service_unavailable",
+      message: expect.not.stringContaining("Policy failure"),
+    },
+  });
   await expectRollback();
 
   probe.failure = undefined;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { BoardAction, CommandResponse } from "@janosik/shared";
-import { ApiError } from "@/api/client";
+import { ApiClient, ApiError } from "@/api/client";
 import {
   SENT_IDS_PER_BOARD,
   ServerSync,
@@ -51,6 +51,57 @@ afterEach(() => {
 });
 
 describe("ServerSync", () => {
+  it("reports quota details without resending a retryable 429", async () => {
+    const quota = {
+      version: 1,
+      metric: "writes",
+      unit: "changes/person/min",
+      scope: "account",
+      used: 30,
+      limit: 30,
+      remaining: 0,
+    };
+    const error = new ApiError(429, {
+      code: "quota_exceeded",
+      retryable: true,
+      details: { quota: { ...quota, extra: "private" } },
+    });
+    expect(error.quota).toEqual(quota);
+    const send = vi.fn().mockRejectedValue(error);
+    const sync = new ServerSync({ send });
+    await expect(sync.enqueue("b-1", renameColumn("cd-1"))).resolves.toEqual({
+      ok: false,
+      failure: { kind: "rejected", status: 429, quota },
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(classify(new ApiError(429, { retryable: true }))).toEqual({
+      kind: "busy",
+    });
+  });
+
+  it("does not resend after a quota refusal with an unreadable body", async () => {
+    const fetchImpl = vi.fn(async () => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.error(new Error("truncated"));
+        },
+      });
+      return new Response(body, {
+        status: 429,
+        headers: { "X-Janosik-Quota": "1" },
+      });
+    });
+    const client = new ApiClient({ fetchImpl });
+    const sync = new ServerSync({
+      send: (id, request) => client.sendCommand(id, request),
+    });
+    await expect(sync.enqueue("b-1", renameColumn("cd-1"))).resolves.toEqual({
+      ok: false,
+      failure: { kind: "rejected", status: 429 },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("treats a retryable 409 as busy, not as a rejected command", () => {
     expect(
       classify(

@@ -326,6 +326,7 @@ export class AttachmentsService {
             code: videoDisabled.code,
           },
           403,
+          videoDisabled.quota,
         ),
       );
     }

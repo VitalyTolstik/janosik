@@ -399,12 +399,19 @@ highest sequence from its results and the batch run ID. Use `seq` as
 the one card they touch. The result may also carry `resourceId` or
 `approvalId`. Failed calls keep
 `isError: true` and carry `structuredContent` with `ok: false`, the API `code`,
-`retryable`, `requestId` and conflict details. The MCP server retries the API
-call automatically for a `429 rate_limited` (and the queued `503
-rate_limited`) up to four attempts, adding jitter on top of `Retry-After`;
-a pause is never shorter than the server asked for unless it is at least eight
-seconds, where it uses 7.4 s plus up to 600 ms of jitter (each pause is thus
-≤8 s), before returning the error; a command retry keeps its `commandId`.
+`retryable`, `requestId` and conflict details.
+
+A quota refusal carries `details.quota` with a metric, scope, unit and any
+counters the caller may see. MCP returns the refusal immediately. A temporary
+quota returns HTTP 429 with a wait time in `retryAfter` seconds. Wait at least
+that long before retrying. The `X-Janosik-Quota: 1` response header prevents
+automatic retries even when the response body is truncated.
+
+For ordinary transport throttling (`429 rate_limited` and queued
+`503 rate_limited`), MCP makes up to four attempts with the same `commandId`.
+It adds jitter to the requested delay and caps each pause at eight seconds.
+At the cap it waits 7.4 seconds plus up to 600 milliseconds of jitter.
+
 When a write may have succeeded but its response was lost, MCP returns
 `unknown_write_outcome` with `retryable: false`. Read the affected resource
 before making another change. If it is safe to repeat that operation, reuse the

@@ -5,6 +5,7 @@ import type {
   CommandRequest,
   CommandResponse,
   EntityVersions,
+  QuotaDetailsV1,
   WorkflowConflictDetails,
 } from "@janosik/shared";
 import { ApiError } from "@/api/client";
@@ -36,7 +37,7 @@ export type SendFailure = { requestId?: string } & (
   | { kind: "workflow"; details: WorkflowConflictDetails }
   /** `503 board_write_timeout` — the board was too busy; nothing was saved. */
   | { kind: "busy" }
-  | { kind: "rejected"; status: number; field?: string }
+  | { kind: "rejected"; status: number; field?: string; quota?: QuotaDetailsV1 }
 );
 
 export type SendOutcome =
@@ -413,6 +414,7 @@ export class ServerSync {
 
 function commandResponseLost(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
+  if (error.quotaRefused || error.quota) return false;
   if (error.clientSide || error.code === "board_write_timeout") return false;
   return (
     error.offline ||
@@ -425,6 +427,14 @@ function commandResponseLost(error: unknown): boolean {
 /** Map an API/transport error onto the sync layer's vocabulary. */
 export function classify(error: unknown): SendFailure {
   if (error instanceof ApiError) {
+    const quota = error.quota;
+    if (error.quotaRefused || quota) {
+      return {
+        kind: "rejected",
+        status: error.status,
+        ...(quota && { quota }),
+      };
+    }
     if (error.offline) return { kind: "offline" };
     if (error.code === "restore_target_missing") {
       return { kind: "restore_target_missing" };

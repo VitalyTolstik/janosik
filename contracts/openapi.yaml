@@ -4300,6 +4300,13 @@ components:
       description: Correlation id, equal to `requestId` in an error envelope.
       schema:
         type: string
+    X-Janosik-Quota:
+      description: |
+        Present on a quota refusal. Do not automatically resend the request,
+        even if the response body could not be read.
+      schema:
+        type: string
+        const: "1"
     X-RateLimit-Limit:
       description: |
         Ceiling of the tightest bucket that counted the request. Agent buckets
@@ -4388,8 +4395,10 @@ components:
         Board membership, role or token scope may deny access. A failed
         browser-session check returns `pat_forbidden` for a PAT. Other
         refusals include `scope_denied`, `pat_read_only`, `destructive_denied`
-        and `agent_paused`.
+        and `agent_paused`. A disabled feature can include `details.quota`.
       headers:
+        X-Janosik-Quota:
+          $ref: "#/components/headers/X-Janosik-Quota"
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
       content:
@@ -4427,7 +4436,10 @@ components:
         state (`run_conflict`/`run_expired`), duplicate id or idempotency key.
         A `version_conflict` carries the pinned entities' actual versions in
         `versions` for a targeted retry; WIP/workflow conflicts do not.
+        A quota refusal has code `limit_exceeded` and `details.quota`.
       headers:
+        X-Janosik-Quota:
+          $ref: "#/components/headers/X-Janosik-Quota"
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
       content:
@@ -4435,8 +4447,12 @@ components:
           schema:
             $ref: "#/components/schemas/ApiErrorEnvelope"
     PayloadTooLarge:
-      description: Body or file over the route limit (`413 payload_too_large`).
+      description: |
+        Body or file over the route limit (`413 payload_too_large`).
+        A quota refusal can provide a specific code and `details.quota`.
       headers:
+        X-Janosik-Quota:
+          $ref: "#/components/headers/X-Janosik-Quota"
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
       content:
@@ -4453,8 +4469,13 @@ components:
           schema:
             $ref: "#/components/schemas/ApiErrorEnvelope"
     TooManyRequests:
-      description: "Rate limit exceeded (`429 rate_limited`, `retryable: true`)."
+      description: |
+        Rate limit exceeded (`429 rate_limited`, `retryable: true`).
+        A quota window can provide a specific code and `details.quota`.
+        Wait at least `Retry-After` seconds before a deliberate retry.
       headers:
+        X-Janosik-Quota:
+          $ref: "#/components/headers/X-Janosik-Quota"
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
         X-RateLimit-Limit:
@@ -4702,6 +4723,48 @@ components:
             type: boolean,
             description: Mention emails only. The in-app inbox is always active.,
           }
+    QuotaCount:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    QuotaToken:
+      type: string
+      pattern: "^[A-Za-z][A-Za-z0-9._-]{0,63}$"
+    QuotaDetailsV1:
+      type: object
+      additionalProperties: false
+      required: [version, metric, scope, unit]
+      description: |
+        Only authorized values appear. Missing counts are unknown.
+        No identities, account names or plan names are included.
+      properties:
+        version:
+          type: integer
+          const: 1
+        metric:
+          $ref: "#/components/schemas/QuotaToken"
+        scope:
+          type: string
+          enum: [account, board, card, checklist, comment]
+        unit:
+          type: string
+          maxLength: 64
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$"
+        dimension:
+          $ref: "#/components/schemas/QuotaToken"
+        used:
+          $ref: "#/components/schemas/QuotaCount"
+        reserved:
+          $ref: "#/components/schemas/QuotaCount"
+        limit:
+          $ref: "#/components/schemas/QuotaCount"
+        remaining:
+          $ref: "#/components/schemas/QuotaCount"
+        requested:
+          $ref: "#/components/schemas/QuotaCount"
+        resetAt:
+          $ref: "#/components/schemas/QuotaCount"
+          description: Known reset time in Unix milliseconds.
     ApiErrorEnvelope:
       type: object
       description: |
@@ -4711,7 +4774,10 @@ components:
       required: [code, message, retryable, requestId, currentVersion]
       properties:
         code:
-          $ref: "#/components/schemas/ApiErrorCode"
+          anyOf:
+            - $ref: "#/components/schemas/ApiErrorCode"
+            - type: string
+              pattern: "^[a-z][a-z0-9_]{0,63}$"
         message:
           type: string
         retryable:
@@ -4739,6 +4805,9 @@ components:
           type: object
           additionalProperties: true
           description: Extra machine-readable context (`messages`, `versionOf`, …).
+          properties:
+            quota:
+              $ref: "#/components/schemas/QuotaDetailsV1"
         conflict:
           type: string
           enum: [version, wip, id, workflow]

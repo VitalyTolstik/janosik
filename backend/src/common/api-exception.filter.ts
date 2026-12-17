@@ -7,6 +7,7 @@ import {
   type ExceptionFilter,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { QUOTA_HEADER } from "@janosik/shared";
 import { env } from "@/config/env";
 import { oauthReturnUrl } from "@/oauth/oauth-return";
 import { translateException } from "./api-error";
@@ -14,6 +15,7 @@ import { CardLookupMiss } from "./card-lookup-miss";
 import { markRequestLog, failureVersions } from "./request-log";
 import { currentRequestId } from "./request-context";
 import { markBackpressure, TrafficService } from "./traffic.service";
+import { WritePolicyDenied } from "./write-policy";
 
 /**
  * TASK-166.4: the default exception filter. Unhandled exceptions — Nest's own,
@@ -133,6 +135,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
         response.setHeader("Retry-After", String(body.retryAfter));
       response.redirect(303, target.href);
       return;
+    }
+    if (exception instanceof WritePolicyDenied && exception.quota) {
+      response.setHeader(QUOTA_HEADER, "1");
     }
     if (parsedHeader !== undefined) {
       response.status(status).json({ ...body, retryAfter: parsedHeader });

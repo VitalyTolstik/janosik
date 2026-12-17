@@ -146,10 +146,31 @@ type Refusal =
   | { readonly status: 413; readonly retryAfter?: never }
   | { readonly status: 429; readonly retryAfter: number };
 
+/** Public values only. Omit counters unless this caller may see them. */
+export interface QuotaDetailsV1 {
+  readonly version: 1;
+  readonly metric: string;
+  readonly scope: "account" | "board" | "card" | "checklist" | "comment";
+  readonly unit: string;
+  readonly dimension?: string;
+  readonly used?: number;
+  readonly reserved?: number;
+  readonly limit?: number;
+  readonly remaining?: number;
+  readonly requested?: number;
+  /** Unix milliseconds for a window with a known reset. */
+  readonly resetAt?: number;
+}
+
+interface RefusalDetails {
+  readonly code: string;
+  readonly quota?: QuotaDetailsV1;
+}
+
 /** Limits enforced during file intake after a successful reservation. */
 export interface UploadLimits {
-  readonly fileSize?: { readonly bytes: number; readonly code: string };
-  readonly videoDisabled?: { readonly code: string };
+  readonly fileSize?: RefusalDetails & { readonly bytes: number };
+  readonly videoDisabled?: RefusalDetails;
 }
 
 export type Decision =
@@ -158,7 +179,7 @@ export type Decision =
       /** Only on attachment.reserve, further bounded by the runtime. */
       readonly uploadLimits?: UploadLimits;
     }
-  | ({ readonly kind: "deny"; readonly code: string } & Refusal);
+  | ({ readonly kind: "deny" } & RefusalDetails & Refusal);
 
 export type DbValue = string | number | boolean | bigint | Date | null;
 

@@ -1923,6 +1923,64 @@ describe("janosik MCP server", () => {
     await client.close();
   });
 
+  it("delivers an actionable quota refusal to the tool caller after one write", async () => {
+    const client = await connect();
+    const quota = {
+      version: 1,
+      metric: "board_creations",
+      scope: "account",
+      unit: "boards/owner",
+      used: 2,
+      limit: 2,
+      remaining: 0,
+    };
+    const send = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            code: "window_full",
+            retryable: true,
+            requestId: "req-window",
+            details: {
+              quota: { ...quota, ownerId: "private" },
+              unrelated: "private",
+            },
+          }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "45",
+            },
+          },
+        ),
+    );
+    vi.stubGlobal("fetch", send);
+    try {
+      const result = await client.callTool({
+        name: "janosik_create_board",
+        arguments: { title: "New board", idempotencyKey: "create-once" },
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        ok: false,
+        status: 429,
+        code: "window_full",
+        requestId: "req-window",
+        retryable: true,
+        retryAfter: 45,
+        details: { quota },
+      });
+      expect(firstText(result)).toContain("Wait at least 45s");
+      expect(JSON.stringify(result)).not.toMatch(
+        /private|retried automatically/,
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
   it("returns structured mutation results and forwards an idempotency key", async () => {
     const client = await connect();
     const result = await client.callTool({

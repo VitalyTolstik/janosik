@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { BROWSER_JOURNAL_EVENTS, type CommandRequest } from "@janosik/shared";
+import {
+  BROWSER_JOURNAL_EVENTS,
+  type AuthResponseDto,
+  type CommandRequest,
+} from "@janosik/shared";
 
 const key = "janosik-browser-diagnostics";
 const ack = () => new Response(null, { status: 204 });
@@ -176,7 +180,17 @@ it("keeps a write's operation through a lost answer, a 401 and a refresh, and sc
   const fetchImpl: typeof fetch = async (url, init) => {
     requests.push(new Headers(init?.headers));
     if (String(url).endsWith("/auth/refresh"))
-      return Response.json({ accessToken: "private" });
+      return Response.json({
+        accessToken: "private",
+        user: {
+          id: "private-user",
+          email: "actor@example.test",
+          displayName: null,
+          avatarColor: null,
+          avatarPath: null,
+          createdAt: 1,
+        },
+      } satisfies AuthResponseDto);
     bodies.push(init?.body);
     if (requests.length === 1) throw new Error("private secret");
     if (requests.length === 2) return Response.json({}, { status: 401 });

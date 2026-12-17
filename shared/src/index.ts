@@ -25,6 +25,7 @@ export * from "./epics";
 export * from "./utils/board-serialization";
 export * from "./utils/storage-keys";
 export * from "./api";
+export * from "./quota";
 export * from "./share";
 export * from "./admin";
 export * from "./announcements";
