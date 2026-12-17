@@ -242,12 +242,22 @@ export interface BoardCreation {
   }[];
 }
 
+/** A public readiness check or a pending account verified under the caller’s lock. */
+export interface RegistrationAdmission {
+  readonly userId: string | null;
+}
+
 export interface WritePolicy {
   readonly requires: typeof capabilities;
   /** Before membership and board locks. Use only nonblocking, transaction-scoped admission. */
   admitExecution(tx: SqlPort, intent: ExecutionIntent): Promise<Decision>;
   admitBatch(tx: SqlPort, intent: BatchAdmission): Promise<Decision>;
   direct(tx: SqlPort, intent: DirectIntent): Promise<Decision>;
+  /** Optional hosted admission. No email, password or code crosses the port. */
+  admitRegistration?(
+    tx: SqlPort,
+    intent: RegistrationAdmission,
+  ): Promise<Decision>;
   provision(tx: SqlPort, account: NewAccount): Promise<Decision>;
   createBoards(tx: SqlPort, intent: BoardCreation): Promise<Decision>;
   check(tx: SqlPort, intent: ValidatedIntent): Promise<Decision>;

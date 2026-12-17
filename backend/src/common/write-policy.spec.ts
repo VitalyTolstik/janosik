@@ -11,6 +11,7 @@ import {
   PolicyGate,
   WritePolicyDenied,
   WritePolicyModule,
+  WritePolicyUnavailable,
 } from "./write-policy";
 
 const before = {
@@ -109,6 +110,46 @@ describe("write policy", () => {
   const tx = { $queryRaw: sql } as unknown as Prisma.TransactionClient;
 
   beforeEach(() => sql.mockReset());
+
+  it("supports hosts that don't provide registration admission", async () => {
+    const gate = new PolicyGate(new Probe());
+    expect(gate.hasRegistrationAdmission).toBe(false);
+    await expect(
+      gate.admitRegistration(tx, { userId: null }),
+    ).resolves.toBeUndefined();
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("passes only the registration scope and keeps decisions private", async () => {
+    const admitRegistration = jest
+      .fn<
+        Promise<Decision>,
+        Parameters<NonNullable<WritePolicy["admitRegistration"]>>
+      >()
+      .mockResolvedValueOnce({ kind: "allow" })
+      .mockResolvedValueOnce({
+        kind: "deny",
+        code: "private_host_reason",
+        status: 429,
+        retryAfter: 12,
+      });
+    const gate = new PolicyGate(
+      Object.assign(new Probe(), { admitRegistration }),
+    );
+
+    expect(gate.hasRegistrationAdmission).toBe(true);
+    await gate.admitRegistration(tx, { userId: null });
+    await expect(
+      gate.admitRegistration(tx, { userId: "pending" }),
+    ).rejects.toBeInstanceOf(WritePolicyUnavailable);
+    expect(admitRegistration.mock.calls.map(([, scope]) => scope)).toEqual([
+      { userId: null },
+      { userId: "pending" },
+    ]);
+    expect(
+      admitRegistration.mock.calls.every(([, scope]) => Object.isFrozen(scope)),
+    ).toBe(true);
+  });
 
   it("binds the exported provider and parameterizes values on the same transaction", async () => {
     const probe = new Probe();

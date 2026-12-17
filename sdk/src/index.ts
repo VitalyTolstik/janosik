@@ -14,6 +14,7 @@ export type {
   NewAccount,
   QuotaAuditFact,
   QuotaDetailsV1,
+  RegistrationAdmission,
   SqlPort,
   UploadLimits,
   ValidatedCommand,

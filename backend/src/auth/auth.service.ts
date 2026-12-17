@@ -28,7 +28,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
-import { PolicyGate } from "@/common/write-policy";
+import { PolicyGate, WritePolicyUnavailable } from "@/common/write-policy";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import { env } from "@/config/env";
@@ -144,9 +144,17 @@ export class AuthService {
     const registrationOpen = await this.flags.isEnabled("registration_open");
     const bootstrapAvailable =
       !this.emailFirstRegistration && (await this.bootstrapAvailable());
+    let allowRegistration =
+      registrationOpen && (this.mailer.enabled || bootstrapAvailable);
+    if (allowRegistration && this.emailFirstRegistration) {
+      try {
+        await this.assertRegistrationAdmission(null);
+      } catch {
+        allowRegistration = false;
+      }
+    }
     return {
-      allowRegistration:
-        registrationOpen && (this.mailer.enabled || bootstrapAvailable),
+      allowRegistration,
       ...(this.emailFirstRegistration
         ? { registrationFlow: "email-first" as const }
         : {}),
@@ -162,6 +170,24 @@ export class AuthService {
 
   async assertRegistrationOpen(tx?: Prisma.TransactionClient): Promise<void> {
     await this.flags.assertEnabled("registration_open", undefined, tx);
+  }
+
+  async assertRegistrationAdmission(
+    userId: string | null,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const policy = this.policy;
+    if (!this.emailFirstRegistration || !policy?.hasRegistrationAdmission)
+      return;
+    try {
+      if (tx) await policy.admitRegistration(tx, { userId });
+      else
+        await this.prisma.$transaction((connection) =>
+          policy.admitRegistration(connection, { userId }),
+        );
+    } catch {
+      throw new WritePolicyUnavailable();
+    }
   }
 
   /**
@@ -266,17 +292,26 @@ export class AuthService {
     verified: boolean,
   ) {
     const passwordHash = await argonHash(dto.password, { type: argon2id });
-    return createAccount(this.prisma, this.policy, source, {
-      email: dto.email,
-      passwordHash,
-      displayName: dto.displayName ?? null,
-      emailVerifiedAt: verified ? new Date() : null,
-    });
+    return createAccount(
+      this.prisma,
+      this.policy,
+      source,
+      {
+        email: dto.email,
+        passwordHash,
+        displayName: dto.displayName ?? null,
+        emailVerifiedAt: verified ? new Date() : null,
+      },
+      this.emailFirstRegistration
+        ? (tx) => this.assertRegistrationOpen(tx)
+        : undefined,
+    );
   }
 
   private async requireHostedRegistration(sendEmail: boolean) {
     if (!this.emailFirstRegistration) throw new NotFoundException();
     await this.assertRegistrationOpen();
+    await this.assertRegistrationAdmission(null);
     if (sendEmail && !this.mailer.enabled) {
       throw new ServiceUnavailableException(
         "Email delivery must be configured before registration",
@@ -1043,22 +1078,28 @@ export class AuthService {
     ) {
       throw new BadRequestException("No pending email verification");
     }
-    const reserved = await this.prisma.emailVerificationCode.updateMany({
-      where: {
-        id: stored.id,
-        consumedAt: null,
-        expiresAt: { gt: new Date() },
-        attempts: { lt: EMAIL_VERIFY_MAX_ATTEMPTS },
-      },
-      data: { attempts: { increment: 1 } },
-    });
-    if (reserved.count !== 1)
-      throw new BadRequestException("No pending email verification");
+    const reserveAttempt = async (
+      db: Pick<Prisma.TransactionClient, "emailVerificationCode">,
+    ) => {
+      const reserved = await db.emailVerificationCode.updateMany({
+        where: {
+          id: stored.id,
+          consumedAt: null,
+          expiresAt: { gt: new Date() },
+          attempts: { lt: EMAIL_VERIFY_MAX_ATTEMPTS },
+        },
+        data: { attempts: { increment: 1 } },
+      });
+      if (reserved.count !== 1)
+        throw new BadRequestException("No pending email verification");
+    };
     const presented = this.hashToken(`email-verify:${userId}:${code}`);
     const matches =
       presented.length === stored.codeHash.length &&
       (timingSafeEqual(Buffer.from(presented), Buffer.from(stored.codeHash)) ||
         this.hashToken(code) === stored.codeHash);
+    if (!this.emailFirstRegistration || !matches)
+      await reserveAttempt(this.prisma);
     if (!matches) {
       noteFacts({ phase: "rejected" });
       // Hosted registration keeps the issue time for the resend cooldown.
@@ -1084,6 +1125,11 @@ export class AuthService {
             current.passwordHash !== user.passwordHash))
       )
         throw new BadRequestException("No pending email verification");
+      if (this.emailFirstRegistration) {
+        await this.assertRegistrationOpen(tx);
+        await this.assertRegistrationAdmission(userId, tx);
+        await reserveAttempt(tx);
+      }
       const consumed = await tx.emailVerificationCode.updateMany({
         where: {
           id: stored.id,
@@ -1141,6 +1187,8 @@ export class AuthService {
           ) {
             throw new BadRequestException("No pending email verification");
           }
+          await this.assertRegistrationOpen(tx);
+          await this.assertRegistrationAdmission(user.id, tx);
           const recent = await tx.emailVerificationCode.findFirst({
             where: {
               userId: user.id,
