@@ -40,7 +40,12 @@ docker run --rm --network none --read-only --user node --entrypoint node "$app_i
   const { execFileSync } = require("node:child_process");
   console.log("Prisma client", require("@prisma/client/package.json").version);
   console.log(execFileSync("openssl", ["version"], { encoding: "utf8" }).trim());
-  console.log(execFileSync(require("ffmpeg-static"), ["-version"], { encoding: "utf8" }).split("\n")[0]);
+  const { existsSync } = require("node:fs");
+  const ffmpeg = require("ffmpeg-static");
+  assert.equal(ffmpeg, "/usr/bin/ffmpeg");
+  assert.ok(!existsSync("/app/node_modules/ffmpeg-static/ffmpeg"), "Unexpected bundled FFmpeg binary");
+  assert.match(execFileSync("dpkg-query", ["-S", ffmpeg], { encoding: "utf8" }), /^ffmpeg: /);
+  console.log(execFileSync(ffmpeg, ["-version"], { encoding: "utf8" }).split("\n")[0]);
   const help = execFileSync(process.execPath, ["scripts/admin-cli.cjs", "--help"], { encoding: "utf8" });
   assert.ok(help.includes("node scripts/admin-cli.cjs create"));
   const ui = require("/app/public/version.json");
