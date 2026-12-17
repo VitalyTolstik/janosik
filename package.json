@@ -87,6 +87,15 @@
     "@prisma/config@6.19.3": {
       "deepmerge-ts": "8.0.0",
       "effect": "3.22.1"
+    },
+    "@remotion/cli@4.0.549": {
+      "semver": "7.8.6"
+    },
+    "@remotion/studio@4.0.549": {
+      "semver": "7.8.6"
+    },
+    "@remotion/studio-server@4.0.549": {
+      "semver": "7.8.6"
     }
   }
 }
