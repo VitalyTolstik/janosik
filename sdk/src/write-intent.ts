@@ -162,6 +162,18 @@ export interface QuotaDetailsV1 {
   readonly resetAt?: number;
 }
 
+/** Bounded diagnostics for the authenticated master journal. */
+export interface QuotaAuditFact {
+  readonly version: 1;
+  readonly revision: number;
+  readonly metric: string;
+  readonly scope: QuotaDetailsV1["scope"];
+  readonly decision: "observed" | "blocked" | "near" | "exhausted";
+  readonly before?: number;
+  readonly after?: number;
+  readonly limit?: number;
+}
+
 interface RefusalDetails {
   readonly code: string;
   readonly quota?: QuotaDetailsV1;
@@ -169,8 +181,11 @@ interface RefusalDetails {
 
 /** Limits enforced during file intake after a successful reservation. */
 export interface UploadLimits {
-  readonly fileSize?: RefusalDetails & { readonly bytes: number };
-  readonly videoDisabled?: RefusalDetails;
+  readonly fileSize?: RefusalDetails & {
+    readonly bytes: number;
+    readonly audit?: QuotaAuditFact;
+  };
+  readonly videoDisabled?: RefusalDetails & { readonly audit?: QuotaAuditFact };
 }
 
 export type Decision =
@@ -186,6 +201,8 @@ export type DbValue = string | number | boolean | bigint | Date | null;
 /** A tagged query on the caller's transaction, valid only during the check. */
 export interface SqlPort {
   query<Row>(parts: TemplateStringsArray, ...values: DbValue[]): Promise<Row[]>;
+  /** Active only during the check. Diagnostics are settled by the runtime. */
+  recordQuotaAudit?(fact: QuotaAuditFact): void;
 }
 
 /** Only facts about a newly inserted user. Credentials never cross this port. */

@@ -1,11 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { supportRequestId, journalFacts } from "@janosik/shared";
+import {
+  appendQuotaAuditFact,
+  supportRequestId,
+  journalFacts,
+} from "@janosik/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { NextFunction, Request, Response } from "express";
 import { env } from "@/config/env";
 import type { Role } from "@prisma/client";
 import type { JournalLinks } from "./journal-entities";
 import type { RequestActorType } from "./traffic.service";
+import {
+  recordQuotaAuditAttempt,
+  type QuotaAuditAttempt,
+} from "./journal-events";
 
 /**
  * Per-request trace context (TASK-153). An incident report carries the
@@ -16,6 +24,7 @@ import type {
   JournalContext,
   JournalEntityRef,
   JournalStep,
+  QuotaAuditFact,
 } from "@janosik/shared";
 /** Internal evidence for replaying a deletion. Never serialize this to a client. */
 export interface CapturedJournalStep extends JournalStep {
@@ -35,6 +44,13 @@ export function currentJournalCapture() {
 }
 interface RequestContext {
   capture?: JournalCapture;
+  quotaAudit?: {
+    facts: QuotaAuditFact[];
+    startedAt: Date;
+    responseFinished?: boolean;
+    worker?: boolean;
+  };
+  transactionQuotaAudits?: QuotaAuditFact[];
   id: string;
   attempt?: string;
   boardWrite?: {
@@ -53,6 +69,56 @@ export function currentRequestId(): string | undefined {
 
 export function currentAttempt(): string | undefined {
   return storage.getStore()?.attempt;
+}
+
+export function currentQuotaAudit() {
+  return storage.getStore()?.quotaAudit;
+}
+
+export function stageQuotaAudits(facts: readonly QuotaAuditFact[]): void {
+  const pending = storage.getStore()?.transactionQuotaAudits;
+  if (pending) for (const fact of facts) appendQuotaAuditFact(pending, fact);
+}
+
+function reportQuotaAudit(
+  context: RequestContext,
+  facts: readonly QuotaAuditFact[],
+  refusal?: QuotaAuditAttempt["refusal"],
+) {
+  const { quotaAudit, attempt } = context;
+  if (!quotaAudit || !attempt) return;
+  recordQuotaAuditAttempt({
+    requestId: context.id,
+    attempt,
+    startedAt: quotaAudit.startedAt,
+    event: context.capture?.workerEvent ?? "http.pending",
+    facts,
+    refusal,
+  });
+}
+
+export function reportWorkerQuotaRefusal(
+  refusal: NonNullable<QuotaAuditAttempt["refusal"]>,
+  facts: readonly QuotaAuditFact[] = [],
+): void {
+  const context = storage.getStore();
+  if (context?.quotaAudit?.worker) reportQuotaAudit(context, facts, refusal);
+}
+
+/** Leave facts behind when an interactive transaction rolls back or retries. */
+export async function withinQuotaAuditTransaction<T>(
+  work: () => Promise<T>,
+): Promise<T> {
+  const parent = storage.getStore();
+  if (!parent?.quotaAudit) return work();
+  const transactionQuotaAudits: QuotaAuditFact[] = [];
+  const result = await storage.run({ ...parent, transactionQuotaAudits }, work);
+  const { facts, responseFinished, worker } = parent.quotaAudit;
+  const previous = facts.length;
+  for (const fact of transactionQuotaAudits) appendQuotaAuditFact(facts, fact);
+  if (facts.length > previous && (responseFinished || worker))
+    reportQuotaAudit(parent, [...facts]);
+  return result;
 }
 
 /** Capture the role authorized by the guard for revalidation under the lock. */
@@ -77,9 +143,8 @@ export function withBoardWriteContext<T>(
 ): T {
   return storage.run(
     {
+      ...storage.getStore(),
       id: currentRequestId() ?? randomUUID(),
-      attempt: currentAttempt(),
-      capture: currentJournalCapture(),
       boardWrite,
     },
     work,
@@ -110,6 +175,7 @@ export function requestContext(
     {
       id,
       attempt: randomUUID(),
+      quotaAudit: { facts: [], startedAt: new Date() },
       capture: {
         facts: journalFacts({
           operationId: req.headers["x-operation-id"] as string,
@@ -137,6 +203,10 @@ export function withinWorker<T>(
     {
       id,
       attempt,
+      // Individual demo commands already have their own journal attempt.
+      ...(command && {
+        quotaAudit: { facts: [], startedAt: new Date(), worker: true },
+      }),
       capture: {
         facts: {},
         steps: [],

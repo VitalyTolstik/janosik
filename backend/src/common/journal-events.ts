@@ -1,10 +1,24 @@
 import { Logger } from "@nestjs/common";
-import type { JournalEntityRef, JournalEntry } from "@janosik/shared";
+import type {
+  JournalEntityRef,
+  JournalEntry,
+  QuotaAuditFact,
+} from "@janosik/shared";
 
 export type Reference = Omit<JournalEntityRef, "ref"> & { id: string };
 
+export interface QuotaAuditAttempt {
+  requestId: string;
+  attempt: string;
+  startedAt: Date;
+  event: "demo.command" | "commands.create" | "http.pending";
+  facts: readonly QuotaAuditFact[];
+  refusal?: { status: 403 | 409 | 413 | 429 | 503; code: string };
+}
+
 interface HistorySink {
   external(event: JournalEntry, refs: Reference[]): void;
+  quotaAudit(record: QuotaAuditAttempt): void;
 }
 
 let active: HistorySink | undefined;
@@ -32,4 +46,9 @@ export function recordHistoryEvent(
     earlyLost = true;
     Logger.error({ event: "history_buffer_full" }, "JournalHistory");
   }
+}
+
+/** Finish diagnostics for an existing worker attempt or a late HTTP commit. */
+export function recordQuotaAuditAttempt(record: QuotaAuditAttempt): void {
+  active?.quotaAudit(record);
 }

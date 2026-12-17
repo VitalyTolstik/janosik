@@ -15,7 +15,10 @@ import { CardLookupMiss } from "./card-lookup-miss";
 import { markRequestLog, failureVersions } from "./request-log";
 import { currentRequestId } from "./request-context";
 import { markBackpressure, TrafficService } from "./traffic.service";
-import { WritePolicyDenied } from "./write-policy";
+import {
+  WritePolicyDenied,
+  WritePolicyUnavailable,
+} from "./write-policy-errors";
 
 /**
  * TASK-166.4: the default exception filter. Unhandled exceptions — Nest's own,
@@ -56,6 +59,14 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
     const requestId = currentRequestId() ?? "";
     const { status, body } = translateException(exception, requestId);
+    if (exception instanceof WritePolicyDenied) {
+      markRequestLog(response, {
+        quotaAudits: exception.quotaAudits(),
+        quotaStatus: exception.quotaStatus,
+      });
+    } else if (exception instanceof WritePolicyUnavailable) {
+      markRequestLog(response, { quotaStatus: 503 });
+    }
     markRequestLog(
       response,
       {
@@ -85,7 +96,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     // TASK-200.2: `503 ready_poll_capacity` is held-poll admission pressure,
     // not an outage; it gets the same treatment and Retry-After.
     const rateLimitRefusal =
-      status === 429 ||
+      (status === 429 && !(exception instanceof WritePolicyDenied)) ||
       (status === 503 &&
         (body.code === "rate_limited" || body.code === "ready_poll_capacity"));
     const backpressure = rateLimitRefusal || boardReadBackpressure;

@@ -327,6 +327,7 @@ export class AttachmentsService {
           },
           403,
           videoDisabled.quota,
+          videoDisabled.audit ? [videoDisabled.audit] : undefined,
         ),
       );
     }

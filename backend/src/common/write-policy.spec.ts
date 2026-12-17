@@ -59,6 +59,7 @@ class Probe {
     provisioning: 2,
     directOperations: 7,
     policyErrors: 1,
+    policyAudits: 1,
   } as const;
   readonly admitExecution = jest.fn<
     ReturnType<WritePolicy["admitExecution"]>,
@@ -118,7 +119,7 @@ describe("write policy", () => {
       retained = port;
       expect(facts).toEqual(intent);
       expect(Object.isFrozen(facts)).toBe(true);
-      expect(Object.keys(port)).toEqual(["query"]);
+      expect(Object.keys(port)).toEqual(["query", "recordQuotaAudit"]);
       await port.query`SELECT ${value}::text`;
       return { kind: "allow" };
     });
@@ -147,6 +148,8 @@ describe("write policy", () => {
     { ...new Probe().requires, directOperations: 3 },
     { ...new Probe().requires, policyErrors: undefined },
     { ...new Probe().requires, policyErrors: 2 },
+    { ...new Probe().requires, policyAudits: undefined },
+    { ...new Probe().requires, policyAudits: 2 },
     { ...new Probe().requires, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();

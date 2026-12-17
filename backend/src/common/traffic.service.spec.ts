@@ -7,6 +7,50 @@ import { throttleLimit } from "@/config/throttle";
  * timers.
  */
 describe("TrafficService", () => {
+  it("counts quota outcomes once per request and separates plan 429s from gateway throttles", () => {
+    const traffic = new TrafficService();
+    const at = 1_700_000_000_000;
+    const base = {
+      at,
+      durationMs: 1,
+      actorType: "agent",
+      write: true,
+    } as const;
+    const audit = {
+      version: 1,
+      revision: 1,
+      metric: "cards",
+      scope: "board",
+      decision: "observed",
+    } as const;
+    traffic.recordCompleted({
+      ...base,
+      status: 201,
+      quotaAudits: [audit, { ...audit, metric: "comments" }],
+    });
+    for (const status of [403, 409, 413, 429, 503] as const)
+      traffic.recordCompleted({ ...base, status, quotaStatus: status });
+    traffic.recordCompleted({ ...base, status: 403 });
+    traffic.recordCompleted({ ...base, status: 429 });
+    expect(traffic.snapshot(at).telemetry).toMatchObject({
+      errors: 1,
+      rateLimited: { total: 1, ip: 1 },
+      quotaPolicy: {
+        observed: 1,
+        near: 0,
+        exhausted: 0,
+        forbidden: 1,
+        conflict: 1,
+        fileTooLarge: 1,
+        rateLimited: 1,
+        unavailable: 1,
+      },
+    });
+    expect(
+      traffic.snapshot(at + 60_000).telemetry?.quotaPolicy,
+    ).toBeUndefined();
+  });
+
   it("counts arrivals in a rolling window and returns 60 buckets", () => {
     const traffic = new TrafficService();
     const base = 1_700_000_000_000;

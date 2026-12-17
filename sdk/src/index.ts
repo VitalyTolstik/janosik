@@ -12,6 +12,7 @@ export type {
   Decision,
   ExecutionIntent,
   NewAccount,
+  QuotaAuditFact,
   QuotaDetailsV1,
   SqlPort,
   UploadLimits,
