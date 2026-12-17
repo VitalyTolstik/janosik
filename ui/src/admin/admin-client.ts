@@ -441,12 +441,13 @@ export class AdminApiClient {
 
   createUser(
     body: AdminCreateUserRequest,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; expectedMaster?: MasterIdentity } = {},
   ): Promise<AdminCreateUserResponse> {
     return this.request<AdminCreateUserResponse>("/admin/users", {
       method: "POST",
       body,
       signal: options.signal,
+      expectedMaster: options.expectedMaster,
     });
   }
 

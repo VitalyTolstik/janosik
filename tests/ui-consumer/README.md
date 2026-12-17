@@ -32,3 +32,10 @@ Settings and user pages use `?tab=<key>` within their existing admin routes.
 `@janosik/ui/admin` exposes the console's page header and panel primitives.
 The host must authorize each request on its server. The visibility checks in
 the app control rendering and loading only.
+
+The optional `userListPage` replaces the users index at `/admin/users` for
+the listed roles. User details keep their native routes. Only this slot
+receives `UserListPageProps.createUser(input, { signal })`, bound to the
+master ID and role that opened the page. Pass an email and optionally a
+display name and password. If you omit the password, show the returned
+`temporaryPassword` once and never log or persist it.

@@ -19,7 +19,12 @@ import {
 import { FakeServer } from "@/test/fake-server";
 import { useBoardActions } from "@/store/BoardContext";
 import { CommitStore } from "@/store/commit-store";
-import type { AppSlots, BoardSlotProps, SettingsPageProps } from "./contract";
+import type {
+  AppSlots,
+  BoardSlotProps,
+  SettingsPageProps,
+  UserListPageProps,
+} from "./contract";
 import { prepareSlots, SlotsContext } from "./slots";
 
 const board = {
@@ -484,16 +489,15 @@ it.each([
   });
   vi.stubGlobal("fetch", server.fetchImpl);
   const send = vi.spyOn(adminApi, "requestExtension").mockResolvedValue({});
+  const renderPage = vi.fn(({ request }: SettingsPageProps) => (
+    <button onClick={() => void request({ method: "GET", path: "mode" })}>
+      Read mode
+    </button>
+  ));
   const page = {
     label,
     roles: ["OWNER"] as const,
-    load: async () => ({
-      default: ({ request }: SettingsPageProps) => (
-        <button onClick={() => void request({ method: "GET", path: "mode" })}>
-          Read mode
-        </button>
-      ),
-    }),
+    load: async () => ({ default: renderPage }),
   };
   const dispose = visit(path, {
     settingsPage: { ...page, key: "x-settings" },
@@ -501,6 +505,9 @@ it.each([
     userPage: { ...page, key: "x-user" },
   });
   const read = await screen.findByRole("button", { name: "Read mode" });
+  expect("createUser" in renderPage.mock.calls.at(-1)![0]).toBe(
+    key === "x-users",
+  );
   expect(send).not.toHaveBeenCalled();
   await userEvent.click(read);
   const input = { method: "GET", path: "mode" };
@@ -522,6 +529,87 @@ it.each([
   });
   dispose();
 });
+
+async function visitUserList() {
+  const server = new FakeAdminServer();
+  vi.stubGlobal("fetch", server.fetchImpl);
+  const renderList = vi.fn((_props: UserListPageProps) => <p>User list</p>);
+  const dispose = visit("/admin/users", {
+    userListPage: {
+      key: "x-users",
+      label,
+      roles: ["OWNER"],
+      load: async () => ({ default: renderList }),
+    },
+  });
+  await screen.findByText("User list");
+  return { server, dispose, props: renderList.mock.calls.at(-1)![0] };
+}
+
+it("limits user creation to native fields and the one-time result", async () => {
+  const { server, dispose, props } = await visitUserList();
+  expect(Object.keys(props).sort()).toEqual([
+    "createUser",
+    "locale",
+    "request",
+    "role",
+  ]);
+  const email = "new@example.com";
+  const input = { email, displayName: "New user", role: "OWNER" };
+  const { signal } = new AbortController();
+  const create = vi.spyOn(adminApi, "createUser");
+  await expect(props.createUser(input, { signal })).resolves.toEqual({
+    user: { email },
+    temporaryPassword: "generated-pass-123",
+  });
+  expect(create.mock.calls[0][1]?.signal).toBe(signal);
+  expect(server.requests.at(-1)).toMatchObject({
+    path: "/admin/users",
+    method: "POST",
+  });
+  expect(server.requests.at(-1)?.body).toEqual({
+    email,
+    displayName: "New user",
+  });
+  const second = { email: "other@example.com", password: "example-password" };
+  await expect(props.createUser(second)).resolves.toEqual({
+    user: { email: second.email },
+    temporaryPassword: null,
+  });
+  dispose();
+});
+
+it.each(["account", "role"])(
+  "rejects a stale user creation on retry and before sending after a master %s change",
+  async (change) => {
+    const { server, dispose, props } = await visitUserList();
+    if (change === "account") server.state.admins[0].id = "master-2";
+    else server.sessionRole = "OPERATOR";
+    server.failNextStatuses.push({ path: "/admin/users", status: 401 });
+    const input = { email: "new@example.com" };
+    await act(async () => {
+      await expect(props.createUser(input)).rejects.toMatchObject({
+        status: 403,
+      });
+    });
+    const override = {
+      signal: new AbortController().signal,
+      expectedMaster: {
+        id: server.state.admins[0].id,
+        role: server.sessionRole,
+      },
+    };
+    await expect(props.createUser(input, override)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(
+      server.requests.filter(
+        ({ path, method }) => path === "/admin/users" && method === "POST",
+      ),
+    ).toHaveLength(1);
+    dispose();
+  },
+);
 
 it("checks master rights before resolving a direct user extension", async () => {
   const server = new FakeAdminServer({

@@ -56,6 +56,14 @@ export interface UserPageProps extends SettingsPageProps {
   userId: string;
 }
 
+export interface UserListPageProps extends SettingsPageProps {
+  /** Omit password to receive a generated password once. */
+  createUser: (
+    input: { email: string; displayName?: string; password?: string },
+    options?: { signal?: AbortSignal },
+  ) => Promise<{ user: { email: string }; temporaryPassword: string | null }>;
+}
+
 export interface PageSlot<Props extends { role: string }> {
   /** Namespaced URL value. Built-in tabs cannot be replaced. */
   key: `x-${string}`;
@@ -79,7 +87,7 @@ export interface AppSlots {
   };
   settingsPage?: PageSlot<SettingsPageProps>;
   /** The users index for authorized masters. User details stay in the native routes. */
-  userListPage?: PageSlot<SettingsPageProps>;
+  userListPage?: PageSlot<UserListPageProps>;
   userPage?: PageSlot<UserPageProps>;
 }
 
