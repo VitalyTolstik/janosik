@@ -28,9 +28,9 @@ board role.
 
 ## Quick start
 
-For Janosik 1.0.0, use Node.js 24 and run `npx -y @janosik/mcp@1.0.0 --help`.
+For Janosik 1.1.0, use Node.js 24 and run `npx -y @janosik/mcp@1.1.0 --help`.
 In the [client examples](#connect-a-client), set `command` to `npx` and
-`args` to `["-y", "@janosik/mcp@1.0.0"]` for stdio. Keep the environment
+`args` to `["-y", "@janosik/mcp@1.1.0"]` for stdio. Keep the environment
 settings and restart your client. Ask it to list boards to confirm access.
 
 ### Build from source
@@ -55,7 +55,7 @@ server version and read a board before attempting a change.
 
 ### Compatibility
 
-Use `@janosik/mcp` 1.0.0 with Janosik 1.0.0 for the complete tool set.
+Use `@janosik/mcp` 1.1.0 with Janosik 1.1.0 for the matching tool set and quota messages.
 The HTTP API remains at `/api/v1`. A server without `/agent-diagnostics/logs`
 requires an upgrade for own-log lookup. Changing an API key cannot add
 a missing endpoint. The MCP protocol has its own version.
