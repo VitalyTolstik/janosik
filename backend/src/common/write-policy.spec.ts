@@ -1,6 +1,12 @@
+import { ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import type { Prisma } from "@prisma/client";
-import type { SqlPort, ValidatedIntent, WritePolicy } from "@janosik/sdk";
+import type {
+  Decision,
+  SqlPort,
+  ValidatedIntent,
+  WritePolicy,
+} from "@janosik/sdk";
 import {
   PolicyGate,
   WritePolicyDenied,
@@ -52,6 +58,7 @@ class Probe {
     boardCommands: 5,
     provisioning: 2,
     directOperations: 7,
+    policyErrors: 1,
   } as const;
   readonly admitExecution = jest.fn<
     ReturnType<WritePolicy["admitExecution"]>,
@@ -138,6 +145,8 @@ describe("write policy", () => {
     { ...new Probe().requires, directOperations: 1 },
     { ...new Probe().requires, directOperations: 2 },
     { ...new Probe().requires, directOperations: 3 },
+    { ...new Probe().requires, policyErrors: undefined },
+    { ...new Probe().requires, policyErrors: 2 },
     { ...new Probe().requires, futureAction: 1 },
   ])("rejects unsupported requirements %j before use", async (requires) => {
     const probe = new Probe();
@@ -213,8 +222,8 @@ describe("write policy", () => {
       code: "busy",
       status: 429,
     });
-    await expect(gate.check(tx, intent)).rejects.toThrow(
-      "Invalid policy decision",
+    await expect(gate.check(tx, intent)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
     );
     // @ts-expect-error An oversized request cannot be retried after a delay.
     probe.check.mockResolvedValueOnce({
@@ -223,8 +232,8 @@ describe("write policy", () => {
       status: 413,
       retryAfter: 1,
     });
-    await expect(gate.check(tx, intent)).rejects.toThrow(
-      "Invalid policy decision",
+    await expect(gate.check(tx, intent)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
     );
   });
 
@@ -244,20 +253,94 @@ describe("write policy", () => {
     });
     // @ts-expect-error Waiting does not enable a forbidden feature.
     probe.check.mockResolvedValueOnce({ ...refusal, retryAfter: 1 });
-    await expect(gate.check(tx, intent)).rejects.toThrow(
-      "Invalid policy decision",
+    await expect(gate.check(tx, intent)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
     );
   });
 
-  it("propagates failure and closes the port even on rejection", async () => {
+  const quota = {
+    version: 1,
+    metric: "cards",
+    scope: "board",
+    unit: "cards/board",
+  } as const;
+  it.each([
+    { code: "unrelated" },
+    { status: 501 },
+    { retryAfter: 3 },
+    { status: 429, retryAfter: 0 },
+    { status: 429, retryAfter: 1.5 },
+    { status: 429, retryAfter: Number.MAX_SAFE_INTEGER + 1 },
+    { quota: { ...quota, version: 2 } },
+    { quota: { ...quota, used: -1 } },
+    { quota: { ...quota, metric: "bad token" } },
+  ])("fails closed on a malformed quota refusal %j", async (changes) => {
+    const probe = new Probe();
+    const result = { kind: "deny", code: "limit_exceeded", quota, ...changes };
+    probe.check.mockResolvedValueOnce(result as Decision);
+    await expect(new PolicyGate(probe).check(tx, intent)).rejects.toMatchObject(
+      {
+        status: 503,
+        response: { code: "service_unavailable" },
+      },
+    );
+  });
+
+  it("omits counters from unauthenticated provisioning", async () => {
+    const probe = new Probe();
+    probe.provision.mockResolvedValueOnce({
+      kind: "deny",
+      code: "limit_exceeded",
+      quota,
+    });
+    await expect(
+      new PolicyGate(probe).provision(tx, {
+        userId: "new",
+        source: "password",
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      quota: undefined,
+    });
+  });
+
+  it("keeps idempotency conflicts and database retries distinct from an outage", async () => {
+    const probe = new Probe();
+    const gate = new PolicyGate(probe);
+    probe.check.mockRejectedValueOnce(
+      new ConflictException({
+        code: "idempotency_conflict",
+        message: "private",
+      }),
+    );
+    await expect(gate.check(tx, intent)).rejects.toMatchObject({
+      status: 409,
+      response: {
+        code: "idempotency_conflict",
+        retryable: false,
+        message: expect.not.stringContaining("private"),
+      },
+    });
+    const transient = Object.assign(new Error("retry"), { code: "P2034" });
+    probe.check.mockRejectedValueOnce(transient);
+    await expect(gate.check(tx, intent)).rejects.toBe(transient);
+  });
+
+  it("masks a policy failure and closes the port even on rejection", async () => {
     const probe = new Probe();
     let retained: SqlPort | undefined;
     probe.check.mockImplementation(async (port) => {
       retained = port;
       throw new Error("policy unavailable");
     });
-    await expect(new PolicyGate(probe).check(tx, intent)).rejects.toThrow(
-      "policy unavailable",
+    await expect(new PolicyGate(probe).check(tx, intent)).rejects.toMatchObject(
+      {
+        status: 503,
+        response: {
+          code: "service_unavailable",
+          message: expect.not.stringContaining("policy unavailable"),
+        },
+      },
     );
     await expect(retained!.query`SELECT 1`).rejects.toThrow("ended");
   });

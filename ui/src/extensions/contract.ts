@@ -4,10 +4,37 @@ export type Locale = "en" | "ru";
 export type BoardRole = "ADMIN" | "MEMBER" | "VIEWER";
 export type MasterRole = "OWNER" | "OPERATOR";
 
+export interface BoardExtensionRequest {
+  scope: "account" | "board";
+  /** One lowercase URL segment under the current panel's extension key. */
+  path: string;
+  /** Optional filter for the current board only. */
+  cardId?: string;
+}
+
 export interface BoardSlotProps {
   boardId: string;
   role: BoardRole;
   locale: Locale;
+  /** Read with the verified membership and session that opened this panel. */
+  request?: (input: BoardExtensionRequest) => Promise<unknown>;
+  /** A hint to refetch, without exposing command or activity payloads. */
+  subscribeToChanges?: (listener: () => void) => () => void;
+}
+
+/** Public UI packages remain independent of the host's internal shared module. */
+export interface QuotaErrorDetails {
+  readonly version: 1;
+  readonly metric: string;
+  readonly scope: "account" | "board" | "card" | "checklist" | "comment";
+  readonly unit: string;
+  readonly dimension?: string;
+  readonly used?: number;
+  readonly reserved?: number;
+  readonly limit?: number;
+  readonly remaining?: number;
+  readonly requested?: number;
+  readonly resetAt?: number;
 }
 
 export interface AdminExtensionRequest {
@@ -39,6 +66,7 @@ export interface PageSlot<Props extends { role: string }> {
 }
 
 export interface AppSlots {
+  formatQuotaError?: (details: QuotaErrorDetails, locale: Locale) => string;
   /** Decorative content inside the native button and mobile menu row. */
   boardAction?: ComponentType<BoardSlotProps>;
   boardPanel?: PageSlot<BoardSlotProps>;

@@ -7,7 +7,7 @@ import { useSlots } from "./slots";
 export function useBoardExtension() {
   const { boardAction: Icon, boardPanel } = useSlots();
   const { id, archived } = useBoardIdentity();
-  const { role, extensionAccess } = useBoardAccess();
+  const { role, extensionAccess, extensionBridge } = useBoardAccess();
   const { lang } = useI18n();
   if (
     !extensionAccess ||
@@ -23,6 +23,6 @@ export function useBoardExtension() {
     Page: boardPanel.Page,
     key: boardPanel.key,
     label: boardPanel.label[lang],
-    props: { boardId: id, role, locale: lang },
+    props: { boardId: id, role, locale: lang, ...extensionBridge },
   };
 }

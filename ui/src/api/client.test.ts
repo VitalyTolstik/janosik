@@ -31,6 +31,133 @@ function headerOf(init: RequestInit | undefined, name: string): string | null {
   return headers[name] ?? null;
 }
 
+describe("ApiClient board extension reads", () => {
+  const input = { scope: "board", path: "usage" } as const;
+  function hold<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((release) => {
+      resolve = release;
+    });
+    return { promise, resolve };
+  }
+
+  it("uses only the bound key, board and authenticated GET", async () => {
+    const fetchImpl = vi.fn(async () => json({ remaining: 3 }));
+    const client = new ApiClient({ baseUrl: "/api/v1", fetchImpl });
+    client.setAccessToken("first");
+    const read = client.bindBoardExtension(
+      "x-test",
+      "b-1",
+      user.id,
+      () => true,
+    );
+    await expect(read({ ...input, cardId: "c&key=1" })).resolves.toEqual({
+      remaining: 3,
+    });
+    await read({ scope: "account", path: "summary" });
+    const get = expect.objectContaining({
+      method: "GET",
+      headers: { Authorization: "Bearer first" },
+      body: undefined,
+    });
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/extensions/x-test/boards/b-1/usage?cardId=c%26key%3D1",
+      get,
+    );
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/extensions/x-test/summary",
+      get,
+    );
+    for (const bad of [
+      { ...input, path: "../other" },
+      { ...input, path: "usage?token" },
+      { ...input, method: "PUT" },
+      { ...input, boardId: "other" },
+      { ...input, scope: "account" as const, cardId: "c" },
+    ])
+      await expect(read(bad)).rejects.toThrow(TypeError);
+    const invalid = client.bindBoardExtension(
+      "x-../test",
+      "b-1",
+      user.id,
+      () => true,
+    );
+    await expect(invalid(input)).rejects.toThrow(TypeError);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["session", "membership"] as const)(
+    "drops a response after a %s change",
+    async (change) => {
+      let active = true;
+      const answer = hold<Response>();
+      const fetchImpl = vi.fn(() => answer.promise);
+      const client = new ApiClient({ fetchImpl });
+      client.setAccessToken("first");
+      const read = client.bindBoardExtension(
+        "x-test",
+        "b",
+        user.id,
+        () => active,
+      );
+      const response = read(input);
+      if (change === "session") client.setAccessToken("other");
+      else active = false;
+      answer.resolve(json({ remaining: 3 }));
+      await expect(response).rejects.toMatchObject({ status: 403, body: null });
+      await expect(read(input)).rejects.toMatchObject({ status: 403 });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["login", "cookie", "membership", "same"] as const)(
+    "checks %s before replaying a refreshed read",
+    async (change) => {
+      let active = true;
+      const started = hold<void>();
+      const refresh = hold<Response>();
+      const fetchImpl = vi.fn(
+        async (url: RequestInfo | URL): Promise<Response> => {
+          if (pathOf(url).endsWith("/auth/refresh")) {
+            started.resolve();
+            return refresh.promise;
+          }
+          return fetchImpl.mock.calls.length === 1
+            ? json({}, 401)
+            : json({ remaining: 3 });
+        },
+      );
+      const client = new ApiClient({ fetchImpl });
+      client.setAccessToken("first");
+      const read = client.bindBoardExtension(
+        "x-test",
+        "b",
+        user.id,
+        () => active,
+      );
+      const response = read(input);
+      await started.promise;
+      if (change === "login") client.setAccessToken("other");
+      if (change === "membership") active = false;
+      refresh.resolve(
+        json({
+          user: change === "cookie" ? { ...user, id: "other" } : user,
+          accessToken: "second",
+        }),
+      );
+      if (change === "same") {
+        await expect(response).resolves.toEqual({ remaining: 3 });
+        expect(fetchImpl).toHaveBeenCalledTimes(3);
+      } else {
+        await expect(response).rejects.toMatchObject({ status: 403 });
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+      }
+    },
+  );
+});
+
 describe("ApiClient — REST idempotency (TASK-180.2 M17)", () => {
   it("sends an Idempotency-Key on create and reuses it on a lost response", async () => {
     const keys: Array<string | null> = [];

@@ -875,8 +875,45 @@ it("advertises a delay only for temporary policy refusals and rolls back both", 
     },
   };
   const send = () => api.post(endpoint).set(auth).send(command);
+  const quota = {
+    version: 1,
+    scope: "board",
+    metric: "columns",
+    unit: "columns/board",
+    used: 3,
+    limit: 3,
+    remaining: 0,
+  } as const;
+  const internal = { ...quota, boardId, ownerEmail: "private" };
+  policy.refusal = { kind: "deny", code: "limit_exceeded", quota: internal };
+  const refused = await send().expect(409).expect("X-Janosik-Quota", "1");
+  expect(refused.body).toMatchObject({
+    code: "limit_exceeded",
+    retryable: false,
+  });
+  expect(refused.body.details).toEqual({ quota });
+  expect(refused.body.conflict).toBeUndefined();
+  expect(refused.headers["retry-after"]).toBeUndefined();
+  policy.refusal = {
+    kind: "deny",
+    code: "window_full",
+    status: 429,
+    quota,
+    retryAfter: 7,
+  };
+  const delayed = await send()
+    .expect(429)
+    .expect("Retry-After", "7")
+    .expect("X-Janosik-Quota", "1");
+  expect(delayed.body).toMatchObject({
+    code: "window_full",
+    retryable: true,
+    retryAfter: 7,
+    details: { quota },
+  });
   policy.refusal = { kind: "deny", code: "busy", status: 429, retryAfter: 12 };
   const busy = await send().expect(429).expect("Retry-After", "12");
+  expect(busy.headers["x-janosik-quota"]).toBeUndefined();
   expect(busy.body).toMatchObject({
     code: "busy",
     retryable: true,
@@ -915,7 +952,14 @@ it("rejects session and key writes equally, including after a policy failure", a
     expect(JSON.stringify(body)).not.toContain("Private");
   }
   policy.unavailable = true;
-  await post(token).expect(500);
+  const unavailable = await post(token).expect(503);
+  expect(unavailable.body).toMatchObject({
+    code: "service_unavailable",
+    retryable: true,
+  });
+  expect(JSON.stringify(unavailable.body)).not.toContain("Policy test failure");
+  expect(unavailable.body.details).toBeUndefined();
+  expect(unavailable.headers["x-janosik-quota"]).toBeUndefined();
   expect(await prisma.column.count({ where: { boardId } })).toBe(0);
   policy.deny = undefined;
   policy.unavailable = false;

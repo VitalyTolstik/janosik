@@ -442,6 +442,60 @@ describe("rate-limit retries (TASK-200.3)", () => {
     );
   }
 
+  it("does not resend a policy refusal when the quota response body is truncated", async () => {
+    const send = vi.fn(
+      async () =>
+        new Response("{", {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "9",
+            "X-Janosik-Quota": "1",
+          },
+        }),
+    );
+    vi.stubGlobal("fetch", send);
+    const client = new JanosikClient("http://api.test", "t");
+    await expect(
+      client.command("b1", { type: "DELETE_CARD", cardId: "c1" }),
+    ).rejects.toMatchObject({
+      status: 429,
+      body: { code: "rate_limited", retryAfter: 9, retryable: true },
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a large quota error stream and keeps its retry policy", async () => {
+    const chunk = new Uint8Array(32 * 1024);
+    const pull = vi.fn(
+      (controller: ReadableStreamDefaultController<Uint8Array>) => {
+        controller.enqueue(chunk);
+      },
+    );
+    const cancel = vi.fn();
+    const send = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream({ pull, cancel }, { highWaterMark: 0 }),
+          {
+            status: 429,
+            headers: { "Retry-After": "9", "X-Janosik-Quota": "1" },
+          },
+        ),
+    );
+    vi.stubGlobal("fetch", send);
+    const client = new JanosikClient("http://api.test", "t");
+    await expect(
+      client.command("b1", { type: "DELETE_CARD", cardId: "c1" }),
+    ).rejects.toMatchObject({
+      status: 429,
+      body: { code: "rate_limited", retryAfter: 9, retryable: true },
+    });
+    expect(pull).toHaveBeenCalledTimes(3);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a 429 with the same commandId instead of failing the tool", async () => {
     let attempts = 0;
     const bodies: string[] = [];

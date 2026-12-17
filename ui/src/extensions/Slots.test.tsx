@@ -17,6 +17,8 @@ import {
   FakeAdminServer,
 } from "@/admin/test/fake-admin-server";
 import { FakeServer } from "@/test/fake-server";
+import { useBoardActions } from "@/store/BoardContext";
+import { CommitStore } from "@/store/commit-store";
 import type { AppSlots, BoardSlotProps, SettingsPageProps } from "./contract";
 import { prepareSlots, SlotsContext } from "./slots";
 
@@ -218,6 +220,131 @@ it("fails closed on focus errors and ignores an older membership response", asyn
   await act(async () => gate.release());
   expect(screen.queryByTestId("board-extension-action")).toBeNull();
   expect(screen.queryByText("Board extension")).toBeNull();
+  dispose();
+});
+
+it("keeps card-specific subscriptions independent from board invalidations", async () => {
+  const commits = new CommitStore();
+  const cards = vi.fn();
+  const changes = vi.fn();
+  commits.subscribe(cards);
+  const unsubscribe = commits.subscribeToChanges(board.id, changes);
+  commits.publish("other-board", ["card-1"]);
+  commits.publish(board.id, []);
+  await Promise.resolve();
+  expect(cards.mock.calls).toEqual([["other-board", ["card-1"]]]);
+  expect(changes.mock.calls).toEqual([[]]);
+  unsubscribe();
+  commits.publish(board.id, ["card-2"]);
+  await Promise.resolve();
+  expect(changes).toHaveBeenCalledTimes(1);
+  expect(cards).toHaveBeenLastCalledWith(board.id, ["card-2"]);
+});
+
+it("binds reads and change hints to an uninterrupted verified panel", async () => {
+  const server = new FakeServer([board]);
+  vi.stubGlobal("fetch", server.handle);
+  const renderPanel = vi.fn((_props: BoardSlotProps) => <p>Bound panel</p>);
+  const dispose = visit("/board/board-1?panel=x-access", {
+    boardPanel: {
+      key: "x-access",
+      label,
+      roles: ["ADMIN"],
+      load: async () => ({ default: renderPanel }),
+    },
+  });
+  await screen.findByText("Bound panel");
+  await waitFor(() => expect(server.hasEventStream(board.id)).toBe(true));
+  const { request, subscribeToChanges } = renderPanel.mock.calls.at(-1)![0];
+  expect(request).toBeTypeOf("function");
+  const changes = vi.fn();
+  const unsubscribe = subscribeToChanges!(changes);
+  const activity = () =>
+    server.publishActivity(board.id, {
+      type: "activity",
+      id: "comment",
+      boardId: board.id,
+      cardId: "card-1",
+      actorId: "user-2",
+      at: 1,
+      kind: "comment_added",
+      detail: "private details",
+    });
+  act(activity);
+  await waitFor(() => expect(changes.mock.calls).toEqual([[]]));
+  act(() => server.publishMembership(board.id, "other", "accepted"));
+  await waitFor(() => expect(changes.mock.calls).toEqual([[], []]));
+  unsubscribe();
+  act(activity);
+  const offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const list = vi.spyOn(api, "listBoards");
+  fireEvent.focus(window);
+  fireEvent(document, new Event("visibilitychange"));
+  expect(list).not.toHaveBeenCalled();
+  expect(screen.getByText("Bound panel")).toBeVisible();
+  server.role = "VIEWER";
+  offline.mockReturnValue(true);
+  fireEvent(window, new Event("online"));
+  await waitFor(() => expect(screen.queryByText("Bound panel")).toBeNull());
+  expect(list).toHaveBeenCalled();
+  await expect(
+    request!({ scope: "account", path: "usage" }),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(changes).toHaveBeenCalledTimes(2);
+  dispose();
+});
+
+it("drops the offline panel when its session ends", async () => {
+  const server = new FakeServer([board]);
+  vi.stubGlobal("fetch", server.handle);
+  const dispose = visit("/board/board-1?panel=x-access", {
+    boardPanel: {
+      key: "x-access",
+      label,
+      roles: ["ADMIN"],
+      load: async () => ({ default: () => <p>Last result</p> }),
+    },
+  });
+  await screen.findByText("Last result");
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  api.clearAccessToken();
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByText("Last result")).toBeNull());
+  dispose();
+});
+
+it("formats a rejected command with only verified details and locale", async () => {
+  const server = new FakeServer([board]);
+  vi.stubGlobal("fetch", server.handle);
+  const quota = {
+    version: 1,
+    metric: "writes",
+    unit: "changes/person/min",
+    scope: "account",
+    remaining: 0,
+  };
+  server.failNextCommand(429, {
+    retryable: true,
+    details: { quota: { ...quota, private: "excluded" } },
+  });
+  const formatQuotaError = vi.fn(() => "No more changes this minute");
+  function Mutate() {
+    const actions = useBoardActions();
+    return <button onClick={() => actions.addColumn("New")}>Try write</button>;
+  }
+  const dispose = visit("/board/board-1?panel=x-access", {
+    formatQuotaError,
+    boardPanel: {
+      key: "x-access",
+      label,
+      roles: ["ADMIN"],
+      load: async () => ({ default: Mutate }),
+    },
+  });
+  fireEvent.click(await screen.findByText("Try write"));
+  await screen.findByText("No more changes this minute");
+  expect(formatQuotaError.mock.calls).toEqual([[quota, "en"]]);
+  expect(server.boards.get(board.id)?.columns).toEqual([]);
   dispose();
 });
 

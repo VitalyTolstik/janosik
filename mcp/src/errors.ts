@@ -1,3 +1,5 @@
+import { readQuotaDetails, type QuotaDetailsV1 } from "@janosik/shared";
+
 /**
  * Errors from the Janosik API and their translation into messages an agent
  * can act on: every failure names the cause and the next step (the MCP
@@ -12,6 +14,8 @@ export class ApiError extends Error {
    * means the response did not ask for a specific pause.
    */
   readonly retryAfterSeconds: number | undefined;
+  readonly quotaRefusal: boolean;
+  readonly quota?: QuotaDetailsV1;
 
   constructor(
     readonly status: number,
@@ -23,11 +27,53 @@ export class ApiError extends Error {
      * card-context route (which must fall back to the command API).
      */
     readonly intentApi = false,
+    quotaHeader = false,
   ) {
     super(`HTTP ${status}`);
     this.name = "ApiError";
     this.retryAfterSeconds =
       retryAfterSeconds ?? retryAfterFromBody(body) ?? undefined;
+    const raw = asRecord(body);
+    const details = asRecord(raw.details);
+    this.quotaRefusal =
+      [403, 409, 413, 429].includes(status) &&
+      (quotaHeader || Object.hasOwn(details, "quota"));
+    if (this.quotaRefusal) {
+      // The header can survive a truncated body. Keep the confirmed status
+      // and the server's wait time even if no valid counters arrived.
+      this.quota = readQuotaDetails(details.quota);
+      this.body = {
+        code: typeof raw.code === "string" ? raw.code : quotaCode(status),
+        message:
+          typeof raw.message === "string"
+            ? raw.message
+            : "The write policy declined this operation.",
+        retryable: status === 429,
+        statusCode: status,
+        currentVersion:
+          typeof raw.currentVersion === "number" ? raw.currentVersion : null,
+        ...(typeof raw.requestId === "string"
+          ? { requestId: raw.requestId }
+          : {}),
+        ...(this.quota ? { details: { quota: this.quota } } : {}),
+        ...(status === 429 && this.retryAfterSeconds !== undefined
+          ? { retryAfter: this.retryAfterSeconds }
+          : {}),
+      };
+    }
+  }
+}
+
+function quotaCode(status: number): string {
+  switch (status) {
+    case 403:
+      return "feature_disabled";
+    case 409:
+      return "limit_exceeded";
+    case 413:
+      return "payload_too_large";
+    default:
+      return "rate_limited";
   }
 }
 
@@ -56,7 +102,7 @@ export const RATE_LIMIT_CAP_JITTER_MS = 600;
  */
 export function isRateLimited(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
-  if (error.status === 429) return true;
+  if (error.status === 429) return !error.quotaRefusal;
   if (error.status !== 503) return false;
   const code = asRecord(error.body).code;
   return code === "rate_limited" || code === "ready_poll_capacity";
@@ -458,7 +504,33 @@ function withErrorMeta(message: string, body: Record<string, unknown>): string {
   return parts.length > 0 ? `${message}\n(${parts.join(", ")})` : message;
 }
 
+function describeQuotaRefusal(error: ApiError): string {
+  const { quota, retryAfterSeconds } = error;
+  const resource = quota ? ` (${quota.metric}, ${quota.scope})` : "";
+  const ceiling =
+    quota?.limit === undefined ? "" : ` Limit: ${quota.limit} ${quota.unit}.`;
+  switch (error.status) {
+    case 403:
+      return `Error: this feature is disabled${resource}. Choose an available action.`;
+    case 413:
+      return quota?.scope === "comment" ||
+        asRecord(error.body).code === "free_comment_size"
+        ? `Error: this comment is too long. Shorten the comment before sending it again.${ceiling}`
+        : `Error: this request is too large${resource}.${ceiling} Reduce it before trying again.`;
+    case 429:
+      return (
+        `Error: temporary limit reached${resource}. ` +
+        (retryAfterSeconds === undefined
+          ? "Wait for the limit to reset before trying again."
+          : `Wait at least ${retryAfterSeconds}s before trying again.`)
+      );
+    default:
+      return `Error: limit reached${resource}.${ceiling} Free capacity or reduce the request before trying again.`;
+  }
+}
+
 function describeApiErrorBody(error: ApiError): string {
+  if (error.quotaRefusal) return describeQuotaRefusal(error);
   const body = asRecord(error.body);
   const code = typeof body.code === "string" ? body.code : undefined;
   if (code === "journal_access_denied") {
@@ -748,8 +820,7 @@ function describeApiErrorBody(error: ApiError): string {
         ? `Error: the payload is over the ${body.limit}-byte limit. Reduce it and retry; repeating the same body cannot succeed.`
         : "Error: the file is too large for the attachment limit. Reduce it and retry.";
     case 429: {
-      // Kept as a defensive fallback; `isRateLimited` above handles every
-      // 429 before this switch.
+      // Defensive fallback for a transport-specific refusal.
       const retryAfter =
         typeof body.retryAfter === "number"
           ? ` The server asked for about ${body.retryAfter}s.`

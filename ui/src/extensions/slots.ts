@@ -18,6 +18,7 @@ function preparePage<Props extends { role: string }>(page?: PageSlot<Props>) {
 export function prepareSlots(slots: AppSlots) {
   const visibility = slots.boardPanel && slots.boardVisibility;
   return {
+    formatQuotaError: slots.formatQuotaError,
     boardAction: slots.boardAction,
     boardPanel: preparePage(slots.boardPanel),
     boardVisibility: visibility && {

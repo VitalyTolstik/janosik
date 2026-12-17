@@ -1,4 +1,6 @@
 import { clientFetch, readBody, failureCode } from "@/utils/client-transport";
+import type { BoardExtensionRequest } from "@/extensions/contract";
+import { isExtensionKey } from "@/extensions/slots";
 import { supportRequestId } from "@janosik/shared";
 import type {
   ActivityFeedPage,
@@ -81,6 +83,8 @@ import {
   DEFAULT_COMMENT_KIND,
   MAX_IMPORT_BYTES,
   normalizeDocsBaseUrl,
+  QUOTA_HEADER,
+  readQuotaDetails,
 } from "@janosik/shared";
 import { createId } from "@/utils/id";
 
@@ -127,6 +131,7 @@ export class ApiError extends Error {
      */
     readonly clientSide = false,
     private readonly responseRequestId?: string | null,
+    readonly quotaRefused = false,
   ) {
     super(message ?? ApiError.describe(status, body));
     this.name = "ApiError";
@@ -135,6 +140,11 @@ export class ApiError extends Error {
   /** True when the request failed before any HTTP answer (offline). */
   get offline(): boolean {
     return this.status === 0 && !this.clientSide;
+  }
+
+  get quota() {
+    const body = this.body as Partial<ApiErrorEnvelope> | null;
+    return readQuotaDetails(body?.details?.quota);
   }
 
   get maintenance(): boolean {
@@ -223,6 +233,8 @@ export interface ApiClientOptions {
 }
 
 interface RequestInitLike {
+  /** Revalidate a scoped read before a 401 refresh and before retrying it. */
+  assertCurrent?: () => void;
   /** Opaque operation identity, kept off the wire. */
   operation?: object;
   section?: BrowserSection;
@@ -340,6 +352,7 @@ export class ApiClient {
    * and bounce the user back to the login screen.
    */
   private sessionEpoch = 0;
+  private tokenUserId?: string;
   // Bounded by count and lifetime of this session. A resent command may be
   // reconstructed from the queue, so object identity alone is insufficient.
   private readonly commandOperations = new Map<string, object>();
@@ -379,6 +392,60 @@ export class ApiClient {
     return this.accessToken;
   }
 
+  /** Refresh can rotate the token in place, or restore a different account. */
+  captureSession(userId: string): () => boolean {
+    const epoch = this.sessionEpoch;
+    return () =>
+      epoch === this.sessionEpoch &&
+      (this.tokenUserId === undefined || this.tokenUserId === userId);
+  }
+
+  /** Bind a read-only panel to one verified visit and authentication session. */
+  bindBoardExtension(
+    key: `x-${string}`,
+    boardId: string,
+    userId: string,
+    isCurrent: () => boolean,
+  ) {
+    const sameSession = this.captureSession(userId);
+    const assertCurrent = () => {
+      if (!sameSession() || !isCurrent()) throw new ApiError(403, null);
+    };
+    return async (input: BoardExtensionRequest): Promise<unknown> => {
+      const { scope, path, cardId } = input;
+      if (
+        !isExtensionKey(key) ||
+        !boardId ||
+        boardId === "." ||
+        boardId === ".." ||
+        typeof path !== "string" ||
+        !/^[a-z0-9][a-z0-9-]*$/.test(path) ||
+        (scope !== "account" && scope !== "board") ||
+        (cardId !== undefined &&
+          (scope !== "board" || typeof cardId !== "string" || !cardId)) ||
+        Object.keys(input).some(
+          (field) =>
+            field !== "scope" && field !== "path" && field !== "cardId",
+        )
+      )
+        throw new TypeError("Invalid board extension request");
+      const prefix =
+        scope === "board" ? `/boards/${encodeURIComponent(boardId)}` : "";
+      const query = cardId ? `?cardId=${encodeURIComponent(cardId)}` : "";
+      assertCurrent();
+      if (!this.accessToken) throw new ApiError(401, null);
+      try {
+        return await this.request(
+          `/extensions/${key}${prefix}/${path}${query}`,
+          { assertCurrent },
+        );
+      } finally {
+        // Discard both success and error payloads from a superseded visit.
+        assertCurrent();
+      }
+    };
+  }
+
   /** Mark this client as a view-as session (TASK-85). */
   setImpersonating(value: boolean): void {
     this.impersonating = value;
@@ -390,12 +457,14 @@ export class ApiClient {
 
   clearAccessToken(): void {
     this.accessToken = null;
+    this.tokenUserId = undefined;
     this.sessionEpoch += 1;
   }
 
   /** Adopts an externally-minted access token (TASK-59 impersonation). */
   setAccessToken(token: string): void {
     this.accessToken = token;
+    this.tokenUserId = undefined;
     this.sessionEpoch += 1;
   }
 
@@ -413,6 +482,7 @@ export class ApiClient {
         auth: false,
       });
       this.accessToken = response.accessToken;
+      this.tokenUserId = response.user.id;
       this.sessionEpoch += 1;
       setPendingLogout(false);
       return response;
@@ -429,6 +499,7 @@ export class ApiClient {
         auth: false,
       });
       this.accessToken = response.accessToken;
+      this.tokenUserId = response.user.id;
       this.sessionEpoch += 1;
       setPendingLogout(false);
       return response;
@@ -768,6 +839,7 @@ export class ApiClient {
         true,
       );
     this.accessToken = response.accessToken;
+    this.tokenUserId = response.user.id;
     this.sessionEpoch += 1;
     return response;
   }
@@ -1080,6 +1152,7 @@ export class ApiClient {
       // the session now; the refreshed user may even differ (account switch).
       if (epoch !== this.sessionEpoch) return null;
       this.accessToken = response.accessToken;
+      this.tokenUserId = response.user.id;
       return response;
     } catch (error) {
       if (epoch !== this.sessionEpoch) return null;
@@ -2009,6 +2082,7 @@ export class ApiClient {
         error.code !== "current_password_invalid" &&
         init.auth !== false
       ) {
+        init.assertCurrent?.();
         // TASK-85: a dead view-as token must not be refreshed against the
         // master cookie — hand it to the provider, which leaves view-as.
         if (this.impersonating) {
@@ -2016,6 +2090,7 @@ export class ApiClient {
           throw error;
         }
         const restored = await this.refreshSession(init.operation ?? init);
+        init.assertCurrent?.();
         // `null` with a token present means the refresh was superseded by a
         // login/register (see `sessionEpoch`) — retry with that token.
         if (restored !== null || this.accessToken !== null) {
@@ -2082,16 +2157,19 @@ export class ApiClient {
       throw new ApiError(0, null, undefined, false, failureCode(error));
     }
 
+    const quotaRefused =
+      !response.ok && response.headers.get(QUOTA_HEADER) === "1";
     let text: string;
     try {
       text = await readBody(response, "text");
     } catch (error) {
       throw new ApiError(
-        0,
+        quotaRefused || response.status === 429 ? response.status : 0,
         null,
         undefined,
         false,
         response.headers.get("x-request-id") ?? failureCode(error),
+        quotaRefused,
       );
     }
     let parsed: unknown = undefined;
@@ -2105,6 +2183,7 @@ export class ApiClient {
           "Invalid JSON from the API",
           false,
           response.headers.get("x-request-id"),
+          quotaRefused,
         );
       }
     }
@@ -2115,6 +2194,7 @@ export class ApiClient {
         undefined,
         false,
         response.headers.get("x-request-id"),
+        quotaRefused,
       );
     return { data: parsed as T, headers: response.headers };
   }

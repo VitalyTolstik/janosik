@@ -2056,6 +2056,7 @@
   "sync.moveVersionConflict": "The board changed during the move. Refresh the board and try again.",
   "sync.moveVersionConflictTitle": "Couldn’t move the card",
   "sync.offline": "No network — the change was not saved",
+  "sync.quota": "The limit for {{metric}} was reached. Your change was not saved.",
   "sync.rejected": "The server rejected the change",
   "sync.restoreTargetMissing": "This item is no longer available to restore",
   "sync.retry": "Retry",

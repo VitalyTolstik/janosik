@@ -32,7 +32,8 @@ import {
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardViewProvider } from "@/components/board/BoardViewProvider";
-import { useVisibleBoardPanel } from "@/extensions/slots";
+import type { BoardSlotProps } from "@/extensions/contract";
+import { useSlots, useVisibleBoardPanel } from "@/extensions/slots";
 import {
   BoardLiveProvider,
   cardIdsTouchedBy,
@@ -253,6 +254,10 @@ interface BoardHistoryValue {
   canRedo: boolean;
 }
 
+type BoardBridge = Required<
+  Pick<BoardSlotProps, "request" | "subscribeToChanges">
+>;
+
 /**
  * The caller's role on the active board — its own narrow context so the
  * header can hide mutating affordances for a VIEWER without subscribing to
@@ -262,6 +267,7 @@ interface BoardHistoryValue {
 interface BoardAccessValue {
   role: BoardRole | undefined;
   extensionAccess?: "ready" | "checking";
+  extensionBridge?: BoardBridge;
 }
 
 /** TASK-177.16 first-run choice: empty board, the legacy starter or a template. */
@@ -534,7 +540,8 @@ const BoardAccessContext = createContext<BoardAccessValue | null>(null);
 const BoardActionsContext = createContext<BoardActionsValue | null>(null);
 
 export function BoardProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const { formatQuotaError } = useSlots();
   const toast = useToast();
   const { user, registerBeforeLogout } = useAuth();
   const location = useLocation();
@@ -591,11 +598,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   >(() => new Set());
   const [roles, setRoles] = useState<Record<string, BoardRole>>({});
   const boardPanel = useVisibleBoardPanel();
+  const activeBridge = useRef<BoardBridge | undefined>(undefined);
   const roleRequest = useRef({ generation: 0 });
   const [verified, setVerified] = useState<{
     board: { id: string };
     role: BoardRole;
     panel: boolean;
+    bridge: BoardBridge;
+    sameSession: () => boolean;
     checking?: boolean;
   }>();
 
@@ -1357,6 +1367,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   /** Toast for a command the server refused or the network dropped. */
   const showFailure = useCallback(
     (failure: SendFailure, actionType?: BoardAction["type"]) => {
+      if (failure.kind === "rejected" && failure.quota) {
+        toast.error(
+          formatQuotaError?.(failure.quota, lang) ||
+            t("sync.quota", { metric: failure.quota.metric }),
+        );
+        return;
+      }
       switch (failure.kind) {
         case "offline":
           setRecoveryNotice("offline");
@@ -1448,7 +1465,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           );
       }
     },
-    [toast, t, getActiveBoard],
+    [toast, t, getActiveBoard, formatQuotaError, lang],
   );
 
   const reconcileUncertainCommand = useCallback(
@@ -2035,11 +2052,22 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const refreshRoles = useCallback(
     async (leavingPanel = false): Promise<void> => {
       const request = ++roleRequest.current.generation;
+      const sameSession =
+        extensionBoard && user?.id ? api.captureSession(user.id) : undefined;
       if (extensionBoard) {
+        if (
+          navigator.onLine === false ||
+          !api.getAccessToken() ||
+          !sameSession?.()
+        ) {
+          setVerified(undefined);
+          return;
+        }
         // Keep the opener mounted for focus restoration when closing the
         // panel. Reopening still requires a new successful check.
         setVerified((previous) => {
-          if (previous?.board !== extensionBoard) return;
+          if (previous?.board !== extensionBoard || !previous.sameSession())
+            return;
           if (leavingPanel) return { ...previous, panel: false };
           if (previous.panel && panelRequested)
             return { ...previous, checking: true };
@@ -2049,16 +2077,49 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         const summaries = await api.listBoards();
         if (!aliveRef.current || roleRequest.current.generation !== request)
           return;
+        if (sameSession && !sameSession()) {
+          setVerified(undefined);
+          return;
+        }
         const nextRoles: Record<string, BoardRole> = {};
         for (const summary of summaries) nextRoles[summary.id] = summary.role;
         setRoles(nextRoles);
-        if (extensionBoard) {
+        if (extensionBoard && boardPanel && user?.id && sameSession) {
           const summary = summaries.find(({ id }) => id === extensionBoard.id);
-          if (summary && summary.archivedAt === undefined) {
+          if (
+            summary &&
+            summary.archivedAt === undefined &&
+            boardPanel.roles.includes(summary.role)
+          ) {
+            const isCurrent = (): boolean =>
+              activeBridge.current === bridge &&
+              roleRequest.current.generation === request &&
+              activeIdRef.current === extensionBoard.id &&
+              sameSession() &&
+              userIdRef.current === user.id;
+            const bridge: BoardBridge = {
+              request: api.bindBoardExtension(
+                boardPanel.key,
+                extensionBoard.id,
+                user.id,
+                isCurrent,
+              ),
+              subscribeToChanges(listener) {
+                if (!isCurrent()) return () => {};
+                return live.commits.subscribeToChanges(
+                  extensionBoard.id,
+                  () => {
+                    if (isCurrent()) listener();
+                  },
+                );
+              },
+            };
             setVerified({
               board: extensionBoard,
               role: summary.role,
               panel: panelRequested,
+              bridge,
+              sameSession,
             });
           } else setVerified(undefined);
         }
@@ -2073,7 +2134,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // unconfirmed until a later focus or membership check succeeds.
       }
     },
-    [extensionBoard, panelRequested],
+    [extensionBoard, boardPanel, panelRequested, user?.id, live],
   );
 
   // Only hosts with a board slot need the extra check on entry. A search
@@ -2431,6 +2492,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       if (!stateRef.current.some((board) => board.id === boardId)) {
         return false;
       }
+      if (activeIdRef.current === boardId) roleRequest.current.generation++;
       // The router schedules navigation as a transition. Give board removal
       // the same priority so the updated list and URL commit together.
       startTransition(() => {
@@ -2625,7 +2687,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     if (!serverMode) return;
     const onFocus = () => {
       const boardId = activeIdRef.current;
-      if (extensionBoard) void refreshRoles();
+      // Only a still-open verified panel may retain its last view offline.
+      const keepPanel =
+        panelRequested &&
+        activeBridge.current &&
+        navigator.onLine === false &&
+        verified?.sameSession() &&
+        api.getAccessToken() !== null;
+      if (extensionBoard && !keepPanel) void refreshRoles();
       if (boardId !== undefined && refetchWantedRef.current.has(boardId)) {
         drainRefetch(boardId);
       } else {
@@ -2633,6 +2702,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
     };
     const onOnline = () => {
+      if (extensionBoard) void refreshRoles();
       for (const boardId of refetchWantedRef.current) drainRefetch(boardId);
     };
     const onVisibility = () => {
@@ -2651,6 +2721,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     refetchActiveBoard,
     drainRefetch,
     extensionBoard,
+    panelRequested,
+    verified,
     refreshRoles,
   ]);
 
@@ -2671,8 +2743,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       realtimeRef.current ??= createRealtimeBridge({
         getActiveBoardId: () => activeIdRef.current,
         getBaseline: (id) => seqsRef.current.get(id) ?? 0,
-        setBaseline: (id, seq) =>
-          seqsRef.current.set(id, Math.max(seqsRef.current.get(id) ?? 0, seq)),
+        setBaseline: (id, seq) => {
+          seqsRef.current.set(id, Math.max(seqsRef.current.get(id) ?? 0, seq));
+          live.commits.changed(id);
+        },
         apply,
         applyIssueKeys: mergeIssuedKeys,
         onForeignAction: invalidateForeignFacts,
@@ -2691,17 +2765,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         refetch: (id) => refetchBoard(id, true),
         getSyncedAt: (id) => syncedAtRef.current.get(id),
         markSynced: (id) => syncedAtRef.current.set(id, Date.now()),
-        onMembershipChange: (id, userId, change) =>
-          realtimeHandlersRef.current.onMembershipChange(id, userId, change),
+        onMembershipChange: (id, userId, change) => {
+          realtimeHandlersRef.current.onMembershipChange(id, userId, change);
+          live.commits.changed(id);
+        },
         onAccessRevoked: (id) =>
           realtimeHandlersRef.current.onAccessRevoked(id),
         onConnectionStatus: (id, connected) => {
+          if (connected) live.commits.changed(id);
           if (id === activeIdRef.current)
             setDisconnectedBoardId(connected ? undefined : id);
         },
         onBoardGone: (id) => realtimeHandlersRef.current.onBoardGone(id),
         onActivity: (event) => {
           live.activity.publish(event);
+          live.commits.changed(event.boardId);
           // A comment is a change of the card face as well: the commenter
           // becomes the card's last actor (the server records the same
           // thing in `Card.lastActorId`, so a reload seeds the identical
@@ -3542,31 +3620,39 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // A narrow role slice: the header hides Undo/Redo for a VIEWER, and the
   // role changes only on membership events — not on every card edit.
   const activeBoardId = board?.id;
-  const access = useMemo<BoardAccessValue>(
-    () => ({
-      extensionAccess:
-        verified &&
-        verified.board === extensionBoard &&
-        verified.role === roles[verified.board.id] &&
-        (!panelRequested || verified.panel)
-          ? verified.checking
-            ? "checking"
-            : "ready"
-          : undefined,
+  const access = useMemo<BoardAccessValue>(() => {
+    const extensionAccess =
+      verified &&
+      verified.board === extensionBoard &&
+      verified.role === roles[verified.board.id] &&
+      (!panelRequested || verified.panel)
+        ? verified.checking
+          ? "checking"
+          : "ready"
+        : undefined;
+    return {
+      extensionAccess,
+      extensionBridge:
+        extensionAccess === "ready" ? verified?.bridge : undefined,
       role:
         activeBoardId === undefined
           ? undefined
           : (roles[activeBoardId] ?? (serverMode ? undefined : "ADMIN")),
-    }),
-    [
-      activeBoardId,
-      roles,
-      serverMode,
-      extensionBoard,
-      verified,
-      panelRequested,
-    ],
-  );
+    };
+  }, [
+    activeBoardId,
+    roles,
+    serverMode,
+    extensionBoard,
+    verified,
+    panelRequested,
+  ]);
+  useLayoutEffect(() => {
+    activeBridge.current = access.extensionBridge;
+    return () => {
+      activeBridge.current = undefined;
+    };
+  }, [access.extensionBridge]);
 
   return (
     <BoardLiveProvider live={live}>

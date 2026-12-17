@@ -22,6 +22,19 @@ import { wipeAll } from "./support/wipe";
 
 // Large enough to exercise the real MP4 fixture independently of the size check.
 const maxUploadBytes = 16 * 1024;
+const sizeQuota = {
+  version: 1,
+  metric: "file_size",
+  scope: "account",
+  unit: "bytes/file",
+  limit: maxUploadBytes,
+} as const;
+const typeQuota = {
+  version: 1,
+  metric: "video",
+  scope: "account",
+  unit: "files",
+} as const;
 
 class Probe extends CommandAdmissions implements WritePolicy {
   readonly calls: DirectIntent[] = [];
@@ -35,8 +48,12 @@ class Probe extends CommandAdmissions implements WritePolicy {
       return {
         kind: "allow",
         uploadLimits: {
-          fileSize: { bytes: maxUploadBytes, code: "upload_size_limit" },
-          videoDisabled: { code: "upload_video_disabled" },
+          fileSize: {
+            bytes: maxUploadBytes,
+            code: "upload_size_limit",
+            quota: sizeQuota,
+          },
+          videoDisabled: { code: "upload_video_disabled", quota: typeQuota },
         },
       };
     return { kind: "allow" };
@@ -247,6 +264,8 @@ it("cancels the reservation when the file exceeds the limit by one byte", async 
     .attach("file", Buffer.alloc(maxUploadBytes + 1, "a"), text)
     .expect(413);
   expect(body.code).toBe("upload_size_limit");
+  expect(body.details).toEqual({ quota: sizeQuota });
+  expect(body.retryable).toBe(false);
   expectReservation();
   expect(policy.calls).toHaveLength(2);
   expect(await db.attachment.count({ where: { cardId } })).toBe(0);
@@ -260,6 +279,8 @@ it("declines video before committing an attachment", async () => {
     })
     .expect(403);
   expect(body.code).toBe("upload_video_disabled");
+  expect(body.details).toEqual({ quota: typeQuota });
+  expect(body.retryable).toBe(false);
   expectReservation();
   expect(policy.calls).toHaveLength(2);
   expect(await db.attachment.count({ where: { cardId } })).toBe(0);

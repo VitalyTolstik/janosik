@@ -11,6 +11,27 @@ import {
 } from "./errors.js";
 
 describe("describeError", () => {
+  it.each([
+    [403, "feature_disabled", "account", "feature is disabled"],
+    [409, "limit_exceeded", "board", "Free capacity"],
+    [413, "payload_too_large", "comment", "Shorten the comment"],
+  ] as const)(
+    "keeps %i quota details separate from transport throttling",
+    (status, code, scope, action) => {
+      const quota = { version: 1, metric: "usage", scope, unit: "count" };
+      const error = new ApiError(status, { code, details: { quota } });
+      expect(errorStructuredContent(error)).toMatchObject({
+        ok: false,
+        status,
+        code,
+        retryable: false,
+        details: { quota },
+      });
+      expect(describeError(error)).toContain(action);
+      expect(isRateLimited(error)).toBe(false);
+    },
+  );
+
   it("preserves write-policy refusals for tool clients", () => {
     const body = {
       code: "probe_declined",

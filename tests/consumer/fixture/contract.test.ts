@@ -99,7 +99,19 @@ async function exercise(host: RuntimeHost) {
       assert.equal(attempt?.decision.kind, "allow");
       const refused = await batch([card("Provisional"), card("Over limit")]);
       assert.equal(refused.status, 409);
-      assert.equal(refused.body.code, "test_capacity");
+      assert.equal(refused.body.code, "limit_exceeded");
+      assert.deepEqual(refused.body.details, {
+        quota: {
+          version: 1,
+          metric: "cards",
+          scope: "board",
+          unit: "cards/board",
+          used: 1,
+          limit: 2,
+          requested: 2,
+          remaining: 1,
+        },
+      });
       assert.deepEqual(
         counter.calls
           .at(-1)
@@ -149,10 +161,22 @@ async function exercise(host: RuntimeHost) {
       limited ? [200, 409] : [200, 200],
     );
     if (limited) {
-      assert.equal(
-        results.find((r) => r.status === 409)?.body.code,
-        "test_capacity",
-      );
+      const refusal = results.find((r) => r.status === 409)?.body;
+      assert.ok(refusal);
+      assert.equal(refusal.code, "limit_exceeded");
+      assert.equal(refusal.retryable, false);
+      assert.deepEqual(refusal.details, {
+        quota: {
+          version: 1,
+          metric: "cards",
+          scope: "board",
+          unit: "cards/board",
+          used: 2,
+          limit: 2,
+          requested: 1,
+          remaining: 0,
+        },
+      });
       assert.deepEqual(
         counter.calls
           .slice(beforeRace)

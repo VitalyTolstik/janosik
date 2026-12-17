@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 7 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 7, policyErrors: 1 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 `ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
@@ -44,7 +44,32 @@ A denial defaults to HTTP 409. Use `status: 429` with a positive integer `retryA
 | `check(port, intent)` | After validating and applying a batch of fresh commands, including starter commands, card intents, approved plans and reverts |
 | `direct(port, intent)` | Inside the transaction that changes a resource outside the command batch, including publication by background workers |
 
-Each method receives a frozen payload and returns a `Promise<Decision>`. Return `{ kind: "allow" }` to continue or `{ kind: "deny", code }` to decline. Use a nonempty public error code. A default 409 may include a nonnegative integer `retryAfter`. The server enforces its own access checks. A policy cannot grant permissions.
+Each method receives a frozen payload and returns a `Promise<Decision>`. Return `{ kind: "allow" }` to continue or `{ kind: "deny", code }` to decline. Use a lowercase snake_case public error code up to 64 characters. A default 409 without quota details may include a nonnegative integer `retryAfter`. The server enforces its own access checks. A policy cannot grant permissions.
+
+### Public quota errors
+
+The optional `quota` field on a refusal or an upload rule (`fileSize` or `videoDisabled`) carries `QuotaDetailsV1`. The runtime validates these fields and returns them in `details.quota` with `X-Janosik-Quota: 1`. An unsupported version or malformed value fails the write. Infrastructure failures return a generic `503 service_unavailable` without counters.
+
+```ts
+const refusal: Decision = {
+  kind: "deny",
+  code: "limit_exceeded",
+  quota: {
+    version: 1,
+    metric: "cards",
+    scope: "board",
+    unit: "cards/board",
+    limit: 12,
+    used: 12,
+    remaining: 0,
+    requested: 1,
+  },
+};
+```
+
+Use `limit_exceeded` for a 409 quota denial and omit the retry delay. A disabled feature returns 403 and an oversized request returns 413. A temporary window returns 429 with `retryAfter` in seconds and a matching `Retry-After` header. The MCP client reports the delay to the caller without automatically resending the write.
+
+Use short public identifiers for `metric`, `unit` and optional `dimension`. The allowed scopes are `account`, `board`, `card`, `checklist` and `comment`. All counts and `resetAt` (Unix milliseconds) are optional nonnegative safe integers. Clients must treat omitted values as unknown. Only include counters the authenticated caller can read. A refusal involving someone else's account can identify the metric, scope, unit and requested amount. Omit private usage, limits, identities and reset times. Provisioning does not expose counters. Keep details out of board events and public shares.
 
 ### Accounts
 

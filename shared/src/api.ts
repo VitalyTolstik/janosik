@@ -8,6 +8,7 @@
  */
 
 import type { BoardAction, LabelAssignment } from "./store/board-reducer";
+import type { QuotaDetailsV1 } from "./quota";
 import type {
   Board,
   BoardAgentPolicy,
@@ -381,7 +382,7 @@ export interface ApiErrorEnvelope {
   /** The request field a validation or idempotency error points at. */
   field?: string;
   /** Optional machine-readable context (`messages`, `versionOf`, …). */
-  details?: Record<string, unknown>;
+  details?: Record<string, unknown> & { quota?: QuotaDetailsV1 };
   /** Legacy conflict category — same value as the matching `*_conflict` code. */
   conflict?: CommandConflict;
   /** TASK-200.7: actual entity versions behind a conflict. */

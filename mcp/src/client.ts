@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { JOURNAL_SESSION_HEADER } from "@janosik/shared";
+import { JOURNAL_SESSION_HEADER, QUOTA_HEADER } from "@janosik/shared";
 import { setTimeout as sleep } from "node:timers/promises";
 /**
  * HTTP client for a Janosik instance. Two transports under one roof:
@@ -624,6 +624,7 @@ export class JanosikClient {
         body,
         parseRetryAfter(response.headers.get("retry-after")),
         response.headers.get(CARD_INTENT_API_HEADER) === "1",
+        response.headers.get(QUOTA_HEADER) === "1",
       );
       tracker?.upstreamResponse(
         response,
@@ -1739,9 +1740,30 @@ function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Read a JSON error body, tolerating an empty or non-JSON response. */
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+/** Read an optional error body without accumulating arbitrary upstream data. */
 async function readBody(response: Response): Promise<unknown> {
-  const text = await response.text();
+  const reader = response.body?.getReader();
+  if (!reader) return undefined;
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_ERROR_BODY_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
   if (!text) return undefined;
   try {
     return JSON.parse(text);

@@ -44,7 +44,20 @@ class Counter implements WritePolicy {
     const decision: Decision = archive
       ? { kind: "deny", code: "test_archive" }
       : row.used > 2
-        ? { kind: "deny", code: "test_capacity" }
+        ? {
+            kind: "deny",
+            code: "limit_exceeded",
+            quota: {
+              version: 1,
+              metric: "cards",
+              scope: "board",
+              unit: "cards/board",
+              used: intent.before.cards,
+              limit: 2,
+              requested: delta,
+              remaining: Math.max(0, 2 - intent.before.cards),
+            },
+          }
         : { kind: "allow" };
     this.calls.push({ intent, used: row.used, decision });
     return decision;
