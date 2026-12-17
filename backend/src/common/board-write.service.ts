@@ -16,6 +16,8 @@ import { assertAgentRule, LIFECYCLE_ACTIONS } from "@/auth/token-scope";
 import { currentBoardWriteContext } from "./request-context";
 import { lockUserMemberships } from "./board-locks";
 
+type ExecutionAdmission = (tx: Prisma.TransactionClient) => Promise<void>;
+
 /**
  * How many times a transaction that lost a race is replayed from scratch.
  * Deadlocks and serialization failures are transient by nature — PostgreSQL's
@@ -96,9 +98,9 @@ const sleep = (ms: number): Promise<void> =>
  * serialize a board like a tiny actor; this is the same idea expressed with
  * the two tools PostgreSQL gives us:
  *
- *  - an **in-process per-board queue** — concurrent callers wait in memory, not
- *    on a database connection. Without it, 100 editors each opening a
- *    transaction to wait for the lock would exhaust the Prisma pool.
+ *  - an **in-process per-board queue** keeps waiting editors off the database
+ *    connection pool. A plan or compensation with execution admission must
+ *    reach its nonblocking policy check immediately and skips this queue.
  *  - a **transaction-scoped advisory lock** (`pg_advisory_xact_lock`) keyed by
  *    the board id — the invariant also holds across several backend instances
  *    sharing one database, and the lock is released the instant the
@@ -131,16 +133,29 @@ export class BoardWriteService {
     boardId: string,
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
     pause?: AgentPauseGate,
-    options: { lockUserId?: string; lockUserIds?: readonly string[] } = {},
+    options: {
+      lockUserId?: string;
+      lockUserIds?: readonly string[];
+      admitExecution?: ExecutionAdmission;
+    } = {},
   ): Promise<T> {
     const membership = currentBoardWriteContext();
     const userIds = [
       ...(options.lockUserId !== undefined ? [options.lockUserId] : []),
       ...(options.lockUserIds ?? []),
     ];
-    return this.enqueue(boardId, () =>
-      this.attempt(boardId, fn, pause, membership, userIds),
-    );
+    const attempt = () =>
+      this.attempt(
+        boardId,
+        fn,
+        pause,
+        membership,
+        userIds,
+        options.admitExecution,
+      );
+    // Let competing executions reach nonblocking admission before a local
+    // queue can serialize them. PostgreSQL still serializes all board writes.
+    return options.admitExecution ? attempt() : this.enqueue(boardId, attempt);
   }
 
   /** Serialize tasks per board without holding a database connection. */
@@ -168,11 +183,15 @@ export class BoardWriteService {
     pause?: AgentPauseGate,
     membership?: ReturnType<typeof currentBoardWriteContext>,
     lockUserIds: readonly string[] = [],
+    admitExecution?: ExecutionAdmission,
   ): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.prisma.$transaction(
           async (tx) => {
+            // Repeat admission on each fresh transaction. Its permit expires
+            // automatically on rollback, including a retryable database error.
+            if (admitExecution) await rollbackOnThrow(() => admitExecution(tx));
             // Global lock order: user membership(s) → board. A membership
             // acceptance races every board-scoped writer; taking the user
             // keys first makes the accepted-membership set stable for the

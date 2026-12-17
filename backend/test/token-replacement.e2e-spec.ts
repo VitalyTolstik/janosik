@@ -15,15 +15,10 @@ import request from "supertest";
 import { AppModule } from "@/app.module";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
 
-class Probe implements WritePolicy {
-  readonly requires = {
-    protocol: 4,
-    boardCommands: 4,
-    provisioning: 2,
-    directOperations: 7,
-  } as const;
+class Probe extends CommandAdmissions implements WritePolicy {
   readonly calls: DirectIntent[] = [];
   deny = false;
 

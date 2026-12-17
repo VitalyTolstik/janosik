@@ -37,6 +37,8 @@ it("reports a claim release only when the writer clears the previous claim", asy
     actorRole: "MEMBER",
     adminId: null,
     initialBatch: false,
+    submittedCommands: 4,
+    executionKind: null,
     apiTokenId: null,
     agentSessionId: null,
   } as const;
@@ -70,6 +72,7 @@ it("reports a claim release only when the writer clears the previous claim", asy
     expect.objectContaining({
       ...actor,
       checklistChanges: [],
+      claimChanges: [],
       commands: [false, false, true, false].map((releasesClaim) =>
         expect.objectContaining({ releasesClaim }),
       ),

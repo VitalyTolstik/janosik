@@ -13,18 +13,14 @@ import type {
 } from "@janosik/sdk";
 import { AdminService } from "@/admin/admin.service";
 import { AppModule } from "@/app.module";
+import { ApprovalsService } from "@/approvals/approvals.service";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
+import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
 
-class Probe implements WritePolicy {
-  readonly requires = {
-    protocol: 4,
-    boardCommands: 4,
-    provisioning: 2,
-    directOperations: 7,
-  } as const;
+class Probe extends CommandAdmissions implements WritePolicy {
   async direct(): Promise<Decision> {
     return { kind: "allow" };
   }
@@ -121,6 +117,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.get(PrismaService).$executeRaw`DROP TABLE "BoardCreationProbe"`;
   await app.close();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 beforeEach(() => {
@@ -682,6 +682,186 @@ it("keeps approved plans reusable after a policy denial and charges only the fir
   expect(policy.intents).toHaveLength(4);
 });
 
+it("admits a plan only after approval and compensates it under the executor's identity", async () => {
+  const { api, boardId, send, policy, prisma } = await setup();
+  const { headers } = await issueToken("admin");
+  const columnId = randomUUID();
+  const cardId = randomUUID();
+  await send({ type: "ADD_COLUMN", newColumnId: columnId, title: "Work" });
+  await send({ type: "ADD_CARD", columnId, newCardId: cardId, title: "Task" });
+  const admit = jest.spyOn(policy, "admitExecution");
+  const batch = jest.spyOn(policy, "admitBatch");
+  const commands = [
+    { commandId: randomUUID(), action: { type: "DELETE_CARD", cardId } },
+  ];
+  const root = `/api/v1/boards/${boardId}`;
+  const { body: preview } = await api
+    .post(root + "/plans")
+    .set(headers)
+    .send({ commands })
+    .expect(200);
+  const { planHash } = preview;
+  const apply = (approvalId?: string) =>
+    api
+      .post(root + "/plans/apply")
+      .set(headers)
+      .set(approvalId ? { "X-Approval-Id": approvalId } : {})
+      .send({ commands, planHash });
+  const { body: pending } = await apply().expect(409);
+  expect(pending.code).toBe("approval_required");
+  const { approvalId } = pending;
+  expect((await apply(approvalId).expect(409)).body.code).toBe(
+    "approval_not_pending",
+  );
+  expect(admit).not.toHaveBeenCalled();
+  expect(batch).not.toHaveBeenCalled();
+  // The reviewer approves just after preflight saw a pending request.
+  const approvals = app.get(ApprovalsService);
+  const ready = approvals.readyForExecution.bind(approvals);
+  jest
+    .spyOn(approvals, "readyForExecution")
+    .mockImplementationOnce(async (intent) => {
+      const snapshot = await ready(intent);
+      expect(snapshot).toBe(false);
+      await api
+        .post(root + "/approvals/" + approvalId + "/decision")
+        .set(auth)
+        .send({ decision: "approve", planHash })
+        .expect(200);
+      return snapshot;
+    });
+  expect((await apply(approvalId).expect(409)).body).toMatchObject({
+    code: "execution_changed",
+    retryable: true,
+  });
+  expect(admit).not.toHaveBeenCalled();
+  expect(batch).not.toHaveBeenCalled();
+  admit.mockResolvedValueOnce({ kind: "deny", code: "plan_busy" });
+  expect((await apply(approvalId).expect(409)).body.code).toBe("plan_busy");
+  expect(batch).not.toHaveBeenCalled();
+  batch.mockResolvedValueOnce({
+    kind: "deny",
+    code: "batch_too_large",
+    status: 413,
+  });
+  await apply(approvalId).expect(413);
+  expect(await prisma.agentRun.count({ where: { boardId } })).toBe(0);
+  expect(
+    await prisma.approvalRequest.findUniqueOrThrow({
+      where: { id: approvalId },
+    }),
+  ).toMatchObject({ status: "approved", consumedAt: null });
+  const { body: result } = await apply(approvalId).expect(200);
+  expect(policy.intents.at(-1)).toMatchObject({
+    executionKind: "plan",
+    submittedCommands: 1,
+  });
+  await apply(approvalId).expect(200);
+  expect(admit).toHaveBeenCalledTimes(3);
+  expect(admit.mock.calls[2]?.[1]).toEqual({
+    actorId: ownerId,
+    boardId,
+    kind: "plan",
+  });
+  expect(batch).toHaveBeenCalledTimes(2);
+  const revert = root + "/runs/" + result.runId + "/revert";
+  await api
+    .post(revert + "/preview")
+    .set(auth)
+    .send({})
+    .expect(200);
+  expect(admit).toHaveBeenCalledTimes(3);
+  const commandId = randomUUID();
+  await api.post(revert).set(auth).send({ commandId }).expect(200);
+  await api.post(revert).set(auth).send({ commandId }).expect(200);
+  expect(admit).toHaveBeenCalledTimes(4);
+  expect(admit.mock.calls[3]?.[1]).toEqual({
+    actorId: ownerId,
+    boardId,
+    kind: "revert",
+  });
+  expect(policy.intents.at(-1)).toMatchObject({
+    executionKind: "revert",
+    actorType: "human",
+  });
+});
+
+it("classifies human plans independently of AgentRun history", async () => {
+  const { api, boardId, policy, prisma } = await setup();
+  const admit = jest.spyOn(policy, "admitExecution");
+  const commands = [
+    {
+      commandId: randomUUID(),
+      action: { type: "RENAME_BOARD", title: "Planned" },
+    },
+  ];
+  const path = `/api/v1/boards/${boardId}/plans`;
+  const { body: preview } = await api
+    .post(path)
+    .set(auth)
+    .send({ commands })
+    .expect(200);
+  expect(admit).not.toHaveBeenCalled();
+  const apply = () =>
+    api
+      .post(path + "/apply")
+      .set(auth)
+      .send({ commands, planHash: preview.planHash });
+  await apply().expect(200);
+  await apply().expect(200);
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(policy.intents.at(-1)).toMatchObject({
+    executionKind: "plan",
+    actorType: "human",
+  });
+  expect(await prisma.agentRun.count({ where: { boardId } })).toBe(0);
+});
+
+it("checks submitted width including replays before applying the first new command", async () => {
+  const { api, boardId, endpoint, policy, prisma } = await setup();
+  const admit = jest.spyOn(policy, "admitExecution");
+  const batch = jest
+    .spyOn(policy, "admitBatch")
+    .mockImplementation(async (_port, facts) => {
+      expect(Object.isFrozen(facts)).toBe(true);
+      return facts.submittedCommands > 10
+        ? { kind: "deny", status: 413, code: "batch_too_large" }
+        : { kind: "allow" };
+    });
+  const commands = Array.from({ length: 11 }, (_, i) => ({
+    commandId: randomUUID(),
+    action: {
+      type: "RENAME_BOARD",
+      boardId,
+      at: Date.now(),
+      title: "Step " + i,
+    },
+  }));
+  const post = (entries: typeof commands) =>
+    api
+      .post(endpoint + "/batch")
+      .set(auth)
+      .send({ commands: entries });
+  await post(commands.slice(0, 10)).expect(200);
+  await post(commands.slice(0, 10)).expect(200);
+  expect(batch).toHaveBeenCalledTimes(1);
+  await post(commands).expect(413);
+  expect(batch.mock.calls[1]?.[1]).toEqual({
+    actorId: ownerId,
+    actorType: "human",
+    boardId,
+    submittedCommands: 11,
+  });
+  expect(await prisma.command.count({ where: { boardId } })).toBe(10);
+  await post(commands.slice(-2)).expect(200);
+  expect(policy.intents.at(-1)).toMatchObject({
+    executionKind: null,
+    submittedCommands: 2,
+    freshCommands: 1,
+  });
+  expect(admit).not.toHaveBeenCalled();
+});
+
 it("advertises a delay only for temporary policy refusals and rolls back both", async () => {
   const { api, auth, boardId, endpoint, policy, prisma } = await setup();
   const command = {
@@ -765,6 +945,14 @@ it("keeps the original claim hash after rollback and binds targeted replays to t
   const denied = policy.intents.at(-1)!.commands[0]!;
   policy.deny = undefined;
   const saved = await claim(token).expect(200);
+  const acquired = policy.intents.at(-1)?.claimChanges;
+  expect(acquired).toEqual([
+    {
+      cardId,
+      before: null,
+      after: { holderId: ownerId, leaseUntil: expect.any(Number) },
+    },
+  ]);
   expect(policy.intents.at(-1)?.commands[0]).toMatchObject({
     operation: "CLAIM_CARD",
     requestHash: denied.requestHash,
@@ -782,6 +970,9 @@ it("keeps the original claim hash after rollback and binds targeted replays to t
       .set(token)
       .send({ commandId: randomUUID(), release: true });
   await release().expect(200);
+  expect(policy.intents.at(-1)?.claimChanges).toEqual([
+    { cardId, before: acquired?.[0]?.after, after: null },
+  ]);
   expect(policy.intents.at(-1)?.commands[0]).toMatchObject({
     operation: "CLAIM_CARD",
     releasesClaim: true,

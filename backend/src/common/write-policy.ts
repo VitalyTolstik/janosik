@@ -1,8 +1,10 @@
 import { HttpException, Module, type DynamicModule } from "@nestjs/common";
 import type {
+  BatchAdmission,
   BoardCreation,
   Decision,
   DirectIntent,
+  ExecutionIntent,
   NewAccount,
   UploadLimits,
   ValidatedIntent,
@@ -26,7 +28,7 @@ export class PolicyGate {
   constructor(private readonly policy: WritePolicy) {
     if (
       policy?.requires?.protocol !== 4 ||
-      policy.requires.boardCommands !== 4 ||
+      policy.requires.boardCommands !== 5 ||
       policy.requires.provisioning !== 2 ||
       policy.requires.directOperations !== 7 ||
       Object.keys(policy.requires).some(
@@ -38,6 +40,8 @@ export class PolicyGate {
             "directOperations",
           ].includes(key),
       ) ||
+      typeof policy.admitExecution !== "function" ||
+      typeof policy.admitBatch !== "function" ||
       typeof policy.direct !== "function" ||
       typeof policy.provision !== "function" ||
       typeof policy.createBoards !== "function" ||
@@ -45,6 +49,26 @@ export class PolicyGate {
     ) {
       throw new Error("Incompatible write policy.");
     }
+  }
+
+  async admitExecution(
+    tx: Prisma.TransactionClient,
+    intent: ExecutionIntent,
+  ): Promise<void> {
+    const decision = await withSqlPort(tx, (port) =>
+      this.policy.admitExecution(port, Object.freeze(intent)),
+    );
+    this.assertAllowed(decision);
+  }
+
+  async admitBatch(
+    tx: Prisma.TransactionClient,
+    intent: BatchAdmission,
+  ): Promise<void> {
+    const decision = await withSqlPort(tx, (port) =>
+      this.policy.admitBatch(port, Object.freeze(intent)),
+    );
+    this.assertAllowed(decision);
   }
 
   async direct(

@@ -8,6 +8,7 @@ import { type Board, cardOf } from "@janosik/shared";
 import type { Prisma } from "@prisma/client";
 import type { PolicyGate } from "@/common/write-policy";
 import type { PreparedCommand } from "./command-validation";
+import { affectsClaims, claimChanges, readBoardClaims } from "./claim-usage";
 import {
   affectsChecklists,
   checklistChanges,
@@ -21,6 +22,8 @@ type ActorContext = Pick<
   | "actorRole"
   | "adminId"
   | "initialBatch"
+  | "executionKind"
+  | "submittedCommands"
   | "apiTokenId"
   | "agentSessionId"
   | "boardId"
@@ -86,6 +89,8 @@ export class CommandPolicy {
     private readonly before: BoardUsage,
     private readonly lists:
       Awaited<ReturnType<typeof checklistUsage>> | undefined,
+    private readonly claims:
+      Awaited<ReturnType<typeof readBoardClaims>> | undefined,
   ) {}
 
   static async start(
@@ -98,7 +103,10 @@ export class CommandPolicy {
     const lists = fresh.some(affectsChecklists)
       ? await checklistUsage(tx, actor.boardId, before.checklists)
       : undefined;
-    return new CommandPolicy(gate, actor, before, lists);
+    const claims = fresh.some(affectsClaims)
+      ? await readBoardClaims(tx, actor.boardId)
+      : undefined;
+    return new CommandPolicy(gate, actor, before, lists, claims);
   }
 
   async record(
@@ -134,6 +142,12 @@ export class CommandPolicy {
       ...this.actor,
       freshCommands,
       commands: Object.freeze(this.commands),
+      claimChanges: this.claims
+        ? claimChanges(
+            this.claims,
+            await readBoardClaims(tx, this.actor.boardId),
+          )
+        : Object.freeze([]),
       checklistChanges: this.lists
         ? checklistChanges(
             this.lists,

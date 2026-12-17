@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 4, provisioning: 2, directOperations: 7 }`. Set `readonly requires = capabilities` and implement all four methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 7 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 `ValidatedIntent.checklistChanges` reports net changes across the batch. A `card` entry counts live lists on that card. A `checklist` entry counts live items in that list. Each entry carries the parent ID and its counts before and after the batch. Archived cards count. A removed parent has zero children. Unchanged counts and user text are omitted.
 
@@ -39,6 +39,8 @@ A denial defaults to HTTP 409. Use `status: 429` with a positive integer `retryA
 | --- | --- |
 | `provision(port, account)` | After inserting a user and any initial OAuth identity |
 | `createBoards(port, intent)` | After inserting the boards, their accepted owner memberships and any imported content |
+| `admitExecution(port, intent)` | At the start of a plan application or run compensation transaction, before membership and board locks |
+| `admitBatch(port, intent)` | After replay and run checks, before creating a run or executing a fresh command outside board creation |
 | `check(port, intent)` | After validating and applying a batch of fresh commands, including starter commands, card intents, approved plans and reverts |
 | `direct(port, intent)` | Inside the transaction that changes a resource outside the command batch, including publication by background workers |
 
@@ -59,6 +61,14 @@ Each method receives a frozen payload and returns a `Promise<Decision>`. Return 
 A denial at either step rolls back the boards, memberships, command history and extension writes. After a confirmed rollback, the caller can retry with the same `Idempotency-Key`. A successful replay of a stored response skips the policy and publishes no new events. A failure reading a committed board keeps the key reserved.
 
 ### Commands
+
+`ExecutionIntent` identifies the authenticated executor, board and operation (`plan` or `revert`). Human and token callers use the same path. A preview, a pending approval and an ordinary batch do not request an execution permit. A batch can still generate an audit run.
+
+Use a nonblocking, transaction-scoped permit in `admitExecution`. Do not wait for policy row or account locks there. PostgreSQL releases the permit on commit or rollback. The runtime repeats admission on each transaction retry. A preliminary lookup of command IDs and approval state avoids reserving capacity for a likely replay. The runtime checks identities, fingerprints, permissions and approvals again under the board lock. If a pending request becomes eligible between checks, the server returns a retryable HTTP 409 `execution_changed` before applying any changes. In `check`, use `executionKind` to verify the permit for any fresh execution against current policy. An ordinary batch has `executionKind: null`.
+
+`BatchAdmission.submittedCommands` counts every submitted command, including stored entries in a mixed batch. Check request size in `admitBatch` and recheck the current limit in `check`. Exact replays return stored results without a second charge. Built-in board seeds skip `admitBatch` and still reach `check` with `initialBatch: true`.
+
+`ValidatedIntent.claimChanges` contains the first and final stored claim per changed card, including copies, restores and deletions. A claim includes the account ID and its lease expiry in Unix milliseconds. A missing claim is `null`. Compare both sides at the same database instant after locking the affected holders. Renewing a live lease for the same holder leaves the active count unchanged.
 
 The host receives one frozen intent after all fresh commands pass the core checks. Use the batch `before` and `after` totals for capacity decisions. Replacing a card in a full board can temporarily raise the count while leaving the total unchanged. Use `freshCommands` for command budgets. Each entry in `commands` records the operation, ID, request hash, and counts on either side of that step. A fresh no-op has `changed: false`. Exact retries from the same actor and key are omitted.
 

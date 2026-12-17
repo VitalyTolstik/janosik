@@ -60,6 +60,22 @@ interface ApprovalView {
   includePlan: boolean;
 }
 
+interface CommandApproval {
+  boardId: string;
+  approvalId: string;
+  plan: ApprovalPlan;
+  planHash: string;
+  requirement: PlanRequirement;
+  principal: AuthPrincipal | undefined;
+  agentSessionId: string | null;
+}
+
+/** Custom approval can authorize an optional plan, but never a destructive one. */
+function matchesRequirement(kind: string, requirement: PlanRequirement) {
+  if (kind === "custom") return requirement.kind !== "destructive";
+  return kind === requirement.kind && requirement.requiresApproval;
+}
+
 /**
  * Approval lifecycle (TASK-166.5, ADR §10).
  *
@@ -481,21 +497,33 @@ export class ApprovalsService {
     throw this.approvalRequired(row);
   }
 
+  /** Read-only scheduling hint. Only the locked check below issues errors or authorizes a write. */
+  async readyForExecution(params: CommandApproval) {
+    const { principal, boardId, approvalId, planHash, agentSessionId } = params;
+    if (principal?.via !== "pat" || principal.apiTokenId === undefined)
+      return false;
+    const row = await this.prisma.approvalRequest.findFirst({
+      where: {
+        id: approvalId,
+        boardId,
+        planHash,
+        requestedByTokenId: principal.apiTokenId,
+        status: "approved",
+        expiresAt: { gt: new Date() },
+        OR: [{ agentSessionId: null }, { agentSessionId }],
+      },
+      select: { kind: true },
+    });
+    return row !== null && matchesRequirement(row.kind, params.requirement);
+  }
+
   /**
    * Validate an `X-Approval-Id` inside the caller's board transaction. A
    * consumed approval whose commands are all present is an idempotent replay.
    */
   async authorizeCommandApply(
     tx: Prisma.TransactionClient,
-    params: {
-      boardId: string;
-      approvalId: string;
-      plan: ApprovalPlan;
-      planHash: string;
-      requirement: PlanRequirement;
-      principal: AuthPrincipal | undefined;
-      agentSessionId: string | null;
-    },
+    params: CommandApproval,
   ): Promise<{ row: ApprovalRequest; replay: boolean }> {
     const { principal } = params;
     if (principal?.via !== "pat" || principal.apiTokenId === undefined) {
@@ -545,12 +573,7 @@ export class ApprovalsService {
         // approval is an explicit human decision for a non-destructive plan,
         // so it may authorize a plan the policy does not automatically gate;
         // it can never authorize a destructive plan.
-        const customOverride =
-          row.kind === "custom" && params.requirement.kind !== "destructive";
-        if (
-          (row.kind !== params.requirement.kind && !customOverride) ||
-          (!params.requirement.requiresApproval && row.kind !== "custom")
-        ) {
+        if (!matchesRequirement(row.kind, params.requirement)) {
           throw this.mismatch(row, params.planHash);
         }
         return { row, replay: false };

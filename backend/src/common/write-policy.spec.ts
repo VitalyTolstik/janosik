@@ -19,6 +19,9 @@ const before = {
 const after = { ...before, cards: 100 };
 const intent: ValidatedIntent = {
   checklistChanges: [],
+  claimChanges: [],
+  submittedCommands: 1,
+  executionKind: null,
   adminId: null,
   initialBatch: false,
   actorType: "human",
@@ -46,10 +49,18 @@ const intent: ValidatedIntent = {
 class Probe {
   readonly requires = {
     protocol: 4,
-    boardCommands: 4,
+    boardCommands: 5,
     provisioning: 2,
     directOperations: 7,
   } as const;
+  readonly admitExecution = jest.fn<
+    ReturnType<WritePolicy["admitExecution"]>,
+    Parameters<WritePolicy["admitExecution"]>
+  >();
+  readonly admitBatch = jest.fn<
+    ReturnType<WritePolicy["admitBatch"]>,
+    Parameters<WritePolicy["admitBatch"]>
+  >();
   readonly direct = jest.fn<
     ReturnType<WritePolicy["direct"]>,
     Parameters<WritePolicy["direct"]>
@@ -122,6 +133,7 @@ describe("write policy", () => {
     { protocol: 4, boardCommands: 1, provisioning: 1 },
     { ...new Probe().requires, boardCommands: 1 },
     { ...new Probe().requires, boardCommands: 2 },
+    { ...new Probe().requires, boardCommands: 4 },
     { ...new Probe().requires, provisioning: 1 },
     { ...new Probe().requires, directOperations: 1 },
     { ...new Probe().requires, directOperations: 2 },
@@ -134,16 +146,18 @@ describe("write policy", () => {
     expect(probe.check).not.toHaveBeenCalled();
   });
 
-  it.each(["provision", "createBoards", "direct", "check"])(
-    "rejects a missing %s method at startup",
-    async (method) => {
-      const probe = new Probe();
-      Object.assign(probe, { [method]: undefined });
-      await expect(register(probe)).rejects.toThrow(
-        "Incompatible write policy",
-      );
-    },
-  );
+  it.each([
+    "admitExecution",
+    "admitBatch",
+    "provision",
+    "createBoards",
+    "direct",
+    "check",
+  ])("rejects a missing %s method at startup", async (method) => {
+    const probe = new Probe();
+    Object.assign(probe, { [method]: undefined });
+    await expect(register(probe)).rejects.toThrow("Incompatible write policy");
+  });
 
   it("rejects a policy that the extension did not export", async () => {
     const module = WritePolicyModule.register({
