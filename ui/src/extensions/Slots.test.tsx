@@ -475,6 +475,7 @@ it.each(["archived", "forbidden", "unknown key", "hidden"])(
 
 it.each([
   ["/admin/settings?tab=x-settings", "x-settings"],
+  ["/admin/users", "x-users"],
   ["/admin/users/u-1?tab=x-user", "x-user"],
 ])("binds requests to the active master page at %s", async (path, key) => {
   const server = new FakeAdminServer({
@@ -496,6 +497,7 @@ it.each([
   };
   const dispose = visit(path, {
     settingsPage: { ...page, key: "x-settings" },
+    userListPage: { ...page, key: "x-users" },
     userPage: { ...page, key: "x-user" },
   });
   const read = await screen.findByRole("button", { name: "Read mode" });

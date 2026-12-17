@@ -27,7 +27,7 @@ Importing the runtime has no startup effects. Call `server.close()` on shutdown.
 
 ## Write contract
 
-Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 7, policyErrors: 1, policyAudits: 1 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
+Protocol 4 requires `{ protocol: 4, boardCommands: 5, provisioning: 2, directOperations: 8, policyErrors: 1, policyAudits: 1 }`. Set `readonly requires = capabilities` and implement all six methods below. The runtime rejects incompatible policies at startup. Standalone mode never loads the policy or queries its counters.
 
 An extension can call `tx.recordQuotaAudit?.(fact)` during a policy check. A fact uses a rule revision, a metric token, a quota scope and a decision. Before, after and limit counts are optional. The runtime records allowed observations after the transaction succeeds. A blocking fact is attached to the refusal. For file-size and video restrictions, attach the blocking fact to the matching upload rule so it is recorded if intake actually rejects the upload. These facts appear in the master journal.
 

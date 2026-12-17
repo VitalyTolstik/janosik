@@ -70,6 +70,22 @@ describe("Master sessions and journal access", () => {
     return auth.login({ email, password });
   }
 
+  it("does not enable the extension's key-pause route in standalone mode", async () => {
+    const session = await owner();
+    await http()
+      .put("/api/v1/admin/extensions/x-cloud/user-key-pause")
+      .set(bearer(session.accessToken))
+      .send({
+        userId: "unused",
+        expectedRevision: 1,
+        expectedTokenIds: [],
+        expectedUsableTokenIds: [],
+        keepTokenIds: [],
+        reason: "Standalone check",
+      })
+      .expect(404);
+  });
+
   it("preserves independent sessions and closes the whole rotation family at logout", async () => {
     const first = await owner();
     const second = await auth.login({ email: first.admin.email, password });

@@ -9,6 +9,7 @@ import type {
   BoardCreation,
   BoardUsage,
   Decision,
+  DirectIntent,
   QuotaAuditFact,
   SqlPort,
   ValidatedCommand,
@@ -16,19 +17,22 @@ import type {
   WritePolicy,
 } from "@janosik/sdk";
 import { AdminService } from "@/admin/admin.service";
+import { ApiTokenService } from "@/auth/api-token.service";
 import { AppModule } from "@/app.module";
 import { ApprovalsService } from "@/approvals/approvals.service";
 import { CommandsService } from "@/commands/commands.service";
 import { setupApp } from "@/common/app-setup";
+import { databaseNow } from "@/common/database-clock";
 import { JournalHistoryService } from "@/common/journal-history.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { currentRequestId, withinWorker } from "@/common/request-context";
+import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
 
 class Probe extends CommandAdmissions implements WritePolicy {
-  async direct(): Promise<Decision> {
+  async direct(_port: SqlPort, _intent: DirectIntent): Promise<Decision> {
     return { kind: "allow" };
   }
   readonly creations: BoardCreation[] = [];
@@ -238,6 +242,194 @@ async function setup() {
     ownerId,
   };
 }
+
+it("applies the reviewed key subset for a live owner with atomic audit and targeted invalidation", async () => {
+  const { api, policy, prisma } = await setup();
+  const kept = await issueToken("worker");
+  const selected = await issueToken("worker");
+  const paused = await issueToken("worker");
+  const expired = await issueToken("worker");
+  const revoked = await issueToken("worker");
+  const past = new Date(0);
+  await prisma.apiToken.update({
+    where: { id: paused.id },
+    data: { stopAllPausedAt: past },
+  });
+  await prisma.apiToken.update({
+    where: { id: expired.id },
+    data: { expiresAt: past },
+  });
+  await prisma.apiToken.update({
+    where: { id: revoked.id },
+    data: { revokedAt: past },
+  });
+
+  const password = "test administrator passphrase";
+  const passwordHash = await hash(password);
+  async function master(role: "OWNER" | "OPERATOR") {
+    const admin = await prisma.adminUser.create({
+      data: { email: randomUUID() + "@example.test", role, passwordHash },
+    });
+    const login = await api
+      .post("/api/v1/admin/auth/login")
+      .send({ email: admin.email, password })
+      .expect(200);
+    return {
+      id: admin.id,
+      headers: { Authorization: `Bearer ${login.body.accessToken}` },
+    };
+  }
+  const owner = await master("OWNER");
+  const operator = await master("OPERATOR");
+  const input = {
+    userId: ownerId,
+    expectedRevision: 7,
+    expectedTokenIds: [selected.id, kept.id, paused.id],
+    expectedUsableTokenIds: [selected.id, kept.id],
+    keepTokenIds: [kept.id],
+    reason: "Review of Free policy",
+  };
+  const send = (headers = owner.headers, body = input) =>
+    api
+      .put("/api/v1/admin/extensions/x-cloud/user-key-pause")
+      .set(headers)
+      .send(body);
+  const direct = jest.spyOn(policy, "direct");
+  const realtime = app.get(RealtimeService);
+  const invalidate = jest.spyOn(realtime, "publishInvalidation");
+  const state = () =>
+    prisma.apiToken.findUniqueOrThrow({ where: { id: selected.id } });
+  const audits = () =>
+    prisma.securityAuditLog.findMany({
+      where: { action: "token.paused", targetId: selected.id },
+    });
+
+  await send(auth).expect(401);
+  await send(selected.headers).expect(401);
+  await send(operator.headers).expect(403);
+  await send(owner.headers, {
+    ...input,
+    expectedTokenIds: [selected.id, selected.id],
+  }).expect(400);
+  await send(owner.headers, {
+    ...input,
+    expectedTokenIds: [selected.id, kept.id],
+  }).expect(409);
+  await send(owner.headers, { ...input, keepTokenIds: [paused.id] }).expect(
+    409,
+  );
+  expect(direct).not.toHaveBeenCalled();
+
+  direct.mockResolvedValueOnce({
+    kind: "deny",
+    code: "rules_revision_changed",
+  });
+  await send()
+    .expect(409)
+    .expect(({ body }) => expect(body.code).toBe("rules_revision_changed"));
+
+  const waitPast = (time: Date) => {
+    const wait = jest.fn(async (port: SqlPort): Promise<Decision> => {
+      await port.query`SELECT true FROM pg_sleep(
+        greatest(0, extract(epoch FROM ${time}::timestamptz - clock_timestamp()))::float8 + 0.02
+      )`;
+      return { kind: "allow" };
+    });
+    direct.mockImplementationOnce(wait);
+    return wait;
+  };
+  const keyExpiry = new Date((await databaseNow(prisma)).getTime() + 1_500);
+  await prisma.apiToken.update({
+    where: { id: selected.id },
+    data: { expiresAt: keyExpiry },
+  });
+  const keyCheck = waitPast(keyExpiry);
+  await send()
+    .expect(409)
+    .expect(({ body }) => expect(body.code).toBe("api_keys_changed"));
+  expect(keyCheck).toHaveBeenCalledTimes(1);
+  await prisma.apiToken.update({
+    where: { id: selected.id },
+    data: { expiresAt: null },
+  });
+
+  const shortSession = await master("OWNER");
+  const sessionExpiry = new Date((await databaseNow(prisma)).getTime() + 1_500);
+  await prisma.adminRefreshToken.updateMany({
+    where: { adminId: shortSession.id },
+    data: { expiresAt: sessionExpiry },
+  });
+  const sessionCheck = waitPast(sessionExpiry);
+  await send(shortSession.headers).expect(401);
+  expect(sessionCheck).toHaveBeenCalledTimes(1);
+
+  const audit = jest.spyOn(
+    app.get(SecurityAuditService),
+    "recordInTransaction",
+  );
+  audit.mockRejectedValueOnce(new Error("Failed test audit insert"));
+  await send().expect(500);
+  expect((await state()).individualPausedAt).toBeNull();
+  expect(await audits()).toEqual([]);
+  expect(invalidate.mock.calls).not.toContainEqual([
+    { kind: "pat", tokenId: selected.id, closeStreamsFor: ownerId },
+  ]);
+
+  await send().expect(200, { paused: 1 });
+  expect(direct).toHaveBeenLastCalledWith(expect.anything(), {
+    operation: "admin.tokens.pauseSelected",
+    actorId: owner.id,
+    extensionKey: "x-cloud",
+    userId: ownerId,
+    expectedRevision: 7,
+    issuedCount: 3,
+    keepCount: 1,
+  });
+  expect(await state()).toMatchObject({
+    individualPausedAt: expect.any(Date),
+    individualPausedBy: owner.id,
+    individualPausedReason: input.reason,
+    revokedAt: null,
+  });
+  expect(await audits()).toEqual([
+    expect.objectContaining({
+      userId: ownerId,
+      actorId: owner.id,
+      actorType: "admin",
+      targetType: "api_token",
+    }),
+  ]);
+  expect(
+    invalidate.mock.calls.filter(([event]) => event.kind === "pat"),
+  ).toEqual([
+    [{ kind: "pat", tokenId: selected.id, closeStreamsFor: ownerId }],
+  ]);
+  const untouched = await prisma.apiToken.findMany({
+    where: { id: { in: [kept.id, paused.id, expired.id, revoked.id] } },
+    select: { individualPausedAt: true },
+  });
+  expect(untouched).toEqual(
+    Array.from({ length: 4 }, () => ({ individualPausedAt: null })),
+  );
+  await send().expect(409);
+
+  const service = app.get(ApiTokenService);
+  const pause = service.pauseSelectedForMaster.bind(service);
+  jest
+    .spyOn(service, "pauseSelectedForMaster")
+    .mockImplementationOnce(async (...args) => {
+      // The guard has accepted this JWT. The refresh family is revoked before the service starts.
+      await prisma.adminRefreshToken.updateMany({
+        where: { adminId: owner.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return pause(...args);
+    });
+  await send(owner.headers, {
+    ...input,
+    expectedUsableTokenIds: [kept.id],
+  }).expect(401);
+});
 
 it("journals the final quota check and a rolled-back refusal by support code for the master only", async () => {
   const { api, boardId, endpoint, policy, prisma, send } = await setup();

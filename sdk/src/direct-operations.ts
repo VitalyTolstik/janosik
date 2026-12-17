@@ -155,6 +155,15 @@ type AgentChange =
 
 type AdministrativeChange =
   | {
+      readonly operation: "admin.tokens.pauseSelected";
+      readonly actorId: string;
+      readonly userId: string;
+      readonly extensionKey: string;
+      readonly expectedRevision: number;
+      readonly issuedCount: number;
+      readonly keepCount: number;
+    }
+  | {
       readonly operation: "admin.member.add" | "admin.member.update";
       readonly actorId: string;
       readonly boardId: string;

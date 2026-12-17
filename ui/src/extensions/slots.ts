@@ -26,6 +26,7 @@ export function prepareSlots(slots: AppSlots) {
       getSnapshot: () => visibility.getSnapshot(),
     },
     settingsPage: preparePage(slots.settingsPage),
+    userListPage: preparePage(slots.userListPage),
     userPage: preparePage(slots.userPage),
   };
 }

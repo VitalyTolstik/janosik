@@ -49,6 +49,7 @@ export async function buildConsumer(dir, archive, version) {
     "src/ProbePanel.tsx",
     "src/ProbeSettings.tsx",
     "src/ProbeUser.tsx",
+    "src/ProbeUserList.tsx",
     "tsconfig.json",
     "vite.config.ts",
   ]) {

@@ -4,6 +4,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
   UnauthorizedException,
@@ -26,12 +27,19 @@ import {
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { lockBoardWrites } from "@/common/board-locks";
+import { databaseNow } from "@/common/database-clock";
 import { PolicyGate } from "@/common/write-policy";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { SecurityAuditService } from "@/common/security-audit/security-audit.service";
 import { AttentionService } from "@/notifications/attention.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { forgetPat, rememberValidPat } from "@/common/throttle-tracker";
+import { liveAdminSession, lockAdmin } from "@/admin/admin-session";
+import type { AdminPrincipal } from "@/admin/admin.types";
+import {
+  MAX_ADMIN_KEY_PAUSE_TOKENS,
+  type AdminPauseUserKeysDto,
+} from "@/admin/dto/admin-pause-user-keys.dto";
 import { AUTH_USER_SELECT, toAuthUser } from "./auth-user.mapper";
 import type { AuthUser } from "./auth.types";
 import { securityStamp } from "./security-stamp";
@@ -91,6 +99,8 @@ export interface AuthenticatedToken {
  */
 @Injectable()
 export class ApiTokenService {
+  private readonly logger = new Logger(ApiTokenService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly securityAudit: SecurityAuditService,
@@ -901,6 +911,152 @@ export class ApiTokenService {
     );
   }
 
+  /** Apply a reviewed subset under the same plan, master and token snapshots. */
+  async pauseSelectedForMaster(
+    extensionKey: string,
+    input: AdminPauseUserKeysDto,
+    admin: AdminPrincipal,
+    familyId: string,
+  ): Promise<{ paused: number }> {
+    const policy = this.policy;
+    if (!policy) throw new NotFoundException();
+    if (admin.role !== "OWNER")
+      throw new ForbiddenException("Owner rights are required");
+    const {
+      userId,
+      expectedRevision,
+      expectedTokenIds,
+      expectedUsableTokenIds,
+      keepTokenIds,
+    } = input;
+    const reason = input.reason.trim();
+    const keep = new Set(keepTokenIds);
+    const stale = () =>
+      new ConflictException({
+        code: "api_keys_changed",
+        message: "The API key list changed; check the current keys again",
+      });
+
+    const { ids, at } = await this.prisma.$transaction(async (tx) => {
+      await lockAdmin(tx, admin.id);
+      const requireLiveOwner = async (at?: Date) => {
+        const current = await liveAdminSession(
+          tx,
+          { sub: admin.id, sid: familyId },
+          at,
+        );
+        if (!current) throw new UnauthorizedException();
+        if (current.admin.role !== "OWNER")
+          throw new ForbiddenException("Owner rights are required");
+      };
+      await requireLiveOwner();
+
+      await this.lockTokenOwner(tx, userId);
+      if (
+        !(await tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true },
+        }))
+      ) {
+        throw new NotFoundException("User not found");
+      }
+      const candidates = await tx.$queryRaw<
+        Pick<
+          ApiToken,
+          "id" | "expiresAt" | "individualPausedAt" | "stopAllPausedAt"
+        >[]
+      >`
+        SELECT id, "expiresAt", "individualPausedAt", "stopAllPausedAt"
+        FROM "ApiToken"
+        WHERE "userId" = ${userId} AND "revokedAt" IS NULL
+          AND ("expiresAt" IS NULL OR "expiresAt" > statement_timestamp() AT TIME ZONE 'UTC')
+        ORDER BY id
+        LIMIT ${MAX_ADMIN_KEY_PAUSE_TOKENS + 1}
+        FOR UPDATE`;
+      if (candidates.length > MAX_ADMIN_KEY_PAUSE_TOKENS) throw stale();
+      const checkedUsableKeys = (at: Date) => {
+        const issued = candidates.filter(
+          ({ expiresAt }) => expiresAt === null || expiresAt > at,
+        );
+        const usable = issued
+          .filter(
+            ({ individualPausedAt, stopAllPausedAt }) =>
+              individualPausedAt === null && stopAllPausedAt === null,
+          )
+          .map(({ id }) => id);
+        if (
+          !sameTokenIds(
+            expectedTokenIds,
+            issued.map(({ id }) => id),
+          ) ||
+          !sameTokenIds(expectedUsableTokenIds, usable) ||
+          keepTokenIds.some((id) => !usable.includes(id))
+        ) {
+          throw stale();
+        }
+        return usable;
+      };
+      checkedUsableKeys(await databaseNow(tx));
+      await policy.direct(tx, {
+        operation: "admin.tokens.pauseSelected",
+        actorId: admin.id,
+        extensionKey,
+        userId,
+        expectedRevision,
+        issuedCount: expectedTokenIds.length,
+        keepCount: keep.size,
+      });
+
+      // Row locks prevent a concurrent update, but neither expiry can be locked.
+      const at = await databaseNow(tx);
+      await requireLiveOwner(at);
+      const ids = checkedUsableKeys(at).filter((id) => !keep.has(id));
+      if (ids.length > 0) {
+        const { count } = await tx.apiToken.updateMany({
+          where: {
+            id: { in: ids },
+            userId,
+            revokedAt: null,
+            individualPausedAt: null,
+            stopAllPausedAt: null,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+          },
+          data: {
+            individualPausedAt: at,
+            individualPausedBy: admin.id,
+            individualPausedReason: reason,
+          },
+        });
+        if (count !== ids.length) throw stale();
+        for (const tokenId of ids) {
+          await this.securityAudit.recordInTransaction(tx, {
+            userId,
+            actorId: admin.id,
+            actorType: "admin",
+            action: "token.paused",
+            targetType: "api_token",
+            targetId: tokenId,
+            details: { reason, revision: expectedRevision },
+          });
+        }
+      }
+      return { ids, at };
+    });
+    for (const tokenId of ids) {
+      this.hotPathCache.invalidatePat({ tokenId, closeStreamsFor: userId });
+      noteEntity("token", tokenId, "target");
+    }
+    noteEntity("user", userId, "target");
+    noteFacts({
+      affected: ids.length,
+      change: ids.length ? "updated" : "unchanged",
+    });
+    await this.publishTokenState(ids, "paused", at.getTime()).catch(() => {
+      this.logger.warn({ event: "admin_key_pause_publish_failed" });
+    });
+    return { paused: ids.length };
+  }
+
   /** Clear just one pause source. Check the entire changed set before commit. */
   private async resumeTokenScope(userId: string, tokenId?: string) {
     const update: Prisma.ApiTokenUpdateManyArgs =
@@ -1194,4 +1350,12 @@ function readScopePreset(value: string): ScopePreset {
 function clean(value: string | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   return trimmed === "" ? null : trimmed;
+}
+
+function sameTokenIds(
+  expected: readonly string[],
+  actual: readonly string[],
+): boolean {
+  const ids = new Set(expected);
+  return ids.size === actual.length && actual.every((id) => ids.has(id));
 }

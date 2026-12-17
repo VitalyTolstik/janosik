@@ -190,6 +190,8 @@ async function exercise(browser, dir, extended) {
     if (!extended) {
       await expect(button).toHaveCount(0);
       await expect(page.locator("[data-workspace-panel]")).toHaveCount(0);
+      await go("admin/users");
+      await expect(page.getByTestId("admin-user-email-u-1")).toBeVisible();
       await go("admin/users/u-1?tab=x-user");
       await expect(page.getByTestId("admin-user-tab-overview")).toHaveAttribute(
         "aria-selected",
@@ -317,6 +319,22 @@ async function exercise(browser, dir, extended) {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(heading).toHaveCount(0);
     await expect(page.getByTestId("admin-hub-tab-x-settings")).toHaveCount(0);
+    await go("admin/users");
+    const userList = page.getByTestId("probe-user-list");
+    const nativeUser = page.getByTestId("admin-user-email-u-1");
+    await expect(nativeUser).toBeVisible();
+    assert.equal(probeLoaded("UserList"), false);
+    admin.sessionRole = "OWNER";
+    await go("admin/users?flags=limited");
+    await expect(userList).toHaveText("OWNER|ru");
+    await userList.click();
+    await expect(page.getByTestId("probe-user")).toHaveText("u-1|OWNER|ru");
+    await page.locator('a[href="/app/admin/users?flags=limited"]').click();
+    await expect(userList).toHaveText("OWNER|ru");
+    admin.sessionRole = "OPERATOR";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(userList).toHaveCount(0);
+    await expect(nativeUser).toBeVisible();
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       for (const theme of ["light", "dark"]) {
