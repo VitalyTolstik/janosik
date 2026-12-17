@@ -338,9 +338,15 @@ test("NAV-7: browser Back and Forward move between list and details", async ({
   await loginAsMaster(page, ownerCredentials());
   await page.goto(adminPath("users"), { waitUntil: "domcontentloaded" });
   await searchAdminList(page, "users", targetUser.email);
-  // Click the email link rather than bare row geometry so the test does not
-  // depend on where Playwright's centre point lands.
-  await page.getByTestId(`admin-user-email-${targetUser.id}`).click();
+  const emailLink = page.getByTestId(`admin-user-email-${targetUser.id}`);
+  // React can update the row after the list URL already reflects the search.
+  await expect
+    .poll(async () => {
+      const href = await emailLink.getAttribute("href");
+      return href !== null && detailUrl(new URL(href, page.url()));
+    })
+    .toBe(true);
+  await emailLink.click();
   await expect(page).toHaveURL(detailUrl);
 
   await page.goto(adminPath("boards"), { waitUntil: "domcontentloaded" });
