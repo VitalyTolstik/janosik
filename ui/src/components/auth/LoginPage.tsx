@@ -237,7 +237,7 @@ export function LoginPage() {
 
   return (
     <main
-      className={`relative flex flex-1 items-center-safe justify-center overflow-y-auto p-6${siteUrl ? " pt-16" : ""}`}
+      className={`relative flex flex-1 items-center-safe justify-center overflow-clip p-6${siteUrl ? " pt-16" : ""}`}
     >
       <AuthBackground />
       {siteUrl && (

@@ -8,11 +8,13 @@ async function expectReachableByScrolling(target: Locator) {
   expect(
     await page.evaluate(() => document.scrollingElement!.scrollHeight),
   ).toBeGreaterThan(320);
+  // The focused email input can already move the document before the wheel.
+  const initialScrollY = await page.evaluate(() => window.scrollY);
   await page.mouse.move(284, 160);
   await page.mouse.wheel(0, 700);
   await expect
     .poll(() => page.evaluate(() => window.scrollY))
-    .toBeGreaterThan(0);
+    .toBeGreaterThan(initialScrollY);
   await expect(target).toBeInViewport();
 }
 
