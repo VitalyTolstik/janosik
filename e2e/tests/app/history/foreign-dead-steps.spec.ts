@@ -133,7 +133,15 @@ test("undo skips a checklist rename overtaken by another member", async ({
     .click();
   const input = dialog.locator('[name="checklist-item-edit"]');
   await input.fill("Local checklist");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/boards/${board.id}/commands`) &&
+      response.request().method() === "POST" &&
+      (response.request().postDataJSON() as { action?: { type?: string } })
+        .action?.type === "RENAME_CHECKLIST",
+  );
   await page.keyboard.press("Tab");
+  expect((await saved).ok()).toBe(true);
   await expect(checklists.filter({ hasText: "Local checklist" })).toHaveCount(
     1,
   );
