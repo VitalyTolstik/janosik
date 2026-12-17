@@ -202,7 +202,7 @@ See [the annotated settings](./.env.example) for the full list and [scaling guid
 
 The image built from this checkout redirects `/` to `/app/`. It works without a marketing site.
 Set `DOCS_BASE_URL` to an external HTTPS site root in the installation's `.env`
-and recreate the app service to enable help links. Clear it to hide them.
+and recreate the app service to enable help links and the return link on both sign-in screens. Clear it to hide these links.
 For backup and recovery keep the [local runbook](./docs/runbooks.md) with the release.
 
 </details>

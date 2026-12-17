@@ -22,6 +22,12 @@ export function devSiteHomeUrl(lang: string): string | null {
   return site.href;
 }
 
+export function siteHomeUrl(base: string | null, lang: string): string | null {
+  const root = normalizeDocsBaseUrl(base);
+  if (root) return root + (lang === "ru" ? "ru/" : "");
+  return base === null ? devSiteHomeUrl(lang) : null;
+}
+
 /** Only known pages can be appended. Never forward the current route or query. */
 type DocsPage = "mcp" | "security" | "user-guide/agents";
 
@@ -30,12 +36,7 @@ export function docsPageUrl(
   lang: string,
   page?: DocsPage,
 ): string | null {
-  const root = normalizeDocsBaseUrl(base);
-  const home = root
-    ? root + (lang === "ru" ? "ru/" : "")
-    : base === null
-      ? devSiteHomeUrl(lang)
-      : null;
+  const home = siteHomeUrl(base, lang);
   return home ? `${home}docs/${page ? `${page}/` : ""}` : null;
 }
 
