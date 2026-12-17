@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
+import type { ReactElement } from "react";
 
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -54,7 +55,7 @@ export function NumberStepper({
   className?: string;
   onEnter?: () => void;
   onEscape?: () => void;
-}) {
+}): ReactElement {
   const step = (delta: number) => {
     const current = value.trim() ? Number.parseInt(value, 10) : 0;
     const next = clamp(current + delta, min, max ?? Number.POSITIVE_INFINITY);

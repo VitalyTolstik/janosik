@@ -205,6 +205,7 @@ test("the browser package cannot include arbitrary public files or private decla
     "dist/assets/user.json",
     "dist/index.js.map",
     "dist/internal.d.ts",
+    "dist/components/ui/input.d.ts",
     "dist/component.spec.js",
     "vite/library-plugin.ts",
   ]) {
@@ -214,4 +215,78 @@ test("the browser package cannot include arbitrary public files or private decla
       /Unexpected package file/,
     );
   }
+});
+
+test("the browser package accepts the public NumberStepper declaration and resolves its re-export", () => {
+  const manifest = {
+    name: "@janosik/ui",
+    version,
+    license: "AGPL-3.0-or-later",
+    private: true,
+    type: "module",
+    exports: {
+      ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+      "./admin": {
+        types: "./dist/admin/library.d.ts",
+        import: "./dist/admin.js",
+      },
+      "./style.css": "./dist/style.css",
+      "./index.html": "./index.html",
+      "./vite": { types: "./vite/index.d.ts", import: "./vite/index.js" },
+    },
+    dependencies: { "use-sync-external-store": "1.0.0" },
+    peerDependencies: {
+      i18next: "^1.0.0",
+      react: "^1.0.0",
+      "react-dom": "^1.0.0",
+      "react-i18next": "^1.0.0",
+      "react-router-dom": "^1.0.0",
+      vite: "^1.0.0",
+    },
+  };
+  const files = new Map(
+    [
+      "LICENSE",
+      "LICENSE-font",
+      "index.html",
+      "dist/.vite/license.md",
+      "dist/style.css",
+      "dist/space-grotesk-500.woff2",
+      "dist/space-grotesk-700.woff2",
+      "public/favicon.ico",
+      "public/icon.svg",
+      "public/manifest.webmanifest",
+      "public/icons/icon-192.png",
+      "public/icons/icon-512.png",
+      "public/icons/maskable-512.png",
+      "dist/index.js",
+      "dist/index.d.ts",
+      "dist/admin.js",
+      "dist/extensions/contract.d.ts",
+      "vite/index.js",
+      "vite/index.d.ts",
+      "vite/sw.js",
+    ].map((file) => ["package/" + file, Buffer.from("export {};")]),
+  );
+  files.set("package/package.json", Buffer.from(JSON.stringify(manifest)));
+  files.set(
+    "package/dist/index.d.ts",
+    Buffer.from('export * from "./extensions/contract";'),
+  );
+  files.set(
+    "package/dist/admin/library.d.ts",
+    Buffer.from(
+      'export { NumberStepper } from "../components/ui/number-stepper.js";',
+    ),
+  );
+  const declaration = "package/dist/components/ui/number-stepper.d.ts";
+  files.set(
+    declaration,
+    Buffer.from(
+      'import type { ReactElement } from "react"; export declare function NumberStepper(): ReactElement;',
+    ),
+  );
+  validatePackage("ui", files, version);
+  files.delete(declaration);
+  assert.throws(() => validatePackage("ui", files, version), /number-stepper/);
 });
