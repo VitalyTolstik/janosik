@@ -17,6 +17,7 @@ import { AdminAuthService } from "./admin-auth.service";
 import { JournalCapacityService } from "./journal-capacity.service";
 import { AdminJournalController } from "./admin-journal.controller";
 import { AdminController } from "./admin.controller";
+import { AdminExtensionKeysController } from "./admin-extension-keys.controller";
 import { AdminJwtAuthGuard } from "./admin-jwt-auth.guard";
 import { AdminJwtStrategy } from "./admin-jwt.strategy";
 import { AdminFilterOptionsService } from "./admin-filter-options.service";
@@ -66,6 +67,7 @@ import { ThrottleSettingsService } from "./throttle-settings.service";
   controllers: [
     AdminAuthController,
     AdminController,
+    AdminExtensionKeysController,
     AdminJournalController,
     AnnouncementsController,
   ],

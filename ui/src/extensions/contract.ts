@@ -76,6 +76,8 @@ export interface AppSlots {
     getSnapshot(): boolean;
   };
   settingsPage?: PageSlot<SettingsPageProps>;
+  /** The users index for authorized masters. User details stay in the native routes. */
+  userListPage?: PageSlot<SettingsPageProps>;
   userPage?: PageSlot<UserPageProps>;
 }
 

@@ -57,7 +57,7 @@ class Probe {
     protocol: 4,
     boardCommands: 5,
     provisioning: 2,
-    directOperations: 7,
+    directOperations: 8,
     policyErrors: 1,
     policyAudits: 1,
   } as const;
@@ -146,6 +146,7 @@ describe("write policy", () => {
     { ...new Probe().requires, directOperations: 1 },
     { ...new Probe().requires, directOperations: 2 },
     { ...new Probe().requires, directOperations: 3 },
+    { ...new Probe().requires, directOperations: 7 },
     { ...new Probe().requires, policyErrors: undefined },
     { ...new Probe().requires, policyErrors: 2 },
     { ...new Probe().requires, policyAudits: undefined },

@@ -25,6 +25,12 @@ void mountApp({
       roles: ["OWNER"],
       load: () => import("./ProbeSettings"),
     },
+    userListPage: {
+      key: "x-users",
+      label: { en: "Users probe", ru: "Проверка списка пользователей" },
+      roles: ["OWNER"],
+      load: () => import("./ProbeUserList"),
+    },
     userPage: {
       key: "x-user",
       label: { en: "User probe", ru: "Проверка пользователя" },

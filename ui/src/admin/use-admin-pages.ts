@@ -16,7 +16,7 @@ function bindRequest(
 
 /** Use the master session, never a board membership or a URL-supplied role. */
 export function useAdminPages() {
-  const { settingsPage, userPage } = useSlots();
+  const { settingsPage, userListPage, userPage } = useSlots();
   const { admin } = useAdminAuth();
   const { lang } = useI18n();
   const id = admin?.id;
@@ -35,6 +35,18 @@ export function useAdminPages() {
               },
             }
           : undefined,
+      userList:
+        id && role && userListPage?.roles.includes(role)
+          ? {
+              Page: userListPage.Page,
+              guardKey: JSON.stringify([userListPage.key, id, role]),
+              props: {
+                locale: lang,
+                role,
+                request: bindRequest(userListPage.key, id, role),
+              },
+            }
+          : undefined,
       user:
         id && role && userPage?.roles.includes(role)
           ? {
@@ -48,6 +60,6 @@ export function useAdminPages() {
             }
           : undefined,
     }),
-    [id, lang, role, settingsPage, userPage],
+    [id, lang, role, settingsPage, userListPage, userPage],
   );
 }

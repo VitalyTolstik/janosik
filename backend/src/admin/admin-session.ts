@@ -31,8 +31,9 @@ export function revokeAdminSessions(prisma: PrismaService, adminId: string) {
 /** Passport and the separately mounted queue dashboard share the same gate.
  * A pre-migration JWT has no family and must be renewed with its cookie. */
 export async function liveAdminSession(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, "adminUser">,
   { sub, sid }: AdminTokenPayload,
+  at = new Date(),
 ) {
   if (typeof sub !== "string" || !sub || typeof sid !== "string" || !sid)
     return null;
@@ -41,7 +42,7 @@ export async function liveAdminSession(
       id: sub,
       disabledAt: null,
       refreshTokens: {
-        some: { familyId: sid, revokedAt: null, expiresAt: { gt: new Date() } },
+        some: { familyId: sid, revokedAt: null, expiresAt: { gt: at } },
       },
     },
     select: {
