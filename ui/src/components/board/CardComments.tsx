@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import { Check, ChevronDown, Loader2, Pencil, Trash2 } from "lucide-react";
 import type {
@@ -18,6 +19,7 @@ import type {
 import { COMMENT_KINDS, DEFAULT_COMMENT_KIND, LIMITS } from "@janosik/shared";
 
 import { api, ApiError, isApiEnabled } from "@/api/client";
+import { useCommentQuota } from "./use-comment-quota";
 import { useAuth } from "@/auth/AuthContext";
 import {
   appendOlderActivity,
@@ -210,6 +212,7 @@ export function CardComments({
     loaded && serverMode && !readOnly && status !== "unavailable";
   const composer = useCommentDraft(cardId, canCompose ? user?.id : undefined);
   const draft = composer.draft?.text ?? "";
+  const sendQuota = useCommentQuota(draft, "comment-counter");
   const kind = composer.draft?.kind ?? DEFAULT_COMMENT_KIND;
   const [pendingDelete, setPendingDelete] = useState<CommentDto | null>(null);
   const commentDeleteFocusRef = useRef<{
@@ -791,6 +794,7 @@ export function CardComments({
     if (!canSend || user === null) return;
     const finishSend = composer.startSend();
     if (finishSend === null) return;
+    sendQuota.reset();
     const text = trimmed;
     const tempId = `pending-${createId()}`;
     const sentKind = kind;
@@ -843,13 +847,22 @@ export function CardComments({
       } else if (total !== undefined) {
         void refreshNewest();
       }
-    } catch {
+    } catch (error) {
       finishSend(false);
       setThread((current) => ({
         ...current,
         items: current.items.filter((comment) => comment.id !== tempId),
       }));
-      toast.error(t("comment.sendError"));
+      if (
+        !sendQuota.report(
+          error,
+          composerRef.current?.querySelector<HTMLElement>(
+            '[contenteditable="true"], textarea',
+          ),
+        )
+      ) {
+        toast.error(t("comment.sendError"));
+      }
     }
   };
 
@@ -1053,10 +1066,19 @@ export function CardComments({
             editorNonce={composer.editorNonce}
             kind={kind}
             onKindChange={(kind) => composer.update({ kind })}
-            onDraftChange={(text) => composer.update({ text })}
+            describedBy={sendQuota.describedBy}
+            quotaCounter={sendQuota.counter}
+            onDraftChange={(text) => {
+              sendQuota.clear();
+              composer.update({ text });
+            }}
             onSubmit={() => void handleSend()}
-            onCancel={composer.discard}
+            onCancel={() => {
+              sendQuota.reset();
+              composer.discard();
+            }}
           />
+          {sendQuota.alert}
         </div>
       ) : null}
 
@@ -1248,6 +1270,8 @@ export function CardComments({
 }
 
 interface CommentComposerProps {
+  describedBy?: string;
+  quotaCounter?: ReactNode;
   user: AuthUserDto;
   cardId: string;
   boardId: string;
@@ -1429,6 +1453,8 @@ function CommentComposer({
   sending,
   canSend,
   editorNonce,
+  describedBy,
+  quotaCounter,
   kind,
   onKindChange,
   onDraftChange,
@@ -1465,6 +1491,7 @@ function CommentComposer({
             cardId={cardId}
             boardId={boardId}
             value={draft}
+            describedBy={describedBy}
             onChange={onDraftChange}
             onSubmit={onSubmit}
             placeholder={t("comment.placeholder")}
@@ -1500,11 +1527,13 @@ function CommentComposer({
               {t("comment.cancel")}
             </Button>
           </div>
-          <LimitCounter
-            length={draft.length}
-            limit={LIMITS.comment}
-            testId="comment-counter"
-          />
+          {quotaCounter ?? (
+            <LimitCounter
+              length={draft.length}
+              limit={LIMITS.comment}
+              testId="comment-counter"
+            />
+          )}
         </div>
       </div>
     </div>
@@ -1565,6 +1594,8 @@ function CommentRow({
   const [saving, setSaving] = useState(false);
   const [editorNonce, setEditorNonce] = useState(0);
   const editButtonRef = useRef<HTMLButtonElement | null>(null);
+  const editRef = useRef<HTMLDivElement>(null);
+  const editQuota = useCommentQuota(draft, "comment-edit-counter");
   const wasEditingRef = useRef(false);
   // “Edited” is the history trigger (TASK-185.4). Like the inline editor, it
   // returns keyboard focus to itself when the overlay closes.
@@ -1612,6 +1643,7 @@ function CommentRow({
 
   const cancelEdit = () => {
     if (saving) return;
+    editQuota.reset();
     setEditing(false);
     setDraft(comment.text);
     setEditKind(comment.kind);
@@ -1620,6 +1652,7 @@ function CommentRow({
   const saveEdit = async () => {
     const text = draft.trim();
     if (!canSave || text.length === 0) return;
+    editQuota.reset();
     setSaving(true);
     try {
       // Send only what changed: a kind-only save keeps the old text (and its
@@ -1635,10 +1668,19 @@ function CommentRow({
       setEditing(false);
       setDraft(saved.text);
       setEditKind(saved.kind);
-    } catch {
+    } catch (error) {
       // Keep the editor and the draft: the author can retry without
       // retyping, and the row below still shows the stored text.
-      toast.error(t("comment.editError"));
+      if (
+        !editQuota.report(
+          error,
+          editRef.current?.querySelector<HTMLElement>(
+            '[contenteditable="true"], textarea',
+          ),
+        )
+      ) {
+        toast.error(t("comment.editError"));
+      }
     } finally {
       setSaving(false);
     }
@@ -1778,17 +1820,21 @@ function CommentRow({
         ) : null}
         <div className="mt-0.5 text-foreground/90">
           {editing ? (
-            <div className="space-y-2">
+            <div ref={editRef} className="space-y-2">
               <Suspense fallback={<Skeleton className="h-9 rounded-md" />}>
                 <CommentComposerEditor
                   key={editorNonce}
                   cardId={cardId}
                   boardId={boardId}
                   value={draft}
+                  describedBy={editQuota.describedBy}
                   onChange={(value) => {
                     // While the PATCH is in flight the draft is frozen, so a
                     // late keystroke cannot diverge from what is being saved.
-                    if (!saving) setDraft(value);
+                    if (!saving) {
+                      editQuota.clear();
+                      setDraft(value);
+                    }
                   }}
                   onSubmit={() => void saveEdit()}
                   onCancel={cancelEdit}
@@ -1796,6 +1842,7 @@ function CommentRow({
                   placeholder={t("comment.placeholder")}
                 />
               </Suspense>
+              {editQuota.alert}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <CommentKindPicker
@@ -1827,11 +1874,13 @@ function CommentRow({
                     {t("comment.cancel")}
                   </Button>
                 </div>
-                <LimitCounter
-                  length={draft.length}
-                  limit={LIMITS.comment}
-                  testId="comment-edit-counter"
-                />
+                {editQuota.counter ?? (
+                  <LimitCounter
+                    length={draft.length}
+                    limit={LIMITS.comment}
+                    testId="comment-edit-counter"
+                  />
+                )}
               </div>
             </div>
           ) : (

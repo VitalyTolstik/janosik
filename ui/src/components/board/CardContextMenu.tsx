@@ -48,6 +48,8 @@ import {
 } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
+import { useCommentQuota } from "./use-comment-quota";
+import { useChecklistInput, type AddEntry } from "./use-checklist-input";
 import { appShareUrl } from "@/utils/app-path";
 import { useAuth } from "@/auth/AuthContext";
 import {
@@ -555,9 +557,11 @@ function CardContextMenuBody({
           <ChecklistSub
             checklists={detailReady ? (card.checklists ?? []) : []}
             disabled={!detailReady}
-            onAddChecklist={(title) => addChecklist(cardId, title)}
-            onAddItem={(checklistId, text) =>
-              addChecklistItem(cardId, checklistId, text)
+            onAddChecklist={(title, options) =>
+              addChecklist(cardId, title, options)
+            }
+            onAddItem={(checklistId, text, options) =>
+              addChecklistItem(cardId, checklistId, text, options)
             }
             onToggleItem={(checklistId, itemId) =>
               toggleChecklistItem(cardId, checklistId, itemId)
@@ -1108,6 +1112,44 @@ function CoverSub({
 /* Checklist                                                           */
 /* ------------------------------------------------------------------ */
 
+function ChecklistInput({
+  add,
+  label,
+  testId,
+  defaultTitle,
+}: {
+  add: AddEntry;
+  label: string;
+  testId: string;
+  defaultTitle?: string;
+}) {
+  const draft = useChecklistInput(add, defaultTitle);
+  return (
+    <div className="px-2 py-1">
+      <input
+        {...draft.input}
+        placeholder={label}
+        maxLength={
+          defaultTitle === undefined
+            ? LIMITS.checklistItem
+            : LIMITS.checklistTitle
+        }
+        aria-label={label}
+        data-testid={testId}
+        onKeyDown={(event) => {
+          stopInputKeys(event);
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void draft.submit();
+          }
+        }}
+        className="h-6 w-full bg-transparent text-ui-label outline-none placeholder:text-muted-foreground"
+      />
+      {draft.alert}
+    </div>
+  );
+}
+
 function ChecklistSub({
   checklists,
   disabled = false,
@@ -1117,8 +1159,11 @@ function ChecklistSub({
 }: {
   checklists: NonNullable<Card["checklists"]>;
   disabled?: boolean;
-  onAddChecklist: (title: string) => void;
-  onAddItem: (checklistId: string, text: string) => void;
+  onAddChecklist: AddEntry;
+  onAddItem: (
+    checklistId: string,
+    ...args: Parameters<AddEntry>
+  ) => ReturnType<AddEntry>;
   onToggleItem: (checklistId: string, itemId: string) => void;
 }) {
   const { t } = useI18n();
@@ -1183,50 +1228,24 @@ function ChecklistSub({
                     </span>
                   </ContextMenuCheckboxItem>
                 ))}
-                <div className="flex items-center px-2 py-1">
-                  <input
-                    placeholder={t("checklist.itemPlaceholder")}
-                    maxLength={LIMITS.checklistItem}
-                    aria-label={t("checklist.itemPlaceholder")}
-                    data-testid={`ctx-checklist-add-item-${checklist.id}`}
-                    onKeyDown={(event) => {
-                      stopInputKeys(event);
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        const text = event.currentTarget.value.trim();
-                        if (text === "") return;
-                        onAddItem(checklist.id, text);
-                        event.currentTarget.value = "";
-                      }
-                    }}
-                    className="h-6 w-full bg-transparent text-ui-label outline-none placeholder:text-muted-foreground"
-                  />
-                </div>
+                <ChecklistInput
+                  label={t("checklist.itemPlaceholder")}
+                  testId={`ctx-checklist-add-item-${checklist.id}`}
+                  add={(text, options) =>
+                    onAddItem(checklist.id, text, options)
+                  }
+                />
               </div>
             );
           })}
         </div>
         <ContextMenuSeparator />
-        <div className="flex items-center px-2 py-1.5">
-          <input
-            placeholder={t("checklist.add")}
-            maxLength={LIMITS.checklistTitle}
-            aria-label={t("checklist.add")}
-            data-testid="ctx-checklist-new"
-            onKeyDown={(event) => {
-              stopInputKeys(event);
-              if (event.key === "Enter") {
-                event.preventDefault();
-                const title = event.currentTarget.value.trim();
-                onAddChecklist(
-                  title === "" ? t("checklist.defaultTitle") : title,
-                );
-                event.currentTarget.value = "";
-              }
-            }}
-            className="h-6 w-full bg-transparent text-ui-label outline-none placeholder:text-muted-foreground"
-          />
-        </div>
+        <ChecklistInput
+          add={onAddChecklist}
+          label={t("checklist.add")}
+          defaultTitle={t("checklist.defaultTitle")}
+          testId="ctx-checklist-new"
+        />
       </ContextMenuSubContent>
     </ContextMenuSub>
   );
@@ -1249,6 +1268,8 @@ function CommentSub({
   const serverMode = isApiEnabled();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const quota = useCommentQuota(text);
 
   const trimmed = text.trim();
   const canSend =
@@ -1261,14 +1282,16 @@ function CommentSub({
   const send = async () => {
     if (!canSend) return;
     const body = trimmed;
+    quota.reset();
     setSending(true);
     try {
       await api.createComment(cardId, body);
       setText("");
       // The send button is not a menu item — close the menu ourselves.
       onSent();
-    } catch {
-      toast.error(t("comment.sendError"));
+    } catch (error) {
+      if (!quota.report(error, inputRef.current))
+        toast.error(t("comment.sendError"));
     } finally {
       setSending(false);
     }
@@ -1285,8 +1308,13 @@ function CommentSub({
         data-testid="ctx-comment-content"
       >
         <textarea
+          ref={inputRef}
+          aria-describedby={quota.describedBy}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            quota.clear();
+            setText(event.target.value);
+          }}
           onKeyDown={(event) => {
             stopInputKeys(event);
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -1301,10 +1329,13 @@ function CommentSub({
           data-testid="ctx-comment-input"
           className="w-full resize-none rounded-md border border-border/60 bg-transparent p-2 text-ui-body outline-none placeholder:text-muted-foreground focus:border-primary/50"
         />
+        {quota.alert}
         <div className="mt-1 flex items-center justify-between gap-2">
-          <span className="text-ui-micro tabular-nums text-muted-foreground">
-            {text.length}/{LIMITS.comment}
-          </span>
+          {quota.counter ?? (
+            <span className="text-ui-micro tabular-nums text-muted-foreground">
+              {text.length}/{LIMITS.comment}
+            </span>
+          )}
           <Button
             type="button"
             size="sm"

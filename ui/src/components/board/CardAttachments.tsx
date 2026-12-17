@@ -26,6 +26,7 @@ import type { ActivitySseEvent, AttachmentDto } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
 
 import { api, isApiEnabled, ApiError } from "@/api/client";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { CardSectionSkeleton } from "@/components/board/CardSectionSkeleton";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { CollapsibleSection } from "@/components/board/CollapsibleSection";
@@ -144,7 +145,11 @@ function AttachmentPreview({ attachment }: { attachment: AttachmentDto }) {
 /** Outcome of the parent's append-to-description attempt (TASK-177.9). */
 export type RestoreAttachmentOutcome =
   | { ok: true; alreadyReferenced?: true }
-  | { ok: false; reason: "conflict" | "limit" | "error" | "stale" };
+  | {
+      ok: false;
+      reason: "conflict" | "limit" | "error" | "stale";
+      message?: string;
+    };
 
 /** Where focus came from and where it may go after a detached-row action. */
 interface BinFocusTarget {
@@ -230,6 +235,8 @@ export function CardAttachments({
   // this section with `key={card.id}`, so stale rows can never leak across.
   const loadGenRef = useRef(0);
   const [uploading, setUploading] = useState(false);
+  const uploadQuota = useQuotaFeedback();
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const [pendingDelete, setPendingDelete] = useState<AttachmentDto | null>(
     null,
   );
@@ -476,14 +483,24 @@ export function CardAttachments({
 
   const onPick = async (file: File | undefined) => {
     if (!file || uploading) return;
+    uploadQuota.clear();
     setUploading(true);
     try {
       const created = await api.uploadAttachment(cardId, file);
       setItems((prev) => [created, ...prev]);
       setTotalCount((prev) => (prev === null ? prev : prev + 1));
     } catch (error) {
-      if (error instanceof ApiError && error.status === 413) {
-        toast.error(t("card.attachments.tooLarge", { max: 25 }));
+      if (uploadQuota.report(error, uploadButtonRef.current)) return;
+      if (
+        error instanceof ApiError &&
+        error.status === 413 &&
+        !error.quotaRefused
+      ) {
+        toast.error(
+          t("card.attachments.tooLarge", {
+            max: LIMITS.attachmentSize / 1024 / 1024,
+          }),
+        );
       } else if (
         error instanceof ApiError &&
         error.code === "attachment_limit"
@@ -596,13 +613,14 @@ export function CardAttachments({
       if (!outcome.ok) {
         if (outcome.reason !== "stale") {
           toast.error(
-            t(
-              outcome.reason === "conflict"
-                ? "card.attachments.restoreConflict"
-                : outcome.reason === "limit"
-                  ? "card.attachments.restoreLimit"
-                  : "card.attachments.restoreError",
-            ),
+            outcome.message ??
+              t(
+                outcome.reason === "conflict"
+                  ? "card.attachments.restoreConflict"
+                  : outcome.reason === "limit"
+                    ? "card.attachments.restoreLimit"
+                    : "card.attachments.restoreError",
+              ),
           );
         }
         // The save may have been refused after the optimistic edit: re-read
@@ -938,6 +956,8 @@ export function CardAttachments({
             variant="outline"
             size="sm"
             className="w-full"
+            ref={uploadButtonRef}
+            aria-describedby={uploadQuota.describedBy}
             disabled={uploading || atCap}
             data-testid="card-attachments-upload"
             onClick={() => fileInputRef.current?.click()}
@@ -951,6 +971,7 @@ export function CardAttachments({
                   })
                 : t("card.attachments.upload")}
           </Button>
+          {uploadQuota.alert}
         </>
       ) : null}
 

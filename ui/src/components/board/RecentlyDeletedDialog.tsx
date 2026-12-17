@@ -23,6 +23,7 @@ import {
   type DeletedItemType,
 } from "@janosik/shared";
 import { ApiError, api } from "@/api/client";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -143,6 +144,8 @@ function RecentlyDeletedContent({
   const [data, setData] = useState<DeletedBoardItemsDto | null>(null);
   const [error, setError] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const feedback = useQuotaFeedback();
+  const [refusedKey, setRefusedKey] = useState<string>();
 
   const load = useCallback(async () => {
     try {
@@ -211,6 +214,8 @@ function RecentlyDeletedContent({
     const next = all[index + 1] ?? all[index - 1];
     const nextFocus = next === undefined ? "title" : `${next.type}:${next.id}`;
     setBusyKey(key);
+    feedback.clear();
+    setRefusedKey(undefined);
     try {
       await api.restoreDeleted(boardId, item.type, item.id);
       if (!aliveRef.current) return;
@@ -221,6 +226,11 @@ function RecentlyDeletedContent({
       await load();
     } catch (cause) {
       if (!aliveRef.current) return;
+      if (feedback.report(cause)) {
+        setRefusedKey(key);
+        pendingFocusRef.current = key;
+        return;
+      }
       if (
         cause instanceof ApiError &&
         (cause.status === 410 || cause.status === 404)
@@ -351,6 +361,7 @@ function RecentlyDeletedContent({
                             <p className="mt-0.5 truncate text-ui-meta text-muted-foreground">
                               {meta}
                             </p>
+                            {refusedKey === key ? feedback.alert : null}
                           </div>
                           <Button
                             variant="outline"
@@ -358,6 +369,11 @@ function RecentlyDeletedContent({
                             className="max-lg:h-11 shrink-0"
                             data-testid="deleted-restore"
                             data-deleted-key={key}
+                            aria-describedby={
+                              refusedKey === key
+                                ? feedback.describedBy
+                                : undefined
+                            }
                             aria-label={t("deleted.restoreItem", {
                               title: item.title || t("deleted.untitled"),
                             })}

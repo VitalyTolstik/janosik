@@ -27,6 +27,7 @@ import {
   type BoardStarterLocale,
   type BoardTemplate,
   type BoardTemplateId,
+  type QuotaDetailsV1,
 } from "@janosik/shared";
 
 import {
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { boardNameIsDuplicate, generateBoardName } from "@/utils/board-name";
 import {
   TemplateGlyph,
@@ -59,7 +61,10 @@ export type TemplateCreateResult = {
  * offers an empty-board fallback only for the former.
  */
 export type TemplateCreateOutcome =
-  string | { code: "template_unavailable" } | null;
+  | string
+  | { code: "template_unavailable" }
+  | { code: "quota"; quota: QuotaDetailsV1 }
+  | null;
 
 interface TemplatePickerDialogProps {
   open: boolean;
@@ -78,7 +83,9 @@ interface TemplatePickerDialogProps {
     templateUtcOffsetMinutes: number,
   ) => Promise<TemplateCreateOutcome> | TemplateCreateOutcome;
   /** Version-skew fallback: create a plain board with the current draft name. */
-  createEmptyBoard: (name: string) => Promise<string | null> | string | null;
+  createEmptyBoard: (
+    name: string,
+  ) => Promise<TemplateCreateOutcome> | TemplateCreateOutcome;
   /** Called by the success CTA; the parent navigates to the new board. */
   onOpenBoard: (boardId: string) => void;
   returnFocusRef?: RefObject<HTMLElement>;
@@ -126,6 +133,7 @@ export function TemplatePickerDialog({
   const [nameMode, setNameMode] = useState<NameMode>("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const quotaMessage = useQuotaMessage();
   const [versionSkew, setVersionSkew] = useState(false);
   const [created, setCreated] = useState<TemplateCreateResult | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -180,6 +188,11 @@ export function TemplatePickerDialog({
   useEffect(() => {
     if (created) successTitleRef.current?.focus();
   }, [created]);
+
+  useLayoutEffect(() => {
+    if (error && !busy && document.activeElement === document.body)
+      nameInputRef.current?.focus();
+  }, [busy, error]);
 
   const announce = (text: string) => {
     setAnnouncement("");
@@ -264,7 +277,14 @@ export function TemplatePickerDialog({
         templateUtcOffsetMinutes,
       );
       if (outcome !== null && typeof outcome === "object") {
-        setVersionSkew(true);
+        if (outcome.code === "quota") {
+          setError(
+            quotaMessage(outcome.quota) ??
+              t("board.templatePicker.createError"),
+          );
+        } else {
+          setVersionSkew(true);
+        }
         return;
       }
       if (!outcome) {
@@ -299,6 +319,13 @@ export function TemplatePickerDialog({
     setError("");
     try {
       const id = await createEmptyBoard(finalName);
+      if (id !== null && typeof id === "object") {
+        setError(
+          (id.code === "quota" && quotaMessage(id.quota)) ||
+            t("board.templatePicker.createError"),
+        );
+        return;
+      }
       if (!id) {
         setError(t("board.templatePicker.createError"));
         return;
@@ -566,6 +593,7 @@ export function TemplatePickerDialog({
 
           {error || versionSkew ? (
             <div
+              id="template-board-error"
               role="alert"
               className="mx-5 mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-danger/35 bg-danger/10 px-3 py-2 text-ui-body leading-[1.45] text-(--agent-tone-danger) max-[620px]:mx-3"
             >
@@ -633,7 +661,11 @@ export function TemplatePickerDialog({
                   value={displayName}
                   disabled={busy}
                   placeholder={generated.name}
-                  aria-describedby="template-name-source template-name-hint template-name-count"
+                  aria-describedby={
+                    error
+                      ? "template-board-error"
+                      : "template-name-source template-name-hint template-name-count"
+                  }
                   onChange={(event) => {
                     const value = event.target.value;
                     setNameValue(value);

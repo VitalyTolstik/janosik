@@ -7,6 +7,8 @@ import { api } from "@/api/client";
 import { ApiTokensSection } from "@/components/account/ApiTokensSection";
 import { ToastProvider } from "@/components/Toast";
 import { I18nProvider } from "@/i18n";
+import type { AppSlots } from "@/extensions/contract";
+import { prepareSlots, SlotsContext } from "@/extensions/slots";
 import { FakeServer } from "@/test/fake-server";
 
 /**
@@ -26,16 +28,24 @@ function renderTokens(
   handlers: {
     onOpenCreate?: () => void;
     onOpenEdit?: (tokenId: string) => void;
+    formatQuotaError?: AppSlots["formatQuotaError"];
   } = {},
 ) {
   vi.stubGlobal("fetch", handler);
+  const slots = prepareSlots(
+    handlers.formatQuotaError === undefined
+      ? {}
+      : { formatQuotaError: handlers.formatQuotaError },
+  );
   return render(
     <I18nProvider>
       <ToastProvider>
-        <ApiTokensSection
-          onOpenCreate={handlers.onOpenCreate ?? vi.fn()}
-          onOpenEdit={handlers.onOpenEdit ?? vi.fn()}
-        />
+        <SlotsContext.Provider value={slots}>
+          <ApiTokensSection
+            onOpenCreate={handlers.onOpenCreate ?? vi.fn()}
+            onOpenEdit={handlers.onOpenEdit ?? vi.fn()}
+          />
+        </SlotsContext.Provider>
       </ToastProvider>
     </I18nProvider>,
   );
@@ -256,6 +266,43 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     expect(server.apiTokens[0].revokedAt).toBeNull();
     expect(screen.getByTestId("token-revoke")).toBeEnabled();
     expect(screen.queryByTestId("token-reveal")).toBeNull();
+  });
+
+  it("keeps a quota-refused replacement open for a deliberate second attempt", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(token());
+    const quota = {
+      version: 1,
+      metric: "createdKeys",
+      scope: "account",
+      unit: "keys/account/24h",
+      limit: 3,
+    };
+    const formatQuotaError = vi.fn(
+      () => "The API key issuance window is full.",
+    );
+    renderTokens(server, server.handle, { formatQuotaError });
+    await userEvent.click(await screen.findByTestId("token-replace"));
+    server.failNextRequest(429, {
+      code: "free_write_rate",
+      details: { quota },
+    });
+    const confirm = screen.getByTestId("token-replace-confirm");
+    await userEvent.click(confirm);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The API key issuance window is full.",
+    );
+    expect(formatQuotaError).toHaveBeenCalledWith(quota, "en");
+    expect(confirm).toBeEnabled();
+    expect(server.apiTokens[0]?.revokedAt).toBeNull();
+    expect(
+      server.requests.filter(({ method }) => method === "POST"),
+    ).toHaveLength(1);
+    await userEvent.click(confirm);
+    expect(await screen.findByTestId("token-reveal")).toBeVisible();
+    expect(
+      server.requests.filter(({ method }) => method === "POST"),
+    ).toHaveLength(2);
   });
 
   it("reconciles a lost reply without issuing another key or showing stale controls", async () => {

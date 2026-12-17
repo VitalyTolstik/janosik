@@ -2,13 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { LIMITS, type Label } from "@janosik/shared";
 
 import { useToast } from "@/components/Toast";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
+import { useSlots } from "@/extensions/slots";
 import { useI18n } from "@/i18n";
 import type { CardCreationResult, CardSubmission } from "@/store/BoardContext";
 
 /** The board, table and day composers submit the same ordered label selection. */
-export function useComposerLabels(labels?: readonly Label[]) {
+export function useComposerLabels<
+  Input extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement,
+>(labels?: readonly Label[]) {
   const { t } = useI18n();
   const toast = useToast();
+  const { formatQuotaError } = useSlots();
+  const feedback = useQuotaFeedback();
+  const inputRef = useRef<Input>(null);
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const inFlight = useRef<Promise<CardCreationResult> | null>(null);
@@ -21,6 +28,7 @@ export function useComposerLabels(labels?: readonly Label[]) {
 
   const clearLabels = () => {
     inFlight.current = null;
+    feedback.clear();
     setPending(false);
     setSelectedLabels([]);
   };
@@ -43,6 +51,7 @@ export function useComposerLabels(labels?: readonly Label[]) {
     onCreated?: (cardId: string) => void,
   ) => {
     if (inFlight.current) return;
+    feedback.clear();
     const available = selectedLabels.filter((id) =>
       labels?.some((label) => label.id === id),
     );
@@ -54,7 +63,8 @@ export function useComposerLabels(labels?: readonly Label[]) {
 
     const finish = (result: CardCreationResult | void) => {
       if (result && !result.ok) {
-        // BoardContext reports the rejection once. Keep the title and all
+        if (result.quota) feedback.report(result.quota, inputRef.current);
+        // Keep the title and all
         // selections except the one the server identified as unavailable.
         if (result.unavailableLabelId !== undefined) {
           setSelectedLabels((ids) =>
@@ -72,9 +82,9 @@ export function useComposerLabels(labels?: readonly Label[]) {
       finish(result);
       return;
     }
-    // Keep rapid entry synchronous when there are no label references to
-    // validate and the caller does not need the confirmed card id.
-    if (!selectedLabels.length && !onCreated) {
+    // Hosts that enforce quotas must keep even an unlabelled draft until
+    // the server confirms the write. Standalone rapid entry stays immediate.
+    if (!formatQuotaError && !selectedLabels.length && !onCreated) {
       finish();
       return;
     }
@@ -90,6 +100,8 @@ export function useComposerLabels(labels?: readonly Label[]) {
   };
 
   return {
+    inputRef,
+    feedback,
     selectedLabels,
     toggleLabel,
     submit,

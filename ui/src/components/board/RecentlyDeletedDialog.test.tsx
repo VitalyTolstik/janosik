@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecentlyDeletedDialog } from "@/components/board/RecentlyDeletedDialog";
 import { ToastProvider } from "@/components/Toast";
+import { ApiError } from "@/api/client";
+import { prepareSlots, SlotsContext } from "@/extensions/slots";
 import { I18nProvider } from "@/i18n";
 
 const hoisted = vi.hoisted(() => ({
@@ -22,11 +24,13 @@ vi.mock("@/api/client", async (importOriginal) => {
   };
 });
 
-function renderDialog() {
+function renderDialog(slots = prepareSlots({})) {
   return render(
     <I18nProvider>
       <ToastProvider>
-        <RecentlyDeletedDialog open onOpenChange={() => {}} boardId="b-1" />
+        <SlotsContext.Provider value={slots}>
+          <RecentlyDeletedDialog open onOpenChange={() => {}} boardId="b-1" />
+        </SlotsContext.Provider>
       </ToastProvider>
     </I18nProvider>,
   );
@@ -78,6 +82,36 @@ describe("RecentlyDeletedDialog", () => {
   beforeEach(() => {
     hoisted.listDeleted.mockReset();
     hoisted.restoreDeleted.mockReset();
+  });
+
+  it("keeps a refused restore in its original row with an explicit retry", async () => {
+    hoisted.listDeleted.mockResolvedValue(page);
+    hoisted.restoreDeleted.mockRejectedValue(
+      new ApiError(409, {
+        details: {
+          quota: {
+            version: 1,
+            metric: "cards",
+            scope: "board",
+            unit: "cards/board",
+            limit: 100,
+          },
+        },
+      }),
+    );
+    renderDialog(
+      prepareSlots({
+        formatQuotaError: ({ metric, limit }) => `${metric}: ${limit}`,
+      }),
+    );
+    const button = (await screen.findAllByTestId("deleted-restore"))[0]!;
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("cards: 100");
+    expect(button).toHaveFocus();
+    expect(button).toHaveAccessibleDescription("cards: 100");
+    expect(hoisted.restoreDeleted).toHaveBeenCalledTimes(1);
+    expect(hoisted.listDeleted).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("toast")).toBeNull();
   });
 
   it("groups cards and comments, refetches and moves focus to the next row", async () => {

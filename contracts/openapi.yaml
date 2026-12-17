@@ -4352,6 +4352,7 @@ components:
       description: |
         Seconds to wait before retrying a `429 rate_limited`, a queued `503
         rate_limited`, or a full-read `503 board_read_busy`/`board_read_timeout`.
+        A `429` quota refusal includes the header when its reset time is visible to the caller.
         The read refusals are deliberate backpressure and are not counted as
         server errors.
       schema:
@@ -4473,6 +4474,8 @@ components:
         Rate limit exceeded (`429 rate_limited`, `retryable: true`).
         A quota window can provide a specific code and `details.quota`.
         Wait at least `Retry-After` seconds before a deliberate retry.
+        When another account's quota blocks the request, the reset time and
+        `Retry-After` are withheld. Retry only after confirming capacity.
       headers:
         X-Janosik-Quota:
           $ref: "#/components/headers/X-Janosik-Quota"

@@ -3,8 +3,10 @@ import {
   type ArgumentsHost,
 } from "@nestjs/common";
 import { ThrottlerException } from "@nestjs/throttler";
+import { QUOTA_HEADER } from "@janosik/shared";
 import { ApiExceptionFilter } from "./api-exception.filter";
 import { readBackpressure } from "./traffic.service";
+import { WritePolicyDenied } from "./write-policy-errors";
 
 /**
  * TASK-166.4: the filter must keep the real `Retry-After` a guard or
@@ -21,6 +23,7 @@ function harness(initial: Record<string, string | number> = {}) {
     setHeader: jest.fn((name: string, value: string) => {
       headers.set(name.toLowerCase(), value);
     }),
+    removeHeader: jest.fn((name: string) => headers.delete(name.toLowerCase())),
     status: jest.fn().mockReturnThis(),
     json: jest.fn(),
   };
@@ -79,6 +82,34 @@ describe("ApiExceptionFilter Retry-After", () => {
     expect(
       (response.json.mock.calls[0]![0] as { retryAfter: number }).retryAfter,
     ).toBe(9);
+  });
+
+  it("keeps the quota marker without inventing or forwarding a redacted delay", () => {
+    const { filter, host, response, traffic } = harness({ "Retry-After": 37 });
+    const quota = {
+      version: 1,
+      metric: "newBoards",
+      scope: "account",
+      unit: "boards/owner/24h",
+      requested: 1,
+    } as const;
+    filter.catch(
+      new WritePolicyDenied(
+        { code: "free_write_rate", retryable: true },
+        429,
+        quota,
+      ),
+      host,
+    );
+    expect(response.status).toHaveBeenCalledWith(429);
+    expect(response.getHeader("Retry-After")).toBeUndefined();
+    expect(response.getHeader(QUOTA_HEADER)).toBe("1");
+    expect(response.json.mock.calls[0]![0]).toMatchObject({
+      code: "free_write_rate",
+      details: { quota },
+    });
+    expect(response.json.mock.calls[0]![0]).not.toHaveProperty("retryAfter");
+    expect(traffic.recordThrottled).not.toHaveBeenCalled();
   });
 
   it("marks a board-read 503 as backpressure for the request log", () => {

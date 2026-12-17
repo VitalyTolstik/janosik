@@ -16,11 +16,17 @@ import type {
   CommandRequest,
   Epic,
 } from "@janosik/shared";
-import { BOARD_STORAGE_KEY } from "@janosik/shared";
+import { BOARD_STORAGE_KEY, serializeExport } from "@janosik/shared";
 import { api, ApiError } from "@/api/client";
 import { I18nProvider } from "@/i18n";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { ToastProvider } from "@/components/Toast";
+import { CardComposer } from "@/components/board/CardComposer";
+import { DataMenuDialogs } from "@/components/DataMenu";
+import { useDataMenu } from "@/hooks/use-data-menu";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
+import { NoBoardRoute } from "@/App";
+import { prepareSlots, SlotsContext } from "@/extensions/slots";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { useBoardActions } from "@/store/BoardContext";
 import {
@@ -242,13 +248,19 @@ function Probe() {
   );
 }
 
-function renderApp(path = "/board/b-1", probe = <Probe />) {
+function renderApp(
+  path = "/board/b-1",
+  probe = <Probe />,
+  slots = prepareSlots({}),
+) {
   return render(
     <I18nProvider>
       <ToastProvider>
         <AuthProvider>
           <MemoryRouter initialEntries={[path]}>
-            <BoardProvider>{probe}</BoardProvider>
+            <SlotsContext.Provider value={slots}>
+              <BoardProvider>{probe}</BoardProvider>
+            </SlotsContext.Provider>
           </MemoryRouter>
         </AuthProvider>
       </ToastProvider>
@@ -1560,6 +1572,204 @@ describe("BoardProvider membership revocation (TASK-36)", () => {
 });
 
 describe("BoardProvider server-mode failures and board management", () => {
+  const slots = prepareSlots({
+    formatQuotaError: ({ metric, used, limit }) => `${metric} ${used}/${limit}`,
+  });
+  const quota = {
+    version: 1,
+    metric: "cards",
+    unit: "cards/board",
+    scope: "board",
+    used: 100,
+    limit: 100,
+    remaining: 0,
+  };
+
+  it.each([true, false])(
+    "notifies each editor in a folded write, with one rollback (latest editor handles refusal: %s)",
+    async (latestHandles) => {
+      const server = new FakeServer([seedBoard()]);
+      vi.stubGlobal("fetch", server.handle);
+      const title = vi.fn();
+      const description = vi.fn();
+      const settled = vi.fn();
+      function Edit() {
+        const { updateCardAndWait } = useBoardActions();
+        const edit = async () => {
+          const writes = [
+            updateCardAndWait(
+              "c-1",
+              { description: "Draft" },
+              { quiet: true, onQuota: description },
+            ),
+            updateCardAndWait(
+              "c-1",
+              { title: "Title" },
+              {
+                quiet: true,
+                silentFailure: false,
+                onQuota: latestHandles ? title : undefined,
+              },
+            ),
+          ];
+          settled(await Promise.all(writes));
+        };
+        return <button onClick={edit}>Change both</button>;
+      }
+      renderApp(
+        "/board/b-1",
+        <>
+          <Probe />
+          <Edit />
+        </>,
+        slots,
+      );
+      await waitReady();
+      server.failNextRequest(429, {
+        code: "quota_exceeded",
+        details: { quota },
+      });
+      fireEvent.click(screen.getByText("Change both"));
+      act(() => {
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      await waitFor(() => expect(settled).toHaveBeenCalledWith([false, false]));
+      expect(description).toHaveBeenCalledExactlyOnceWith(quota);
+      expect(title).toHaveBeenCalledTimes(latestHandles ? 1 : 0);
+      expect(screen.getByTestId("card-title")).toHaveTextContent("Hello");
+      expect(screen.getByTestId("can-undo")).toHaveTextContent("false");
+      expect(screen.queryByTestId("toast")).toBeNull();
+      expect(
+        server.requests.filter((r) => r.path.endsWith("/commands")),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("only a refused import retains the file, never a successful import followed by a failed refresh", async () => {
+    const server = new FakeServer([seedBoard()]);
+    vi.stubGlobal("fetch", server.handle);
+    function Import() {
+      const menu = useDataMenu();
+      return <DataMenuDialogs menu={menu} />;
+    }
+    renderApp(
+      "/board/b-1",
+      <BoardWorkspace chrome={<Import />}>
+        <Probe />
+      </BoardWorkspace>,
+      slots,
+    );
+    await waitReady();
+    const file = Object.assign(new File([], "sprint.json"), {
+      text: async () => serializeExport([seedBoard()]),
+    });
+    const imports = () =>
+      server.requests.filter((r) => r.path.endsWith("/boards/import"));
+    server.failNextRequest(409, { code: "quota_exceeded", details: { quota } });
+    fireEvent.change(screen.getByLabelText("Import JSON"), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("cards 100/100");
+    expect(screen.getByText("sprint.json")).toBeVisible();
+    expect(imports()).toHaveLength(1);
+    vi.spyOn(api, "listBoards").mockRejectedValueOnce(new ApiError(503, null));
+    const retry = screen.getByRole("button", { name: "Import JSON" });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(await screen.findByText("Board imported")).toBeVisible();
+    expect(screen.getByText("Could not load your boards")).toBeVisible();
+    expect(screen.queryByTestId("import-workspace-panel")).toBeNull();
+    expect(imports()).toHaveLength(2);
+    expect(server.boards.size).toBe(2);
+  });
+
+  it("rolls back a denied unlabelled card, retains focus and waits for explicit resubmission", async () => {
+    const server = new FakeServer([seedBoard()]);
+    vi.stubGlobal("fetch", server.handle);
+    function Compose() {
+      const { addCard } = useBoardActions();
+      return (
+        <CardComposer
+          defaultComposing
+          onSubmit={(title) => addCard("col-1", title)}
+        />
+      );
+    }
+    renderApp(
+      "/board/b-1",
+      <>
+        <Probe />
+        <Compose />
+      </>,
+      slots,
+    );
+    await waitReady();
+    const title = screen.getByRole("textbox");
+    fireEvent.change(title, { target: { value: "Next card" } });
+    server.failNextRequest(409, { code: "quota_exceeded", details: { quota } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("cards 100/100");
+    expect(title).toHaveValue("Next card");
+    expect(title).toHaveFocus();
+    expect(screen.queryByTestId("toast")).toBeNull();
+    expect(screen.getByTestId("can-undo")).toHaveTextContent("false");
+    const writes = () =>
+      server.requests.filter((r) => r.path.endsWith("/commands"));
+    expect(writes()).toHaveLength(1);
+    expect(Object.keys(server.boards.get("b-1")!.cards)).toHaveLength(1);
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(title).toHaveValue(""));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(writes()).toHaveLength(2);
+    expect(Object.keys(server.boards.get("b-1")!.cards)).toHaveLength(2);
+  });
+
+  it("keeps the first board draft and does not treat a template refusal as a missing template", async () => {
+    const server = new FakeServer([]);
+    vi.stubGlobal("fetch", server.handle);
+    const create = vi.spyOn(api, "createBoard").mockRejectedValue(
+      new ApiError(429, {
+        code: "quota_exceeded",
+        details: {
+          quota: {
+            ...quota,
+            metric: "newBoards",
+            scope: "account",
+            unit: "boards/day",
+            used: 2,
+            limit: 2,
+          },
+        },
+      }),
+    );
+    renderApp(
+      "/",
+      <>
+        <Probe />
+        <NoBoardRoute />
+      </>,
+      slots,
+    );
+    await waitReady();
+    const title = screen.getByTestId("empty-board-name");
+    fireEvent.change(title, { target: { value: "Release" } });
+    fireEvent.click(screen.getByTestId("empty-create-board"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("newBoards 2/2");
+    expect(title).toHaveValue("Release");
+    expect(create).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("empty-create-template"));
+    fireEvent.click(await screen.findByTestId("template-create-board"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("newBoards 2/2");
+    expect(document.getElementById("template-board-name")).toHaveValue(
+      "Release",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Create empty board" }),
+    ).toBeNull();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("toast")).toBeNull();
+  });
+
   it("archives and unarchives a board through commands", async () => {
     const server = new FakeServer([
       seedBoard(),

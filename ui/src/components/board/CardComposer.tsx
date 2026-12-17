@@ -69,8 +69,15 @@ export function CardComposer({
   const { t } = useI18n();
   const [composing, setComposing] = useState(defaultComposing);
   const [title, setTitle] = useState("");
-  const { selectedLabels, toggleLabel, submit, pending, clearLabels } =
-    useComposerLabels(labels);
+  const {
+    selectedLabels,
+    toggleLabel,
+    submit,
+    pending,
+    clearLabels,
+    feedback,
+    inputRef,
+  } = useComposerLabels<HTMLTextAreaElement>(labels);
   // The composer's own region — blur inside it (label chips, buttons) is
   // not a cancel, only focus leaving the whole composer is.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -107,7 +114,7 @@ export function CardComposer({
     // Blur fires when focus moves to a label chip or an action button
     // inside the composer — that must NOT close it. Only reset when focus
     // leaves the composer entirely (relatedTarget outside or null).
-    if (pending) return;
+    if (pending || feedback.alert) return;
     const next = event.relatedTarget;
     if (next && rootRef.current?.contains(next as Node)) return;
     reset();
@@ -150,6 +157,8 @@ export function CardComposer({
   return (
     <div ref={rootRef} className="space-y-1.5">
       <Textarea
+        ref={inputRef}
+        aria-describedby={feedback.describedBy}
         autoFocus
         name="card-composer"
         aria-label={inputLabel}
@@ -171,6 +180,7 @@ export function CardComposer({
         limit={LIMITS.cardTitle}
         testId="composer-limit"
       />
+      {feedback.alert}
       <ComposerLabelPicker
         labels={labels}
         selected={selectedLabels}

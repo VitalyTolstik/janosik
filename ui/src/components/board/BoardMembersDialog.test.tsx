@@ -14,6 +14,7 @@ import type {
 } from "@janosik/shared";
 
 import { ApiError, api } from "@/api/client";
+import * as slots from "@/extensions/slots";
 import { BoardMembersPanel } from "@/components/board/BoardMembersDialog";
 import { ToastProvider } from "@/components/Toast";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -288,6 +289,43 @@ describe("BoardMembersPanel (TASK-35)", () => {
     expect(list).toHaveBeenCalledTimes(2);
     expect(screen.getAllByTestId("board-member-row")).toHaveLength(1);
     expect(screen.getByText("Members (1)")).toBeInTheDocument();
+  });
+
+  it("keeps the invitation draft with an accessible seat refusal until an explicit retry", async () => {
+    vi.spyOn(slots, "useSlots").mockReturnValue(
+      slots.prepareSlots({
+        formatQuotaError: ({ metric, used, limit }) =>
+          `${metric} ${used}/${limit}`,
+      }),
+    );
+    vi.spyOn(api, "listMembers").mockResolvedValue([ADMIN]);
+    const invite = vi.spyOn(api, "inviteMember").mockRejectedValue(
+      new ApiError(409, {
+        details: {
+          quota: {
+            version: 1,
+            metric: "members",
+            scope: "board",
+            unit: "seats",
+            used: 4,
+            limit: 4,
+          },
+        },
+      }),
+    );
+    renderPanel(true);
+    await screen.findByText("Boris");
+    const input = screen.getByLabelText("Email");
+    input.focus();
+    fireEvent.change(input, { target: { value: "new@example.com" } });
+    fireEvent.submit(screen.getByTestId("board-members-invite"));
+    const alert = await screen.findByText("members 4/4");
+    expect(input).toHaveAttribute("aria-describedby", alert.id);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("new@example.com");
+    fireEvent.change(input, { target: { value: "other@example.com" } });
+    expect(screen.queryByText("members 4/4")).toBeNull();
+    expect(invite).toHaveBeenCalledTimes(1);
   });
 
   it("maps an invite of an existing member to a specific toast (409)", async () => {

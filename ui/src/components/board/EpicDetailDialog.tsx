@@ -71,7 +71,7 @@ import { useCardLabels } from "@/hooks/use-card-labels";
 import { formatDateOnly, useI18n } from "@/i18n";
 import type { MessageKey } from "@/i18n/i18n";
 import { cn } from "@/lib/utils";
-import { useBoardActions } from "@/store/BoardContext";
+import { useBoardActions, type CardSubmission } from "@/store/BoardContext";
 import { useBoardMember } from "@/store/board-live";
 import { cardById } from "@/store/read-model";
 import { cardHref, shouldLeaveToBrowser } from "@/utils/card-nav";
@@ -125,6 +125,8 @@ interface EpicDetailDialogProps {
   surface?: "dialog" | "panel";
   /** Open straight into the edit form (the tile menu's "Edit epic"). */
   initialEditing?: boolean;
+  initialSubtask?: { title: string; message: string };
+  onDraftHandled?: () => void;
   /** Open straight into an inline complete/delete confirmation. */
   prompt?: EpicDetailPrompt | null;
   onPromptHandled?: () => void;
@@ -134,7 +136,7 @@ interface EpicDetailDialogProps {
   onCardOpen: (cardId: string) => void;
   historyKey: string;
   returnCardId?: string;
-  onAddSubtask: (epicId: string, title: string) => void;
+  onAddSubtask: (epicId: string, title: string) => CardSubmission | void;
   onRequestComplete: (epicId: string) => void;
   onRequestReopen: (epicId: string) => void;
   onRequestDelete: (epicId: string) => void;
@@ -216,6 +218,8 @@ export function EpicDetailDialog({
   readOnly,
   surface = "dialog",
   initialEditing = false,
+  initialSubtask,
+  onDraftHandled,
   prompt = null,
   onPromptHandled,
   onReturnFocus,
@@ -257,7 +261,10 @@ export function EpicDetailDialog({
   const handledPrompt = useRef<number | null>(null);
   const [copyResult, setCopyResult] = useState<boolean | null>(null);
   const [editing, setEditing] = useState(initialEditing);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(!!initialSubtask);
+  useEffect(() => {
+    if (initialSubtask) onDraftHandled?.();
+  }, [initialSubtask, onDraftHandled]);
   const [confirm, setConfirm] = useState<EpicConfirmKind | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
     () => (inPanel ? { ...(epicPanelExpanded.get(panelStateKey) ?? {}) } : {}),
@@ -778,6 +785,7 @@ export function EpicDetailDialog({
         {adding && !readOnly ? (
           <div className="mb-3">
             <EpicSubtaskForm
+              initial={initialSubtask}
               title={t("epic.newSubtask", { title: epic.title })}
               onSubmit={(value) => {
                 if (backlogId === undefined || addDisabled) return;
@@ -785,7 +793,7 @@ export function EpicDetailDialog({
                   ...current,
                   [backlogId]: true,
                 }));
-                onAddSubtask(epic.id, value);
+                return onAddSubtask(epic.id, value);
               }}
               onCancel={() => setAdding(false)}
             />

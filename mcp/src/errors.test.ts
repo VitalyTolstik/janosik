@@ -32,6 +32,70 @@ describe("describeError", () => {
     },
   );
 
+  it.each([
+    ["keys", "revoke an unused key"],
+    ["sessions", "janosik_end_session"],
+    ["claims", "janosik_release_card"],
+    ["runs", "Wait for the active run to finish"],
+  ])("describes how to recover from the %s quota", (metric, hint) => {
+    const quota = {
+      version: 1,
+      metric,
+      scope: "account",
+      unit: "count",
+      limit: 2,
+      used: 2,
+    };
+    const error = new ApiError(409, {
+      code: "limit_exceeded",
+      details: { quota },
+    });
+    expect(describeError(error)).toContain(hint);
+    expect(errorStructuredContent(error)).toMatchObject({
+      code: "limit_exceeded",
+      details: { quota },
+    });
+    expect(isRateLimited(error)).toBe(false);
+  });
+
+  it("keeps redacted account windows without a fabricated wait", () => {
+    const quota = {
+      version: 1,
+      metric: "newBoards",
+      scope: "account",
+      unit: "boards/owner/24h",
+      requested: 1,
+    };
+    const error = new ApiError(429, {
+      code: "free_write_rate",
+      details: { quota },
+    });
+    expect(describeError(error)).toContain("Wait for the limit to reset");
+    expect(errorStructuredContent(error)).not.toHaveProperty("retryAfter");
+    expect(errorStructuredContent(error)).toMatchObject({
+      code: "free_write_rate",
+      details: { quota },
+    });
+    expect(isRateLimited(error)).toBe(false);
+  });
+
+  it("requires fresh approval when an oversized batch is changed", () => {
+    const quota = {
+      version: 1,
+      metric: "bulk",
+      scope: "board",
+      unit: "commands/batch",
+      limit: 10,
+      requested: 11,
+    };
+    const error = new ApiError(413, {
+      code: "free_batch_size",
+      details: { quota },
+    });
+    expect(describeError(error)).toContain("obtain fresh approval");
+    expect(isRateLimited(error)).toBe(false);
+  });
+
   it("preserves write-policy refusals for tool clients", () => {
     const body = {
       code: "probe_declined",

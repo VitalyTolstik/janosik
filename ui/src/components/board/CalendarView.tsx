@@ -553,7 +553,7 @@ export function CalendarView({
       toast.error(fullColumnToast(column));
       return;
     }
-    addCard(column.id, trimmed);
+    return addCard(column.id, trimmed);
   };
 
   const chipDragStart = (event: React.DragEvent, cardId: string) => {
@@ -1278,6 +1278,8 @@ function DayComposer({
     clearLabels,
     pending,
     submit: submitCard,
+    feedback,
+    inputRef,
   } = useComposerLabels(labels);
 
   const selectedColumn = columns.find((col) => col.id === columnId);
@@ -1298,6 +1300,8 @@ function DayComposer({
     <div className="space-y-1.5">
       <Input
         name="day-composer"
+        ref={inputRef}
+        aria-describedby={feedback.describedBy}
         value={draft}
         readOnly={pending}
         maxLength={LIMITS.cardTitle}
@@ -1354,6 +1358,7 @@ function DayComposer({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      {feedback.alert}
       <ComposerLabelPicker
         labels={labels}
         selected={selectedLabels}
@@ -1405,11 +1410,18 @@ function UnscheduledComposer({
   onCreate,
 }: {
   disabled?: boolean;
-  onCreate: (title: string) => void;
+  onCreate: (title: string) => CardSubmission | void;
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const { submit, feedback, inputRef, pending, clearLabels } =
+    useComposerLabels();
+  const close = () => {
+    clearLabels();
+    setDraft("");
+    setEditing(false);
+  };
 
   if (!editing) {
     return (
@@ -1428,31 +1440,33 @@ function UnscheduledComposer({
   }
 
   return (
-    <Input
-      autoFocus
-      name="unscheduled-composer"
-      value={draft}
-      maxLength={LIMITS.cardTitle}
-      data-testid="unscheduled-add-input"
-      aria-label={t("composer.add")}
-      placeholder={t("composer.placeholder")}
-      className="h-7 text-ui-body"
-      onChange={(e) => setDraft(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && draft.trim()) {
-          onCreate(draft);
-          setDraft("");
-          setEditing(false);
-        }
-        if (e.key === "Escape") {
-          setDraft("");
-          setEditing(false);
-        }
-      }}
-      onBlur={() => {
-        setDraft("");
-        setEditing(false);
-      }}
-    />
+    <>
+      <Input
+        autoFocus
+        name="unscheduled-composer"
+        ref={inputRef}
+        readOnly={pending}
+        aria-describedby={feedback.describedBy}
+        value={draft}
+        maxLength={LIMITS.cardTitle}
+        data-testid="unscheduled-add-input"
+        aria-label={t("composer.add")}
+        placeholder={t("composer.placeholder")}
+        className="h-7 text-ui-body"
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && draft.trim()) {
+            submit(() => onCreate(draft), close);
+          }
+          if (e.key === "Escape") {
+            close();
+          }
+        }}
+        onBlur={() => {
+          if (!pending && !feedback.alert) close();
+        }}
+      />
+      {feedback.alert}
+    </>
   );
 }

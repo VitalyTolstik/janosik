@@ -24,17 +24,14 @@ import {
   formatEpicIssueKey,
   isSameCardIssueKey,
   type Board,
-  type BoardStarterLocale,
-  type BoardTemplateId,
 } from "@janosik/shared";
 
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardSection } from "@/components/BoardSection";
-import {
-  TemplatePickerDialog,
-  type TemplateCreateOutcome,
-} from "@/components/board/TemplatePickerDialog";
+import { TemplatePickerDialog } from "@/components/board/TemplatePickerDialog";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
+import { templateActions } from "@/utils/board-template-actions";
 import { LimitCounter } from "@/components/ui/limit-counter";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
 import { BoardSwitcher } from "@/components/board/BoardSwitcher";
@@ -156,7 +153,10 @@ const PublicShareNotFound = lazy(() =>
  * archived boards stay restorable from this screen.
  */
 export function NoBoardRoute() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
+  const { formatQuotaError } = useSlots();
+  const feedback = useQuotaFeedback();
+  const titleRef = useRef<HTMLInputElement>(null);
   const { boards, addBoard, setHomeRedirectPaused } = useBoard();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
@@ -184,9 +184,6 @@ export function NoBoardRoute() {
   // The example supplies its own name, so only a busy empty-board create can
   // disable it. This is deliberately a different flag from `canCreate`.
   const canPickExample = busy === null;
-  const templateLocale: BoardStarterLocale = lang.startsWith("ru")
-    ? "ru"
-    : "en";
 
   const create = async () => {
     // Two Enter presses (or a click plus Enter) can arrive before the disabled
@@ -194,40 +191,17 @@ export function NoBoardRoute() {
     if (!canCreate || submitRef.current) return;
     submitRef.current = true;
     setBusy("empty");
+    feedback.clear();
     try {
-      const id = await addBoard(trimmed);
+      const id = await addBoard(trimmed, undefined, undefined, (quota) =>
+        feedback.report(quota, titleRef.current),
+      );
       if (id) navigate(routes.board(id));
     } finally {
       submitRef.current = false;
       setBusy(null);
     }
   };
-
-  const createFromTemplate = (
-    name: string,
-    template: BoardTemplateId,
-    _locale: BoardStarterLocale,
-    templateDate: string,
-    templateUtcOffsetMinutes: number,
-  ): Promise<TemplateCreateOutcome> => {
-    // This path must not early-return on `canCreate`: the generated name is
-    // already valid and the empty-state field is intentionally untouched.
-    if (busy !== null) return Promise.resolve(null);
-    return new Promise<TemplateCreateOutcome>((resolve) => {
-      const result = addBoard(
-        name,
-        { template, templateLocale, templateDate, templateUtcOffsetMinutes },
-        () => resolve({ code: "template_unavailable" }),
-      );
-      if (result !== null && typeof result === "object") {
-        void result.then(resolve);
-        return;
-      }
-      resolve(result);
-    });
-  };
-
-  const createEmptyFromPicker = (name: string) => addBoard(name);
 
   return (
     <main className="flex flex-1 items-center justify-center p-6 max-[620px]:p-4">
@@ -268,12 +242,16 @@ export function NoBoardRoute() {
             {/* Keep touch inputs at 16px to prevent iOS focus zoom. */}
             <input
               id="first-board-name"
+              ref={titleRef}
               name="board-title"
               value={title}
               maxLength={LIMITS.boardTitle}
               onChange={(event) => setTitle(event.target.value)}
               placeholder={t("board.firstRun.placeholder")}
-              aria-describedby="first-board-name-help first-board-name-status"
+              aria-describedby={
+                feedback.describedBy ??
+                "first-board-name-help first-board-name-status"
+              }
               data-testid="empty-board-name"
               className="h-10 w-full rounded-lg border border-input bg-background px-3 text-ui-body text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground hover:border-muted-foreground/40 focus:border-primary focus:ring-[3px] focus:ring-primary/20 max-[1024.98px]:text-base"
             />
@@ -284,6 +262,7 @@ export function NoBoardRoute() {
               testId="empty-board-limit"
             />
           </div>
+          {feedback.alert}
           <p
             id="first-board-name-help"
             className="mt-1.5 text-ui-body leading-[1.45] text-muted-foreground"
@@ -337,12 +316,11 @@ export function NoBoardRoute() {
       </div>
       <TemplatePickerDialog
         open={pickerOpen}
-        standalone
+        standalone={!formatQuotaError}
         onOpenChange={setPickerOpen}
         existingTitles={existingTitles}
         initialName={title}
-        createBoard={createFromTemplate}
-        createEmptyBoard={createEmptyFromPicker}
+        {...templateActions(addBoard, busy !== null)}
         onOpenBoard={(boardId) => navigate(routes.board(boardId))}
       />
     </main>

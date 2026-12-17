@@ -509,10 +509,16 @@ function describeQuotaRefusal(error: ApiError): string {
   const resource = quota ? ` (${quota.metric}, ${quota.scope})` : "";
   const ceiling =
     quota?.limit === undefined ? "" : ` Limit: ${quota.limit} ${quota.unit}.`;
+  if (quota?.limit === 0 && (error.status === 409 || error.status === 413)) {
+    return `Error: the current limit permits none of this action${resource}.${ceiling} Ask the administrator to review the limit.`;
+  }
   switch (error.status) {
     case 403:
       return `Error: this feature is disabled${resource}. Choose an available action.`;
     case 413:
+      if (quota?.metric === "bulk") {
+        return `Error: this batch exceeds the command limit.${ceiling} Send fewer commands and obtain fresh approval if the revised plan requires it.`;
+      }
       return quota?.scope === "comment" ||
         asRecord(error.body).code === "free_comment_size"
         ? `Error: this comment is too long. Shorten the comment before sending it again.${ceiling}`
@@ -524,8 +530,21 @@ function describeQuotaRefusal(error: ApiError): string {
           ? "Wait for the limit to reset before trying again."
           : `Wait at least ${retryAfterSeconds}s before trying again.`)
       );
-    default:
-      return `Error: limit reached${resource}.${ceiling} Free capacity or reduce the request before trying again.`;
+    default: {
+      const prefix = `Error: limit reached${resource}.${ceiling}`;
+      switch (quota?.metric) {
+        case "keys":
+          return `${prefix} Ask the account owner to revoke an unused key or replace an existing key. Paused keys still occupy a slot.`;
+        case "sessions":
+          return `${prefix} End an active session you control with janosik_end_session or wait for its lease to expire before trying again.`;
+        case "claims":
+          return `${prefix} Release one of your active claims with janosik_release_card or wait for its lease to expire before trying again.`;
+        case "runs":
+          return `${prefix} Wait for the active run to finish, check its result, and explicitly retry the action.`;
+        default:
+          return `${prefix} Free capacity or reduce the request before trying again.`;
+      }
+    }
   }
 }
 

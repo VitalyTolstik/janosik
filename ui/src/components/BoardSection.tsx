@@ -61,6 +61,8 @@ import { SavedViewsMenuBoundary } from "@/components/board/SavedViewsMenuBoundar
 import { loadSavedViewsMenu } from "@/components/board/saved-views-loader";
 import { ArchivedBoardNotice } from "@/components/board/ArchivedBoardNotice";
 import { useToast } from "@/components/Toast";
+import { useQuotaMessage } from "@/extensions/use-quota-message";
+import { useSlots } from "@/extensions/slots";
 import { useBoardBackground } from "@/hooks/use-board-background";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -154,6 +156,8 @@ export function BoardSection() {
   const savedViewsUserId = user?.id ?? "local";
   const { t, tp } = useI18n();
   const toast = useToast();
+  const quotaMessage = useQuotaMessage();
+  const { formatQuotaError } = useSlots();
   const { background } = useBoardBackground();
   // The filter lives in the URL (TASK-162 review, F-02): a reload, a shared
   // link and browser Back/Forward all carry the same filtered view. Writes
@@ -392,6 +396,11 @@ export function BoardSection() {
     epicId: string;
   } | null>(null);
   const [epicBusy, setEpicBusy] = useState(false);
+  const [firstSubtaskDraft, setFirstSubtaskDraft] = useState<{
+    epicId: string;
+    title: string;
+    message: string;
+  }>();
   const [epicPrompt, setEpicPrompt] = useState<EpicDetailPrompt | null>(null);
   const epicPromptNonce = useRef(0);
   const previousEpicParam = useRef<string | null>(null);
@@ -630,13 +639,28 @@ export function BoardSection() {
         if (!created) return null;
         const firstColumn = board.columns[0];
         if (values.firstSubtask && firstColumn) {
-          addCard(
+          const first = addCard(
             firstColumn.id,
             values.firstSubtask,
             undefined,
             undefined,
             epic.id,
           );
+          // The epic already exists. Retry only the refused child command,
+          // never the successful parent write.
+          if (formatQuotaError) {
+            const result = await first;
+            const message = !result.ok && quotaMessage(result.quota);
+            if (message && routedWorkspace) {
+              setFirstSubtaskDraft({
+                epicId: epic.id,
+                title: values.firstSubtask,
+                message,
+              });
+            } else if (message) {
+              toast.error(message);
+            }
+          }
         }
         return epic.id;
       } catch {
@@ -645,7 +669,16 @@ export function BoardSection() {
         setEpicBusy(false);
       }
     },
-    [addCard, board, dispatch, readOnly],
+    [
+      addCard,
+      board,
+      dispatch,
+      readOnly,
+      formatQuotaError,
+      quotaMessage,
+      routedWorkspace,
+      toast,
+    ],
   );
 
   const createEpicInPanel = useCallback(
@@ -1476,6 +1509,12 @@ export function BoardSection() {
             readOnly={readOnly}
             surface={routedWorkspace ? "panel" : "dialog"}
             initialEditing={locationState?.editEpic === detailEntry.epic.id}
+            initialSubtask={
+              firstSubtaskDraft?.epicId === detailEntry.epic.id
+                ? firstSubtaskDraft
+                : undefined
+            }
+            onDraftHandled={() => setFirstSubtaskDraft(undefined)}
             prompt={
               routedWorkspace && epicPrompt?.epicId === detailEntry.epic.id
                 ? epicPrompt
@@ -1515,7 +1554,13 @@ export function BoardSection() {
             onAddSubtask={(epicId, title) => {
               const firstColumn = board.columns[0];
               if (firstColumn)
-                addCard(firstColumn.id, title, undefined, undefined, epicId);
+                return addCard(
+                  firstColumn.id,
+                  title,
+                  undefined,
+                  undefined,
+                  epicId,
+                );
             }}
             onRequestComplete={(epicId) =>
               requestEpicConfirm("complete", epicId)

@@ -28,10 +28,9 @@ import {
 } from "lucide-react";
 
 import { BoardListSkeleton } from "@/components/board/BoardSkeleton";
-import {
-  TemplatePickerDialog,
-  type TemplateCreateOutcome,
-} from "@/components/board/TemplatePickerDialog";
+import { TemplatePickerDialog } from "@/components/board/TemplatePickerDialog";
+import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
+import { templateActions } from "@/utils/board-template-actions";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -51,12 +50,7 @@ import { useBoard } from "@/store/BoardContext";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { routes } from "@/routes";
 import { boardColor } from "@/utils/board-color";
-import type {
-  Board,
-  BoardInvitationDto,
-  BoardStarterLocale,
-  BoardTemplateId,
-} from "@janosik/shared";
+import type { Board, BoardInvitationDto } from "@janosik/shared";
 import { LIMITS } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
 import { onInvitationsChanged } from "@/utils/invitations-events";
@@ -93,7 +87,7 @@ export function BoardSwitcher({
 }: {
   archivedEntry?: boolean;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const { boards, addBoard, setHomeRedirectPaused } = useBoard();
   const navigate = useNavigate();
@@ -106,9 +100,6 @@ export function BoardSwitcher({
     number | null | undefined
   >(undefined);
 
-  const templateLocale: BoardStarterLocale = lang.startsWith("ru")
-    ? "ru"
-    : "en";
   const existingTitles = useMemo(
     () => boards.map((entry) => entry.title),
     [boards],
@@ -159,29 +150,6 @@ export function BoardSwitcher({
     setOpen(false);
     setPickerOpen(true);
   };
-
-  const createFromTemplate = (
-    name: string,
-    template: BoardTemplateId,
-    _locale: BoardStarterLocale,
-    templateDate: string,
-    templateUtcOffsetMinutes: number,
-  ): Promise<TemplateCreateOutcome> => {
-    return new Promise<TemplateCreateOutcome>((resolve) => {
-      const result = addBoard(
-        name,
-        { template, templateLocale, templateDate, templateUtcOffsetMinutes },
-        () => resolve({ code: "template_unavailable" }),
-      );
-      if (result !== null && typeof result === "object") {
-        void result.then(resolve);
-        return;
-      }
-      resolve(result);
-    });
-  };
-
-  const createEmptyFromPicker = (name: string) => addBoard(name);
 
   return (
     <>
@@ -243,8 +211,7 @@ export function BoardSwitcher({
         onOpenChange={setPickerOpen}
         existingTitles={existingTitles}
         initialName={pickerName}
-        createBoard={createFromTemplate}
-        createEmptyBoard={createEmptyFromPicker}
+        {...templateActions(addBoard)}
         onOpenBoard={(boardId) => navigate(routes.board(boardId))}
         returnFocusRef={triggerRef}
         onCloseAutoFocus={(event) => {
@@ -296,6 +263,7 @@ function BoardSwitcherPanel({
   const [creating, setCreating] = useState(false);
   const [createDraft, setCreateDraft] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
+  const feedback = useQuotaFeedback();
   const [cursor, setCursor] = useState<number | null>(null);
   const gridId = useId();
   const rowId = (id: string) => `${gridId}-board-${id}`;
@@ -319,6 +287,15 @@ function BoardSwitcherPanel({
 
   const searchRef = useRef<HTMLInputElement | null>(null);
   const createRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (
+      feedback.describedBy &&
+      !createBusy &&
+      document.activeElement === document.body
+    ) {
+      createRef.current?.focus();
+    }
+  }, [createBusy, feedback.describedBy]);
   const emptyButtonRef = useRef<HTMLButtonElement | null>(null);
   const createSubmitRef = useRef(false);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -450,6 +427,7 @@ function BoardSwitcherPanel({
 
   const startEmptyCreate = () => {
     if (createBusy) return;
+    feedback.clear();
     // A search query is an explicit name only when it fits the title limit.
     // Never truncate an oversized query into a valid-looking seed: that would
     // leave the gated form enabled and allow a board the user did not name.
@@ -474,6 +452,7 @@ function BoardSwitcherPanel({
     const title = createDraft.trim();
     if (!title) return;
     createSubmitRef.current = true;
+    feedback.clear();
     setCreateBusy(true);
     void createBoard(title).finally(() => {
       createSubmitRef.current = false;
@@ -490,9 +469,9 @@ function BoardSwitcherPanel({
       toast.error(t("limits.maxBoards", { limit }));
       return;
     }
-    // Server mode creates the board over REST — the id arrives when the
-    // server has it, so navigation waits; a refusal was already toasted.
-    const id = await addBoard(title);
+    const id = await addBoard(title, undefined, undefined, (quota) =>
+      feedback.report(quota, createRef.current),
+    );
     if (!id) return;
     onClose();
     navigate(routes.board(id));
@@ -1082,7 +1061,7 @@ function BoardSwitcherPanel({
                 onChange={(e) => setCreateDraft(e.target.value)}
                 placeholder={t("board.switcher.newPlaceholder")}
                 aria-label={t("board.switcher.newPlaceholder")}
-                aria-describedby={emptyHintId}
+                aria-describedby={feedback.describedBy ?? emptyHintId}
                 autoFocus
                 className="h-7 min-w-0 flex-1 bg-transparent text-ui-body outline-none placeholder:text-muted-foreground disabled:opacity-60 max-[1024.98px]:h-11 max-[1024.98px]:text-base"
               />
@@ -1111,6 +1090,7 @@ function BoardSwitcherPanel({
                 <X size={14} />
               </button>
             </div>
+            {feedback.alert}
             <div className="mt-1 flex items-center justify-between gap-2 max-[1024.98px]:mt-1.5">
               <p
                 id={emptyHintId}
