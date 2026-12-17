@@ -20,6 +20,7 @@ import {
 import type { EmailTemplateService } from "@/ops/email-template.service";
 import type { FeatureFlagsService } from "@/ops/feature-flags.service";
 import { AuthService, REFRESH_REUSE_GRACE_MS } from "./auth.service";
+import { AccountEmailTaken } from "./account-provisioning";
 import { LoginBackoffService } from "./login-backoff.service";
 import { securityStamp } from "./security-stamp";
 
@@ -46,7 +47,12 @@ const prismaMock = {
   boardMember: { findMany: jest.fn() },
   $executeRaw: jest.fn(),
   $queryRaw: jest.fn(),
-  emailVerificationCode: { deleteMany: jest.fn(), create: jest.fn() },
+  emailVerificationCode: {
+    deleteMany: jest.fn(),
+    create: jest.fn(),
+    findFirst: jest.fn(),
+    updateMany: jest.fn(),
+  },
   emailChangeCode: {
     findFirst: jest.fn(),
     create: jest.fn(),
@@ -65,7 +71,10 @@ const prismaMock = {
   boardMember: Record<"findMany", jest.Mock>;
   $executeRaw: jest.Mock;
   $queryRaw: jest.Mock;
-  emailVerificationCode: Record<"deleteMany" | "create", jest.Mock>;
+  emailVerificationCode: Record<
+    "deleteMany" | "create" | "findFirst" | "updateMany",
+    jest.Mock
+  >;
   emailChangeCode: Record<
     "findFirst" | "create" | "update" | "updateMany" | "deleteMany",
     jest.Mock
@@ -192,6 +201,142 @@ describe("AuthService", () => {
     prismaMock.$transaction.mockImplementation(
       async (fn: (tx: unknown) => Promise<unknown>) => fn(prismaMock),
     );
+  });
+
+  describe("email-first registration", () => {
+    const credentials = {
+      email: "user@example.com",
+      password: "a temporary registration password",
+    };
+
+    beforeEach(() => {
+      service = new AuthService(
+        prismaMock,
+        jwtMock,
+        mailerMock,
+        mailQueueMock,
+        emailTemplatesMock,
+        flagsMock,
+        new LoginBackoffService(),
+        { record: jest.fn() } as never,
+        hotPathCacheMock as never,
+        undefined,
+        "email-first",
+      );
+    });
+
+    it("uses the same challenge response for fresh, duplicate and failed delivery", async () => {
+      prismaMock.user.create.mockImplementation(async ({ data }) => {
+        const user = makeUser({
+          email: data.email,
+          passwordHash: data.passwordHash,
+          emailVerifiedAt: data.emailVerifiedAt,
+        });
+        prismaMock.user.findUnique.mockResolvedValue(user);
+        return user;
+      });
+      mailQueueMock.enqueue.mockRejectedValueOnce(
+        new Error("temporary transport failure"),
+      );
+      const fresh = await service.beginRegistration(credentials, "en");
+      prismaMock.user.create.mockRejectedValueOnce(new AccountEmailTaken());
+      const duplicate = await service.beginRegistration(credentials, "en");
+      expect(fresh).toEqual({ status: "check_email" });
+      expect(duplicate).toEqual(fresh);
+      expect(mailQueueMock.enqueue).toHaveBeenCalledTimes(1);
+      expect(prismaMock.refreshToken.create).not.toHaveBeenCalled();
+      expect(jwtMock.signAsync).not.toHaveBeenCalled();
+    });
+
+    it("checks mail and registration availability without looking up an address", async () => {
+      Object.defineProperty(mailerMock, "enabled", {
+        value: false,
+        configurable: true,
+      });
+      await expect(
+        service.beginRegistration(credentials, "en"),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        service.resendRegistration(credentials, "en"),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(prismaMock.user.create).not.toHaveBeenCalled();
+      expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("keeps a recently issued code and gives resend the same acknowledgement", async () => {
+      const user = makeUser({
+        passwordHash: await argon2.hash(credentials.password),
+      });
+      prismaMock.user.findUnique.mockResolvedValue(user);
+      prismaMock.emailVerificationCode.findFirst.mockResolvedValueOnce({
+        id: "email-code",
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+      const limited = await service.resendRegistration(credentials, "en");
+      expect(limited).toEqual({ status: "check_email" });
+      expect(prismaMock.emailVerificationCode.create).not.toHaveBeenCalled();
+      expect(mailQueueMock.enqueue).not.toHaveBeenCalled();
+
+      prismaMock.emailVerificationCode.findFirst.mockResolvedValueOnce(null);
+      const resent = await service.resendRegistration(credentials, "en");
+      expect(resent).toEqual(limited);
+      expect(prismaMock.emailVerificationCode.create).toHaveBeenCalledTimes(1);
+      expect(mailQueueMock.enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("issues no session until both the password and an unused email code are verified", async () => {
+      const user = makeUser({
+        passwordHash: await argon2.hash(credentials.password),
+      });
+      const code = "123456";
+      prismaMock.user.findUnique.mockResolvedValue(user);
+      prismaMock.emailVerificationCode.findFirst.mockResolvedValue({
+        id: "email-code",
+        codeHash: sha256(`email-verify:${user.id}:${code}`),
+        consumedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      prismaMock.emailVerificationCode.updateMany.mockResolvedValue({
+        count: 1,
+      });
+      prismaMock.user.update.mockImplementation(async ({ data }) => {
+        const verified = { ...user, emailVerifiedAt: data.emailVerifiedAt };
+        prismaMock.user.findUnique.mockResolvedValue(verified);
+        return verified;
+      });
+
+      await expect(service.login(credentials)).rejects.toThrow(
+        "Invalid credentials",
+      );
+      await expect(
+        service.confirmRegistration({
+          ...credentials,
+          password: "different password",
+          code,
+        }),
+      ).rejects.toThrow("Invalid registration confirmation");
+      expect(
+        prismaMock.emailVerificationCode.updateMany,
+      ).not.toHaveBeenCalled();
+      await expect(
+        service.confirmRegistration({ ...credentials, code: "123457" }),
+      ).rejects.toThrow("Invalid registration confirmation");
+      expect(
+        prismaMock.emailVerificationCode.deleteMany,
+      ).not.toHaveBeenCalled();
+      await expect(
+        service.confirmRegistration({ ...credentials, code }),
+      ).resolves.toEqual({ status: "verified" });
+      await expect(
+        service.confirmRegistration({ ...credentials, code }),
+      ).rejects.toThrow("Invalid registration confirmation");
+      expect(prismaMock.user.update).toHaveBeenCalledTimes(1);
+      expect(prismaMock.refreshToken.create).not.toHaveBeenCalled();
+      await expect(service.login(credentials)).resolves.toMatchObject({
+        accessToken: "access-token",
+      });
+    });
   });
 
   describe("register", () => {

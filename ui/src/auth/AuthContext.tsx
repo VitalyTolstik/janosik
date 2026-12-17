@@ -13,7 +13,11 @@ import {
   type ReactNode,
 } from "react";
 
-import type { AuthResponseDto, AuthUserDto } from "@janosik/shared";
+import type {
+  AuthResponseDto,
+  AuthUserDto,
+  RegistrationChallengeResponse,
+} from "@janosik/shared";
 import { api, hasPendingLogout, isApiEnabled } from "@/api/client";
 import { clearCommentDrafts } from "@/components/board/use-comment-draft";
 import { useToast } from "@/components/Toast";
@@ -67,7 +71,7 @@ export interface AuthValue {
     email: string,
     password: string,
     displayName?: string,
-  ) => Promise<void>;
+  ) => Promise<void | RegistrationChallengeResponse>;
   /**
    * Replace the cached profile after a self-service update (TASK-36.1):
    * the `PATCH /users/me` response is the fresh user, so the header avatar
@@ -311,7 +315,9 @@ export function AuthProvider({
 
   const register = useCallback(
     async (email: string, password: string, displayName?: string) => {
-      applySession(await api.register(email, password, displayName));
+      const result = await api.register(email, password, displayName);
+      if ("status" in result) return result;
+      applySession(result);
     },
     [applySession],
   );

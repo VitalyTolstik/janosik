@@ -19,6 +19,7 @@ export function prepareSlots(slots: AppSlots) {
   const visibility = slots.boardPanel && slots.boardVisibility;
   return {
     formatQuotaError: slots.formatQuotaError,
+    signupSubtitle: slots.signupSubtitle,
     boardAction: slots.boardAction,
     boardPanel: preparePage(slots.boardPanel),
     boardVisibility: visibility && {

@@ -106,7 +106,7 @@ export const httpReviews = [
     [
       POST,
       operation(
-        "AuthService.register",
+        "AuthService.register / beginRegistration",
         "Account, bootstrap, credentials and mail",
         "Provision once per account.",
       ),
@@ -125,6 +125,8 @@ export const httpReviews = [
       "confirmEmailChange",
       "verifyEmail",
       "resendEmailVerification",
+      "confirmRegistration",
+      "resendRegistration",
     ],
   ),
   ...routes(

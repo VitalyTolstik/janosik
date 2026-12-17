@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 import type { AuthUserDto } from "@janosik/shared";
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import { AuthProvider } from "@/auth/AuthContext";
 import { LoginPage } from "@/components/auth/LoginPage";
+import type { AppSlots } from "@/extensions/contract";
+import { prepareSlots, SlotsContext } from "@/extensions/slots";
 import { I18nProvider } from "@/i18n";
 
 const user: AuthUserDto = {
@@ -36,12 +44,14 @@ function CurrentLocation() {
   return <output data-testid="location">{pathname + search + hash}</output>;
 }
 
-function renderPage(initialEntries: string[] = ["/"]) {
+function renderPage(initialEntries: string[] = ["/"], slots: AppSlots = {}) {
   return render(
     <I18nProvider>
       <MemoryRouter initialEntries={initialEntries}>
         <AuthProvider>
-          <LoginPage />
+          <SlotsContext.Provider value={prepareSlots(slots)}>
+            <LoginPage />
+          </SlotsContext.Provider>
           <CurrentLocation />
         </AuthProvider>
       </MemoryRouter>
@@ -75,6 +85,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -268,6 +280,129 @@ describe("LoginPage", () => {
     submit("admin@example.com", "password123");
     await waitFor(() => expect(api.getAccessToken()).toBe("access-1"));
     expect(screen.queryByTestId("login-error")).toBeNull();
+  });
+
+  it("shows host copy only on sign-up and keeps the requested route on switching to login", () => {
+    renderPage(["/invite?lng=en&mode=register#team"], {
+      signupSubtitle: { en: "Example workspace", ru: "Рабочее пространство" },
+    });
+    expect(screen.getByText("Example workspace")).toBeVisible();
+    fireEvent.click(screen.getByTestId("login-toggle"));
+    expect(screen.queryByText("Example workspace")).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/invite?lng=en#team",
+    );
+    expect(screen.queryByTestId("login-display-name")).toBeNull();
+  });
+
+  it("accepts a neutral challenge even without config and signs in only after confirmation", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const path = pathOf(input).replace("/api/v1/auth/", "");
+      if (path === "/api/v1/users/me") return json(user);
+      if (path === "config") return json({}, 503);
+      if (path === "oauth/providers") return json({ providers: [] });
+      if (path === "refresh") return json({}, 401);
+      calls.push(path);
+      if (path === "login") return json({ accessToken: "verified", user });
+      if (path === "registration/confirm") {
+        return calls.includes("registration/resend")
+          ? json({ status: "verified" })
+          : json({ message: "private details" }, 400);
+      }
+      return json({ status: "check_email" }, 202);
+    });
+
+    renderPage(["/?lng=en&mode=register"]);
+    submit("person@example.com", "example-password");
+    const field = await screen.findByTestId("login-registration-code");
+    expect(field).toHaveAttribute("autocomplete", "one-time-code");
+    expect(field).toHaveFocus();
+    expect(api.getAccessToken()).toBeNull();
+    const confirm = screen.getByTestId("login-registration-confirm");
+    expect(confirm).toBeDisabled();
+    fireEvent.change(field, { target: { value: "000012" } });
+    fireEvent.click(confirm);
+    expect(await screen.findByTestId("login-error")).toHaveTextContent(
+      "We couldn’t verify your registration",
+    );
+    expect(api.getAccessToken()).toBeNull();
+    const resend = screen.getByTestId("login-registration-resend");
+    expect(resend).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(resend).toBeEnabled();
+    fireEvent.click(resend);
+    await screen.findByText(/Check your inbox and spam folder/);
+    expect(field).toHaveValue("000012");
+    expect(resend).toBeDisabled();
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/?lng=en&mode=register",
+    );
+    fireEvent.change(field, { target: { value: "004321" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.getAccessToken()).toBe("verified"));
+    expect(calls).toEqual([
+      "register",
+      "registration/confirm",
+      "registration/resend",
+      "registration/confirm",
+      "login",
+    ]);
+  });
+
+  it("never starts a late sign-in after leaving a pending confirmation", async () => {
+    vi.spyOn(api, "register").mockResolvedValue({ status: "check_email" });
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const confirm = vi
+      .spyOn(api, "confirmRegistration")
+      .mockReturnValue(pending);
+    const login = vi.spyOn(api, "login");
+    const view = renderPage(["/?mode=register"]);
+    submit("person@example.com", "example-password");
+    expect(screen.getByTestId("login-toggle")).toBeDisabled();
+    const field = await screen.findByTestId("login-registration-code");
+    fireEvent.change(field, { target: { value: "001011" } });
+    fireEvent.click(screen.getByTestId("login-registration-confirm"));
+    expect(confirm).toHaveBeenCalledWith(
+      "person@example.com",
+      "example-password",
+      "001011",
+    );
+    expect(screen.getByTestId("login-toggle")).toBeDisabled();
+    expect(screen.getByTestId("login-registration-resend")).toBeDisabled();
+    view.unmount();
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("returns to the ordinary login form if sign-in fails after consuming a code", async () => {
+    vi.spyOn(api, "register").mockResolvedValue({ status: "check_email" });
+    vi.spyOn(api, "confirmRegistration").mockResolvedValue(undefined);
+    const login = vi
+      .spyOn(api, "login")
+      .mockRejectedValue(new ApiError(503, null));
+    renderPage(["/?lng=en&mode=register"]);
+    submit("person@example.com", "example-password");
+    fireEvent.change(await screen.findByTestId("login-registration-code"), {
+      target: { value: "010123" },
+    });
+    fireEvent.click(screen.getByTestId("login-registration-confirm"));
+    expect(await screen.findByTestId("login-error")).toHaveTextContent(
+      "Sign-in is temporarily unavailable",
+    );
+    expect(screen.getByTestId("location").textContent).toBe("/?lng=en");
+    expect(screen.getByTestId("login-email")).toHaveValue("person@example.com");
+    expect(screen.queryByTestId("login-registration-code")).toBeNull();
+    expect(login).toHaveBeenCalledTimes(1);
   });
 
   it("opens on the register form when the URL asks for it (?mode=register)", async () => {

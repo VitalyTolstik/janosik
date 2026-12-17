@@ -54,10 +54,13 @@ const prismaMock = {
 };
 
 const authMock = {
+  emailFirstRegistration: false,
   startSession: jest.fn(),
   assertRegistrationOpen: jest.fn(),
   verifyOAuthLinkProof: jest.fn(),
 } as unknown as AuthService & {
+  emailFirstRegistration: boolean;
+  assertRegistrationOpen: jest.Mock;
   startSession: jest.Mock;
   verifyOAuthLinkProof: jest.Mock;
 };
@@ -105,6 +108,7 @@ describe("OAuthService", () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    authMock.emailFirstRegistration = false;
     service = new OAuthService(
       prismaMock,
       authMock,
@@ -313,6 +317,23 @@ describe("OAuthService", () => {
       expect(prismaMock.user.update).not.toHaveBeenCalled();
       expect(prismaMock.apiToken.updateMany).not.toHaveBeenCalled();
       expect(prismaMock.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(authMock.startSession).not.toHaveBeenCalled();
+    });
+
+    it("keeps a hosted account pending when registration is closed", async () => {
+      authMock.emailFirstRegistration = true;
+      authMock.assertRegistrationOpen.mockRejectedValue(
+        new ForbiddenException(),
+      );
+      const { state } = await start();
+      stubGoogleRoundtrip({ email: "user@example.com", email_verified: true });
+      prismaMock.user.findFirst.mockResolvedValue(makeUser());
+
+      await expect(
+        service.handleCallback("google", "auth-code", state, state),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prismaMock.user.update).not.toHaveBeenCalled();
+      expect(prismaMock.oAuthIdentity.upsert).not.toHaveBeenCalled();
       expect(authMock.startSession).not.toHaveBeenCalled();
     });
 

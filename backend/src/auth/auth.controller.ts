@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -15,7 +16,12 @@ import type { Request, Response } from "express";
 import { env } from "@/config/env";
 import { cookieSecure } from "@/config/security";
 import { pickLocale } from "@/mailer/mail.types";
-import type { AuthConfigResponse, AuthMeResponseDto } from "@janosik/shared";
+import type {
+  AuthConfigResponse,
+  AuthMeResponseDto,
+  RegistrationChallengeResponse,
+  RegistrationConfirmedResponse,
+} from "@janosik/shared";
 import { API_VERSION, SERVER_VERSION } from "@/common/server-version";
 import { REFRESH_COOKIE } from "./auth.types";
 import type { AuthResult, AuthResponse, AuthUser } from "./auth.types";
@@ -29,6 +35,7 @@ import {
 import { CurrentUser } from "./current-user.decorator";
 import { ChangePasswordDto } from "./dto/change-password.dto";
 import { ConfirmEmailChangeDto } from "./dto/confirm-email-change.dto";
+import { ConfirmRegistrationDto } from "./dto/confirm-registration.dto";
 import {
   ConfirmPasswordResetDto,
   RequestPasswordResetDto,
@@ -59,10 +66,37 @@ export class AuthController {
     @Headers("accept-language") acceptLanguage: string | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthResponse> {
-    const result = await this.auth.register(dto, pickLocale(acceptLanguage));
+  ): Promise<AuthResponse | RegistrationChallengeResponse> {
+    const locale = pickLocale(acceptLanguage);
+    if (this.auth.emailFirstRegistration) {
+      res.status(HttpStatus.ACCEPTED);
+      res.setHeader("Cache-Control", "no-store");
+      return this.auth.beginRegistration(dto, locale);
+    }
+    const result = await this.auth.register(dto, locale);
     await this.tagSession(req, result);
     return this.withRefreshCookie(res, result);
+  }
+
+  @Throttle({ default: { limit: 3, ttl: 3_600_000 } })
+  @Post("registration/resend")
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Header("Cache-Control", "no-store")
+  resendRegistration(
+    @Body() dto: LoginDto,
+    @Headers("accept-language") acceptLanguage: string | undefined,
+  ): Promise<RegistrationChallengeResponse> {
+    return this.auth.resendRegistration(dto, pickLocale(acceptLanguage));
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("registration/confirm")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  confirmRegistration(
+    @Body() dto: ConfirmRegistrationDto,
+  ): Promise<RegistrationConfirmedResponse> {
+    return this.auth.confirmRegistration(dto);
   }
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })

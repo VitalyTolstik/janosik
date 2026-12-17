@@ -1,15 +1,23 @@
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 
 import { api, ApiError } from "@/api/client";
 import { AuthBackground } from "./AuthBackground";
 import { PasswordRecovery } from "./PasswordRecovery";
+import { RegistrationConfirmation } from "./RegistrationConfirmation";
 import { BrandMark } from "@/components/BrandMark";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/auth/AuthContext";
+import { useSlots } from "@/extensions/slots";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/utils/app-path";
 import { devSiteHomeUrl } from "@/utils/docs-url";
@@ -73,6 +81,7 @@ function loginBackoffMessage(
 
 export function LoginPage() {
   const { lang, t } = useI18n();
+  const { signupSubtitle } = useSlots();
   const { login, register, sessionExpired } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -87,12 +96,21 @@ export function LoginPage() {
   );
   const [invalidField, setInvalidField] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const formVersion = useRef(0);
   const [oauthProviders, setOauthProviders] = useState<OAuthProviderDto[]>([]);
   const [allowRegistration, setAllowRegistration] = useState(true);
 
   const isRegister =
     allowRegistration && searchParams.get("mode") === "register";
   const siteUrl = devSiteHomeUrl(lang);
+
+  // An old submission must not advance a different route to confirmation.
+  useLayoutEffect(() => {
+    return () => {
+      formVersion.current += 1;
+    };
+  }, [location.key, isRegister]);
 
   // An OAuth round trip that failed server-side lands back here with
   // ?authError=oauth_failed — surface it and clean the URL.
@@ -170,23 +188,36 @@ export function LoginPage() {
       invalid.focus();
       return;
     }
+    const version = formVersion.current;
     setPending(true);
     try {
       if (isRegister) {
         const name = displayName.trim();
-        await register(email.trim(), password, name === "" ? undefined : name);
+        const result = await register(
+          email.trim(),
+          password,
+          name === "" ? undefined : name,
+        );
+        if (
+          result?.status === "check_email" &&
+          version === formVersion.current
+        ) {
+          setConfirming(true);
+        }
       } else {
         await login(email.trim(), password);
       }
-      // Success unmounts this screen through the auth gate.
     } catch (caught) {
-      setError(authErrorMessage(caught, t, isRegister));
+      if (version === formVersion.current)
+        setError(authErrorMessage(caught, t, isRegister));
+    } finally {
       setPending(false);
     }
   };
 
   const toggleMode = () => {
     const next: Mode = isRegister ? "login" : "register";
+    setConfirming(false);
     setError(null);
     setOAuthFailure(null);
     setInvalidField(null);
@@ -206,7 +237,7 @@ export function LoginPage() {
 
   return (
     <main
-      className={`relative flex flex-1 items-center justify-center overflow-hidden p-6${siteUrl ? " pt-16" : ""}`}
+      className={`relative flex flex-1 items-center-safe justify-center overflow-y-auto p-6${siteUrl ? " pt-16" : ""}`}
     >
       <AuthBackground />
       {siteUrl && (
@@ -220,7 +251,26 @@ export function LoginPage() {
           {t("auth.backToSite")}
         </a>
       )}
-      {recovering ? (
+      {confirming && isRegister ? (
+        <RegistrationConfirmation
+          key={location.key}
+          email={email.trim()}
+          password={password}
+          onEdit={() => setConfirming(false)}
+          onSwitch={toggleMode}
+          onVerified={async () => {
+            const version = formVersion.current;
+            try {
+              await login(email.trim(), password);
+            } catch (caught) {
+              if (version !== formVersion.current) return;
+              // The code was consumed. Retry sign-in, never confirmation.
+              toggleMode();
+              setError(authErrorMessage(caught, t, false));
+            }
+          }}
+        />
+      ) : recovering ? (
         <div className="relative z-10 w-full max-w-sm">
           <PasswordRecovery
             initialEmail={email}
@@ -237,7 +287,9 @@ export function LoginPage() {
               {isRegister ? t("auth.registerTitle") : t("auth.title")}
             </h1>
             <p className="text-ui-body text-muted-foreground">
-              {isRegister ? t("auth.registerSubtitle") : t("auth.subtitle")}
+              {isRegister
+                ? (signupSubtitle?.[lang] ?? t("auth.registerSubtitle"))
+                : t("auth.subtitle")}
             </p>
           </div>
 
@@ -280,6 +332,7 @@ export function LoginPage() {
                 </label>
                 <Input
                   id="auth-display-name"
+                  readOnly={pending}
                   data-testid="login-display-name"
                   name="displayName"
                   className="max-lg:min-h-11"
@@ -299,6 +352,7 @@ export function LoginPage() {
             </label>
             <Input
               id="auth-email"
+              readOnly={pending}
               invalid={invalidField === "auth-email"}
               aria-describedby={
                 invalidField === "auth-email" ? "login-error" : undefined
@@ -322,6 +376,7 @@ export function LoginPage() {
             </label>
             <Input
               id="auth-password"
+              readOnly={pending}
               invalid={invalidField === "auth-password"}
               aria-describedby={
                 invalidField === "auth-password" ? "login-error" : undefined
@@ -340,6 +395,7 @@ export function LoginPage() {
               <button
                 type="button"
                 data-testid="forgot-password"
+                disabled={pending}
                 onClick={() => setRecovering(true)}
                 className="max-lg:inline-flex max-lg:min-h-11 max-lg:items-center self-end text-ui-label text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
@@ -404,6 +460,7 @@ export function LoginPage() {
               <button
                 type="button"
                 data-testid="login-toggle"
+                disabled={pending}
                 onClick={toggleMode}
                 className="max-lg:inline-flex max-lg:min-h-11 max-lg:items-center max-lg:justify-center text-ui-label text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
               >

@@ -13,11 +13,11 @@ info:
 
     **Scope of this document.** It covers the complete agent-control surface
     (agent sessions, pause/resume/stop-all, approvals, plans, runs, agent
-    policy, token management), public auth config and password recovery, and
+    policy, token management), public auth config, registration and password recovery, and
     the board/card write path (command log, batch, comments, attachments,
     members, shares, search, activity), health probes, the attention inbox
     and the personal notification stream. The website API guides also cover
-    login, registration, refresh, OAuth, email change, public share routes
+    login, refresh, OAuth, email change, public share routes
     (`/share/:token`), invitations addressed to an account and the board SSE
     stream. The master `/admin` API is outside the public contract.
 
@@ -3343,7 +3343,7 @@ paths:
       tags: [Account]
       operationId: getAuthConfig
       summary: Read public authentication configuration
-      description: Returns the effective registration and public-share flags and the current board and import limits.
+      description: Returns the effective registration and public-share flags, any hosted signup flow, and the current board and import limits.
       security: []
       responses:
         "200":
@@ -3351,6 +3351,100 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuthConfig" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/register:
+    post:
+      tags: [Account]
+      operationId: registerAccount
+      summary: Start registration
+      description: |
+        Limited to 5 requests per minute per IP. `/auth/config` advertises the
+        hosted flow with `registrationFlow: email-first`. In that flow, new,
+        pending and existing addresses receive the same 202
+        without a session cookie. Standalone registration returns a session
+        with its existing verification rules.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegistrationRequest" }
+      responses:
+        "201":
+          description: A standalone account and session were created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, user]
+                properties:
+                  accessToken: { type: string }
+                  user: { $ref: "#/components/schemas/AuthUser" }
+        "202":
+          description: The hosted registration request was received.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegistrationChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /auth/registration/resend:
+    post:
+      tags: [Account]
+      operationId: resendRegistration
+      summary: Request another hosted registration code
+      description: |
+        Limited to 3 requests per hour per IP. In hosted mode, eligible
+        pending accounts receive another code after proving their password.
+        The same acceptance response applies to other credentials. Hosted
+        registration must be open and email delivery enabled.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegistrationCredentials" }
+      responses:
+        "202":
+          description: The request was received.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegistrationChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /auth/registration/confirm:
+    post:
+      tags: [Account]
+      operationId: confirmRegistration
+      summary: Confirm a hosted registration
+      description: |
+        Limited to 10 requests per minute per IP. Requires both the password
+        and a live, unused email code. Ineligible credentials and codes receive
+        the same 400. On success, use normal sign-in to obtain a session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegistrationConfirmation" }
+      responses:
+        "200":
+          description: Registration confirmed. No session is issued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: verified }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /auth/password/reset/request:
     post:
@@ -5027,6 +5121,11 @@ components:
             True when registration is open and mail is enabled, or when
             registration is open and first-account bootstrap is available
             (no users, SMTP disabled and ALLOW_BOOTSTRAP_USER=true).
+            Hosted email-first registration always requires email delivery.
+        registrationFlow:
+          type: string
+          const: email-first
+          description: Hosted opt-in to a registration challenge before normal sign-in.
         allowPublicShares:
           type: boolean
           description: Effective public-share feature flag.
@@ -5042,6 +5141,31 @@ components:
               type: integer
               examples: [26214400]
               description: Maximum board import body size in bytes.
+    RegistrationCredentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, maxLength: 100 }
+    RegistrationRequest:
+      allOf:
+        - $ref: "#/components/schemas/RegistrationCredentials"
+        - type: object
+          properties:
+            password: { type: string, minLength: 8 }
+            displayName: { type: string, maxLength: 50 }
+    RegistrationConfirmation:
+      allOf:
+        - $ref: "#/components/schemas/RegistrationCredentials"
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, pattern: "^[0-9]{6}$" }
+    RegistrationChallenge:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, const: check_email }
     PasswordResetRequest:
       type: object
       required: [email]

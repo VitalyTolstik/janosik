@@ -8,6 +8,8 @@ export type RuntimeHost =
       readonly extension: DynamicModule;
       /** Provider exported by the extension module. */
       readonly policy: Type<WritePolicy>;
+      /** Complete registration by email before issuing an authenticated session. */
+      readonly registration?: "email-first";
     };
 
 export interface RunningServer {

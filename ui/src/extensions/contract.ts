@@ -67,6 +67,8 @@ export interface PageSlot<Props extends { role: string }> {
 
 export interface AppSlots {
   formatQuotaError?: (details: QuotaErrorDetails, locale: Locale) => string;
+  /** Optional host copy for the native account registration form. */
+  signupSubtitle?: Readonly<Record<Locale, string>>;
   /** Decorative content inside the native button and mobile menu row. */
   boardAction?: ComponentType<BoardSlotProps>;
   boardPanel?: PageSlot<BoardSlotProps>;
