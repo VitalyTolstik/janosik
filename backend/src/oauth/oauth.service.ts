@@ -366,6 +366,8 @@ export class OAuthService {
         throw new ForbiddenException("Account is disabled");
       if (current.emailVerifiedAt !== null)
         return { user: current, tokenIds: [] };
+      if (this.authService.emailFirstRegistration)
+        await this.authService.assertRegistrationOpen(tx);
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now },

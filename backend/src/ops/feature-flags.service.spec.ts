@@ -95,6 +95,23 @@ describe("FeatureFlagsService hot-path cache (TASK-200.5)", () => {
     }
   });
 
+  it("uses the current transaction when checking registration under a lock", async () => {
+    const service = new FeatureFlagsService(prismaMock, cache());
+    const tx = {
+      featureFlag: {
+        findUnique: jest.fn().mockResolvedValue(row({ enabled: false })),
+      },
+    };
+
+    await expect(
+      service.assertEnabled("registration_open", undefined, tx),
+    ).rejects.toThrow("This feature is disabled");
+    expect(tx.featureFlag.findUnique).toHaveBeenCalledWith({
+      where: { key: "registration_open" },
+    });
+    expect(prismaMock.featureFlag.findUnique).not.toHaveBeenCalled();
+  });
+
   it("applies per-user overrides without leaking them to another user", async () => {
     prismaMock.featureFlag.findUnique.mockResolvedValue(
       row({ enabled: true, perUser: { alice: false } }),

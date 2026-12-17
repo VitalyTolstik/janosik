@@ -936,7 +936,81 @@ describe("ApiClient", () => {
   });
 });
 
+describe("ApiClient email-first registration", () => {
+  it("uses anonymous requests and leaves an established session unchanged", async () => {
+    const calls: { path: string; auth: string | null; body: unknown }[] = [];
+    const client = new ApiClient({
+      baseUrl: "/api/v1",
+      fetchImpl: async (input, init) => {
+        const path = pathOf(input);
+        calls.push({
+          path,
+          auth: headerOf(init, "Authorization"),
+          body: JSON.parse(String(init?.body)),
+        });
+        return path.endsWith("/confirm")
+          ? json({ status: "verified" })
+          : json({ status: "check_email" }, 202);
+      },
+    });
+    client.setAccessToken("existing");
+    const email = "person@example.com";
+    const password = "example-password";
+    await expect(client.register(email, password, "Person")).resolves.toEqual({
+      status: "check_email",
+    });
+    await client.resendRegistration(email, password);
+    await client.confirmRegistration(email, password, "001234");
+    expect(client.getAccessToken()).toBe("existing");
+    expect(calls).toEqual([
+      {
+        path: "/api/v1/auth/register",
+        auth: null,
+        body: { email, password, displayName: "Person" },
+      },
+      {
+        path: "/api/v1/auth/registration/resend",
+        auth: null,
+        body: { email, password },
+      },
+      {
+        path: "/api/v1/auth/registration/confirm",
+        auth: null,
+        body: { email, password, code: "001234" },
+      },
+    ]);
+  });
+
+  it("rejects unexpected acknowledgements without starting a session", async () => {
+    const client = new ApiClient({
+      baseUrl: "/api/v1",
+      fetchImpl: async () => json({ status: "unexpected" }),
+    });
+    const credentials = ["person@example.com", "example-password"] as const;
+    await expect(client.register(...credentials)).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    await expect(
+      client.confirmRegistration(...credentials, "123456"),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(client.getAccessToken()).toBeNull();
+  });
+});
+
 describe("ApiClient public configuration", () => {
+  it.each(["email-first", "unknown"])(
+    "recognizes only the email-first flow (%s)",
+    async (registrationFlow) => {
+      const client = new ApiClient({
+        baseUrl: "/api/v1",
+        fetchImpl: async () => json({ registrationFlow }),
+      });
+      expect((await client.authConfig()).registrationFlow).toBe(
+        registrationFlow === "email-first" ? "email-first" : undefined,
+      );
+    },
+  );
+
   it.each([
     [{}, null],
     [{ docsBaseUrl: null }, null],

@@ -1743,6 +1743,14 @@ export interface AuthResponseDto {
   user: AuthUserDto;
 }
 
+export interface RegistrationChallengeResponse {
+  status: "check_email";
+}
+
+export interface RegistrationConfirmedResponse {
+  status: "verified";
+}
+
 /**
  * `GET /auth/me`: the user projection plus the optional token identity
  * (TASK-166) and impersonation marker. A browser session gets `token: null`.
@@ -1786,6 +1794,8 @@ export interface AuthOAuthProvidersResponse {
  * a session exists, to decide whether to offer registration.
  */
 export interface AuthConfigResponse {
+  /** Hosted opt-in. The standalone registration contract is unchanged. */
+  registrationFlow?: "email-first";
   /** False when the operator closed sign-up (env or the master panel). */
   allowRegistration: boolean;
   /** False when public read-only board links are disabled. */

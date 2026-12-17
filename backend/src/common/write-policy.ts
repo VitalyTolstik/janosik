@@ -25,6 +25,7 @@ import type {
 } from "@janosik/sdk";
 import type { Prisma } from "@prisma/client";
 import type { RuntimeHost } from "../runtime";
+import { REGISTRATION_FLOW } from "@/auth/registration-flow";
 import {
   isTransactionTimeout,
   isTransientConflict,
@@ -313,8 +314,9 @@ export class WritePolicyModule {
           inject: [host.policy],
           useFactory: (policy: WritePolicy) => new PolicyGate(policy),
         },
+        { provide: REGISTRATION_FLOW, useValue: host.registration ?? null },
       ],
-      exports: [PolicyGate],
+      exports: [PolicyGate, REGISTRATION_FLOW],
     };
   }
 }

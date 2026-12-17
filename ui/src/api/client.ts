@@ -60,6 +60,8 @@ import type {
   LabelAssignment,
   NotificationCategoryFilter,
   NotificationSettingsDto,
+  RegistrationChallengeResponse,
+  RegistrationConfirmedResponse,
   RequestAccountDeletionCodeRequest,
   RequestAccountDeletionCodeResponse,
   RevertPreviewDto,
@@ -468,25 +470,63 @@ export class ApiClient {
     this.sessionEpoch += 1;
   }
 
-  /** `POST /auth/register` — creates the account and starts the session. */
+  /** The register response decides whether a session starts, even if config was unavailable. */
   async register(
     email: string,
     password: string,
     displayName?: string,
-  ): Promise<AuthResponseDto> {
+  ): Promise<AuthResponseDto | RegistrationChallengeResponse> {
     return withInteractiveAuthLock(async () => {
-      const response = await this.request<AuthResponseDto>("/auth/register", {
+      const response = await this.request<
+        AuthResponseDto | RegistrationChallengeResponse
+      >("/auth/register", {
         section: "auth",
         method: "POST",
         body: { email, password, displayName },
         auth: false,
       });
+      if ("status" in response) {
+        if (response.status !== "check_email") throw new ApiError(502, null);
+        return response;
+      }
+      if (!response.accessToken || !response.user?.id)
+        throw new ApiError(502, null);
       this.accessToken = response.accessToken;
       this.tokenUserId = response.user.id;
       this.sessionEpoch += 1;
       setPendingLogout(false);
       return response;
     });
+  }
+
+  async resendRegistration(email: string, password: string): Promise<void> {
+    const response = await this.request<RegistrationChallengeResponse>(
+      "/auth/registration/resend",
+      {
+        section: "auth",
+        method: "POST",
+        body: { email, password },
+        auth: false,
+      },
+    );
+    if (response?.status !== "check_email") throw new ApiError(502, null);
+  }
+
+  async confirmRegistration(
+    email: string,
+    password: string,
+    code: string,
+  ): Promise<void> {
+    const response = await this.request<RegistrationConfirmedResponse>(
+      "/auth/registration/confirm",
+      {
+        section: "auth",
+        method: "POST",
+        body: { email, password, code },
+        auth: false,
+      },
+    );
+    if (response?.status !== "verified") throw new ApiError(502, null);
   }
 
   /** `POST /auth/login` — starts the session; the refresh cookie is set. */
@@ -647,6 +687,9 @@ export class ApiClient {
       });
       return {
         allowRegistration: body?.allowRegistration !== false,
+        ...(body?.registrationFlow === "email-first"
+          ? { registrationFlow: body.registrationFlow }
+          : {}),
         allowPublicShares: body?.allowPublicShares !== false,
         docsBaseUrl: normalizeDocsBaseUrl(body?.docsBaseUrl),
         limits: {

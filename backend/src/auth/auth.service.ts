@@ -3,8 +3,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
+  NotFoundException,
   Optional,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -13,6 +15,8 @@ import { JwtService } from "@nestjs/jwt";
 import { Prisma, User } from "@prisma/client";
 import {
   type AuthConfigResponse,
+  type RegistrationChallengeResponse,
+  type RegistrationConfirmedResponse,
   MAX_IMPORT_BYTES,
   normalizeDocsBaseUrl,
 } from "@janosik/shared";
@@ -36,13 +40,15 @@ import { passwordResetEmail } from "@/mailer/templates";
 import type { ConfirmPasswordResetDto } from "./dto/password-reset.dto";
 import { MailerService } from "@/mailer/mailer.service";
 import { MailQueueService } from "@/mailer/mail-queue.service";
-import { createAccount } from "./account-provisioning";
+import { AccountEmailTaken, createAccount } from "./account-provisioning";
 import { toAuthUser } from "./auth-user.mapper";
 import { USER_JWT_AUDIENCE } from "./auth.types";
 import type { AuthResponse, AuthResult, AuthUser } from "./auth.types";
 import { LoginDto } from "./dto/login.dto";
 import { LoginBackoffService } from "./login-backoff.service";
+import type { ConfirmRegistrationDto } from "./dto/confirm-registration.dto";
 import { RegisterDto } from "./dto/register.dto";
+import { REGISTRATION_FLOW } from "./registration-flow";
 import { revokeApiTokens } from "./token-revocation";
 import { securityStamp } from "./security-stamp";
 import {
@@ -76,6 +82,7 @@ const EMAIL_CHANGE_TTL_MS = 15 * 60 * 1000;
 const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
 /** Registration confirmation code lifetime (TASK-53). */
 const EMAIL_VERIFY_TTL_MS = 15 * 60 * 1000;
+const REGISTRATION_RESEND_INTERVAL_MS = 60 * 1000;
 /** Wrong confirmations allowed before the code is destroyed. */
 const EMAIL_VERIFY_MAX_ATTEMPTS = 5;
 /**
@@ -111,7 +118,15 @@ export class AuthService {
     private readonly securityAudit: SecurityAuditService,
     private readonly hotPathCache: HotPathCacheService,
     @Optional() private readonly policy?: PolicyGate,
+    @Optional()
+    @Inject(REGISTRATION_FLOW)
+    private readonly registrationFlow?:
+      AuthConfigResponse["registrationFlow"] | null,
   ) {}
+
+  get emailFirstRegistration(): boolean {
+    return this.registrationFlow === "email-first";
+  }
 
   /**
    * Public runtime config for the sign-in screen (TASK-38a): whether sign-up
@@ -127,10 +142,14 @@ export class AuthService {
     // disagree. The bootstrap is one-shot: once a user exists the normal
     // mail-transport requirement applies again.
     const registrationOpen = await this.flags.isEnabled("registration_open");
-    const bootstrapAvailable = await this.bootstrapAvailable();
+    const bootstrapAvailable =
+      !this.emailFirstRegistration && (await this.bootstrapAvailable());
     return {
       allowRegistration:
         registrationOpen && (this.mailer.enabled || bootstrapAvailable),
+      ...(this.emailFirstRegistration
+        ? { registrationFlow: "email-first" as const }
+        : {}),
       allowPublicShares: await this.flags.isEnabled("public_shares"),
       docsBaseUrl: normalizeDocsBaseUrl(env.DOCS_BASE_URL),
       // TASK-166: the UI shows a board cap only when the operator set one.
@@ -141,8 +160,8 @@ export class AuthService {
     };
   }
 
-  async assertRegistrationOpen(): Promise<void> {
-    await this.flags.assertEnabled("registration_open");
+  async assertRegistrationOpen(tx?: Prisma.TransactionClient): Promise<void> {
+    await this.flags.assertEnabled("registration_open", undefined, tx);
   }
 
   /**
@@ -216,23 +235,16 @@ export class AuthService {
         "Email delivery must be configured before registration",
       );
     }
-    const passwordHash = await argonHash(dto.password, { type: argon2id });
     // A mailbox is not verified until its owner proves access to it. The
     // e2e harness opts out of the gate by default (`E2E_AUTO_VERIFY`), so
     // unrelated suites can create verified members; the verification suite
     // clears the flag to exercise the real flow.
     const autoVerify =
       process.env.NODE_ENV === "test" && process.env.E2E_AUTO_VERIFY === "1";
-    const user = await createAccount(
-      this.prisma,
-      this.policy,
+    const user = await this.createPasswordAccount(
+      dto,
       bootstrap ? "bootstrap" : "password",
-      {
-        email: dto.email,
-        passwordHash,
-        displayName: dto.displayName ?? null,
-        emailVerifiedAt: bootstrap || autoVerify ? new Date() : null,
-      },
+      bootstrap || autoVerify,
     );
     if (bootstrap) this.logger.warn({ event: "bootstrap_account_created" });
     noteEntity("user", user.id, "target");
@@ -246,6 +258,93 @@ export class AuthService {
       });
     }
     return this.startSession(user);
+  }
+
+  private async createPasswordAccount(
+    dto: RegisterDto,
+    source: "bootstrap" | "password",
+    verified: boolean,
+  ) {
+    const passwordHash = await argonHash(dto.password, { type: argon2id });
+    return createAccount(this.prisma, this.policy, source, {
+      email: dto.email,
+      passwordHash,
+      displayName: dto.displayName ?? null,
+      emailVerifiedAt: verified ? new Date() : null,
+    });
+  }
+
+  private async requireHostedRegistration(sendEmail: boolean) {
+    if (!this.emailFirstRegistration) throw new NotFoundException();
+    await this.assertRegistrationOpen();
+    if (sendEmail && !this.mailer.enabled) {
+      throw new ServiceUnavailableException(
+        "Email delivery must be configured before registration",
+      );
+    }
+  }
+
+  async beginRegistration(
+    dto: RegisterDto,
+    locale: MailLocale,
+  ): Promise<RegistrationChallengeResponse> {
+    await this.requireHostedRegistration(true);
+    try {
+      const user = await this.createPasswordAccount(dto, "password", false);
+      await this.issueEmailVerificationCode(user, locale);
+    } catch (error) {
+      if (!(error instanceof AccountEmailTaken))
+        this.logger.warn({ event: "hosted_registration_incomplete" });
+    }
+    return { status: "check_email" };
+  }
+
+  private async pendingRegistration({
+    email,
+    password,
+  }: LoginDto): Promise<User | null> {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (
+      !user ||
+      user.disabledAt !== null ||
+      user.emailVerifiedAt !== null ||
+      user.passwordHash === null
+    ) {
+      await this.burnPasswordTime(password);
+      return null;
+    }
+    return (await argonVerify(user.passwordHash, password)) ? user : null;
+  }
+
+  async resendRegistration(
+    dto: LoginDto,
+    locale: MailLocale,
+  ): Promise<RegistrationChallengeResponse> {
+    await this.requireHostedRegistration(true);
+    try {
+      const user = await this.pendingRegistration(dto);
+      if (user) await this.issueEmailVerificationCode(user, locale);
+    } catch {
+      this.logger.warn({ event: "hosted_registration_resend_incomplete" });
+    }
+    return { status: "check_email" };
+  }
+
+  async confirmRegistration(
+    dto: ConfirmRegistrationDto,
+  ): Promise<RegistrationConfirmedResponse> {
+    await this.requireHostedRegistration(false);
+    const user = await this.pendingRegistration(dto);
+    if (!user)
+      throw new BadRequestException("Invalid registration confirmation");
+    try {
+      await this.consumeEmailVerificationCode(user, dto.code);
+    } catch (error) {
+      if (error instanceof BadRequestException)
+        throw new BadRequestException("Invalid registration confirmation");
+      throw error;
+    }
+    return { status: "verified" };
   }
 
   async login(dto: LoginDto): Promise<AuthResult> {
@@ -267,7 +366,10 @@ export class AuthService {
       throw new UnauthorizedException("Invalid credentials");
     }
     const valid = await argonVerify(user.passwordHash, dto.password);
-    if (!valid) {
+    if (
+      !valid ||
+      (this.emailFirstRegistration && user.emailVerifiedAt === null)
+    ) {
       await this.loginBackoff.recordFailure(dto.email);
       throw new UnauthorizedException("Invalid credentials");
     }
@@ -915,6 +1017,16 @@ export class AuthService {
     if (user.emailVerifiedAt !== null) {
       throw new BadRequestException("Email is already verified");
     }
+    return {
+      user: toAuthUser(await this.consumeEmailVerificationCode(user, dto.code)),
+    };
+  }
+
+  private async consumeEmailVerificationCode(
+    user: User,
+    code: string,
+  ): Promise<User> {
+    const userId = user.id;
     const stored = await this.prisma.emailVerificationCode.findFirst({
       where: { userId },
       orderBy: { createdAt: "desc" },
@@ -942,16 +1054,22 @@ export class AuthService {
     });
     if (reserved.count !== 1)
       throw new BadRequestException("No pending email verification");
-    const presented = this.hashToken(`email-verify:${userId}:${dto.code}`);
+    const presented = this.hashToken(`email-verify:${userId}:${code}`);
     const matches =
       presented.length === stored.codeHash.length &&
       (timingSafeEqual(Buffer.from(presented), Buffer.from(stored.codeHash)) ||
-        this.hashToken(dto.code) === stored.codeHash);
+        this.hashToken(code) === stored.codeHash);
     if (!matches) {
       noteFacts({ phase: "rejected" });
-      await this.prisma.emailVerificationCode.deleteMany({
-        where: { id: stored.id, attempts: { gte: EMAIL_VERIFY_MAX_ATTEMPTS } },
-      });
+      // Hosted registration keeps the issue time for the resend cooldown.
+      if (!this.emailFirstRegistration) {
+        await this.prisma.emailVerificationCode.deleteMany({
+          where: {
+            id: stored.id,
+            attempts: { gte: EMAIL_VERIFY_MAX_ATTEMPTS },
+          },
+        });
+      }
       throw new BadRequestException("Invalid verification code");
     }
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -960,7 +1078,10 @@ export class AuthService {
       if (
         !current ||
         current.email !== user.email ||
-        current.emailVerifiedAt !== null
+        current.emailVerifiedAt !== null ||
+        (this.emailFirstRegistration &&
+          (current.disabledAt !== null ||
+            current.passwordHash !== user.passwordHash))
       )
         throw new BadRequestException("No pending email verification");
       const consumed = await tx.emailVerificationCode.updateMany({
@@ -980,7 +1101,7 @@ export class AuthService {
       return next;
     });
     noteFacts({ change: "updated", phase: "verified" });
-    return { user: toAuthUser(updated) };
+    return updated;
   }
 
   /**
@@ -992,29 +1113,64 @@ export class AuthService {
   private async issueEmailVerificationCode(
     user: User,
     locale: MailLocale,
-  ): Promise<{ code: string; expiresAt: Date }> {
+  ): Promise<{ expiresAt: Date }> {
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     const expiresAt = new Date(Date.now() + EMAIL_VERIFY_TTL_MS);
-    await this.prisma.emailVerificationCode.deleteMany({
-      where: { userId: user.id },
-    });
-    const issued = await this.prisma.emailVerificationCode.create({
-      data: {
-        userId: user.id,
-        codeHash: this.hashToken(`email-verify:${user.id}:${code}`),
-        expiresAt,
-      },
-    });
-    noteEntity("authCode", issued?.id, "target");
+    const saveCode = async (
+      tx: Pick<Prisma.TransactionClient, "emailVerificationCode">,
+    ) => {
+      await tx.emailVerificationCode.deleteMany({ where: { userId: user.id } });
+      return tx.emailVerificationCode.create({
+        data: {
+          userId: user.id,
+          codeHash: this.hashToken(`email-verify:${user.id}:${code}`),
+          expiresAt,
+        },
+      });
+    };
+    const issued = this.emailFirstRegistration
+      ? await this.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+          const current = await tx.user.findUnique({ where: { id: user.id } });
+          if (
+            !current ||
+            current.disabledAt !== null ||
+            current.emailVerifiedAt !== null ||
+            current.passwordHash !== user.passwordHash ||
+            current.email !== user.email
+          ) {
+            throw new BadRequestException("No pending email verification");
+          }
+          const recent = await tx.emailVerificationCode.findFirst({
+            where: {
+              userId: user.id,
+              createdAt: {
+                gt: new Date(Date.now() - REGISTRATION_RESEND_INTERVAL_MS),
+              },
+            },
+            orderBy: { createdAt: "desc" },
+          });
+          if (recent) return { code: null, record: recent };
+          return { code, record: await saveCode(tx) };
+        })
+      : { code, record: await saveCode(this.prisma) };
+    if (issued.code === null) return { expiresAt: issued.record.expiresAt };
+    noteEntity("authCode", issued.record?.id, "target");
     noteFacts({ phase: "issued", channel: "email" });
-    const message = await this.emailTemplates.verificationEmail(
-      code,
-      EMAIL_VERIFY_TTL_MS / 60_000,
-      locale,
-    );
-    // TASK-67: queued, not sent inline (best-effort from the caller's view).
-    await this.mailQueue.enqueue({ to: user.email, ...message });
-    return { code, expiresAt };
+    const delivery = this.emailTemplates
+      .verificationEmail(issued.code, EMAIL_VERIFY_TTL_MS / 60_000, locale)
+      .then((message) =>
+        this.mailQueue.enqueue({ to: user.email, ...message }),
+      );
+    if (this.emailFirstRegistration) {
+      // The in-process queue may wait on SMTP. Do not expose delivery timing on the public flow.
+      void delivery.catch(() =>
+        this.logger.warn({ event: "verification_email_failed" }),
+      );
+    } else {
+      await delivery;
+    }
+    return { expiresAt };
   }
 
   /**

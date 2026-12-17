@@ -12,6 +12,10 @@ import { HotPathCacheService } from "@/common/hot-path-cache.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { env } from "@/config/env";
 
+type FeatureFlagReader = {
+  featureFlag: Pick<Prisma.TransactionClient["featureFlag"], "findUnique">;
+};
+
 /**
  * Behaviour feature flags (TASK-61). One row per key (`FeatureFlag`) carries
  * the global switch plus an optional per-user override map; the seed value
@@ -44,8 +48,11 @@ export class FeatureFlagsService {
   async isEnabled(
     key: FeatureFlagKey,
     userId?: string | null,
+    tx?: FeatureFlagReader,
   ): Promise<boolean> {
-    const row = await this.cachedFlagRow(key);
+    const row = tx
+      ? await tx.featureFlag.findUnique({ where: { key } })
+      : await this.cachedFlagRow(key);
     if (userId && row?.perUser && typeof row.perUser === "object") {
       const overrides = row.perUser as Record<string, boolean>;
       if (Object.prototype.hasOwnProperty.call(overrides, userId)) {
@@ -79,8 +86,9 @@ export class FeatureFlagsService {
   async assertEnabled(
     key: FeatureFlagKey,
     userId?: string | null,
+    tx?: FeatureFlagReader,
   ): Promise<void> {
-    if (!(await this.isEnabled(key, userId))) {
+    if (!(await this.isEnabled(key, userId, tx))) {
       throw new ForbiddenException("This feature is disabled");
     }
   }
