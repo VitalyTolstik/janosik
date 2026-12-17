@@ -97,6 +97,7 @@ export function BoardMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const shortcutsFromMenu = useRef(false);
   const searchFromMenu = useRef(false);
+  const boardActionFromMenu = useRef<string | null>(null);
   const peopleFromMenu = useRef<PeopleDialog | null>(null);
   const { openPanel } = useWorkspacePanel();
 
@@ -126,6 +127,7 @@ export function BoardMenu({
     openDataRef,
     () => () => {
       // Present the existing Data rows directly in the Board menu for this entry.
+      boardActionFromMenu.current = null;
       setDataOnly(true);
       setMenuOpen(true);
       onMenuOpenChange(true);
@@ -138,7 +140,10 @@ export function BoardMenu({
       <DropdownMenu
         open={menuOpen}
         onOpenChange={(open) => {
-          if (open) setDataOnly(false);
+          if (open) {
+            boardActionFromMenu.current = null;
+            setDataOnly(false);
+          }
           setMenuOpen(open);
           onMenuOpenChange(open);
         }}
@@ -180,6 +185,14 @@ export function BoardMenu({
           // so the last rows stay reachable.
           className="w-60 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
           onCloseAutoFocus={(event) => {
+            const actionLocationKey = boardActionFromMenu.current;
+            boardActionFromMenu.current = null;
+            if (actionLocationKey === location.key && boardAction) {
+              // Release the menu focus scope before opening the routed panel.
+              event.preventDefault();
+              boardAction.open();
+              return;
+            }
             const peopleDialog = peopleFromMenu.current;
             if (peopleDialog !== null) {
               peopleFromMenu.current = null;
@@ -212,7 +225,12 @@ export function BoardMenu({
             </DropdownMenuItem>
           ) : null}
           {boardAction && !dataOnly ? (
-            <DropdownMenuItem className="min-h-11" onSelect={boardAction.open}>
+            <DropdownMenuItem
+              className="min-h-11"
+              onSelect={() => {
+                boardActionFromMenu.current = location.key;
+              }}
+            >
               {boardAction.icon}
               {boardAction.label}
             </DropdownMenuItem>
