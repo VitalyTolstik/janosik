@@ -1,11 +1,12 @@
 import { noteEntity, noteFacts } from "@/common/journal-entities";
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
 import type { AuthUser } from "@/auth/auth.types";
 import { toAuthUser } from "@/auth/auth-user.mapper";
@@ -25,6 +26,8 @@ import type { TemporaryUpload } from "@/attachments/upload-storage";
 import { LIMITS } from "@janosik/shared";
 import type { UpdateProfileDto } from "./dto/update-profile.dto";
 
+const PROFILE_UPDATE_MAX_ATTEMPTS = 3;
+
 /** Account self-service (TASK-36.1): profile. */
 @Injectable()
 export class UsersService {
@@ -41,45 +44,60 @@ export class UsersService {
     userId: string,
     dto: UpdateProfileDto,
   ): Promise<AuthUser> {
-    const data: Prisma.UserUpdateInput = {};
-    if (dto.displayName !== undefined) {
-      data.displayName = dto.displayName;
-    }
-    if (dto.avatarColor !== undefined) {
-      data.avatarColor = dto.avatarColor;
-    }
-    // `@IsOptional` lets `null` through; Prisma would then reject the column
-    // as a non-boolean (TASK-156). Only a real boolean is a preference.
-    if (typeof dto.notifyDigest === "boolean") {
-      data.notifyDigest = dto.notifyDigest;
-    }
-    if (typeof dto.notifyAttention === "boolean") {
-      data.notifyAttention = dto.notifyAttention;
-    }
-    if (typeof dto.notifyMentions === "boolean") {
-      data.notifyMentions = dto.notifyMentions;
-    }
-    // `@IsOptional` lets `null` through; the column accepts it, meaning "not
-    // chosen yet" (the client re-adopts the current UI language).
-    if (dto.locale !== undefined) {
-      data.locale = dto.locale;
-    }
-    const user = await this.prisma.user.update({ where: { id: userId }, data });
+    const account = { id: userId, disabledAt: null };
+    const { user, changes } = await this.prisma.$transaction(async (tx) => {
+      for (let attempt = 0; attempt < PROFILE_UPDATE_MAX_ATTEMPTS; attempt++) {
+        const current = await tx.user.findUnique({ where: account });
+        if (!current) throw new NotFoundException();
+
+        const where: Prisma.UserWhereInput = { ...account };
+        const data: Prisma.UserUpdateManyMutationInput = {};
+        for (const key of ["displayName", "avatarColor", "locale"] as const) {
+          if (dto[key] === undefined) continue;
+          where[key] = current[key];
+          if (dto[key] !== current[key]) data[key] = dto[key];
+        }
+        for (const key of [
+          "notifyDigest",
+          "notifyAttention",
+          "notifyMentions",
+        ] as const) {
+          // @IsOptional also accepts null, which cannot clear a boolean.
+          if (typeof dto[key] !== "boolean") continue;
+          where[key] = current[key];
+          if (dto[key] !== current[key]) data[key] = dto[key];
+        }
+        if (!Object.keys(data).length) return { user: current, changes: null };
+
+        // Compare every requested field, even those that already matched.
+        // Recompute the patch if a concurrent writer won before the update.
+        const [updated] = await tx.user.updateManyAndReturn({ where, data });
+        if (!updated) continue;
+        await this.policy?.direct(tx, {
+          operation: "profile.update",
+          actorId: userId,
+        });
+        return { user: updated, changes: data };
+      }
+      throw new ConflictException(
+        "The profile changed during this update. Refresh and try again.",
+      );
+    });
+    const fresh = toAuthUser(user);
+    if (!changes) return fresh;
+    const profileChanged =
+      changes.avatarColor !== undefined || changes.displayName !== undefined;
     noteFacts({
       change: "updated",
       changedFields: [
-        ...(dto.avatarColor !== undefined || dto.displayName !== undefined
-          ? ["profile" as const]
-          : []),
-        ...(dto.locale !== undefined ? ["language" as const] : []),
-        ...(Object.keys(data).some((key) => key.startsWith("notify"))
+        ...(profileChanged ? ["profile" as const] : []),
+        ...(changes.locale !== undefined ? ["language" as const] : []),
+        ...(Object.keys(changes).some((key) => key.startsWith("notify"))
           ? ["notifications" as const]
           : []),
       ],
     });
-    const fresh = toAuthUser(user);
-    if (dto.displayName !== undefined || dto.avatarColor !== undefined)
-      await this.announceProfile(userId, fresh);
+    if (profileChanged) await this.announceProfile(userId, fresh);
     return fresh;
   }
 

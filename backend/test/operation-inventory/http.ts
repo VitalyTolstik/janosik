@@ -175,10 +175,18 @@ export const httpReviews = [
       PATCH,
       operation(
         "UsersService",
-        "Profile and avatar storage",
-        "Replace only the current object. Recover obsolete files.",
+        "Profile and preferences",
+        "Admit one change per effective update in the user transaction.",
       ),
       "updateProfile",
+    ],
+    [
+      PATCH,
+      operation(
+        "UsersService",
+        "Avatar storage",
+        "Replace only the current object. Recover obsolete files.",
+      ),
       "uploadAvatar",
     ],
     [
@@ -260,7 +268,7 @@ export const httpReviews = [
       operation(
         "BoardsService",
         "Agent policy and board events",
-        "Require current policy version.",
+        "Require the current version and admit changes to the stored policy.",
       ),
       "updateAgentPolicy",
     ],

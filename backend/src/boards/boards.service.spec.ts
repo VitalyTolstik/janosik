@@ -1,6 +1,7 @@
 import { ConflictException, HttpException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { AuthConfigResponse } from "@janosik/shared";
+import { DEFAULT_BOARD_AGENT_POLICY } from "@janosik/shared";
 import { CommandsService } from "@/commands/commands.service";
 import { translateException } from "@/common/api-error";
 import type { PrismaService } from "@/common/prisma/prisma.service";
@@ -10,6 +11,139 @@ import {
 } from "@/common/rollback-certainty";
 import { invitationMailId } from "@/invitations/invitation-mail";
 import { BoardsService } from "./boards.service";
+
+describe("BoardsService.updateAgentPolicy", () => {
+  const defaults = DEFAULT_BOARD_AGENT_POLICY;
+  const custom = { ...defaults, maxCardsPerRun: 3 };
+
+  function setup(agentPolicy: unknown, hosted = true) {
+    const tx = {
+      board: {
+        findFirst: jest.fn().mockResolvedValue({
+          agentPolicy,
+          agentPolicyVersion: 4,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      activity: { create: jest.fn() },
+    };
+    const run = (_boardId: string, fn: (tx: unknown) => Promise<unknown>) =>
+      rollbackOnThrow(() => fn(tx));
+    const direct = jest.fn();
+    const record = jest.fn();
+    const read = jest.fn().mockResolvedValue({
+      agentPolicy: null,
+      agentPolicyVersion: 5,
+      agentsPausedAt: null,
+    });
+    const service = new BoardsService(
+      {
+        board: { findFirst: read },
+        activity: { findFirst: jest.fn().mockResolvedValue(null) },
+      } as never,
+      { run } as never,
+      {} as never,
+      {} as never,
+      { record } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      hosted ? ({ direct } as never) : undefined,
+    );
+    const update = (policy: unknown, version = 4) =>
+      service.updateAgentPolicy("b1", "u1", { policy, version });
+    return { update, tx, direct, record, read };
+  }
+
+  it("allows a self-hosted reset without a policy gate", async () => {
+    const { update, tx, record } = setup(custom, false);
+    await expect(update(null)).resolves.toMatchObject({
+      version: 5,
+      policy: null,
+    });
+    expect(tx.activity.create).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["explicit defaults", null, defaults],
+    ["reset", defaults, null],
+    ["changed limit", defaults, custom],
+    ["changed actions", custom, { ...custom, requireApprovalFor: [] }],
+    ["reset of malformed data", {}, null],
+  ] as const)(
+    "checks %s once after the versioned write",
+    async (_, before, after) => {
+      const { update, tx, direct, record } = setup(before);
+      await update(after);
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(direct).toHaveBeenCalledWith(tx, {
+        operation: "board.agent-policy.update",
+        actorId: "u1",
+        boardId: "b1",
+        apiTokenId: null,
+      });
+      expect(tx.activity.create).toHaveBeenCalledTimes(1);
+      expect(record).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["absent policy", null, null],
+    ["identical policy", custom, { ...custom }],
+    [
+      "reordered actions",
+      custom,
+      {
+        ...custom,
+        requireApprovalFor: [...custom.requireApprovalFor].reverse(),
+      },
+    ],
+  ] as const)(
+    "retains versioning and audit without charging for %s",
+    async (_, before, after) => {
+      const { update, tx, direct, record } = setup(before);
+      await update(after);
+      expect(direct).not.toHaveBeenCalled();
+      expect(tx.board.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            agentPolicyVersion: { increment: 1 },
+          }),
+        }),
+      );
+      expect(tx.activity.create).toHaveBeenCalledTimes(1);
+      expect(record).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([3, 4])(
+    "skips admission on a version conflict with %i",
+    async (version) => {
+      const { update, tx, direct, record } = setup(defaults);
+      tx.board.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(update(custom, version)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(tx.board.updateMany).toHaveBeenCalledTimes(version === 4 ? 1 : 0);
+      expect(direct).not.toHaveBeenCalled();
+      expect(tx.activity.create).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rolls back a denied change before activity or audit", async () => {
+    const { update, tx, direct, record, read } = setup(defaults);
+    const denial = new HttpException("Policy declined", 429);
+    direct.mockRejectedValueOnce(denial);
+    await expect(update(custom)).rejects.toBe(denial);
+    expect(isGuaranteedRollback(denial)).toBe(true);
+    expect(tx.board.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.activity.create).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+});
 
 /** TASK-101: the board list must not run a per-board card count. */
 describe("BoardsService.listBoards", () => {
