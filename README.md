@@ -525,6 +525,12 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full guide — dev setup, the g
 
 ## License
 
+The self-hosted Docker image uses [FFmpeg from Debian Bookworm](https://packages.debian.org/bookworm/ffmpeg).
+To identify the corresponding source version for an image, run
+`docker run --rm --entrypoint dpkg-query IMAGE -W -f='${source:Version}' ffmpeg`.
+Download that version from the [Debian FFmpeg source archive](https://snapshot.debian.org/package/ffmpeg/).
+The image includes Debian’s FFmpeg copyright and license information under `/usr/share/doc/ffmpeg/`.
+
 [AGPL-3.0](./LICENSE) © 2026 Vitali Toustsik
 
 You may use, self-host, fork and modify the code, including commercially. See

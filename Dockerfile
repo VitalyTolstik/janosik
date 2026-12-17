@@ -52,7 +52,12 @@ RUN UI_BASE=/app/ npm run build -w ui
 # never become a distributed image layer. Carry the generated Prisma client.
 FROM dependencies AS runtime-dependencies
 COPY --from=backend-build /app/node_modules/.prisma ./node_modules/.prisma
-RUN npm prune --omit=dev && mkdir -p backend/node_modules
+# Ship Debian's FFmpeg instead of the binary fetched by the npm installer.
+RUN npm prune --omit=dev \
+  && rm -f node_modules/ffmpeg-static/ffmpeg \
+      node_modules/ffmpeg-static/ffmpeg.LICENSE \
+      node_modules/ffmpeg-static/ffmpeg.README \
+  && mkdir -p backend/node_modules
 
 # -------------------------------------------------------------- runtime ----
 FROM debian:bookworm-slim AS runtime
@@ -62,11 +67,11 @@ ENV NODE_ENV=production
 # once). Overridable at run time with `NODE_OPTIONS` in `.env`.
 ENV NODE_OPTIONS=--max-old-space-size=1024
 # Prisma needs openssl at runtime; ca-certificates for outbound TLS (SMTP,
-# OAuth). ffmpeg-static ships its own binary, so no system ffmpeg is needed.
+# OAuth). Install FFmpeg from Debian for both target architectures.
 # Keep the Node ABI and uid/gid of the build image without shipping npm or Yarn.
 RUN apt-get -o APT::Update::Error-Mode=any update \
   && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
-  && apt-get install -y --no-install-recommends libstdc++6 openssl ca-certificates \
+  && apt-get install -y --no-install-recommends libstdc++6 openssl ca-certificates ffmpeg \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 1000 node \
   && useradd --uid 1000 --gid node --create-home --shell /bin/bash node
@@ -109,6 +114,7 @@ RUN chmod 0755 ./docker-entrypoint.sh \
   && chown node:node /data/uploads /data/journal
 
 # Serve the built SPA from the API process; store blobs on a volume.
+ENV FFMPEG_BIN=/usr/bin/ffmpeg
 ENV STATIC_DIR=/app/public
 ENV UI_BASE=/app/
 ENV UPLOAD_DIR=/data/uploads
