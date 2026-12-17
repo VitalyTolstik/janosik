@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { DbValue, SqlPort } from "@janosik/sdk";
+import type { DbValue, QuotaAuditFact, SqlPort } from "@janosik/sdk";
 
 const statements = new Set(["SELECT", "INSERT", "UPDATE", "DELETE", "WITH"]);
 
@@ -7,6 +7,7 @@ const statements = new Set(["SELECT", "INSERT", "UPDATE", "DELETE", "WITH"]);
 export async function withSqlPort<T>(
   tx: Prisma.TransactionClient,
   use: (port: SqlPort) => Promise<T>,
+  recordQuotaAudit?: (fact: QuotaAuditFact) => void,
 ): Promise<T> {
   let active = true;
   const port: SqlPort = {
@@ -22,6 +23,11 @@ export async function withSqlPort<T>(
       }
       return tx.$queryRaw<Row[]>(parts, ...values);
     },
+    ...(recordQuotaAudit && {
+      recordQuotaAudit(fact: QuotaAuditFact) {
+        if (active) recordQuotaAudit(fact);
+      },
+    }),
   };
   try {
     return await use(port);

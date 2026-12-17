@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { hash } from "argon2";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import type {
+  BatchAdmission,
   BoardCreation,
   BoardUsage,
   Decision,
+  QuotaAuditFact,
   SqlPort,
   ValidatedCommand,
   ValidatedIntent,
@@ -14,8 +18,11 @@ import type {
 import { AdminService } from "@/admin/admin.service";
 import { AppModule } from "@/app.module";
 import { ApprovalsService } from "@/approvals/approvals.service";
+import { CommandsService } from "@/commands/commands.service";
 import { setupApp } from "@/common/app-setup";
+import { JournalHistoryService } from "@/common/journal-history.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { currentRequestId, withinWorker } from "@/common/request-context";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
@@ -32,6 +39,29 @@ class Probe extends CommandAdmissions implements WritePolicy {
   cardCap?: number;
   itemCap?: number;
   unavailable = false;
+  quotaAudit?: "observe" | "enforce";
+  quotaAttempt = 0;
+  quotaBarrier?: () => Promise<void>;
+
+  override async admitBatch(
+    port: SqlPort,
+    _intent: BatchAdmission,
+  ): Promise<Decision> {
+    if (this.quotaAudit === "observe") {
+      const fact: QuotaAuditFact = {
+        version: 1,
+        revision: ++this.quotaAttempt,
+        metric: "cards",
+        scope: "board",
+        decision: "observed",
+        before: 0,
+        limit: 1,
+      };
+      port.recordQuotaAudit?.(fact);
+      port.recordQuotaAudit?.(fact);
+    }
+    return { kind: "allow" };
+  }
 
   async provision(): Promise<Decision> {
     return { kind: "allow" };
@@ -64,6 +94,25 @@ class Probe extends CommandAdmissions implements WritePolicy {
       WHERE "boardId" = ${intent.boardId} RETURNING "boardId"`;
     expect(rows).toEqual([{ boardId: intent.boardId }]);
     this.intents.push(intent);
+    if (this.quotaBarrier) await this.quotaBarrier();
+    else if (this.quotaAudit === "observe" && this.quotaAttempt === 1)
+      throw Object.assign(new Error("Retry this test transaction"), {
+        code: "P2034",
+      });
+    if (this.quotaAudit === "enforce") {
+      const fact = {
+        version: 1,
+        revision: 3,
+        metric: "cards",
+        scope: "board",
+        decision: "blocked",
+        before: intent.before.cards,
+        after: intent.after.cards,
+        limit: 1,
+        internal: "test-only policy data",
+      } as const;
+      port.recordQuotaAudit?.(fact);
+    }
     if (this.refusal) return this.refusal;
     if (this.unavailable) throw new Error("Policy test failure");
     if (
@@ -131,6 +180,9 @@ beforeEach(() => {
   policy.itemCap = undefined;
   policy.unavailable = false;
   policy.intents.length = 0;
+  policy.quotaAudit = undefined;
+  policy.quotaAttempt = 0;
+  policy.quotaBarrier = undefined;
   policy.denyCreation = false;
   policy.creations.length = 0;
 });
@@ -186,6 +238,238 @@ async function setup() {
     ownerId,
   };
 }
+
+it("journals the final quota check and a rolled-back refusal by support code for the master only", async () => {
+  const { api, boardId, endpoint, policy, prisma, send } = await setup();
+  const columnId = randomUUID();
+  await send({ type: "ADD_COLUMN", newColumnId: columnId, title: "Work" });
+  const add = (cardId: string) =>
+    api
+      .post(endpoint)
+      .set(auth)
+      .send({
+        commandId: randomUUID(),
+        action: {
+          boardId,
+          at: Date.now(),
+          type: "ADD_CARD",
+          columnId,
+          newCardId: cardId,
+          title: "Private card contents",
+        },
+      });
+
+  policy.quotaAudit = "observe";
+  const addedCard = randomUUID();
+  const observed = await add(addedCard).expect(200);
+  expect(policy.quotaAttempt).toBe(2);
+  expect(await prisma.card.count({ where: { id: addedCard } })).toBe(1);
+
+  policy.quotaAudit = "enforce";
+  policy.refusal = { kind: "deny", code: "limit_exceeded" };
+  const deniedCard = randomUUID();
+  const refused = await add(deniedCard).expect(409);
+  expect(refused.body).toMatchObject({ code: "limit_exceeded" });
+  expect(refused.body).not.toHaveProperty("quotaAudits");
+  expect(await prisma.card.count({ where: { id: deniedCard } })).toBe(0);
+
+  const email = "quota-audit-operator@example.test";
+  const password = "test quota history password";
+  await prisma.adminUser.create({
+    data: { email, passwordHash: await hash(password), role: "OPERATOR" },
+  });
+  const login = await api
+    .post("/api/v1/admin/auth/login")
+    .send({ email, password })
+    .expect(200);
+  const audit = (requestId: string, authorization: string) =>
+    api
+      .get("/api/v1/admin/observability/logs/history")
+      .set("Authorization", authorization)
+      .query({ kind: "request", value: requestId });
+  await app.get(JournalHistoryService).flush();
+  const observedId = observed.headers["x-request-id"];
+  const refusedId = refused.headers["x-request-id"];
+  await audit(refusedId, auth.Authorization).expect(401);
+  const master = `Bearer ${login.body.accessToken}`;
+  const success = await audit(observedId, master).expect(200);
+  expect(success.body.records).toEqual([
+    expect.objectContaining({
+      outcome: "changed",
+      requestId: observedId,
+      status: 200,
+      quotaAudits: [
+        {
+          version: 1,
+          revision: 2,
+          metric: "cards",
+          scope: "board",
+          decision: "observed",
+          before: 0,
+          limit: 1,
+        },
+      ],
+    }),
+  ]);
+  const denied = await audit(refusedId, master).expect(200);
+  expect(denied.body.records).toEqual([
+    expect.objectContaining({
+      outcome: "failed",
+      requestId: refusedId,
+      code: "limit_exceeded",
+      status: 409,
+      quotaAudits: [
+        {
+          version: 1,
+          revision: 3,
+          metric: "cards",
+          scope: "board",
+          decision: "blocked",
+          before: 1,
+          after: 2,
+          limit: 1,
+        },
+      ],
+    }),
+  ]);
+});
+
+it("keeps quota facts on the same HTTP attempt when the transaction commits after disconnect", async () => {
+  const { api, boardId, endpoint, policy, prisma, send } = await setup();
+  const columnId = randomUUID();
+  const cardId = randomUUID();
+  await send({ type: "ADD_COLUMN", newColumnId: columnId, title: "Work" });
+
+  let release!: () => void;
+  let entered!: (requestId: string) => void;
+  const barrier = new Promise<void>((resolve) => (release = resolve));
+  const enteredCheck = new Promise<string>((resolve) => (entered = resolve));
+  policy.quotaAudit = "observe";
+  policy.quotaBarrier = () => {
+    entered(currentRequestId()!);
+    return barrier;
+  };
+  const pending = api
+    .post(endpoint)
+    .set(auth)
+    .send({
+      commandId: randomUUID(),
+      action: {
+        boardId,
+        at: Date.now(),
+        type: "ADD_CARD",
+        columnId,
+        newCardId: cardId,
+        title: "Late commit",
+      },
+    });
+  pending.end(() => undefined);
+  const requestId = await enteredCheck;
+  const attempts = () =>
+    prisma.journalAttempt.findMany({ where: { requestId } });
+  async function recorded(
+    match: (row: Awaited<ReturnType<typeof attempts>>[number]) => boolean,
+  ) {
+    for (let retry = 0; retry < 100; retry++) {
+      const rows = await attempts();
+      const row = rows.find(match);
+      if (row) return row;
+      await sleep(20);
+    }
+    throw new Error("Quota audit did not reach the existing HTTP attempt");
+  }
+  pending.abort();
+  try {
+    const disconnected = await recorded(
+      (row) => row.code === "client_disconnected",
+    );
+    expect(disconnected.quotaAudits).toBeNull();
+    release();
+    const committed = await recorded((row) => Array.isArray(row.quotaAudits));
+    expect(committed.attempt).toBe(disconnected.attempt);
+    expect(committed.quotaAudits).toEqual([
+      expect.objectContaining({
+        metric: "cards",
+        revision: 1,
+        decision: "observed",
+      }),
+    ]);
+    expect(await attempts()).toHaveLength(1);
+    expect(await prisma.card.count({ where: { id: cardId } })).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+it("preserves quota outcomes on existing background command attempts", async () => {
+  const { boardId, ownerId, policy, prisma, send } = await setup();
+  const columnId = randomUUID();
+  await send({ type: "ADD_COLUMN", newColumnId: columnId, title: "Work" });
+  const commands = app.get(CommandsService);
+  async function add(attempt: string, workerId: string) {
+    return withinWorker(
+      workerId,
+      attempt,
+      () =>
+        commands.apply(boardId, ownerId, {
+          commandId: randomUUID(),
+          action: {
+            boardId,
+            at: Date.now(),
+            type: "ADD_CARD",
+            columnId,
+            newCardId: randomUUID(),
+            title: "Worker card",
+          },
+        }),
+      {
+        event: "demo.command",
+        actor(links) {
+          links.add("user", ownerId, "actor", boardId);
+          return "agent";
+        },
+      },
+    );
+  }
+  const workerId = randomUUID();
+  const committed = randomUUID();
+  const denied = randomUUID();
+  policy.quotaAudit = "observe";
+  await add(committed, workerId);
+
+  policy.quotaAudit = "enforce";
+  policy.refusal = { kind: "deny", code: "limit_exceeded" };
+  await expect(add(denied, workerId)).rejects.toMatchObject({
+    quotaStatus: 409,
+  });
+  await app.get(JournalHistoryService).flush();
+  const rows = await prisma.journalAttempt.findMany({
+    where: { requestId: workerId },
+  });
+  expect(rows).toHaveLength(2);
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        attempt: committed,
+        event: "demo.command",
+        outcome: "changed",
+        quotaAudits: [
+          expect.objectContaining({ decision: "observed", revision: 2 }),
+        ],
+      }),
+      expect.objectContaining({
+        attempt: denied,
+        event: "demo.command",
+        outcome: "failed",
+        code: "limit_exceeded",
+        status: 409,
+        quotaAudits: [
+          expect.objectContaining({ decision: "blocked", revision: 3 }),
+        ],
+      }),
+    ]),
+  );
+});
 
 const emptyUsage: BoardUsage = {
   cards: 0,

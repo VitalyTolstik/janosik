@@ -1394,6 +1394,7 @@ model JournalAttempt {
   schemaVersion Int @default(1)
   queued JournalDelivery?
   steps Json?
+  quotaAudits Json?
   parentRequestId String? @db.VarChar(128)
   clientPair String? @db.VarChar(64)
 

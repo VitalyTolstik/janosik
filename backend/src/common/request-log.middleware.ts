@@ -9,7 +9,8 @@ import {
   setReturnedLinks,
 } from "./journal-entities";
 import { enrichRequest, pageFacts } from "./journal-http-facts";
-import { currentJournalCapture } from "./request-context";
+import { appendQuotaAuditFact } from "@janosik/shared";
+import { currentJournalCapture, currentQuotaAudit } from "./request-context";
 import {
   buildRequestLogEntry,
   requestActor,
@@ -38,6 +39,7 @@ export class RequestLogMiddleware implements NestMiddleware {
     const startedAt = Date.now();
     const key = requestKey();
     const capture = currentJournalCapture();
+    const quotaAudit = currentQuotaAudit();
     if (capture) {
       const req = request as LoggedRequest;
       capture.actor = (links, boardId) =>
@@ -60,6 +62,15 @@ export class RequestLogMiddleware implements NestMiddleware {
       return sendJson.call(response, body);
     };
     const persist = (entry: RequestLogEntry) => {
+      if (quotaAudit) {
+        quotaAudit.responseFinished = true;
+        if (quotaAudit.facts.length > 0) {
+          const audits = [...(entry.quotaAudits ?? [])];
+          for (const fact of quotaAudit.facts)
+            appendQuotaAuditFact(audits, fact);
+          entry.quotaAudits = audits;
+        }
+      }
       const links = requestLinks(
         request as LoggedRequest,
         entry,

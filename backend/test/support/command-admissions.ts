@@ -17,6 +17,7 @@ export class CommandAdmissions implements Pick<
     provisioning: 2,
     directOperations: 7,
     policyErrors: 1,
+    policyAudits: 1,
   } as const;
 
   async admitExecution(

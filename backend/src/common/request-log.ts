@@ -4,13 +4,18 @@ import { Injectable, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { AgentSessionContext, AuthPrincipal } from "@/auth/auth-principal";
 import { isJournalTransfer, journalOperation } from "./journal-operation";
-import { isJournalRoute, type JournalContext } from "@janosik/shared";
+import {
+  isJournalRoute,
+  type JournalContext,
+  type QuotaAuditFact,
+} from "@janosik/shared";
 import { journalObjectId } from "./card-lookup-miss";
 import { JournalService } from "./journal.service";
 import { env } from "@/config/env";
 import type {
   BackpressureKind,
   OperationKind,
+  QuotaPolicyStatus,
   RequestActorType,
 } from "./traffic.service";
 import { readBackpressure, TrafficService } from "./traffic.service";
@@ -42,6 +47,8 @@ export interface RequestLogEntry {
   journalEvent?: string;
   journalOwner?: string;
   steps?: import("@janosik/shared").JournalStep[];
+  quotaAudits?: readonly QuotaAuditFact[];
+  quotaStatus?: QuotaPolicyStatus;
   upstreamRequestId?: string;
   release?: string;
   journalLevel?: "info" | "warn" | "error";
@@ -75,6 +82,8 @@ type ResponseDiagnostics = {
   action?: string;
   code?: string;
   journalLevel?: RequestLogEntry["journalLevel"];
+  quotaAudits?: readonly QuotaAuditFact[];
+  quotaStatus?: QuotaPolicyStatus;
 };
 
 const responseDiagnostics = new WeakMap<object, ResponseDiagnostics>();
@@ -359,9 +368,9 @@ export function buildRequestLogEntry(
     };
   }
   if (request.rateLimited === true) entry.rateLimited = true;
-  // A 429 is always a rate-limit refusal, including the global throttler,
-  // which throws before the agent interceptor can set the flag.
-  if (status === 429) entry.rateLimited = true;
+  // The global throttler throws before the agent interceptor can set this flag.
+  // Plan quota refusals have a dedicated counter.
+  if (status === 429 && entry.quotaStatus !== 429) entry.rateLimited = true;
   const backpressure = readBackpressure(response);
   if (backpressure !== undefined) entry.backpressure = backpressure;
   return entry;
@@ -369,7 +378,11 @@ export function buildRequestLogEntry(
 
 /** JSON line for the process log; `undefined` fields disappear. */
 export function toRequestLogLine(entry: RequestLogEntry): string {
-  return JSON.stringify(entry.status ? entry : { ...entry, status: undefined });
+  return JSON.stringify({
+    ...entry,
+    status: entry.status || undefined,
+    quotaAudits: undefined,
+  });
 }
 
 /**
@@ -418,6 +431,8 @@ export class RequestLogService {
         ...(entry.operation !== undefined
           ? { operation: entry.operation }
           : {}),
+        quotaAudits: entry.quotaAudits,
+        quotaStatus: entry.quotaStatus,
       });
     }
     const event =

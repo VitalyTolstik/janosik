@@ -438,6 +438,7 @@ export interface JournalStep {
 }
 export interface JournalHistoryRecord extends JournalRecord {
   steps?: JournalStep[];
+  quotaAudits?: import("./quota").QuotaAuditFact[];
   outcome:
     | "changed"
     | "read"

@@ -5,4 +5,5 @@ export const capabilities = Object.freeze({
   provisioning: 2,
   directOperations: 7,
   policyErrors: 1,
+  policyAudits: 1,
 } as const);

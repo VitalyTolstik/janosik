@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type {
   AdminTrafficDto,
   AdminTrafficTelemetryDto,
+  QuotaAuditFact,
 } from "@janosik/shared";
 import { throttleLimit } from "@/config/throttle";
 import type { RateLimitScope } from "./rate-limit";
@@ -49,6 +50,8 @@ export type OperationKind =
   | "run_applied"
   | "run_reverted";
 
+export type QuotaPolicyStatus = 403 | 409 | 413 | 429 | 503;
+
 /**
  * One completed request, as produced by the request-log middleware and
  * consumed by the ops metrics. This is the reusable seam the task asks for:
@@ -73,6 +76,8 @@ export interface RequestSample {
   /** TASK-200.2: a held ready/work poll; do not count the hold as latency. */
   longPoll?: boolean;
   operation?: OperationKind;
+  quotaAudits?: readonly QuotaAuditFact[];
+  quotaStatus?: QuotaPolicyStatus;
 }
 
 interface RollingCounter {
@@ -132,7 +137,7 @@ export class TrafficService {
     // can carry a budget header and later fail with `503 board_write_timeout`,
     // so only the explicit envelope flag counts as backpressure.
     const rateLimited =
-      sample.status === 429 ||
+      (sample.status === 429 && sample.quotaStatus !== 429) ||
       (sample.status === 503 && sample.rateLimited === true);
     const readBackpressure = sample.backpressure === "board_read";
     if (sample.status >= 500 && !rateLimited && !readBackpressure) {
@@ -150,6 +155,15 @@ export class TrafficService {
     }
     if (sample.operation !== undefined) {
       this.bumpLabel(`operation.${sample.operation}`, at);
+    }
+    if (sample.quotaStatus !== undefined) {
+      this.bumpLabel(`quota.http.${sample.quotaStatus}`, at);
+    }
+    if (sample.quotaAudits?.length) {
+      for (const decision of ["observed", "near", "exhausted"] as const) {
+        if (sample.quotaAudits.some((fact) => fact.decision === decision))
+          this.bumpLabel(`quota.${decision}`, at);
+      }
     }
     // A ready/work long-poll intentionally holds the connection; counting
     // that hold as API latency would hide the real read/write p95. The
@@ -185,6 +199,16 @@ export class TrafficService {
     const nowSec = Math.floor(at / 1000);
     const count = (key: string): number => this.labelledSnapshot(key, nowSec);
     const latency = this.latencySnapshot(at);
+    const quotaPolicy = {
+      observed: count("quota.observed"),
+      near: count("quota.near"),
+      exhausted: count("quota.exhausted"),
+      forbidden: count("quota.http.403"),
+      conflict: count("quota.http.409"),
+      fileTooLarge: count("quota.http.413"),
+      rateLimited: count("quota.http.429"),
+      unavailable: count("quota.http.503"),
+    };
     return {
       requests: {
         human: count("actor.human"),
@@ -210,6 +234,9 @@ export class TrafficService {
         runsApplied: count("operation.run_applied"),
         runsReverted: count("operation.run_reverted"),
       },
+      ...(Object.values(quotaPolicy).some((value) => value > 0) && {
+        quotaPolicy,
+      }),
       latencyMs: latency,
     };
   }

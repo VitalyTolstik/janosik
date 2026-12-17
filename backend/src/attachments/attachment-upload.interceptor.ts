@@ -171,6 +171,7 @@ export class AttachmentUploadInterceptor implements NestInterceptor {
           },
           413,
           sizeRule.quota,
+          sizeRule.audit ? [sizeRule.audit] : undefined,
         );
       }
       throw error;

@@ -12,6 +12,8 @@ import {
 import {
   JOURNAL_ENTITY_KINDS,
   JOURNAL_SOURCES,
+  MAX_QUOTA_AUDIT_FACTS,
+  readQuotaAuditFacts,
   supportRequestId,
   type JournalEntityKind,
   type JournalEntityRef,
@@ -32,7 +34,12 @@ import {
   responseDigest,
 } from "./journal-checkpoint";
 import { JournalDelivery } from "./journal-delivery";
-import { bindHistory, unbindHistory, type Reference } from "./journal-events";
+import {
+  bindHistory,
+  unbindHistory,
+  type QuotaAuditAttempt,
+  type Reference,
+} from "./journal-events";
 import { journalOperation } from "./journal-operation";
 import {
   journalFacts,
@@ -59,6 +66,29 @@ export function requestKey(): Key | undefined {
   return attempt && requestId
     ? { requestId, attempt, startedAt: new Date() }
     : undefined;
+}
+
+/** An HTTP finish and a late commit can reach the same attempt in either order. */
+function mergeQuotaAuditJson(
+  first: Prisma.Sql,
+  second: Prisma.Sql,
+): Prisma.Sql {
+  return Prisma.sql`
+    CASE
+      WHEN ${first} IS NULL THEN ${second}
+      WHEN ${second} IS NULL THEN ${first}
+      ELSE (
+        SELECT jsonb_agg(fact ORDER BY first_seen)
+        FROM (
+          SELECT fact, min(ordinal) AS first_seen
+          FROM jsonb_array_elements(${first} || ${second})
+            WITH ORDINALITY AS candidate(fact, ordinal)
+          GROUP BY fact
+          ORDER BY first_seen
+          LIMIT ${MAX_QUOTA_AUDIT_FACTS}
+        ) AS bounded
+      )
+    END`;
 }
 
 async function link(tx: Db, seq: bigint, links: JournalLinks) {
@@ -197,6 +227,7 @@ function scopedPrincipals(links: JournalRelation[]) {
 function dto(
   row: JournalAttempt & { links: JournalRelation[] },
 ): JournalHistoryRecord {
+  const quotaAudits = readQuotaAuditFacts(row.quotaAudits);
   const entities = scopedPrincipals(row.links)
     .slice(0, RELATED_LIMIT)
     .map(({ kind, ref, role, key, boardId }) => ({
@@ -208,6 +239,7 @@ function dto(
     }));
   return {
     id: row.seq.toString(),
+    ...(quotaAudits.length > 0 && { quotaAudits }),
     steps: Array.isArray(row.steps)
       ? (row.steps as unknown as JournalStep[]).map(
           ({
@@ -406,6 +438,46 @@ export class JournalHistoryService implements OnModuleDestroy {
     };
     this.finish(key, entry, links, undefined, input.level);
   }
+
+  quotaAudit(record: QuotaAuditAttempt): void {
+    const facts = readQuotaAuditFacts(record.facts);
+    if (facts.length === 0 && !record.refusal) return;
+    const { refusal } = record;
+    const status = refusal?.status ?? null;
+    const code = refusal?.code ?? null;
+    const auditJson = facts.length > 0 ? JSON.stringify(facts) : null;
+    const outcome = refusal
+      ? "failed"
+      : record.event === "http.pending"
+        ? "pending"
+        : "accepted";
+    const level = status === 503 ? "error" : refusal ? "warn" : "info";
+    const existing = Prisma.sql`current."quotaAudits"`;
+    const incoming = Prisma.sql`excluded."quotaAudits"`;
+    const audits = refusal
+      ? mergeQuotaAuditJson(incoming, existing)
+      : mergeQuotaAuditJson(existing, incoming);
+    void this.schedule(
+      record,
+      async () => {
+        await this.db.$executeRaw`
+        INSERT INTO "JournalAttempt" AS current
+          ("attempt","requestId","startedAt","event","status","code","outcome","level","quotaAudits")
+        VALUES (${record.attempt}::uuid,${record.requestId},${record.startedAt},${record.event},${status},${code},${outcome},${level},${auditJson}::jsonb)
+        ON CONFLICT ("attempt") DO UPDATE SET
+          "quotaAudits"=${audits},
+          "status"=COALESCE(excluded."status",current."status"),
+          "code"=COALESCE(excluded."code",current."code"),
+          "level"=CASE WHEN excluded."status" IS NULL THEN current."level" ELSE excluded."level" END,
+          "outcome"=CASE
+            WHEN excluded."status" IS NULL OR current."outcome" IN ('changed','replayed')
+              THEN current."outcome"
+            ELSE excluded."outcome"
+          END`;
+      },
+      refusal ? "quota_refusal" : `quota_commit_${facts.length}`,
+    );
+  }
   private schedule(key: Key, work: Work, phase = "finish") {
     const id = phase + key.attempt;
     const defer = () => {
@@ -525,18 +597,25 @@ export class JournalHistoryService implements OnModuleDestroy {
         })
       : null;
     const refs = JSON.stringify([...links.refs.values()]);
+    const audits = readQuotaAuditFacts(entry.quotaAudits);
+    const auditJson = audits.length === 0 ? null : JSON.stringify(audits);
+    const quotaAudits = mergeQuotaAuditJson(
+      Prisma.sql`excluded."quotaAudits"`,
+      Prisma.sql`"JournalAttempt"."quotaAudits"`,
+    );
     return this.schedule(key, async () => {
       await started;
       // The final event, its relations and the pending technical detail are
       // committed together. A retried finish cannot resurrect a sent detail.
       await this.db.$executeRaw`
           WITH finished AS (
-          INSERT INTO "JournalAttempt" ("attempt","requestId","startedAt","method","route","actor","event","status","durationMs","level","code","outcome","delivery","parentRequestId","clientPair","steps")
-          VALUES (${key.attempt}::uuid,${key.requestId},${key.startedAt},${entry.context?.method ?? null},${entry.context?.route ?? null},${entry.actorType},${event},${status},${Math.min(Math.round(entry.durationMs), 2147483647)},${level},${code},${outcome},${queued ? "pending" : "disabled"},${parent},${pair},${entry.steps?.length ? JSON.stringify(entry.steps) : null}::jsonb)
+          INSERT INTO "JournalAttempt" ("attempt","requestId","startedAt","method","route","actor","event","status","durationMs","level","code","outcome","delivery","parentRequestId","clientPair","steps","quotaAudits")
+          VALUES (${key.attempt}::uuid,${key.requestId},${key.startedAt},${entry.context?.method ?? null},${entry.context?.route ?? null},${entry.actorType},${event},${status},${Math.min(Math.round(entry.durationMs), 2147483647)},${level},${code},${outcome},${queued ? "pending" : "disabled"},${parent},${pair},${entry.steps?.length ? JSON.stringify(entry.steps) : null}::jsonb,${auditJson}::jsonb)
           ON CONFLICT ("attempt") DO UPDATE SET
           "method"=excluded."method", "route"=excluded."route", "actor"=excluded."actor", "event"=excluded."event",
           "status"=excluded."status", "durationMs"=excluded."durationMs", "level"=excluded."level", "code"=excluded."code",
           "parentRequestId"=excluded."parentRequestId","clientPair"=excluded."clientPair",
+          "quotaAudits"=${quotaAudits},
           -- A refused final transaction has no commit of its own. Preserve
           -- private replay evidence in the committed prefix, even on retry.
           "steps"=CASE

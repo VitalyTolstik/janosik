@@ -6,7 +6,22 @@ import {
 } from "@nestjs/common";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { env } from "@/config/env";
-import { currentRequestId } from "@/common/request-context";
+import {
+  currentRequestId,
+  reportWorkerQuotaRefusal,
+  withinQuotaAuditTransaction,
+} from "@/common/request-context";
+import { translateException } from "../api-error";
+import {
+  WritePolicyDenied,
+  WritePolicyUnavailable,
+} from "../write-policy-errors";
+
+type TransactionOptions = {
+  isolationLevel?: Prisma.TransactionIsolationLevel;
+  maxWait?: number;
+  timeout?: number;
+};
 
 /**
  * Add a Prisma pool cap to a connection string unless one is already there
@@ -63,6 +78,42 @@ export class PrismaService
               }
             : `slow query ${event.duration} ms${requestId ? ` [request ${requestId}]` : ""}: ${event.query.slice(0, 300)}`,
         );
+      }
+    });
+  }
+
+  override $transaction<P extends Prisma.PrismaPromise<unknown>[]>(
+    transactions: [...P],
+    options?: Pick<TransactionOptions, "isolationLevel">,
+  ): Promise<{ [I in keyof P]: Awaited<P[I]> }>;
+  override $transaction<R>(
+    work: (tx: Prisma.TransactionClient) => Promise<R>,
+    options?: TransactionOptions,
+  ): Promise<R>;
+  override $transaction<R>(
+    input:
+      | Prisma.PrismaPromise<unknown>[]
+      | ((tx: Prisma.TransactionClient) => Promise<R>),
+    options?: TransactionOptions,
+  ): Promise<unknown> {
+    if (typeof input !== "function") return super.$transaction(input, options);
+    return withinQuotaAuditTransaction(async () => {
+      try {
+        return await super.$transaction(input, options);
+      } catch (error) {
+        if (error instanceof WritePolicyDenied) {
+          const { body } = translateException(error, currentRequestId() ?? "");
+          reportWorkerQuotaRefusal(
+            { status: error.quotaStatus, code: body.code },
+            error.quotaAudits(),
+          );
+        } else if (error instanceof WritePolicyUnavailable) {
+          reportWorkerQuotaRefusal({
+            status: 503,
+            code: "service_unavailable",
+          });
+        }
+        throw error;
       }
     });
   }

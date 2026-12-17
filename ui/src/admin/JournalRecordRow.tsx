@@ -1,7 +1,11 @@
 import { Link } from "react-router-dom";
 import { useState } from "react";
 import { ChevronDown, Clock, Copy, Search } from "lucide-react";
-import { supportRequestId, type JournalRecord } from "@janosik/shared";
+import {
+  readQuotaAuditFacts,
+  supportRequestId,
+  type JournalRecord,
+} from "@janosik/shared";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/utils/clipboard";
 import { entityName, labels } from "./journal-catalog";
@@ -58,6 +62,8 @@ export function JournalRecordRow({
     success: boolean;
   }>();
   const { lang } = useI18n();
+  const quotaAudits =
+    "quotaAudits" in input ? readQuotaAuditFacts(input.quotaAudits) : [];
   const { event, result, why, hint, facts, next } = journalDiagnosis(
     record,
     t,
@@ -257,6 +263,46 @@ export function JournalRecordRow({
               )}
             </div>
           ) : null}
+          {quotaAudits.length > 0 && (
+            <section aria-label={t("admin.journal.quota.title")}>
+              <h3 className="mb-1.5 text-ui-body font-semibold">
+                {t("admin.journal.quota.title")}
+              </h3>
+              <ul className="divide-y divide-border/70 rounded-md border border-border/70">
+                {quotaAudits.map((fact, index) => (
+                  <li
+                    key={index}
+                    className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-3 py-2 text-ui-meta"
+                  >
+                    <span className="font-medium">
+                      {t(`admin.journal.quota.${fact.decision}`)}
+                    </span>
+                    <code className="[overflow-wrap:anywhere]">
+                      {fact.metric}
+                    </code>
+                    <span className="text-muted-foreground">
+                      {t(`admin.journal.quota.${fact.scope}`)}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {t("admin.journal.quota.revision")} {fact.revision}
+                    </span>
+                    {(["before", "after", "limit"] as const).map((field) =>
+                      fact[field] === undefined ? null : (
+                        <span className="tabular-nums" key={field}>
+                          {t(
+                            field === "after" && fact.decision === "blocked"
+                              ? "admin.journal.quota.projected"
+                              : `admin.journal.quota.${field}`,
+                          )}{" "}
+                          {fact[field].toLocaleString(lang)}
+                        </span>
+                      ),
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <dl className="flex flex-wrap gap-x-5 gap-y-2 text-ui-meta">
             {facts.map(([label, value]) => (
               <div key={label} className="min-w-0">

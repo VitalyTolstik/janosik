@@ -2,10 +2,13 @@ import {
   ConflictException,
   HttpException,
   Module,
-  ServiceUnavailableException,
   type DynamicModule,
 } from "@nestjs/common";
-import { readQuotaDetails } from "@janosik/shared";
+import {
+  appendQuotaAuditFact,
+  readQuotaAuditFact,
+  readQuotaDetails,
+} from "@janosik/shared";
 import type {
   BatchAdmission,
   BoardCreation,
@@ -13,6 +16,7 @@ import type {
   DirectIntent,
   ExecutionIntent,
   NewAccount,
+  QuotaAuditFact,
   QuotaDetailsV1,
   SqlPort,
   UploadLimits,
@@ -26,29 +30,19 @@ import {
   isTransientConflict,
 } from "./board-write.service";
 import { withSqlPort } from "./transaction-bridge";
+import { stageQuotaAudits } from "./request-context";
+import {
+  WritePolicyDenied,
+  WritePolicyUnavailable,
+} from "./write-policy-errors";
 
-/** A definitive policy refusal, distinct from an unavailable host. */
-export class WritePolicyDenied extends HttpException {
-  constructor(
-    body: string | Record<string, unknown> = "Conflict",
-    status: 403 | 409 | 413 | 429 = 409,
-    readonly quota?: QuotaDetailsV1,
-  ) {
-    super(
-      quota && typeof body === "object"
-        ? { ...body, details: { quota } }
-        : body,
-      status,
-    );
-  }
-}
+export {
+  WritePolicyDenied,
+  WritePolicyUnavailable,
+} from "./write-policy-errors";
 
 function unavailable(): never {
-  throw new ServiceUnavailableException({
-    code: "service_unavailable",
-    message: "The service is temporarily unavailable.",
-    retryable: true,
-  });
+  throw new WritePolicyUnavailable();
 }
 
 function publicCode(code: unknown): code is string {
@@ -60,13 +54,25 @@ function publicQuota(raw: unknown): QuotaDetailsV1 | undefined {
   return readQuotaDetails(raw) ?? unavailable();
 }
 
+function blockedUploadAudit(input: unknown): QuotaAuditFact | undefined {
+  const fact = readQuotaAuditFact(input);
+  return fact?.decision === "blocked" ? fact : undefined;
+}
+
+type PolicyEvaluation = { decision: Decision; audits: QuotaAuditFact[] };
+
 /** Never forward an extension exception's message or data to the client. */
 async function evaluate(
   tx: Prisma.TransactionClient,
   callback: (port: SqlPort) => Promise<Decision>,
-): Promise<Decision> {
+): Promise<PolicyEvaluation> {
   try {
-    return await withSqlPort(tx, callback);
+    const audits: QuotaAuditFact[] = [];
+    const decision = await withSqlPort(tx, callback, (input) => {
+      const fact = readQuotaAuditFact(input);
+      if (fact) appendQuotaAuditFact(audits, fact);
+    });
+    return { decision, audits };
   } catch (error) {
     if (error instanceof ConflictException) {
       const body = error.getResponse();
@@ -101,6 +107,7 @@ export class PolicyGate {
       policy.requires.provisioning !== 2 ||
       policy.requires.directOperations !== 7 ||
       policy.requires.policyErrors !== 1 ||
+      policy.requires.policyAudits !== 1 ||
       Object.keys(policy.requires).some(
         (key) =>
           ![
@@ -109,6 +116,7 @@ export class PolicyGate {
             "provisioning",
             "directOperations",
             "policyErrors",
+            "policyAudits",
           ].includes(key),
       ) ||
       typeof policy.admitExecution !== "function" ||
@@ -156,10 +164,11 @@ export class PolicyGate {
     tx: Prisma.TransactionClient,
     intent: Extract<DirectIntent, { operation: "attachment.reserve" }>,
   ): Promise<UploadLimits> {
-    const decision = await evaluate(tx, (port) =>
+    const evaluation = await evaluate(tx, (port) =>
       this.policy.direct(port, Object.freeze(intent)),
     );
-    this.assertAllowed(decision);
+    this.assertAllowed(evaluation);
+    const { decision } = evaluation;
     if (decision.kind !== "allow") unavailable();
     const limits = decision.uploadLimits;
     if (limits === undefined) return {};
@@ -181,12 +190,14 @@ export class PolicyGate {
           bytes: fileSize.bytes,
           code: fileSize.code,
           quota: publicQuota(fileSize.quota),
+          audit: blockedUploadAudit(fileSize.audit),
         },
       }),
       ...(videoDisabled && {
         videoDisabled: {
           code: videoDisabled.code,
           quota: publicQuota(videoDisabled.quota),
+          audit: blockedUploadAudit(videoDisabled.audit),
         },
       }),
     };
@@ -223,8 +234,17 @@ export class PolicyGate {
     this.assertAllowed(decision);
   }
 
-  private assertAllowed(decision: Decision, discloseQuota = true): void {
-    if (decision?.kind === "allow") return;
+  private assertAllowed(
+    { decision, audits }: PolicyEvaluation,
+    discloseQuota = true,
+  ): void {
+    if (decision?.kind === "allow") {
+      if (audits.length)
+        stageQuotaAudits(
+          audits.filter(({ decision }) => decision !== "blocked"),
+        );
+      return;
+    }
     if (
       decision?.kind !== "deny" ||
       !publicCode(decision.code) ||
@@ -256,6 +276,7 @@ export class PolicyGate {
       body,
       decision.status,
       discloseQuota ? quota : undefined,
+      audits.filter(({ decision }) => decision === "blocked"),
     );
   }
 }

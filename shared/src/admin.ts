@@ -1325,6 +1325,17 @@ export interface AdminTrafficTelemetryDto {
     runsApplied: number;
     runsReverted: number;
   };
+  /** Quota policy counters in the same window, counted per completed request. */
+  quotaPolicy?: {
+    observed: number;
+    near: number;
+    exhausted: number;
+    forbidden: number;
+    conflict: number;
+    fileTooLarge: number;
+    rateLimited: number;
+    unavailable: number;
+  };
   /** Approximate percentiles over the bounded in-memory sample ring. */
   latencyMs: {
     count: number;
