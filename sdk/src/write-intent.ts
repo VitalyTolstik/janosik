@@ -91,21 +91,50 @@ export interface ChecklistChange {
   readonly after: number;
 }
 
-/** One complete batch. Exact retries are omitted. */
-export interface ValidatedIntent {
+/** A server-classified attempt to apply a plan or compensate a run. */
+export interface ExecutionIntent {
+  readonly actorId: string;
+  readonly boardId: string;
+  readonly kind: "plan" | "revert";
+}
+
+/** The original width of a fresh or mixed batch before applying its first command. */
+export interface BatchAdmission {
+  readonly actorId: string;
+  readonly actorType: "human" | "agent" | "admin";
+  readonly boardId: string;
+  readonly submittedCommands: number;
+}
+
+/** A stored lease. Interpret expiry against the database clock at decision time. */
+export interface CardClaim {
+  readonly holderId: string;
+  /** Unix milliseconds. */
+  readonly leaseUntil: number;
+}
+
+/** Net change for a card over the entire transaction, including deletion and restoration. */
+export interface ClaimChange {
+  readonly cardId: string;
+  readonly before: CardClaim | null;
+  readonly after: CardClaim | null;
+}
+
+/** One complete batch with at least one fresh command. */
+export interface ValidatedIntent extends BatchAdmission {
   /** The real administrator behind a delegated board write, when present. */
   readonly adminId: string | null;
   /** True only for the built-in seed inside the board creation transaction. */
   readonly initialBatch: boolean;
-  readonly actorType: "human" | "agent" | "admin";
   readonly actorRole: "ADMIN" | "MEMBER" | "VIEWER";
   readonly agentSessionId: string | null;
-  readonly boardId: string;
-  readonly actorId: string;
   readonly apiTokenId: string | null;
+  /** Null for ordinary writes, including batches and board seeds. */
+  readonly executionKind: ExecutionIntent["kind"] | null;
   readonly freshCommands: number;
   readonly commands: readonly ValidatedCommand[];
   readonly checklistChanges: readonly ChecklistChange[];
+  readonly claimChanges: readonly ClaimChange[];
   readonly before: BoardUsage;
   readonly after: BoardUsage;
 }
@@ -163,6 +192,9 @@ export interface BoardCreation {
 
 export interface WritePolicy {
   readonly requires: typeof capabilities;
+  /** Before membership and board locks. Use only nonblocking, transaction-scoped admission. */
+  admitExecution(tx: SqlPort, intent: ExecutionIntent): Promise<Decision>;
+  admitBatch(tx: SqlPort, intent: BatchAdmission): Promise<Decision>;
   direct(tx: SqlPort, intent: DirectIntent): Promise<Decision>;
   provision(tx: SqlPort, account: NewAccount): Promise<Decision>;
   createBoards(tx: SqlPort, intent: BoardCreation): Promise<Decision>;

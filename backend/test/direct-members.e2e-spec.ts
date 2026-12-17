@@ -12,15 +12,10 @@ import { setupApp } from "@/common/app-setup";
 import { BoardWriteService } from "@/common/board-write.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { RealtimeService } from "@/realtime/realtime.service";
+import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
 
-class Probe implements WritePolicy {
-  readonly requires = {
-    protocol: 4,
-    boardCommands: 4,
-    provisioning: 2,
-    directOperations: 7,
-  } as const;
+class Probe extends CommandAdmissions implements WritePolicy {
   readonly calls: DirectIntent[] = [];
   decision: "allow" | "deny" | "error" = "allow";
   mailDecision: "allow" | "deny" | "error" = "allow";

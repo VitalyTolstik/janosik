@@ -17,18 +17,13 @@ import { AppModule } from "@/app.module";
 import { StorageService } from "@/attachments/storage.service";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
 
 // Large enough to exercise the real MP4 fixture independently of the size check.
 const maxUploadBytes = 16 * 1024;
 
-class Probe implements WritePolicy {
-  readonly requires = {
-    protocol: 4,
-    boardCommands: 4,
-    provisioning: 2,
-    directOperations: 7,
-  } as const;
+class Probe extends CommandAdmissions implements WritePolicy {
   readonly calls: DirectIntent[] = [];
   deny?: "attachment.reserve" | "attachment.create";
 

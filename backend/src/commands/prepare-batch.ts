@@ -13,6 +13,8 @@ interface PreparationOptions {
   allowOversize?: boolean;
   approvalId?: string;
   allowMissingAt?: boolean;
+  /** Only the server-generated inverse of a reviewed run may restore its stored holder. */
+  exemptClaimGuard?: boolean;
 }
 
 /** Validate every entry before taking any lock or requesting approval. */
@@ -47,8 +49,10 @@ export function prepareBatch(
         allowMissingAt:
           options.approvalId !== undefined || options.allowMissingAt === true,
       });
-      // Only the authenticated actor may hold a claim. Hash the stored identity.
+      // External claims always bind to the authenticated actor. A guarded
+      // inverse restores the previous holder even when a different admin reverts it.
       if (
+        options.exemptClaimGuard !== true &&
         entry.action.type === "CLAIM_CARD" &&
         entry.action.claimedBy !== null
       ) {

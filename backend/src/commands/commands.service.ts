@@ -86,6 +86,7 @@ import { PrismaService } from "@/common/prisma/prisma.service";
 import { BoardWriteService } from "@/common/board-write.service";
 import { markGuaranteedRollback } from "@/common/rollback-certainty";
 import { ARCHIVED_BOARD_MESSAGE } from "@/common/archived-board";
+import { databaseNow } from "@/common/database-clock";
 import { activeMembershipWhere } from "@/common/membership";
 import { actorTypeOf, type AuthPrincipal } from "@/auth/auth-principal";
 import {
@@ -487,10 +488,21 @@ export interface InversePreconditionFailure {
   reason:
     | "wip"
     | "assignee_not_member"
+    | "not_revertable"
     | "payload_too_large"
     | "epic_conflict"
     | "missing";
   currentVersion: number;
+}
+
+/** A lapsed claim is history and grants no active lease. */
+function restoredHolder(action: BoardAction, now: Date | null): string | null {
+  return action.type === "CLAIM_CARD" &&
+    now !== null &&
+    action.leaseUntil !== null &&
+    action.leaseUntil > now.getTime()
+    ? action.claimedBy
+    : null;
 }
 
 /** Best-effort entity label for a precondition conflict. */
@@ -973,6 +985,7 @@ export class CommandsService {
     // destination indexes the server resolved for this attempt.
     const approvalPlan = options.planForApproval?.(plan) ?? plan;
     let requirement: PlanRequirement | null = null;
+    let existingCommands: number | undefined;
     if (options.principal?.via === "pat") {
       try {
         // TASK-200.4: one row read serves policy, workflow and (when needed)
@@ -993,7 +1006,8 @@ export class CommandsService {
           },
           select: { id: true },
         });
-        const hasFresh = existing.length !== prepared.length;
+        existingCommands = existing.length;
+        const hasFresh = existingCommands !== prepared.length;
         // TASK-200.4: card-creating plans always need the real board here,
         // even when every command replays: the approval seam counts
         // `maxCardsPerRun` against it, and a replay after the cards were
@@ -1085,7 +1099,73 @@ export class CommandsService {
     const runKind: AgentRunKind =
       options.run?.kind ?? (prepared.length > 1 ? "batch" : "single");
     const clientRunId = options.run?.clientRunId ?? options.clientRunId ?? null;
+    const approvalRequest =
+      approvalId !== undefined && requirement !== null
+        ? {
+            boardId,
+            approvalId,
+            plan: approvalPlan,
+            planHash: approvalPlanHash(approvalPlan),
+            requirement,
+            principal: options.principal,
+            agentSessionId: attribution.agentSessionId,
+          }
+        : null;
+    // Human plans do not produce AgentRun rows. PAT batches may produce
+    // one without being a plan. Classify the server entry point instead.
+    const executionKind =
+      runKind === "revert"
+        ? "revert"
+        : options.enforcePlanLimits || runKind === "plan"
+          ? "plan"
+          : null;
+    const gate = this.policy;
+    // Keep likely replays, pending approvals and known run conflicts in the
+    // ordinary board queue. These reads cannot authorize or reject a write.
+    const mayExecute = async () => {
+      const existing =
+        existingCommands ??
+        (await this.prisma.command.count({
+          where: {
+            boardId,
+            id: { in: prepared.map((entry) => entry.dto.commandId) },
+          },
+        }));
+      if (existing === prepared.length || (requestedRun && existing > 0))
+        return false;
+      if (
+        requestedRun &&
+        clientRunId !== null &&
+        (await this.prisma.agentRun.findUnique({
+          where: { boardId_clientRunId: { boardId, clientRunId } },
+          select: { id: true },
+        }))
+      )
+        return false;
+      return (
+        !approvalRequest || this.approvals.readyForExecution(approvalRequest)
+      );
+    };
+    // Only the callback survives a retry. Each new transaction acquires its own permit.
+    const admitExecution =
+      gate && executionKind && !creation && (await mayExecute())
+        ? (tx: Prisma.TransactionClient) =>
+            gate.admitExecution(tx, {
+              actorId,
+              boardId,
+              kind: executionKind,
+            })
+        : undefined;
 
+    // Account deletion takes membership locks before the board lock. Only
+    // server-built inverses may nominate an owner other than the caller.
+    const lockUserIds: string[] = [];
+    if (options.exemptClaimGuard) {
+      for (const { action } of prepared) {
+        if (action.type === "CLAIM_CARD" && action.claimedBy !== null)
+          lockUserIds.push(action.claimedBy);
+      }
+    }
     const transact = (
       write: (tx: Prisma.TransactionClient) => Promise<BatchWrite>,
     ) =>
@@ -1096,7 +1176,13 @@ export class CommandsService {
             boardId,
             write,
             pauseGateFor(options.principal, attribution.agentSessionId),
-            this.policy ? { lockUserId: actorId } : undefined,
+            gate || lockUserIds.length > 0
+              ? {
+                  lockUserId: gate ? actorId : undefined,
+                  lockUserIds,
+                  admitExecution,
+                }
+              : undefined,
           );
     const applied = await transact(
       async (tx: Prisma.TransactionClient): Promise<BatchWrite> => {
@@ -1118,16 +1204,11 @@ export class CommandsService {
 
         let approval: ApprovalRequest | null = null;
         let approvalReplay = false;
-        if (approvalId !== undefined && requirement !== null) {
-          const authorized = await this.approvals.authorizeCommandApply(tx, {
-            boardId,
-            approvalId,
-            plan: approvalPlan,
-            planHash: approvalPlanHash(approvalPlan),
-            requirement,
-            principal: options.principal,
-            agentSessionId: attribution.agentSessionId,
-          });
+        if (approvalRequest) {
+          const authorized = await this.approvals.authorizeCommandApply(
+            tx,
+            approvalRequest,
+          );
           approval = authorized.row;
           approvalReplay = authorized.replay;
         }
@@ -1279,6 +1360,25 @@ export class CommandsService {
               });
             }
           }
+        }
+        if (gate && fresh.length > 0 && !creation) {
+          // The preliminary replay or approval hint changed while waiting.
+          // Never execute fresh work without this transaction's own permit.
+          if (executionKind && !admitExecution) {
+            throw new ConflictException({
+              code: "execution_changed",
+              message: "Execution eligibility changed. Retry this request.",
+              retryable: true,
+            });
+          }
+          await gate.admitBatch(tx, {
+            actorId,
+            actorType,
+            boardId,
+            submittedCommands: prepared.length,
+          });
+        }
+        if (fresh.length > 0 && requestedRun) {
           const run = await tx.agentRun.create({
             data: {
               boardId,
@@ -1306,7 +1406,11 @@ export class CommandsService {
               data: { currentRunId: run.id },
             });
           }
-        } else if (approvalReplay && approval?.runId !== undefined) {
+        } else if (
+          fresh.length > 0 &&
+          approvalReplay &&
+          approval?.runId !== undefined
+        ) {
           runId = approval.runId;
         }
 
@@ -1348,6 +1452,8 @@ export class CommandsService {
                   actorRole,
                   adminId: options.adminId ?? null,
                   initialBatch: creation !== undefined,
+                  submittedCommands: prepared.length,
+                  executionKind,
                   apiTokenId: attribution.apiTokenId,
                   agentSessionId: attribution.agentSessionId,
                 },
@@ -1706,7 +1812,40 @@ export class CommandsService {
     if (board === null) return [];
     const currentVersion = await this.latestSeq(boardId, client);
     const failures: InversePreconditionFailure[] = [];
+    // Both preview and locked revalidation check current write access.
+    // Card.claimedBy carries an id, not a foreign key to a live account.
+    const now = actions.some(
+      (action) => action.type === "CLAIM_CARD" && action.claimedBy !== null,
+    )
+      ? await databaseNow(client)
+      : null;
+    const holders = actions
+      .map((action) => restoredHolder(action, now))
+      .filter((holder) => holder !== null);
+    const eligible = new Set<string>();
+    if (now !== null && holders.length > 0) {
+      const members = await client.boardMember.findMany({
+        where: {
+          boardId,
+          userId: { in: holders },
+          role: { in: [Role.ADMIN, Role.MEMBER] },
+          user: { disabledAt: null },
+          ...activeMembershipWhere(now),
+        },
+        select: { userId: true },
+      });
+      for (const member of members) eligible.add(member.userId);
+    }
     for (const action of actions) {
+      const holder = restoredHolder(action, now);
+      if (holder !== null && !eligible.has(holder)) {
+        failures.push({
+          touch: inverseTouch(action),
+          reason: "not_revertable",
+          currentVersion,
+        });
+        continue;
+      }
       const missing = await findMissingRestoreTarget(client, boardId, action);
       if (missing !== undefined) {
         failures.push({

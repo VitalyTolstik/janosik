@@ -40,6 +40,7 @@ describe("Agent runs and rollback (e2e)", () => {
   let prisma: PrismaService;
   let ownerSession: string;
   let memberSession: string;
+  let memberId: string;
   let ownerId: string;
   let boardId: string;
   let workerToken: string;
@@ -70,6 +71,7 @@ describe("Agent runs and rollback (e2e)", () => {
     ownerId = owner.id;
     const member = await register(MEMBER_EMAIL, "Member");
     memberSession = member.accessToken;
+    memberId = member.id;
 
     boardId = await createBoard("Runs board");
     await invite(MEMBER_EMAIL, "MEMBER");
@@ -924,6 +926,95 @@ describe("Agent runs and rollback (e2e)", () => {
     expect(previewBody).toMatchObject({ canRevert: true, conflicts: [] });
     await revert(runId).expect(200);
     expect((await aggregate()).cards[cardId].claimedBy).toBeUndefined();
+    await retireColumn(columnId);
+  });
+
+  it("restores the original account when an admin compensates a release of another member's lease", async () => {
+    const columnId = await createColumn("Claim owner");
+    const cardId = await createCard(columnId, "Held by a member");
+    const memberKey = await createToken(
+      "claim-member",
+      memberSession,
+      "worker",
+    );
+    const leaseUntil = Date.now() + 600_000;
+    const read = () => prisma.card.findUniqueOrThrow({ where: { id: cardId } });
+    // The supplied owner cannot override the authenticated account.
+    await command(
+      "CLAIM_CARD",
+      { cardId, claimedBy: ownerId, leaseUntil },
+      { token: memberKey.token },
+    ).expect(200);
+    expect(await read()).toMatchObject({
+      claimedBy: memberId,
+      claimedByTokenId: memberKey.apiToken.id,
+      leaseUntil: new Date(leaseUntil),
+    });
+    const released = await batch(
+      [
+        {
+          action: {
+            type: "CLAIM_CARD",
+            cardId,
+            claimedBy: null,
+            leaseUntil: null,
+          },
+        },
+      ],
+      { token: workerToken },
+    ).expect(200);
+    const runId = (released.body as CommandBatchResponse).runId!;
+    expect(await read()).toMatchObject({ claimedBy: null, leaseUntil: null });
+    await revert(runId, randomUUID(), memberSession).expect(403);
+    await revert(runId, randomUUID(), workerToken).expect(403);
+    const membership = { boardId_userId: { boardId, userId: memberId } };
+    const account = { id: memberId };
+    const expectBlocked = async () => {
+      const conflict = { touch: `card:${cardId}`, reason: "not_revertable" };
+      expect((await preview(runId).expect(200)).body).toMatchObject({
+        canRevert: false,
+        conflicts: [conflict],
+      });
+      expect((await revert(runId).expect(409)).body).toMatchObject({
+        code: "run_conflict",
+        runId,
+        details: { conflicts: [conflict] },
+      });
+      expect(await read()).toMatchObject({ claimedBy: null, leaseUntil: null });
+      expect(
+        await prisma.agentRun.findUniqueOrThrow({ where: { id: runId } }),
+      ).toMatchObject({ status: "applied" });
+    };
+    try {
+      await prisma.boardMember.update({
+        where: membership,
+        data: { role: "VIEWER" },
+      });
+      await expectBlocked();
+      await prisma.boardMember.update({
+        where: membership,
+        data: { role: "MEMBER" },
+      });
+      await prisma.user.update({
+        where: account,
+        data: { disabledAt: new Date() },
+      });
+      await expectBlocked();
+    } finally {
+      await prisma.boardMember.update({
+        where: membership,
+        data: { role: "MEMBER" },
+      });
+      await prisma.user.update({ where: account, data: { disabledAt: null } });
+    }
+    expect((await preview(runId).expect(200)).body.canRevert).toBe(true);
+    await revert(runId).expect(200);
+    expect(await read()).toMatchObject({
+      claimedBy: memberId,
+      leaseUntil: new Date(leaseUntil),
+      claimedByTokenId: null,
+      claimedBySessionId: null,
+    });
     await retireColumn(columnId);
   });
 

@@ -182,6 +182,63 @@ describe("BoardWriteService", () => {
     expect(result).toBe("committed");
   });
 
+  it("repeats execution admission before membership and board locks on every attempt", async () => {
+    const { prisma, tx } = fakePrisma();
+    const order: string[] = [];
+    (tx.$executeRaw as jest.Mock).mockImplementation(async () =>
+      order.push("lock"),
+    );
+    let attempts = 0;
+    await service(prisma).run(
+      "board",
+      async () => {
+        order.push("apply");
+        if (++attempts === 1)
+          throw Object.assign(new Error("conflict"), { code: "P2034" });
+      },
+      undefined,
+      {
+        lockUserId: "user",
+        admitExecution: async (client) => {
+          expect(client).toBe(tx);
+          order.push("admit");
+        },
+      },
+    );
+    expect(order).toEqual([
+      "admit",
+      "lock",
+      "lock",
+      "apply",
+      "admit",
+      "lock",
+      "lock",
+      "apply",
+    ]);
+  });
+
+  it("allows competing executions to reach admission while a same-board write is queued", async () => {
+    const { prisma, tx } = fakePrisma();
+    const writer = service(prisma);
+    let unblock!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    const prior = writer.run("board", () => wait);
+    const apply = jest.fn();
+    const admitExecution = jest.fn().mockRejectedValue(new Error("busy"));
+    try {
+      await expect(
+        writer.run("board", apply, undefined, { admitExecution }),
+      ).rejects.toThrow("busy");
+      expect(admitExecution).toHaveBeenCalledWith(tx);
+      expect(apply).not.toHaveBeenCalled();
+    } finally {
+      unblock();
+      await prior;
+    }
+  });
+
   it("replays a transaction that lost a race, then succeeds", async () => {
     const { prisma } = fakePrisma();
     let calls = 0;

@@ -13,15 +13,10 @@ import { MailerService } from "@/mailer/mailer.service";
 import { OAuthSettingsService } from "@/oauth/oauth-settings.service";
 import { OAuthService } from "@/oauth/oauth.service";
 import { FeatureFlagsService } from "@/ops/feature-flags.service";
+import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
 
-class Probe implements WritePolicy {
-  readonly requires = {
-    protocol: 4,
-    boardCommands: 4,
-    provisioning: 2,
-    directOperations: 7,
-  } as const;
+class Probe extends CommandAdmissions implements WritePolicy {
   async direct(): Promise<Decision> {
     return { kind: "allow" };
   }
