@@ -12,7 +12,7 @@
 [Install Janosik](#self-hosting-with-docker-production) · [MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation)
 
 [![Latest release](https://img.shields.io/github/v/release/VitalyTolstik/janosik?filter=v*)](https://github.com/VitalyTolstik/janosik/releases/latest)
-[![@janosik/mcp 1.0.0](https://img.shields.io/badge/%40janosik%2Fmcp-1.0.0-blue)](https://www.npmjs.com/package/@janosik/mcp/v/1.0.0)
+[![@janosik/mcp on npm](https://img.shields.io/npm/v/%40janosik%2Fmcp)](https://www.npmjs.com/package/@janosik/mcp)
 [![License](https://img.shields.io/badge/license-AGPL--3.0%2B-blue)](./LICENSE)
 
 ## Why Janosik?
@@ -58,7 +58,7 @@ Use Node.js 24. Under **Account → API keys**, create a key for a test board. C
 Configure a stdio server with this command.
 
 ~~~sh
-npx -y @janosik/mcp@1.0.0
+npx -y @janosik/mcp@latest
 ~~~
 
 Set `JANOSIK_URL` to the instance origin, `JANOSIK_APP_BASE` to `/app` for Docker, and supply `JANOSIK_TOKEN` from your secret store. Install the entire skill folder, including its references.
@@ -275,7 +275,7 @@ One example is [PR #457](https://github.com/VitalyTolstik/janosik/pull/457). It 
 
 ## Documentation
 
-Janosik 1.0.1 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.0.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
+Janosik 1.1.0 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.1.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
 
 - **Use Janosik** · [Getting started](./docs/guide/en/getting-started.md) · [User guide](./docs/guide/en/user-guide/index.md) · [Administration](./docs/guide/en/admin/index.md)
 - **Connect an agent** · [MCP server](./mcp/README.md) · [Install the skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md)
@@ -434,8 +434,8 @@ Rules worth knowing:
    for entering Done or Admin for board administration. The owner's board
    role, read-only setting, workflow and approval rules still apply. Set an
    expiry. Keep the key in the client's secret store.
-2. For Janosik 1.0.1, use Node.js 24 and configure the stdio client to run
-   `npx -y @janosik/mcp@1.0.0`. For a [local build](./mcp/README.md#quick-start),
+2. For Janosik 1.1.0, use Node.js 24 and configure the stdio client to run
+   `npx -y @janosik/mcp@1.1.0`. For a [local build](./mcp/README.md#quick-start),
    use `node` with the absolute path to `mcp/dist/index.js`.
    Set `JANOSIK_URL` to the instance origin, for example
    `http://localhost:3210`, `JANOSIK_APP_BASE=/app` for the self-hosted UI

@@ -57,7 +57,7 @@ inside a one-element array.
   "mcpServers": {
     "janosik": {
       "command": "npx",
-      "args": ["-y", "@janosik/mcp@1.0.0"],
+      "args": ["-y", "@janosik/mcp@latest"],
       "env": {
         "JANOSIK_URL": "https://boards.example.com",
         "JANOSIK_APP_BASE": "/app",

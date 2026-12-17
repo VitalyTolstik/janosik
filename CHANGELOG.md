@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0]
+
+### Added
+
+- Add typed SDK contracts and a reproducible build for signed kits used by applications that extend Janosik.
+- Add account provisioning and write-policy hooks for managed deployments. Self-hosted installations keep their existing limits and configuration.
+- Add atomic replacement of an active API key while preserving its scope.
+- Document self-hosted limits and publish the English and Russian guides with the source.
+
+### Changed
+
+- Recheck access for open event streams when board membership or a key changes.
+- Report quota refusals to MCP clients with the affected resource and retry guidance when available. Skip automatic retries for confirmed quota refusals.
+- Update Vite, BullMQ, Zod and semver.
+
+### Upgrade
+
+- Back up PostgreSQL, uploads, the local journal and configuration before starting the new images. Follow the [upgrade and recovery instructions](docs/SELF-HOSTING.md).
+- The export migration preserves completed exports. Request a new export if a request was still pending before the upgrade.
+- Upgrade the MCP package to 1.1.0 when you upgrade the application. This release keeps the HTTP API at `/api/v1`.
+
 ## [1.0.1] - 2026-12-15
 
 ### Fixed
@@ -2107,7 +2128,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/VitalyTolstik/janosik/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.1
 [1.0.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.0
 [0.3.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v0.3.0
