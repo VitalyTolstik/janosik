@@ -8,6 +8,7 @@ use sqlx::{
 use std::{path::Path, time::Duration};
 
 pub(crate) mod seed;
+pub mod writer;
 
 static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 const MIN_SQLITE: i32 = 3_051_003;
