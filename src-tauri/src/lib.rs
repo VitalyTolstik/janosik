@@ -1,5 +1,8 @@
 pub mod db;
+pub mod profile;
 mod window;
+
+use tauri::Manager;
 
 fn profile_identifier(identifier: &str, development: bool) -> String {
     if development {
@@ -18,8 +21,21 @@ pub fn run() {
     );
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .invoke_handler(tauri::generate_handler![window::desktop_bootstrap])
         .setup(|app| {
+            let root = app.path().app_local_data_dir()?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let result = profile::Profile::open(&root).await;
+                handle.manage(result);
+            });
             window::open_main(app)?;
             Ok(())
         })
