@@ -23,6 +23,7 @@ const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
 pub struct Actor {
     pub user_id: String,
     pub token_id: Option<String>,
+    pub session_id: Option<String>,
 }
 
 impl Actor {
@@ -64,6 +65,16 @@ pub enum WriteError {
     Invalid,
     #[error("forbidden")]
     Forbidden,
+    #[error("scope_denied")]
+    ScopeDenied,
+    #[error("destructive_denied")]
+    DestructiveDenied,
+    #[error("approval_required")]
+    ApprovalRequired,
+    #[error("agent_paused")]
+    Paused,
+    #[error("agent_session_invalid")]
+    InvalidSession,
     #[error("board_not_found")]
     NotFound,
     #[error("id_conflict")]
@@ -86,7 +97,12 @@ impl WriteError {
             Self::TooLarge => 413,
             Self::Busy | Self::Closed => 503,
             Self::Invalid => 400,
-            Self::Forbidden => 403,
+            Self::Forbidden
+            | Self::ScopeDenied
+            | Self::DestructiveDenied
+            | Self::Paused
+            | Self::InvalidSession => 403,
+            Self::ApprovalRequired => 409,
             Self::NotFound => 404,
             Self::IdConflict | Self::IdentityConflict | Self::VersionConflict => 409,
             Self::Exhausted | Self::Storage(_) | Self::Corrupt => 500,

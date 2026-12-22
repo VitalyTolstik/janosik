@@ -1860,6 +1860,7 @@ name = "janosik-desktop"
 version = "1.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "cuid2",
  "fs2",
  "getrandom 0.4.4",
@@ -1871,6 +1872,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
+ "subtle",
  "sys-locale",
  "tauri",
  "tauri-build",
@@ -1878,6 +1880,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tower",
  "windows-sys 0.61.2",
 ]
 
@@ -3545,6 +3548,12 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "subtle"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swift-rs"

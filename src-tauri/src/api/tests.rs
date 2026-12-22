@@ -104,7 +104,9 @@ async fn axum_uses_the_reserved_listener_and_sessions_are_ephemeral() -> io::Res
     for _ in 0..2 {
         let listener = AsyncListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let addr = listener.local_addr()?;
-        let server = serve(listener)?;
+        let dir = tempfile::tempdir()?;
+        let profile = Arc::new(Profile::open(dir.path()).await.unwrap());
+        let mut server = serve(listener, profile.clone())?;
         assert_eq!(server.session.port, addr.port());
         let token = &server.session.access_token;
         assert_eq!(hex::decode(token).unwrap().len(), 32);
@@ -123,8 +125,11 @@ async fn axum_uses_the_reserved_listener_and_sessions_are_ephemeral() -> io::Res
             Ok(data)
         })
         .await??;
-        assert!(response.starts_with("HTTP/1.1 404"));
+        assert!(response.starts_with("HTTP/1.1 401"));
         assert!(!response.contains(token));
+        server.task.abort();
+        let _ = (&mut server.task).await;
+        Arc::into_inner(profile).unwrap().close().await;
     }
     Ok(())
 }

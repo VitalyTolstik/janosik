@@ -1,10 +1,24 @@
 //! Reserve a loopback socket once. The webview never searches for a server.
+mod access;
+#[cfg(test)]
+mod access_tests;
+mod commands;
 #[cfg(test)]
 mod tests;
 
-use crate::window::{DesktopSession, API_PORTS};
-use axum::Router;
+use crate::{
+    profile::Profile,
+    window::{DesktopSession, API_PORTS},
+};
+use axum::{
+    http::StatusCode,
+    middleware,
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
 use rfd::{AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
+use std::sync::Arc;
 use std::{
     future::Future,
     io,
@@ -84,7 +98,42 @@ pub(crate) async fn startup_error(description: String) {
         .await;
 }
 
-pub(crate) fn serve(listener: AsyncListener) -> io::Result<Server> {
+struct AppState {
+    profile: Arc<Profile>,
+    access: access::Access,
+}
+
+fn problem(status: StatusCode, code: &str) -> Response {
+    (
+        status,
+        Json(serde_json::json!({"statusCode":status.as_u16(),"message":code,"code":code})),
+    )
+        .into_response()
+}
+
+fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
+    protect(
+        profile,
+        session,
+        Router::new().route("/api/v1/boards/{board_id}/commands", post(commands::apply)),
+    )
+}
+
+fn protect(
+    profile: Arc<Profile>,
+    session: &DesktopSession,
+    routes: Router<Arc<AppState>>,
+) -> Router {
+    let state = Arc::new(AppState {
+        profile,
+        access: access::Access::new(session),
+    });
+    routes
+        .layer(middleware::from_fn_with_state(state.clone(), access::guard))
+        .with_state(state)
+}
+
+pub(crate) fn serve(listener: AsyncListener, profile: Arc<Profile>) -> io::Result<Server> {
     let port = listener.local_addr()?.port();
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret).map_err(|_| io::Error::other("desktop_random_unavailable"))?;
@@ -92,8 +141,7 @@ pub(crate) fn serve(listener: AsyncListener) -> io::Result<Server> {
         port,
         access_token: hex::encode(secret),
     };
-    // Keep the default 404 until a route is registered with its access checks.
-    let router = Router::new();
+    let router = router(profile, &session);
     let task = tokio::spawn(async move { axum::serve(listener, router).await });
     Ok(Server { session, task })
 }

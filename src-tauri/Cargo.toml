@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+base64 = "0.22"
 cuid2 = "0.1.6"
 fs2 = "0.4"
 getrandom = "0.4"
@@ -22,6 +23,7 @@ rfd = { version = "0.18", default-features = false, features = ["gtk3", "common-
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+subtle = "2.6"
 sqlx = { version = "=0.9.1", default-features = false, features = ["sqlite-bundled", "runtime-tokio", "macros", "migrate", "json"] }
 sys-locale = "0.3"
 tauri = { version = "2", features = [] }
@@ -38,6 +40,7 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+tower = { version = "0.5", features = ["util"] }
 
 [profile.dev]
 debug = 0
