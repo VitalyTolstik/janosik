@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
 } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -82,6 +83,10 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useBoard } from "@/store/BoardContext";
 import { cn } from "@/lib/utils";
 import { boardColor } from "@/utils/board-color";
+import {
+  isTransportReady,
+  subscribeToTransport,
+} from "@/utils/transport-readiness";
 import { useDocsBaseUrl } from "@/hooks/use-docs-base-url";
 import { agentRollbackDocsUrl, docsPageUrl } from "@/utils/docs-url";
 import { effectiveApprovalStatus } from "@/utils/approval";
@@ -171,7 +176,11 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
     ? (sectionParam as Section)
     : "attention";
   const [now, setNow] = useState(() => Date.now());
-  const [offline, setOffline] = useState(() => !navigator.onLine);
+  const offline = !useSyncExternalStore(
+    subscribeToTransport,
+    isTransportReady,
+    isTransportReady,
+  );
   const [approvalIntent, setApprovalIntent] = useState<"reject" | null>(null);
   const [autoRunId, setAutoRunId] = useState<string | null>(null);
   const [runVisibleCount, setRunVisibleCount] = useState(PAGE_SIZE);
@@ -184,15 +193,6 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
       document.title = previous;
     };
   }, [t]);
-  useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => window.clearInterval(timer);

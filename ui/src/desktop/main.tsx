@@ -5,13 +5,13 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import "@/index.css";
 
-import { DesktopStart } from "./DesktopStart";
+import { DesktopApp } from "./DesktopApp";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <I18nProvider>
       <ThemeProvider>
-        <DesktopStart />
+        <DesktopApp />
       </ThemeProvider>
     </I18nProvider>
   </StrictMode>,

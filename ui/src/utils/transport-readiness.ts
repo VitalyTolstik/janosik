@@ -30,7 +30,25 @@ export class LocalTransport {
   }
 }
 
+// A desktop document belongs to exactly one profile. There is no shared
+// readiness state between windows or between the web and desktop entries.
+export const localTransport =
+  import.meta.env.MODE === "desktop" ? new LocalTransport() : undefined;
+
 /** Network connectivity says nothing about an embedded loopback server. */
-export function isTransportReady(local?: LocalTransport): boolean {
+export function isTransportReady(local = localTransport): boolean {
   return local ? local.isReady() : globalThis.navigator?.onLine !== false;
+}
+
+export function subscribeToTransport(
+  listener: () => void,
+  local = localTransport,
+) {
+  if (local) return local.subscribe(listener);
+  window.addEventListener("online", listener);
+  window.addEventListener("offline", listener);
+  return () => {
+    window.removeEventListener("online", listener);
+    window.removeEventListener("offline", listener);
+  };
 }

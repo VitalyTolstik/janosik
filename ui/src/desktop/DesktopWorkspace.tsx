@@ -1,0 +1,131 @@
+import type { AuthUserDto } from "@janosik/shared";
+import { lazy, Suspense, useState } from "react";
+import {
+  createMemoryRouter,
+  Link,
+  RouterProvider,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+
+import { AuthContext, type AuthValue } from "@/auth/AuthContext";
+import { BoardSection } from "@/components/BoardSection";
+import { BrandMark } from "@/components/BrandMark";
+import { ToastProvider } from "@/components/Toast";
+import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
+import { BoardTitle } from "@/components/board/BoardTitle";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
+import { BoardBackgroundProvider } from "@/hooks/use-board-background";
+import { BoardGlassProvider } from "@/hooks/use-board-glass";
+import { useI18n } from "@/i18n";
+import { routes } from "@/routes";
+import { BoardProvider, useBoard } from "@/store/BoardContext";
+import { DesktopStart } from "./DesktopStart";
+
+const Agents = lazy(() =>
+  import("@/components/agents/AgentsPage").then(({ AgentsPage }) => ({
+    default: AgentsPage,
+  })),
+);
+
+async function unavailable(): Promise<never> {
+  throw new Error("Account actions are unavailable in desktop mode");
+}
+
+function Workspace() {
+  const { t } = useI18n();
+  const { board, boards, syncStatus } = useBoard();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  if (syncStatus === "loading") return <BoardShellSkeleton />;
+  if (syncStatus === "error" || syncStatus === "maintenance") {
+    return <DesktopStart onRetry={() => window.location.reload()} />;
+  }
+  const agents =
+    pathname === routes.agents || pathname.startsWith(routes.agents + "/");
+  const chrome = (
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
+      <Link to={routes.home} aria-label="Janosik">
+        <BrandMark />
+      </Link>
+      {boards.length > 1 && (
+        <select
+          className="max-w-56 truncate rounded-md border bg-background p-1.5 text-sm"
+          aria-label={t("board.switcher.aria")}
+          value={board?.id ?? ""}
+          onChange={(event) => navigate(routes.board(event.target.value))}
+        >
+          {boards.map((item) => (
+            <option value={item.id} key={item.id}>
+              {item.title}
+            </option>
+          ))}
+        </select>
+      )}
+      {board && <BoardTitle />}
+      <Link
+        className="ml-auto text-sm font-medium hover:underline"
+        to={agents ? routes.home : routes.agents}
+      >
+        {t(agents ? "common.close" : "agents.title")}
+      </Link>
+    </header>
+  );
+  return (
+    <BoardWorkspace chrome={chrome}>
+      {agents ? (
+        <Suspense fallback={<BoardShellSkeleton />}>
+          <Agents />
+        </Suspense>
+      ) : board ? (
+        <div key={board.id} className="flex min-h-0 min-w-0 flex-1">
+          <BoardSection />
+        </div>
+      ) : (
+        <p className="m-auto text-sm text-muted-foreground" role="status">
+          {t("desktop.empty")}
+        </p>
+      )}
+    </BoardWorkspace>
+  );
+}
+
+export default function DesktopWorkspace({ owner }: { owner: AuthUserDto }) {
+  const [user, updateUser] = useState(owner);
+  const [router] = useState(() =>
+    createMemoryRouter([
+      {
+        path: "*",
+        element: (
+          <BoardProvider>
+            <Workspace />
+          </BoardProvider>
+        ),
+      },
+    ]),
+  );
+  const auth: AuthValue = {
+    status: "authenticated",
+    user,
+    updateUser,
+    login: unavailable,
+    register: unavailable,
+    logout: unavailable,
+  };
+  return (
+    <BoardBackgroundProvider>
+      <BoardGlassProvider>
+        <ToastProvider>
+          <TooltipProvider delayDuration={150}>
+            <AuthContext.Provider value={auth}>
+              <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+                <RouterProvider router={router} />
+              </div>
+            </AuthContext.Provider>
+          </TooltipProvider>
+        </ToastProvider>
+      </BoardGlassProvider>
+    </BoardBackgroundProvider>
+  );
+}

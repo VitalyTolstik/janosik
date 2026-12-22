@@ -1,0 +1,126 @@
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  LocalTransport,
+  isTransportReady,
+  subscribeToTransport,
+} from "@/utils/transport-readiness";
+import { bindSession, clientFetch, parseBootstrap } from "./transport";
+
+const session = { port: 3848, accessToken: "a".repeat(43) } as const;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("refuses an untrusted bootstrap before starting a request", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  for (const invalid of [
+    null,
+    {},
+    { ...session, port: 3850 },
+    { ...session, port: "3848" },
+    { ...session, accessToken: "\r\n" },
+  ]) {
+    expect(() => parseBootstrap(invalid)).toThrow();
+  }
+  await expect(clientFetch("/api/v1/boards")).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("uses the bound port, ignores WAN state, and cancels in-flight reads at teardown", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
+  vi.stubGlobal("fetch", request);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const close = bindSession(session);
+  try {
+    await clientFetch("/api/v1/boards/b-1/summary?limit=20", {
+      credentials: "include",
+      redirect: "follow",
+    });
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe(
+      "http://127.0.0.1:3848/api/v1/boards/b-1/summary?limit=20",
+    );
+    expect(init).toMatchObject({
+      credentials: "omit",
+      mode: "cors",
+      redirect: "error",
+      cache: "no-store",
+    });
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      "Bearer " + session.accessToken,
+    );
+    expect(init?.signal?.aborted).toBe(false);
+    close();
+    expect(init?.signal?.aborted).toBe(true);
+    await expect(clientFetch("/api/v1/auth/me")).rejects.toThrow();
+    expect(request).toHaveBeenCalledOnce();
+  } finally {
+    close();
+  }
+});
+
+it("blocks server-only and external paths at the final network boundary", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    for (const input of [
+      "/api/v1/auth/login",
+      "/api/v1/auth/refresh",
+      "/api/v1/admin",
+      "/api/v1/boards/test/members",
+      "/api/v1/boards/test/presence",
+      "/api/v1/boards/test/invitations",
+      "/api/v1/browser-diagnostics",
+      "http://127.0.0.1:3847/api/v1/boards",
+      "https://example.invalid/api/v1/boards",
+      "//example.invalid/api/v1/boards",
+      "/api/v1/auth/../boards",
+      "/api/v1/boards/a%2Fmembers",
+    ])
+      await expect(clientFetch(input)).rejects.toThrow();
+    await expect(
+      clientFetch("/api/v1/boards", { method: "DELETE" }),
+    ).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    close();
+  }
+});
+
+it("does not reconnect to a different address or send a stale token on error", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockRejectedValue(new TypeError("disconnected"));
+  vi.stubGlobal("fetch", request);
+  const old = bindSession(session);
+  const current = bindSession({ port: 3849, accessToken: "b".repeat(43) });
+  try {
+    old();
+    await expect(clientFetch("/api/v1/boards")).rejects.toThrow("disconnected");
+    expect(request).toHaveBeenCalledOnce();
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:3849/api/v1/boards");
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      "Bearer " + "b".repeat(43),
+    );
+  } finally {
+    current();
+  }
+});
+
+it("releases local subscriptions across ten window lifecycles", () => {
+  const profile = new LocalTransport();
+  const update = vi.fn();
+  for (let i = 0; i < 10; i++) {
+    const release = subscribeToTransport(update, profile);
+    profile.setReady(true);
+    expect(isTransportReady(profile)).toBe(true);
+    window.dispatchEvent(new Event("offline"));
+    release();
+    profile.setReady(false);
+  }
+  expect(update).toHaveBeenCalledTimes(10);
+});
