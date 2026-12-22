@@ -1,10 +1,15 @@
 import { isUtf8 } from "node:buffer";
+import { execFileSync } from "node:child_process";
 import { log } from "node:console";
 import { readFileSync } from "node:fs";
+import { env } from "node:process";
+import { isDeepStrictEqual } from "node:util";
 
 // This file is copied from the PR base to a temporary directory on the
 // runner. Keep it self-contained and never emit paths as workflow outputs.
 const flags = [
+  "desktop",
+  "desktop_ui",
   "ui_all",
   "security",
   "cards",
@@ -47,6 +52,8 @@ const rules = [
       "TRADEMARK.md",
       ".mailmap",
       ".gitignore",
+      ".prettierignore",
+      "ui/eslint.config.js",
       ".github/ISSUE_TEMPLATE/",
       "docs/guide/media/",
       "docs/assets/",
@@ -185,16 +192,79 @@ const rules = [
 function allChecks() {
   return {
     docs_only: false,
+    desktop_only: false,
     ...Object.fromEntries(flags.map((key) => [key, true])),
   };
 }
 
+// Root manifests and translations are shared. Narrow a change only when
+// both tracked blobs can be compared and every other field is unchanged.
+const manifests = new Set([
+  "package.json",
+  "package-lock.json",
+  "ui/package.json",
+]);
+const locales = new Set([
+  "ui/src/locales/en/translation.json",
+  "ui/src/locales/ru/translation.json",
+]);
+const desktopPackages = ["@tauri-apps/api", "@tauri-apps/plugin-notification"];
+
+function withoutDesktopFields(file, value) {
+  if (locales.has(file)) {
+    for (const key of Object.keys(value)) {
+      if (key.startsWith("desktop.")) delete value[key];
+    }
+    return value;
+  }
+  const packages = file === "package-lock.json" ? value.packages : undefined;
+  const root = file === "package.json" ? value : packages?.[""];
+  const ui = file === "ui/package.json" ? value : packages?.ui;
+  for (const key of Object.keys(root?.scripts ?? {})) {
+    if (key.startsWith("desktop:")) delete root.scripts[key];
+  }
+  delete root?.devDependencies?.["@tauri-apps/cli"];
+  for (const name of desktopPackages) delete ui?.dependencies?.[name];
+  for (const key of Object.keys(packages ?? {})) {
+    if (
+      (key.startsWith("node_modules/") &&
+        desktopPackages.includes(key.slice("node_modules/".length))) ||
+      (packages[key].dev === true &&
+        /^node_modules\/@tauri-apps\/cli(?:-[a-z0-9-]+)?$/u.test(key))
+    )
+      delete packages[key];
+  }
+  return value;
+}
+
+function desktopFieldsOnly(file, read) {
+  if (!read || !(manifests.has(file) || locales.has(file))) return false;
+  try {
+    const normalize = (revision) =>
+      withoutDesktopFields(file, JSON.parse(read(revision, file)));
+    return isDeepStrictEqual(normalize("base"), normalize("head"));
+  } catch {
+    // Missing history, deleted files and invalid JSON keep the normal checks.
+    return false;
+  }
+}
+
+function readBlob(revision, file) {
+  if (!/^[0-9a-f]{40}$/u.test(env.BASE)) throw new Error("Missing base");
+  const ref = revision === "base" ? env.BASE : "HEAD";
+  return execFileSync("git", ["show", ref + ":" + file], {
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+  });
+}
+
 /** Consume the raw bytes of git diff --no-renames --name-only -z. */
-export function classify(input) {
+export function classify(input, read) {
   if (!isUtf8(input) || input.at(-1) !== 0) return allChecks();
   const files = input.toString("utf8").slice(0, -1).split("\0");
   const selected = new Set();
   let docsOnly = true;
+  let desktopOnly = true;
   for (const file of files) {
     if (
       file.split("/").some((part) => !part || part === "." || part === "..") ||
@@ -209,6 +279,19 @@ export function classify(input) {
     )
       continue;
     docsOnly = false;
+    if (file.startsWith("src-tauri/") || file.startsWith("scripts/desktop/")) {
+      selected.add("desktop");
+      continue;
+    }
+    if (
+      file.startsWith("ui/src/desktop/") ||
+      file === "ui/vite/desktop.ts" ||
+      desktopFieldsOnly(file, read)
+    ) {
+      selected.add("desktop_ui");
+      continue;
+    }
+    desktopOnly = false;
     // The static job already runs these tests on every change.
     if (/^scripts\/ci\/[^/]+\.test\.mjs$/u.test(file)) continue;
     let known = false;
@@ -226,12 +309,15 @@ export function classify(input) {
   }
   return {
     docs_only: docsOnly,
+    desktop_only: desktopOnly && !docsOnly,
     ...Object.fromEntries(flags.map((key) => [key, selected.has(key)])),
   };
 }
 
 if (import.meta.main) {
-  for (const [key, value] of Object.entries(classify(readFileSync(0)))) {
+  for (const [key, value] of Object.entries(
+    classify(readFileSync(0), readBlob),
+  )) {
     log(key + "=" + value);
   }
 }

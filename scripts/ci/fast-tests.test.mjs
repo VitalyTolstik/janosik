@@ -76,6 +76,8 @@ test("trusted merge-base classification broadens missing history and refuses cla
 
   git("init", "--quiet");
   writeFileSync(join(cwd, "README.md"), "first");
+  const manifest = join(cwd, "package.json");
+  writeFileSync(manifest, JSON.stringify({ scripts: { build: "vite" } }));
   const first = commit();
   const script = join(cwd, "scripts/ci/fast-scope.mjs");
   copyFileSync(new URL("./fast-scope.mjs", import.meta.url), script);
@@ -88,11 +90,25 @@ test("trusted merge-base classification broadens missing history and refuses cla
   assert.deepEqual(changedFiles(base, cwd), ["README.md"]);
   assert.deepEqual(invoke(first), wide);
   assert.equal(changedFiles(first, cwd), null);
+  // The trusted classifier compares committed blobs, even if the checkout is dirty.
+  writeFileSync(
+    manifest,
+    JSON.stringify({ scripts: { build: "vite", "desktop:dev": "tauri dev" } }),
+  );
+  const desktop = commit();
+  writeFileSync(manifest, "invalid local copy");
+  assert.deepEqual(
+    invoke(docs),
+    classify(Buffer.from("ui/src/desktop/main.tsx\0")),
+  );
+  writeFileSync(manifest, JSON.stringify({ scripts: { build: "other" } }));
+  const shared = commit();
+  assert.deepEqual(invoke(desktop), wide);
   // A malformed classifier in the PR cannot tamper with this run.
   copyFileSync(workflow, script);
   const malformed = commit();
   assert.deepEqual(
-    invoke(docs),
+    invoke(shared),
     classify(Buffer.from("scripts/ci/fast-scope.mjs\0")),
   );
   writeFileSync(join(cwd, "README.md"), "third");
