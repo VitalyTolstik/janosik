@@ -1449,6 +1449,7 @@
   "deleted.type.columns": "Колонки",
   "deleted.type.comments": "Комментарии",
   "deleted.untitled": "Без названия",
+  "desktop.preview": "Предварительная сборка. Локальные доски ещё не подключены.",
   "dueDate.hoursLabel": "Часы",
   "dueDate.label": "Срок",
   "dueDate.later": "Срок · {{date}}",

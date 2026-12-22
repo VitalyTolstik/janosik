@@ -5,6 +5,9 @@ node_modules/
 dist/
 dist-http/
 dist-ssr/
+ui/dist-desktop/
+src-tauri/target/
+src-tauri/gen/
 *.local
 
 # TypeScript build info

@@ -1385,6 +1385,7 @@
   "deleted.type.columns": "Columns",
   "deleted.type.comments": "Comments",
   "deleted.untitled": "Untitled",
+  "desktop.preview": "Desktop preview. Local boards are not connected yet.",
   "dueDate.hoursLabel": "Hours",
   "dueDate.label": "Due date",
   "dueDate.later": "Due · {{date}}",
