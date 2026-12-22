@@ -135,7 +135,9 @@ jobs:
     steps:
       - *checkout
       - *node
-      - run: npm ci
+      # The server workspace downloads an FFmpeg binary on install.
+      - &install-ui
+        run: npm ci --workspace ui --workspace shared --workspace brand --include-workspace-root
       - run: npm run desktop:ui
       - name: Check desktop UI sources
         if: needs.scope.outputs.desktop_only == 'true'
@@ -209,7 +211,7 @@ jobs:
     steps:
       - *checkout
       - *cached-node
-      - *install
+      - *install-ui
       - name: Test affected UI modules and changed tests
         env: &selection
           BASE: ${{ github.event.pull_request.base.sha }}

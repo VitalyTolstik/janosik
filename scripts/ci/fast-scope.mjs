@@ -249,6 +249,10 @@ function desktopFieldsOnly(file, read) {
   }
 }
 
+export function desktopLocaleOnly(file, read = readBlob) {
+  return locales.has(file) && desktopFieldsOnly(file, read);
+}
+
 function readBlob(revision, file) {
   if (!/^[0-9a-f]{40}$/u.test(env.BASE)) throw new Error("Missing base");
   const ref = revision === "base" ? env.BASE : "HEAD";

@@ -3,6 +3,7 @@ import { log } from "node:console";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { argv, chdir, env } from "node:process";
+import { desktopLocaleOnly } from "./fast-scope.mjs";
 
 /** Compare the synthetic PR merge with the same base used for classification. */
 export function changedFiles(base, cwd = process.cwd()) {
@@ -68,10 +69,14 @@ function runApi(plan, changes) {
 }
 
 /** Deleted modules cannot appear in the current import graph. */
-export function relatedSources(plan, changes) {
+export function relatedSources(plan, changes, read) {
   if (plan.ui_all === "true" || !changes) return;
-  const sources = changes.filter((path) =>
-    /^(?:ui|brand|shared)\/src\//u.test(path),
+  // The desktop job already checks its labels. A shared dictionary is
+  // otherwise seen by Vitest as a change to every translated screen.
+  const sources = changes.filter(
+    (path) =>
+      /^(?:ui|brand|shared)\/src\//u.test(path) &&
+      !(plan.desktop_ui === "true" && desktopLocaleOnly(path, read)),
   );
   if (!sources.length || sources.some((path) => !existsSync(path))) return;
   return sources.map((path) => resolve(path));
