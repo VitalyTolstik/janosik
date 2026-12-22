@@ -29,6 +29,51 @@ const workflow = new URL(
 const { jobs } = parse(readFileSync(workflow, "utf8"));
 const plan = jobs.scope.steps.find((step) => step.id === "plan");
 
+test("UI jobs install only the root tools and UI workspaces", () => {
+  for (const job of [jobs.ui, jobs["desktop-ui"]]) {
+    const installs = job.steps.filter((step) => step.run?.startsWith("npm ci"));
+    assert.equal(installs.length, 1);
+    assert.equal(
+      installs[0].run,
+      "npm ci --workspace ui --workspace shared --workspace brand --include-workspace-root",
+    );
+    assert.equal(installs[0].if, undefined);
+  }
+  for (const job of [jobs.api, jobs.backend, jobs.consumer]) {
+    assert.ok(job.steps.some((step) => step.run === "npm ci"));
+  }
+});
+
+test("desktop labels do not pull every translated web view into mixed PRs", () => {
+  const module = "ui/src/store/BoardContext.tsx";
+  const locale = "ui/src/locales/en/translation.json";
+  const changes = [module, locale];
+  const both = changes.map((file) => resolve(file));
+  const plan = { desktop_ui: "true" };
+  const labels = (rev) =>
+    JSON.stringify({ "desktop.starting": rev, web: "ok" });
+  assert.deepEqual(relatedSources(plan, changes, labels), [resolve(module)]);
+  assert.deepEqual(relatedSources({}, changes, labels), both);
+  assert.deepEqual(
+    relatedSources(plan, changes, (rev) => JSON.stringify({ web: rev })),
+    both,
+  );
+  assert.deepEqual(
+    relatedSources(plan, changes, () => "{"),
+    both,
+  );
+  assert.deepEqual(
+    relatedSources(plan, changes, () => {
+      throw new Error("Missing history");
+    }),
+    both,
+  );
+  assert.equal(
+    relatedSources({ ...plan, ui_all: "true" }, changes, labels),
+    undefined,
+  );
+});
+
 test("trusted merge-base classification broadens missing history and refuses classifier errors", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "fast-scope-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
