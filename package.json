@@ -35,6 +35,11 @@
   ],
   "scripts": {
     "dev": "npm run dev -w ui",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
+    "desktop:ui": "npm run build -w ui -- --config vite/desktop.ts --mode desktop",
+    "desktop:vite": "npm run dev -w ui -- --config vite/desktop.ts --mode desktop",
+    "desktop:test": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "build": "npm run build -w ui",
     "build:backend": "npm run build -w backend",
     "pack:runtime": "node scripts/pack-runtime.mjs",
@@ -74,6 +79,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@seriousme/openapi-schema-validator": "^2.11.0",
+    "@tauri-apps/cli": "2.13.1",
     "eslint": "^10.13.0",
     "globals": "^17.13.0",
     "husky": "^9.1.7",

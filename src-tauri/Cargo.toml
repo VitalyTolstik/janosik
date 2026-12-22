@@ -1,0 +1,22 @@
+[package]
+name = "janosik-desktop"
+version = "1.1.0"
+description = "Local Janosik workspace"
+license = "AGPL-3.0-or-later"
+authors = ["Janosik contributors"]
+edition = "2021"
+rust-version = "1.96"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"
