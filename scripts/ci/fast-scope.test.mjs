@@ -9,6 +9,8 @@ import test from "node:test";
 import { classify } from "./fast-scope.mjs";
 
 const lanes = [
+  "desktop",
+  "desktop_ui",
   "ui_all",
   "security",
   "cards",
@@ -25,7 +27,10 @@ const lanes = [
 function expectScope(paths, ...selected) {
   const input = Buffer.from(paths.map((path) => path + "\0").join(""));
   const expected = Object.fromEntries(
-    ["docs_only", ...lanes].map((key) => [key, selected.includes(key)]),
+    ["docs_only", "desktop_only", ...lanes].map((key) => [
+      key,
+      selected.includes(key),
+    ]),
   );
   assert.deepEqual(classify(input), expected, paths.join(", "));
 }
@@ -115,6 +120,110 @@ test("combines all paths, including both sides of --no-renames and removals", ()
   expectScope([...files, "new-package/src/index.ts"], ...lanes);
 });
 
+test("native and desktop UI paths are independent and compose with server checks", () => {
+  for (const path of [
+    "src-tauri/src/lib.rs",
+    "src-tauri/Cargo.lock",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/migrations/001.sql",
+    "scripts/desktop/check_migration.py",
+  ])
+    expectScope([path, "docs/desktop.md"], "desktop_only", "desktop");
+  expectScope(
+    ["ui/vite/desktop.ts", "ui/src/desktop/main.tsx"],
+    "desktop_only",
+    "desktop_ui",
+  );
+  expectScope(
+    ["src-tauri/src/main.rs", "ui/src/desktop/x.test.ts"],
+    "desktop_only",
+    "desktop",
+    "desktop_ui",
+  );
+  expectScope(
+    ["src-tauri/build.rs", "ui/src/components/Card.tsx"],
+    "desktop",
+    "ui",
+  );
+  expectScope(
+    ["src-tauri/Cargo.toml", "backend/src/auth/session.ts"],
+    "desktop",
+    "security",
+  );
+  expectScope(
+    ["ui/vite/other.ts", "ui/src/desktop/main.tsx"],
+    "desktop_ui",
+    "ui_all",
+    "ui",
+  );
+  expectScope(["src-tauri/Cargo.toml", "new-package/index.js"], ...lanes);
+  expectScope(["src-tauri-extra/foo.rs"], ...lanes);
+});
+
+test("only isolated desktop fields can narrow shared manifest and locale changes", () => {
+  const root = { scripts: { build: "vite" }, devDependencies: { eslint: "1" } };
+  const changed = structuredClone(root);
+  changed.scripts["desktop:dev"] = "tauri dev";
+  changed.devDependencies["@tauri-apps/cli"] = "2";
+  const ui = { dependencies: { react: "19" } };
+  const nextUi = {
+    dependencies: { ...ui.dependencies, "@tauri-apps/api": "2" },
+  };
+  const lock = {
+    packages: { "": root, ui, "node_modules/react": { version: "19" } },
+  };
+  const nextLock = {
+    packages: {
+      ...lock.packages,
+      "": changed,
+      ui: nextUi,
+      "node_modules/@tauri-apps/cli": { dev: true },
+      "node_modules/@tauri-apps/cli-linux-x64-gnu": { dev: true },
+      "node_modules/@tauri-apps/api": { version: "2" },
+    },
+  };
+  const locale = "ui/src/locales/en/translation.json";
+  const before = {
+    "package.json": root,
+    "ui/package.json": ui,
+    "package-lock.json": lock,
+    [locale]: { title: "Board" },
+  };
+  const after = {
+    "package.json": changed,
+    "ui/package.json": nextUi,
+    "package-lock.json": nextLock,
+    [locale]: { title: "Board", "desktop.preview": "Preview" },
+  };
+  const read = (rev, path) =>
+    JSON.stringify((rev === "base" ? before : after)[path]);
+  const files = Buffer.from(Object.keys(before).join("\0") + "\0");
+  const onlyUI = classify(Buffer.from("ui/src/desktop/main.tsx\0"));
+  const full = classify(Buffer.alloc(0));
+  assert.deepEqual(classify(files, read), onlyUI);
+  assert.deepEqual(classify(files), full);
+  assert.deepEqual(
+    classify(files, () => "{broken"),
+    full,
+  );
+  assert.deepEqual(
+    classify(files, () => {
+      throw new Error("Missing blob");
+    }),
+    full,
+  );
+  after[locale].title = "Home";
+  assert.deepEqual(
+    classify(files, read),
+    classify(Buffer.from("ui/src/desktop/main.tsx\0ui/src/i18n.ts\0")),
+  );
+  changed.scripts.build = "different";
+  assert.deepEqual(classify(files, read), full);
+  changed.scripts.build = root.scripts.build;
+  nextLock.packages["node_modules/react"] = { version: "20" };
+  assert.deepEqual(classify(files, read), full);
+});
+
 test("a missing or malformed diff never selects a shorter lane", () => {
   const full = classify(Buffer.from("package-lock.json\0"));
   for (const input of [
@@ -139,6 +248,10 @@ test("the base script runs alone and emits only fixed boolean outputs", (t) => {
   const lines = execFileSync(execPath, [cli], { cwd, input, encoding: "utf8" });
   assert.deepEqual(
     lines.trimEnd().split("\n").sort(),
-    ["docs_only=false", ...lanes.map((key) => key + "=true")].sort(),
+    [
+      "docs_only=false",
+      "desktop_only=false",
+      ...lanes.map((key) => key + "=true"),
+    ].sort(),
   );
 });

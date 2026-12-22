@@ -4,6 +4,8 @@ import { env } from "node:process";
 // Keep the gate independent of the classifier. A missing output must not
 // silently deselect a job, even while the base and head differ.
 const optional = {
+  desktop: ["desktop"],
+  "desktop-ui": ["desktop_ui"],
   ui: ["ui", "ui_all"],
   api: ["security", "cards", "migrations", "shared"],
   consumer: ["consumer"],
@@ -12,6 +14,7 @@ const optional = {
 };
 const flags = [
   "docs_only",
+  "desktop_only",
   "video",
   "mcp_build",
   ...Object.values(optional).flat(),
@@ -40,11 +43,24 @@ export function verifyResults(event, needs) {
         "Inconsistent docs plan",
       );
     }
+    if (plan.desktop_only === "true") {
+      assert.ok(
+        plan.desktop === "true" || plan.desktop_ui === "true",
+        "Missing desktop checks",
+      );
+      assert.ok(
+        flags.every(
+          (key) => key.startsWith("desktop") || plan[key] === "false",
+        ),
+        "Inconsistent desktop plan",
+      );
+    }
     if (plan.ui_all === "true")
       assert.equal(plan.ui, "true", "Missing UI tests");
   }
 
-  const code = pr && plan.docs_only === "false";
+  const code =
+    pr && plan.docs_only === "false" && plan.desktop_only === "false";
   const expected = {
     static: true,
     scope: pr,
@@ -53,7 +69,7 @@ export function verifyResults(event, needs) {
     packages: code,
   };
   for (const [job, keys] of Object.entries(optional)) {
-    expected[job] = code && keys.some((key) => plan[key] === "true");
+    expected[job] = pr && keys.some((key) => plan[key] === "true");
   }
   assert.deepEqual(
     Object.keys(needs).sort(),

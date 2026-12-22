@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 3
     outputs:
       docs_only: ${{ steps.plan.outputs.docs_only }}
+      desktop_only: ${{ steps.plan.outputs.desktop_only }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      desktop_ui: ${{ steps.plan.outputs.desktop_ui }}
       ui: ${{ steps.plan.outputs.ui }}
       ui_all: ${{ steps.plan.outputs.ui_all }}
       security: ${{ steps.plan.outputs.security }}
@@ -53,46 +56,99 @@ jobs:
             git show "$BASE:scripts/ci/fast-scope.mjs" > "$RUNNER_TEMP/fast-scope.mjs"
             git diff --no-renames --name-only -z "$BASE" HEAD -- |
               node "$RUNNER_TEMP/fast-scope.mjs" >> "$GITHUB_OUTPUT"
+            # Bootstrap the classifier before either revision has a desktop target.
+            if ! grep -q '^desktop=' "$GITHUB_OUTPUT" && [[ ! -e src-tauri ]] &&
+              ! git cat-file -e "$BASE:src-tauri" 2>/dev/null; then
+              printf '%s\n' desktop_only=false desktop=false desktop_ui=false >> "$GITHUB_OUTPUT"
+            fi
           else
             # The first PR has no classifier on its base. Never run one from the PR head.
             echo "Missing base classifier or history. Running all fast lanes."
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            for key in ui ui_all security cards migrations shared consumer deploy video mcp_build extended; do
+            printf '%s\n' docs_only=false desktop_only=false >> "$GITHUB_OUTPUT"
+            for key in desktop desktop_ui ui ui_all security cards migrations shared consumer deploy video mcp_build extended; do
               echo "$key=true" >> "$GITHUB_OUTPUT"
             done
           fi
 
-  # Start immediately. A push to main only repeats the small integration checks.
+  # A push to main only repeats the small integration checks.
   static:
+    needs: scope
+    if: always() && !cancelled() && (github.event_name == 'push' || needs.scope.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - *checkout
+      - name: Check desktop-only diff
+        if: needs.scope.outputs.desktop_only == 'true'
+        run: git diff --check HEAD^1 HEAD
       - &cached-node
+        if: &common needs.scope.outputs.desktop_only != 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
       - &install
+        if: *common
         run: npm ci
       - name: Check release, workflow and quarantine contracts
+        if: *common
         run: |
           node --test scripts/ci/*.test.mjs scripts/check-release-version.test.mjs e2e/quarantine.test.mjs
           node scripts/check-release-version.mjs
       - name: Export documentation and validate the API contract
+        if: *common
         run: |
           npm run docs:export -- "$RUNNER_TEMP/docs-snapshot"
           npm run openapi:check
           npm run openapi:test
       - name: Lint and check formatting
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.scope.outputs.desktop_only != 'true'
         run: |
           npm run lint
           npm run format:check
 
+  desktop:
+    needs: scope
+    if: needs.scope.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - name: Install native Tauri dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - name: Check the pinned toolchain and locked Rust project
+        working-directory: src-tauri
+        run: |
+          toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal --component clippy,rustfmt
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+  desktop-ui:
+    needs: scope
+    if: needs.scope.outputs.desktop_ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - *node
+      - run: npm ci
+      - run: npm run desktop:ui
+      - name: Check desktop UI sources
+        if: needs.scope.outputs.desktop_only == 'true'
+        run: |
+          npm run lint -w ui
+          npm run format:check
+      - name: Run desktop UI tests unless the complete UI suite is planned
+        if: needs.scope.outputs.ui_all != 'true'
+        run: npm test -w ui -- src/desktop/ --passWithNoTests
+
   types:
     needs: scope
-    if: &code needs.scope.outputs.docs_only == 'false'
+    if: &code needs.scope.outputs.docs_only == 'false' && needs.scope.outputs.desktop_only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -277,6 +333,8 @@ jobs:
       [
         scope,
         static,
+        desktop,
+        desktop-ui,
         types,
         backend,
         packages,

@@ -13,13 +13,22 @@ const { jobs, on } = parse(
   ),
 );
 const required = ["scope", "static", "types", "backend", "packages"];
-const optional = ["ui", "api", "consumer", "deploy", "build"];
+const optional = [
+  "ui",
+  "api",
+  "consumer",
+  "deploy",
+  "build",
+  "desktop",
+  "desktop-ui",
+];
 const flags = Object.keys(classify(Buffer.alloc(0)));
 
 function completed(enabled = [], selected = []) {
-  const planned = enabled.includes("docs_only")
-    ? ["scope", "static"]
-    : [...required, ...selected];
+  const planned =
+    enabled.includes("docs_only") || enabled.includes("desktop_only")
+      ? ["scope", "static", ...selected]
+      : [...required, ...selected];
   const needs = Object.fromEntries(
     [...required, ...optional].map((name) => [
       name,
@@ -61,7 +70,7 @@ test("accepts only the planned jobs for docs, ordinary, mixed and extended PRs",
   verifyResults(
     "pull_request",
     completed(
-      flags.filter((name) => name !== "docs_only"),
+      flags.filter((name) => !name.endsWith("_only")),
       optional,
     ),
   );
@@ -85,9 +94,51 @@ test("the isolated consumer builds against a generated Prisma client", () => {
   assert.ok(commands.indexOf("npm run test:consumer") > generate);
 });
 
+test("desktop jobs cannot be skipped, cancelled or used to hide web checks", () => {
+  for (const [flag, job] of [
+    ["desktop", "desktop"],
+    ["desktop_ui", "desktop-ui"],
+  ]) {
+    const native = completed(["desktop_only", flag], [job]);
+    verifyResults("pull_request", native);
+    for (const result of ["failure", "cancelled", "skipped"]) {
+      native[job].result = result;
+      assert.throws(
+        () => verifyResults("pull_request", native),
+        /Unexpected result/,
+      );
+    }
+    assert.throws(() => verifyResults("pull_request", completed([flag])));
+    verifyResults("pull_request", completed([flag, "ui"], [job, "ui"]));
+    assert.throws(() =>
+      verifyResults(
+        "pull_request",
+        completed(["desktop_only", flag, "ui"], [job, "ui"]),
+      ),
+    );
+  }
+  assert.throws(() =>
+    verifyResults("pull_request", completed(["desktop_only"])),
+  );
+  for (const job of ["backend", "types", "packages"]) {
+    assert.match(jobs[job].if, /desktop_only == 'false'/u);
+  }
+  const rust = jobs.desktop.steps.at(-1);
+  assert.equal(rust["working-directory"], "src-tauri");
+  assert.match(rust.run, /cargo test --locked/u);
+  assert.match(rust.run, /cargo clippy --locked/u);
+  assert.equal(
+    jobs.desktop.steps.some((step) => step.run?.includes("npm")),
+    false,
+  );
+  const ui = jobs["desktop-ui"].steps;
+  assert.ok(ui.some((step) => step.run === "npm run desktop:ui"));
+  assert.match(ui.at(-1).run, /src\/desktop\//u);
+});
+
 test("cannot silently green a partial or malformed plan", () => {
   const broad = completed(
-    flags.filter((name) => name !== "docs_only"),
+    flags.filter((name) => !name.endsWith("_only")),
     optional,
   );
   for (const key of Object.keys(broad)) {
