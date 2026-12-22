@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { BoardAction, CommandResponse } from "@janosik/shared";
 import { ApiClient, ApiError } from "@/api/client";
+import { LocalTransport } from "@/utils/transport-readiness";
 import {
   SENT_IDS_PER_BOARD,
   ServerSync,
@@ -367,6 +368,101 @@ describe("ServerSync", () => {
     }
   });
 
+  it.each([
+    ["regular", renameColumn("regular"), undefined],
+    ["quiet", quietEdit("quiet", "typed"), undefined],
+    ["conditional", renameColumn("conditional"), async () => true],
+  ] as const)(
+    "sends a %s command once to a ready local API without internet",
+    async (commandId, action, shouldSend) => {
+      vi.stubGlobal("navigator", { onLine: false });
+      const localTransport = new LocalTransport();
+      localTransport.setReady(true);
+      const send = vi.fn(async () => okResponse());
+      const sync = new ServerSync({ send, localTransport });
+      const pending = sync.enqueue("b-1", action, undefined, shouldSend);
+      sync.flush();
+      await expect(pending).resolves.toEqual({ ok: true, ...okResponse() });
+      expect(send).toHaveBeenCalledExactlyOnceWith("b-1", {
+        action,
+        commandId,
+      });
+      expect(sync.failureCount).toBe(0);
+    },
+  );
+
+  it("waits for the local API before replaying a lost response with the same key", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { onLine: false });
+    const localTransport = new LocalTransport();
+    localTransport.setReady(true);
+    const send = vi
+      .fn(async () => okResponse())
+      .mockImplementationOnce(async () => {
+        localTransport.setReady(false);
+        throw new ApiError(0, null);
+      });
+    const sync = new ServerSync({ send, localTransport });
+    const pending = sync.enqueue("b-1", renameColumn("lost"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+    localTransport.setReady(true);
+    await expect(pending).resolves.toEqual({ ok: true, ...okResponse() });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  });
+
+  it("keeps local drafts in order while the API is unavailable even with internet", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { onLine: true });
+    const localTransport = new LocalTransport();
+    const sent: BoardAction[] = [];
+    const sync = new ServerSync({
+      localTransport,
+      send: async (_, { action }) => {
+        sent.push(action);
+        return okResponse();
+      },
+    });
+    const edits = [
+      sync.enqueue("b-1", quietEdit("q1", "a")),
+      sync.enqueue("b-1", quietEdit("q2", "ab")),
+    ];
+    await vi.advanceTimersByTimeAsync(400);
+    const move = sync.enqueue("b-1", moveCard("move"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([]);
+    expect(sync.isBusy("b-1")).toBe(true);
+    expect(sync.wasSent("b-1", "q2")).toBe(false);
+    localTransport.setReady(true);
+    const outcomes = await Promise.all([...edits, move]);
+    expect(outcomes.every((outcome) => outcome.ok)).toBe(true);
+    expect(sent).toEqual([quietEdit("q2", "ab"), moveCard("move")]);
+    expect(sync.isBusy("b-1")).toBe(false);
+  });
+
+  it("rechecks local readiness at flush and never sends an old profile's draft on revive", async () => {
+    vi.useFakeTimers();
+    const localTransport = new LocalTransport();
+    localTransport.setReady(true);
+    const send = vi.fn(async () => okResponse());
+    const sync = new ServerSync({ send, localTransport });
+    const pending = sync.enqueue("b-1", quietEdit("old", "draft"));
+    localTransport.setReady(false);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(send).not.toHaveBeenCalled();
+    sync.dispose();
+    sync.revive();
+    localTransport.setReady(true);
+    await expect(pending).resolves.toEqual({
+      ok: false,
+      failure: { kind: "offline" },
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect((await sync.enqueue("b-1", renameColumn("new"))).ok).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects regular and quiet commands immediately when already offline", async () => {
     vi.stubGlobal("navigator", { onLine: false });
     const send = vi.fn(okResponse);
@@ -381,6 +477,24 @@ describe("ServerSync", () => {
     expect(send).not.toHaveBeenCalled();
     expect(sync.isBusy("b-1")).toBe(false);
     expect(sync.failureCount).toBe(2);
+  });
+
+  it("still rejects a web command that passes its prerequisite while offline", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    const send = vi.fn(async () => okResponse());
+    const sync = new ServerSync({ send });
+    const pending = sync.enqueue(
+      "b-1",
+      renameColumn("web"),
+      undefined,
+      () => true,
+    );
+    await expect(pending).resolves.toEqual({
+      ok: false,
+      failure: { kind: "offline" },
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(sync.failureCount).toBe(1);
   });
 
   it("keeps an in-flight command uncertain if the browser goes offline", async () => {

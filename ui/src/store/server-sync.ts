@@ -1,4 +1,8 @@
 import { beginAttempt } from "@/utils/client-transport";
+import {
+  isTransportReady,
+  type LocalTransport,
+} from "@/utils/transport-readiness";
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import type {
   BoardAction,
@@ -55,6 +59,8 @@ export type SendOutcome =
 export interface ServerSyncOptions {
   /** One `POST /boards/:id/commands` round-trip. */
   send: (boardId: string, request: CommandRequest) => Promise<CommandResponse>;
+  /** Desktop queues wait for their own API. Web keeps its fail-fast behavior. */
+  localTransport?: LocalTransport;
   /** Idle window before a coalesced quiet edit goes out on its own. */
   coalesceDelayMs?: number;
 }
@@ -108,6 +114,7 @@ export class ServerSync {
   /** Insertion-ordered (oldest first) ids this client sent, per board. */
   private readonly sentIds = new Map<string, Set<string>>();
   private disposed = false;
+  private lifetime = new AbortController();
   private failures = 0;
 
   constructor(private readonly options: ServerSyncOptions) {}
@@ -131,7 +138,7 @@ export class ServerSync {
       return Promise.resolve({ ok: false, failure: { kind: "offline" } });
     }
     if (shouldSend === undefined) {
-      if (globalThis.navigator?.onLine === false) {
+      if (!this.options.localTransport && !isTransportReady()) {
         recordBrowserIncident("browser.network", {
           ...beginAttempt({ section: "board" }),
           result: "offline",
@@ -203,6 +210,7 @@ export class ServerSync {
    */
   dispose(): void {
     this.disposed = true;
+    this.lifetime.abort();
     for (const entry of this.quiet.values()) {
       clearTimeout(entry.timer);
       // The queue is going away; tell every waiter instead of leaving its
@@ -215,6 +223,7 @@ export class ServerSync {
 
   /** Accept commands again (StrictMode's second mount of the provider). */
   revive(): void {
+    if (this.lifetime.signal.aborted) this.lifetime = new AbortController();
     this.disposed = false;
   }
 
@@ -282,13 +291,14 @@ export class ServerSync {
     shouldSend?: () => boolean | Promise<boolean>,
   ): Promise<SendOutcome> {
     this.bump(boardId, 1);
+    const { signal } = this.lifetime;
     const chain = this.chains.get(boardId) ?? Promise.resolve();
     const run = chain.then(async (): Promise<SendOutcome> => {
       // Reserve the position now, but check the prerequisite at send time.
       if (shouldSend !== undefined && !(await shouldSend())) {
         return { ok: false, failure: { kind: "skipped" } };
       }
-      return this.attempt(boardId, action, preconditions);
+      return this.attempt(boardId, action, signal, preconditions);
     });
     this.chains.set(
       boardId,
@@ -303,6 +313,7 @@ export class ServerSync {
   private async attempt(
     boardId: string,
     action: BoardAction,
+    signal: AbortSignal,
     preconditions?: Record<string, number>,
   ): Promise<SendOutcome> {
     const request: CommandRequest = {
@@ -314,11 +325,19 @@ export class ServerSync {
     };
     let uncertain = false;
     let lastRequestId: string | undefined;
+    const { localTransport } = this.options;
     for (let attempt = 0; ; attempt += 1) {
-      // Check again after the queue or a failed attempt. If a request was
-      // already sent, going offline does not resolve its outcome.
-      if (globalThis.navigator?.onLine === false) {
-        if (attempt === 0)
+      // Keep the command at the head of this board's FIFO until the local
+      // API returns. A revived provider must never drain a previous session.
+      while (
+        localTransport &&
+        !signal.aborted &&
+        !isTransportReady(localTransport)
+      ) {
+        await localTransport.waitForChange(signal);
+      }
+      if (localTransport ? signal.aborted : !isTransportReady()) {
+        if (!localTransport && attempt === 0)
           recordBrowserIncident("browser.network", {
             ...beginAttempt({ section: "board" }),
             result: "offline",
