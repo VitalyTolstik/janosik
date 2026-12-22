@@ -1,0 +1,67 @@
+use serde::Serialize;
+use tauri::{
+    webview::NewWindowResponse, App, Manager, Runtime, Url, WebviewWindow, WebviewWindowBuilder,
+};
+
+pub(crate) const API_PORTS: [u16; 3] = [3847, 3848, 3849];
+
+#[cfg(test)]
+mod tests;
+
+// This state is installed only when the API owns a listening socket. The
+// preview can run without it and must never guess a port or issue credentials.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DesktopSession {
+    pub(crate) port: u16,
+    pub(crate) access_token: String,
+}
+
+fn trusted_origin(url: &Url, development: bool) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let origin = (url.scheme(), url.host_str(), url.port());
+    if development {
+        origin == ("http", Some("127.0.0.1"), Some(1420))
+    } else if cfg!(target_os = "windows") {
+        origin == ("http", Some("tauri.localhost"), None)
+    } else {
+        origin == ("tauri", Some("localhost"), None)
+    }
+}
+
+#[tauri::command]
+pub(crate) fn desktop_bootstrap<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<DesktopSession, &'static str> {
+    if window.label() != "main"
+        || !trusted_origin(
+            &window.url().map_err(|_| "untrusted_window")?,
+            tauri::is_dev(),
+        )
+    {
+        return Err("untrusted_window");
+    }
+    window
+        .try_state::<DesktopSession>()
+        .filter(|s| API_PORTS.contains(&s.port) && !s.access_token.is_empty())
+        .map(|s| s.inner().clone())
+        .ok_or("api_not_ready")
+}
+
+pub(crate) fn open_main<R: Runtime>(
+    app: &App<R>,
+) -> Result<WebviewWindow<R>, Box<dyn std::error::Error>> {
+    let main = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .ok_or("Missing main window configuration")?;
+    Ok(WebviewWindowBuilder::from_config(app, main)?
+        .on_navigation(|url| trusted_origin(url, tauri::is_dev()))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?)
+}

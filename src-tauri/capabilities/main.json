@@ -1,0 +1,7 @@
+{
+  "identifier": "main",
+  "description": "Allow only the local main window to request its in-memory API session.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-bootstrap"]
+}

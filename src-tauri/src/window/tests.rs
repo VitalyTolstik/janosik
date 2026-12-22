@@ -1,0 +1,150 @@
+use super::*;
+use serde_json::{json, Value};
+use tauri::{
+    ipc::{CallbackFn, InvokeResponseBody},
+    test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY},
+    webview::InvokeRequest,
+};
+
+fn local_url() -> Url {
+    if tauri::is_dev() {
+        "http://127.0.0.1:1420/"
+    } else if cfg!(target_os = "windows") {
+        "http://tauri.localhost/"
+    } else {
+        "tauri://localhost/"
+    }
+    .parse()
+    .unwrap()
+}
+
+fn invoke(
+    window: &WebviewWindow<MockRuntime>,
+    url: Url,
+    cmd: &str,
+) -> Result<InvokeResponseBody, Value> {
+    get_ipc_response(
+        window,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url,
+            body: Default::default(),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.into(),
+        },
+    )
+}
+
+#[test]
+fn ipc_is_local_to_main_and_waits_for_a_session() {
+    let app = mock_builder()
+        .invoke_handler(tauri::generate_handler![desktop_bootstrap])
+        .build(tauri::generate_context!())
+        .unwrap();
+    // The mock has no browser data. Avoid creating a real Windows profile.
+    let main = WebviewWindowBuilder::from_config(&app, &app.config().app.windows[0])
+        .unwrap()
+        .data_directory(std::env::temp_dir())
+        .build()
+        .unwrap();
+    let other = WebviewWindowBuilder::new(&app, "other", Default::default())
+        .data_directory(std::env::temp_dir())
+        .build()
+        .unwrap();
+    let command = "desktop_bootstrap";
+    assert_eq!(
+        invoke(&main, local_url(), command).err(),
+        Some(json!("api_not_ready"))
+    );
+    app.manage(DesktopSession {
+        port: 3848,
+        access_token: "test-only".into(),
+    });
+    let result = invoke(&main, local_url(), command)
+        .unwrap()
+        .deserialize::<Value>()
+        .unwrap();
+    assert_eq!(result, json!({"port":3848, "accessToken":"test-only"}));
+    let denied = invoke(&other, local_url(), command).err().unwrap();
+    assert_ne!(
+        denied,
+        json!("untrusted_window"),
+        "ACL must reject before the handler"
+    );
+    assert!(invoke(&main, "https://example.invalid/".parse().unwrap(), command).is_err());
+    for name in [
+        "plugin:shell|execute",
+        "plugin:sql|execute",
+        "plugin:fs|read_file",
+        "open_path",
+    ] {
+        assert!(invoke(&other, local_url(), name).is_err());
+        assert!(invoke(&main, local_url(), name).is_err());
+    }
+}
+
+#[test]
+fn rejects_other_hosts_schemes_credentials_and_ports() {
+    let dev = "http://127.0.0.1:1420/".parse().unwrap();
+    assert!(trusted_origin(&dev, true));
+    assert!(!trusted_origin(&dev, false));
+    let embedded = if cfg!(target_os = "windows") {
+        "http://tauri.localhost/"
+    } else {
+        "tauri://localhost/"
+    };
+    let packaged = embedded.parse().unwrap();
+    assert!(trusted_origin(&packaged, false));
+    assert!(!trusted_origin(&packaged, true));
+    for raw in [
+        "https://example.invalid/",
+        "http://tauri.localhost.example.invalid/",
+        "http://127.0.0.1:3847/",
+        "http://127.0.0.1:1421/",
+        "http://localhost:1420/",
+        "http://user@127.0.0.1:1420/",
+        "http://tauri.localhost:3847/",
+        "tauri://other/",
+        "tauri://user@localhost/",
+        "file:///tmp/test",
+        "data:text/html,test",
+    ] {
+        let url = raw.parse().unwrap();
+        assert!(!trusted_origin(&url, true), "{raw}");
+        assert!(!trusted_origin(&url, false), "{raw}");
+    }
+}
+
+#[test]
+fn connect_sources_match_the_native_port_list() {
+    let config: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    let app = &config["app"];
+    assert_eq!(app["windows"][0]["create"], false);
+    assert_eq!(app["security"]["capabilities"], json!(["main"]));
+    assert_eq!(API_PORTS, [3847, 3848, 3849]);
+    for key in ["csp", "devCsp"] {
+        let policy = app["security"][key].as_str().unwrap();
+        let connections: Vec<_> = policy
+            .split(';')
+            .map(str::trim)
+            .filter_map(|s| s.strip_prefix("connect-src "))
+            .collect();
+        assert_eq!(connections.len(), 1);
+        let mut expected = vec![
+            "'self'".to_string(),
+            "ipc:".to_string(),
+            "http://ipc.localhost".to_string(),
+        ];
+        expected.extend(API_PORTS.map(|port| format!("http://127.0.0.1:{port}")));
+        if key == "devCsp" {
+            expected.push("ws://127.0.0.1:1420".to_string());
+        }
+        assert_eq!(
+            connections[0].split_whitespace().collect::<Vec<_>>(),
+            expected
+        );
+        assert!(policy.contains("frame-src 'none'"));
+    }
+}
