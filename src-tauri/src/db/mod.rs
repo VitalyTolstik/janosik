@@ -10,7 +10,7 @@ use std::{path::Path, time::Duration};
 pub(crate) mod seed;
 pub mod writer;
 
-static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
+pub(crate) static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 const MIN_SQLITE: i32 = 3_051_003;
 const _: () = assert!(libsqlite3_sys::SQLITE_VERSION_NUMBER >= MIN_SQLITE);
 
@@ -72,6 +72,15 @@ async fn preflight(options: &SqliteConnectOptions) -> Result<(), OpenError> {
 
 /// Configure every new connection, including replacements after an idle timeout.
 pub async fn open(path: &Path) -> Result<SqlitePool, OpenError> {
+    open_inner(path, false).await
+}
+
+/// Only used with a private, validated copy. Never upgrade the live file in place.
+pub(crate) async fn open_staged(path: &Path) -> Result<SqlitePool, OpenError> {
+    open_inner(path, true).await
+}
+
+async fn open_inner(path: &Path, staged: bool) -> Result<SqlitePool, OpenError> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .foreign_keys(true)
@@ -81,7 +90,10 @@ pub async fn open(path: &Path) -> Result<SqlitePool, OpenError> {
         .disable_statement_logging();
 
     let exists = path.try_exists().map_err(sqlx::Error::Io)?;
-    if exists {
+    if staged && !exists {
+        return Err(OpenError::UnknownSchema);
+    }
+    if exists && !staged {
         preflight(&options).await?;
     }
     let options = options

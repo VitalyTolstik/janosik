@@ -1,5 +1,6 @@
 //! The lifetime of the open profile owns the process-wide writer lock.
 
+pub mod backup;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,8 @@ pub enum ProfileError {
     UnsafePath,
     #[error("desktop_profile_incomplete")]
     Incomplete,
+    #[error("desktop_profile_recovery_required")]
+    Recovery,
     #[error(transparent)]
     Open(#[from] db::OpenError),
     #[error("desktop_profile_initialization_failed")]
@@ -35,15 +38,27 @@ pub struct Profile {
     writer: Writer,
     pub(crate) pool: SqlitePool,
     owner_id: String,
+    base: PathBuf,
     root: PathBuf,
     // Keep the handle alive until all access to the database has stopped.
     _lock: Arc<File>,
 }
 
 impl Profile {
-    pub async fn open(root: &Path) -> Result<Self, ProfileError> {
-        let lock = Arc::new(storage::prepare(root)?);
-        let pool = db::open(&root.join("janosik.db")).await?;
+    pub async fn open(base: &Path) -> Result<Self, ProfileError> {
+        let lock = Arc::new(storage::prepare(base)?);
+        let mut root = backup::active(base)?;
+        storage::check_data(&root)?;
+        storage::private_dir(&root.join("uploads"))?;
+        let pool = match db::open(&root.join("janosik.db")).await {
+            Err(db::OpenError::BackupRequired) => {
+                root = backup::upgrade(base, &root)
+                    .await
+                    .map_err(|_| ProfileError::Recovery)?;
+                db::open(&root.join("janosik.db")).await?
+            }
+            result => result?,
+        };
         let owner_id = match db::seed::owner(&pool).await {
             Ok(id) => id,
             Err(error) => {
@@ -56,7 +71,8 @@ impl Profile {
             writer,
             pool,
             owner_id,
-            root: root.to_owned(),
+            base: base.to_owned(),
+            root,
             _lock: lock,
         })
     }

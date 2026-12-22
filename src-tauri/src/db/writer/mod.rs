@@ -106,13 +106,21 @@ struct Pending {
     _bytes: OwnedSemaphorePermit,
 }
 
+enum Job {
+    Command(Pending),
+    Snapshot {
+        ready: oneshot::Sender<()>,
+        resume: oneshot::Receiver<()>,
+    },
+}
+
 struct Queue {
-    sender: mpsc::Sender<Pending>,
+    sender: mpsc::Sender<Job>,
     bytes: Arc<Semaphore>,
 }
 
 impl Queue {
-    fn new() -> (Self, mpsc::Receiver<Pending>) {
+    fn new() -> (Self, mpsc::Receiver<Job>) {
         let (sender, receiver) = mpsc::channel(MAX_PENDING);
         (
             Self {
@@ -133,17 +141,19 @@ impl Queue {
             .try_acquire_many_owned(encoded.len() as u32)
             .map_err(|_| WriteError::Busy)?;
         let (reply, result) = oneshot::channel();
-        self.sender
-            .try_send(Pending {
-                encoded,
-                reply,
-                _bytes: bytes,
-            })
-            .map_err(|e| match e {
-                mpsc::error::TrySendError::Full(_) => WriteError::Busy,
-                mpsc::error::TrySendError::Closed(_) => WriteError::Closed,
-            })?;
+        self.send(Job::Command(Pending {
+            encoded,
+            reply,
+            _bytes: bytes,
+        }))?;
         Ok(result)
+    }
+
+    fn send(&self, job: Job) -> Result<(), WriteError> {
+        self.sender.try_send(job).map_err(|e| match e {
+            mpsc::error::TrySendError::Full(_) => WriteError::Busy,
+            mpsc::error::TrySendError::Closed(_) => WriteError::Closed,
+        })
     }
 }
 
@@ -156,10 +166,19 @@ impl Writer {
     pub(crate) fn start(mut conn: PoolConnection<Sqlite>, lock: Arc<File>) -> Self {
         let (queue, mut receiver) = Queue::new();
         let worker = tokio::spawn(async move {
-            while let Some(pending) = receiver.recv().await {
-                // A disconnected caller can retry with the same id. Never interrupt a commit.
-                let reply = execute(&mut conn, &pending.encoded).await;
-                let _ = pending.reply.send(reply);
+            while let Some(job) = receiver.recv().await {
+                match job {
+                    Job::Command(pending) => {
+                        // Never interrupt a commit when a caller disconnects.
+                        let reply = execute(&mut conn, &pending.encoded).await;
+                        let _ = pending.reply.send(reply);
+                    }
+                    Job::Snapshot { ready, resume } => {
+                        if ready.send(()).is_ok() {
+                            let _ = resume.await;
+                        }
+                    }
+                }
             }
             drop(conn);
             drop(lock);
@@ -191,6 +210,16 @@ impl Writer {
             .enqueue(Self::encode(command)?)?
             .await
             .map_err(|_| WriteError::Closed)?
+    }
+
+    /// Drain earlier writes, then hold the queue without a database transaction.
+    /// Dropping the sender resumes writes, including on failure or cancellation.
+    pub(crate) async fn pause(&self) -> Result<oneshot::Sender<()>, WriteError> {
+        let (ready, wait) = oneshot::channel();
+        let (release, resume) = oneshot::channel();
+        self.queue.send(Job::Snapshot { ready, resume })?;
+        wait.await.map_err(|_| WriteError::Closed)?;
+        Ok(release)
     }
 
     pub(crate) async fn shutdown(self) {
