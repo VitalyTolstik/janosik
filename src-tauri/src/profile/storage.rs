@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-fn link(meta: &Metadata) -> bool {
+pub(super) fn link(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -18,7 +18,7 @@ fn link(meta: &Metadata) -> bool {
     }
 }
 
-fn check_entry(path: &Path, dir: bool) -> Result<(), ProfileError> {
+pub(super) fn check_entry(path: &Path, dir: bool) -> Result<(), ProfileError> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !link(&meta) && (if dir { meta.is_dir() } else { meta.is_file() }) => Ok(()),
         Ok(_) => Err(ProfileError::UnsafePath),
@@ -27,7 +27,7 @@ fn check_entry(path: &Path, dir: bool) -> Result<(), ProfileError> {
     }
 }
 
-fn private_dir(path: &Path) -> Result<(), ProfileError> {
+pub(super) fn private_dir(path: &Path) -> Result<(), ProfileError> {
     check_entry(path, true)?;
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -50,14 +50,9 @@ fn private_dir(path: &Path) -> Result<(), ProfileError> {
     Ok(())
 }
 
-pub(super) fn prepare(root: &Path) -> Result<File, ProfileError> {
-    if !root.is_absolute() || root.parent().is_none() {
-        return Err(ProfileError::UnsafePath);
-    }
-    local_volume(root)?;
-    private_dir(root)?;
+pub(super) fn check_data(root: &Path) -> Result<(), ProfileError> {
+    check_entry(root, true)?;
     for name in [
-        "profile.lock",
         "janosik.db",
         "janosik.db-wal",
         "janosik.db-shm",
@@ -65,7 +60,16 @@ pub(super) fn prepare(root: &Path) -> Result<File, ProfileError> {
     ] {
         check_entry(&root.join(name), false)?;
     }
+    check_entry(&root.join("uploads"), true)
+}
 
+pub(super) fn prepare(root: &Path) -> Result<File, ProfileError> {
+    if !root.is_absolute() || root.parent().is_none() {
+        return Err(ProfileError::UnsafePath);
+    }
+    local_volume(root)?;
+    private_dir(root)?;
+    check_entry(&root.join("profile.lock"), false)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -78,7 +82,6 @@ pub(super) fn prepare(root: &Path) -> Result<File, ProfileError> {
         TryLockError::WouldBlock => ProfileError::InUse,
         TryLockError::Error(e) => e.into(),
     })?;
-    private_dir(&root.join("uploads"))?;
     private_dir(&root.join("backups"))?;
     Ok(file)
 }
