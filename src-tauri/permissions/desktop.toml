@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-bootstrap"
+description = "Read the local API session from the native host."
+commands.allow = ["desktop_bootstrap"]

@@ -1,4 +1,4 @@
-use tauri::WebviewWindowBuilder;
+mod window;
 
 fn profile_identifier(identifier: &str, development: bool) -> String {
     if development {
@@ -17,15 +17,9 @@ pub fn run() {
     );
 
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![window::desktop_bootstrap])
         .setup(|app| {
-            let main = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|window| window.label == "main")
-                .ok_or("Missing main window configuration")?;
-            WebviewWindowBuilder::from_config(app, main)?.build()?;
+            window::open_main(app)?;
             Ok(())
         })
         .run(context)
