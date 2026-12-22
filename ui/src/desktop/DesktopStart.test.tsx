@@ -13,10 +13,10 @@ afterEach(() => {
 });
 
 it.each([
-  ["en", "Desktop preview"],
-  ["ru", "Предварительная сборка"],
+  ["en", "Opening your local workspace"],
+  ["ru", "Открываем локальные доски"],
 ])(
-  "shows the %s desktop preview without contacting a server",
+  "shows the %s desktop startup without contacting a server",
   async (lng, text) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);

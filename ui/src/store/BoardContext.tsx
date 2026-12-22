@@ -1,5 +1,10 @@
 import { failureRequestId } from "@/utils/failure-diagnostics";
 import {
+  isTransportReady,
+  localTransport,
+  subscribeToTransport,
+} from "@/utils/transport-readiness";
+import {
   createContext,
   startTransition,
   useCallback,
@@ -571,6 +576,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const { formatQuotaError } = useSlots();
   const toast = useToast();
   const { user, registerBeforeLogout } = useAuth();
+  const localOwner = localTransport ? user : null;
   const location = useLocation();
   const navigate = useNavigate();
   // Server mode is a build property, not a prop: dev/production builds talk
@@ -699,6 +705,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const syncRef = useRef<ServerSync | null>(null);
   if (syncRef.current === null) {
     syncRef.current = new ServerSync({
+      localTransport,
       send: (boardId, request) => api.sendCommand(boardId, request),
     });
   }
@@ -1971,7 +1978,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     let firstSummary: Awaited<ReturnType<typeof api.getBoardSummary>> | null =
       null;
     if (summaries.length === 0) {
-      const legacy = readLegacyBoards();
+      const legacy = localTransport ? null : readLegacyBoards();
       if (legacy !== null) {
         const imported = await api.importBoards(toEnvelope(legacy));
         clearLegacyBoards();
@@ -2043,14 +2050,31 @@ export function BoardProvider({ children }: { children: ReactNode }) {
    * membership event arrives, best-effort.
    */
   const loadMembers = useCallback(
-    (boardId: string): Promise<void> =>
-      api
+    (boardId: string): Promise<void> => {
+      if (localTransport) {
+        if (localOwner && aliveRef.current) {
+          live.members.set(boardId, [
+            {
+              userId: localOwner.id,
+              displayName: localOwner.displayName,
+              email: localOwner.email,
+              avatarColor: localOwner.avatarColor,
+              avatarPath: localOwner.avatarPath,
+              role: "ADMIN",
+              expiresAt: null,
+            },
+          ]);
+        }
+        return Promise.resolve();
+      }
+      return api
         .listMembers(boardId)
         .then((members) => {
           if (aliveRef.current) live.members.set(boardId, members);
         })
-        .catch(() => undefined),
-    [live],
+        .catch(() => undefined);
+    },
+    [live, localOwner],
   );
 
   /**
@@ -2084,11 +2108,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       const sameSession =
         extensionBoard && user?.id ? api.captureSession(user.id) : undefined;
       if (extensionBoard) {
-        if (
-          navigator.onLine === false ||
-          !api.getAccessToken() ||
-          !sameSession?.()
-        ) {
+        if (!isTransportReady() || !api.getAccessToken() || !sameSession?.()) {
           setVerified(undefined);
           return;
         }
@@ -2417,7 +2437,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const drainRefetch = useCallback(
     (boardId: string): void => {
       const wanted = refetchWantedRef.current;
-      if (!wanted.has(boardId) || sync.isBusy(boardId) || !navigator.onLine) {
+      if (!wanted.has(boardId) || sync.isBusy(boardId) || !isTransportReady()) {
         return;
       }
       wanted.delete(boardId);
@@ -2715,12 +2735,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!serverMode) return;
     const onFocus = () => {
+      if (localTransport && !isTransportReady()) return;
       const boardId = activeIdRef.current;
       // Only a still-open verified panel may retain its last view offline.
       const keepPanel =
         panelRequested &&
         activeBridge.current &&
-        navigator.onLine === false &&
+        !isTransportReady() &&
         verified?.sameSession() &&
         api.getAccessToken() !== null;
       if (extensionBoard && !keepPanel) void refreshRoles();
@@ -2731,6 +2752,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
     };
     const onOnline = () => {
+      if (!isTransportReady()) return;
       if (extensionBoard) void refreshRoles();
       for (const boardId of refetchWantedRef.current) drainRefetch(boardId);
     };
@@ -2738,11 +2760,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "visible") onFocus();
     };
     window.addEventListener("focus", onFocus);
-    window.addEventListener("online", onOnline);
+    const unsubscribe = subscribeToTransport(onOnline);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener("online", onOnline);
+      unsubscribe();
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [
@@ -2760,7 +2782,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // must stay off the critical path. The bridge reads boards, history and
   // the command queue through the callbacks below.
   useEffect(() => {
-    if (!serverMode) return;
+    // The local stream will be enabled with the desktop event endpoint.
+    if (!serverMode || localTransport) return;
     const boardId = board?.id;
     if (boardId === undefined) {
       realtimeRef.current?.stop();

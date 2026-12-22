@@ -1,7 +1,8 @@
 import { BrandMark } from "@/components/BrandMark";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
-export function DesktopStart() {
+export function DesktopStart({ onRetry }: { onRetry?: () => void }) {
   const { t } = useI18n();
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center text-foreground">
@@ -10,8 +11,9 @@ export function DesktopStart() {
         Janosik Desktop
       </h1>
       <p className="max-w-sm text-sm text-muted-foreground" role="status">
-        {t("desktop.preview")}
+        {t(onRetry ? "desktop.unavailable" : "desktop.starting")}
       </p>
+      {onRetry && <Button onClick={onRetry}>{t("board.retryRead")}</Button>}
     </main>
   );
 }
