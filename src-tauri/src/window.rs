@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tauri::{
-    webview::NewWindowResponse, App, Manager, Runtime, Url, WebviewWindow, WebviewWindowBuilder,
+    webview::NewWindowResponse, AppHandle, Manager, Runtime, Url, WebviewWindow,
+    WebviewWindowBuilder,
 };
 
 pub(crate) const API_PORTS: [u16; 3] = [3847, 3848, 3849];
@@ -44,14 +45,18 @@ pub(crate) fn desktop_bootstrap<R: Runtime>(
         return Err("untrusted_window");
     }
     window
-        .try_state::<DesktopSession>()
-        .filter(|s| API_PORTS.contains(&s.port) && !s.access_token.is_empty())
-        .map(|s| s.inner().clone())
+        .try_state::<crate::api::Server>()
+        .filter(|s| {
+            !s.task.is_finished()
+                && API_PORTS.contains(&s.session.port)
+                && !s.session.access_token.is_empty()
+        })
+        .map(|s| s.session.clone())
         .ok_or("api_not_ready")
 }
 
 pub(crate) fn open_main<R: Runtime>(
-    app: &App<R>,
+    app: &AppHandle<R>,
 ) -> Result<WebviewWindow<R>, Box<dyn std::error::Error>> {
     let main = app
         .config()
