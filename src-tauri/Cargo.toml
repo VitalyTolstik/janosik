@@ -12,7 +12,7 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
 base64 = "0.22"
 cuid2 = "0.1.6"
 fs2 = "0.4"

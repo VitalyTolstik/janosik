@@ -17,16 +17,16 @@ use tower::ServiceExt;
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 const HOST_VALUE: &str = "127.0.0.1:3848";
 
-struct Site {
+pub(super) struct Site {
     app: Router,
-    profile: Arc<Profile>,
+    pub(super) profile: Arc<Profile>,
     session: DesktopSession,
-    board: String,
+    pub(super) board: String,
     pat: String,
 }
 
 impl Site {
-    async fn new(root: &std::path::Path) -> Self {
+    pub(super) async fn new(root: &std::path::Path) -> Self {
         let profile = Arc::new(Profile::open(root).await.unwrap());
         let board = sqlx::query_scalar("SELECT id FROM Board")
             .fetch_one(&profile.pool)
@@ -63,7 +63,7 @@ impl Site {
                 "commandId":"id","action":{"type":"RENAME_BOARD","boardId":"ignored","title":"Test","at":1}
             }).to_string())).unwrap()
     }
-    fn owner(&self) -> Request<Body> {
+    pub(super) fn owner(&self) -> Request<Body> {
         let mut r = self.request();
         r.headers_mut()
             .insert(ORIGIN, HeaderValue::from_static(access::origin()));
@@ -75,7 +75,7 @@ impl Site {
         );
         r
     }
-    fn agent(&self) -> Request<Body> {
+    pub(super) fn agent(&self) -> Request<Body> {
         let mut r = self.request();
         r.headers_mut().insert(
             AUTHORIZATION,
@@ -83,16 +83,16 @@ impl Site {
         );
         r
     }
-    async fn send(&self, r: Request<Body>) -> Response {
+    pub(super) async fn send(&self, r: Request<Body>) -> Response {
         self.app.clone().oneshot(r).await.unwrap()
     }
-    async fn close(self) {
+    pub(super) async fn close(self) {
         drop(self.app);
         Arc::into_inner(self.profile).unwrap().close().await;
     }
 }
 
-async fn value(res: Response) -> Value {
+pub(super) async fn value(res: Response) -> Value {
     serde_json::from_slice(&to_bytes(res.into_body(), 8192).await.unwrap()).unwrap()
 }
 

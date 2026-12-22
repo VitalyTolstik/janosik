@@ -292,6 +292,12 @@ pub(super) async fn guard(
             Ok(response) => response,
             Err(error) => return error.into_response(),
         }
+    } else if req.method() == Method::GET
+        && req.uri().path() == "/api/v1/auth/config"
+        && !req.headers().contains_key(AUTHORIZATION)
+    {
+        // Public feature flags only. Host and Origin checks still apply.
+        next.run(req).await
     } else {
         match state
             .access
