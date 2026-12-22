@@ -7,6 +7,8 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 
+pub(crate) mod seed;
+
 static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 const MIN_SQLITE: i32 = 3_051_003;
 const _: () = assert!(libsqlite3_sys::SQLITE_VERSION_NUMBER >= MIN_SQLITE);
