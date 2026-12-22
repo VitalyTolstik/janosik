@@ -33,6 +33,7 @@ async fn rename(p: &Profile, title: &str) -> Command {
         actor: Actor {
             user_id: p.owner_id().to_owned(),
             token_id: None,
+            session_id: None,
         },
         board_id: sqlx::query_scalar("SELECT id FROM Board")
             .fetch_one(&p.pool)

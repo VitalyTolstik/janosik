@@ -1,5 +1,6 @@
 mod api;
 pub mod db;
+pub mod policy;
 pub mod profile;
 mod window;
 
@@ -18,8 +19,9 @@ async fn start<R: tauri::Runtime>(
     let profile = profile::Profile::open(root)
         .await
         .map_err(|e| format!("Не удалось открыть профиль. {e}"))?;
-    let server =
-        api::serve(listener).map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
+    let profile = std::sync::Arc::new(profile);
+    let server = api::serve(listener, profile.clone())
+        .map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
     app.manage(profile);
     app.manage(server);
     window::open_main(app).map_err(|_| "Не удалось открыть окно Janosik.".to_owned())?;

@@ -2,48 +2,7 @@ use super::{Command, Receipt, Reply, WriteError, MAX_SAFE_INT};
 use serde_json::{json, Value};
 use sqlx::{types::Json, SqliteConnection};
 
-/// Check live permissions before even looking up an old result.
-async fn authorize(db: &mut SqliteConnection, cmd: &Command, now: i64) -> Result<(), WriteError> {
-    let owner: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM DesktopProfile p JOIN User u ON p.ownerId=u.id
-                       WHERE p.id=1 AND u.id=? AND u.disabledAt IS NULL)",
-    )
-    .bind(&cmd.actor.user_id)
-    .fetch_one(&mut *db)
-    .await?;
-    if !owner {
-        return Err(WriteError::Forbidden);
-    }
-
-    // Only the board rename is supported here. Do not infer more permissions
-    // for other actions or custom policies from an admin preset.
-    if let Some(token) = &cmd.actor.token_id {
-        let enabled: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM ApiToken t JOIN Board b ON b.id=?
-             WHERE t.id=? AND t.userId=? AND t.readOnly=0 AND t.scopePreset='admin'
-               AND (t.boardId IS NULL OR t.boardId=b.id)
-               AND t.revokedAt IS NULL AND (t.expiresAt IS NULL OR t.expiresAt>?)
-               AND t.individualPausedAt IS NULL AND t.stopAllPausedAt IS NULL
-               AND b.agentsPausedAt IS NULL AND b.agentPolicy IS NULL)",
-        )
-        .bind(&cmd.board_id)
-        .bind(token)
-        .bind(&cmd.actor.user_id)
-        .bind(now)
-        .fetch_one(&mut *db)
-        .await?;
-        if !enabled {
-            return Err(WriteError::Forbidden);
-        }
-    }
-    let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM Board WHERE id=? AND deletedAt IS NULL AND archivedAt IS NULL)"
-    ).bind(&cmd.board_id).fetch_one(&mut *db).await?;
-    if !active {
-        return Err(WriteError::NotFound);
-    }
-    Ok(())
-}
+use crate::policy::{Operation, PolicyGate};
 
 fn prepare(cmd: &mut Command, now: i64) -> Result<(), WriteError> {
     if cmd.command_id.is_empty()
@@ -164,11 +123,11 @@ async fn rename(db: &mut SqliteConnection, cmd: &Command, seq: i64, now: i64) ->
     let response = json!({"seq":seq, "versions":{(key.clone()):version}});
     let changes = json!({"changes":[{"field":"title","from":previous,"to":title}]});
     sqlx::query(
-        "INSERT INTO Command(id,boardId,actorId,actorType,apiTokenId,seq,type,payload,result,touches,createdAt)
-         VALUES(?,?,?,?,?,?,'RENAME_BOARD',?,?,?,?)"
+        "INSERT INTO Command(id,boardId,actorId,actorType,apiTokenId,agentSessionId,seq,type,payload,result,touches,createdAt)
+         VALUES(?,?,?,?,?,?,?,'RENAME_BOARD',?,?,?,?)"
     )
     .bind(&cmd.command_id).bind(&cmd.board_id).bind(&cmd.actor.user_id)
-    .bind(cmd.actor.kind()).bind(&cmd.actor.token_id).bind(seq).bind(Json(&cmd.action))
+    .bind(cmd.actor.kind()).bind(&cmd.actor.token_id).bind(&cmd.actor.session_id).bind(seq).bind(Json(&cmd.action))
     .bind(Json(&response)).bind(Json([key])).bind(now).execute(&mut *db).await?;
     sqlx::query("INSERT INTO CommandDetail(commandId,boardId,createdAt,data) VALUES(?,?,?,?)")
         .bind(&cmd.command_id)
@@ -187,8 +146,9 @@ pub(super) async fn apply(db: &mut SqliteConnection, mut cmd: Command) -> Reply 
     let now: i64 = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
         .fetch_one(&mut *db)
         .await?;
-    authorize(db, &cmd, now).await?;
     prepare(&mut cmd, now)?;
+    // The only implemented action is RENAME_BOARD, a worker edit.
+    PolicyGate::check(db, &cmd.actor, Some(&cmd.board_id), Operation::Edit, now).await?;
     if let Some(receipt) = replay(db, &cmd).await? {
         return Ok(receipt);
     }

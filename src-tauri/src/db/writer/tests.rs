@@ -11,6 +11,7 @@ fn rename(profile: &Profile, board: &str, id: &str) -> Command {
         actor: Actor {
             user_id: profile.owner_id().to_owned(),
             token_id: None,
+            session_id: None,
         },
         command_id: id.into(),
         board_id: board.into(),
@@ -136,6 +137,41 @@ async fn replay_precedes_freshness_but_never_skips_auth_or_identity() -> Result 
         profile.writer().submit(cmd).await,
         Err(WriteError::Forbidden)
     ));
+    profile.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn revocation_after_enqueue_denies_the_write_before_commit() -> Result {
+    let dir = tempdir()?;
+    let profile = Profile::open(dir.path()).await?;
+    let id = board(&profile).await;
+    sqlx::query("INSERT INTO ApiToken(id,userId,name,tokenHash) VALUES('pat',?,'test','test')")
+        .bind(profile.owner_id())
+        .execute(&profile.pool)
+        .await?;
+    let mut cmd = rename(&profile, &id, "in-flight");
+    cmd.actor.token_id = Some("pat".into());
+    let guard = profile.writer().pause().await?;
+    {
+        let request = profile.writer().submit(cmd);
+        tokio::pin!(request);
+        // Force one synchronous enqueue before changing the grant. No sleeps.
+        tokio::select! {
+            biased;
+            _=&mut request => panic!("write ran during the snapshot barrier"),
+            _=std::future::ready(()) => {}
+        }
+        sqlx::query("UPDATE ApiToken SET revokedAt=1 WHERE id='pat'")
+            .execute(&profile.pool)
+            .await?;
+        drop(guard);
+        assert!(matches!(request.await, Err(WriteError::Forbidden)));
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Command")
+        .fetch_one(&profile.pool)
+        .await?;
+    assert_eq!(count, 0);
     profile.close().await;
     Ok(())
 }

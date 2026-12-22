@@ -1,0 +1,232 @@
+//! Authority for both transport handlers and the SQLite writer. Classify
+//! domain operations after resolving their targets, never by HTTP verb.
+use crate::db::writer::{Actor, WriteError};
+use serde::Deserialize;
+use sqlx::{sqlite::SqliteConnection, types::Json};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Operation {
+    ReadBoard,
+    Edit,
+    EnterDone,
+    ChangeWorkflow,
+    DeleteBoard,
+    DeleteCard,
+    DeleteColumn,
+    ArchiveColumn,
+    DeleteAttachment,
+    PreviewRevert,
+    ApplyRevert,
+    OwnerOnly,
+    CreateBoard,
+    ImportBoard,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Scope {
+    Observer,
+    Worker,
+    Reviewer,
+    Admin,
+}
+
+#[derive(sqlx::FromRow)]
+struct Grant {
+    preset: String,
+    read_only: bool,
+    trusted: bool,
+    board: Option<String>,
+    paused: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Rules {
+    schema_version: i64,
+    destructive: String,
+    require_approval_for: Vec<String>,
+}
+
+impl Grant {
+    fn scope(&self) -> Result<Scope, WriteError> {
+        let scope = match self.preset.as_str() {
+            "observer" => Scope::Observer,
+            "worker" => Scope::Worker,
+            "reviewer" => Scope::Reviewer,
+            "admin" => Scope::Admin,
+            _ => return Err(WriteError::ScopeDenied),
+        };
+        Ok(if self.read_only {
+            Scope::Observer
+        } else {
+            scope
+        })
+    }
+}
+
+impl Operation {
+    fn read(self) -> bool {
+        matches!(self, Self::ReadBoard | Self::PreviewRevert)
+    }
+    fn account(self) -> bool {
+        matches!(
+            self,
+            Self::CreateBoard | Self::ImportBoard | Self::OwnerOnly
+        )
+    }
+    fn scope(self) -> Result<Scope, WriteError> {
+        Ok(match self {
+            Self::OwnerOnly | Self::ApplyRevert => return Err(WriteError::ScopeDenied),
+            Self::ReadBoard | Self::PreviewRevert => Scope::Observer,
+            Self::Edit | Self::DeleteCard | Self::DeleteColumn | Self::ArchiveColumn => {
+                Scope::Worker
+            }
+            Self::EnterDone => Scope::Reviewer,
+            Self::DeleteAttachment
+            | Self::CreateBoard
+            | Self::ImportBoard
+            | Self::ChangeWorkflow
+            | Self::DeleteBoard => Scope::Admin,
+        })
+    }
+
+    fn evaluate(self, rules: Option<&Rules>, trusted: bool) -> Result<(), WriteError> {
+        if self.read() {
+            return Ok(());
+        }
+        if let Some(policy) = rules {
+            if policy.schema_version != 1
+                || !matches!(policy.destructive.as_str(), "approval" | "deny")
+            {
+                return Err(WriteError::Forbidden);
+            }
+        }
+        let approval = match self {
+            Self::DeleteBoard
+            | Self::DeleteCard
+            | Self::DeleteColumn
+            | Self::ArchiveColumn
+            | Self::DeleteAttachment => {
+                if rules.is_some_and(|p| p.destructive == "deny") {
+                    return Err(WriteError::DestructiveDenied);
+                }
+                true
+            }
+            Self::EnterDone => {
+                rules.is_some_and(|p| p.require_approval_for.iter().any(|k| k == "move_to_done"))
+            }
+            Self::ChangeWorkflow => rules.is_none_or(|p| {
+                p.require_approval_for
+                    .iter()
+                    .any(|k| k == "workflow.update")
+            }),
+            _ => false,
+        };
+        if approval && !trusted {
+            return Err(WriteError::ApprovalRequired);
+        }
+        Ok(())
+    }
+}
+
+pub struct PolicyGate;
+
+impl PolicyGate {
+    /// The caller holds a read snapshot or BEGIN IMMEDIATE. Repeat on the same
+    /// connection as the mutation, before replay, so queued requests cannot
+    /// outlive revocation, a pause, or a board policy change.
+    pub async fn check(
+        db: &mut SqliteConnection,
+        actor: &Actor,
+        board: Option<&str>,
+        op: Operation,
+        now: i64,
+    ) -> Result<(), WriteError> {
+        if op.account() != board.is_none() {
+            return Err(WriteError::Forbidden);
+        }
+        let owner: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM DesktopProfile p JOIN User u ON p.ownerId=u.id
+                           WHERE p.id=1 AND u.id=? AND u.disabledAt IS NULL)",
+        )
+        .bind(&actor.user_id)
+        .fetch_one(&mut *db)
+        .await?;
+        if !owner {
+            return Err(WriteError::Forbidden);
+        }
+
+        let grant = if let Some(token) = &actor.token_id {
+            let grant = sqlx::query_as::<_, Grant>(
+                "SELECT scopePreset AS preset, readOnly AS read_only, trustedCi AS trusted, boardId AS board,
+                        individualPausedAt IS NOT NULL OR stopAllPausedAt IS NOT NULL AS paused
+                   FROM ApiToken WHERE id=? AND userId=? AND revokedAt IS NULL
+                     AND (expiresAt IS NULL OR expiresAt>?)",
+            )
+            .bind(token)
+            .bind(&actor.user_id)
+            .bind(now)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(WriteError::Forbidden)?;
+            if (grant.board.is_some() && grant.board.as_deref() != board)
+                || grant.scope()? < op.scope()?
+            {
+                return Err(WriteError::ScopeDenied);
+            }
+            if grant.paused && !op.read() {
+                return Err(WriteError::Paused);
+            }
+            if let Some(session) = &actor.session_id {
+                let Some(board) = board else {
+                    return Err(WriteError::InvalidSession);
+                };
+                let active: Option<bool> = sqlx::query_scalar(
+                    "SELECT pausedAt IS NULL FROM AgentSession
+                      WHERE id=? AND userId=? AND apiTokenId=? AND boardId=?
+                        AND endedAt IS NULL AND status='active' AND lastHeartbeatAt>=?",
+                )
+                .bind(session)
+                .bind(&actor.user_id)
+                .bind(token)
+                .bind(board)
+                .bind(now.saturating_sub(300_000))
+                .fetch_optional(&mut *db)
+                .await?;
+                match active {
+                    None => return Err(WriteError::InvalidSession),
+                    Some(false) if !op.read() => return Err(WriteError::Paused),
+                    _ => {}
+                }
+            }
+            Some(grant)
+        } else {
+            if actor.session_id.is_some() {
+                return Err(WriteError::InvalidSession);
+            }
+            None
+        };
+        if let Some(id) = board {
+            let (paused, raw): (bool, Option<Json<serde_json::Value>>) = sqlx::query_as(
+                "SELECT agentsPausedAt IS NOT NULL, agentPolicy FROM Board
+                 WHERE id=? AND deletedAt IS NULL AND (archivedAt IS NULL OR ?)",
+            )
+            .bind(id)
+            .bind(op.read())
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+            if let Some(grant) = grant {
+                if paused && !op.read() {
+                    return Err(WriteError::Paused);
+                }
+                let policy = raw
+                    .map(|Json(v)| serde_json::from_value::<Rules>(v))
+                    .transpose()
+                    .map_err(|_| WriteError::Forbidden)?;
+                op.evaluate(policy.as_ref(), grant.trusted)?;
+            }
+        }
+        Ok(())
+    }
+}
