@@ -12,10 +12,13 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 cuid2 = "0.1.6"
 fs2 = "0.4"
+getrandom = "0.4"
 hex = "0.4"
 libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
+rfd = { version = "0.18", default-features = false, features = ["gtk3", "common-controls-v6"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -25,7 +28,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

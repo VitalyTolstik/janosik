@@ -1,8 +1,30 @@
+mod api;
 pub mod db;
 pub mod profile;
 mod window;
 
 use tauri::Manager;
+
+async fn start<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &std::path::Path,
+) -> Result<bool, String> {
+    let Some(listener) = api::listen()
+        .await
+        .map_err(|e| format!("Не удалось открыть локальный порт. {e}"))?
+    else {
+        return Ok(false);
+    };
+    let profile = profile::Profile::open(root)
+        .await
+        .map_err(|e| format!("Не удалось открыть профиль. {e}"))?;
+    let server =
+        api::serve(listener).map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
+    app.manage(profile);
+    app.manage(server);
+    window::open_main(app).map_err(|_| "Не удалось открыть окно Janosik.".to_owned())?;
+    Ok(true)
+}
 
 fn profile_identifier(identifier: &str, development: bool) -> String {
     if development {
@@ -33,10 +55,15 @@ pub fn run() {
             let root = app.path().app_local_data_dir()?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let result = profile::Profile::open(&root).await;
-                handle.manage(result);
+                match start(&handle, &root).await {
+                    Ok(true) => {}
+                    Ok(false) => handle.exit(0),
+                    Err(message) => {
+                        api::startup_error(message).await;
+                        handle.exit(1);
+                    }
+                }
             });
-            window::open_main(app)?;
             Ok(())
         })
         .run(context)

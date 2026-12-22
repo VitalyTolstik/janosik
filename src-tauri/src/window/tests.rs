@@ -37,8 +37,8 @@ fn invoke(
     )
 }
 
-#[test]
-fn ipc_is_local_to_main_and_waits_for_a_session() {
+#[tokio::test]
+async fn ipc_is_local_to_main_and_waits_for_a_session() {
     let app = mock_builder()
         .invoke_handler(tauri::generate_handler![desktop_bootstrap])
         .build(tauri::generate_context!())
@@ -58,9 +58,12 @@ fn ipc_is_local_to_main_and_waits_for_a_session() {
         invoke(&main, local_url(), command).err(),
         Some(json!("api_not_ready"))
     );
-    app.manage(DesktopSession {
-        port: 3848,
-        access_token: "test-only".into(),
+    app.manage(crate::api::Server {
+        task: tokio::spawn(std::future::pending()),
+        session: DesktopSession {
+            port: 3848,
+            access_token: "test-only".into(),
+        },
     });
     let result = invoke(&main, local_url(), command)
         .unwrap()
@@ -83,6 +86,15 @@ fn ipc_is_local_to_main_and_waits_for_a_session() {
         assert!(invoke(&other, local_url(), name).is_err());
         assert!(invoke(&main, local_url(), name).is_err());
     }
+    let server = app.state::<crate::api::Server>();
+    server.task.abort();
+    while !server.task.is_finished() {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        invoke(&main, local_url(), command).err(),
+        Some(json!("api_not_ready"))
+    );
 }
 
 #[test]
