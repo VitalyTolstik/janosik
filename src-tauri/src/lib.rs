@@ -1,3 +1,4 @@
+pub mod db;
 mod window;
 
 fn profile_identifier(identifier: &str, development: bool) -> String {

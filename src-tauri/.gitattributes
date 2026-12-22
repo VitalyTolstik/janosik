@@ -1,0 +1,3 @@
+# SQLx checksums must be identical across Git checkouts.
+migrations/*.sql text eol=lf
+restore_access.sql text eol=lf
