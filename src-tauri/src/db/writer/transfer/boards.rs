@@ -18,7 +18,9 @@ pub(super) async fn write(
         approvals::settings::validate(policy)?;
     }
     let epics = if version >= 4 {
-        array(b, "epics", 200)?
+        // Undo can restore more epics than the create limit. Import is
+        // bounded by the manifest size and still validates every epic.
+        array(b, "epics", usize::MAX)?
     } else {
         &[]
     };

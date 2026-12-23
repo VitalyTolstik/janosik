@@ -85,7 +85,11 @@
       stage = 2;
       document.querySelector('[data-testid="card-title"]').click();
       await until(() => {
-        editor = Array.from(document.querySelectorAll("textarea")).find(
+        editor = Array.from(
+          document.querySelectorAll(
+            '[data-workspace-panel][data-testid="card-dialog"] textarea',
+          ),
+        ).find(
           (el) =>
             el.value === "WebView live card" && el.getClientRects().length,
         );

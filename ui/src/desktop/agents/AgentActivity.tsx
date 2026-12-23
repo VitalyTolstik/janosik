@@ -5,16 +5,12 @@ import type {
   RevertPreviewDto,
   RunSummaryDto,
 } from "@janosik/shared";
+import { ClipboardCheck, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useI18n } from "@/i18n";
 import { useBoardLive } from "@/store/board-live";
 import {
@@ -149,12 +145,12 @@ export function AgentActivity({
   }
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto" aria-busy={busy}>
-      <div className="mx-auto max-w-4xl space-y-5 px-6 py-6">
-        <header className="flex items-center justify-between gap-4">
-          <h1 className="text-xl font-semibold">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" aria-busy={busy}>
+      <div className="space-y-5 p-4">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h2 className="text-ui-heading font-semibold">
             {t("desktop.agentWork.title")}
-          </h1>
+          </h2>
           <Button
             size="sm"
             variant="outline"
@@ -206,8 +202,11 @@ export function AgentActivity({
               label={t("desktop.agentWork.empty")}
             >
               {view.approvals.map((row) => (
-                <li key={row.id} className="flex items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1 break-words text-sm">
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center gap-2 py-2.5"
+                >
+                  <div className="min-w-0 flex-[1_1_7rem] wrap-anywhere text-sm">
                     {row.cardIssueKey ?? row.actionType}
                   </div>
                   <ApprovalRiskBadge risk={row.risk} />
@@ -237,8 +236,11 @@ export function AgentActivity({
               label={t("desktop.agentWork.empty")}
             >
               {view.sessions.map((row) => (
-                <li key={row.id} className="flex items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1 truncate text-sm">
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center gap-2 py-2.5"
+                >
+                  <div className="min-w-0 flex-[1_1_7rem] truncate text-sm">
                     {row.name ?? row.clientName ?? row.id}
                   </div>
                   <SessionStatusPill status={row.status} />
@@ -280,8 +282,11 @@ export function AgentActivity({
               label={t("desktop.agentWork.empty")}
             >
               {view.runs.map((row) => (
-                <li key={row.id} className="flex items-center gap-3 py-2.5">
-                  <span className="min-w-0 flex-1 text-sm">
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center gap-2 py-2.5"
+                >
+                  <span className="min-w-0 flex-[1_1_7rem] text-sm">
                     {new Date(row.createdAt).toLocaleString()}
                   </span>
                   <RunKindChip kind={row.kind} />
@@ -316,109 +321,109 @@ export function AgentActivity({
       </div>
       {sessionAction && (
         <AgentActionDialog
+          inWorkspace
           action={sessionAction.type}
           row={{ ...sessionAction.row, boardTitle: "", tokenName: null }}
           onClose={() => setSessionAction(undefined)}
           onSaved={() => refresh((value) => value + 1)}
         />
       )}
-      <Dialog
-        open={review !== null}
-        onOpenChange={(open) => {
-          if (!open && !pending.current) setReview(null);
-        }}
-      >
-        {review && (
-          <DialogContent className="max-w-3xl">
-            <DialogTitle>
-              {t(
-                review.type === "approval"
-                  ? "desktop.agentWork.inspect"
-                  : "desktop.agentWork.previewRevert",
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {t(
-                review.type === "approval"
-                  ? "desktop.agentWork.exactPlan"
-                  : "desktop.agentWork.revertDetails",
-              )}
-            </DialogDescription>
-            {failed && (
-              <p role="alert" className="text-sm text-destructive">
-                {t("desktop.agentWork.error")}
-              </p>
+      {review && (
+        <WorkspaceDialog
+          open
+          nested
+          testId="desktop-agent-review"
+          contentClassName="min-w-0 space-y-4"
+          onBeforeLeave={busy ? ({ cancel }) => cancel() : undefined}
+          onOpenChange={(open) => {
+            if (!open && !pending.current) setReview(null);
+          }}
+          icon={review.type === "approval" ? ClipboardCheck : Undo2}
+          title={t(
+            review.type === "approval"
+              ? "desktop.agentWork.inspect"
+              : "desktop.agentWork.previewRevert",
+          )}
+          description={t(
+            review.type === "approval"
+              ? "desktop.agentWork.exactPlan"
+              : "desktop.agentWork.revertDetails",
+          )}
+        >
+          {failed && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("desktop.agentWork.error")}
+            </p>
+          )}
+          <pre
+            className="max-h-[48vh] overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-3 text-xs"
+            tabIndex={0}
+          >
+            {JSON.stringify(
+              review.type === "approval"
+                ? review.value.plan
+                : review.value.canRevert
+                  ? review.value.diff
+                  : review.value.conflicts,
+              null,
+              2,
             )}
-            <pre
-              className="max-h-[48vh] overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-3 text-xs"
-              tabIndex={0}
+          </pre>
+          <DialogFooter className="sticky bottom-0 flex-wrap border-t bg-surface py-3">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setReview(null)}
             >
-              {JSON.stringify(
-                review.type === "approval"
-                  ? review.value.plan
-                  : review.value.canRevert
-                    ? review.value.diff
-                    : review.value.conflicts,
-                null,
-                2,
+              {t("common.close")}
+            </Button>
+            {review.type === "approval" &&
+              review.value.status === "pending" &&
+              review.value.plan && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(() => decide(review.value, "reject"))
+                    }
+                  >
+                    {t("desktop.agentWork.reject")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(() => decide(review.value, "approve"))
+                    }
+                  >
+                    {t("desktop.agentWork.approve")}
+                  </Button>
+                </>
               )}
-            </pre>
-            <DialogFooter>
+            {review.type === "run" && review.value.canRevert && (
               <Button
                 size="sm"
-                variant="outline"
+                variant="destructive"
                 disabled={busy}
-                onClick={() => setReview(null)}
+                onClick={() =>
+                  void act(async () => {
+                    await api.revertRun(boardId, review.value.run.id, {
+                      commandId: review.commandId,
+                    });
+                    setReview(null);
+                  })
+                }
               >
-                {t("common.close")}
+                {t("desktop.agentWork.revert")}
               </Button>
-              {review.type === "approval" &&
-                review.value.status === "pending" &&
-                review.value.plan && (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(() => decide(review.value, "reject"))
-                      }
-                    >
-                      {t("desktop.agentWork.reject")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(() => decide(review.value, "approve"))
-                      }
-                    >
-                      {t("desktop.agentWork.approve")}
-                    </Button>
-                  </>
-                )}
-              {review.type === "run" && review.value.canRevert && (
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={() =>
-                    void act(async () => {
-                      await api.revertRun(boardId, review.value.run.id, {
-                        commandId: review.commandId,
-                      });
-                      setReview(null);
-                    })
-                  }
-                >
-                  {t("desktop.agentWork.revert")}
-                </Button>
-              )}
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-    </main>
+            )}
+          </DialogFooter>
+        </WorkspaceDialog>
+      )}
+    </div>
   );
 }
 

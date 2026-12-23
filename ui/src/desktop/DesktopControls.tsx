@@ -1,15 +1,12 @@
 import { MonitorCog } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { useLocation } from "react-router-dom";
+import { routes } from "@/routes";
+import { useBoard } from "@/store/BoardContext";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useI18n } from "@/i18n";
 import { localTransport } from "@/utils/transport-readiness";
 import { controlCopy } from "./control-copy";
@@ -33,6 +30,13 @@ export function DesktopControls() {
   const { lang } = useI18n();
   const copy = controlCopy[lang];
   const toast = useToast();
+  const { pathname } = useLocation();
+  const { boards } = useBoard();
+  // A local panel opened on the temporary home route would be dismissed
+  // by the first board redirect, losing the recovery prompt on startup.
+  const redirecting =
+    pathname === routes.home && boards.some((board) => !board.archivedAt);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [host, setHost] = useState<Host>();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<Goal>();
@@ -122,26 +126,34 @@ export function DesktopControls() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          className="size-8"
-          size="icon"
-          variant="ghost"
-          title={copy.settings}
-          aria-label={copy.settings}
-          data-testid="desktop-controls"
-        >
-          <MonitorCog aria-hidden />
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="overflow-y-auto">
-        <DialogTitle>{copy.settings}</DialogTitle>
-        <DialogDescription className="flex items-center gap-2">
-          <span aria-hidden className="size-2 rounded-full bg-emerald-500" />
+    <>
+      <Button
+        ref={trigger}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        type="button"
+        className="size-8"
+        size="icon"
+        variant="ghost"
+        title={copy.settings}
+        aria-label={copy.settings}
+        data-testid="desktop-controls"
+      >
+        <MonitorCog aria-hidden />
+      </Button>
+      <WorkspaceDialog
+        open={open && !redirecting}
+        onOpenChange={setOpen}
+        title={copy.settings}
+        testId="desktop-controls-panel"
+        icon={MonitorCog}
+        returnFocusRef={trigger}
+        contentClassName="grid min-w-0 gap-4"
+      >
+        <p className="text-sm text-muted-foreground">
           {copy.connected} · 127.0.0.1:{status.port}
-        </DialogDescription>
+        </p>
         {failed && (
           <div role="alert" className="rounded-md border p-3 text-sm">
             <p>{copy.failure}</p>
@@ -229,7 +241,7 @@ export function DesktopControls() {
             {copy.quit}
           </Button>
         </div>
-      </DialogContent>
-    </Dialog>
+      </WorkspaceDialog>
+    </>
   );
 }

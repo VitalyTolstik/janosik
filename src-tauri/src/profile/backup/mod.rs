@@ -12,7 +12,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-use tempfile::{Builder, TempDir};
+use tempfile::{Builder, TempDir, TempPath};
 
 const ORIGINAL: &str = "initial";
 const POINTER: &str = "active.json";
@@ -140,12 +140,12 @@ async fn offline_snapshot(base: &Path, root: &Path) -> Result<PathBuf> {
     result
 }
 
-enum Mode {
+enum Mode<'a> {
     Restore,
-    Upgrade,
+    Upgrade(&'a Path),
 }
 
-async fn prepare_database(path: &Path, manifest: &files::Manifest, mode: Mode) -> Result<()> {
+async fn prepare_database(path: &Path, manifest: &files::Manifest, mode: Mode<'_>) -> Result<()> {
     let before = verify::inspect(path).await?;
     if !before.matches(manifest) {
         return Err(BackupError::Invalid);
@@ -177,7 +177,7 @@ async fn prepare_database(path: &Path, manifest: &files::Manifest, mode: Mode) -
     result
 }
 
-async fn activate(base: &Path, source: &Path, mode: Mode) -> Result<PathBuf> {
+async fn activate(base: &Path, source: &Path, mode: Mode<'_>) -> Result<PathBuf> {
     let previous = selection(base)?.map_or_else(|| ORIGINAL.into(), |s| s.current);
     let profiles = base.join("profiles");
     storage::private_dir(&profiles)?;
@@ -194,8 +194,16 @@ async fn activate(base: &Path, source: &Path, mode: Mode) -> Result<PathBuf> {
     })
     .await??;
     let db = staging.path().join(DATABASE);
+    if let Mode::Upgrade(root) = mode {
+        crate::shutdown::drafts::carry_to_upgrade(root, staging.path())?;
+    }
     prepare_database(&db, &manifest, mode).await?;
     fs::File::options().write(true).open(db)?.sync_all()?;
+    select_staged(base, staging, previous)
+}
+
+fn select_staged(base: &Path, staging: TempDir, previous: String) -> Result<PathBuf> {
+    let profiles = base.join("profiles");
     files::sync_dir(staging.path())?;
     let current = cuid2::create_id();
     let path = publish(staging, &profiles, &current)?;
@@ -204,9 +212,66 @@ async fn activate(base: &Path, source: &Path, mode: Mode) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Publish only a fully migrated, seeded database. A crash before publication
+/// leaves at most a private temporary directory that is ignored on restart.
+pub(super) async fn initialize(root: &Path) -> std::result::Result<(), ProfileError> {
+    let staging = Builder::new().prefix(".initialize-").tempdir_in(root)?;
+    storage::private_dir(staging.path())?;
+    let path = staging.path().join(DATABASE);
+    let pool = db::open(&path).await?;
+    let result = async {
+        db::seed::owner(&pool).await?;
+        if sqlx::query_scalar::<_, i64>("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(&pool)
+            .await?
+            != 0
+        {
+            return Err(ProfileError::Recovery);
+        }
+        Ok(())
+    }
+    .await;
+    pool.close().await;
+    result?;
+    fs::File::options().write(true).open(&path)?.sync_all()?;
+    TempPath::try_from_path(path)?
+        .persist_noclobber(root.join(DATABASE))
+        .map_err(|e| e.error)?;
+    files::sync_dir(root).map_err(|_| ProfileError::Recovery)?;
+    Ok(())
+}
+
 pub(super) async fn upgrade(base: &Path, root: &Path) -> Result<PathBuf> {
-    let copy = offline_snapshot(base, root).await?;
-    activate(base, &copy, Mode::Upgrade).await
+    let mut conn = SqliteConnectOptions::new()
+        .filename(root.join(DATABASE))
+        .read_only(true)
+        .pragma("trusted_schema", "OFF")
+        .disable_statement_logging()
+        .connect()
+        .await?;
+    let empty = verify::unseeded(&mut conn).await?;
+    if empty {
+        conn.close().await?;
+        if root != base
+            || fs::read_dir(root.join("uploads"))?.next().is_some()
+            || root.join(storage::DRAFTS).try_exists()?
+        {
+            return Err(BackupError::Invalid);
+        }
+        // Keep the original file intact even when the first launch was interrupted.
+        let profiles = base.join("profiles");
+        storage::private_dir(&profiles)?;
+        let staging = Builder::new()
+            .prefix(".initialize-")
+            .tempdir_in(&profiles)?;
+        storage::private_dir(staging.path())?;
+        storage::private_dir(&staging.path().join("uploads"))?;
+        initialize(staging.path()).await?;
+        return select_staged(base, staging, ORIGINAL.into());
+    }
+    let copy = snapshot(&mut conn, root, &base.join("backups")).await?;
+    conn.close().await?;
+    activate(base, &copy, Mode::Upgrade(root)).await
 }
 
 impl Profile {

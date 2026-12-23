@@ -55,7 +55,7 @@ async fn schema(conn: &mut SqliteConnection) -> Result<i64> {
             return Err(BackupError::Invalid);
         }
     }
-    let version = applied.last().ok_or(BackupError::Invalid)?.0;
+    let version = applied.last().map_or(0, |row| row.0);
     let mut reference = SqliteConnectOptions::new()
         .in_memory(true)
         .disable_statement_logging()
@@ -70,6 +70,38 @@ async fn schema(conn: &mut SqliteConnection) -> Result<i64> {
     }
     reference.close().await?;
     Ok(version)
+}
+
+/// Older builds could stop after creating SQLx metadata or committing only
+/// a prefix of migrations. Only a verified schema with no application rows
+/// can be treated as an interrupted first launch.
+pub(super) async fn unseeded(conn: &mut SqliteConnection) -> Result<bool> {
+    let seeded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='DesktopProfile')",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if seeded
+        && sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM DesktopProfile)")
+            .fetch_one(&mut *conn)
+            .await?
+    {
+        return Ok(false);
+    }
+    schema(conn).await?;
+    for (kind, name, _) in definitions(conn).await? {
+        if kind == "table" && name != "_sqlx_migrations" {
+            // The schema comparison above restricts identifiers to bundled tables.
+            let sql = format!(r#"SELECT EXISTS(SELECT 1 FROM "{name}")"#);
+            if sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(sql))
+                .fetch_one(&mut *conn)
+                .await?
+            {
+                return Err(BackupError::Invalid);
+            }
+        }
+    }
+    Ok(true)
 }
 
 pub(super) async fn inspect(path: &Path) -> Result<Inventory> {
@@ -89,10 +121,11 @@ pub(super) async fn inspect(path: &Path) -> Result<Inventory> {
 
 pub(super) async fn inspect_connection(conn: &mut SqliteConnection) -> Result<Inventory> {
     let schema = schema(conn).await?;
-    if sqlx::query_scalar::<_, String>("PRAGMA integrity_check(1)")
-        .fetch_one(&mut *conn)
-        .await?
-        != "ok"
+    if schema == 0
+        || sqlx::query_scalar::<_, String>("PRAGMA integrity_check(1)")
+            .fetch_one(&mut *conn)
+            .await?
+            != "ok"
         || sqlx::query("PRAGMA foreign_key_check")
             .fetch_optional(&mut *conn)
             .await?

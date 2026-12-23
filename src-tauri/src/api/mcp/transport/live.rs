@@ -127,7 +127,8 @@ pub(super) async fn invoke(
     params: Value,
 ) -> Http<Option<RpcResult>> {
     ctx.connection = call.session.connection.clone();
-    let deadline = if params["name"] == "janosik_wait_for_decision" {
+    let waiting = params["name"] == "janosik_wait_for_decision";
+    let deadline = if waiting {
         Duration::from_secs(65)
     } else {
         TOOL_TIMEOUT
@@ -136,11 +137,12 @@ pub(super) async fn invoke(
     // The operation decides whether a paused key can read a snapshot.
     // A long-running call is rechecked like a live stream.
     let delay = check(&ctx, false).await?;
-    // The detached task outlives a dropped HTTP connection. Only cancellation,
-    // session termination or a timeout drops the active tool future early.
+    // A disconnected request can still own queued writes. On application
+    // shutdown interrupt only the read-only approval wait, never a mutation.
     let tool = cancel_writes_on_drop(super::super::call(&ctx, &params));
     let result = tokio::select! {
         biased;
+        () = ctx.state.lifecycle.stop.cancelled(), if waiting => return Ok(None),
         _ = &mut call.cancelled => return Ok(None),
         _ = ended(&ctx, &call.session, access, delay) => return Err(Fault::NotFound),
         result = timeout(deadline, tool) =>

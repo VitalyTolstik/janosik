@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { onTestFinished, vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import type { Board } from "@janosik/shared";
 
 import { api } from "@/api/client";
@@ -67,4 +67,14 @@ export async function openDesktop(handle: typeof fetch) {
     </I18nProvider>,
   );
   await screen.findByText("Todo");
+}
+
+export async function desktopPanel(testId = "card-dialog") {
+  const panel = await screen.findByTestId(testId);
+  expect(panel).toHaveAttribute("data-workspace-panel");
+  expect(screen.getByTestId("board-workspace")).toHaveAttribute(
+    "data-panel-open",
+    "true",
+  );
+  return panel;
 }

@@ -1,6 +1,7 @@
 import { ButtonWithTooltip, type MDXEditorMethods } from "@mdxeditor/editor";
 import {
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -8,6 +9,9 @@ import {
   useState,
 } from "react";
 import { Link } from "lucide-react";
+import { localTransport } from "@/utils/transport-readiness";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import { formatEpicIssueKey } from "@janosik/shared";
 
 import { api, isApiEnabled } from "@/api/client";
@@ -224,148 +228,184 @@ function JanosikLinkPicker({
     .sort((a, b) => Number(exact(b)) - Number(exact(a)))
     .slice(0, limit);
 
+  const panel = useOptionalWorkspacePanel();
+  const inDesktop = Boolean(localTransport && panel);
+  const restoreEditor = useCallback(
+    (event?: Event) => {
+      const markdown = insert.current;
+      insert.current = null;
+      const previous = selectionBeforeOpen.current;
+      selectionBeforeOpen.current = null;
+      const trigger = opener.current;
+      opener.current = null;
+      if (markdown === null) {
+        if (
+          previous?.editable.isConnected &&
+          previous.editable.contains(previous.range.commonAncestorContainer)
+        ) {
+          event?.preventDefault();
+          const { editable, range, backward } = previous;
+          editable.focus({ preventScroll: true });
+          document
+            .getSelection()
+            ?.setBaseAndExtent(
+              backward ? range.endContainer : range.startContainer,
+              backward ? range.endOffset : range.startOffset,
+              backward ? range.startContainer : range.endContainer,
+              backward ? range.startOffset : range.endOffset,
+            );
+        } else if (trigger?.isConnected) {
+          event?.preventDefault();
+          trigger.focus({ preventScroll: true });
+        }
+        return;
+      }
+      const methods = editor.current;
+      if (!methods) return;
+      event?.preventDefault();
+      methods.focus(
+        () => methods.insertMarkdown(sanitizeMarkdownForImport(markdown)),
+        { defaultSelection: "rootEnd", preventScroll: true },
+      );
+    },
+    [editor],
+  );
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (inDesktop && wasOpen.current && !open) restoreEditor();
+    wasOpen.current = open;
+  }, [inDesktop, open, restoreEditor]);
+
+  const trigger = (
+    <ButtonWithTooltip
+      title={t("editor.janosikLink.insert")}
+      aria-label={t("editor.janosikLink.insert")}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={({ currentTarget }) => {
+        if (inDesktop) changeOpen(true);
+        opener.current = currentTarget;
+        selectionBeforeOpen.current = null;
+        const editable = document.activeElement;
+        const selection = document.getSelection();
+        if (
+          editable instanceof HTMLElement &&
+          editable.isContentEditable &&
+          currentTarget.closest(".janosik-mdx")?.contains(editable) &&
+          selection?.anchorNode &&
+          selection.focusNode &&
+          editable.contains(selection.anchorNode) &&
+          editable.contains(selection.focusNode) &&
+          selection.rangeCount > 0
+        ) {
+          const range = selection.getRangeAt(0).cloneRange();
+          selectionBeforeOpen.current = {
+            editable,
+            range,
+            backward:
+              selection.anchorNode !== range.startContainer ||
+              selection.anchorOffset !== range.startOffset,
+          };
+        }
+      }}
+    >
+      <Link className="size-4" aria-hidden />
+    </ButtonWithTooltip>
+  );
+  const resultsView = (
+    <>
+      <Input
+        type="search"
+        aria-label={t("editor.janosikLink.search")}
+        placeholder={t("editor.janosikLink.search")}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setLimit(LINK_RESULTS_PAGE_SIZE);
+          if (resultScroll.current) resultScroll.current.scrollTop = 0;
+        }}
+      />
+      {failed && (
+        <p role="alert" className="px-2 text-ui-label text-destructive">
+          {t("editor.janosikLink.unavailable")}
+        </p>
+      )}
+      {results.length > 0 ? (
+        <div ref={resultScroll} className="max-h-56 overflow-y-auto">
+          <ul>
+            {results.map((target) => (
+              <li key={targetId(target)}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="block min-h-11 w-full rounded-md px-2 py-1 text-left hover:bg-accent focus-visible:bg-accent"
+                  onClick={() => void select(target)}
+                >
+                  <CardReference
+                    title={target.title}
+                    issueKey={target.issueKey}
+                  />
+                  <span className="block truncate text-ui-micro text-muted-foreground">
+                    {target.boardTitle}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {targets.size > results.length ? (
+            <button
+              type="button"
+              className="min-h-11 w-full rounded-md px-2 text-left text-ui-label font-medium text-primary hover:bg-accent focus-visible:bg-accent"
+              onClick={() => {
+                focusResultAt.current = results.length;
+                setLimit(limit + LINK_RESULTS_PAGE_SIZE);
+              }}
+            >
+              {t("common.showMore")}
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        needle && (
+          <p
+            role="status"
+            className="px-2 py-1 text-ui-label text-muted-foreground"
+          >
+            {searching ? t("common.loading") : t("editor.janosikLink.empty")}
+          </p>
+        )
+      )}
+    </>
+  );
+  if (inDesktop) {
+    return (
+      <>
+        {trigger}
+        <WorkspaceDialog
+          open={open}
+          onOpenChange={changeOpen}
+          title={t("editor.janosikLink.insert")}
+          icon={Link}
+          nested
+          contentClassName="space-y-3"
+        >
+          {resultsView}
+        </WorkspaceDialog>
+      </>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogTrigger asChild>
-        <ButtonWithTooltip
-          title={t("editor.janosikLink.insert")}
-          aria-label={t("editor.janosikLink.insert")}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={({ currentTarget }) => {
-            opener.current = currentTarget;
-            selectionBeforeOpen.current = null;
-            const editable = document.activeElement;
-            const selection = document.getSelection();
-            if (
-              editable instanceof HTMLElement &&
-              editable.isContentEditable &&
-              currentTarget.closest(".janosik-mdx")?.contains(editable) &&
-              selection?.anchorNode &&
-              selection.focusNode &&
-              editable.contains(selection.anchorNode) &&
-              editable.contains(selection.focusNode) &&
-              selection.rangeCount > 0
-            ) {
-              const range = selection.getRangeAt(0).cloneRange();
-              selectionBeforeOpen.current = {
-                editable,
-                range,
-                backward:
-                  selection.anchorNode !== range.startContainer ||
-                  selection.anchorOffset !== range.startOffset,
-              };
-            }
-          }}
-        >
-          <Link className="size-4" aria-hidden />
-        </ButtonWithTooltip>
-      </DialogTrigger>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
         className="w-[calc(100vw-1.5rem)] max-w-md gap-3"
         onKeyDown={(event) => event.stopPropagation()}
-        onCloseAutoFocus={(event) => {
-          const markdown = insert.current;
-          insert.current = null;
-          const previous = selectionBeforeOpen.current;
-          selectionBeforeOpen.current = null;
-          const trigger = opener.current;
-          opener.current = null;
-          if (markdown === null) {
-            if (
-              previous?.editable.isConnected &&
-              previous.editable.contains(previous.range.commonAncestorContainer)
-            ) {
-              event.preventDefault();
-              const { editable, range, backward } = previous;
-              editable.focus({ preventScroll: true });
-              document
-                .getSelection()
-                ?.setBaseAndExtent(
-                  backward ? range.endContainer : range.startContainer,
-                  backward ? range.endOffset : range.startOffset,
-                  backward ? range.startContainer : range.endContainer,
-                  backward ? range.startOffset : range.endOffset,
-                );
-            } else if (trigger?.isConnected) {
-              event.preventDefault();
-              trigger.focus({ preventScroll: true });
-            }
-            return;
-          }
-          const methods = editor.current;
-          if (!methods) return;
-          event.preventDefault();
-          methods.focus(
-            () => methods.insertMarkdown(sanitizeMarkdownForImport(markdown)),
-            { defaultSelection: "rootEnd", preventScroll: true },
-          );
-        }}
+        onCloseAutoFocus={restoreEditor}
       >
         <DialogHeader>
           <DialogTitle>{t("editor.janosikLink.insert")}</DialogTitle>
         </DialogHeader>
-        <Input
-          type="search"
-          aria-label={t("editor.janosikLink.search")}
-          placeholder={t("editor.janosikLink.search")}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setLimit(LINK_RESULTS_PAGE_SIZE);
-            if (resultScroll.current) resultScroll.current.scrollTop = 0;
-          }}
-        />
-        {failed && (
-          <p role="alert" className="px-2 text-ui-label text-destructive">
-            {t("editor.janosikLink.unavailable")}
-          </p>
-        )}
-        {results.length > 0 ? (
-          <div ref={resultScroll} className="max-h-56 overflow-y-auto">
-            <ul>
-              {results.map((target) => (
-                <li key={targetId(target)}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="block min-h-11 w-full rounded-md px-2 py-1 text-left hover:bg-accent focus-visible:bg-accent"
-                    onClick={() => void select(target)}
-                  >
-                    <CardReference
-                      title={target.title}
-                      issueKey={target.issueKey}
-                    />
-                    <span className="block truncate text-ui-micro text-muted-foreground">
-                      {target.boardTitle}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {targets.size > results.length ? (
-              <button
-                type="button"
-                className="min-h-11 w-full rounded-md px-2 text-left text-ui-label font-medium text-primary hover:bg-accent focus-visible:bg-accent"
-                onClick={() => {
-                  focusResultAt.current = results.length;
-                  setLimit(limit + LINK_RESULTS_PAGE_SIZE);
-                }}
-              >
-                {t("common.showMore")}
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          needle && (
-            <p
-              role="status"
-              className="px-2 py-1 text-ui-label text-muted-foreground"
-            >
-              {searching ? t("common.loading") : t("editor.janosikLink.empty")}
-            </p>
-          )
-        )}
+        {resultsView}
       </DialogContent>
     </Dialog>
   );

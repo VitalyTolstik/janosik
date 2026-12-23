@@ -11,7 +11,7 @@ use std::{
 use tauri::Manager;
 
 const MAX_FILE: u64 = 8 * 1024 * 1024;
-const FILE: &str = "editor-drafts.json";
+const FILE: &str = storage::DRAFTS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -113,6 +113,15 @@ fn access(root: &Path, update: Option<Vec<Draft>>) -> io::Result<Vec<Draft>> {
     let items = serde_json::from_slice::<Vec<Draft>>(&bytes)?;
     validate(&items)?;
     Ok(items)
+}
+
+/// Carry only validated drafts to a private, fresh upgrade directory.
+pub(crate) fn carry_to_upgrade(root: &Path, staging: &Path) -> io::Result<()> {
+    let items = access(root, None)?;
+    if !items.is_empty() {
+        access(staging, Some(items))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

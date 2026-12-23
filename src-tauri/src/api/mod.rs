@@ -90,6 +90,10 @@ impl Server {
         self.lifecycle.quitting.store(quitting, Ordering::Release);
     }
 
+    pub(crate) fn shutdown_signal(&self) -> CancellationToken {
+        self.lifecycle.stop.child_token()
+    }
+
     pub(crate) async fn shutdown(mut self) {
         self.lifecycle.stop.cancel();
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), &mut self.task).await;

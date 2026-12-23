@@ -23,13 +23,8 @@ export function DesktopKeys() {
   const [tokens, setTokens] = useState<UserTokenDto[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
-  const [dialog, setDialog] = useState<{
-    id: number;
-    action: KeyAction;
-  } | null>(null);
-  const lastDialog = useRef(0);
+  const [dialog, setDialog] = useState<KeyAction | null>(null);
   const [now, setNow] = useState(Date.now);
-  const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -70,12 +65,6 @@ export function DesktopKeys() {
     return () => window.clearTimeout(timer);
   }, [tokens, now]);
 
-  function openDialog(action: KeyAction) {
-    // Radix returns focus asynchronously. A new action can already be open
-    // when the previous dialog's close callback runs.
-    setDialog({ id: ++lastDialog.current, action });
-  }
-
   async function togglePause(token?: UserTokenDto, resumeGroup = false) {
     if (busy) return;
     setBusy(true);
@@ -98,30 +87,21 @@ export function DesktopKeys() {
   const canPause = current.some((token) => token.stopAllPausedAt === null);
   const titles = new Map(boards.map((board) => [board.id, board.title]));
   return (
-    <main
+    <div
       className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background"
       data-testid="desktop-keys"
     >
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
+      <div className="space-y-5 p-4">
         <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-[1_1_21rem] space-y-1.5">
-            <h1
-              className="text-xl font-semibold tracking-tight focus:outline-none"
-              tabIndex={-1}
-              ref={heading}
-            >
-              {t("agents.title")}
-            </h1>
-            <p className="max-w-xl text-ui-body text-muted-foreground">
-              {t("desktop.keys.intro")}
-            </p>
-          </div>
+          <p className="min-w-0 flex-[1_1_14rem] text-ui-body text-muted-foreground">
+            {t("desktop.keys.intro")}
+          </p>
           <Button
             type="button"
             data-testid="desktop-key-create"
             disabled={busy || failed || !boards.length}
             className="max-lg:min-h-11"
-            onClick={() => openDialog({ kind: "create" })}
+            onClick={() => setDialog({ kind: "create" })}
           >
             <Plus aria-hidden />
             {t("account.tokens.create")}
@@ -219,7 +199,7 @@ export function DesktopKeys() {
                         : (titles.get(token.boardId) ??
                           t("desktop.keys.unavailableBoard"))
                     }
-                    onOpen={openDialog}
+                    onOpen={setDialog}
                     onPause={() => void togglePause(token)}
                   />
                 ))}
@@ -230,21 +210,15 @@ export function DesktopKeys() {
       </div>
       {dialog && (
         <KeyDialog
-          key={dialog.id}
-          action={dialog.action}
+          action={dialog}
           profile={profile}
           onProfile={setProfile}
           confirmUrl={reconnect ? url : null}
           groupPaused={groupPaused}
           refresh={refresh}
-          onDismiss={(restoreFocus) => {
-            if (dialog.id !== lastDialog.current) return false;
-            setDialog(null);
-            if (restoreFocus) heading.current?.focus();
-            return true;
-          }}
+          onDismiss={() => setDialog(null)}
         />
       )}
-    </main>
+    </div>
   );
 }

@@ -2075,9 +2075,7 @@ function CardEditor({
           localActivity={card.activity}
           readOnly={readOnly}
           focusCommentId={focusCommentId}
-          onOpenCommentHistory={
-            localTransport ? undefined : onOpenCommentHistory
-          }
+          onOpenCommentHistory={onOpenCommentHistory}
           returnCommentId={returnCommentId}
         />
       </div>
@@ -2090,6 +2088,7 @@ function CardEditor({
         <WorkspacePanel
           id="card"
           title={card.issueKey ?? t("card.detailsTitle")}
+          preserveWhenNested
           titleAction={copyLink}
           subtitle={board.title}
           icon={SquareKanban}

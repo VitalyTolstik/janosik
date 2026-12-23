@@ -63,6 +63,32 @@ pub(super) fn check_data(root: &Path) -> Result<(), ProfileError> {
     check_entry(&root.join("uploads"), true)
 }
 
+pub(crate) const DRAFTS: &str = "editor-drafts.json";
+
+/// A missing database can be a partial restore. Never let a newly seeded
+/// profile's orphan collector interpret existing uploads as abandoned.
+pub(super) fn can_initialize(root: &Path) -> Result<bool, ProfileError> {
+    for name in [
+        "janosik.db-wal",
+        "janosik.db-shm",
+        "janosik.db-journal",
+        DRAFTS,
+    ] {
+        check_entry(&root.join(name), false)?;
+        if root.join(name).try_exists()? {
+            return Ok(false);
+        }
+    }
+    for name in ["uploads", "backups", "profiles"] {
+        let path = root.join(name);
+        check_entry(&path, true)?;
+        if path.try_exists()? && fs::read_dir(path)?.next().transpose()?.is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn prepare(root: &Path) -> Result<File, ProfileError> {
     if !root.is_absolute() || root.parent().is_none() {
         return Err(ProfileError::UnsafePath);

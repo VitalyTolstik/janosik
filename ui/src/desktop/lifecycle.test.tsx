@@ -4,7 +4,7 @@ import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { api } from "@/api/client";
 import { localTransport, LocalTransport } from "@/utils/transport-readiness";
-import { fixture, openDesktop } from "./card-test-fixture";
+import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 import { lifecycle, Recovery, type Draft } from "./lifecycle";
 import { setNotifications, type Invoke } from "./notifications";
 import { openBoard } from "./realtime-test-fixture";
@@ -59,7 +59,7 @@ it("keeps the editor, text and caret across ten hides and acknowledges the last 
   const { handle, disk, actions } = native();
   await userEvent.setup().click(screen.getByTestId("card-title"));
   const title = await screen.findByLabelText<HTMLTextAreaElement>("Title");
-  const dialog = screen.getByRole("dialog");
+  const dialog = await desktopPanel();
   title.focus();
   fireEvent.change(title, { target: { value: "Typing in progress" } });
   title.setSelectionRange(3, 8);
@@ -74,7 +74,7 @@ it("keeps the editor, text and caret across ten hides and acknowledges the last 
     expect(localTransport?.streamsReady()).toBe(false);
     title.setSelectionRange(0, 0);
     await act(() => handle({ type: "resume" }));
-    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(await desktopPanel()).toBe(dialog);
     expect(screen.getByLabelText("Title")).toBe(title);
     expect(title).toHaveValue("Typing in progress");
     expect([title.selectionStart, title.selectionEnd]).toEqual([3, 8]);

@@ -83,3 +83,42 @@ async fn stop_releases_port_and_drains_profile_after_the_last_user(
     Profile::open(dir.path()).await?.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn confirmed_shutdown_stops_cleanup_before_the_next_batch(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let profile = Arc::new(Profile::open(dir.path()).await?);
+    let uploads = profile.root().join("uploads");
+    for i in 0..128 {
+        std::fs::write(uploads.join(format!("jd-{i:024}.txt")), b"old")?;
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let api = crate::api::serve(listener, profile.clone())?;
+    let signal = api.shutdown_signal();
+    api.set_quitting(true);
+    assert!(!signal.is_cancelled());
+    api.set_quitting(false);
+    let active = profile.clone();
+    let cleanup =
+        tokio::spawn(async move { crate::media::collect_orphans(&active, &signal).await });
+    let count = || std::fs::read_dir(&uploads).unwrap().count();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while count() == 128 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    api.set_quitting(true);
+    Running {
+        api,
+        profile,
+        reminders: tokio::spawn(std::future::pending()),
+    }
+    .stop()
+    .await;
+    cleanup.await??;
+    assert!(count() > 0);
+    Profile::open(dir.path()).await?.close().await;
+    Ok(())
+}

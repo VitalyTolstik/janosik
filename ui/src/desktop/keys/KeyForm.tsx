@@ -112,6 +112,7 @@ export function KeyForm({
           <label htmlFor="key-client">{t("desktop.keys.client")}</label>
           <Input
             id="key-client"
+            data-workspace-initial-focus=""
             data-testid="desktop-key-name"
             value={name}
             required
@@ -215,7 +216,7 @@ export function KeyForm({
           </p>
         </div>
       </fieldset>
-      <DialogFooter>
+      <DialogFooter className="sticky bottom-0 flex-wrap border-t bg-surface py-3">
         <Button
           type="button"
           disabled={busy}

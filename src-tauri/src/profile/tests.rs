@@ -214,3 +214,26 @@ async fn refuses_network_roots_before_opening_a_file() {
         ));
     }
 }
+
+#[tokio::test]
+async fn missing_database_never_reseeds_over_recoverable_files() -> Result {
+    for name in [
+        "uploads/jd-aaaaaaaaaaaaaaaaaaaaaaaa.png",
+        "janosik.db-wal",
+        "janosik.db-shm",
+        "janosik.db-journal",
+        "editor-drafts.json",
+    ] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        std::fs::create_dir(root.join("uploads"))?;
+        std::fs::write(root.join(name), b"keep")?;
+        assert!(matches!(
+            Profile::open(root).await,
+            Err(ProfileError::Recovery)
+        ));
+        assert!(!root.join("janosik.db").exists());
+        assert_eq!(std::fs::read(root.join(name))?, b"keep");
+    }
+    Ok(())
+}

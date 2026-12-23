@@ -14,7 +14,7 @@ import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import { emptyBoard } from "@/test/fake-server";
-import { desktopCardServer } from "./card-test-fixture";
+import { desktopCardServer, desktopPanel } from "./card-test-fixture";
 import DesktopWorkspace from "./DesktopWorkspace";
 import { bindSession } from "./transport";
 
@@ -95,7 +95,7 @@ async function openDesktop({
     }
     if (init?.method !== "POST") return response;
     const { action } = JSON.parse(String(init.body)) as CommandRequest;
-    if (action.type !== "ADD_CARD") return response;
+    if (action?.type !== "ADD_CARD") return response;
     const id = action.newCardId;
     saved.cards[id].issueKey ??=
       `JAN-${String(Object.keys(saved.cards).length).padStart(3, "0")}`;
@@ -113,6 +113,25 @@ async function openDesktop({
   await mountWorkspace();
   return server;
 }
+
+it("keeps the active key form when the board filter changes", async () => {
+  await openDesktop();
+  fireEvent.click(screen.getByTestId("desktop-agents-toggle"));
+  fireEvent.click(await screen.findByTestId("desktop-key-create"));
+  const name = await screen.findByTestId("desktop-key-name");
+  fireEvent.change(name, { target: { value: "Local agent" } });
+  const expand = screen.queryByTestId("filter-search-expand");
+  if (expand) fireEvent.click(expand);
+  const filter = await screen.findByTestId("filter-search-input");
+  fireEvent.change(filter, { target: { value: "ticket" } });
+  expect(filter).toHaveValue("ticket");
+  expect(screen.getByTestId("desktop-key-name")).toHaveValue("Local agent");
+  fireEvent.click(screen.getByTestId("desktop-key-submit"));
+  const secret = await screen.findByTestId("token-reveal");
+  fireEvent.change(filter, { target: { value: "next" } });
+  expect(screen.getByTestId("token-reveal")).toBe(secret);
+  expect(screen.getByTestId("token-done").parentElement).toHaveClass("sticky");
+});
 
 it("undoes and redoes a committed rename from the desktop header", async () => {
   const server = await openDesktop();
@@ -209,11 +228,8 @@ async function submitDatedDraft() {
 }
 
 async function expectDatedEditor(title: string) {
-  // The day panel itself has role="dialog" until both commands settle.
-  await waitFor(() => {
-    const editor = within(screen.getByRole("dialog"));
-    expect(editor.getByLabelText("Title")).toHaveValue(title);
-  });
+  const editor = within(await desktopPanel());
+  expect(await editor.findByLabelText("Title")).toHaveValue(title);
 }
 
 it("keeps a dated draft on rejection and sets the selected day after a successful retry", async () => {
@@ -378,7 +394,7 @@ it("opens the saved card in a fresh desktop workspace offline without replaying 
   expect(screen.getByTestId("card-labels")).toHaveAccessibleName("Design");
   const user = userEvent.setup();
   await user.click(screen.getByTestId("card-title"));
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await desktopPanel());
   const title = await dialog.findByLabelText("Title");
   expect(title).toBeVisible();
   expect(title).toHaveValue("First task");
@@ -420,7 +436,7 @@ it("keeps the editor read-only when the board is reopened by a viewer", async ()
   const before = server.requests.length;
   await mountWorkspace();
   await user.click(screen.getByTestId("card-title"));
-  const title = await screen.findByLabelText("Title");
+  const title = await within(await desktopPanel()).findByLabelText("Title");
   expect(title).toHaveAttribute("readonly");
   await user.click(title);
   await user.keyboard("unsupported edit");
@@ -438,13 +454,13 @@ it("autosaves a title offline and reloads the edited card in its new column", as
   submitDraft();
   await screen.findByText("JAN-001");
   await user.click(screen.getByTestId("card-title"));
-  const title = await screen.findByLabelText("Title");
+  const title = await within(await desktopPanel()).findByLabelText("Title");
   await user.clear(title);
   await user.type(title, "Revised task");
   // Idle autosave must commit without a blur, explicit save or dialog close.
   await waitFor(() => expect(server.seqOf("b-1")).toBe(3));
   expect(title).toHaveFocus();
-  const dialog = within(screen.getByRole("dialog"));
+  const dialog = within(await desktopPanel());
   await user.click(dialog.getByRole("button", { name: "Todo" }));
   await user.click(await screen.findByTestId("card-dialog-move-doing"));
   await waitFor(() => expect(server.seqOf("b-1")).toBe(4));
@@ -482,9 +498,11 @@ it("autosaves a title offline and reloads the edited card in its new column", as
   await mountWorkspace();
   expect(screen.getByTestId("card-title")).toHaveTextContent("Revised task");
   await user.click(screen.getByTestId("card-title"));
-  expect(await screen.findByLabelText("Title")).toHaveValue("Revised task");
   expect(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Doing" }),
+    await within(await desktopPanel()).findByLabelText("Title"),
+  ).toHaveValue("Revised task");
+  expect(
+    within(await desktopPanel()).getByRole("button", { name: "Doing" }),
   ).toBeVisible();
   expect(server.seqOf("b-1")).toBe(4);
 });
@@ -496,7 +514,7 @@ it("retains a rejected edit without stamping the card as saved", async () => {
   await screen.findByText("JAN-001");
   server.failNextCommand(400, { code: "unsupported_command" });
   await user.click(screen.getByTestId("card-title"));
-  const title = await screen.findByLabelText("Title");
+  const title = await within(await desktopPanel()).findByLabelText("Title");
   await user.clear(title);
   await user.type(title, "Hold my edit");
   await user.tab();
@@ -567,7 +585,7 @@ it("removes the blocked badge even when the summary target keeps a non-blocking 
   expect(await screen.findByTestId("card-blocked-badge")).toBeInTheDocument();
   const user = userEvent.setup();
   await user.click(screen.getByText("Alpha"));
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await desktopPanel());
   const remove = await dialog.findByTestId("card-link-remove");
   fireEvent.click(remove);
   fireEvent.click(remove);
@@ -599,7 +617,7 @@ it("discards a circular dependency hidden behind unloaded summaries", async () =
   await mountWorkspace();
   const user = userEvent.setup();
   await user.click(screen.getByText("Gamma"));
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await desktopPanel());
   await user.click(await dialog.findByRole("button", { name: "Link card" }));
   await user.click(await dialog.findByTestId("card-links-type"));
   await user.click(await screen.findByTestId("card-links-type-blocks"));
@@ -629,7 +647,7 @@ it("keeps the second blocker when a refreshed summary superseded cached reverse 
   await mountWorkspace();
   const user = userEvent.setup();
   await user.click(screen.getByText("Beta"));
-  const beta = within(await screen.findByRole("dialog"));
+  const beta = within(await desktopPanel());
   expect(await beta.findByTestId("card-link-row")).toHaveTextContent("Alpha");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -646,9 +664,57 @@ it("keeps the second blocker when a refreshed summary superseded cached reverse 
     expect(screen.getAllByTestId("card-links-badge")).toHaveLength(3),
   );
   await user.click(screen.getByText("Alpha"));
-  const alpha = within(await screen.findByRole("dialog"));
+  const alpha = within(await desktopPanel());
   fireEvent.click(await alpha.findByTestId("card-link-remove"));
   await waitFor(() => expect(server.seqOf(board.id)).toBe(2));
   await waitFor(() => expect(alpha.queryByTestId("card-link-row")).toBeNull());
   expect(screen.getByTestId("card-blocked-badge")).toBeInTheDocument();
+});
+
+it("navigates from the epic list to a child card and back in the workspace panel", async () => {
+  const user = userEvent.setup();
+  const board = emptyBoard("b-1", "Board");
+  board.columns = [
+    { id: "todo", title: "Todo", cardIds: ["child"], createdAt: 1 },
+    { id: "done", title: "Done", cardIds: [], createdAt: 1 },
+  ];
+  board.epics = [
+    {
+      id: "release",
+      title: "Release checklist",
+      color: "rose",
+      status: "active",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ];
+  board.cards.child = {
+    id: "child",
+    title: "Verify package",
+    epicId: "release",
+    labelIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  vi.stubGlobal("fetch", desktopCardServer([board]).handle);
+  await mountWorkspace();
+  await user.click(await screen.findByTestId("epic-list-trigger"));
+  const list = within(await desktopPanel("epic-list-panel"));
+  await user.click(await list.findByTestId("epic-list-row"));
+  const detail = within(await desktopPanel("epic-detail-panel"));
+  expect(await detail.findByRole("button", { name: /Todo/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await user.click(await detail.findByTestId("epic-detail-child"));
+  const card = within(await desktopPanel());
+  expect(await card.findByLabelText("Title")).toHaveValue("Verify package");
+  await user.click(card.getByRole("button", { name: "Back" }));
+  const restored = within(await desktopPanel("epic-detail-panel"));
+  expect(await restored.findByTestId("epic-detail-child")).toHaveTextContent(
+    "Verify package",
+  );
+  await user.click(restored.getByRole("button", { name: "Back" }));
+  expect(await desktopPanel("epic-list-panel")).toBeVisible();
 });

@@ -319,6 +319,8 @@ async fn v1_upgrade_preserves_live_access_and_a_restorable_snapshot() -> TestRes
     let dir = tempdir()?;
     let base = dir.path();
     let owner = create_v1_profile(base).await?;
+    let drafts = br#"[{"cardId":"card","field":"comment","text":"unfinished"}]"#;
+    fs::write(base.join("editor-drafts.json"), drafts)?;
     let original = fs::read(base.join(DATABASE))?;
     let p = Profile::open(base).await?;
     assert_ne!(p.root(), base);
@@ -330,7 +332,21 @@ async fn v1_upgrade_preserves_live_access_and_a_restorable_snapshot() -> TestRes
     assert!(copies.next().is_none());
     let before = verify::inspect(&snapshot.join(DATABASE)).await?;
     assert_eq!((before.schema, before.commands, before.sequence), (1, 1, 1));
+    assert_eq!(fs::read(p.root().join("editor-drafts.json"))?, drafts);
+    assert!(!snapshot.join("editor-drafts.json").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(p.root().join("editor-drafts.json"))?
+                .permissions()
+                .mode()
+                & 0o077,
+            0
+        );
+    }
     let upgraded = p.backup().await?;
+    assert!(!upgraded.join("editor-drafts.json").exists());
     let after = verify::inspect(&upgraded.join(DATABASE)).await?;
     assert_eq!(
         after,
@@ -352,6 +368,7 @@ async fn v1_upgrade_preserves_live_access_and_a_restorable_snapshot() -> TestRes
     Profile::restore(recovery.path(), &snapshot).await?;
     let restored = Profile::open(recovery.path()).await?;
     check_migrated_history(&restored, &owner).await?;
+    assert!(!restored.root().join("editor-drafts.json").exists());
     check_reset(&restored).await?;
     restored.close().await;
     Ok(())
@@ -389,5 +406,56 @@ async fn linked_uploads_and_unknown_entries_are_rejected() -> TestResult {
     fs::write(copy.join("janosik.db-wal"), b"untrusted")?;
     assert!(Profile::restore(base, &copy).await.is_err());
     assert!(!base.join(POINTER).exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn interrupted_first_migrations_recover_only_an_empty_known_schema() -> TestResult {
+    for version in [0, 1, 6] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        let db = root.join(DATABASE);
+        let mut conn = SqliteConnectOptions::new()
+            .filename(&db)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .connect()
+            .await?;
+        db::MIGRATIONS
+            .run_direct(Some(version), &mut conn, false)
+            .await?;
+        conn.close().await?;
+        let profile = Profile::open(root).await?;
+        let owner = profile.owner_id().to_owned();
+        profile.close().await;
+        let reopened = Profile::open(root).await?;
+        assert_eq!(reopened.owner_id(), owner);
+        reopened.close().await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn unfinished_schema_with_user_data_is_not_a_fresh_install() -> TestResult {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let db = root.join(DATABASE);
+    let mut conn = SqliteConnectOptions::new()
+        .filename(&db)
+        .create_if_missing(true)
+        .connect()
+        .await?;
+    db::MIGRATIONS.run_direct(Some(1), &mut conn, false).await?;
+    sqlx::query("INSERT INTO User(id,email) VALUES('keep','keep@janosik.invalid')")
+        .execute(&mut conn)
+        .await?;
+    conn.close().await?;
+    let original = fs::read(&db)?;
+    assert!(matches!(
+        Profile::open(root).await,
+        Err(ProfileError::Recovery)
+    ));
+    assert_eq!(fs::read(&db)?, original);
+    assert!(!root.join(POINTER).exists());
     Ok(())
 }

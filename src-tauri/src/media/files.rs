@@ -10,6 +10,7 @@ use std::{
     sync::LazyLock,
 };
 use tempfile::{Builder, NamedTempFile};
+use tokio_util::sync::CancellationToken;
 
 const UPLOAD_PREFIX: &str = ".jd-upload-";
 const PART: &str = ".part";
@@ -258,13 +259,22 @@ fn candidate(name: &str) -> bool {
 
 /// Only after opening the window. Keep the profile lock, but no SQL connection
 /// across file I/O or sleeps. Tombstoned originals are still needed by undo.
-pub(crate) async fn collect_orphans(profile: &crate::profile::Profile) -> Result<(), ProfileError> {
+pub(crate) async fn collect_orphans(
+    profile: &crate::profile::Profile,
+    stop: &CancellationToken,
+) -> Result<(), ProfileError> {
     const BATCH: usize = 32;
+    if stop.is_cancelled() {
+        return Ok(());
+    }
     let mut entries = tokio::fs::read_dir(directory(profile.root())?).await?;
     loop {
         let mut names = Vec::with_capacity(BATCH);
         let mut finished = false;
         for _ in 0..BATCH {
+            if stop.is_cancelled() {
+                return Ok(());
+            }
             let Some(entry) = entries.next_entry().await? else {
                 finished = true;
                 break;
@@ -275,6 +285,9 @@ pub(crate) async fn collect_orphans(profile: &crate::profile::Profile) -> Result
             if candidate(&name) {
                 names.push(name)
             }
+        }
+        if stop.is_cancelled() {
+            return Ok(());
         }
         if !names.is_empty() {
             let unused = sqlx::query_scalar::<_, String>(
@@ -288,9 +301,15 @@ pub(crate) async fn collect_orphans(profile: &crate::profile::Profile) -> Result
             .await?;
             if !unused.is_empty() {
                 let root = profile.root().to_path_buf();
+                // Keep the profile lock until the current removal has finished.
+                // Dropping a blocking task's handle would let it outlive the lock.
+                let stop = stop.clone();
                 tokio::task::spawn_blocking(move || -> io::Result<()> {
                     let dir = directory(&root)?;
                     for name in unused {
+                        if stop.is_cancelled() {
+                            break;
+                        }
                         if let Ok(file) = regular(&dir, &name) {
                             drop(file);
                             let _ = fs::remove_file(dir.join(name));
@@ -305,6 +324,9 @@ pub(crate) async fn collect_orphans(profile: &crate::profile::Profile) -> Result
         if finished {
             return Ok(());
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::select! {
+            () = stop.cancelled() => return Ok(()),
+            () = tokio::time::sleep(std::time::Duration::from_millis(100)) => {}
+        }
     }
 }

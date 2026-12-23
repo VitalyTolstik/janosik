@@ -10,6 +10,7 @@ import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import { emptyBoard, FakeServer } from "@/test/fake-server";
+import { desktopPanel } from "./card-test-fixture";
 import DesktopWorkspace from "./DesktopWorkspace";
 import { bindSession } from "./transport";
 
@@ -96,7 +97,9 @@ it("saves through the desktop command route and waits for acknowledgement", asyn
         },
       },
     ]);
-    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(await desktopPanel("desktop-workflow-panel"), {
+      key: "Escape",
+    });
     expect(screen.getByTestId("workflow-save")).toBeDisabled();
     expect(screen.queryByText("Workflow saved")).toBeNull();
   } finally {
@@ -104,6 +107,7 @@ it("saves through the desktop command route and waits for acknowledgement", asyn
   }
   expect(await screen.findByText("Workflow saved")).toBeVisible();
   expect(screen.queryByTestId("workflow-editor")).toBeNull();
+  expect(screen.getByTestId("board-settings-trigger")).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
   expect(screen.getByTestId("workflow-enabled")).toHaveAttribute(
     "aria-checked",
@@ -184,12 +188,15 @@ it("guards unsaved changes on Escape and discards only after confirmation", asyn
   const server = await openDesktop();
   const before = server.requests.length;
   editWorkflow();
-  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.keyDown(await desktopPanel("desktop-workflow-panel"), {
+    key: "Escape",
+  });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByTestId("workflow-save")).toBeEnabled();
   fireEvent.click(screen.getByTestId("workflow-close"));
   fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
   expect(screen.queryByTestId("workflow-editor")).toBeNull();
+  expect(screen.getByTestId("board-settings-trigger")).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
   expect(screen.getByTestId("workflow-enabled")).toHaveAttribute(
     "aria-checked",
@@ -207,10 +214,13 @@ it.each(["VIEWER", "MEMBER"] as const)(
   },
 );
 
-it("hides workflow settings on the agents page", async () => {
+it("can open workflow settings over the agents panel", async () => {
   await openDesktop();
   expect(screen.getByRole("button", { name: "Workflow" })).toBeVisible();
   fireEvent.click(screen.getByRole("link", { name: "Agents" }));
   await screen.findByText("Agent list");
-  expect(screen.queryByTestId("board-settings-trigger")).toBeNull();
+  fireEvent.click(screen.getByTestId("board-settings-trigger"));
+  await desktopPanel("desktop-workflow-panel");
+  fireEvent.click(screen.getByTestId("workflow-close"));
+  expect(screen.getByText("Agent list")).toBeVisible();
 });

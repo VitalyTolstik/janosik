@@ -170,6 +170,21 @@ function imageUnavailableUrl(): string {
 const previewCache = new Map<string, Promise<string>>();
 const blobUrlOwners = new Map<string, string>();
 
+export interface ImagePreview {
+  src: string;
+  alt: string;
+  release: () => void;
+}
+
+let showPreview: ((preview: ImagePreview) => void) | undefined;
+
+export function registerImagePreview(show: (preview: ImagePreview) => void) {
+  showPreview = show;
+  return () => {
+    if (showPreview === show) showPreview = undefined;
+  };
+}
+
 /**
  * TASK-106: cap the preview cache so a long editing session cannot leak an
  * unbounded number of blob URLs. Evicting the oldest entry revokes its
@@ -283,6 +298,19 @@ export function openImageLightbox(
   src: string,
   options: { revokeOnClose?: boolean; alt?: string } = {},
 ): void {
+  if (localTransport && showPreview) {
+    showPreview({
+      src,
+      alt: options.alt ?? defaultI18n.t("card.attachments.previewLabel"),
+      release: () => {
+        if (options.revokeOnClose && src.startsWith("blob:")) {
+          URL.revokeObjectURL(src);
+          blobUrlOwners.delete(src);
+        }
+      },
+    });
+    return;
+  }
   const existing = document.getElementById("attachment-lightbox");
   if (existing !== null) {
     // Already open (TASK-156): a fresh URL minted for a second click is not

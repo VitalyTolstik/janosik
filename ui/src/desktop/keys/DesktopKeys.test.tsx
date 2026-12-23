@@ -6,10 +6,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { KeyRound } from "lucide-react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { api } from "@/api/client";
+import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { ToastProvider } from "@/components/Toast";
 import { I18nProvider } from "@/i18n";
 import { FakeServer } from "@/test/fake-server";
@@ -112,7 +116,23 @@ function startAt(
   render(
     <I18nProvider>
       <ToastProvider>
-        <DesktopKeys />
+        <MemoryRouter>
+          <BoardWorkspace
+            chrome={null}
+            routePanel={{ id: "agents", close: vi.fn() }}
+          >
+            <WorkspacePanel
+              id="agents"
+              icon={KeyRound}
+              title="Agents"
+              testId="agent-parent"
+              preserveWhenNested
+              fill
+            >
+              <DesktopKeys />
+            </WorkspacePanel>
+          </BoardWorkspace>
+        </MemoryRouter>
       </ToastProvider>
     </I18nProvider>,
   );
@@ -361,6 +381,8 @@ it.each([
 it("preserves trust on a budget-only change and limits the keyboard picker to the displayed options", async () => {
   const { user, patches } = start(token({ trustedCi: true }));
   await user.click(await screen.findByTestId("desktop-key-edit"));
+  expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "false");
+  expect(byId("agent-parent")).toHaveAttribute("hidden");
   expect(byId("desktop-key-name")).toHaveFocus();
   await user.tab();
   await user.tab();
@@ -405,7 +427,7 @@ it("keeps a prompt opened immediately after dismissing a one-time secret", async
   await user.click(byId("desktop-key-submit"));
   const done = await screen.findByTestId("token-done");
   await waitFor(() => expect(byId("desktop-key-revoke")).toBeEnabled());
-  // The dialog has unmounted, but Radix defers returning focus by one task.
+  // A second action can open before the next animation frame.
   fireEvent.click(done);
   expect(screen.queryByTestId("token-reveal")).toBeNull();
   fireEvent.click(byId("desktop-key-revoke"));
@@ -423,6 +445,7 @@ it("confirms replacement and revocation and keeps inactive rows inert", async ()
   await user.click(byId("desktop-key-replace"));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   await noDialog();
+  expect(byId("agent-parent")).not.toHaveAttribute("hidden");
   await waitFor(() => expect(byId("desktop-key-replace")).toHaveFocus());
   expect(server.apiTokens).toHaveLength(2);
   await user.click(byId("desktop-key-replace"));
@@ -460,4 +483,31 @@ it("recovers from list failure and keeps raw write errors out of the dialog", as
   );
   expect(document.body).not.toHaveTextContent("private diagnostic");
   expect(byId("desktop-key-name")).toHaveValue("Client");
+});
+
+it("blocks Back and Escape while creating a key and clears the secret on Back", async () => {
+  const { user } = start();
+  let finish!: () => void;
+  vi.spyOn(api, "createToken").mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ token: "one-time-secret", apiToken: token() });
+      }),
+  );
+  await screen.findByText("No API keys yet");
+  await user.click(byId("desktop-key-create"));
+  await user.type(byId("desktop-key-name"), "Assistant");
+  await user.click(byId("desktop-key-submit"));
+  const back = screen.getByRole("button", { name: "Back" });
+  await user.click(back);
+  await user.keyboard("{Escape}");
+  expect(byId("desktop-key-submit")).toBeDisabled();
+  finish();
+  expect(await screen.findByTestId("token-reveal")).toHaveTextContent(
+    "one-time-secret",
+  );
+  await user.click(back);
+  await noDialog();
+  expect(document.body).not.toHaveTextContent("one-time-secret");
+  expect(byId("desktop-key-create")).toHaveFocus();
 });

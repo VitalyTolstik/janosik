@@ -2,14 +2,7 @@ import { FolderInput, LayoutTemplate, Download, FileJson } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useI18n } from "@/i18n";
 import { useBoard, useBoardActions } from "@/store/BoardContext";
 import {
@@ -161,99 +154,100 @@ export function BoardTransfer({ boardId, onImported }: Props) {
 
   return (
     <>
-      <Dialog
+      <Button
+        type="button"
+        ref={trigger}
+        aria-haspopup="dialog"
+        aria-expanded={dialog !== null}
+        onClick={() => show("transfer")}
+        size="icon"
+        variant="ghost"
+        className="size-8"
+        title={text.title}
+        aria-label={text.title}
+        data-testid="desktop-transfer"
+      >
+        <FolderInput aria-hidden size={16} />
+      </Button>
+      <WorkspaceDialog
         open={dialog === "transfer"}
         onOpenChange={(next) => show(next ? "transfer" : null)}
+        title={text.title}
+        description={text.intro}
+        icon={FolderInput}
+        testId="desktop-transfer-panel"
+        returnFocusRef={trigger}
+        contentClassName="grid min-w-0 gap-4"
+        onBeforeLeave={busy ? (decision) => decision.cancel() : undefined}
       >
-        <DialogTrigger asChild>
+        <fieldset disabled={busy} className="grid min-w-0 gap-4">
           <Button
             type="button"
-            ref={trigger}
-            size="icon"
-            variant="ghost"
-            className="size-8"
-            title={text.title}
-            aria-label={text.title}
-            data-testid="desktop-transfer"
+            variant="outline"
+            className="justify-start"
+            onClick={() => show("templates")}
           >
-            <FolderInput aria-hidden size={16} />
+            <LayoutTemplate aria-hidden />
+            {text.examples}
           </Button>
-        </DialogTrigger>
-        <DialogContent className="max-w-md" hideClose={busy}>
-          <DialogHeader>
-            <DialogTitle>{text.title}</DialogTitle>
-            <DialogDescription>{text.intro}</DialogDescription>
-          </DialogHeader>
-          <fieldset disabled={busy} className="grid min-w-0 gap-4">
-            <Button
-              type="button"
-              variant="outline"
-              className="justify-start"
-              onClick={() => show("templates")}
-            >
-              <LayoutTemplate aria-hidden />
-              {text.examples}
-            </Button>
-            <label className="grid min-w-0 gap-2 text-sm font-medium">
-              {text.input}
-              <input
-                type="file"
-                accept=".json,.janosik"
-                className="w-full min-w-0 truncate text-sm font-normal file:mr-2 file:rounded-md file:border file:bg-muted file:px-3 file:py-1.5 file:text-foreground"
-                onChange={(event) => {
-                  setSelected(event.target.files?.[0]);
-                  setError("");
-                  draft.current = undefined;
-                }}
-              />
-            </label>
-            <Button
-              type="button"
-              disabled={!selected}
-              onClick={() => void run("import")}
-            >
-              {error && selected ? text.retry : text.load}
-            </Button>
-            {boardId && (
-              <div className="grid gap-2 border-t pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="justify-start"
-                  onClick={() => void run("archive")}
-                >
-                  <Download aria-hidden />
-                  {text.local}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="justify-start"
-                  onClick={() => void run("json")}
-                >
-                  <FileJson aria-hidden />
-                  {text.json}
-                </Button>
-              </div>
-            )}
-            <p className="text-sm text-muted-foreground">{text.hint}</p>
-          </fieldset>
-          {busy && (
-            <p role="status" className="text-sm">
-              {text.saving}
-            </p>
+          <label className="grid min-w-0 gap-2 text-sm font-medium">
+            {text.input}
+            <input
+              type="file"
+              accept=".json,.janosik"
+              className="w-full min-w-0 truncate text-sm font-normal file:mr-2 file:rounded-md file:border file:bg-muted file:px-3 file:py-1.5 file:text-foreground"
+              onChange={(event) => {
+                setSelected(event.target.files?.[0]);
+                setError("");
+                draft.current = undefined;
+              }}
+            />
+          </label>
+          <Button
+            type="button"
+            disabled={!selected}
+            onClick={() => void run("import")}
+          >
+            {error && selected ? text.retry : text.load}
+          </Button>
+          {boardId && (
+            <div className="grid gap-2 border-t pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                onClick={() => void run("archive")}
+              >
+                <Download aria-hidden />
+                {text.local}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="justify-start"
+                onClick={() => void run("json")}
+              >
+                <FileJson aria-hidden />
+                {text.json}
+              </Button>
+            </div>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
+          <p className="text-sm text-muted-foreground">{text.hint}</p>
+        </fieldset>
+        {busy && (
+          <p role="status" className="text-sm">
+            {text.saving}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </WorkspaceDialog>
       {dialog === "templates" && (
         <Suspense fallback={<span role="status">{text.saving}</span>}>
           <Picker
-            standalone
             open
             onOpenChange={(next) => {
               if (!next) show(null);

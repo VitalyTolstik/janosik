@@ -106,6 +106,12 @@ fn hide_inline(chars: &mut [char]) {
     }
 }
 
+pub(in crate::db::writer) fn mask_markdown(chars: &mut [char]) {
+    hide_html(chars);
+    hide_blocks(chars);
+    hide_inline(chars);
+}
+
 pub(crate) fn mentions(text: &str) -> Vec<String> {
     if !text.contains("https://janosik.invalid/mention/") {
         return vec![];
@@ -116,9 +122,7 @@ pub(crate) fn mentions(text: &str) -> Vec<String> {
         .encode_utf16()
         .map(|c| char::from_u32(u32::from(c)).unwrap_or('\u{fffd}'))
         .collect();
-    hide_html(&mut chars);
-    hide_blocks(&mut chars);
-    hide_inline(&mut chars);
+    mask_markdown(&mut chars);
     let visible: String = chars.into_iter().collect();
     let mut urls = URL.find_iter(&visible).peekable();
     let mut seen = HashSet::new();

@@ -76,7 +76,7 @@ async fn canceled_client_leaves_commit_ownership_in_the_writer_queue() -> Test {
         }
         // Client disconnects after enqueue, before SQLite is allowed to write.
     }
-    media::collect_orphans(&s.profile).await?;
+    media::collect_orphans(&s.profile, &Default::default()).await?;
     assert_eq!(files(&s).len(), 2);
     assert_eq!(totals(&s).await.0, 0);
     drop(barrier);
@@ -151,7 +151,7 @@ async fn cleanup_is_deferred_batched_and_skips_active_or_recoverable_files() -> 
     expected.push("jd-000000000000000000000098.txt");
     expected.sort();
     for _ in 0..2 {
-        media::collect_orphans(&s.profile).await?;
+        media::collect_orphans(&s.profile, &Default::default()).await?;
         assert_eq!(files(&s), expected);
     }
     assert_eq!(fs::read(uploads.join("notes.txt"))?, b"user");
