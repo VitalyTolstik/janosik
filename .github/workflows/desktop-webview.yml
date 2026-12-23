@@ -1,0 +1,67 @@
+name: Desktop WebView smoke
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-webview.yml
+      - src-tauri/examples/webview.rs
+      - src-tauri/src/webview_smoke/**
+      - src-tauri/src/webview_smoke.rs
+      - src-tauri/src/api/access.rs
+      - src-tauri/src/api/reads/events.rs
+      - src-tauri/tauri.conf.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-webview-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webkitgtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install WebKitGTK, Tauri and virtual display dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev xvfb xauth dbus-daemon
+      - &install
+        run: npm ci --workspace ui --workspace shared --workspace brand --include-workspace-root --no-audit --no-fund
+      - &build
+        run: npm run desktop:ui
+      - &rust
+        name: Install the pinned Rust toolchain
+        working-directory: src-tauri
+        run: |
+          toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal
+      - name: Check CORS headers and SSE resync in WebKitGTK
+        working-directory: src-tauri
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: xvfb-run -a dbus-run-session -- cargo run --locked --example webview --features webview-smoke,tauri/custom-protocol
+
+  wkwebview:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *build
+      - *rust
+      - name: Check CORS headers and SSE resync in WKWebView
+        working-directory: src-tauri
+        run: cargo run --locked --example webview --features webview-smoke,tauri/custom-protocol

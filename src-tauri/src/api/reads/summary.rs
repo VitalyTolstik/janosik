@@ -60,11 +60,11 @@ pub(super) async fn summary(
     let conn = &mut *snap.tx;
     // Comment and media changes advance aggregateRevision without consuming
     // the board command version used by undo/redo.
-    let (SqlJson(mut board), board_version) = sqlx::query_as::<_, (SqlJson<Value>, i64)>(
+    let (SqlJson(mut board), board_version, archive_revision) = sqlx::query_as::<_, (SqlJson<Value>, i64, i64)>(
         "SELECT json_object('id',b.id,'title',b.title,'createdAt',b.createdAt,'updatedAt',b.updatedAt,
             'archivedAt',b.archivedAt,'columnStyle',b.columnStyle,'cardKeyPrefix',n.prefix,'role','ADMIN',
             'workflow',json(b.workflow),'agentPolicy',json(b.agentPolicy),'agentsPausedAt',b.agentsPausedAt,
-            'agentsPausedBy',b.agentsPausedBy,'agentsPauseReason',b.agentsPauseReason), b.version
+            'agentsPausedBy',b.agentsPausedBy,'agentsPauseReason',b.agentsPauseReason), b.version, b.archiveRevision
          FROM Board b LEFT JOIN BoardCardKeyNamespace n ON n.boardId=b.id WHERE b.id=?",
     )
     .bind(&id)
@@ -138,7 +138,7 @@ pub(super) async fn summary(
             "board":omit_nulls(board),"boardVersion":board_version,"columns":views,"labels":labels,"epics":epics,
             "limits":{"cardsPerColumn":1000,"columns":12},"firstPageLimit":limit,"readModel":"v1",
             "archivedCardIds":archived.into_iter().map(|(key,_)|key).collect::<Vec<_>>(),
-            "archivedCards":past,"archivedNextCursor":next
+            "archivedCards":past,"archivedNextCursor":next,"archiveRevision":archive_revision.to_string()
         }),
     )
     .await

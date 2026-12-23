@@ -458,15 +458,19 @@ export function CommentHistoryDialog({
     const onVisibility = () => {
       if (!document.hidden) recheck();
     };
+    const off = activity.onRecovery((id) => {
+      if (id === boardId) recheck();
+    });
     window.addEventListener("focus", recheck);
     window.addEventListener("online", recheck);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      off();
       window.removeEventListener("focus", recheck);
       window.removeEventListener("online", recheck);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [open, recheckAccess]);
+  }, [activity, boardId, open, recheckAccess]);
 
   // Live comment changes: an edit elsewhere invalidates the open page (the
   // reader gets an explicit refresh instead of a silently shifted list), a

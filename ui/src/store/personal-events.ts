@@ -1,7 +1,8 @@
 import { clientFetch, failureCode } from "@/utils/client-transport";
-import type { UserSseEvent } from "@janosik/shared";
+import type { ResyncSseEvent, UserSseEvent } from "@janosik/shared";
 import { ApiError, api, apiBaseUrl } from "@/api/client";
-import { parseEventStream } from "@/store/realtime";
+import { parseEventStream, SSE_STALL_MS } from "@/store/realtime";
+import { localTransport } from "@/utils/transport-readiness";
 
 /**
  * One shared `GET /users/me/events` connection per browser tab (INBOX-09).
@@ -29,6 +30,7 @@ interface Listener {
 const listeners = new Set<Listener>();
 let controller: AbortController | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let unsubscribeTransport: (() => void) | undefined;
 let generation = 0;
 let operation = {};
 let attempt = 0;
@@ -41,10 +43,8 @@ export function subscribePersonalEvents(
   const listener: Listener = { onEvent, onReconnect };
   listeners.add(listener);
   if (listeners.size === 1) {
-    attempt = 0;
-    generation += 1;
-    operation = {};
-    void connect(generation);
+    unsubscribeTransport = localTransport?.subscribe(restart);
+    restart();
   }
   return () => {
     listeners.delete(listener);
@@ -54,6 +54,19 @@ export function subscribePersonalEvents(
 
 /** Stop the shared connection and cancel a pending reconnect (tests/auth). */
 export function stopPersonalEvents(): void {
+  unsubscribeTransport?.();
+  unsubscribeTransport = undefined;
+  disconnect();
+}
+
+function restart(): void {
+  disconnect();
+  if (localTransport && !localTransport.isReady()) return;
+  operation = {};
+  void connect(generation);
+}
+
+function disconnect(): void {
   generation += 1;
   controller?.abort();
   controller = null;
@@ -77,43 +90,76 @@ async function connect(run: number): Promise<void> {
   const nextController = new AbortController();
   controller = nextController;
   const { signal } = nextController;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  signal.addEventListener("abort", () => clearTimeout(watchdog), {
+    once: true,
+  });
+  const heartbeat = () => {
+    if (!localTransport) return;
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => nextController.abort(), SSE_STALL_MS);
+  };
+  heartbeat();
   try {
     let response = await request(signal);
-    if (response.status === 401) {
+    if (response.status === 401 && !localTransport && run === generation) {
       await api.refreshSession(operation).catch(() => null);
       if (signal.aborted || run !== generation) return;
       response = await request(signal);
     }
-    if (!response.ok || response.body === null) {
-      throw new ApiError(response.status, null);
+    if (
+      run !== generation ||
+      signal.aborted ||
+      !response.ok ||
+      response.body === null ||
+      (localTransport &&
+        !/^text\/event-stream(?:;|$)/iu.test(
+          response.headers.get("content-type") ?? "",
+        ))
+    ) {
+      void response.body?.cancel().catch(() => undefined);
+      return;
     }
-    const recovering = attempt > 0;
+    heartbeat();
+    const recovering = attempt > 0 || localTransport !== undefined;
     attempt = 0;
-    // A connection that succeeds after one or more failures may have missed
-    // frames; every surface refetches once before consuming the live stream.
-    if (recovering) {
-      for (const listener of [...listeners]) listener.onReconnect?.();
-    }
-    for await (const event of parseEventStream<UserSseEvent>(response.body)) {
+    // The local stream has no cursor. Its first subscription can also race
+    // the initial GET, so cover that interval just like a reconnect.
+    if (recovering) notify(run);
+    for await (const event of parseEventStream<UserSseEvent | ResyncSseEvent>(
+      response.body,
+      signal,
+    )) {
       if (run !== generation || signal.aborted) return;
+      heartbeat();
       if (event.type === "keepalive") continue;
-      for (const listener of [...listeners]) {
-        try {
-          listener.onEvent(event);
-        } catch {
-          // One surface must not break the shared stream for the other.
-        }
-      }
+      if (event.type === "resync") break;
+      notify(run, event);
     }
-    throw new ApiError(0, null);
   } catch {
-    if (run !== generation || signal.aborted) return;
+    // A clean EOF, an interrupted request and a silent stream all retry.
+  } finally {
+    nextController.abort();
+    if (controller === nextController) controller = null;
     scheduleReconnect(run);
   }
 }
 
+function notify(run: number, event?: UserSseEvent) {
+  for (const listener of [...listeners]) {
+    if (run !== generation) return;
+    try {
+      if (event) listener.onEvent(event);
+      else listener.onReconnect?.();
+    } catch {
+      // One surface must not break the shared stream for the other.
+    }
+  }
+}
+
 function request(signal: AbortSignal): Promise<Response> {
-  const token = api.getAccessToken();
+  // The local transport binds its own bearer to the selected loopback port.
+  const token = localTransport ? null : api.getAccessToken();
   return clientFetch(
     `${apiBaseUrl()}/users/me/events`,
     {
@@ -121,7 +167,7 @@ function request(signal: AbortSignal): Promise<Response> {
         Accept: "text/event-stream",
         ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
       },
-      credentials: "include",
+      credentials: localTransport ? "omit" : "include",
       signal,
     },
     { operation, requestType: "stream" },

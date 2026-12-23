@@ -121,6 +121,7 @@ function Workspace() {
     boards,
     roleOf,
     syncStatus,
+    reconnecting,
     recoveryNotice,
     dismissRecoveryNotice,
   } = useBoard();
@@ -176,6 +177,14 @@ function Workspace() {
           </Link>
         </div>
       </header>
+      {reconnecting && recoveryNotice !== "uncertain" && (
+        <RecoveryNotice
+          kind="warning"
+          testId="desktop-reconnecting"
+          title={t("recovery.livePaused")}
+          detail={t("recovery.liveHint")}
+        />
+      )}
       {recoveryNotice === "uncertain" && (
         <RecoveryNotice
           kind="warning"

@@ -335,6 +335,38 @@ async fn readers_fail_fast_and_reservations_follow_sse_and_rest_buffer_ownership
 }
 
 #[tokio::test]
+async fn oversize_single_frame_resyncs_instead_of_reopening_at_the_same_cursor() -> Test {
+    let mut db = setup().await?;
+    seed(&mut db, 1).await?;
+    let budget = Budget::default();
+    let all = Filters::default();
+    let base = load(&mut db, &budget, "b", 0, 1, &all, true)
+        .await?
+        .unwrap()
+        .pop()
+        .unwrap()
+        .len() as i64;
+    for extra in [0, 1] {
+        sqlx::query(
+            "UPDATE Command SET payload=json_set(payload,'$.description',printf('%*s',?,''))",
+        )
+        .bind(MAX_SSE_JSON - base + extra)
+        .execute(&mut db)
+        .await?;
+        assert_eq!(
+            load(&mut db, &budget, "b", 0, 1, &all, true)
+                .await?
+                .is_some(),
+            extra == 0
+        );
+    }
+    assert!(load(&mut db, &budget, "b", 0, 1, &all, false)
+        .await?
+        .is_some());
+    Ok(())
+}
+
+#[tokio::test]
 async fn later_heavy_pages_obey_exact_utf8_and_shared_byte_boundaries() -> Test {
     let mut db = setup().await?;
     seed(&mut db, 128).await?;

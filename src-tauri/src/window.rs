@@ -74,6 +74,12 @@ pub(crate) async fn open_video<R: Runtime>(
 pub(crate) fn open_main<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<WebviewWindow<R>, Box<dyn std::error::Error>> {
+    Ok(main_builder(app)?.build()?)
+}
+
+pub(crate) fn main_builder<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<WebviewWindowBuilder<'_, R, AppHandle<R>>, Box<dyn std::error::Error>> {
     let main = app
         .config()
         .app
@@ -83,6 +89,5 @@ pub(crate) fn open_main<R: Runtime>(
         .ok_or("Missing main window configuration")?;
     Ok(WebviewWindowBuilder::from_config(app, main)?
         .on_navigation(|url| trusted_origin(url, tauri::is_dev()))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()?)
+        .on_new_window(|_, _| NewWindowResponse::Deny))
 }

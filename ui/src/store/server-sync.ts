@@ -75,6 +75,23 @@ interface QuietEntry {
 /** Coalesce a keystroke burst this long after the last keystroke. */
 const DEFAULT_COALESCE_MS = 400;
 
+// A failed POST can beat the notification from the event stream.
+const STREAM_LOSS_GRACE_MS = 80;
+const RECONNECT_WAIT_MS = 3_000;
+
+function retryDelay(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
 /**
  * How many recently sent command ids are remembered per board for own-echo
  * detection (U-1). The echo of a command arrives within a round-trip or
@@ -113,11 +130,23 @@ export class ServerSync {
   private readonly quiet = new Map<string, QuietEntry>();
   /** Insertion-ordered (oldest first) ids this client sent, per board. */
   private readonly sentIds = new Map<string, Set<string>>();
+  /** Only explicit disconnects count. A board may have no subscription. */
+  private readonly disconnected = new Map<string, AbortController>();
   private disposed = false;
   private lifetime = new AbortController();
   private failures = 0;
 
   constructor(private readonly options: ServerSyncOptions) {}
+
+  setStreamConnected(boardId: string, connected: boolean): void {
+    if (!this.options.localTransport || this.disposed) return;
+    if (connected) {
+      this.disconnected.get(boardId)?.abort();
+      this.disconnected.delete(boardId);
+    } else if (!this.disconnected.has(boardId)) {
+      this.disconnected.set(boardId, new AbortController());
+    }
+  }
 
   /** Monotonic marker for detecting rejected writes while preparing an export. */
   get failureCount(): number {
@@ -211,6 +240,7 @@ export class ServerSync {
   dispose(): void {
     this.disposed = true;
     this.lifetime.abort();
+    this.disconnected.clear();
     for (const entry of this.quiet.values()) {
       clearTimeout(entry.timer);
       // The queue is going away; tell every waiter instead of leaving its
@@ -324,19 +354,24 @@ export class ServerSync {
         : {}),
     };
     let uncertain = false;
+    let firstOffline = false;
     let lastRequestId: string | undefined;
     const { localTransport } = this.options;
     for (let attempt = 0; ; attempt += 1) {
-      // Keep the command at the head of this board's FIFO until the local
-      // API returns. A revived provider must never drain a previous session.
+      // Wait for the local API for ordinary sends. The final replay already
+      // waited for recovery and must not block on an unbound session again.
       while (
         localTransport &&
+        attempt < 2 &&
         !signal.aborted &&
         !isTransportReady(localTransport)
       ) {
         await localTransport.waitForChange(signal);
       }
-      if (localTransport ? signal.aborted : !isTransportReady()) {
+      if (
+        (localTransport && signal.aborted) ||
+        !isTransportReady(localTransport)
+      ) {
         if (!localTransport && attempt === 0)
           recordBrowserIncident("browser.network", {
             ...beginAttempt({ section: "board" }),
@@ -384,11 +419,28 @@ export class ServerSync {
       } catch (error) {
         if (error instanceof ApiError)
           lastRequestId = error.requestId ?? lastRequestId;
-        uncertain ||= commandResponseLost(error);
+        const lost = commandResponseLost(error);
+        uncertain ||= lost;
         // The same key and payload replays the persisted result if the
         // first request committed. Keep the board FIFO blocked until then.
-        if (uncertain && attempt === 0 && request.commandId && !this.disposed) {
-          continue;
+        if (lost && request.commandId && !this.disposed && !signal.aborted) {
+          const offline = error instanceof ApiError && error.offline;
+          if (attempt === 0) {
+            firstOffline = offline;
+            if (offline && localTransport?.isReady())
+              await retryDelay(STREAM_LOSS_GRACE_MS, signal);
+            continue;
+          }
+          // Wait once if both POST attempts and this board's stream failed.
+          // Keep the same request at the head of the FIFO during recovery.
+          const outage = this.disconnected.get(boardId);
+          if (attempt === 1 && firstOffline && offline && outage) {
+            await retryDelay(
+              RECONNECT_WAIT_MS,
+              AbortSignal.any([signal, outage.signal]),
+            );
+            continue;
+          }
         }
         return this.recordFailure(
           {

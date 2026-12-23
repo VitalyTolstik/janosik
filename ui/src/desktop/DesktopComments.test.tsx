@@ -79,6 +79,34 @@ afterEach(() => {
 const inbox = "/api/v1/users/me/notifications";
 const comments = "/api/v1/cards/task/comments";
 
+// The web fake handles persistence. Desktop also gets a board frame after
+// the commit, independently of when the caller receives its HTTP response.
+function publishActivity(
+  server: ReturnType<typeof fixture>,
+  kind:
+    | "attachment_updated"
+    | "attachment_deleted"
+    | "comment_added"
+    | "comment_updated"
+    | "comment_deleted",
+  subject: string,
+  id = kind + "-" + subject,
+) {
+  server.publishActivity("b", {
+    type: "activity",
+    boardId: "b",
+    cardId: "task",
+    actorId: "user-1",
+    actorType: "human",
+    at: Date.now(),
+    kind,
+    id,
+    ...(kind.startsWith("comment_")
+      ? { commentId: subject, detail: subject }
+      : {}),
+  });
+}
+
 it("keeps cancelled uploads reachable after restart and never deletes a file that became referenced", async () => {
   const server = fixture();
   const file = (id: string, isInline = true) => ({
@@ -99,7 +127,6 @@ it("keeps cancelled uploads reachable after restart and never deletes a file tha
   );
   let total = unused.length;
   const deletes: string[] = [];
-  let reads = 0;
   const handle: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v1/cards/task/attachments") {
@@ -107,9 +134,9 @@ it("keeps cancelled uploads reachable after restart and never deletes a file tha
         const row = file("draft");
         unused.unshift(row);
         total++;
+        publishActivity(server, "attachment_updated", row.id);
         return Response.json(row, { status: 201 });
       }
-      if (url.search === "?detached=1") reads++;
       return Response.json(url.search ? unused : [], {
         headers: { "X-Attachment-Count": String(total) },
       });
@@ -122,11 +149,13 @@ it("keeps cancelled uploads reachable after restart and never deletes a file tha
       // Another writer referenced this file after our last list read.
       if (current.id === "draft") return Response.json({}, { status: 409 });
       total--;
+      publishActivity(server, "attachment_deleted", current.id);
       return Response.json({ status: "ok" });
     }
     return server.handle(input, init);
   };
   await openDesktop(handle);
+  await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
   fireEvent.click(screen.getByTestId("card-title"));
   fireEvent.click(await screen.findByTestId("activity-toggle"));
   const composer = within(await screen.findByTestId("comment-input")).getByRole(
@@ -138,12 +167,13 @@ it("keeps cancelled uploads reachable after restart and never deletes a file tha
     },
   });
   await screen.findByText("draft.txt");
-  const before = reads;
   fireEvent.click(screen.getByTestId("comment-cancel"));
-  await waitFor(() => expect(reads).toBeGreaterThan(before));
+  expect(await screen.findByText("Unused uploads (20)")).toBeVisible();
   expect(deletes).toEqual([]);
   cleanup();
+  server.closeEvents("b");
   await openDesktop(handle);
+  await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
   fireEvent.click(screen.getByTestId("card-title"));
   fireEvent.click(await screen.findByText("Unused uploads (20)"));
   expect(screen.getByTestId("card-attachments-upload")).toBeDisabled();
@@ -179,8 +209,14 @@ it.each([
     const server = fixture();
     const uploads: string[] = [];
     let readAfterSend = false;
+    let summaries = 0;
+    let finishUpload!: () => void;
+    const uploaded = new Promise<void>((resolve) => {
+      finishUpload = resolve;
+    });
     await openDesktop(async (input, init) => {
       const url = new URL(String(input));
+      if (url.pathname.endsWith("/summary")) summaries++;
       if (
         url.pathname === "/api/v1/cards/task/attachments" &&
         url.search === "?detached=1" &&
@@ -192,6 +228,8 @@ it.each([
         init?.method === "POST"
       ) {
         uploads.push(url.search);
+        publishActivity(server, "attachment_updated", "file-" + uploads.length);
+        if (url.search === "?inline=1") await uploaded;
         return Response.json(
           {
             id: "file-" + uploads.length,
@@ -201,8 +239,14 @@ it.each([
           { status: 201 },
         );
       }
-      return server.handle(input, init);
+      const response = await server.handle(input, init);
+      if (response.ok && url.pathname === comments && init?.method === "POST") {
+        const saved = server.commentsByCard.get("task")![0];
+        publishActivity(server, "comment_added", saved.id);
+      }
+      return response;
     });
+    await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
     fireEvent.click(screen.getByTestId("card-title"));
     const dialog = within(await screen.findByRole("dialog"));
     const file = new File(["sample"], "sample.cmd", { type: mimeType });
@@ -220,7 +264,15 @@ it.each([
     const composer = within(
       await dialog.findByTestId("comment-input"),
     ).getByRole("textbox");
+    const before = summaries;
     fireEvent.paste(composer, { clipboardData: { files: [file] } });
+    try {
+      // The upload can commit and refresh the board before its HTTP response.
+      await waitFor(() => expect(summaries).toBeGreaterThan(before));
+      expect(composer).toBeInTheDocument();
+    } finally {
+      finishUpload();
+    }
     await waitFor(() =>
       expect(composer).toHaveValue(
         label + "(/api/v1/attachments/file-2/content)",
@@ -257,7 +309,11 @@ it("retries the same mention after a lost response and reads the saved edit and 
       ]);
       throw new TypeError("Lost response");
     }
-    if (init?.method === "DELETE") {
+    const response = await server.handle(input, init);
+    if (response.ok && init?.method === "PATCH" && saved) {
+      publishActivity(server, "comment_updated", saved.id);
+    }
+    if (response.ok && init?.method === "DELETE") {
       server.seedActivity("task", [
         {
           source: "activity",
@@ -269,9 +325,11 @@ it("retries the same mention after a lost response and reads the saved edit and 
           cardId: "task",
         },
       ]);
+      publishActivity(server, "comment_deleted", saved!.id, "removed");
     }
-    return server.handle(input, init);
+    return response;
   });
+  await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
   fireEvent.click(screen.getByTestId("card-title"));
   const dialog = within(await screen.findByRole("dialog"));
   const toggle = await dialog.findByTestId("activity-toggle");
@@ -300,6 +358,8 @@ it("retries the same mention after a lost response and reads the saved edit and 
   expect(commands[0]).toBeTruthy();
   expect(commands[1]).toBe(commands[0]);
   expect(saved?.text).toContain(mentionHref("user-1"));
+  // The original commit's delayed frame arrives after the idempotent retry.
+  act(() => publishActivity(server, "comment_added", saved!.id, "added"));
   await waitFor(() => expect(summaries).toBeGreaterThan(1));
   server.seedRevisions(saved!.id, [
     {
@@ -354,6 +414,117 @@ function agentComment(text: string): CommentDto {
     createdAt: 1,
   };
 }
+
+it.each(["delayed", "lost"])(
+  "shows a committed comment once while its POST response is %s",
+  async (response) => {
+    const server = fixture();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let saved: CommentDto | undefined;
+    await openDesktop(async (input, init) => {
+      if (
+        new URL(String(input)).pathname !== comments ||
+        init?.method !== "POST"
+      )
+        return server.handle(input, init);
+      const { commandId } = JSON.parse(String(init.body));
+      if (saved) return Response.json(saved);
+      const created: CommentDto = await (
+        await server.handle(input, init)
+      ).json();
+      // Desktop persists the command id as the comment id.
+      saved = { ...created, id: commandId };
+      server.seedComments("task", [saved]);
+      publishActivity(server, "comment_added", saved.id);
+      await held;
+      if (response === "lost") throw new TypeError("Lost response");
+      return Response.json(saved, { status: 201 });
+    });
+    await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
+    fireEvent.click(screen.getByTestId("card-title"));
+    fireEvent.click(await screen.findByTestId("activity-toggle"));
+    const input = within(await screen.findByTestId("comment-input")).getByRole(
+      "textbox",
+    );
+    fireEvent.change(input, { target: { value: "Only once" } });
+    fireEvent.click(screen.getByTestId("comment-send"));
+    try {
+      await screen.findByTestId("comment-edit");
+      expect(screen.getAllByTestId("comment")).toHaveLength(1);
+      expect(screen.getByTestId("comment")).toHaveAttribute(
+        "data-comment-id",
+        saved!.id,
+      );
+      expect(screen.getByTestId("comment")).not.toHaveAttribute("data-pending");
+    } finally {
+      release();
+    }
+    if (response === "lost") {
+      await waitFor(() =>
+        expect(screen.getByTestId("comment-send")).toBeEnabled(),
+      );
+      expect(screen.getByTestId("comment")).toHaveTextContent("Only once");
+      fireEvent.click(screen.getByTestId("comment-send"));
+      expect(screen.getAllByTestId("comment")).toHaveLength(1);
+    }
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("comment-input")).getByRole("textbox"),
+      ).toHaveValue(""),
+    );
+    expect(screen.getByTestId("comment")).toHaveTextContent("Only once");
+  },
+);
+
+it.each(["activity", "reconnect"])(
+  "refreshes the selected filter once after %s during its first read",
+  async (signal) => {
+    const server = fixture();
+    let reads = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await openDesktop(async (input, init) => {
+      const url = new URL(String(input));
+      const response = await server.handle(input, init);
+      if (
+        url.pathname === comments &&
+        url.searchParams.get("kind") === "blocker"
+      ) {
+        if (++reads === 1) await held;
+      }
+      return response;
+    });
+    await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
+    fireEvent.click(screen.getByTestId("card-title"));
+    fireEvent.click(await screen.findByTestId("activity-toggle"));
+    const filter = await screen.findByTestId("comment-filter-blocker");
+    fireEvent.click(filter);
+    await waitFor(() => expect(reads).toBe(1));
+    const added = { ...agentComment("New blocker"), kind: "blocker" as const };
+    server.seedComments("task", [added]);
+    if (signal === "activity") {
+      await act(async () => {
+        publishActivity(server, "comment_added", added.id);
+        publishActivity(server, "comment_updated", added.id);
+      });
+    } else {
+      act(() => server.closeEvents("b"));
+      await waitFor(() => expect(server.hasEventStream("b")).toBe(true), {
+        timeout: 4_000,
+      });
+    }
+    expect(reads).toBe(1);
+    release();
+    expect(await screen.findByTestId("comment")).toHaveTextContent(added.text);
+    expect(filter).toHaveAttribute("aria-pressed", "true");
+    expect(reads).toBe(2);
+  },
+);
 
 it("refreshes remote edits and deletions in both tabs without overwriting a draft with an older response", async () => {
   const server = fixture();
@@ -587,6 +758,14 @@ it("counts, reads, reopens and follows a local mention to the exact card comment
   expect(screen.queryByTestId("inbox-tab-invitations")).toBeNull();
   expect(screen.queryByTestId("inbox-page-settings")).toBeNull();
   async function mark(unread: boolean) {
+    // The badge receives the read-all counts before the row is reloaded.
+    await waitFor(() => {
+      expect(screen.getByTestId("inbox-row")).toHaveAttribute(
+        "data-unread",
+        String(!unread),
+      );
+      expect(screen.getByTestId("inbox-row-actions")).toBeEnabled();
+    });
     await user.click(screen.getByTestId("inbox-row-actions"));
     await user.click(
       await screen.findByTestId(
@@ -602,6 +781,9 @@ it("counts, reads, reopens and follows a local mention to the exact card comment
   }
   await mark(false);
   await mark(true);
+  await waitFor(() =>
+    expect(screen.getByTestId("inbox-page-mark-all")).toBeEnabled(),
+  );
   await user.click(screen.getByTestId("inbox-page-mark-all"));
   await waitFor(() =>
     expect(screen.queryByTestId("notifications-badge")).toBeNull(),

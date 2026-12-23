@@ -14,6 +14,7 @@ import {
   type Card,
   type EpicProgress,
 } from "@janosik/shared";
+import { localTransport } from "@/utils/transport-readiness";
 
 /**
  * TASK-200.9 read-model adapters.
@@ -44,7 +45,35 @@ export function readModelReducer(
   state: BoardState,
   action: BoardAction,
 ): BoardState {
-  const next = boardReducer(state, action);
+  let next = boardReducer(state, action);
+  if (
+    localTransport &&
+    action.type === "HYDRATE_CARDS" &&
+    action.atSeq !== undefined
+  ) {
+    const index = next.findIndex(({ id }) => id === action.boardId);
+    const board = next[index];
+    if (board) {
+      let cards: Board["cards"] | undefined;
+      for (const card of action.cards) {
+        const cached = cardById(board.cards, card.id);
+        if (
+          !cached ||
+          card.readModel?.detailLoaded !== false ||
+          isOlderCardRead(cached, card.updatedAt, action.atSeq)
+        )
+          continue;
+        const fresh = reconcileMedia(cached, card, action.atSeq);
+        if (cached === fresh) continue;
+        cards ??= { ...board.cards };
+        cards[card.id] = fresh;
+      }
+      if (cards) {
+        next = next.slice();
+        next[index] = { ...board, cards };
+      }
+    }
+  }
   if (next === state || !("boardId" in action)) return next;
   const index = action.boardId
     ? state.findIndex(({ id }) => id === action.boardId)
@@ -278,6 +307,35 @@ function mergeFreshLinkFacts(
 }
 
 /**
+ * Media writes can change the attachment count and remove a Markdown
+ * reference on a different card without advancing the command cursor or
+ * title/time stamp. Keep an open editor mounted for count-only changes.
+ */
+function reconcileMedia(
+  cached: Card,
+  incoming: Card | BoardCardSummaryDto,
+  atSeq: number,
+): Card {
+  if (!hasCardDetail(cached) || !sameCardStamp(cached, incoming)) return cached;
+  const chars =
+    "descriptionChars" in incoming
+      ? incoming.descriptionChars
+      : incoming.readModel?.descriptionChars;
+  if (cached.description?.includes("/attachments/") && chars !== undefined) {
+    // SQLite length(TEXT) counts Unicode code points, not UTF-16 units.
+    let length = 0;
+    for (const _point of cached.description) length++;
+    if (length !== chars)
+      return "descriptionChars" in incoming
+        ? cardFromSummary(incoming, atSeq)
+        : incoming;
+  }
+  if ((cached.attachmentCount ?? 0) === (incoming.attachmentCount ?? 0))
+    return cached;
+  return { ...cached, attachmentCount: incoming.attachmentCount ?? 0 };
+}
+
+/**
  * Build the normalized board from a summary, merging detail the store
  * already has. `previous` keeps an open dialog's full card (and any other
  * loaded detail) alive across a refetch; cards missing from the summary's
@@ -301,7 +359,7 @@ export function boardFromSummary(
   const cards: Board["cards"] = {};
   for (const id of allIds) {
     const incoming = pageCards.get(id);
-    const existing = previous?.cards[id];
+    let existing = previous?.cards[id];
     if (incoming === undefined) {
       if (existing !== undefined) cards[id] = existing;
       continue;
@@ -313,6 +371,8 @@ export function boardFromSummary(
       cards[id] = existing;
       continue;
     }
+    if (localTransport && existing)
+      existing = reconcileMedia(existing, incoming, summary.atSeq);
     // Link facts live on the summary and, unlike the card's text, are not
     // stamped onto the target card's `updatedAt`: a foreign link change can
     // arrive with an identical stamp. Never let cached detail freeze them,

@@ -62,7 +62,6 @@ import {
 } from "@/utils/inbox-tab";
 import {
   announceInboxSummary,
-  onInboxRefresh,
   requestInboxRefresh,
 } from "@/utils/inbox-summary-events";
 import { localTransport } from "@/utils/transport-readiness";
@@ -460,10 +459,6 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     void loadPage(activeTabRef.current, true);
   }, [loadPage]);
 
-  useEffect(() => {
-    if (localTransport) return onInboxRefresh(reloadCurrentPage);
-  }, [reloadCurrentPage]);
-
   const afterReadChange = localTransport
     ? requestInboxRefresh
     : reloadCurrentPage;
@@ -627,11 +622,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     [loadInvitations, loadPage, refreshBoards, reloadCurrentPage],
   );
 
-  usePersonalEvents(
-    handlePersonalEvent,
-    refreshAll,
-    serverMode && !localTransport,
-  );
+  usePersonalEvents(handlePersonalEvent, refreshAll, serverMode);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -645,8 +636,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     const onVisibility = () => {
       if (document.visibilityState === "visible") refresh();
     };
-    // No personal SSE channel yet (INBOX-09): poll the same snapshot the bell
-    // uses, and refetch whenever the tab becomes visible again.
+    // Poll as a fallback for missed events and refetch on visibility changes.
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") refresh();
     }, 30_000);

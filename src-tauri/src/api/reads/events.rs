@@ -192,9 +192,21 @@ async fn board_events(
     )
     .await?;
     snap.tx.commit().await?;
+    let resync = page.is_none();
     let mut response =
         live::Feed::board(state, principal, subscription, board, upper, page).response();
+    if resync {
+        response
+            .headers_mut()
+            .insert("x-delta-resync", HeaderValue::from_static("1"));
+    }
     head(&mut response, upper);
+    // Unlike the command cursor, the revision also covers comments and
+    // attachments committed between the initial summary and this subscription.
+    response.headers_mut().insert(
+        "x-janosik-aggregate-revision",
+        HeaderValue::from(snap.revision),
+    );
     Ok(response)
 }
 

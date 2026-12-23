@@ -95,9 +95,11 @@ async fn omitted_since_replays_the_board_only_and_reconnect_resumes_at_the_confi
         .send(events(&s, s.owner(), "?client=tab&presence=1"))
         .await;
     assert_eq!(res.headers()["x-board-seq"], "3");
+    assert_eq!(res.headers()["x-janosik-aggregate-revision"], "2");
     let cors = res.headers()[ACCESS_CONTROL_EXPOSE_HEADERS].to_str()?;
     for name in [
         "X-Board-Seq",
+        "X-Janosik-Aggregate-Revision",
         "X-Delta-Resync",
         "X-Request-Id",
         "X-Attachment-Count",
@@ -202,6 +204,58 @@ async fn subscription_and_commit_can_race_without_a_hole_or_a_duplicate() -> Tes
         assert_eq!(frame(&mut feed).await["seq"], since + 2);
     }
     assert_eq!(s.profile.writer().events().count(), 0);
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn archive_stamp_tracks_only_committed_archive_or_indirect_changes() -> Test {
+    async fn stamp(s: &Site) -> String {
+        let path = format!("boards/{}/summary?limit=1", s.board);
+        let page = send(s, get(s.owner(), &path), 200).await;
+        page["archiveRevision"].as_str().unwrap().to_owned()
+    }
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let initial = stamp(&s).await;
+    send(&s, with(s.owner(), &add(&s, 0, "old").await), 200).await;
+    assert_eq!(initial, stamp(&s).await);
+    send(
+        &s,
+        with(
+            s.owner(),
+            &json!({"commandId":"shelve","action":{
+         "type":"ARCHIVE_CARD","cardId":"old","at":4}}),
+        ),
+        200,
+    )
+    .await;
+    let archived = stamp(&s).await;
+    assert_ne!(initial, archived);
+    send(&s, with(s.owner(), &add(&s, 0, "live").await), 200).await;
+    send(&s, with(s.owner(), &rename(5)), 200).await;
+    assert_eq!(archived, stamp(&s).await);
+
+    let media = "UPDATE Card SET attachmentCount=attachmentCount+1 WHERE id='old'";
+    let mut tx = s.profile.pool.begin().await?;
+    sqlx::query(media).execute(&mut *tx).await?;
+    tx.rollback().await?;
+    assert_eq!(archived, stamp(&s).await);
+    sqlx::query(media).execute(&s.profile.pool).await?;
+    let fresh = stamp(&s).await;
+    assert_ne!(archived, fresh);
+    // Deleting another card can remove a reverse link on an archived card.
+    send(
+        &s,
+        with(
+            s.owner(),
+            &json!({"commandId":"gone","action":{
+        "type":"DELETE_CARD","cardId":"live","at":6}}),
+        ),
+        200,
+    )
+    .await;
+    assert_ne!(fresh, stamp(&s).await);
     s.close().await;
     Ok(())
 }

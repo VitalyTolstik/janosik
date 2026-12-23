@@ -1391,6 +1391,7 @@
   "desktop.commentDeleteDescription": "The comment will disappear from the card and its previous versions will no longer be visible.",
   "desktop.attachmentDeleteDescription": "The file will no longer be available in the card, its description or its comments.",
   "desktop.attachmentInUse": "The file is in use and was kept.",
+  "desktop.undoHistoryReset": "Changes saved. Undo history was cleared to protect concurrent edits.",
   "desktop.unusedAttachments": "Unused uploads ({{amount}})",
   "desktop.unusedAttachmentsHelp": "These files have no links in saved descriptions or comments. They count toward the limit of {{max}} files. Check your drafts before deleting a file to free up space.",
   "desktop.unusedAttachmentsReadOnly": "These files have no links in saved descriptions or comments. They count toward the limit of {{max}} files.",

@@ -394,6 +394,17 @@ const NO_DELETIONS: ReadonlyMap<string, number> = new Map();
  */
 export class ActivityStore {
   private readonly listeners = new Set<(event: ActivitySseEvent) => void>();
+  private readonly recovery = new Set<(boardId: string) => void>();
+
+  /** Events outside the command log cannot be replayed after a disconnect. */
+  recover(boardId: string): void {
+    for (const listener of [...this.recovery]) listener(boardId);
+  }
+
+  onRecovery(listener: (boardId: string) => void): () => void {
+    this.recovery.add(listener);
+    return () => this.recovery.delete(listener);
+  }
   /** boardId → commentId → deletion generation (kept for the session). */
   private readonly deletions = new Map<string, Map<string, number>>();
   private readonly deletionVersions = new Map<string, number>();
@@ -441,6 +452,7 @@ export class ActivityStore {
 
   clear(): void {
     this.listeners.clear();
+    this.recovery.clear();
     this.deletions.clear();
     this.deletionVersions.clear();
   }

@@ -412,6 +412,138 @@ describe("ServerSync", () => {
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
   });
 
+  it("keeps two edits in FIFO order until the disconnected board reconnects", async () => {
+    vi.useFakeTimers();
+    const localTransport = new LocalTransport();
+    localTransport.setReady(true);
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(0, null))
+      .mockRejectedValueOnce(new ApiError(0, null))
+      .mockResolvedValue(okResponse());
+    const sync = new ServerSync({ send, localTransport });
+    sync.setStreamConnected("b", true);
+    const action = renameColumn("first");
+    const versions = { "column:col-1": 3 };
+    const first = sync.enqueue("b", action, versions);
+    const next = sync.enqueue("b", moveCard("second"));
+    // The failed POST can arrive before the SSE disconnect notification.
+    await vi.advanceTimersByTimeAsync(30);
+    expect(send).toHaveBeenCalledOnce();
+    sync.setStreamConnected("b", false);
+    await vi.advanceTimersByTimeAsync(50);
+    sync.setStreamConnected("other", true);
+    sync.setStreamConnected("b", false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(sync.isBusy("b")).toBe(true);
+    expect(sync.wasSent("b", "second")).toBe(false);
+    sync.setStreamConnected("b", true);
+    await expect(Promise.all([first, next])).resolves.toEqual([
+      { ok: true, ...okResponse() },
+      { ok: true, ...okResponse() },
+    ]);
+    const original = [
+      "b",
+      { commandId: "first", action, ifMatchVersions: versions },
+    ];
+    expect(send.mock.calls).toEqual([
+      original,
+      original,
+      original,
+      ["b", { commandId: "second", action: moveCard("second") }],
+    ]);
+    expect(sync.failureCount).toBe(0);
+    expect(sync.isBusy("b")).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([true, false])(
+    "releases the queue at the deadline and retries only while bound=%s",
+    async (bound) => {
+      vi.useFakeTimers();
+      const localTransport = new LocalTransport();
+      localTransport.setReady(true);
+      const send = vi.fn().mockRejectedValue(new ApiError(0, null));
+      const sync = new ServerSync({ send, localTransport });
+      sync.setStreamConnected("b", false);
+      const result = sync.enqueue("b", renameColumn("lost"));
+      await vi.advanceTimersByTimeAsync(80 + 2_999);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(sync.isBusy("b")).toBe(true);
+      localTransport.setReady(bound);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual({
+        ok: false,
+        failure: { kind: "offline" },
+        uncertainCommandId: "lost",
+      });
+      sync.setStreamConnected("b", true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(send).toHaveBeenCalledTimes(bound ? 3 : 2);
+      expect(sync.failureCount).toBe(1);
+      expect(sync.isBusy("b")).toBe(false);
+    },
+  );
+
+  it.each([30, 500])(
+    "cancels the old session's retry and queued tail on dispose at %i ms",
+    async (elapsed) => {
+      vi.useFakeTimers();
+      const localTransport = new LocalTransport();
+      localTransport.setReady(true);
+      const send = vi.fn().mockRejectedValue(new ApiError(0, null));
+      const sync = new ServerSync({ send, localTransport });
+      sync.setStreamConnected("b", false);
+      const first = sync.enqueue("b", renameColumn("old"));
+      const tail = sync.enqueue("b", moveCard("tail"));
+      await vi.advanceTimersByTimeAsync(elapsed);
+      sync.dispose();
+      sync.revive();
+      sync.setStreamConnected("b", true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(first).resolves.toMatchObject({
+        ok: false,
+        uncertainCommandId: "old",
+      });
+      await expect(tail).resolves.toEqual({
+        ok: false,
+        failure: { kind: "offline" },
+      });
+      expect(send).toHaveBeenCalledTimes(elapsed < 80 ? 1 : 2);
+      expect(sync.isBusy("b")).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it.each([
+    [true, 0, 0],
+    [false, 0, 400],
+    [false, 0, 503],
+    [false, 504, 0],
+  ] as const)(
+    "keeps the normal replay limit for connected=%s and failures %i, %i",
+    async (connected, first, second) => {
+      vi.useFakeTimers();
+      const localTransport = new LocalTransport();
+      localTransport.setReady(true);
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError(first, null))
+        .mockRejectedValueOnce(new ApiError(second, null));
+      const sync = new ServerSync({ send, localTransport });
+      sync.setStreamConnected("b", connected);
+      const result = sync.enqueue("b", renameColumn("lost"));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(send).toHaveBeenCalledTimes(2);
+      await expect(result).resolves.toMatchObject({
+        ok: false,
+        uncertainCommandId: "lost",
+      });
+      expect(sync.isBusy("b")).toBe(false);
+    },
+  );
+
   it("keeps local drafts in order while the API is unavailable even with internet", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("navigator", { onLine: true });
@@ -566,6 +698,7 @@ describe("ServerSync", () => {
       const sync = new ServerSync({ send });
       const action = renameColumn("cd-1");
       const versions = { "col-1": 2 };
+      sync.setStreamConnected("b-1", false);
 
       await expect(sync.enqueue("b-1", action, versions)).resolves.toEqual(
         outcome,

@@ -199,20 +199,24 @@ export function CardHistory({
     withoutStaleDeleted,
   ]);
 
-  // PAT comment edits do not change the card timestamp or emit a local stream.
+  // Edits missed while disconnected need not change the card timestamp.
   useEffect(() => {
     if (!localTransport || !serverMode) return;
     const refresh = () => void refreshNewest();
     const onVisibility = () => {
       if (!document.hidden) refresh();
     };
+    const off = activity.onRecovery((id) => {
+      if (id === boardId) refresh();
+    });
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      off();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refreshNewest, serverMode]);
+  }, [activity, boardId, refreshNewest, serverMode]);
 
   // A committed edit moves `updatedAt` (once per editing session — quiet
   // keystrokes only touch it at the end), so this is a cheap trigger for a

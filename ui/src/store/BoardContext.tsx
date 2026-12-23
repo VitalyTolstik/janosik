@@ -1,5 +1,5 @@
 import { failureRequestId } from "@/utils/failure-diagnostics";
-import { notifyAttachmentChange } from "@/desktop/attachments";
+import { requestInboxRefresh } from "@/utils/inbox-summary-events";
 import {
   isTransportReady,
   localTransport,
@@ -39,7 +39,11 @@ import {
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardViewProvider } from "@/components/board/BoardViewProvider";
-import { desktopBoardVersion } from "@/desktop/board-version";
+import {
+  archiveStamp,
+  cachedArchive,
+  desktopBoardVersion,
+} from "@/desktop/board-version";
 import { desktopHistoryAction, desktopHistoryVersions } from "@/desktop/undo";
 import type { BoardSlotProps } from "@/extensions/contract";
 import { useSlots, useVisibleBoardPanel } from "@/extensions/slots";
@@ -1011,7 +1015,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // newer snapshot replaced the board.
   const readModelGenerationRef = useRef(new Map<string, number>());
   const readModelBaselineRef = useRef(
-    new Map<string, { seq: number; revision: number; boardVersion: number }>(),
+    new Map<
+      string,
+      { seq: number; revision: number; boardVersion: number; archive?: string }
+    >(),
   );
   // Comments advance the read model without changing command preconditions.
   // The desktop summary anchors the first write, even on an existing board.
@@ -1073,6 +1080,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       boardId: string,
       summary: Awaited<ReturnType<typeof api.getBoardSummary>>,
       generation: number,
+      reuseArchive: boolean,
     ): Promise<void> => {
       const alive = () =>
         aliveRef.current &&
@@ -1127,7 +1135,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           if (!alive()) return;
           // A newer page can be empty because another writer moved the
           // final row. Its IDs no longer match the original Desktop summary.
-          if (localTransport && page.aggregateRevision > baseline.revision) {
+          if (
+            localTransport &&
+            (page.aggregateRevision > baseline.revision ||
+              page.atSeq < (seqsRef.current.get(boardId) ?? 0))
+          ) {
             racedChange = true;
             return;
           }
@@ -1191,7 +1203,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               ],
         ),
       );
-      if (summary.archivedNextCursor !== null) {
+      if (!reuseArchive && summary.archivedNextCursor !== null) {
         await nextPage(summary.archivedNextCursor, { archived: true }).catch(
           () => {
             failed = true;
@@ -1245,12 +1257,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         );
         // A later TOUCH_CARD can stamp stale text with the same clock as
         // the database. Discard cached details after a gap in our writes.
-        const previous =
-          localTransport &&
-          (historyNeedsSnapshot.current.has(boardId) ||
-            historyRevision(boardId) !== desktopBoardVersion(summary))
-            ? undefined
-            : stateRef.current.find((board) => board.id === boardId);
+        let previous = stateRef.current.find((board) => board.id === boardId);
+        if (localTransport) {
+          if (
+            historyNeedsSnapshot.current.has(boardId) ||
+            historyRevision(boardId) !== desktopBoardVersion(summary)
+          )
+            previous = cachedArchive(
+              previous,
+              readModelBaselineRef.current.get(boardId)?.archive,
+              summary,
+            );
+        }
         return {
           board: boardFromSummary(summary, previous),
           seq: summary.seq,
@@ -1258,6 +1276,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         };
       } catch (error) {
         if (
+          !localTransport &&
           error instanceof ApiError &&
           (error.status === 400 ||
             error.status === 404 ||
@@ -1285,14 +1304,26 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         return;
       }
       const previousBaseline = readModelBaselineRef.current.get(boardId);
+      // Reconnecting during the first page stream must not restart that
+      // stream at page two. Its current generation owns this exact snapshot.
+      if (
+        localTransport &&
+        previousBaseline?.revision === summary.aggregateRevision &&
+        previousBaseline.seq === summary.atSeq &&
+        readModelCompleteRef.current.get(boardId) === false &&
+        !readModelWarnedRef.current.has(boardId)
+      )
+        return;
       const generation = nextReadModelGeneration(boardId);
       const advanced =
         previousBaseline !== undefined &&
         (summary.atSeq > previousBaseline.seq ||
           summary.aggregateRevision > previousBaseline.revision);
+      const archive = localTransport ? archiveStamp(summary) : undefined;
       readModelBaselineRef.current.set(boardId, {
         seq: summary.atSeq,
         revision: summary.aggregateRevision,
+        archive,
         boardVersion: localTransport
           ? desktopBoardVersion(summary)
           : summary.aggregateRevision,
@@ -1314,8 +1345,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
+      const reuseArchive =
+        archive !== undefined &&
+        previousBaseline?.archive === archive &&
+        readModelCompleteRef.current.get(boardId) === true &&
+        summary.archivedCardIds.every(
+          (id) => board?.cards[id]?.archivedAt !== undefined,
+        );
       readModelCompleteRef.current.set(boardId, false);
-      void hydrateRemainingPages(boardId, summary, generation);
+      void hydrateRemainingPages(boardId, summary, generation, reuseArchive);
     },
     [hydrateRemainingPages, markReadModelPartial, nextReadModelGeneration],
   );
@@ -1638,18 +1676,6 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
         // Same post-commit signal as dispatch: undo/redo writes history rows.
         live.commits.publish(boardId, cardIdsTouchedBy(action));
-        if (
-          localTransport &&
-          action.type === "UPDATE_CARD" &&
-          action.description !== undefined
-        ) {
-          notifyAttachmentChange(
-            live.activity,
-            boardId,
-            action.cardId,
-            "attachment_updated",
-          );
-        }
         realtimeRef.current?.settled(boardId, outcome.seq);
         // Mirrors dispatch: a Done-boundary change can leave a summary
         // target's `blocked` fact stale. Deferred MOVE_CARD/UNARCHIVE_CARD
@@ -2538,6 +2564,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       {
         running: Promise<RefetchResult>;
         trailing: Promise<RefetchResult> | null;
+        starting: boolean;
       }
     >(),
   );
@@ -2548,8 +2575,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         const entry = {
           running: Promise.resolve<RefetchResult>("skipped"),
           trailing: null as Promise<RefetchResult> | null,
+          starting: !!localTransport,
         };
-        entry.running = runRefetch(boardId).finally(() => {
+        // A terminal resync and a write receipt indicating a version gap
+        // can both request a *fresh* read in the very same call stack.
+        // Coalesce only until the request actually starts.
+        const run = () => {
+          entry.starting = false;
+          return runRefetch(boardId);
+        };
+        entry.running = (
+          localTransport ? Promise.resolve().then(run) : run()
+        ).finally(() => {
           if (slots.get(boardId) === entry) slots.delete(boardId);
         });
         slots.set(boardId, entry);
@@ -2557,7 +2594,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       };
       const slot = slots.get(boardId);
       if (slot === undefined) return start();
-      if (!fresh) return slot.running;
+      if (!fresh || slot.starting) return slot.running;
       slot.trailing ??= slot.running.then(
         () => slots.get(boardId)?.running ?? start(),
       );
@@ -2611,17 +2648,31 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     [drainRefetch],
   );
 
-  // Desktop has no activity stream yet. Refresh card counts and attribution
-  // after confirmed comment and attachment writes, respecting the command queue.
+  // A burst of activity can touch many cards in one commit. Reconcile
+  // the board once per burst without replacing any queued optimistic writes.
   useEffect(() => {
     if (!localTransport) return;
-    return live.activity.subscribe((event) => {
+    const pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = live.activity.subscribe((event) => {
+      if (event.kind === "comment_updated" || event.kind === "comment_deleted")
+        requestInboxRefresh();
       if (
-        event.kind.startsWith("comment_") ||
-        event.kind.startsWith("attachment_")
+        !event.kind.startsWith("comment_") &&
+        !event.kind.startsWith("attachment_")
       )
-        scheduleRefetch(event.boardId);
+        return;
+      pending.add(event.boardId);
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        for (const id of pending) scheduleRefetch(id);
+        pending.clear();
+      }, 60);
     });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
   }, [live, scheduleRefetch]);
 
   /**
@@ -2646,6 +2697,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       };
       let stale = false;
       switch (action.type) {
+        case "REMOVE_CARD_LINK":
+          // A summary may still have other links, but its final blocker
+          // just disappeared. Only the server knows their remaining types.
+          stale = !!localTransport;
+          break;
         case "RESTORE_EPIC":
           // Catch-up may replay the original optimistic payload.
           stale = true;
@@ -2943,8 +2999,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // must stay off the critical path. The bridge reads boards, history and
   // the command queue through the callbacks below.
   useEffect(() => {
-    // The local stream will be enabled with the desktop event endpoint.
-    if (!serverMode || localTransport) return;
+    if (!serverMode) return;
     const boardId = board?.id;
     if (boardId === undefined) {
       realtimeRef.current?.stop();
@@ -2976,6 +3031,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         getUserId: () => userIdRef.current,
         isOwnCommand: (id, commandId) => sync.wasSent(id, commandId),
         refetch: (id) => refetchBoard(id, true),
+        onStreamOpen: (id, seq, revision) => {
+          const before = readModelBaselineRef.current.get(id);
+          if (before && (seq > before.seq || revision > before.revision)) {
+            scheduleRefetch(id);
+            return true;
+          }
+          return false;
+        },
+        onReconnect: (id) => {
+          live.activity.recover(id);
+          requestInboxRefresh();
+        },
         getSyncedAt: (id) => syncedAtRef.current.get(id),
         markSynced: (id) => syncedAtRef.current.set(id, Date.now()),
         onMembershipChange: (id, userId, change) => {
@@ -2985,6 +3052,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         onAccessRevoked: (id) =>
           realtimeHandlersRef.current.onAccessRevoked(id),
         onConnectionStatus: (id, connected) => {
+          if (localTransport) sync.setStreamConnected(id, connected);
           if (connected) live.commits.changed(id);
           if (id === activeIdRef.current)
             setDisconnectedBoardId(connected ? undefined : id);
@@ -3036,6 +3104,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     sync,
     live,
     refetchBoard,
+    scheduleRefetch,
   ]);
 
   // Wrapper dispatch: apply the command, then record the undo step for the
@@ -3122,25 +3191,6 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // One coalesced send → one set of side effects (see the ref's note).
         const handled = handledOutcomesRef.current.get(outcome);
         const report = handled ?? { quotaReported: false };
-        // A description can detach or restore a file. A coalesced title
-        // and description still need the description's acknowledgement.
-        if (
-          localTransport &&
-          outcome.ok &&
-          scoped.type === "UPDATE_CARD" &&
-          scoped.description !== undefined &&
-          (scoped.description.includes("/attachments/") ||
-            before?.cards[scoped.cardId]?.description?.includes(
-              "/attachments/",
-            ))
-        ) {
-          notifyAttachmentChange(
-            live.activity,
-            boardId,
-            scoped.cardId,
-            "attachment_updated",
-          );
-        }
         // A quiet title and description can share one server response while
         // retaining distinct drafts. Deliver the refusal to each editor.
         const quota =
@@ -3171,7 +3221,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             historyNeedsSnapshot.current.add(boardId);
             versionsRef.current.delete(boardId);
             dropHistory(boardId);
-            onForeignSkipped();
+            toast.info(t("desktop.undoHistoryReset"));
           }
           if (!historyNeedsSnapshot.current.has(boardId))
             mergeVersions(boardId, outcome.versions, before !== after);
@@ -3315,7 +3365,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       recordStep,
       dropHistory,
       historyRevision,
-      onForeignSkipped,
+      t,
+      toast,
       serverMode,
       sync,
       mergeVersions,
