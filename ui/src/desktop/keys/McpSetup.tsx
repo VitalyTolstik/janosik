@@ -21,7 +21,7 @@ function Picker({
   const { t } = useI18n();
   const id = useId();
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
       <div className="space-y-1.5">
         <label className="text-ui-label font-medium" htmlFor={id + "-client"}>
           {t("desktop.mcp.client")}
@@ -79,7 +79,7 @@ export function McpSetup({
 
   return (
     <section
-      className="rounded-lg border text-ui-label"
+      className="@container/mcp rounded-lg border text-ui-label"
       aria-label={t("desktop.keys.endpoint")}
     >
       {reconnect && (
@@ -95,8 +95,10 @@ export function McpSetup({
           </div>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/40 py-1 pl-4 pr-1">
-        <span className="font-medium">{t("desktop.keys.endpoint")}</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/40 py-1 pl-3 pr-1">
+        <span className="font-medium @max-[450px]/mcp:sr-only">
+          {t("desktop.keys.endpoint")}
+        </span>
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           <code className="select-all break-all font-mono">{url}</code>
           <Button
@@ -115,7 +117,7 @@ export function McpSetup({
           type="button"
           variant="ghost"
           size="sm"
-          className="ml-auto max-lg:min-h-11"
+          className="ml-auto max-lg:min-h-11 @max-[370px]/mcp:w-full @max-[370px]/mcp:justify-between"
           data-testid="desktop-mcp-toggle"
           aria-expanded={expanded}
           aria-controls={id}

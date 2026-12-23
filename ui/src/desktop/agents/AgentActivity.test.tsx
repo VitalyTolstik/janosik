@@ -10,6 +10,7 @@ import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { I18nProvider } from "@/i18n";
 import { AgentActivity } from "./AgentActivity";
 
+const updatePolicy = vi.hoisted(() => vi.fn());
 const decideApproval = vi.hoisted(() => vi.fn());
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -41,7 +42,9 @@ vi.mock("@/api/client", async (importOriginal) => {
       ],
       listRuns: async () => [run],
       previewRunRevert: async () => ({ run, canRevert: true, diff: ["UNDO"] }),
+      updateBoardAgentPolicy: updatePolicy,
       getBoardAgentPolicy: async () => ({
+        version: 3,
         effective: { requireApprovalFor: [] },
       }),
     },
@@ -75,6 +78,23 @@ function start() {
   );
   return userEvent.setup();
 }
+
+it("switches the Done approval policy without a duplicate panel heading", async () => {
+  const user = start();
+  const control = await screen.findByRole("switch", {
+    name: "Require my approval before agents move cards to Done",
+  });
+  expect(screen.queryByRole("heading", { name: "Agent activity" })).toBeNull();
+  expect(control).toHaveAttribute("aria-checked", "false");
+  updatePolicy.mockResolvedValueOnce({
+    effective: { requireApprovalFor: ["move_to_done"] },
+  });
+  await user.click(control);
+  expect(updatePolicy).toHaveBeenCalledWith("board", {
+    version: 3,
+    policy: { requireApprovalFor: ["move_to_done"] },
+  });
+});
 
 it.each([
   ["Pause session", "agent-action-confirm"],

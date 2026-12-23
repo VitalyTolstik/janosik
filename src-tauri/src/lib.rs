@@ -31,7 +31,7 @@ async fn start<R: tauri::Runtime>(
     let server = api::serve_profile(listener, profile.clone())
         .await
         .map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
-    let tray = tray::install(app, server.session.port).await;
+    let tray = tray::install(app).await;
     let stop = server.shutdown_signal();
     app.manage(shutdown::Host::new(app, server, profile.clone(), tray));
     window::open_main(app).map_err(|_| "Не удалось открыть окно Janosik.".to_owned())?;

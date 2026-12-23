@@ -150,7 +150,9 @@ it("keeps web credentials separate and uses the selected client's variable at th
     .mockResolvedValue(undefined);
   await screen.findByText("No API keys yet");
   expect(screen.queryByTestId("desktop-mcp-reconnect")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "API keys" })).toBeNull();
   const toggle = byId("desktop-mcp-toggle");
+  expect(toggle).toHaveAccessibleName("Connect AI");
   toggle.focus();
   await user.keyboard("{Enter}");
   expect(toggle).toHaveAttribute("aria-expanded", "true");

@@ -130,7 +130,7 @@ export function TransitionMatrix({
           aside={t("workflow.rulesCount", { count: totalRules })}
         />
         <p className="max-w-[72ch] text-ui-label leading-[1.5] text-muted-foreground">
-          {t("workflow.matrixHintNew")}
+          {t("workflow.matrixHint")}
         </p>
       </div>
 
@@ -140,7 +140,8 @@ export function TransitionMatrix({
           aria-label={t("workflow.matrix")}
           aria-rowcount={columns.length + 1}
           aria-colcount={columns.length + 1}
-          className="w-full min-w-[360px] table-fixed border-separate border-spacing-0 text-ui-meta"
+          className="w-full table-fixed border-separate border-spacing-0 text-ui-meta"
+          style={{ minWidth: 126 + columns.length * 64 }}
           data-testid={`${testIdPrefix}-matrix-grid`}
         >
           <thead>
@@ -148,7 +149,7 @@ export function TransitionMatrix({
               <th
                 role="columnheader"
                 aria-colindex={1}
-                className="w-[126px] border-b border-border/60 bg-surface/90 px-2 py-1.5 text-left text-ui-meta font-medium text-muted-foreground"
+                className="sticky left-0 z-10 w-[126px] border-b border-border/60 bg-surface px-2 py-1.5 text-left text-ui-meta font-medium text-muted-foreground"
               >
                 {t("workflow.fromTo")}
               </th>
@@ -179,7 +180,7 @@ export function TransitionMatrix({
                   role="rowheader"
                   aria-colindex={1}
                   title={from.title}
-                  className="max-w-[126px] truncate border-b border-border/50 bg-surface/60 px-2 py-1.5 text-left text-ui-meta font-medium text-foreground"
+                  className="sticky left-0 z-10 max-w-[126px] truncate border-b border-border/50 bg-surface px-2 py-1.5 text-left text-ui-meta font-medium text-foreground"
                 >
                   <ColumnDot
                     color={columnAccent(from, rowIndex)}
@@ -304,9 +305,6 @@ export function TransitionMatrix({
           label={t("workflow.matrixLegend.diagonal")}
         />
         <LegendSwatch kind="none" label={t("workflow.matrixLegend.none")} />
-        <span className="ml-auto hidden text-muted-foreground sm:block">
-          {t("workflow.matrixHint")}
-        </span>
       </div>
     </section>
   );

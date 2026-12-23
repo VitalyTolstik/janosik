@@ -70,7 +70,7 @@ export function DesktopWorkflow({ board }: { board: Board }) {
         closeTestId="workflow-close"
         onBeforeLeave={beforeLeave}
         fill
-        contentClassName="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        contentClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         <ConfirmDialog
           presentation="inline"
@@ -87,7 +87,10 @@ export function DesktopWorkflow({ board }: { board: Board }) {
           destructive
           onConfirm={() => pending?.proceed()}
         />
-        <fieldset disabled={saving || pending !== null} className="min-w-0">
+        <fieldset
+          disabled={saving || pending !== null}
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
           <WorkflowSettings
             variant="embedded"
             insideSettingsShell

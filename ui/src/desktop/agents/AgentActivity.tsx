@@ -9,6 +9,7 @@ import { ClipboardCheck, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/client";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { DialogFooter } from "@/components/ui/dialog";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useI18n } from "@/i18n";
@@ -146,36 +147,17 @@ export function AgentActivity({
 
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" aria-busy={busy}>
-      <div className="space-y-5 p-4">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-ui-heading font-semibold">
-            {t("desktop.agentWork.title")}
-          </h2>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => refresh((value) => value + 1)}
-          >
-            {t("desktop.agentWork.refresh")}
-          </Button>
-        </header>
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("desktop.agentWork.error")}
-          </p>
-        )}
-        {!view && !failed && <p role="status">{t("common.loading")}</p>}
-        {view && (
-          <>
-            <label className="flex items-center gap-3 rounded-lg border p-4 text-sm">
-              <input
-                type="checkbox"
+      <div className="space-y-4 p-4">
+        <header className="flex flex-wrap items-center justify-end gap-3">
+          {view && (
+            <label className="flex min-w-0 flex-[1_1_15rem] cursor-pointer items-center gap-3 text-ui-body">
+              <Switch
+                aria-label={t("desktop.agentWork.requireDone")}
                 disabled={busy}
                 checked={view.policy.effective.requireApprovalFor.includes(
                   "move_to_done",
                 )}
-                onChange={(event) => {
-                  const next = event.target.checked;
+                onCheckedChange={(next) => {
                   void act(async () => {
                     const requested =
                       view.policy.effective.requireApprovalFor.filter(
@@ -196,6 +178,24 @@ export function AgentActivity({
               />
               {t("desktop.agentWork.requireDone")}
             </label>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => refresh((value) => value + 1)}
+          >
+            {t("desktop.agentWork.refresh")}
+          </Button>
+        </header>
+        {failed && (
+          <p role="alert" className="text-sm text-destructive">
+            {t("desktop.agentWork.error")}
+          </p>
+        )}
+        {!view && !failed && <p role="status">{t("common.loading")}</p>}
+        {view && (
+          <>
             <Section
               title={t("desktop.agentWork.approvals")}
               empty={view.approvals.length === 0}

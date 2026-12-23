@@ -71,6 +71,16 @@ function editWorkflow() {
   fireEvent.click(screen.getByTestId("workflow-allow-doing"));
 }
 
+it("keeps the matrix scrollable independently of the save bar", async () => {
+  await openDesktop();
+  fireEvent.click(screen.getByTestId("board-settings-trigger"));
+  fireEvent.click(screen.getByTestId("workflow-tab-matrix"));
+  const body = screen.getByTestId("workflow-body");
+  expect(body).toHaveClass("overflow-y-auto");
+  expect(body).toContainElement(screen.getByTestId("workflow-matrix-grid"));
+  expect(body).not.toContainElement(screen.getByTestId("workflow-save"));
+});
+
 it("saves through the desktop command route and waits for acknowledgement", async () => {
   const server = await openDesktop();
   const before = server.requests.length;

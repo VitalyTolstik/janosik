@@ -85,8 +85,7 @@ fn smoke(path: PathBuf, idle_seconds: Option<u64>) {
                 let server = api::serve_profile(listener, profile.clone())
                     .await
                     .expect("local server");
-                let tray = idle_seconds.is_some()
-                    && tray::install(app.handle(), server.session.port).await;
+                let tray = idle_seconds.is_some() && tray::install(app.handle()).await;
                 assert!(idle_seconds.is_none() || tray, "native tray is unavailable");
                 shutdown::Host::new(app.handle(), server, profile, tray)
             });

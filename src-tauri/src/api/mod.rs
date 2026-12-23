@@ -144,7 +144,7 @@ pub(crate) async fn listen() -> io::Result<Option<AsyncListener>> {
 
 async fn ask_retry() -> bool {
     let answer = AsyncMessageDialog::new()
-        .set_title("Janosik Desktop")
+        .set_title("Janosik Lite")
         .set_description("Освободите один из портов 3847–3849.")
         .set_level(MessageLevel::Warning)
         .set_buttons(MessageButtons::OkCancelCustom(
@@ -162,7 +162,7 @@ async fn ask_retry() -> bool {
 
 pub(crate) async fn startup_error(description: String) {
     AsyncMessageDialog::new()
-        .set_title("Janosik Desktop")
+        .set_title("Janosik Lite")
         .set_description(description)
         .set_level(MessageLevel::Error)
         .show()

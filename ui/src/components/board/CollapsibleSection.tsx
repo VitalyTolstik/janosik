@@ -8,7 +8,7 @@ interface CollapsibleSectionProps {
   title: string;
   /** Jira-style count pill next to the title (hidden while undefined). */
   badge?: ReactNode;
-  /** Sections that carry the reading flow start open (activity starts closed). */
+  /** Sections are expanded on initial render unless explicitly collapsed. */
   defaultExpanded?: boolean;
   /** Controlled open state; omit for uncontrolled with `defaultExpanded`. */
   expanded?: boolean;

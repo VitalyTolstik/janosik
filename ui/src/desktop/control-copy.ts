@@ -1,13 +1,13 @@
 export const controlCopy = {
   en: {
-    settings: "Desktop settings",
-    connected: "Local API available",
+    settings: "Profile settings",
+    system: "System",
+    window: "Window and notifications",
     background: "Keep Janosik in the tray when closing the window",
     fallback:
       "No tray is available. Closing the window minimizes it to the taskbar.",
-    notifications: "Show system notifications while I’m away",
-    private:
-      "Only a generic inbox message appears on screen. Settings apply to this session.",
+    notifications: "System notifications while the window is inactive",
+    private: "Until you quit. Message contents stay hidden.",
     denied: "System alerts are unavailable. You can still read your inbox.",
     paused: "Agents paused",
     pauseFailed: "Could not pause agents.",
@@ -25,13 +25,13 @@ export const controlCopy = {
     retry: "Retry",
   },
   ru: {
-    settings: "Настройки приложения",
-    connected: "Локальный API доступен",
+    settings: "Настройки профиля",
+    system: "Системная",
+    window: "Окно и уведомления",
     background: "Оставлять Janosik в трее при закрытии окна",
     fallback: "Трей недоступен. При закрытии окно свернётся на панель задач.",
-    notifications: "Показывать системные уведомления, когда окно неактивно",
-    private:
-      "На экране появится только сообщение о новых входящих. Настройки действуют до выхода из приложения.",
+    notifications: "Системные уведомления, когда окно неактивно",
+    private: "До выхода из приложения. Текст сообщений скрыт.",
     denied: "Системные уведомления недоступны. События остаются во входящих.",
     paused: "Агенты приостановлены",
     pauseFailed: "Не удалось приостановить агентов.",

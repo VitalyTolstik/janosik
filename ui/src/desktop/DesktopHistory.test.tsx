@@ -139,7 +139,7 @@ async function openDesktop(
   return { urls, posts, titles, server };
 }
 
-it("loads activity on demand and appends the next same-time events once", async () => {
+it("opens the comments tab and appends the next same-time history events once", async () => {
   const comments = vi.spyOn(api, "listComments");
   const attachments = vi.spyOn(api, "listAttachments");
   const { urls } = await openDesktop(0, true);
@@ -148,11 +148,13 @@ it("loads activity on demand and appends the next same-time events once", async 
   const dialog = within(await desktopPanel());
   const toggle = await dialog.findByTestId("activity-toggle");
   expect(toggle).toHaveAccessibleName("Activity");
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(dialog.getByTestId("activity-tab-comments")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   const pages = () => urls.filter((url) => url.pathname === activityPath);
-  expect(pages()).toHaveLength(0);
-  expect(comments).not.toHaveBeenCalled();
-  await user.click(toggle);
+  await waitFor(() => expect(comments).toHaveBeenCalledOnce());
   await user.click(await dialog.findByTestId("activity-tab-history"));
   await user.click(await dialog.findByTestId("history-show-older"));
   await dialog.findByText("Actor 1");
@@ -176,7 +178,6 @@ it("refreshes expanded history after a committed edit without reopening the card
   fireEvent.click(screen.getByTestId("card-title"));
   const dialog = within(await desktopPanel());
   const title = await dialog.findByLabelText("Title");
-  fireEvent.click(await dialog.findByTestId("activity-toggle"));
   fireEvent.click(await dialog.findByTestId("activity-tab-history"));
   await dialog.findByText("Actor 3");
   const release = server.holdNextCommandBeforeCommit();
@@ -221,17 +222,15 @@ it("isolates archive rows and card history when switching boards", async () => {
     "Archived a-001",
   );
   fireEvent.click(archive.getByRole("button", { name: "Close" }));
-  fireEvent.change(screen.getByRole("combobox"), {
-    target: { value: "other" },
-  });
+  fireEvent.click(screen.getByTestId("board-switcher-trigger"));
+  fireEvent.click(await screen.findByText("Other project"));
   await screen.findByText("Doing");
   openArchive();
   const row = await screen.findByTestId("archive-row-title");
   expect(row).toHaveTextContent("Other task");
   fireEvent.click(row);
   const card = within(await desktopPanel());
-  fireEvent.click(await card.findByTestId("activity-toggle"));
-  fireEvent.click(await screen.findByTestId("activity-tab-history"));
+  fireEvent.click(await card.findByTestId("activity-tab-history"));
   expect(await screen.findByText("Actor 7")).toBeVisible();
   expect(
     urls

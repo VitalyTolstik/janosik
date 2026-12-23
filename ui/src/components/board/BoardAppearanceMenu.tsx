@@ -23,8 +23,10 @@ import { useI18n } from "@/i18n";
  */
 export function BoardAppearanceMenu({
   showLabel = false,
+  testId = "board-toolbar-menu",
 }: {
   showLabel?: boolean;
+  testId?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -39,7 +41,7 @@ export function BoardAppearanceMenu({
               variant="ghost"
               size="icon"
               aria-label={label}
-              data-testid="board-toolbar-menu"
+              data-testid={testId}
               className={
                 showLabel
                   ? "h-11 w-full justify-start px-3"
