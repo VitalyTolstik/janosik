@@ -1,5 +1,6 @@
 pub(crate) mod api;
 pub mod db;
+mod events;
 mod media;
 pub mod policy;
 pub mod profile;

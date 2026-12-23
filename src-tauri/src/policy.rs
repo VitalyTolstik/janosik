@@ -7,6 +7,7 @@ use sqlx::{sqlite::SqliteConnection, types::Json};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operation {
     ReadBoard,
+    FollowBoard,
     Edit,
     EnterDone,
     ChangeWorkflow,
@@ -71,7 +72,14 @@ impl Grant {
 
 impl Operation {
     fn read(self) -> bool {
-        matches!(self, Self::ReadBoard | Self::PreviewRevert)
+        matches!(
+            self,
+            Self::ReadBoard | Self::FollowBoard | Self::PreviewRevert
+        )
+    }
+    // Paused agents may still inspect a snapshot, but not keep a live stream.
+    fn blocked_by_pause(self) -> bool {
+        !self.read() || self == Self::FollowBoard
     }
     fn account(self) -> bool {
         matches!(
@@ -84,7 +92,7 @@ impl Operation {
             Self::OwnerOnly | Self::Restore | Self::ApplyRevert => {
                 return Err(WriteError::ScopeDenied)
             }
-            Self::ReadBoard | Self::PreviewRevert => Scope::Observer,
+            Self::ReadBoard | Self::FollowBoard | Self::PreviewRevert => Scope::Observer,
             Self::Edit
             | Self::DeleteCard
             | Self::DeleteCardMetadata
@@ -218,7 +226,7 @@ impl PolicyGate {
             {
                 return Err(WriteError::ScopeDenied);
             }
-            if grant.paused && !op.read() {
+            if grant.paused && op.blocked_by_pause() {
                 return Err(WriteError::Paused);
             }
             if let Some(session) = &actor.session_id {
@@ -239,7 +247,7 @@ impl PolicyGate {
                 .await?;
                 match active {
                     None => return Err(WriteError::InvalidSession),
-                    Some(false) if !op.read() => return Err(WriteError::Paused),
+                    Some(false) if op.blocked_by_pause() => return Err(WriteError::Paused),
                     _ => {}
                 }
             }
@@ -260,7 +268,7 @@ impl PolicyGate {
             .await?
             .ok_or(WriteError::NotFound)?;
             if let Some(grant) = grant {
-                if paused && !op.read() {
+                if paused && op.blocked_by_pause() {
                     return Err(WriteError::Paused);
                 }
                 let policy = raw

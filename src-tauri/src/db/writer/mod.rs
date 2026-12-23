@@ -11,6 +11,7 @@ pub(crate) use command::done_columns;
 mod create;
 mod duplicate;
 mod epics;
+mod events;
 mod input;
 pub(crate) use input::trim;
 pub(crate) mod inbox;
@@ -357,18 +358,26 @@ impl Queue {
 
 pub struct Writer {
     queue: Queue,
+    hub: crate::events::Hub,
     worker: JoinHandle<()>,
 }
 
 impl Writer {
-    pub(crate) fn start(mut conn: PoolConnection<Sqlite>, lock: Arc<File>) -> Self {
+    pub(crate) async fn start(
+        mut conn: PoolConnection<Sqlite>,
+        lock: Arc<File>,
+    ) -> Result<Self, WriteError> {
+        events::install(&mut conn).await?;
+        let hub = crate::events::Hub::default();
+        let publisher = hub.clone();
         let (queue, mut receiver) = Queue::new();
         let worker = tokio::spawn(async move {
             while let Some(job) = receiver.recv().await {
                 match job {
                     Job::Command(pending) => {
                         // Never interrupt a commit when a caller disconnects.
-                        let reply = execute(&mut conn, &pending.encoded).await;
+                        let reply =
+                            execute_and_publish(&mut conn, &pending.encoded, &publisher).await;
                         if let Some(files) = pending.files {
                             attachments::settle(&mut conn, files, &reply).await;
                         }
@@ -384,7 +393,11 @@ impl Writer {
             drop(conn);
             drop(lock);
         });
-        Self { queue, worker }
+        Ok(Self { queue, worker, hub })
+    }
+
+    pub(crate) fn events(&self) -> &crate::events::Hub {
+        &self.hub
     }
 
     pub async fn submit(&self, command: Command) -> Reply {
@@ -445,7 +458,19 @@ impl Writer {
     }
 }
 
+// Transaction fixtures use a standalone connection without starting the
+// profile worker. Give them the same temporary triggers as production.
+#[cfg(test)]
 async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
+    events::install(conn).await?;
+    execute_and_publish(conn, encoded, &crate::events::Hub::default()).await
+}
+
+async fn execute_and_publish(
+    conn: &mut sqlx::SqliteConnection,
+    encoded: &[u8],
+    hub: &crate::events::Hub,
+) -> Reply {
     let request: Write = serde_json::from_slice(encoded).map_err(|_| WriteError::Invalid)?;
     let checking_history = matches!(
         &request,
@@ -461,10 +486,13 @@ async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
         Write::Batch(batch) if batch.commands.len() > 1 => Some(batch.commands[0].board_id.clone()),
         _ => None,
     };
+    let capture = events::Capture::new(&request);
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     match request.apply(&mut tx).await {
         Ok(receipt) => {
+            let committed = capture.collect(&mut tx, &receipt).await?;
             tx.commit().await?;
+            committed.publish(hub);
             Ok(receipt)
         }
         // The authorized preflight on an edit can persist a broken history

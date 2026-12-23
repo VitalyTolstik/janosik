@@ -1,7 +1,7 @@
 //! Personal attention. Reads and queued changes use the same visibility
 //! rules. Comment notifications are written inside the comment transaction.
 mod comments;
-mod rows;
+pub(super) mod rows;
 #[cfg(test)]
 mod tests;
 

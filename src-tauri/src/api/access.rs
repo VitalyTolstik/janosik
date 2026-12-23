@@ -31,12 +31,39 @@ pub(crate) enum Principal {
     Pat {
         user_id: String,
         token_id: String,
+        token_hash: String,
         board: Option<String>,
         session_id: Option<String>,
     },
 }
 
 impl Principal {
+    // Long-lived streams are bound to the exact credential that opened
+    // them, even if a key is replaced in place and retains its row ID.
+    pub(crate) async fn check_credential(
+        &self,
+        db: &mut sqlx::SqliteConnection,
+    ) -> Result<(), crate::db::writer::WriteError> {
+        if let Self::Pat {
+            token_id,
+            token_hash,
+            ..
+        } = self
+        {
+            let current: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM ApiToken WHERE id=? AND tokenHash=?)",
+            )
+            .bind(token_id)
+            .bind(token_hash)
+            .fetch_one(db)
+            .await?;
+            if !current {
+                return Err(crate::db::writer::WriteError::Forbidden);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn actor(&self) -> Actor {
         match self {
             Self::Owner { user_id } => Actor {
@@ -219,6 +246,7 @@ impl Access {
         if encoded.len() != 43 || URL_SAFE_NO_PAD.decode(encoded).is_err() {
             return Err(Denial::Unauthorized);
         }
+        let token_hash = hex::encode(digest);
         let key = sqlx::query_as::<_, Key>(
             "SELECT t.id,t.boardId AS board,t.rateLimitPerMinute AS 'limit' FROM ApiToken t
              JOIN DesktopProfile p ON p.ownerId=t.userId AND p.id=1 JOIN User u ON u.id=p.ownerId
@@ -226,7 +254,7 @@ impl Access {
                AND t.scopePreset IN ('observer','worker','reviewer','admin')
                AND (t.expiresAt IS NULL OR t.expiresAt>CAST(unixepoch('subsec')*1000 AS INTEGER))",
         )
-        .bind(hex::encode(digest))
+        .bind(&token_hash)
         .bind(&user_id)
         .fetch_optional(&profile.pool)
         .await
@@ -247,6 +275,7 @@ impl Access {
         Ok(Principal::Pat {
             user_id,
             token_id: key.id,
+            token_hash,
             board: key.board,
             session_id: session.map(str::to_owned),
         })

@@ -391,8 +391,8 @@ async fn record(
     response["versions"] = Value::Object(versions);
     let kind = cmd.action["type"].as_str().ok_or(WriteError::Invalid)?;
     sqlx::query(
-        "INSERT INTO Command(id,boardId,actorId,actorType,apiTokenId,agentSessionId,seq,type,payload,result,touches,createdAt)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+        "INSERT INTO Command(id,boardId,actorId,actorType,apiTokenId,agentSessionId,seq,type,payload,result,touches,createdAt,agentName)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,(SELECT name FROM ApiToken WHERE id=?5 AND userId=?3))"
     )
     .bind(&cmd.command_id).bind(&cmd.board_id).bind(&cmd.actor.user_id)
     .bind(cmd.actor.kind()).bind(&cmd.actor.token_id).bind(&cmd.actor.session_id).bind(seq).bind(kind).bind(Json(&cmd.action))
