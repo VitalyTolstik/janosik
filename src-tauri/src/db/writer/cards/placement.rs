@@ -183,10 +183,21 @@ pub(super) async fn archive(
         result,
     )
     .await?;
-    sqlx::query("UPDATE Card SET archivedAt=?,archivedFromColumnId=? WHERE id=?")
+    // Once record() has proved the opposite edge, return the archived row
+    // to its original storage as well. A following bulk undo checks both
+    // the logical origin and the physical parent on this board.
+    sqlx::query(
+        "UPDATE Card SET archivedAt=?1,archivedFromColumnId=?2,
+            columnId=coalesce(
+                (SELECT id FROM [Column] WHERE id=?2 AND boardId=?4 AND deletedAt IS NULL),
+                (SELECT id FROM [Column] WHERE id='orphan:'||?4 AND boardId=?4 AND deletedAt IS NOT NULL),
+                columnId)
+         WHERE id=?3",
+    )
         .bind(archived_at)
         .bind(from)
         .bind(&card.id)
+        .bind(&cmd.board_id)
         .execute(&mut *db)
         .await?;
     reorder(db, &cmd.board_id, &card.column_id, &card.id, None, result).await?;

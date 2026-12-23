@@ -659,3 +659,41 @@ async fn undo_unarchive_proves_the_original_edge_and_preserves_transition_rules(
     assert_eq!(failure["currentVersion"], 4);
     Ok(())
 }
+
+#[tokio::test]
+async fn undo_unarchive_into_another_column_then_restore_the_whole_archive_group() -> Test {
+    let mut db = setup().await?;
+    run(
+        &mut db,
+        "group",
+        json!({"type":"ARCHIVE_COLUMN_CARDS","columnId":"todo"}),
+    )
+    .await?;
+    run(
+        &mut db,
+        "recover",
+        json!({"type":"UNARCHIVE_CARD","cardId":"a","columnId":"doing"}),
+    )
+    .await?;
+    run(
+        &mut db,
+        "undo-one",
+        json!({"type":"ARCHIVE_CARD","cardId":"a","archivedAt":100,
+        "archivedFromColumnId":"todo","cardUpdatedAt":100}),
+    )
+    .await?;
+    let mut restore = command(
+        "undo-many",
+        json!({"type":"RESTORE_COLUMN_CARDS",
+        "columnId":"todo","cardIds":["a","b"]}),
+    );
+    restore.if_match_versions.insert("board:b".into(), 3);
+    submit(&mut db, restore).await?;
+    let active: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM Card WHERE columnId='todo' AND archivedAt IS NULL ORDER BY position,id",
+    )
+    .fetch_all(&mut db)
+    .await?;
+    assert_eq!(active, ["a", "b"]);
+    Ok(())
+}
