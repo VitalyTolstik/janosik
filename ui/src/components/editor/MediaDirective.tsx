@@ -9,8 +9,15 @@ import type {
   DirectiveDescriptor,
   DirectiveEditorProps,
 } from "@mdxeditor/editor";
+import { Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/Toast";
+import { openDesktopVideo } from "@/desktop/attachments";
+import { useI18n } from "@/i18n";
+import { localTransport } from "@/utils/transport-readiness";
 
 import {
+  attachmentIdFromUrl,
   attachmentImagePreviewHandler,
   attachmentPosterPreviewHandler,
 } from "@/utils/embedAttachments";
@@ -125,7 +132,31 @@ function MediaDirectivePlayer({
   );
 }
 
+function DesktopVideo({ src }: { src: unknown }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const id = typeof src === "string" ? attachmentIdFromUrl(src) : null;
+  if (!id) return <span>{t("card.attachments.previewDeleted")}</span>;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      contentEditable={false}
+      onClick={() =>
+        void openDesktopVideo(id).catch(() =>
+          toast.error(t("desktop.openVideoError")),
+        )
+      }
+    >
+      <Play aria-hidden />
+      {t("desktop.openVideo")}
+    </Button>
+  );
+}
+
 function VideoDirectiveEditor(props: DirectiveEditorProps) {
+  if (localTransport)
+    return <DesktopVideo src={props.mdastNode.attributes?.src} />;
   return <MediaDirectivePlayer mdastNode={props.mdastNode} kind="video" />;
 }
 

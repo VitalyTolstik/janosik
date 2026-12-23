@@ -20,6 +20,7 @@ async fn revise(
     old: &Stored,
     text: &str,
     kind: &str,
+    cause: &str,
 ) -> Result<String, WriteError> {
     // Millisecond clocks can tie. The verification fence is strictly after
     // both the migration cutover and the previously recorded edit.
@@ -38,7 +39,7 @@ async fn revise(
     sqlx::query(
         "INSERT INTO CommentRevision(id,commentId,revisionNumber,beforeText,afterText,createdAt,
              editorId,actorType,apiTokenId,agentSessionId,agentName,cause)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,'author_edit')",
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(&revision)
     .bind(id)
@@ -51,6 +52,7 @@ async fn revise(
     .bind(&ctx.actor.token_id)
     .bind(&ctx.actor.session_id)
     .bind(&ctx.name)
+    .bind(cause)
     .execute(&mut *db)
     .await?;
     let mut trimmed = false;
@@ -115,6 +117,8 @@ pub(super) async fn apply(
             .bind(id)
             .execute(&mut *db)
             .await?;
+        super::super::attachments::reconcile(db, &ctx.board, &old.text, "").await?;
+        inline::retire(db, ctx, &old.text, "").await?;
         ctx.publish(db, id, "comment_deleted", json!({"commentId":id}), None)
             .await?;
         return Ok(Receipt {
@@ -149,7 +153,9 @@ pub(super) async fn apply(
     }
     let unchanged = text == old.text && kind == old.kind;
     if text != old.text {
-        let revision = revise(db, ctx, id, &old, text, kind).await?;
+        let revision = revise(db, ctx, id, &old, text, kind, "author_edit").await?;
+        super::super::attachments::reconcile(db, &ctx.board, &old.text, text).await?;
+        inline::retire(db, ctx, &old.text, text).await?;
         // Only a scoped, verified revision can supply text to the feed.
         details["revisionId"] = json!(revision);
         details["cause"] = json!("author_edit");
@@ -175,4 +181,46 @@ pub(super) async fn apply(
         response: dto(db, id).await?,
         replayed: unchanged,
     })
+}
+pub(in crate::db::writer) async fn remove_reference(
+    db: &mut SqliteConnection,
+    actor: &Actor,
+    board: &str,
+    card: &str,
+    id: &str,
+    text: &str,
+    now: i64,
+) -> Result<(), WriteError> {
+    let old = sqlx::query_as::<_, Stored>(
+        "SELECT authorId author,apiTokenId token,text,kind,editedAt edited,
+            historyCutoverAt cutover,lastRevisionNumber number FROM Comment
+         WHERE id=? AND cardId=? AND deletedAt IS NULL",
+    )
+    .bind(id)
+    .bind(card)
+    .fetch_one(&mut *db)
+    .await?;
+    let name = sqlx::query_scalar("SELECT name FROM ApiToken WHERE id=?")
+        .bind(&actor.token_id)
+        .fetch_optional(&mut *db)
+        .await?;
+    let ctx = Context {
+        actor: actor.clone(),
+        board: board.into(),
+        card: card.into(),
+        name,
+        now,
+    };
+    let revision = revise(db, &ctx, id, &old, text, &old.kind, "attachment_deleted").await?;
+    super::super::attachments::reconcile(db, board, &old.text, text).await?;
+    ctx.publish(
+        db,
+        id,
+        "comment_updated",
+        json!({
+            "commentId":id,"revisionId":revision,"cause":"attachment_deleted"
+        }),
+        Some((&old.kind, &old.text)),
+    )
+    .await
 }

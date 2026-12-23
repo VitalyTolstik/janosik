@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{json, Value};
 use tauri::{
-    ipc::{CallbackFn, InvokeResponseBody},
+    ipc::{CallbackFn, InvokeBody, InvokeResponseBody},
     test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY},
     webview::InvokeRequest,
 };
@@ -23,6 +23,15 @@ fn invoke(
     url: Url,
     cmd: &str,
 ) -> Result<InvokeResponseBody, Value> {
+    invoke_json(window, url, cmd, json!({}))
+}
+
+fn invoke_json(
+    window: &WebviewWindow<MockRuntime>,
+    url: Url,
+    cmd: &str,
+    body: Value,
+) -> Result<InvokeResponseBody, Value> {
     get_ipc_response(
         window,
         InvokeRequest {
@@ -30,7 +39,7 @@ fn invoke(
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url,
-            body: Default::default(),
+            body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
         },
@@ -40,7 +49,7 @@ fn invoke(
 #[tokio::test]
 async fn ipc_is_local_to_main_and_waits_for_a_session() {
     let app = mock_builder()
-        .invoke_handler(tauri::generate_handler![desktop_bootstrap])
+        .invoke_handler(tauri::generate_handler![desktop_bootstrap, open_video])
         .build(tauri::generate_context!())
         .unwrap();
     // The mock has no browser data. Avoid creating a real Windows profile.
@@ -77,8 +86,41 @@ async fn ipc_is_local_to_main_and_waits_for_a_session() {
         "ACL must reject before the handler"
     );
     assert!(invoke(&main, "https://example.invalid/".parse().unwrap(), command).is_err());
+    // The mock has a session but no profile, so even an accepted invocation
+    // cannot launch a player. Untrusted callers must fail before the handler.
+    let args = json!({"attachmentId":"clip"});
+    assert_eq!(
+        invoke_json(&main, local_url(), "open_video", args.clone()).err(),
+        Some(json!("api_not_ready"))
+    );
+    for (window, url) in [
+        (&other, local_url()),
+        (&main, "https://example.invalid/".parse().unwrap()),
+    ] {
+        let denied = invoke_json(window, url, "open_video", args.clone())
+            .err()
+            .unwrap();
+        assert_ne!(denied, json!("api_not_ready"));
+        assert_ne!(denied, json!("untrusted_window"));
+    }
+    for body in [
+        json!({"path":"clip.mp4"}),
+        json!({"command":"player","args":["clip.mp4"]}),
+    ] {
+        let missing = invoke_json(&main, local_url(), "open_video", body)
+            .err()
+            .unwrap();
+        assert!(
+            missing
+                .as_str()
+                .is_some_and(|msg| msg.contains("attachmentId")),
+            "{missing}"
+        );
+    }
     for name in [
         "plugin:shell|execute",
+        "plugin:shell|open",
+        "plugin:opener|open_path",
         "plugin:sql|execute",
         "plugin:fs|read_file",
         "open_path",

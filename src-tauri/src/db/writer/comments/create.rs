@@ -138,6 +138,7 @@ pub(super) async fn apply(
             .bind(&ctx.card)
             .execute(&mut *db)
             .await?;
+        super::super::attachments::reconcile(db, &ctx.board, "", text).await?;
         ctx.publish(
             db,
             &id,

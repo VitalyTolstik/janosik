@@ -524,6 +524,7 @@ pub(super) async fn apply_at(
         None
     };
     let preimage = super::restore::capture(db, &cmd).await?;
+    let old_description = super::attachments::before_command(db, &cmd).await?;
     let change = match family {
         Family::Restore => super::restore::apply(db, &cmd, now).await?,
         Family::Rename => rename(db, &cmd).await?,
@@ -551,6 +552,9 @@ pub(super) async fn apply_at(
             )
             .await?;
         }
+    }
+    if !change.noop {
+        super::attachments::after_command(db, &cmd, old_description).await?;
     }
     if let Some(saved) = preimage.filter(|_| !change.noop) {
         super::restore::persist(db, &cmd, now, saved).await?;

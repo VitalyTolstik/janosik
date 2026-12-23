@@ -1,7 +1,7 @@
 {
   "identifier": "main",
-  "description": "Allow only the local main window to request its in-memory API session.",
+  "description": "Allow the local main window to start its session and open a video by attachment ID.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-bootstrap"]
+  "permissions": ["allow-bootstrap", "allow-open-video"]
 }

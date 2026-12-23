@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { formatDate, useHour12, useI18n } from "@/i18n";
-import { downloadBlob } from "@/utils/download";
+import { downloadAttachment } from "@/utils/embedAttachments";
 
 interface AttachmentPanelProps {
   cardId: string;
@@ -113,8 +113,7 @@ export function AttachmentPanel({
     if (attachment === null || downloading) return;
     setDownloading(true);
     try {
-      const blob = await api.fetchAttachment(attachment.id);
-      downloadBlob(attachment.fileName, blob);
+      await downloadAttachment(attachment);
     } catch {
       toast.error(t("card.attachments.downloadError"));
     } finally {

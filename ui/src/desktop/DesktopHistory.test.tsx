@@ -17,7 +17,8 @@ import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
-import { emptyBoard, FakeServer } from "@/test/fake-server";
+import { emptyBoard, type FakeServer } from "@/test/fake-server";
+import { desktopCardServer } from "./card-test-fixture";
 import DesktopWorkspace from "./DesktopWorkspace";
 import { bindSession } from "./transport";
 
@@ -84,7 +85,7 @@ async function openDesktop(
     };
     return title;
   });
-  const server = new FakeServer(other ? [board, other] : [board]);
+  const server = desktopCardServer(other ? [board, other] : [board]);
   if (viewer) server.role = "VIEWER";
   const urls: URL[] = [];
   const posts: CommandRequest[] = [];
@@ -138,7 +139,7 @@ async function openDesktop(
   return { urls, posts, titles, server };
 }
 
-it("loads activity on demand and appends the next same-time events once without media", async () => {
+it("loads activity on demand and appends the next same-time events once", async () => {
   const comments = vi.spyOn(api, "listComments");
   const attachments = vi.spyOn(api, "listAttachments");
   const { urls } = await openDesktop(0, true);
@@ -166,7 +167,8 @@ it("loads activity on demand and appends the next same-time events once without 
     { limit: "50", cursor },
   ]);
   expect(comments).toHaveBeenCalledOnce();
-  expect(attachments).not.toHaveBeenCalled();
+  expect(attachments).toHaveBeenCalledWith("live");
+  expect(dialog.queryByTestId("card-attachments-upload")).toBeNull();
 });
 
 it("refreshes expanded history after a committed edit without reopening the card", async () => {

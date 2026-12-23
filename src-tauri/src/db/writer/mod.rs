@@ -1,5 +1,6 @@
 //! Sole write queue for one open profile. No HTTP or IPC types reach the worker.
 
+pub(crate) mod attachments;
 pub(crate) mod batch;
 mod cards;
 mod checklists;
@@ -138,6 +139,12 @@ pub enum WriteError {
     VersionConflict(i64),
     #[error("sequence_exhausted")]
     Exhausted,
+    #[error("attachment_limit")]
+    AttachmentLimit,
+    #[error("attachment_in_use")]
+    AttachmentInUse,
+    #[error("attachment_unavailable")]
+    FileIo,
     #[error("storage_error")]
     Storage(#[from] sqlx::Error),
     #[error("invalid_command_log")]
@@ -150,6 +157,7 @@ impl WriteError {
             Self::TooLarge => 413,
             Self::Busy | Self::Closed => 503,
             Self::DuplicateCommand
+            | Self::AttachmentLimit
             | Self::UnknownMention(_)
             | Self::InvalidField(_)
             | Self::InvalidWorkflow(_)
@@ -164,6 +172,7 @@ impl WriteError {
             Self::Workflow(_) | Self::ApprovalRequired | Self::Archived => 409,
             Self::NotFound | Self::RestoreTargetMissing => 404,
             Self::StaleEntities(..)
+            | Self::AttachmentInUse
             | Self::HistoryGap
             | Self::RunLimit(..)
             | Self::RunConflict
@@ -173,7 +182,7 @@ impl WriteError {
             | Self::VersionConflict(_)
             | Self::Wip(..)
             | Self::CardKeysBackfilling => 409,
-            Self::Exhausted | Self::Storage(_) | Self::Corrupt => 500,
+            Self::Exhausted | Self::FileIo | Self::Storage(_) | Self::Corrupt => 500,
         }
     }
 
@@ -200,6 +209,7 @@ enum Write {
     Intent(intents::Intent),
     Comment(comments::Update),
     Inbox(inbox::Update),
+    Attachment(attachments::Update),
 }
 
 impl Write {
@@ -222,7 +232,9 @@ impl Write {
                 }
                 batch.commands.as_mut_slice()
             }
-            Write::Intent(_) | Write::Comment(_) | Write::Inbox(_) => &mut [],
+            Write::Intent(_) | Write::Comment(_) | Write::Inbox(_) | Write::Attachment(_) => {
+                &mut []
+            }
         };
         for command in commands {
             command
@@ -242,7 +254,9 @@ impl Write {
                     }
                 }
                 Self::Intent(intent) => check_action_bytes(&intent.body)?,
-                Self::Comment(_) | Self::Inbox(_) => return Err(WriteError::TooLarge),
+                Self::Comment(_) | Self::Inbox(_) | Self::Attachment(_) => {
+                    return Err(WriteError::TooLarge)
+                }
             }
         }
         Ok(bytes.into_boxed_slice())
@@ -257,6 +271,7 @@ impl Write {
             Self::Batch(batch) => batch::apply(db, batch, now).await,
             Self::Intent(intent) => intents::apply(db, intent, now).await,
             Self::Comment(update) => comments::apply(db, update, now).await,
+            Self::Attachment(update) => attachments::apply(db, update, now).await,
             Self::Inbox(update) => inbox::apply(db, update, now).await,
         }
     }
@@ -277,6 +292,7 @@ struct Pending {
     encoded: Box<[u8]>,
     reply: oneshot::Sender<Reply>,
     _bytes: OwnedSemaphorePermit,
+    files: Option<crate::media::Published>,
 }
 
 enum Job {
@@ -305,6 +321,14 @@ impl Queue {
     }
 
     fn enqueue(&self, encoded: Box<[u8]>) -> Result<oneshot::Receiver<Reply>, WriteError> {
+        self.enqueue_files(encoded, None)
+    }
+
+    fn enqueue_files(
+        &self,
+        encoded: Box<[u8]>,
+        files: Option<crate::media::Published>,
+    ) -> Result<oneshot::Receiver<Reply>, WriteError> {
         if encoded.len() > BYTE_BUDGET {
             return Err(WriteError::TooLarge);
         }
@@ -318,6 +342,7 @@ impl Queue {
             encoded,
             reply,
             _bytes: bytes,
+            files,
         }))?;
         Ok(result)
     }
@@ -344,6 +369,9 @@ impl Writer {
                     Job::Command(pending) => {
                         // Never interrupt a commit when a caller disconnects.
                         let reply = execute(&mut conn, &pending.encoded).await;
+                        if let Some(files) = pending.files {
+                            attachments::settle(&mut conn, files, &reply).await;
+                        }
                         let _ = pending.reply.send(reply);
                     }
                     Job::Snapshot { ready, resume } => {
@@ -383,6 +411,17 @@ impl Writer {
         self.enqueue(Write::Inbox(update)).await
     }
 
+    pub(crate) async fn submit_attachment(
+        &self,
+        update: attachments::Update,
+        files: Option<crate::media::Published>,
+    ) -> Reply {
+        self.queue
+            .enqueue_files(Write::Attachment(update).encode()?, files)?
+            .await
+            .map_err(|_| WriteError::Closed)?
+    }
+
     async fn enqueue(&self, write: Write) -> Reply {
         self.queue
             .enqueue(write.encode()?)?
@@ -412,6 +451,9 @@ async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
         &request,
         Write::Comment(comments::Update {
             change: comments::Change::Edit { .. },
+            ..
+        }) | Write::Attachment(attachments::Update {
+            change: attachments::Change::Delete { .. },
             ..
         })
     );

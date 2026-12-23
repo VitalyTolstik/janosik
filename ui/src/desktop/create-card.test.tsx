@@ -13,7 +13,8 @@ import type { BoardReadSummaryDto, CommandRequest } from "@janosik/shared";
 import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
-import { emptyBoard, FakeServer } from "@/test/fake-server";
+import { emptyBoard } from "@/test/fake-server";
+import { desktopCardServer } from "./card-test-fixture";
 import DesktopWorkspace from "./DesktopWorkspace";
 import { bindSession } from "./transport";
 
@@ -75,7 +76,7 @@ async function openDesktop({
     });
   }
   board.labels.push({ id: "design", name: "Design", color: "brand" });
-  const server = new FakeServer([board]);
+  const server = desktopCardServer([board]);
 
   // FakeServer applies the shared reducer but does not allocate or project
   // issue keys. Save the key on the committed card for both read models.
@@ -560,7 +561,7 @@ function linkedBoard(second: "relates_to" | "blocks") {
 
 it("removes the blocked badge even when the summary target keeps a non-blocking link", async () => {
   const board = linkedBoard("relates_to");
-  const server = new FakeServer([board]);
+  const server = desktopCardServer([board]);
   vi.stubGlobal("fetch", server.handle.bind(server));
   await mountWorkspace();
   expect(await screen.findByTestId("card-blocked-badge")).toBeInTheDocument();
@@ -582,7 +583,7 @@ it("removes the blocked badge even when the summary target keeps a non-blocking 
 
 it("discards a circular dependency hidden behind unloaded summaries", async () => {
   const board = linkedBoard("blocks");
-  const server = new FakeServer([board]);
+  const server = desktopCardServer([board]);
   let sent = 0;
   const request: typeof fetch = async (input, init) => {
     const response = await server.handle(input, init);
@@ -623,7 +624,7 @@ it("discards a circular dependency hidden behind unloaded summaries", async () =
 it("keeps the second blocker when a refreshed summary superseded cached reverse links", async () => {
   const board = linkedBoard("relates_to");
   delete board.cards.b.links;
-  const server = new FakeServer([board]);
+  const server = desktopCardServer([board]);
   vi.stubGlobal("fetch", server.handle);
   await mountWorkspace();
   const user = userEvent.setup();

@@ -2,3 +2,8 @@
 identifier = "allow-bootstrap"
 description = "Read the local API session from the native host."
 commands.allow = ["desktop_bootstrap"]
+
+[[permission]]
+identifier = "allow-open-video"
+description = "Open a verified video attachment by ID using its system file association."
+commands.allow = ["open_video"]

@@ -1,0 +1,310 @@
+use super::{inspect, MAX_BYTES};
+use crate::{
+    db::writer::WriteError,
+    profile::{storage::link, ProfileError},
+};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+use tempfile::{Builder, NamedTempFile};
+
+const UPLOAD_PREFIX: &str = ".jd-upload-";
+const PART: &str = ".part";
+// The background collector only owns older sessions' filenames. This also
+// protects files between persist_noclobber and the writer's eventual commit.
+static SESSION: LazyLock<String> = LazyLock::new(|| cuid2::create_id()[..8].to_owned());
+
+fn safe_dir(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() || link(&meta) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+pub(super) fn directory(root: &Path) -> io::Result<PathBuf> {
+    safe_dir(root)?;
+    let dir = root.join("uploads");
+    safe_dir(&dir)?;
+    let expected = root.canonicalize()?.join("uploads");
+    if dir.canonicalize()? != expected {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(expected)
+}
+
+fn generated(name: &str) -> bool {
+    let Some((id, suffix)) = name.strip_prefix("jd-").and_then(|n| n.split_once('.')) else {
+        return false;
+    };
+    id.len() == 24
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && (suffix == "thumb.png"
+            || (!suffix.is_empty()
+                && suffix.len() <= 6
+                && suffix
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())))
+}
+
+fn temporary(name: &str) -> bool {
+    name.strip_prefix(UPLOAD_PREFIX)
+        .and_then(|n| n.strip_suffix(PART))
+        .is_some_and(|id| id.len() == 24 && id.bytes().all(|c| c.is_ascii_alphanumeric()))
+}
+
+// Reject devices, directories, symlinks, junctions and files with other
+// names. The opened handle, not the earlier directory entry, is authoritative.
+#[cfg(unix)]
+fn regular(dir: &Path, name: &str) -> io::Result<File> {
+    use std::os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    };
+    let folder = File::options()
+        .read(true)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(dir)?;
+    let leaf = std::ffi::CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: the live directory fd is held for this call and leaf is a single
+    // NUL-terminated generated component. Success transfers ownership to File.
+    let fd = unsafe {
+        libc::openat(
+            folder.as_raw_fd(),
+            leaf.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fd is a newly opened, valid descriptor owned only here.
+    let file = unsafe { File::from_raw_fd(fd) };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn regular(dir: &Path, name: &str) -> io::Result<File> {
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+    };
+    let path = dir.join(name);
+    let file = File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || link(&meta) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    let mut path_units = vec![0u16; 32768];
+    // SAFETY: the file outlives each call. Windows writes at most the
+    // supplied capacity and initializes the information struct on success.
+    let len = unsafe {
+        if GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if info.assume_init().nNumberOfLinks != 1 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            path_units.as_mut_ptr(),
+            path_units.len() as u32,
+            0,
+        ) as usize
+    };
+    if len == 0
+        || len >= path_units.len()
+        || std::ffi::OsString::from_wide(&path_units[..len]) != path
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(file)
+}
+
+pub(crate) fn open_content(
+    root: &Path,
+    name: &str,
+    mime: &str,
+    bytes: Option<i64>,
+) -> Result<File, WriteError> {
+    let Some(ext) = inspect::extension(mime) else {
+        return Err(WriteError::NotFound);
+    };
+    if !generated(name)
+        || name.rsplit_once('.').map(|(_, x)| x) != Some(ext)
+        || (bytes.is_none() != name.ends_with(".thumb.png"))
+        || (bytes.is_none() && mime != "image/png")
+    {
+        return Err(WriteError::NotFound);
+    }
+    let mut file = directory(root)
+        .and_then(|dir| regular(&dir, name))
+        .map_err(|_| WriteError::NotFound)?;
+    let size = file.metadata().map_err(|_| WriteError::NotFound)?.len();
+    if size == 0 || size > MAX_BYTES || bytes.is_some_and(|expected| size as i64 != expected) {
+        return Err(WriteError::NotFound);
+    }
+    if mime.starts_with("image/") {
+        inspect::inspect_image_header(&mut file, mime).map_err(|_| WriteError::NotFound)?;
+        std::io::Seek::rewind(&mut file).map_err(|_| WriteError::NotFound)?;
+    }
+    Ok(file)
+}
+
+pub(crate) fn scratch(root: &Path) -> Result<NamedTempFile, WriteError> {
+    let dir = directory(root).map_err(|_| WriteError::Corrupt)?;
+    Builder::new()
+        .prefix(&format!("{UPLOAD_PREFIX}{}", *SESSION))
+        .rand_bytes(16)
+        .suffix(PART)
+        .tempfile_in(dir)
+        .map_err(|_| WriteError::FileIo)
+}
+
+/// Carries rollback ownership through the writer queue, independent of the
+/// request future. Files become visible to clients only after SQLite commits.
+pub(crate) struct Published {
+    root: PathBuf,
+    names: Vec<String>,
+}
+
+impl Published {
+    pub(crate) fn store(
+        root: &Path,
+        original: NamedTempFile,
+        inspected: &inspect::Inspected,
+    ) -> Result<Self, WriteError> {
+        let stem = format!("{}{}", *SESSION, &cuid2::create_id()[..16]);
+        let mut guard = Self {
+            root: root.to_path_buf(),
+            names: Vec::with_capacity(2),
+        };
+        guard.place(original, format!("jd-{stem}.{}", inspected.extension))?;
+        if let Some(buf) = &inspected.thumbnail {
+            let mut thumb = scratch(root)?;
+            thumb.write_all(buf).map_err(|_| WriteError::FileIo)?;
+            guard.place(thumb, format!("jd-{stem}.thumb.png"))?;
+        }
+        #[cfg(unix)]
+        File::open(directory(root).map_err(|_| WriteError::Corrupt)?)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|_| WriteError::FileIo)?;
+        Ok(guard)
+    }
+
+    fn place(&mut self, temp: NamedTempFile, name: String) -> Result<(), WriteError> {
+        let dir = directory(&self.root).map_err(|_| WriteError::Corrupt)?;
+        if !generated(&name) || temp.path().parent() != Some(dir.as_path()) {
+            return Err(WriteError::Corrupt);
+        }
+        temp.as_file().sync_all().map_err(|_| WriteError::FileIo)?;
+        drop(
+            temp.persist_noclobber(dir.join(&name))
+                .map_err(|_| WriteError::FileIo)?,
+        );
+        self.names.push(name);
+        Ok(())
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.names[0]
+    }
+    pub(crate) fn thumbnail(&self) -> Option<&str> {
+        self.names.get(1).map(String::as_str)
+    }
+    pub(crate) fn preserve(mut self) {
+        self.names.clear();
+    }
+}
+
+impl Drop for Published {
+    fn drop(&mut self) {
+        if self.names.is_empty() {
+            return;
+        }
+        if let Ok(dir) = directory(&self.root) {
+            for name in &self.names {
+                let _ = fs::remove_file(dir.join(name));
+            }
+        }
+    }
+}
+
+fn candidate(name: &str) -> bool {
+    let id = if generated(name) {
+        name.strip_prefix("jd-")
+    } else if temporary(name) {
+        name.strip_prefix(UPLOAD_PREFIX)
+    } else {
+        None
+    };
+    id.is_some_and(|s| !s.starts_with(SESSION.as_str()))
+}
+
+/// Only after opening the window. Keep the profile lock, but no SQL connection
+/// across file I/O or sleeps. Tombstoned originals are still needed by undo.
+pub(crate) async fn collect_orphans(profile: &crate::profile::Profile) -> Result<(), ProfileError> {
+    const BATCH: usize = 32;
+    let mut entries = tokio::fs::read_dir(directory(profile.root())?).await?;
+    loop {
+        let mut names = Vec::with_capacity(BATCH);
+        let mut finished = false;
+        for _ in 0..BATCH {
+            let Some(entry) = entries.next_entry().await? else {
+                finished = true;
+                break;
+            };
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if candidate(&name) {
+                names.push(name)
+            }
+        }
+        if !names.is_empty() {
+            let unused = sqlx::query_scalar::<_, String>(
+                "SELECT n.value FROM json_each(?) n WHERE
+                 NOT EXISTS(SELECT 1 FROM Attachment WHERE storedName=n.value COLLATE NOCASE)
+                 AND NOT EXISTS(SELECT 1 FROM Attachment WHERE thumbnailName=n.value COLLATE NOCASE
+                                AND thumbnailName IS NOT NULL)",
+            )
+            .bind(sqlx::types::Json(names))
+            .fetch_all(&profile.pool)
+            .await?;
+            if !unused.is_empty() {
+                let root = profile.root().to_path_buf();
+                tokio::task::spawn_blocking(move || -> io::Result<()> {
+                    let dir = directory(&root)?;
+                    for name in unused {
+                        if let Ok(file) = regular(&dir, &name) {
+                            drop(file);
+                            let _ = fs::remove_file(dir.join(name));
+                        }
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(|_| ProfileError::UnsafePath)??;
+            }
+        }
+        if finished {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}

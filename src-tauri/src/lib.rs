@@ -1,5 +1,6 @@
 pub(crate) mod api;
 pub mod db;
+mod media;
 pub mod policy;
 pub mod profile;
 mod window;
@@ -22,9 +23,14 @@ async fn start<R: tauri::Runtime>(
     let profile = std::sync::Arc::new(profile);
     let server = api::serve(listener, profile.clone())
         .map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
-    app.manage(profile);
+    app.manage(profile.clone());
     app.manage(server);
     window::open_main(app).map_err(|_| "Не удалось открыть окно Janosik.".to_owned())?;
+    // Housekeeping may be retried on the next launch. Never gate the window
+    // on directory size, or release the profile lock while cleaning it.
+    tokio::spawn(async move {
+        let _ = media::collect_orphans(&profile).await;
+    });
     Ok(true)
 }
 
@@ -52,7 +58,10 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![window::desktop_bootstrap])
+        .invoke_handler(tauri::generate_handler![
+            window::desktop_bootstrap,
+            window::open_video
+        ])
         .setup(|app| {
             let root = app.path().app_local_data_dir()?;
             let handle = app.handle().clone();

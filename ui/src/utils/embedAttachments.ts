@@ -3,6 +3,8 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { api, ApiError } from "@/api/client";
 import { defaultI18n } from "@/i18n/i18n";
 import { localTransport } from "@/utils/transport-readiness";
+import { downloadBlob } from "@/utils/download";
+import { desktopDownloadName, openDesktopVideo } from "@/desktop/attachments";
 
 /**
  * Body-embedded attachments (Jira-style paste, TASK-48): files pasted into
@@ -25,6 +27,13 @@ export function attachmentIdFromUrl(
   url: string | null | undefined,
 ): string | null {
   if (!url) return null;
+  // A local document may only name an attachment by its canonical API URL.
+  if (localTransport)
+    return (
+      /^\/api\/v1\/attachments\/([A-Za-z0-9_-]{1,128})\/content$/u.exec(
+        url,
+      )?.[1] ?? null
+    );
   const match = url.match(/\/attachments\/([A-Za-z0-9-]+)\/content/);
   return match ? (match[1] ?? null) : null;
 }
@@ -73,12 +82,23 @@ export function attachmentMarkdown(
  * media sits on its own block — text, image, video, text keep their order
  * (the "structure" the paste must preserve).
  */
-export function embedMarkdown(file: File, attachmentId: string): string {
-  return `\n\n${attachmentMarkdown({
-    id: attachmentId,
-    fileName: file.name,
-    mimeType: file.type,
-  })}\n\n`;
+export function embedMarkdown(
+  file: File,
+  attachment: string | AttachmentMarkdownSource,
+): string {
+  // Desktop returns the inspected media type and a matching display name.
+  const uploaded =
+    typeof attachment === "string"
+      ? {
+          id: attachment,
+          fileName: "attachment.bin",
+          mimeType: "application/octet-stream",
+        }
+      : attachment;
+  const source = localTransport
+    ? uploaded
+    : { id: uploaded.id, fileName: file.name, mimeType: file.type };
+  return `\n\n${attachmentMarkdown(source)}\n\n`;
 }
 
 /**
@@ -158,21 +178,28 @@ const blobUrlOwners = new Map<string, string>();
  */
 const PREVIEW_CACHE_MAX = 100;
 
+export function releaseAttachmentPreview(id: string): void {
+  const pending = previewCache.get(id);
+  previewCache.delete(id);
+  void pending
+    ?.then((url) => {
+      if (url.startsWith("blob:")) {
+        URL.revokeObjectURL(url);
+        blobUrlOwners.delete(url);
+      }
+    })
+    .catch(() => undefined);
+}
+
+export function clearAttachmentPreviews(): void {
+  for (const id of previewCache.keys()) releaseAttachmentPreview(id);
+}
+
 function evictPreviews(): void {
   while (previewCache.size > PREVIEW_CACHE_MAX) {
     const oldest = previewCache.keys().next();
     if (oldest.done) return;
-    const id = oldest.value;
-    const pending = previewCache.get(id);
-    previewCache.delete(id);
-    void pending
-      ?.then((url) => {
-        if (url.startsWith("blob:")) {
-          URL.revokeObjectURL(url);
-          blobUrlOwners.delete(url);
-        }
-      })
-      .catch(() => undefined);
+    releaseAttachmentPreview(oldest.value);
   }
 }
 
@@ -186,8 +213,7 @@ function cachePreview(id: string, promise: Promise<string>): void {
 
 export function attachmentImagePreviewHandler(src: string): Promise<string> {
   const id = attachmentIdFromUrl(src);
-  if (!id) return Promise.resolve(src);
-  if (localTransport) return Promise.resolve(imageUnavailableUrl());
+  if (!id) return Promise.resolve(localTransport ? imageUnavailableUrl() : src);
   const cached = previewCache.get(id);
   if (cached) {
     cachePreview(id, cached);
@@ -196,6 +222,12 @@ export function attachmentImagePreviewHandler(src: string): Promise<string> {
   const pending = api
     .fetchAttachment(id)
     .then((blob) => {
+      if (
+        localTransport &&
+        !SAFE_TOP_LEVEL_IMAGE_TYPES.has(blob.type) &&
+        !blob.type.startsWith("audio/")
+      )
+        return imageUnavailableUrl();
       const url = URL.createObjectURL(blob);
       blobUrlOwners.set(url, id);
       return url;
@@ -228,7 +260,7 @@ export async function attachmentPosterPreviewHandler(
   src: string,
 ): Promise<string | null> {
   const id = attachmentIdFromUrl(src);
-  if (!id) return null;
+  if (localTransport || !id) return null;
   try {
     const blob = await api.fetchAttachmentDerivative(id, "poster");
     if (blob.size === 0) return null;
@@ -376,11 +408,13 @@ function embeddedImageSrc(img: HTMLImageElement): {
     src: api
       .fetchAttachment(id)
       .then((blob) => {
+        if (localTransport && !SAFE_TOP_LEVEL_IMAGE_TYPES.has(blob.type))
+          return imageUnavailableUrl();
         const url = URL.createObjectURL(blob);
         blobUrlOwners.set(url, id);
         return url;
       })
-      .catch(() => src),
+      .catch(() => (localTransport ? imageUnavailableUrl() : src)),
     owned: true,
   };
 }
@@ -393,7 +427,6 @@ function embeddedImageSrc(img: HTMLImageElement): {
 export function handleAttachmentImageOpen(
   event: ReactMouseEvent | MouseEvent,
 ): void {
-  if (localTransport) return;
   const target = event.target as HTMLElement | null;
   const img = target?.closest?.("img");
   if (!img) return;
@@ -426,18 +459,42 @@ const SAFE_TOP_LEVEL_IMAGE_TYPES = new Set([
   "image/bmp",
 ]);
 
-/**
- * Open or download one attachment blob: raster images render in a new tab,
- * other files (SVG included) are saved under their link text. Used by the
- * click delegation below.
- */
+async function attachmentFile(id: string, fallbackName: string) {
+  if (localTransport) {
+    const { blob, disposition } = await api.fetchAttachmentWithDisposition(id);
+    return { blob, fileName: desktopDownloadName(disposition) };
+  }
+  return { blob: await api.fetchAttachment(id), fileName: fallbackName };
+}
+
+export async function downloadAttachment(attachment: AttachmentMarkdownSource) {
+  const { blob, fileName } = await attachmentFile(
+    attachment.id,
+    attachment.fileName,
+  );
+  downloadBlob(fileName, blob);
+}
+
+/** Preview media or save the authenticated file from a Markdown link. */
 export async function openAttachmentBlob(
   attachmentId: string,
   fallbackName: string,
 ): Promise<void> {
-  const blob = await api.fetchAttachment(attachmentId);
-  const url = URL.createObjectURL(blob);
+  const { blob, fileName } = await attachmentFile(attachmentId, fallbackName);
   const type = blob.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (localTransport) {
+    if (type.startsWith("video/")) return openDesktopVideo(attachmentId);
+    if (SAFE_TOP_LEVEL_IMAGE_TYPES.has(type)) {
+      openImageLightbox(URL.createObjectURL(blob), {
+        revokeOnClose: true,
+        alt: fallbackName,
+      });
+    } else {
+      downloadBlob(fileName, blob);
+    }
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   if (SAFE_TOP_LEVEL_IMAGE_TYPES.has(type)) {
     window.open(url, "_blank", "noopener,noreferrer");
     return;
@@ -466,6 +523,5 @@ export function handleAttachmentLinkClick(
   if (!id) return;
   event.preventDefault();
   event.stopPropagation();
-  if (localTransport) return;
   void openAttachmentBlob(id, anchor.textContent ?? "").catch(() => undefined);
 }

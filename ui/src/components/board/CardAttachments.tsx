@@ -37,8 +37,17 @@ import { cn } from "@/lib/utils";
 import { formatDateOnly, useI18n, type MessageKey } from "@/i18n";
 import { useAuth } from "@/auth/AuthContext";
 import { useBoardLive, useBoardMember } from "@/store/board-live";
-import { downloadBlob } from "@/utils/download";
-import { attachmentContentUrl } from "@/utils/embedAttachments";
+import {
+  attachmentContentUrl,
+  downloadAttachment,
+  openAttachmentBlob,
+  releaseAttachmentPreview,
+} from "@/utils/embedAttachments";
+import { localTransport } from "@/utils/transport-readiness";
+import {
+  notifyAttachmentChange,
+  openDesktopVideo,
+} from "@/desktop/attachments";
 
 /** Total attachments counted across all sizes for a compact badge. */
 function formatSize(bytes: number): string {
@@ -434,6 +443,8 @@ export function CardAttachments({
 
   const refreshNewest = useCallback(async () => {
     if (!serverMode) return;
+    // Both initial and focus reads share the same generation guard.
+    if (localTransport) return load();
     try {
       const [nextItems, nextDetached] = await Promise.all([
         api.listAttachments(cardId),
@@ -446,7 +457,21 @@ export function CardAttachments({
     } catch {
       /* best effort: the next open or frame retries */
     }
-  }, [cardId, serverMode]);
+  }, [cardId, load, serverMode]);
+
+  useEffect(() => {
+    if (!localTransport || !serverMode) return;
+    const refresh = () => void refreshNewest();
+    const visible = () => {
+      if (!document.hidden) refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [refreshNewest, serverMode]);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -477,6 +502,8 @@ export function CardAttachments({
   }, [activity, boardId, cardId, serverMode, refreshNewest]);
 
   const canWrite = serverMode && !readOnly;
+  const listedCount =
+    items.length + (localTransport ? detachedItems.length : 0);
   const atCap =
     (totalCount ?? items.length + detachedItems.length) >=
     LIMITS.attachmentsPerCard;
@@ -487,8 +514,11 @@ export function CardAttachments({
     setUploading(true);
     try {
       const created = await api.uploadAttachment(cardId, file);
-      setItems((prev) => [created, ...prev]);
+      setItems((prev) =>
+        prev.some((item) => item.id === created.id) ? prev : [created, ...prev],
+      );
       setTotalCount((prev) => (prev === null ? prev : prev + 1));
+      notifyAttachmentChange(activity, boardId, cardId, "attachment_added");
     } catch (error) {
       if (uploadQuota.report(error, uploadButtonRef.current)) return;
       if (
@@ -523,12 +553,33 @@ export function CardAttachments({
 
   const onDownload = async (attachment: AttachmentDto) => {
     try {
-      const blob = await api.fetchAttachment(attachment.id);
-      // Delayed revoke so the download is not cancelled (TASK-106).
-      downloadBlob(attachment.fileName, blob);
+      await downloadAttachment(attachment);
     } catch {
       toast.error(t("card.attachments.downloadError"));
     }
+  };
+
+  const onOpen = async (attachment: AttachmentDto) => {
+    if (localTransport && attachment.mimeType.startsWith("video/")) {
+      try {
+        await openDesktopVideo(attachment.id);
+      } catch {
+        toast.error(t("desktop.openVideoError"));
+      }
+      return;
+    }
+    if (attachment.mimeType.startsWith("image/")) {
+      if (onOpenAttachment) return onOpenAttachment(attachment);
+      if (localTransport) {
+        try {
+          await openAttachmentBlob(attachment.id, attachment.fileName);
+        } catch {
+          toast.error(t("card.attachments.previewNetwork"));
+        }
+        return;
+      }
+    }
+    await onDownload(attachment);
   };
 
   /**
@@ -540,10 +591,11 @@ export function CardAttachments({
   const onCopyUrl = async (attachment: AttachmentDto) => {
     try {
       if (!navigator.clipboard) throw new Error("clipboard unavailable");
-      const url = new URL(
-        attachmentContentUrl(attachment.id),
-        window.location.origin,
-      ).href;
+      const path = attachmentContentUrl(attachment.id);
+      // The WebView origin does not serve the attachment API.
+      const url = localTransport
+        ? path
+        : new URL(path, window.location.origin).href;
       await navigator.clipboard.writeText(url);
       setCopiedId(attachment.id);
       if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
@@ -671,20 +723,32 @@ export function CardAttachments({
 
   const onConfirmDelete = async () => {
     const target = pendingDelete;
+    const unusedOnly = Boolean(localTransport && pendingDeleteDetached);
     const focusTarget = pendingDeleteFocusRef.current;
     pendingDeleteFocusRef.current = null;
     setPendingDelete(null);
     setPendingDeleteDetached(false);
     if (!target) return;
     try {
-      await api.deleteAttachment(target.id);
+      // Another writer may have linked a previously unused file while this
+      // confirmation was open. Never retry a guarded removal as a normal one.
+      if (unusedOnly) await api.deleteUnusedAttachment(target.id);
+      else await api.deleteAttachment(target.id);
+      if (localTransport) releaseAttachmentPreview(target.id);
       setItems((prev) => prev.filter((item) => item.id !== target.id));
       setDetachedItems((prev) => prev.filter((item) => item.id !== target.id));
       setTotalCount((prev) => (prev === null ? prev : Math.max(0, prev - 1)));
+      notifyAttachmentChange(activity, boardId, cardId, "attachment_deleted");
       if (focusTarget !== null) {
         focusAfterBinChange(focusTarget);
       }
-    } catch {
+    } catch (error) {
+      if (unusedOnly && error instanceof ApiError && error.status === 409) {
+        toast.info(t("desktop.attachmentInUse"));
+        await refreshNewest();
+        if (focusTarget && aliveRef.current) focusAfterBinChange(focusTarget);
+        return;
+      }
       toast.error(t("card.attachments.deleteError"));
       // The row is still mounted after a failed DELETE; return keyboard focus
       // to the control that opened the confirmation instead of <body>.
@@ -704,7 +768,7 @@ export function CardAttachments({
     <CollapsibleSection
       title={t("card.attachments.title")}
       testId="card-attachments-toggle"
-      badge={items.length > 0 ? items.length : undefined}
+      badge={listedCount > 0 ? listedCount : undefined}
       contentClassName="mt-1.5 space-y-1.5"
     >
       {/* Live data always wins: an SSE-added row must not be hidden by the
@@ -716,14 +780,14 @@ export function CardAttachments({
         >
           <CardSectionSkeleton kind="attachments" rows={2} />
         </SkeletonRegion>
-      ) : items.length === 0 ? (
+      ) : listedCount === 0 ? (
         <p
           className="px-0.5 text-ui-body text-muted-foreground"
           data-testid="card-attachments-empty"
         >
           {t("card.attachments.empty")}
         </p>
-      ) : (
+      ) : items.length === 0 ? null : (
         <ul
           ref={listRef}
           className="space-y-1"
@@ -750,17 +814,17 @@ export function CardAttachments({
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  title={attachment.fileName}
-                  data-testid="card-attachment-open"
-                  onClick={() =>
-                    onOpenAttachment && attachment.mimeType.startsWith("image/")
-                      ? onOpenAttachment(attachment)
-                      : void onDownload(attachment)
+                  title={
+                    localTransport && attachment.mimeType.startsWith("video/")
+                      ? t("desktop.openVideo")
+                      : attachment.fileName
                   }
+                  data-testid="card-attachment-open"
+                  onClick={() => void onOpen(attachment)}
                 >
                   {attachment.fileName}
                 </button>
-                {attachment.transcodeStatus === "pending" ? (
+                {!localTransport && attachment.transcodeStatus === "pending" ? (
                   <span
                     className="flex shrink-0 items-center gap-1 text-ui-meta text-muted-foreground"
                     data-testid="card-attachment-encoding"
@@ -812,21 +876,35 @@ export function CardAttachments({
           data-testid="card-detached-attachments"
         >
           <summary className="min-h-11 cursor-pointer py-3">
-            {t("card.attachments.removedFromDescription", {
-              count: detachedItems.length,
-            })}
+            {localTransport
+              ? t("desktop.unusedAttachments", { amount: detachedItems.length })
+              : t("card.attachments.removedFromDescription", {
+                  count: detachedItems.length,
+                })}
           </summary>
           <p className="mt-1">
-            {t(
-              readOnly
-                ? "card.attachments.removedHelpReadOnly"
-                : "card.attachments.removedHelp",
-            )}
+            {localTransport
+              ? t(
+                  readOnly
+                    ? "desktop.unusedAttachmentsReadOnly"
+                    : "desktop.unusedAttachmentsHelp",
+                  { max: LIMITS.attachmentsPerCard },
+                )
+              : t(
+                  readOnly
+                    ? "card.attachments.removedHelpReadOnly"
+                    : "card.attachments.removedHelp",
+                )}
           </p>
           <ul ref={detachedListRef} className="space-y-1">
             {detachedItems.map((attachment) => {
+              // Only description uploads have a detached state to restore.
+              const inline =
+                localTransport &&
+                "isInline" in attachment &&
+                attachment.isInline === true;
               const canRestore =
-                canWrite && onRestoreToDescription !== undefined;
+                !inline && canWrite && onRestoreToDescription !== undefined;
               const canDelete =
                 !readOnly &&
                 (user?.id === attachment.uploadedById || me?.role === "ADMIN");
@@ -840,13 +918,30 @@ export function CardAttachments({
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <AttachmentPreview attachment={attachment} />
                     <div className="min-w-0 flex-1">
-                      <span
-                        className="line-clamp-2 break-words"
-                        title={attachment.fileName}
-                        data-testid="card-detached-file-name"
-                      >
-                        {attachment.fileName}
-                      </span>
+                      {localTransport &&
+                      /^(image|video)\//u.test(attachment.mimeType) ? (
+                        <button
+                          type="button"
+                          className="line-clamp-2 break-words rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title={
+                            attachment.mimeType.startsWith("video/")
+                              ? t("desktop.openVideo")
+                              : attachment.fileName
+                          }
+                          data-testid="card-detached-file-name"
+                          onClick={() => void onOpen(attachment)}
+                        >
+                          {attachment.fileName}
+                        </button>
+                      ) : (
+                        <span
+                          className="line-clamp-2 break-words"
+                          title={attachment.fileName}
+                          data-testid="card-detached-file-name"
+                        >
+                          {attachment.fileName}
+                        </span>
+                      )}
                       <span className="block text-ui-meta tabular-nums">
                         {formatSize(attachment.sizeBytes)} ·{" "}
                         {formatDateOnly(attachment.createdAt, lang)}
@@ -981,9 +1076,13 @@ export function CardAttachments({
         description={
           pendingDelete
             ? `${pendingDelete.fileName} — ${t(
-                pendingDeleteDetached
-                  ? "card.attachments.deleteDetachedWarning"
-                  : "card.attachments.deleteWarning",
+                localTransport
+                  ? pendingDeleteDetached
+                    ? "desktop.unusedDeleteDescription"
+                    : "desktop.attachmentDeleteDescription"
+                  : pendingDeleteDetached
+                    ? "card.attachments.deleteDetachedWarning"
+                    : "card.attachments.deleteWarning",
               )}`
             : undefined
         }

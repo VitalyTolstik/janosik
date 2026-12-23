@@ -1,7 +1,7 @@
 //! The lifetime of the open profile owns the process-wide writer lock.
 
 pub mod backup;
-mod storage;
+pub(crate) mod storage;
 #[cfg(test)]
 mod tests;
 
