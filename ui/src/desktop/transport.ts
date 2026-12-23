@@ -162,6 +162,14 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
     return mark !== null && validId(mark[1]);
   }
   if (method !== "GET") return false;
+  if (path === "/api/v1/users/me/events") return !hasQuery;
+  if (/^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/events$/u.test(path)) {
+    const stream =
+      /^\?since=(0|[1-9]\d{0,15})&client=[A-Za-z0-9_-]{1,128}&presence=0$/u.exec(
+        url.search,
+      );
+    return stream !== null && Number.isSafeInteger(Number(stream[1]));
+  }
   if (path === "/api/v1/users/me/notifications")
     return validPage(url.searchParams, "notifications");
   const revisions =

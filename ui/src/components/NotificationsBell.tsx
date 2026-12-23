@@ -21,7 +21,7 @@ import {
   applyInvitationCreated,
   applyInvitationResolved,
 } from "@/utils/inbox-live";
-import { onInboxRefresh, onInboxSummary } from "@/utils/inbox-summary-events";
+import { onInboxSummary } from "@/utils/inbox-summary-events";
 import { onInvitationsChanged } from "@/utils/invitations-events";
 
 /**
@@ -279,13 +279,8 @@ export function NotificationsBell() {
   usePersonalEvents(
     handlePersonalEvent,
     inboxPageOpen ? undefined : refresh,
-    !localTransport && isApiEnabled() && user !== null,
+    isApiEnabled() && user !== null,
   );
-
-  useEffect(() => {
-    if (!localTransport || inboxPageOpen || user === null) return;
-    return onInboxRefresh(loadCounts);
-  }, [inboxPageOpen, loadCounts, user]);
 
   useEffect(() => {
     if (!isApiEnabled() || user === null || inboxPageOpen) return;

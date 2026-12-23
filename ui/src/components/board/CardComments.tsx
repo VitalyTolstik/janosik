@@ -54,9 +54,7 @@ import { useBoardLive, useBoardMember } from "@/store/board-live";
 import { AgentAttribution } from "@/components/agents/AgentAttribution";
 import { userInitials, userLabel } from "@/utils/avatar";
 import { createId } from "@/utils/id";
-import { requestInboxRefresh } from "@/utils/inbox-summary-events";
 import { localTransport } from "@/utils/transport-readiness";
-import { notifyAttachmentChange } from "@/desktop/attachments";
 
 // MDXEditor rides the description's lazy boundary (TASK-19): both comment
 // components live in one on-demand module, so the dialog chunk stays lean.
@@ -215,6 +213,7 @@ export function CardComments({
   // be in flight; only the newest load may land.
   const loadSeqRef = useRef(0);
   const refreshSeqRef = useRef(0);
+  const refreshAfterFilterRef = useRef(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [refreshingPage, setRefreshingPage] = useState<number | null>(null);
   const canCompose =
@@ -603,7 +602,12 @@ export function CardComments({
       // the kind the visible thread was actually loaded with.
       const kind = loadedKindRef.current;
       const generation = deletionGenerationRef.current;
-      if (localTransport && filtering) return;
+      if (localTransport && filtering) {
+        // The outstanding page may predate a commit or a reconnect. Read the
+        // winning chip once it settles, including a failed switch back to All.
+        refreshAfterFilterRef.current = true;
+        return;
+      }
       const refresh = localTransport
         ? ++refreshSeqRef.current
         : refreshSeqRef.current;
@@ -626,7 +630,14 @@ export function CardComments({
           );
           setThread((thread) => ({
             ...clean,
-            items: [...thread.items.filter(isPendingComment), ...visible],
+            items: [
+              ...thread.items.filter(
+                (item) =>
+                  isPendingComment(item) &&
+                  !visible.some((saved) => saved.id === item.id),
+              ),
+              ...visible,
+            ],
           }));
           setPendingDelete(
             (comment) =>
@@ -673,6 +684,12 @@ export function CardComments({
     },
     [cardId, filtering, markUnavailable, scrubItems, scrubPage, serverMode],
   );
+
+  useEffect(() => {
+    if (filtering || !refreshAfterFilterRef.current) return;
+    refreshAfterFilterRef.current = false;
+    if (status !== "unavailable") void refreshNewest();
+  }, [filtering, refreshNewest, status]);
 
   // An edit is not in the frame body either: re-read the loaded pages until
   // the edited row is found and replace matching rows in place, keeping the
@@ -828,15 +845,21 @@ export function CardComments({
     const onVisibility = () => {
       if (!document.hidden) recheck();
     };
+    const off = localTransport
+      ? activity.onRecovery((id) => {
+          if (id === boardId) recheck();
+        })
+      : undefined;
     window.addEventListener("focus", recheck);
-    window.addEventListener("online", recheck);
+    if (!localTransport) window.addEventListener("online", recheck);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      off?.();
       window.removeEventListener("focus", recheck);
       window.removeEventListener("online", recheck);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refreshNewest, serverMode]);
+  }, [activity, boardId, refreshNewest, serverMode]);
 
   const trimmed = draft.trim();
   const canSend =
@@ -854,26 +877,6 @@ export function CardComments({
     void loadFirst(requestedKindRef.current);
   };
 
-  // Until desktop has a live stream, publish only confirmed mutations.
-  // This invalidates a deleted comment's cached history text as well.
-  const notifyLocal = (
-    kind: "comment_added" | "comment_updated" | "comment_deleted",
-    commentId: string,
-  ) => {
-    if (!localTransport) return;
-    activity.publish({
-      type: "activity",
-      id: createId(),
-      boardId,
-      cardId,
-      commentId,
-      kind,
-      actorId: user?.id,
-      at: Date.now(),
-    });
-    requestInboxRefresh();
-  };
-
   const handleSend = async () => {
     if (!canSend || user === null) return;
     const commandId = localTransport
@@ -883,7 +886,9 @@ export function CardComments({
     if (finishSend === null) return;
     sendQuota.reset();
     const text = trimmed;
-    const tempId = `pending-${createId()}`;
+    // Desktop uses the command id as the persisted id. A live read can
+    // confirm the row before the POST returns, even if its response is lost.
+    const tempId = commandId ?? `pending-${createId()}`;
     const sentKind = kind;
     const optimistic: ThreadComment = {
       [PENDING]: true,
@@ -898,24 +903,34 @@ export function CardComments({
       agentName: null,
       createdAt: Date.now(),
     };
-    setThread((current) => ({
-      ...current,
-      items: [optimistic, ...current.items],
-    }));
+    setThread((current) =>
+      commandId && current.items.some((comment) => comment.id === commandId)
+        ? current
+        : { ...current, items: [optimistic, ...current.items] },
+    );
     try {
       const saved = await api.createComment(cardId, text, commandId, sentKind);
       finishSend(true);
-      notifyLocal("comment_added", saved.id);
-      setThread((current) => ({
-        ...current,
-        items: [
-          saved,
-          ...current.items.filter(
-            (comment) => comment.id !== tempId && comment.id !== saved.id,
-          ),
-        ],
-        total: undefined,
-      }));
+      if (localTransport && deletedIdsRef.current.has(saved.id)) return;
+      setThread((current) => {
+        if (
+          commandId === saved.id &&
+          current.items.some(
+            (comment) => comment.id === saved.id && !isPendingComment(comment),
+          )
+        )
+          return current;
+        return {
+          ...current,
+          items: [
+            saved,
+            ...current.items.filter(
+              (comment) => comment.id !== tempId && comment.id !== saved.id,
+            ),
+          ],
+          total: undefined,
+        };
+      });
       const activeKind = loadedKindRef.current;
       // The unfiltered tab count cannot be derived from a filtered thread.
       if (activeKind !== undefined) adjustUnfilteredCount(1);
@@ -940,7 +955,9 @@ export function CardComments({
       finishSend(false);
       setThread((current) => ({
         ...current,
-        items: current.items.filter((comment) => comment.id !== tempId),
+        items: current.items.filter(
+          (comment) => comment.id !== tempId || !isPendingComment(comment),
+        ),
       }));
       if (
         !sendQuota.report(
@@ -989,13 +1006,11 @@ export function CardComments({
     }
     try {
       await api.deleteComment(comment.id);
-      notifyLocal("comment_deleted", comment.id);
       if (loadedKindRef.current !== undefined) adjustUnfilteredCount(-1);
       if (!localTransport && (nextCursor !== null || total !== undefined))
         void refreshNewest();
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
-        notifyLocal("comment_deleted", comment.id);
         // The server already deleted it elsewhere: keep the optimistic
         // removal and repair the exact count instead of resurrecting the row.
         if (loadedKindRef.current !== undefined) adjustUnfilteredCount(-1);
@@ -1186,13 +1201,6 @@ export function CardComments({
             onCancel={() => {
               sendQuota.reset();
               composer.discard();
-              if (draft.includes("/attachments/"))
-                notifyAttachmentChange(
-                  activity,
-                  boardId,
-                  cardId,
-                  "attachment_updated",
-                );
             }}
           />
           {sendQuota.alert}
@@ -1286,7 +1294,6 @@ export function CardComments({
                 setPendingDelete(comment);
               }}
               onUpdated={(saved) => {
-                notifyLocal("comment_updated", saved.id);
                 const activeKind = loadedKindRef.current;
                 if (activeKind !== undefined && saved.kind !== activeKind) {
                   // The row no longer belongs to the visible chip.
@@ -1694,7 +1701,6 @@ function CommentRow({
   const toast = useToast();
   const openProfile = useOpenProfile();
   const member = useBoardMember(boardId, comment.authorId);
-  const { activity } = useBoardLive();
   const own = currentUserId !== undefined && comment.authorId === currentUserId;
   const pending = isPendingComment(comment);
   // The DTO carries the author's display identity (TASK-177.2): once that
@@ -1766,8 +1772,6 @@ function CommentRow({
 
   const cancelEdit = () => {
     if (saving) return;
-    if (draft.includes("/attachments/"))
-      notifyAttachmentChange(activity, boardId, cardId, "attachment_updated");
     editQuota.reset();
     setEditing(false);
     setDraft(comment.text);

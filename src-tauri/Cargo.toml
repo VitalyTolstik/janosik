@@ -8,6 +8,13 @@ edition = "2021"
 rust-version = "1.96"
 publish = false
 
+[features]
+webview-smoke = ["tauri/custom-protocol"]
+
+[[example]]
+name = "webview"
+required-features = ["webview-smoke"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

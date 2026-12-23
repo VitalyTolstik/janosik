@@ -1296,12 +1296,24 @@ export class ApiClient {
     const params = new URLSearchParams();
     if (opts.limit !== undefined) params.set("limit", String(opts.limit));
     const query = params.toString();
-    return this.request<BoardReadSummaryDto>(
-      `/boards/${encodeURIComponent(boardId)}/summary${query === "" ? "" : `?${query}`}`,
-      {
-        operation,
-        section: "board",
-        headers: { "X-Janosik-Read-Model": "v1" },
+    const path = `/boards/${encodeURIComponent(boardId)}/summary${query === "" ? "" : `?${query}`}`;
+    const init = {
+      operation,
+      section: "board" as const,
+      headers: { "X-Janosik-Read-Model": "v1" },
+    };
+    if (!localTransport) return this.request<BoardReadSummaryDto>(path, init);
+    return this.requestWithHeaders<BoardReadSummaryDto>(path, init).then(
+      ({ data, headers }) => {
+        const cursor = headers.get("X-Board-Seq");
+        if (
+          !Number.isSafeInteger(data.seq) ||
+          data.seq < 0 ||
+          data.seq !== data.atSeq ||
+          (cursor !== null && cursor !== String(data.seq))
+        )
+          throw new Error("Inconsistent desktop board cursor");
+        return data;
       },
     );
   }

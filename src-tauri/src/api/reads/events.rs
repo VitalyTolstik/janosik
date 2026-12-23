@@ -11,7 +11,7 @@ use super::{
 use crate::events::Target;
 use axum::{
     extract::{rejection::QueryRejection, Path, Query, State},
-    http::{header, HeaderValue},
+    http::{header, HeaderMap, HeaderValue},
     response::{IntoResponse, Response},
     routing::get,
     Extension, Json, Router,
@@ -156,6 +156,7 @@ async fn board_events(
     State(state): State<Arc<AppState>>,
     Extension(mut principal): Extension<Principal>,
     Path(board): Path<String>,
+    headers: HeaderMap,
     query: Result<Query<BoardQuery>, QueryRejection>,
 ) -> Read {
     let Ok(Query(query)) = query else {
@@ -192,15 +193,28 @@ async fn board_events(
     )
     .await?;
     snap.tx.commit().await?;
+    let resync = page.is_none();
     let mut response =
-        live::Feed::board(state, principal, subscription, board, upper, page).response();
+        live::Feed::board(state, principal, subscription, board, upper, page).response(&headers);
+    if resync {
+        response
+            .headers_mut()
+            .insert("x-delta-resync", HeaderValue::from_static("1"));
+    }
     head(&mut response, upper);
+    // Unlike the command cursor, the revision also covers comments and
+    // attachments committed between the initial summary and this subscription.
+    response.headers_mut().insert(
+        "x-janosik-aggregate-revision",
+        HeaderValue::from(snap.revision),
+    );
     Ok(response)
 }
 
 async fn personal_events(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Read {
     let Principal::Owner { user_id } = &principal else {
         return Err(WriteError::ScopeDenied);
@@ -213,5 +227,5 @@ async fn personal_events(
         .subscribe(Target::User(user_id.clone()))?;
     // Revalidate after admission to close the same check/subscribe race.
     authorize(&state, &principal, None).await?;
-    Ok(live::Feed::personal(state, principal, subscription).response())
+    Ok(live::Feed::personal(state, principal, subscription).response(&headers))
 }

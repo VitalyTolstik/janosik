@@ -58,8 +58,6 @@ const DescriptionEditor = lazy(() =>
 const MemoDescriptionEditor = memo(DescriptionEditor);
 import { formatDate, useHour12, useI18n } from "@/i18n";
 import { localTransport } from "@/utils/transport-readiness";
-import { notifyAttachmentChange } from "@/desktop/attachments";
-import { useBoardLive } from "@/store/board-live";
 import { useToast } from "@/components/Toast";
 import { LimitCounter } from "@/components/ui/limit-counter";
 import { showRemaining } from "@/utils/limit-format";
@@ -239,7 +237,6 @@ function CardEditor({
     loadCardDetail,
   } = useBoard();
   const { role } = useBoardAccess();
-  const { activity } = useBoardLive();
   const { user } = useAuth();
   // The conflict-draft key is board-scoped (TASK-147 follow-up). `board` is
   // optional in the store; an empty id only happens before a board loads,
@@ -662,8 +659,6 @@ function CardEditor({
   );
   /** Conflict notice: drop my draft and show the stored description. */
   const reloadDescription = () => {
-    if (cardId)
-      notifyAttachmentChange(activity, boardId, cardId, "attachment_updated");
     descriptionDraftRef.current = null;
     setDescriptionQuota(undefined);
     if (cardId) conflictedDrafts.delete(draftKey(cardId));
@@ -714,12 +709,6 @@ function CardEditor({
           const attachment = await api.uploadAttachment(card.id, file, {
             description: true,
           });
-          notifyAttachmentChange(
-            activity,
-            boardId,
-            card.id,
-            "attachment_added",
-          );
           if (
             editor !== descriptionEditorRef.current ||
             liveCardIdRef.current !== card.id

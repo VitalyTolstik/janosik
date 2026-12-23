@@ -4,6 +4,9 @@ mod events;
 mod media;
 pub mod policy;
 pub mod profile;
+#[cfg(feature = "webview-smoke")]
+#[doc(hidden)]
+pub mod webview_smoke;
 mod window;
 
 use tauri::Manager;

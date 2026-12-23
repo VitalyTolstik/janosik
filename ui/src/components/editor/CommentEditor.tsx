@@ -20,8 +20,7 @@ import { api, ApiError } from "@/api/client";
 import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { MentionPicker } from "@/components/board/MentionPicker";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
-import { useBoardLive, useBoardMembersList } from "@/store/board-live";
-import { notifyAttachmentChange } from "@/desktop/attachments";
+import { useBoardMembersList } from "@/store/board-live";
 import { localTransport } from "@/utils/transport-readiness";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
 import { normalizePrivateReferenceMarkdown } from "@/utils/clipboard";
@@ -168,7 +167,6 @@ export const CommentComposerEditor = forwardRef<
   const methodsRef = useRef<MDXEditorMethods | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const members = useBoardMembersList(boardId);
-  const { activity } = useBoardLive();
   const mentionListId = useId();
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionActiveId, setMentionActiveId] = useState<string | null>(null);
@@ -299,7 +297,6 @@ export const CommentComposerEditor = forwardRef<
           const attachment = await api.uploadAttachment(cardId, file, {
             inline: true,
           });
-          notifyAttachmentChange(activity, boardId, cardId, "attachment_added");
           methodsRef.current?.insertMarkdown(embedMarkdown(file, attachment));
         } catch (error) {
           if (pasteQuota.report(error)) return;

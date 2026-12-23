@@ -16,6 +16,7 @@ import type {
   RunSseEvent,
 } from "@janosik/shared";
 import { ApiError, api, apiBaseUrl } from "@/api/client";
+import { localTransport } from "@/utils/transport-readiness";
 
 /**
  * Board realtime over SSE, loaded lazily (TASK-30).
@@ -36,26 +37,26 @@ import { ApiError, api, apiBaseUrl } from "@/api/client";
 /** Parse a `text/event-stream` body into typed events. */
 export async function* parseEventStream<T = BoardSseEvent>(
   stream: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
 ): AsyncGenerator<T> {
   const reader = stream.getReader();
+  // Some WebViews keep a pending read alive after aborting fetch.
+  const cancel = () => void reader.cancel().catch(() => undefined);
+  signal?.addEventListener("abort", cancel, { once: true });
   const decoder = new TextDecoder();
   let buffer = "";
   try {
-    for (;;) {
+    while (!signal?.aborted) {
       const { done, value } = await reader.read();
       if (done) return;
       buffer += decoder.decode(value, { stream: true });
-      // A frame is a small JSON object; a peer that streams megabytes without
-      // a separator must not grow the client's memory (or the regex cost)
-      // without bound. Throwing forces a reconnect instead (TASK-147
-      // follow-up).
-      if (buffer.length > MAX_EVENT_BUFFER_BYTES) {
-        throw new Error("SSE frame exceeded the buffer limit");
-      }
-      for (;;) {
+      while (!signal?.aborted) {
         // Accept both `\n\n` and a proxy's `\r\n\r\n` (A10): SSE frames may
         // legally end either way.
         const match = /\r?\n\r?\n/.exec(buffer);
+        // A single read can contain many complete catch-up events.
+        if ((match?.index ?? buffer.length) > MAX_EVENT_BUFFER_BYTES)
+          throw new Error("SSE frame exceeded the buffer limit");
         if (match === null) break;
         const block = buffer.slice(0, match.index);
         buffer = buffer.slice(match.index + match[0].length);
@@ -67,7 +68,8 @@ export async function* parseEventStream<T = BoardSseEvent>(
     interrupted(stream, cause);
     throw cause;
   } finally {
-    void reader.cancel().catch(() => undefined);
+    signal?.removeEventListener("abort", cancel);
+    cancel();
   }
 }
 
@@ -136,7 +138,7 @@ export class BoardRealtime {
   private boardId: string | null = null;
   private controller: AbortController | null = null;
   private attempt = 0;
-  private stopped = true;
+  private operation: object | null = null;
   private wake: (() => void) | null = null;
   /** `reconnect()` asks the loop to skip its backoff once. */
   private skipBackoff = false;
@@ -147,13 +149,13 @@ export class BoardRealtime {
 
   /** Follow a board (no-op when it is already the one being followed). */
   watch(boardId: string): void {
-    if (this.boardId === boardId && !this.stopped) return;
+    if (this.boardId === boardId && this.operation) return;
     this.stop();
     this.boardId = boardId;
-    this.stopped = false;
+    this.operation = {};
     this.skipBackoff = false;
     this.clientIdRetries = 0;
-    void this.run(boardId);
+    void this.run(boardId, this.operation);
   }
 
   /**
@@ -180,16 +182,16 @@ export class BoardRealtime {
 
   /** Drop the connection and refuse to reconnect until `watch`. */
   stop(): void {
-    this.stopped = true;
+    this.operation = null;
     this.controller?.abort();
     this.controller = null;
     this.wake?.();
     this.wake = null;
   }
 
-  private async run(boardId: string): Promise<void> {
-    const operation = {};
-    while (!this.stopped && this.boardId === boardId) {
+  private async run(boardId: string, operation: object): Promise<void> {
+    // A -> B -> A can reuse the board id before the first fetch settles.
+    while (this.operation === operation) {
       const controller = new AbortController();
       this.controller = controller;
       let connected = false;
@@ -200,6 +202,10 @@ export class BoardRealtime {
           controller.signal,
           operation,
         );
+        if (controller.signal.aborted) {
+          void stream.cancel().catch(() => undefined);
+          throw controller.signal.reason;
+        }
         this.attempt = 0;
         this.skipBackoff = false;
         this.clientIdRetries = 0;
@@ -219,9 +225,12 @@ export class BoardRealtime {
           Math.min(stallMs, 15_000),
         );
         try {
-          for await (const event of parseEventStream(stream)) {
+          for await (const event of parseEventStream(
+            stream,
+            controller.signal,
+          )) {
             lastFrameAt = Date.now();
-            if (this.stopped || this.boardId !== boardId) return;
+            if (this.operation !== operation) return;
             this.options.onEvent(event);
           }
           // Clean end (server restart, proxy timeout): reconnect at once.
@@ -229,7 +238,7 @@ export class BoardRealtime {
           clearInterval(watchdog);
         }
       } catch (error) {
-        if (this.stopped || this.boardId !== boardId) return;
+        if (this.operation !== operation) return;
         // A taken tab id is recoverable: mint a fresh one and rejoin, rather
         // than surfacing it as a fatal access error (TASK-147 follow-up).
         if (error instanceof ApiError && error.code === "client_id_taken") {
@@ -246,9 +255,15 @@ export class BoardRealtime {
           return;
         }
       } finally {
-        if (connected) this.options.onDisconnected?.(boardId);
+        if (
+          connected &&
+          (this.operation === operation ||
+            this.boardId !== boardId ||
+            !this.operation)
+        )
+          this.options.onDisconnected?.(boardId);
       }
-      if (this.stopped || this.boardId !== boardId) return;
+      if (this.operation !== operation) return;
       if (this.skipBackoff) {
         this.skipBackoff = false;
         await this.pause(0, controller);
@@ -268,7 +283,7 @@ export class BoardRealtime {
   /** Wait `ms`, resolving early when stopped or woken by `wakeNow`. */
   private pause(ms: number, controller: AbortController): Promise<void> {
     return new Promise((resolve) => {
-      if (this.stopped) {
+      if (!this.operation) {
         resolve();
         return;
       }
@@ -310,6 +325,7 @@ export async function pingPresence(
   boardId: string,
   clientId: string,
 ): Promise<number> {
+  if (localTransport) return 204;
   const operation = {};
   const send = (): Promise<Response> => {
     const token = api.getAccessToken();
@@ -346,6 +362,7 @@ export async function openBoardEvents(
   signal: AbortSignal,
   clientId: string,
   operation: object = signal,
+  onHeaders?: (headers: Headers) => void,
 ): Promise<ReadableStream<Uint8Array>> {
   let response = await requestEvents(
     boardId,
@@ -354,7 +371,7 @@ export async function openBoardEvents(
     signal,
     operation,
   );
-  if (response.status === 401) {
+  if (!localTransport && response.status === 401) {
     const restored = await api.refreshSession(operation);
     // `null` with a token present: the refresh lost to a login/register that
     // started later (see `ApiClient.sessionEpoch`) — the token is fresh.
@@ -385,6 +402,7 @@ export async function openBoardEvents(
       response.headers.get("x-request-id"),
     );
   }
+  if (!signal.aborted) onHeaders?.(response.headers);
   return response.body;
 }
 
@@ -396,14 +414,15 @@ function requestEvents(
   operation: object,
 ): Promise<Response> {
   const token = api.getAccessToken();
+  const presence = localTransport ? "&presence=0" : "";
   return clientFetch(
-    `${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/events?since=${since}&client=${encodeURIComponent(clientId)}`,
+    `${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/events?since=${since}&client=${encodeURIComponent(clientId)}${presence}`,
     {
       headers: {
         Accept: "text/event-stream",
         ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
       },
-      credentials: "include",
+      credentials: localTransport ? "omit" : "include",
       signal,
     },
     { section: "board", operation, requestType: "stream" },
@@ -466,6 +485,10 @@ export interface RealtimeHost {
     connected: boolean,
     requestId?: string,
   ) => void;
+  /** The first desktop stream can reveal changes since initial hydration. */
+  onStreamOpen?: (boardId: string, seq: number, revision: number) => boolean;
+  /** Refresh ephemeral data with no durable command log after a gap. */
+  onReconnect?: (boardId: string) => void;
   /** The stream says the board no longer exists; verify before dropping it. */
   onBoardGone?: (boardId: string) => void;
   /** A non-command activity frame — a comment (TASK-37). */
@@ -545,6 +568,13 @@ export function touchedEntityIds(touches: readonly string[]): string[] {
 /** Default idle window before a board is re-read as a snapshot (U-9). */
 export const IDLE_SNAPSHOT_MS = 5 * 60_000;
 
+function snapshotCounter(headers: Headers, key: string): number | undefined {
+  const raw = headers.get(key);
+  if (raw === null || !/^\d+$/.test(raw)) return;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
 export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   /** Highest seq this client committed itself (per board). */
   const ownSeq = new Map<string, number>();
@@ -560,6 +590,17 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
    */
   const resyncWanted = new Set<string>();
   const resyncRunning = new Set<string>();
+  // A normal reconnect subscribes first, then reads a snapshot to recover
+  // events without a seq. An explicit resync must reverse that order: the
+  // old cursor would just trigger another resync.
+  let local:
+    | {
+        next: "initial" | "retry" | "waiting" | "resume";
+        headers?: Headers;
+        retry?: ReturnType<typeof setTimeout>;
+        deferredBytes: number;
+      }
+    | undefined;
 
   const boardIdOf = (event: CommandSseEvent): string | undefined =>
     (event.action as { boardId?: string }).boardId;
@@ -613,7 +654,7 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   ): boolean => {
     const boardId = boardIdOf(event);
     if (boardId === undefined) return true;
-    if (isOwn(boardId, event)) {
+    if (isOwn(boardId, event) || (local && event.touches.length === 0)) {
       host.setBaseline(boardId, event.seq);
       return true;
     }
@@ -628,6 +669,17 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
 
   const defer = (boardId: string, event: CommandSseEvent): void => {
     const queue = deferred.get(boardId) ?? [];
+    if (local) {
+      // Replayed frames can overlap a queue held behind a pending write.
+      if ((queue.at(-1)?.seq ?? 0) >= event.seq) return;
+      local.deferredBytes += new TextEncoder().encode(
+        JSON.stringify(event),
+      ).length;
+      if (queue.length >= 512 || local.deferredBytes > 16 * 1024 * 1024) {
+        restartFromSnapshot(boardId);
+        return;
+      }
+    }
     queue.push(event);
     deferred.set(boardId, queue);
   };
@@ -641,11 +693,16 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     const queue = deferred.get(boardId);
     if (queue === undefined || queue.length === 0) return;
     deferred.delete(boardId);
+    if (local) local.deferredBytes = 0;
     for (let index = 0; index < queue.length; index += 1) {
       const event = queue[index];
       // A snapshot may have covered it in the meantime.
       if (event.seq <= host.getBaseline(boardId)) continue;
       if (!process(event, allowOutOfOrder)) {
+        if (local) {
+          restartFromSnapshot(boardId);
+          return;
+        }
         // Keep the rest (this event included) for after the snapshot.
         deferred.set(boardId, [
           ...queue.slice(index),
@@ -659,6 +716,8 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
 
   const tryResync = (boardId: string): void => {
     if (!resyncWanted.has(boardId) || resyncRunning.has(boardId)) return;
+    const watch = local;
+    if (watch && (!localTransport?.isReady() || watch.retry)) return;
     // Our own commands are in flight: their optimistic state must not be
     // replaced — `settled` retries once they are answered.
     if (host.isBusy(boardId)) return;
@@ -667,10 +726,19 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
       .refetch(boardId)
       .catch((): RefetchResult => "failed")
       .then((result) => {
+        if (watch !== local) return;
         resyncRunning.delete(boardId);
         if (result === "busy") {
           // Commands started meanwhile; `settled` asks again.
           if (!host.isBusy(boardId)) tryResync(boardId);
+          return;
+        }
+        if (watch && result !== "applied") {
+          // A failed read cannot authorize applying commands over a gap.
+          watch.retry = setTimeout(() => {
+            watch.retry = undefined;
+            tryResync(boardId);
+          }, BASE_RETRY_MS);
           return;
         }
         resyncWanted.delete(boardId);
@@ -679,6 +747,10 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
         // events are applied as they are — the best this tab can do now;
         // the next focus refetch reconciles.
         flush(boardId, result !== "applied");
+        if (watch?.next === "waiting") {
+          watch.next = "resume";
+          connection.watch(boardId);
+        }
       });
   };
 
@@ -687,7 +759,26 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     tryResync(boardId);
   };
 
+  const restartFromSnapshot = (boardId: string): void => {
+    if (local) {
+      local.next = "waiting";
+      local.deferredBytes = 0;
+      connection.stop();
+      deferred.delete(boardId);
+    }
+    requestResync(boardId);
+  };
+
   const handle = (event: BoardSseEvent): void => {
+    if (
+      local &&
+      (watching !== host.getActiveBoardId() ||
+        event.type === "presence" ||
+        event.type === "membership" ||
+        (event.type === "activity" && event.boardId !== watching) ||
+        (event.type === "command" && boardIdOf(event) !== watching))
+    )
+      return;
     // Presence is ephemeral state, not a command: no seq, no baseline, no
     // deferral. `sync` replaces the roster; `join`/`leave`/`update` mutate it
     // in place (TASK-36). Every frame carries the board's presence epoch.
@@ -751,7 +842,7 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     // only a snapshot can bring the board up to date.
     if (event.type === "resync") {
       const boardId = host.getActiveBoardId();
-      if (boardId !== undefined) requestResync(boardId);
+      if (boardId !== undefined) restartFromSnapshot(boardId);
       return;
     }
     if (event.type !== "command") return;
@@ -808,12 +899,19 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   const connection = new BoardRealtime({
     open: async (boardId, since, signal, operation) => {
       try {
+        while (localTransport && !localTransport.isReady()) {
+          await localTransport.waitForChange(signal);
+          signal.throwIfAborted();
+        }
         return await openBoardEvents(
           boardId,
-          since,
+          local ? host.getBaseline(boardId) : since,
           signal,
           clientId,
           operation,
+          (headers) => {
+            if (local) local.headers = headers;
+          },
         );
       } catch (error) {
         if (!signal.aborted) {
@@ -829,9 +927,31 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     onEvent: handle,
     onConnected: (boardId) => {
       host.onConnectionStatus?.(boardId, true);
-      startPing(boardId);
+      if (!local) {
+        startPing(boardId);
+        return;
+      }
+      const { next, headers } = local;
+      local.next = "retry";
+      local.headers = undefined;
+      // The matching resync frame will request exactly one fresh snapshot.
+      if (headers?.get("X-Delta-Resync") === "1") return;
+      let recover = next !== "initial";
+      if (next === "retry") {
+        requestResync(boardId);
+      } else if (headers) {
+        const seq = snapshotCounter(headers, "X-Board-Seq");
+        const revision = snapshotCounter(
+          headers,
+          "X-Janosik-Aggregate-Revision",
+        );
+        if (seq !== undefined && revision !== undefined)
+          recover = host.onStreamOpen?.(boardId, seq, revision) || recover;
+      }
+      if (recover) host.onReconnect?.(boardId);
     },
     onDisconnected: (boardId) => {
+      if (localTransport && watching !== boardId) return;
       // Live up to this moment: the idle clock starts now.
       host.markSynced(boardId);
       host.onConnectionStatus?.(boardId, false);
@@ -873,15 +993,35 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     // A background tab throttles timers: coming back is a fresh heartbeat.
     if (document.visibilityState === "visible") ping(pingBoard);
   };
-  window.addEventListener("online", onOnline);
-  document.addEventListener("visibilitychange", onVisible);
+  const unsubscribe = localTransport?.subscribe(() => {
+    if (watching === null) return;
+    if (!localTransport?.isReady()) {
+      // Stop reading even if the native fetch implementation ignores abort.
+      connection.reconnect();
+      return;
+    }
+    tryResync(watching);
+    connection.wakeNow();
+  });
+  if (!localTransport) {
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+  }
 
   /** The board a deferred (snapshot-first) `watch` is waiting to open. */
   let pendingWatch: string | null = null;
   /** The board this bridge currently shows presence for. */
   let watching: string | null = null;
 
-  const dropPresence = (boardId: string): void => {
+  const leave = (boardId: string): void => {
+    if (local) {
+      if (local.retry) clearTimeout(local.retry);
+      local = undefined;
+      deferred.delete(boardId);
+      resyncRunning.delete(boardId);
+      resyncWanted.delete(boardId);
+      return;
+    }
     // The roster of a board we are leaving is stale: clear it instead of
     // leaving an "everyone online" list behind (A8).
     host.applyPresence(boardId, { type: "presence", op: "sync", users: [] });
@@ -891,9 +1031,14 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   return {
     watch: (boardId) => {
       if (pendingWatch === boardId) return;
-      if (watching !== null && watching !== boardId) dropPresence(watching);
+      if (watching !== null && watching !== boardId) leave(watching);
       watching = boardId;
       pendingWatch = null;
+      if (localTransport) {
+        local ??= { next: "initial", deferredBytes: 0 };
+        if (local.next !== "waiting") connection.watch(boardId);
+        return;
+      }
       // A board that has been idle for a while has a long backlog: replaying
       // it event by event costs one reducer pass and one render per event,
       // so read one snapshot first and resume the stream from its seq (U-9).
@@ -917,7 +1062,7 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     },
     stop: () => {
       pendingWatch = null;
-      if (watching !== null) dropPresence(watching);
+      if (watching !== null) leave(watching);
       watching = null;
       stopPing();
       connection.stop();
@@ -930,10 +1075,11 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
     },
     dispose: () => {
       pendingWatch = null;
-      if (watching !== null) dropPresence(watching);
+      if (watching !== null) leave(watching);
       watching = null;
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
+      unsubscribe?.();
       stopPing();
       connection.stop();
       deferred.clear();

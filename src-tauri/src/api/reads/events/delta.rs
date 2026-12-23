@@ -9,6 +9,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const MAX_COMMANDS: usize = 5_000;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+// Stay within the WebView parser's per-frame limit, including "data: ".
+// A replay that always overruns the parser would reconnect at the same seq.
+const MAX_SSE_JSON: i64 = 1_000_000 - 6;
 const PAGE_BYTES: usize = 256 * 1024;
 const PAGE_ROWS: usize = 64;
 
@@ -180,7 +183,7 @@ pub(super) async fn load(
             let Some(size) = row.try_get::<Option<i64>, _>(1)? else {
                 return Ok(None);
             };
-            if size <= 0 || size > (limit - total) as i64 {
+            if size <= 0 || size > (limit - total) as i64 || (sse && size > MAX_SSE_JSON) {
                 return Ok(None);
             }
             let size = size as usize;

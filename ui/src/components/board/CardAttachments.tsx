@@ -44,10 +44,7 @@ import {
   releaseAttachmentPreview,
 } from "@/utils/embedAttachments";
 import { localTransport } from "@/utils/transport-readiness";
-import {
-  notifyAttachmentChange,
-  openDesktopVideo,
-} from "@/desktop/attachments";
+import { openDesktopVideo } from "@/desktop/attachments";
 
 /** Total attachments counted across all sizes for a compact badge. */
 function formatSize(bytes: number): string {
@@ -237,6 +234,9 @@ export function CardAttachments({
   // Server-owned live total (includes inline/description media the lists
   // hide). `null` falls back to the loaded rows until the first header.
   const [totalCount, setTotalCount] = useState<number | null>(null);
+  // The committed SSE event may arrive before the POST or DELETE reply.
+  // Track which visible ids the latest local total already accounted for.
+  const counted = useRef(new Set<string>());
   // The first response decides between an empty list and a loading list.
   const [loaded, setLoaded] = useState(!serverMode);
   const aliveRef = useRef(true);
@@ -404,6 +404,15 @@ export function CardAttachments({
       api.listDetachedAttachments(cardId),
     ]);
     if (!current()) return;
+    if (
+      localTransport &&
+      nextItems.status === "fulfilled" &&
+      nextDetached.status === "fulfilled"
+    ) {
+      counted.current = new Set(
+        [...nextItems.value, ...nextDetached.value].map((file) => file.id),
+      );
+    }
     // A partial failure must not throw away the half that did arrive.
     if (nextItems.status === "fulfilled") setItems(nextItems.value);
     if (nextDetached.status === "fulfilled") {
@@ -465,13 +474,17 @@ export function CardAttachments({
     const visible = () => {
       if (!document.hidden) refresh();
     };
+    const off = activity.onRecovery((id) => {
+      if (id === boardId) refresh();
+    });
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", visible);
     return () => {
+      off();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [refreshNewest, serverMode]);
+  }, [activity, boardId, refreshNewest, serverMode]);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -517,8 +530,10 @@ export function CardAttachments({
       setItems((prev) =>
         prev.some((item) => item.id === created.id) ? prev : [created, ...prev],
       );
-      setTotalCount((prev) => (prev === null ? prev : prev + 1));
-      notifyAttachmentChange(activity, boardId, cardId, "attachment_added");
+      if (!localTransport || !counted.current.has(created.id)) {
+        if (localTransport) counted.current.add(created.id);
+        setTotalCount((prev) => (prev === null ? prev : prev + 1));
+      }
     } catch (error) {
       if (uploadQuota.report(error, uploadButtonRef.current)) return;
       if (
@@ -737,8 +752,8 @@ export function CardAttachments({
       if (localTransport) releaseAttachmentPreview(target.id);
       setItems((prev) => prev.filter((item) => item.id !== target.id));
       setDetachedItems((prev) => prev.filter((item) => item.id !== target.id));
-      setTotalCount((prev) => (prev === null ? prev : Math.max(0, prev - 1)));
-      notifyAttachmentChange(activity, boardId, cardId, "attachment_deleted");
+      if (!localTransport || counted.current.delete(target.id))
+        setTotalCount((prev) => (prev === null ? prev : Math.max(0, prev - 1)));
       if (focusTarget !== null) {
         focusAfterBinChange(focusTarget);
       }

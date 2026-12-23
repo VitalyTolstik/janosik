@@ -209,7 +209,14 @@ async fn undo_that_needs_a_private_snapshot_terminates_replay_without_exposing_t
         assert_eq!(res.headers()["x-board-seq"], "3");
         assert_eq!(value(res).await, json!([]));
     }
-    let mut next = stream(s.send(events(&s, s.owner(), "?since=3")).await);
+    let stale = s.send(events(&s, s.owner(), "?since=1")).await;
+    assert_eq!(stale.headers()["x-delta-resync"], "1");
+    let mut stale = stream(stale);
+    assert_eq!(frame(&mut stale).await, json!({"type":"resync"}));
+    closed(&mut stale).await;
+    let current = s.send(events(&s, s.owner(), "?since=3")).await;
+    assert!(!current.headers().contains_key("x-delta-resync"));
+    let mut next = stream(current);
     send(&s, with(s.owner(), &rename(4)), 200).await;
     assert_eq!(frame(&mut next).await["seq"], 4);
     drop(next);

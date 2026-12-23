@@ -105,6 +105,46 @@ it("posts commands to the bound board route while offline", async () => {
 const board = "/api/v1/boards/board-1";
 const card = board + "/cards/" + encodeURIComponent("план 17");
 
+it("allows only scoped board events without presence and the owner's personal stream", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  const events = board + "/events";
+  const personal = "/api/v1/users/me/events";
+  const join = "?since=0&client=window_1-a&presence=0";
+  try {
+    for (const path of [
+      events + join,
+      events + "?since=9007199254740991&client=b&presence=0",
+      personal,
+    ]) {
+      await clientFetch(path);
+      await expect(clientFetch(path, { method: "POST" })).rejects.toThrow();
+    }
+    for (const path of [
+      events,
+      events + "?since=0&client=a",
+      events + "?since=0&client=a&presence=1",
+      events + "?since=-1&client=a&presence=0",
+      events + "?since=9007199254740992&client=a&presence=0",
+      events + "?since=0&client=%2F&presence=0",
+      events + "?since=0&client=&presence=0",
+      events + join + "&session=x",
+      events + join + "&since=0",
+      events + join + "&presence=0",
+      "/api/v1/boards/a%2Fb/events" + join,
+      board + "/commands?since=0",
+      personal + "?",
+      personal + "?token=x",
+      "/api/v1/users/other/events",
+    ])
+      await expect(clientFetch(path)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    close();
+  }
+});
+
 it.each([
   ["GET", card + "/context"],
   ["PATCH", card],
@@ -369,7 +409,6 @@ it("routes only comment, revision and inbox methods with their own filters", asy
       ["GET", inbox + "?cursor=10:bad%2Fid"],
       ["GET", inbox + "?limit=0"],
       ["GET", "/api/v1/invitations"],
-      ["GET", "/api/v1/users/me/events"],
       ["GET", "/api/v1/users/me/notification-settings"],
     ])
       await expect(clientFetch(target, { method })).rejects.toThrow();
