@@ -1025,50 +1025,65 @@ export function CardComments({
     }
   };
 
-  const handleShowOlder = useCallback(async () => {
-    if (nextCursor === null || loadingOlder) return "skipped";
-    const kind = loadedKindRef.current;
-    const generation = deletionGenerationRef.current;
-    const refresh = refreshSeqRef.current;
-    setLoadingOlder(true);
-    try {
-      const page = await api.listComments(cardId, nextCursor, PAGE_SIZE, kind);
-      if (
-        kind !== loadedKindRef.current ||
-        (localTransport && refresh !== refreshSeqRef.current)
-      )
-        return "superseded";
-      const cleanPage = scrubPage(page, generation);
-      setThread((current) => {
-        const merged = appendOlderActivity(current, cleanPage, nextCursor);
-        const { items, removed } = scrubItems(merged.items, generation);
-        return {
-          ...merged,
-          items,
-          ...(merged.total !== undefined
-            ? { total: Math.max(0, merged.total - removed) }
-            : {}),
-        };
-      });
-      return "loaded";
-    } catch (error) {
-      if (localTransport && refresh !== refreshSeqRef.current)
-        return "superseded";
-      if (!markUnavailable(error)) toast.error(t("comment.loadError"));
-      return "failed";
-    } finally {
-      setLoadingOlder(false);
-    }
-  }, [
-    cardId,
-    loadingOlder,
-    markUnavailable,
-    nextCursor,
-    scrubItems,
-    scrubPage,
-    t,
-    toast,
-  ]);
+  const handleShowOlder = useCallback(
+    async (target?: string) => {
+      if (nextCursor === null || loadingOlder) return;
+      const kind = loadedKindRef.current;
+      const generation = deletionGenerationRef.current;
+      const refresh = refreshSeqRef.current;
+      if (target) focusAutoLoadRef.current = target;
+      setLoadingOlder(true);
+      try {
+        const page = await api.listComments(
+          cardId,
+          nextCursor,
+          PAGE_SIZE,
+          kind,
+        );
+        if (
+          kind !== loadedKindRef.current ||
+          (localTransport && refresh !== refreshSeqRef.current)
+        )
+          return;
+        const cleanPage = scrubPage(page, generation);
+        setThread((current) => {
+          const merged = appendOlderActivity(current, cleanPage, nextCursor);
+          const { items, removed } = scrubItems(merged.items, generation);
+          return {
+            ...merged,
+            items,
+            ...(merged.total !== undefined
+              ? { total: Math.max(0, merged.total - removed) }
+              : {}),
+          };
+        });
+      } catch (error) {
+        if (localTransport && refresh !== refreshSeqRef.current) return;
+        // Only a real request failure stops the automatic walk.
+        if (target && focusAutoLoadRef.current === target) {
+          focusAutoStuckRef.current = target;
+        }
+        if (!markUnavailable(error)) toast.error(t("comment.loadError"));
+      } finally {
+        // React may run the paging effect as soon as the loading state
+        // changes. Release this request before scheduling that render.
+        if (target && focusAutoLoadRef.current === target) {
+          focusAutoLoadRef.current = null;
+        }
+        setLoadingOlder(false);
+      }
+    },
+    [
+      cardId,
+      loadingOlder,
+      markUnavailable,
+      nextCursor,
+      scrubItems,
+      scrubPage,
+      t,
+      toast,
+    ],
+  );
 
   useEffect(() => {
     if (focusId === undefined || requestedKindRef.current === undefined) {
@@ -1108,14 +1123,7 @@ export function CardComments({
     ) {
       return;
     }
-    focusAutoLoadRef.current = focusId;
-    void handleShowOlder().then((result) => {
-      if (focusAutoLoadRef.current !== focusId) return;
-      focusAutoLoadRef.current = null;
-      // A refresh replaces the cursor. Resume the deep link on its new
-      // page, but never turn a genuine request failure into a retry loop.
-      if (result === "failed") focusAutoStuckRef.current = focusId;
-    });
+    void handleShowOlder(focusId);
   }, [
     filtering,
     focusId,

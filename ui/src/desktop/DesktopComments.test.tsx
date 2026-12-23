@@ -357,59 +357,90 @@ function inboxPage(item: AttentionNotificationDto) {
   });
 }
 
-it("keeps following a mention when focus refreshes the thread during the second page request", async () => {
-  const server = fixture();
-  const user = userEvent.setup();
-  const target = agentComment("Mention on page two");
-  const item = mentionFor(target);
-  const cursor = "2:newer";
-  let release!: () => void;
-  const delayed = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let refreshed = false;
-  let olderRequests = 0;
-  await openDesktop(async (input, init) => {
-    const { pathname, searchParams } = new URL(String(input));
-    if (pathname === inbox) return inboxPage(item);
-    if (pathname === inbox + "/notice/read") {
-      item.readAt = 10;
-      return Response.json(item);
-    }
-    if (pathname !== comments) return server.handle(input, init);
-    if (searchParams.get("cursor") === cursor) {
-      if (++olderRequests === 1) {
-        await delayed;
-        return Response.json({
-          items: [agentComment("Outdated text")],
-          nextCursor: null,
-        });
+it.each(["refresh", "older page"])(
+  "keeps following a mention when focus interrupts paging and %s resolves first",
+  async (first) => {
+    const server = fixture();
+    const user = userEvent.setup();
+    const target = agentComment("Mention on page two");
+    const item = mentionFor(target);
+    const cursors: string[] = [];
+    let releaseRefresh!: () => void;
+    const refreshing = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let refreshed = false;
+    let refreshStarted = false;
+    await openDesktop(async (input, init) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname === inbox) return inboxPage(item);
+      if (pathname === inbox + "/notice/read") {
+        item.readAt = 10;
+        return Response.json(item);
       }
-      return Response.json({ items: [target], nextCursor: null });
+      if (pathname !== comments) return server.handle(input, init);
+      const cursor = searchParams.get("cursor");
+      if (cursor) {
+        cursors.push(cursor);
+        if (cursors.length === 1) {
+          await delayed;
+          return Response.json({
+            items: [agentComment("Outdated text")],
+            nextCursor: null,
+          });
+        }
+        return Response.json({ items: [target], nextCursor: null });
+      }
+      if (refreshed) {
+        refreshStarted = true;
+        if (first === "older page") await refreshing;
+      }
+      const newer = agentComment(refreshed ? "Refreshed page one" : "Page one");
+      return Response.json({
+        items: [
+          {
+            ...newer,
+            id: refreshed ? "fresh" : "newer",
+            createdAt: refreshed ? 3 : 2,
+          },
+        ],
+        nextCursor: refreshed ? "3:fresh" : "2:newer",
+      });
+    });
+    await user.click(await screen.findByTestId("notifications-bell"));
+    await user.click(await screen.findByTestId("inbox-row-link"));
+    try {
+      await waitFor(() => expect(cursors).toEqual(["2:newer"]));
+      refreshed = true;
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      if (first === "older page") {
+        await waitFor(() => expect(refreshStarted).toBe(true));
+        await act(async () => {
+          release();
+          await delayed;
+        });
+        expect(cursors).toEqual(["2:newer"]);
+      } else {
+        await screen.findByText("Refreshed page one");
+      }
+    } finally {
+      release();
+      releaseRefresh();
     }
-    const newer = agentComment(refreshed ? "Refreshed page one" : "Page one");
-    return Response.json({
-      items: [{ ...newer, id: "newer", createdAt: 2 }],
-      nextCursor: cursor,
-    });
-  });
-  await user.click(await screen.findByTestId("notifications-bell"));
-  await user.click(await screen.findByTestId("inbox-row-link"));
-  try {
-    await waitFor(() => expect(olderRequests).toBe(1));
-    refreshed = true;
-    act(() => {
-      window.dispatchEvent(new Event("focus"));
-    });
-    await screen.findByText("Refreshed page one");
-  } finally {
-    release();
-  }
-  await waitFor(() => expect(olderRequests).toBe(2));
-  const row = (await screen.findByText(target.text)).closest("li");
-  expect(row).toHaveAttribute("data-search-highlight", "true");
-  expect(screen.queryByText("Outdated text")).toBeNull();
-});
+    const row = (await screen.findByText(target.text)).closest("li");
+    await waitFor(() =>
+      expect(row).toHaveAttribute("data-search-highlight", "true"),
+    );
+    expect(cursors).toEqual(["2:newer", "3:fresh"]);
+    expect(screen.queryByText("Outdated text")).toBeNull();
+  },
+);
 
 it("counts, reads, reopens and follows a local mention to the exact card comment", async () => {
   const server = fixture();
