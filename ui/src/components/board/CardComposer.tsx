@@ -74,6 +74,7 @@ export function CardComposer({
     toggleLabel,
     submit,
     pending,
+    keepDraft,
     clearLabels,
     feedback,
     inputRef,
@@ -114,7 +115,7 @@ export function CardComposer({
     // Blur fires when focus moves to a label chip or an action button
     // inside the composer — that must NOT close it. Only reset when focus
     // leaves the composer entirely (relatedTarget outside or null).
-    if (pending || feedback.alert) return;
+    if (pending || keepDraft || feedback.alert) return;
     const next = event.relatedTarget;
     if (next && rootRef.current?.contains(next as Node)) return;
     reset();

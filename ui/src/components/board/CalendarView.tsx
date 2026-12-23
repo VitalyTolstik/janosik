@@ -58,6 +58,7 @@ import { useTouchDrag } from "@/hooks/use-touch-drag";
 import { cn } from "@/lib/utils";
 import { formatDateOnly, formatTime, useHour12, useI18n } from "@/i18n";
 import { useBoard, type CardSubmission } from "@/store/BoardContext";
+import { localTransport } from "@/utils/transport-readiness";
 import {
   LABEL_COLOR_DOT,
   type Card,
@@ -523,6 +524,12 @@ export function CalendarView({
   ): CardSubmission => {
     const trimmed = title.trim();
     if (!trimmed) return { ok: false };
+    // Calendar creation also needs SET_CARD_DUE_DATE. Until it is available
+    // locally, keep the draft instead of committing an undated card.
+    if (localTransport) {
+      toast.error(t("desktop.calendarUnavailable"));
+      return { ok: false };
+    }
     const column =
       board.columns.find((c) => c.id === columnId) ?? board.columns[0];
     if (!column) return { ok: false };
@@ -1415,7 +1422,7 @@ function UnscheduledComposer({
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const { submit, feedback, inputRef, pending, clearLabels } =
+  const { submit, feedback, inputRef, pending, keepDraft, clearLabels } =
     useComposerLabels();
   const close = () => {
     clearLabels();
@@ -1463,7 +1470,7 @@ function UnscheduledComposer({
           }
         }}
         onBlur={() => {
-          if (!pending && !feedback.alert) close();
+          if (!pending && !keepDraft && !feedback.alert) close();
         }}
       />
       {feedback.alert}

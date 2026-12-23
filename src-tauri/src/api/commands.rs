@@ -30,14 +30,31 @@ impl IntoResponse for WriteError {
         let status =
             StatusCode::from_u16(self.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut response = match self {
-            Self::VersionConflict => (
+            Self::Wip(ref column, current) => (
                 status,
-                Json(json!({"conflict":"version","code":"version_conflict"})),
+                Json(json!({"conflict":"wip","columnId":column,"code":"wip_limit","currentVersion":current})),
             )
                 .into_response(),
-            Self::IdConflict => {
-                (status, Json(json!({"conflict":"id","code":"id_conflict"}))).into_response()
-            }
+            Self::InvalidLabel(index) => (
+                status,
+                Json(json!({"field":format!("action.labelIds[{index}]"),"code":"invalid_label"})),
+            )
+                .into_response(),
+            Self::VersionConflict(current) => (
+                status,
+                Json(json!({"conflict":"version","code":"version_conflict","currentVersion":current})),
+            )
+                .into_response(),
+            Self::IdConflict(current) => (
+                status,
+                Json(json!({"conflict":"id","code":"id_conflict","currentVersion":current})),
+            )
+                .into_response(),
+            Self::CardKeysBackfilling => (
+                status,
+                Json(json!({"code":self.to_string(),"retryable":true})),
+            )
+                .into_response(),
             _ => problem(status, &self.to_string()),
         };
         if let Some(seconds) = self.retry_after_seconds() {

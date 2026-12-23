@@ -1452,6 +1452,7 @@
   "desktop.starting": "Открываем локальные доски…",
   "desktop.unavailable": "Не удалось открыть локальные доски. Попробуйте ещё раз.",
   "desktop.empty": "Локальных досок пока нет.",
+  "desktop.calendarUnavailable": "В этой версии пока нельзя создать карточку с датой. Текст остался в форме.",
   "dueDate.hoursLabel": "Часы",
   "dueDate.label": "Срок",
   "dueDate.later": "Срок · {{date}}",

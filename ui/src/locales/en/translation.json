@@ -1388,6 +1388,7 @@
   "desktop.starting": "Opening your local workspace…",
   "desktop.unavailable": "Couldn’t open the local workspace. Try again.",
   "desktop.empty": "No local boards yet.",
+  "desktop.calendarUnavailable": "This version cannot create dated cards yet. Your draft is still here.",
   "dueDate.hoursLabel": "Hours",
   "dueDate.label": "Due date",
   "dueDate.later": "Due · {{date}}",

@@ -47,6 +47,8 @@ export function bindSession(bootstrap: Bootstrap) {
 // Only expose operations supported by the local service. Extend this list
 // alongside each implemented endpoint. All web-only features fail locally.
 function permitted(method: string, path: string) {
+  if (method === "POST")
+    return /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/commands$/u.test(path);
   if (method !== "GET") return false;
   return (
     path === "/api/v1/auth/config" ||
@@ -66,6 +68,7 @@ export async function clientFetch(input: string, init: RequestInit = {}) {
     url.origin !== origin ||
     input.split("?", 1)[0] !== url.pathname ||
     url.hash ||
+    (init.method === "POST" && url.search) ||
     !permitted(init.method ?? "GET", url.pathname)
   )
     throw new Error("Unavailable local route");
