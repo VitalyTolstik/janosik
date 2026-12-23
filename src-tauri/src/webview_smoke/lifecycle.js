@@ -109,8 +109,9 @@
       check(cycle + 1 === next && hidden === next && suspended !== undefined);
       await until(() => subscriptions.every((s) => s.active === 1));
       if (cycle === 11) check(firstRequest - suspended >= idleSeconds * 1000);
-      // Compare warm and measured memory after the same settling interval.
-      await sleep(cycle === 0 || cycle === 10 ? 2000 : 300);
+      // WebView2's browser process still allocates its startup buffers several
+      // seconds after the editor first appears. Settle both samples equally.
+      await sleep(cycle === 0 || cycle === 10 ? 10000 : 300);
       stage = 5;
       same();
       check(subscriptions.every((s, i) => s.opened === baseline[i] + next));

@@ -149,7 +149,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path out | Out-Null
           foreach ($ext in $env:FORMATS.Split(',')) {
-            $files = @(Get-ChildItem src-tauri/target/release/bundle -Recurse -File -Filter "*.$ext")
+            $directory = switch -CaseSensitive ($ext) {
+              'exe' { 'nsis' }
+              'msi' { 'msi' }
+              'dmg' { 'dmg' }
+              'AppImage' { 'appimage' }
+              'deb' { 'deb' }
+              default { throw "Unexpected bundle extension $ext" }
+            }
+            $files = @(Get-ChildItem -LiteralPath "src-tauri/target/release/bundle/$directory" -File |
+              Where-Object Extension -CEQ ".$ext")
             if ($files.Count -ne 1) { throw "Expected one $ext package" }
             foreach ($file in $files) {
               if ($file.Length -eq 0) { throw "Empty bundle" }
