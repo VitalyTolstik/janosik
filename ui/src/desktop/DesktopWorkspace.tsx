@@ -183,8 +183,8 @@ function Workspace() {
       <WorkspaceRouteGuard />
       <EmbeddedImagePanel />
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
-        <Link to={routes.home} aria-label="Janosik">
-          <BrandMark size="desktop" />
+        <Link className="group" to={routes.home} aria-label="Janosik">
+          <BrandMark />
         </Link>
         <div className="flex min-w-0 items-center gap-1">
           {board && <BoardTitle />}
