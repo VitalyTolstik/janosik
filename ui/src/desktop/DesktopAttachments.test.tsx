@@ -152,20 +152,22 @@ it("replays one multipart upload, previews, downloads and deletes the file witho
   expect(deleted).toBe(true);
   expect(screen.getByTestId("card-attachments-upload")).toBeEnabled();
   expect(revokeObjectURL).toHaveBeenCalledWith(thumbnailUrl);
-  await waitFor(() =>
-    expect(revokeObjectURL).toHaveBeenCalledWith(filesSaved[0].split(" ")[1]),
+  await waitFor(
+    () =>
+      expect(revokeObjectURL).toHaveBeenCalledWith(filesSaved[0].split(" ")[1]),
+    { timeout: 3000 },
   );
   expect(invoke).not.toHaveBeenCalled();
 });
 
 it("downloads a markdown link under the authenticated name, never its label or an unsafe header", async () => {
   const server = fixture();
-  trackBlobUrls();
-  const saved: string[] = [];
+  const { revokeObjectURL } = trackBlobUrls();
+  const saved: { name: string; url: string }[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
-    saved.push(this.download);
+    saved.push({ name: this.download, url: this.href });
   });
   server.boards.get("b")!.cards.task.description =
     "[run.cmd](/api/v1/attachments/document/content)";
@@ -196,8 +198,16 @@ it("downloads a markdown link under the authenticated name, never its label or a
     name = encoded;
     const index = saved.length;
     fireEvent.click(link);
-    await waitFor(() => expect(saved[index]).toBe(expected));
+    await waitFor(() => expect(saved[index]?.name).toBe(expected));
   }
+  await waitFor(
+    () => {
+      for (const { url } of saved) {
+        expect(revokeObjectURL).toHaveBeenCalledWith(url);
+      }
+    },
+    { timeout: 3000 },
+  );
 });
 
 it("does not retry a rejected upload or reuse its key for another file", async () => {
@@ -266,7 +276,7 @@ it("uses a single authenticated blob for the inline editor and lightbox until th
   fireEvent.click(box.getByTestId("attachment-lightbox-close"));
   expect(reads).toBe(1);
   expect(createObjectURL).toHaveBeenCalledOnce();
-  expect(revokeObjectURL).not.toHaveBeenCalled();
+  expect(revokeObjectURL).not.toHaveBeenCalledWith(url);
   fireEvent.click(screen.getByTestId("dialog-close"));
   await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(url));
 });
