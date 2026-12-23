@@ -7,9 +7,19 @@
 </picture>
 </a>
 
-**Self-hosted Kanban for people and AI agents.** Assign a task, review the evidence and decide what the agent can change.
+**Kanban for people and AI agents.** Assign a task, review the evidence and decide what the agent can change.
 
-[Install Janosik](#self-hosting-with-docker-production) · [MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/editions-night.webp">
+  <img src="./docs/assets/editions-day.webp" alt="How do you work? Team + AI with Janosik, or Solo + AI with Janosik Lite." width="100%">
+</picture>
+
+| Janosik | Janosik Lite |
+| --- | --- |
+| Agents take tasks and your team reviews the results. Host shared boards with roles and admin tools on your own Docker server. | Work with AI on your own computer without Docker. Edit your boards offline and connect a local model for offline AI. |
+| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.0)** |
+
+[MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation) · [Lite guide](./docs/lite.md)
 
 [![Latest release](https://img.shields.io/github/v/release/VitalyTolstik/janosik?filter=v*)](https://github.com/VitalyTolstik/janosik/releases/latest)
 [![@janosik/mcp on npm](https://img.shields.io/npm/v/%40janosik%2Fmcp)](https://www.npmjs.com/package/@janosik/mcp)
@@ -25,6 +35,32 @@ When an agent says a task is done, what did it actually check? In Janosik, the a
 - `00:06` It proposes moving one card from Code review to Done.
 - `00:11` The board administrator reviews and approves that exact move.
 - `00:15` The agent applies the plan. Open **Agents → Runs** to inspect the command.
+
+## Janosik Lite
+
+The desktop app runs its own backend. It stores boards in SQLite and attachments in your local profile folder. You can work on your own or connect an agent through the app’s local HTTP MCP endpoint. Offline AI requires a separate local model.
+
+[Download Janosik Lite 1.1.0](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.0) or [run Lite from source](./docs/lite.md#run-from-source). The app is named **Janosik** after installation.
+
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.AppImage)
+
+See the [Lite guide](./docs/lite.md) for signing information, offline use and agent setup.
+
+<details>
+<summary>Compare Janosik and Janosik Lite</summary>
+
+| | Janosik | Janosik Lite |
+| --- | --- | --- |
+| People | Team members with roles | One local profile |
+| Setup | Browser and Docker server | Desktop app with a built-in backend |
+| Storage | PostgreSQL on your server | SQLite and files on your computer |
+| Connectivity | Requires access to your server | Read and edit boards offline |
+| Agents | [MCP over stdio or HTTP](./mcp/README.md) | [Local MCP over HTTP](./docs/lite.md#connect-an-agent) |
+| Source | [Server](./backend) | [Desktop](./src-tauri) |
+
+</details>
 
 ## Which actions need your approval?
 
@@ -44,14 +80,17 @@ Trusted CI keys can skip approval prompts. Keep Trusted CI off for interactive a
 
 ## Working with AI agents
 
-The [MCP server](./mcp/README.md) gives an agent access to the board. The [Janosik skill](./skills/janosik/README.md) guides it through the work, from reading acceptance criteria to handing a card back for review.
+The [Janosik skill](./skills/janosik/README.md) guides an agent through the work, from reading acceptance criteria to handing a card back for review.
+
+- **Janosik Lite** — Open **Agents → API keys** and [connect your client](./docs/lite.md#connect-an-agent) to the local HTTP endpoint shown in the app.
+- **Self-hosted Janosik** — Connect through the [MCP server or HTTP gateway](./mcp/README.md). The steps below cover the server edition.
 
 - **Limit access.** Give each agent its own key. Choose a board, scope and expiration. A key can only use permissions its owner already has.
 - **Set the rules.** Choose which actions require approval. An agent can request a decision over MCP. Only a board administrator can approve it in the browser.
 - **Stay in control.** Pause writes for a session, a key or the whole board. Inspect a run and preview conflicts before rolling back its changes.
 
 <details>
-<summary>Connect an MCP client and try a first task</summary>
+<summary>Connect a stdio client to self-hosted Janosik and try a first task</summary>
 
 Use Node.js 24. Under **Account → API keys**, create a key for a test board. Choose Observer for this read-only exercise. Store the key in your client’s secret store.
 
@@ -88,7 +127,7 @@ Group cards into epics, link dependencies and assign work. Use Calendar to plan 
 
 ## Self-hosting with Docker (production)
 
-Janosik runs in a browser and needs a running server. The Docker installation
+These instructions cover the server edition. [Janosik Lite](./docs/lite.md) runs without Docker. The Docker installation
 works on Linux, macOS (Intel and Apple Silicon), and Windows with Docker Desktop
 and WSL2. Docker downloads Linux `amd64` or `arm64` images. Use Compose or the installer below. GitHub source archives require a separate build.
 
@@ -209,7 +248,7 @@ For backup and recovery keep the [local runbook](./docs/runbooks.md) with the re
 
 ## Architecture
 
-People work in a React app. Agents connect over MCP. Both send board edits through the same command API. A shared TypeScript reducer keeps the browser’s optimistic updates consistent with the server.
+In self-hosted Janosik, people work in a React app and agents connect over MCP. Both send board edits through the same command API. A shared TypeScript reducer keeps the browser’s optimistic updates consistent with the server.
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/arch-dark.svg">
@@ -278,6 +317,7 @@ One example is [PR #457](https://github.com/VitalyTolstik/janosik/pull/457). It 
 Janosik 1.1.0 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.1.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
 
 - **Use Janosik** · [Getting started](./docs/guide/en/getting-started.md) · [User guide](./docs/guide/en/user-guide/index.md) · [Administration](./docs/guide/en/admin/index.md)
+- **Use Janosik Lite** · [First launch](./docs/lite.md) · [Connect an agent](./docs/lite.md#connect-an-agent) · [Move a board](./docs/lite.md#move-a-board)
 - **Connect an agent** · [MCP server](./mcp/README.md) · [Install the skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md)
 - **Operate a server** · [Self-hosting](./docs/SELF-HOSTING.md) · [Backup and recovery](./docs/runbooks.md) · [Changelog](./CHANGELOG.md)
 
@@ -290,11 +330,11 @@ Contributions are welcome. Read the [contributor guide](./CONTRIBUTING.md) for d
 [AGPL-3.0-or-later](./LICENSE) · © 2026 Vitali Toustsik · [Trademark policy](./TRADEMARK.md)
 
 <details>
-<summary>Run from source and set up a master account</summary>
+<summary>Run the server edition from source and set up a master account</summary>
 
 ## Quick start
 
-Use Node.js **24** (pinned in `.nvmrc`), npm and Docker Compose v2. Run the following in a fresh checkout.
+For the desktop app, see [Run Lite from source](./docs/lite.md#run-from-source). For the server edition, use Node.js **24** (pinned in `.nvmrc`), npm and Docker Compose v2. Run the following in a fresh checkout.
 
 > Per-OS walkthroughs (macOS, Windows 11, Linux) — both Docker and from-source, with the OS-specific gotchas — live in **[docs/INSTALL-BY-OS.md](./docs/INSTALL-BY-OS.md)**.
 
@@ -465,6 +505,7 @@ Install once at the root with `npm ci`. The workspaces share a lockfile.
 | [ui](./ui) | React, Vite and Tailwind PWA. Board workspace and master console. |
 | [shared](./shared) | Pure board reducer, validation, inverse commands, import/export and API types. |
 | [backend](./backend) | NestJS, Prisma, PostgreSQL, authentication, event streams and background jobs. |
+| [src-tauri](./src-tauri) | Janosik Lite desktop shell, Rust backend, SQLite storage and local MCP endpoint. |
 | [mcp](./mcp) | MCP tools over stdio and Streamable HTTP. |
 | [docs](./docs) | Engineering rules, operations runbooks, and planning references. |
 | [brand](./brand) | Tokens, icons and shared assets. |
