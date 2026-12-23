@@ -2,6 +2,9 @@
 mod cards;
 mod detail;
 mod epics;
+mod history;
+#[cfg(test)]
+mod history_tests;
 mod intents;
 mod summary;
 #[cfg(test)]
@@ -34,6 +37,8 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/boards", get(boards))
         .route("/api/v1/boards/{id}/summary", get(summary::summary))
+        .route("/api/v1/boards/{id}/activity", get(history::board))
+        .route("/api/v1/cards/{card_id}/activity", get(history::card))
         .route("/api/v1/boards/{id}/epics/{epic_id}", get(epics::detail))
         .route("/api/v1/boards/{id}/cards", get(cards::page))
         .route(
@@ -157,7 +162,36 @@ async fn snapshot<'a>(
     principal: &Principal,
     id: &str,
 ) -> Result<Snapshot<'a>, WriteError> {
+    snapshot_in(state.profile.pool.begin().await?, principal, id).await
+}
+
+/// Keep parent resolution, permissions and all subsequent reads on the same
+/// snapshot. A board-scoped PAT cannot infer whether a foreign card exists.
+async fn card_snapshot<'a>(
+    state: &'a AppState,
+    principal: &Principal,
+    card: &str,
+) -> Result<(Snapshot<'a>, String), WriteError> {
     let mut tx = state.profile.pool.begin().await?;
+    let board: String = sqlx::query_scalar(
+        "SELECT c.boardId FROM Card k JOIN [Column] c ON c.id=k.columnId
+         WHERE k.id=?1 AND k.deletedAt IS NULL
+           AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)
+           AND (?2 IS NULL OR c.boardId=?2)",
+    )
+    .bind(card)
+    .bind(principal.board_filter())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(WriteError::NotFound)?;
+    Ok((snapshot_in(tx, principal, &board).await?, board))
+}
+
+async fn snapshot_in<'a>(
+    mut tx: Transaction<'a, Sqlite>,
+    principal: &Principal,
+    id: &str,
+) -> Result<Snapshot<'a>, WriteError> {
     let now = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
         .fetch_one(&mut *tx)
         .await?;
@@ -187,6 +221,10 @@ fn stamp(snapshot: &Snapshot<'_>, data: &mut Value) {
 
 async fn finish(snapshot: Snapshot<'_>, headers: &HeaderMap, mut data: Value) -> Read {
     stamp(&snapshot, &mut data);
+    conditional(snapshot, headers, data).await
+}
+
+async fn conditional(snapshot: Snapshot<'_>, headers: &HeaderMap, data: Value) -> Read {
     snapshot.tx.commit().await?;
     let bytes = serde_json::to_vec(&data).map_err(|_| WriteError::Corrupt)?;
     let tag = format!("\"{}\"", hex::encode(Sha256::digest(&bytes)));

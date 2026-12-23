@@ -348,16 +348,26 @@ it("restores the redo step on 409 and retries with the original versions", async
   });
   shortcut(true);
   expect(await screen.findByTestId("toast")).toBeVisible();
-  expect(result.current.canRedo).toBe(true);
-  expect(result.current.board?.cards.task.dueDate).toBeUndefined();
-  expect(server.seqOf("b")).toBe(2);
+  // The toast can commit before renderHook publishes the rolled-back board.
+  // canRedo by itself is also true while the optimistic redo is in flight.
+  await waitFor(() => {
+    expect(posts).toHaveLength(3);
+    expect(server.seqOf("b")).toBe(2);
+    const task = result.current.board?.cards.task;
+    expect(task).toBeDefined();
+    expect(task?.dueDate).toBeUndefined();
+    expect(result.current.canRedo).toBe(true);
+  });
   shortcut(true);
-  await waitFor(() => expect(server.seqOf("b")).toBe(3));
+  await waitFor(() => {
+    expect(server.seqOf("b")).toBe(3);
+    expect(result.current.board?.cards.task.dueDate).toBe(dueDate);
+    expect(result.current.canRedo).toBe(false);
+  });
   expect(posts.slice(2).map((p) => p.ifMatchVersions)).toEqual([
     { [boardKey]: 2, "card:task": 2 },
     { [boardKey]: 2, "card:task": 2 },
   ]);
-  expect(result.current.board?.cards.task.dueDate).toBe(dueDate);
 });
 
 it("does not undo a foreign change and reloads the committed card on a real version conflict", async () => {

@@ -231,6 +231,50 @@ it.each(["cards", "epics"])(
   },
 );
 
+it("only admits card history reads and bounded page parameters", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    const path = "/api/v1/cards/" + encodeURIComponent("план 19") + "/activity";
+    for (const suffix of [
+      "",
+      "?limit=1",
+      "?cursor=123%3Ac%3A523&limit=100",
+      "?cursor=123%3Aa%3Ak83gb",
+      "?cursor=8:a:x:7",
+      "?cursor=" + encodeURIComponent("8:a:план №3:🗓"),
+    ])
+      await clientFetch(path + suffix);
+    for (const method of ["POST", "PATCH", "DELETE"])
+      await expect(clientFetch(path, { method })).rejects.toThrow();
+    for (const target of [
+      path + "/extra",
+      path + "?limit=0",
+      path + "?limit=101",
+      path + "?limit=50&limit=1",
+      path + "?cursor=123:c:1&cursor=123:c:2",
+      path + "?cursor=123:a:bad%2Fid",
+      path + "?cursor=123:a:bad%5Cid",
+      path + "?cursor=123:a:bad%0Aid",
+      path + "?cursor=123:a:bad%C2%80id",
+      path + "?cursor=123:a:",
+      path + "?cursor=123:a:" + encodeURIComponent("📂".repeat(65)),
+      path + "?boardId=other",
+      "/api/v1/cards/a%5Cb/activity",
+      "/api/v1/cards/a%2Fb/activity",
+      "/api/v1/cards/x/comments",
+      "/api/v1/cards/x/attachments",
+      board + "/activity",
+      board + "/cards/x/activity",
+    ])
+      await expect(clientFetch(target)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(6);
+  } finally {
+    close();
+  }
+});
+
 it("limits issue-key lookup to a local read", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
   vi.stubGlobal("fetch", request);

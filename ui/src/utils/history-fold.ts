@@ -21,7 +21,13 @@ export function foldHistory(entries: ActivityFeedEntry[]): ActivityFeedEntry[] {
       previous !== undefined &&
       previous.type === "UPDATE_CARD" &&
       entry.type === "UPDATE_CARD" &&
+      previous.source === entry.source &&
+      // A token and its owner share the same user id.
       previous.actorId === entry.actorId &&
+      (previous.actorType ?? "human") === (entry.actorType ?? "human") &&
+      previous.apiTokenId === entry.apiTokenId &&
+      previous.agentSessionId === entry.agentSessionId &&
+      (previous.runId ?? null) === (entry.runId ?? null) &&
       previous.at - entry.at <= FOLD_WINDOW_MS
     ) {
       folded[folded.length - 1] = {

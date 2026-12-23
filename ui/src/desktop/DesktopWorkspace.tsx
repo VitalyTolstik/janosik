@@ -1,6 +1,6 @@
 import type { AuthUserDto } from "@janosik/shared";
-import { lazy, Suspense, useState } from "react";
-import { Redo2, Undo2 } from "lucide-react";
+import { lazy, Suspense, useRef, useState } from "react";
+import { Archive, Redo2, Undo2 } from "lucide-react";
 import {
   createMemoryRouter,
   Link,
@@ -13,6 +13,7 @@ import { AuthContext, type AuthValue } from "@/auth/AuthContext";
 import { BoardSection } from "@/components/BoardSection";
 import { BrandMark } from "@/components/BrandMark";
 import { ToastProvider } from "@/components/Toast";
+import { ArchiveDialog } from "@/components/board/ArchiveDialog";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
 import { BoardTitle } from "@/components/board/BoardTitle";
 import { Button } from "@/components/ui/button";
@@ -74,6 +75,37 @@ function HistoryButtons() {
   );
 }
 
+function ArchiveButton({ boardId }: { boardId: string }) {
+  const { t } = useI18n();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const label = t("archive.title");
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="size-8"
+        aria-label={label}
+        title={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <Archive aria-hidden="true" size={16} />
+      </Button>
+      <ArchiveDialog
+        boardId={boardId}
+        open={open}
+        onOpenChange={setOpen}
+        returnFocusRef={trigger}
+      />
+    </>
+  );
+}
+
 function Workspace() {
   const { t } = useI18n();
   const {
@@ -94,13 +126,13 @@ function Workspace() {
     pathname === routes.agents || pathname.startsWith(routes.agents + "/");
   const chrome = (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
+      <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
         <Link to={routes.home} aria-label="Janosik">
           <BrandMark />
         </Link>
         {boards.length > 1 && (
           <select
-            className="max-w-56 truncate rounded-md border bg-background p-1.5 text-sm"
+            className="min-w-0 max-w-56 truncate rounded-md border bg-background p-1.5 text-sm"
             aria-label={t("board.switcher.aria")}
             value={board?.id ?? ""}
             onChange={(event) => navigate(routes.board(event.target.value))}
@@ -113,7 +145,7 @@ function Workspace() {
           </select>
         )}
         {board && <BoardTitle />}
-        <div className="ml-auto flex shrink-0 items-center gap-3">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
           {!agents &&
             board &&
             board.archivedAt === undefined &&
@@ -123,6 +155,9 @@ function Workspace() {
                 <DesktopWorkflow key={board.id} board={board} />
               </>
             )}
+          {!agents && board && (
+            <ArchiveButton key={board.id} boardId={board.id} />
+          )}
           <Link
             className="text-sm font-medium hover:underline"
             to={agents ? routes.home : routes.agents}

@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityFeedEntry, CardActivityEvent } from "@janosik/shared";
@@ -93,6 +94,22 @@ describe("foldHistory", () => {
       commandEntry({ id: "touch", at: 4_000, type: "TOUCH_CARD" }),
     ]);
     expect(folded.map((entry) => entry.id)).toEqual(["e4", "e3", "e2", "e1"]);
+  });
+
+  it.each([
+    { actorType: "human" as const },
+    { apiTokenId: "another-token" },
+    { agentSessionId: "another-session" },
+    { runId: "another-run" },
+  ])("keeps edits separate when attribution changes by %o", (override) => {
+    const agent = commandEntry({
+      actorType: "agent",
+      apiTokenId: "token",
+      agentSessionId: "session",
+      runId: "run",
+    });
+    const older = { ...agent, ...override, id: "older", at: AT - 100 };
+    expect(foldHistory([agent, older])).toEqual([agent, older]);
   });
 });
 
@@ -248,15 +265,31 @@ describe("CardHistory", () => {
     );
   });
 
-  it("marks an agent-issued command with a badge (TASK-157)", async () => {
+  it("keeps a token's edit and badge separate from its owner's next edit", async () => {
     const server = new FakeServer();
     server.seedActivity("card-1", [
-      commandEntry({ id: "agent", actorType: "agent" }),
+      commandEntry({
+        id: "human",
+        actorType: "human",
+        changes: [{ field: "title", from: "", to: "Owner title" }],
+      }),
+      commandEntry({
+        id: "agent",
+        actorType: "agent",
+        apiTokenId: "token",
+        at: AT - 100,
+        changes: [{ field: "description", from: "", to: "Agent notes" }],
+      }),
     ]);
     vi.stubGlobal("fetch", server.handle);
     renderHistory();
 
-    expect(await screen.findByTestId("actor-agent-badge")).toHaveTextContent(
+    const rows = await screen.findAllByTestId("history-entry");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Owner title");
+    expect(within(rows[0]).queryByTestId("actor-agent-badge")).toBeNull();
+    expect(rows[1]).toHaveTextContent("Agent notes");
+    expect(within(rows[1]).getByTestId("actor-agent-badge")).toHaveTextContent(
       "AI",
     );
   });
@@ -385,6 +418,61 @@ describe("CardHistory", () => {
     await waitFor(() =>
       expect(screen.getAllByTestId("history-entry")).toHaveLength(51),
     );
+  });
+
+  it("keeps commands and activity with equal ids distinct across pagination and refresh", async () => {
+    const command = commandEntry({
+      id: "shared",
+      type: "MOVE_CARD",
+      detail: "Done",
+    });
+    const activity: ActivityFeedEntry = {
+      source: "activity",
+      id: "other",
+      type: "comment_added",
+      at: AT - 1,
+      actorId: "user-2",
+      cardId: "card-1",
+    };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ items: [command, activity], nextCursor: "older" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [
+            { ...activity, id: "shared", type: "comment_deleted", at: AT - 2 },
+          ],
+          nextCursor: null,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [
+            { ...command, id: "other", detail: "Doing", at: AT + 1 },
+            command,
+          ],
+          nextCursor: "older",
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const history = (updatedAt: number) => (
+      <I18nProvider>
+        <TooltipProvider>
+          <CardHistory cardId="card-1" boardId="b-1" updatedAt={updatedAt} />
+        </TooltipProvider>
+      </I18nProvider>
+    );
+    const view = render(history(1));
+    fireEvent.click(await screen.findByTestId("history-show-older"));
+    expect(await screen.findByText("Deleted a comment")).toBeInTheDocument();
+    expect(screen.getByText("Moved to Done")).toBeInTheDocument();
+    view.rerender(history(2));
+    expect(await screen.findByText("Moved to Doing")).toBeInTheDocument();
+    expect(screen.getByText("Moved to Done")).toBeInTheDocument();
+    expect(screen.getByText("Added a comment")).toBeInTheDocument();
+    expect(screen.getByText("Deleted a comment")).toBeInTheDocument();
   });
 
   it("falls back to the local timeline without a server", () => {

@@ -6,16 +6,17 @@ import sys
 import tempfile
 
 base = pathlib.Path(__file__).resolve().parents[2] / "src-tauri"
-schema = (
-    pathlib.Path(sys.argv[1])
+migrations = (
+    [pathlib.Path(sys.argv[1])]
     if len(sys.argv) > 1
-    else base / "migrations" / "001_init.sql"
+    else sorted((base / "migrations").glob("*.sql"))
 )
 reset = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else base / "restore_access.sql"
 db = sqlite3.connect(":memory:", isolation_level=None)
 run = db.execute
 run("PRAGMA foreign_keys=ON")
-db.executescript("BEGIN IMMEDIATE;\n" + schema.read_text("utf-8-sig") + "\nCOMMIT;")
+for migration in migrations:
+    db.executescript("BEGIN IMMEDIATE;\n" + migration.read_text("utf-8-sig") + "\nCOMMIT;")
 
 
 def require(test, label):

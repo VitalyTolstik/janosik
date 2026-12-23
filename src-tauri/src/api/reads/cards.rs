@@ -4,28 +4,61 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::Deserialize;
 use sqlx::SqliteConnection;
 use std::{collections::BTreeMap, sync::Mutex};
+use tokio::sync::OnceCell;
 
-/// Counts are valid for one board revision only. The first summary primes
-/// the archive count, so paging does not repeat a full COUNT on the archive.
+type Total = Arc<OnceCell<usize>>;
+
+/// Requests for different pages can arrive concurrently. Share just one
+/// count for each board revision, without holding the map lock across SQL.
 #[derive(Default)]
-pub(in crate::api) struct ArchiveCounts(Mutex<BTreeMap<String, (i64, usize)>>);
+pub(in crate::api) struct ArchiveCounts(Mutex<BTreeMap<String, (i64, Total)>>);
 
 impl ArchiveCounts {
-    pub(super) fn put(&self, id: &str, revision: i64, total: usize) {
-        if let Ok(mut cache) = self.0.lock() {
-            if cache.len() >= 256 && !cache.contains_key(id) {
-                cache.pop_first();
+    fn slot(&self, id: &str, revision: i64) -> Total {
+        let Ok(mut cache) = self.0.lock() else {
+            return Total::default();
+        };
+        if let Some((latest, total)) = cache.get(id) {
+            if *latest == revision {
+                return total.clone();
             }
-            cache.insert(id.into(), (revision, total));
+            // An older read transaction may finish after a new summary.
+            if *latest > revision {
+                return Total::default();
+            }
+        } else if cache.len() >= 256 {
+            cache.pop_first();
         }
+        let total = Total::default();
+        cache.insert(id.into(), (revision, total.clone()));
+        total
     }
 
-    fn get(&self, id: &str, revision: i64) -> Option<usize> {
-        let cache = self.0.lock().ok()?;
-        cache
-            .get(id)
-            .filter(|(r, _)| *r == revision)
-            .map(|(_, n)| *n)
+    pub(super) fn put(&self, id: &str, revision: i64, total: usize) {
+        // The summary already has the full ID list. A concurrent count for
+        // the same revision returns the same value.
+        let _ = self.slot(id, revision).set(total);
+    }
+
+    async fn total(
+        &self,
+        conn: &mut SqliteConnection,
+        id: &str,
+        revision: i64,
+    ) -> Result<usize, WriteError> {
+        self.slot(id, revision)
+            .get_or_try_init(|| async {
+                let n: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM Card k JOIN [Column] c ON c.id=k.columnId
+                     WHERE c.boardId=? AND k.archivedAt IS NOT NULL AND k.deletedAt IS NULL",
+                )
+                .bind(id)
+                .fetch_one(conn)
+                .await?;
+                Ok(n as usize)
+            })
+            .await
+            .copied()
     }
 }
 
@@ -189,20 +222,7 @@ pub(super) async fn page(
         .await?;
         (rows, total as usize)
     } else {
-        let total = match state.counts.get(&id, snap.revision) {
-            Some(n) => n,
-            None => {
-                let n: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM Card k JOIN [Column] c ON c.id=k.columnId
-                     WHERE c.boardId=? AND k.archivedAt IS NOT NULL AND k.deletedAt IS NULL",
-                )
-                .bind(&id)
-                .fetch_one(&mut *conn)
-                .await?;
-                state.counts.put(&id, snap.revision, n as usize);
-                n as usize
-            }
-        };
+        let total = state.counts.total(conn, &id, snap.revision).await?;
         let rows = sqlx::query_as(include_str!("../../../queries/archive_page.sql"))
             .bind(&id)
             .bind(sort)
@@ -228,4 +248,33 @@ pub(super) async fn page(
         "cards":cards,"nextCursor":next,"hasMore":more,"total":total}),
     )
     .await
+}
+
+#[tokio::test]
+async fn archive_count_is_shared_per_revision_and_older_snapshots_do_not_evict_it(
+) -> Result<(), sqlx::Error> {
+    use sqlx::Connection;
+    let counts = ArchiveCounts::default();
+    let mut db = SqliteConnection::connect("sqlite::memory:").await?;
+    sqlx::raw_sql(
+        "CREATE TABLE [Column](id TEXT, boardId TEXT);
+         CREATE TABLE Card(columnId TEXT, archivedAt INTEGER, deletedAt INTEGER);
+         INSERT INTO [Column] VALUES ('c','b'),('x','other');
+         INSERT INTO Card VALUES ('c',1,NULL),('c',1,5),('x',2,NULL);",
+    )
+    .execute(&mut db)
+    .await?;
+    let pending = counts.slot("b", 1);
+    assert!(Arc::ptr_eq(&pending, &counts.slot("b", 1)));
+    assert_eq!(counts.total(&mut db, "b", 1).await.unwrap(), 1);
+    assert_eq!(pending.get(), Some(&1));
+    // Removing the table makes any accidental second COUNT observable.
+    sqlx::query("DROP TABLE Card").execute(&mut db).await?;
+    assert_eq!(counts.total(&mut db, "b", 1).await.unwrap(), 1);
+    assert!(counts.total(&mut db, "other", 1).await.is_err());
+    assert!(counts.total(&mut db, "b", 2).await.is_err());
+    counts.put("b", 2, 4);
+    counts.put("b", 1, 1);
+    assert_eq!(counts.total(&mut db, "b", 2).await.unwrap(), 4);
+    Ok(())
 }

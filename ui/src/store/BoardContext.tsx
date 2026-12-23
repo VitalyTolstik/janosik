@@ -1120,8 +1120,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       ): Promise<void> => {
         let next: string | null = cursor;
         while (next !== null && alive()) {
+          if (localTransport && racedChange) return;
           const page = await fetchPage({ ...request, cursor: next });
           if (!alive()) return;
+          // A newer page can be empty because another writer moved the
+          // final row. Its IDs no longer match the original Desktop summary.
+          if (localTransport && page.aggregateRevision > baseline.revision) {
+            racedChange = true;
+            return;
+          }
           // A page from before the summary (or from an older content
           // revision) must not resurrect deleted cards or hide newer ones.
           if (
