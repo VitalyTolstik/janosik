@@ -27,25 +27,33 @@ pub(super) struct Site {
 
 impl Site {
     pub(super) async fn new(root: &std::path::Path) -> Self {
+        let site = Self::reopen(root).await;
+        sqlx::query(
+            "INSERT INTO ApiToken(id,userId,tokenHash,name,scopePreset,boardId)
+                       VALUES('token',?,?,'test','observer',?)",
+        )
+        .bind(site.profile.owner_id())
+        .bind(hex::encode(Sha256::digest(site.pat.as_bytes())))
+        .bind(&site.board)
+        .execute(&site.profile.pool)
+        .await
+        .unwrap();
+        site
+    }
+
+    // Opening an existing profile must never repair missing authorization rows.
+    pub(super) async fn reopen(root: &std::path::Path) -> Self {
         let profile = Arc::new(Profile::open(root).await.unwrap());
         let board = sqlx::query_scalar("SELECT id FROM Board")
             .fetch_one(&profile.pool)
             .await
             .unwrap();
         let pat = format!("jnk_{}", URL_SAFE_NO_PAD.encode([7u8; 32]));
-        sqlx::query(
-            "INSERT OR IGNORE INTO ApiToken(id,userId,tokenHash,name,scopePreset,boardId)
-                       VALUES('token',?,?,'test','observer',?)",
-        )
-        .bind(profile.owner_id())
-        .bind(hex::encode(Sha256::digest(pat.as_bytes())))
-        .bind(&board)
-        .execute(&profile.pool)
-        .await
-        .unwrap();
+        let mut secret = [0u8; 32];
+        getrandom::fill(&mut secret).unwrap();
         let session = DesktopSession {
             port: 3848,
-            access_token: hex::encode([9u8; 32]),
+            access_token: hex::encode(secret),
         };
         let app = router(profile.clone(), &session);
         Self {
@@ -336,7 +344,7 @@ async fn pat_budget_does_not_limit_owner_and_restore_invalidates_the_old_key() -
     let copy = s.profile.backup().await?;
     s.close().await;
     Profile::restore(dir.path(), &copy).await?;
-    let restored = Site::new(dir.path()).await;
+    let restored = Site::reopen(dir.path()).await;
     assert_eq!(restored.send(restored.agent()).await.status(), 401);
     restored.close().await;
     Ok(())

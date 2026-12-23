@@ -50,6 +50,21 @@ function permitted(method: string, path: string) {
   if (method === "POST")
     return /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/commands$/u.test(path);
   if (method !== "GET") return false;
+  const detail = /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/cards\/([^/]+)$/u.exec(
+    path,
+  );
+  if (detail) {
+    try {
+      const id = decodeURIComponent(detail[1]);
+      return (
+        id.length <= 128 &&
+        !/[/\\]/u.test(id) &&
+        encodeURIComponent(id) === detail[1]
+      );
+    } catch {
+      return false;
+    }
+  }
   return (
     path === "/api/v1/auth/config" ||
     path === "/api/v1/auth/me" ||

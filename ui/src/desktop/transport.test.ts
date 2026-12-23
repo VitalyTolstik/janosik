@@ -120,12 +120,32 @@ it("blocks server-only and external paths at the final network boundary", async 
       "//example.invalid/api/v1/boards",
       "/api/v1/auth/../boards",
       "/api/v1/boards/a%2Fmembers",
+      "/api/v1/boards/b/cards/id%2Fcomments",
+      "/api/v1/boards/b/cards/id%5Ccomments",
+      "/api/v1/boards/b/cards/id/comments",
+      "/api/v1/boards/b/cards/%FF",
     ])
       await expect(clientFetch(input)).rejects.toThrow();
     await expect(
       clientFetch("/api/v1/boards", { method: "DELETE" }),
     ).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
+  } finally {
+    close();
+  }
+});
+
+it("reads exactly one URL-encoded card id on the active port", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    const path =
+      "/api/v1/boards/board-1/cards/" + encodeURIComponent("план 14");
+    await clientFetch(path);
+    await expect(clientFetch(path, { method: "POST" })).rejects.toThrow();
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0]).toBe("http://127.0.0.1:3848" + path);
   } finally {
     close();
   }

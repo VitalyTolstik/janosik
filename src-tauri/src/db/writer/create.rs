@@ -33,9 +33,14 @@ fn id(value: &Value) -> Result<&str, WriteError> {
 
 pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
     let input = &cmd.action;
+    let card = id(&input["newCardId"])?;
+    // The full card is fetched through one URL path segment.
+    if matches!(card, "." | "..") || card.contains(['/', '\\', '\0']) {
+        return Err(WriteError::Invalid);
+    }
     let mut action = json!({
         "type":"ADD_CARD", "boardId":cmd.board_id, "at":at,
-        "newCardId":id(&input["newCardId"])?, "columnId":id(&input["columnId"])?,
+        "newCardId":card, "columnId":id(&input["columnId"])?,
         "title":text(&input["title"], 300)?
     });
     if !input["commandId"].is_null() {
@@ -281,6 +286,11 @@ mod tests {
             ("title", json!("\u{feff}")),
             ("title", json!(format!(" {}", "😀".repeat(150)))),
             ("newCardId", json!("😀".repeat(65))),
+            ("newCardId", json!(".")),
+            ("newCardId", json!("..")),
+            ("newCardId", json!("x/y")),
+            ("newCardId", json!("x\\y")),
+            ("newCardId", json!("x\0y")),
             ("epicId", json!("__proto__")),
             ("atIndex", json!(-1)),
             ("atIndex", json!(0.5)),

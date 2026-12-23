@@ -57,6 +57,7 @@ const DescriptionEditor = lazy(() =>
 // Keystrokes in the title used to re-render the WYSIWYG editor (TASK-156).
 const MemoDescriptionEditor = memo(DescriptionEditor);
 import { formatDate, useHour12, useI18n } from "@/i18n";
+import { localTransport } from "@/utils/transport-readiness";
 import { useToast } from "@/components/Toast";
 import { LimitCounter } from "@/components/ui/limit-counter";
 import { showRemaining } from "@/utils/limit-format";
@@ -199,7 +200,15 @@ export function CardDialog(props: CardDialogProps) {
   const { user, status } = useAuth();
   if (status === "boot") return null;
   // Local and signed-in editors cannot reuse one another's in-flight state.
-  return <CardEditor key={user ? `user:${user.id}` : "local"} {...props} />;
+  // Keep the new desktop detail view read-only until its editing commands
+  // can commit. Optimistic autosave must never discard unsupported edits.
+  return (
+    <CardEditor
+      key={user ? `user:${user.id}` : "local"}
+      {...props}
+      readOnly={localTransport ? true : props.readOnly}
+    />
+  );
 }
 
 function CardEditor({
@@ -1924,7 +1933,7 @@ function CardEditor({
                 // leaving the editor.
                 if (!descriptionSync.conflict) flushStagedDescription();
               }}
-              onPasteCapture={onDescriptionPaste}
+              onPasteCapture={localTransport ? undefined : onDescriptionPaste}
             >
               <MemoDescriptionEditor
                 ref={descriptionEditorRef}
@@ -1988,17 +1997,20 @@ function CardEditor({
           }}
         />
 
-        <CardAttachments
-          key={`attachments:${card.id}`}
-          cardId={card.id}
-          boardId={board.id}
-          readOnly={readOnly}
-          focusId={focusAttachmentId}
-          onOpenAttachment={onOpenAttachment}
-          onRestoreToDescription={
-            readOnly ? undefined : restoreAttachmentToDescription
-          }
-        />
+        {/* Enable when the desktop attachment routes are available. */}
+        {!localTransport && (
+          <CardAttachments
+            key={`attachments:${card.id}`}
+            cardId={card.id}
+            boardId={board.id}
+            readOnly={readOnly}
+            focusId={focusAttachmentId}
+            onOpenAttachment={onOpenAttachment}
+            onRestoreToDescription={
+              readOnly ? undefined : restoreAttachmentToDescription
+            }
+          />
+        )}
 
         <CardChecklists
           key={`checklists:${card.id}`}
@@ -2009,17 +2021,19 @@ function CardEditor({
 
         {/* Last on purpose: the thread is the part that grows and
                 scrolls, everything above stays put. */}
-        <CardActivity
-          key={card.id}
-          cardId={card.id}
-          boardId={board.id}
-          updatedAt={card.updatedAt}
-          localActivity={card.activity}
-          readOnly={readOnly}
-          focusCommentId={focusCommentId}
-          onOpenCommentHistory={onOpenCommentHistory}
-          returnCommentId={returnCommentId}
-        />
+        {!localTransport && (
+          <CardActivity
+            key={card.id}
+            cardId={card.id}
+            boardId={board.id}
+            updatedAt={card.updatedAt}
+            localActivity={card.activity}
+            readOnly={readOnly}
+            focusCommentId={focusCommentId}
+            onOpenCommentHistory={onOpenCommentHistory}
+            returnCommentId={returnCommentId}
+          />
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 //! Small, board-scoped snapshots consumed by the existing React read model.
 mod cards;
+mod detail;
 mod summary;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/api/v1/boards", get(boards))
         .route("/api/v1/boards/{id}/summary", get(summary::summary))
         .route("/api/v1/boards/{id}/cards", get(cards::page))
+        .route("/api/v1/boards/{id}/cards/{card_id}", get(detail::detail))
 }
 
 async fn config() -> Json<Value> {
