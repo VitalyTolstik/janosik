@@ -7,7 +7,7 @@ mod checklists;
 mod columns;
 mod command;
 pub(crate) mod comments;
-pub(crate) use command::{done_columns, meets_definition_of_done};
+pub(crate) use command::{done_columns, known_action, meets_definition_of_done};
 mod create;
 mod duplicate;
 mod epics;
@@ -23,6 +23,7 @@ mod replay_tests;
 mod restore;
 #[cfg(test)]
 mod tests;
+pub(crate) mod tokens;
 pub(crate) mod workflow;
 
 use serde::{Deserialize, Serialize};
@@ -121,6 +122,12 @@ pub enum WriteError {
     InvalidSession,
     #[error("board_not_found")]
     NotFound,
+    #[error("token_not_found")]
+    TokenNotFound,
+    #[error("token_inactive")]
+    TokenInactive,
+    #[error("token_revoked")]
+    TokenRevoked,
     #[error("restore_target_missing")]
     RestoreTargetMissing,
     #[error("board_archived")]
@@ -174,8 +181,10 @@ impl WriteError {
             | Self::Paused
             | Self::InvalidSession => 403,
             Self::Workflow(_) | Self::ApprovalRequired | Self::Archived => 409,
-            Self::NotFound | Self::RestoreTargetMissing => 404,
+            Self::NotFound | Self::TokenNotFound | Self::RestoreTargetMissing => 404,
             Self::StaleEntities(..)
+            | Self::TokenInactive
+            | Self::TokenRevoked
             | Self::AttachmentInUse
             | Self::HistoryGap
             | Self::RunLimit(..)
@@ -224,6 +233,7 @@ enum Write {
     Comment(comments::Update),
     Inbox(inbox::Update),
     Attachment(attachments::Update),
+    Token(tokens::Update),
 }
 
 impl Write {
@@ -246,9 +256,11 @@ impl Write {
                 }
                 batch.commands.as_mut_slice()
             }
-            Write::Intent(_) | Write::Comment(_) | Write::Inbox(_) | Write::Attachment(_) => {
-                &mut []
-            }
+            Write::Intent(_)
+            | Write::Comment(_)
+            | Write::Inbox(_)
+            | Write::Attachment(_)
+            | Write::Token(_) => &mut [],
         };
         for command in commands {
             command
@@ -268,7 +280,7 @@ impl Write {
                     }
                 }
                 Self::Intent(intent) => check_action_bytes(&intent.body)?,
-                Self::Comment(_) | Self::Inbox(_) | Self::Attachment(_) => {
+                Self::Comment(_) | Self::Inbox(_) | Self::Attachment(_) | Self::Token(_) => {
                     return Err(WriteError::TooLarge)
                 }
             }
@@ -287,6 +299,7 @@ impl Write {
             Self::Comment(update) => comments::apply(db, update, now).await,
             Self::Attachment(update) => attachments::apply(db, update, now).await,
             Self::Inbox(update) => inbox::apply(db, update, now).await,
+            Self::Token(update) => tokens::apply(db, update, now).await,
         }
     }
 }
@@ -446,6 +459,24 @@ impl Writer {
 
     pub(crate) async fn submit_inbox(&self, update: inbox::Update) -> Reply {
         self.enqueue(Write::Inbox(update)).await
+    }
+
+    pub(crate) async fn submit_token(&self, update: tokens::Update) -> Reply {
+        self.enqueue(Write::Token(update)).await
+    }
+
+    /// Best effort. An authenticated request never waits for a usage stamp.
+    pub(crate) fn record_token_use(&self, actor: Actor) {
+        let Some(id) = actor.token_id.clone() else {
+            return;
+        };
+        let write = Write::Token(tokens::Update {
+            actor,
+            change: tokens::Change::Used(id),
+        });
+        if let Ok(bytes) = write.encode() {
+            drop(self.queue.enqueue(bytes));
+        }
     }
 
     pub(crate) async fn submit_attachment(

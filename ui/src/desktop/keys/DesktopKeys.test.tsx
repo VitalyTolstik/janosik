@@ -1,0 +1,333 @@
+import type { UpdateUserTokenRequest, UserTokenDto } from "@janosik/shared";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
+
+import { api } from "@/api/client";
+import { ToastProvider } from "@/components/Toast";
+import { I18nProvider } from "@/i18n";
+import { FakeServer } from "@/test/fake-server";
+import { bindSession } from "../transport";
+import { DesktopKeys } from "./DesktopKeys";
+
+vi.hoisted(() => {
+  vi.stubEnv("MODE", "desktop");
+  vi.stubEnv("VITE_API_URL", "/api/v1");
+});
+vi.mock("@/utils/client-transport", () => import("../transport"));
+vi.mock("@/utils/browser-diagnostics", () => import("../local-errors"));
+vi.mock("@/utils/failure-diagnostics", () => import("../local-errors"));
+vi.mock("@/store/BoardContext", () => ({
+  useBoard: () => ({
+    board: { id: "work", title: "Work" },
+    boards: [
+      { id: "home", title: "Home" },
+      { id: "work", title: "Work" },
+    ],
+  }),
+}));
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+afterEach(() => {
+  api.clearAccessToken();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function token(changes: Partial<UserTokenDto> = {}): UserTokenDto {
+  return {
+    id: "one",
+    name: "Assistant",
+    createdAt: Date.now(),
+    expiresAt: null,
+    lastUsedAt: null,
+    revokedAt: null,
+    boardId: "work",
+    scopePreset: "worker",
+    effectiveTokenScope: "worker",
+    readOnly: false,
+    rateLimitPerMinute: 120,
+    trustedCi: false,
+    paused: false,
+    individualPausedAt: null,
+    individualPausedBy: null,
+    individualPausedReason: null,
+    stopAllPausedAt: null,
+    stopAllPausedBy: null,
+    ...changes,
+  };
+}
+
+function start(...tokens: UserTokenDto[]) {
+  const server = new FakeServer();
+  server.apiTokens.push(...tokens);
+  const session = { port: 3849, accessToken: "s".repeat(43) } as const;
+  onTestFinished(bindSession(session));
+  api.setAccessToken(session.accessToken);
+  // FakeServer implements every token action except PATCH. Exercise that
+  // route through the actual API client and desktop transport as well.
+  const patches: UpdateUserTokenRequest[] = [];
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return server.handle(input, init);
+      const row = tokens.find(
+        (token) =>
+          String(input) ===
+          "http://127.0.0.1:3849/api/v1/users/me/tokens/" + token.id,
+      );
+      if (!row) return new Response(null, { status: 404 });
+      const patch: UpdateUserTokenRequest = JSON.parse(String(init.body));
+      patches.push(patch);
+      const changed = { ...row, ...patch };
+      changed.effectiveTokenScope = changed.readOnly
+        ? "observer"
+        : changed.scopePreset;
+      if (changed.trustedCi && changed.effectiveTokenScope === "observer") {
+        return Response.json(
+          { code: "invalid_field", field: "trustedCi" },
+          { status: 400 },
+        );
+      }
+      return Response.json(Object.assign(row, changed));
+    },
+  );
+  const user = userEvent.setup();
+  render(
+    <I18nProvider>
+      <ToastProvider>
+        <DesktopKeys />
+      </ToastProvider>
+    </I18nProvider>,
+  );
+  return { server, user, patches };
+}
+
+const byId = (id: string) => screen.getByTestId(id);
+const noDialog = () =>
+  waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+it("uses the current port and board, limits new observers and reveals the secret once", async () => {
+  const { server, user } = start();
+  const write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockResolvedValue(undefined);
+  await screen.findByText("No API keys yet");
+  await user.click(screen.getByRole("button", { name: "Copy MCP address" }));
+  expect(write).toHaveBeenCalledWith("http://127.0.0.1:3849/mcp");
+  write.mockClear();
+  await user.click(byId("desktop-key-create"));
+  expect(byId("desktop-key-board")).toHaveTextContent("Work");
+  expect(byId("desktop-key-preset")).toHaveTextContent("Observer");
+  expect(byId("desktop-key-rate")).toHaveValue(120);
+  await user.type(byId("desktop-key-name"), "  Assistant  ");
+  for (const value of ["", "0", "601", "1.5"]) {
+    fireEvent.change(byId("desktop-key-rate"), { target: { value } });
+    expect(byId("desktop-key-submit")).toBeDisabled();
+  }
+  fireEvent.change(byId("desktop-key-rate"), { target: { value: "120" } });
+  const before = Date.now();
+  await user.click(byId("desktop-key-submit"));
+  const key = await screen.findByTestId("token-reveal");
+  expect(key).toHaveTextContent("jnk_fake-token-1");
+  expect(screen.getByText(/Clipboard history/)).toBeInTheDocument();
+  const created = server.requests.find((req) => req.method === "POST")!;
+  expect(created.body).toEqual({
+    name: "Assistant",
+    boardId: "work",
+    rateLimitPerMinute: 120,
+    scopePreset: "observer",
+    readOnly: true,
+    expiresAt: expect.any(String),
+  });
+  const started = server.apiTokens[0].expiresAt! - 30 * 86_400_000;
+  expect(started).toBeGreaterThanOrEqual(before);
+  expect(started).toBeLessThanOrEqual(Date.now());
+  expect(write).not.toHaveBeenCalled();
+  await user.click(byId("token-copy"));
+  expect(write).toHaveBeenCalledWith("jnk_fake-token-1");
+  await user.keyboard("{Escape}");
+  await noDialog();
+  expect(screen.queryByTestId("token-reveal")).toBeNull();
+  expect(byId("desktop-key-row")).toHaveTextContent("Assistant");
+  expect(
+    JSON.stringify([
+      server.requests,
+      localStorage,
+      sessionStorage,
+      location.href,
+    ]),
+  ).not.toContain("jnk_fake-token");
+  expect(document.body).not.toHaveTextContent("jnk_fake-token");
+});
+
+it("only grants writes after an explicit selection and supports another board and expiry", async () => {
+  const { server, user } = start();
+  await screen.findByText("No API keys yet");
+  await user.click(byId("desktop-key-create"));
+  await user.type(byId("desktop-key-name"), "Client");
+  for (const [field, value] of [
+    ["board", "home"],
+    ["preset", "worker"],
+    ["expiry", "90"],
+  ]) {
+    await user.click(byId(`desktop-key-${field}`));
+    await user.click(
+      await screen.findByTestId(`desktop-key-${field}-option-${value}`),
+    );
+  }
+  expect(screen.getByText(/requires Reviewer access/)).toBeInTheDocument();
+  await user.click(byId("desktop-key-submit"));
+  await user.click(await screen.findByTestId("token-done"));
+  await noDialog();
+  expect(server.apiTokens[0]).toMatchObject({
+    name: "Client",
+    boardId: "home",
+    readOnly: false,
+    scopePreset: "worker",
+  });
+  expect(
+    Math.round((server.apiTokens[0].expiresAt! - Date.now()) / 86_400_000),
+  ).toBe(90);
+});
+
+it("renames a legacy key without resetting hidden options or increasing its access", async () => {
+  const existing = token({
+    scopePreset: "admin",
+    effectiveTokenScope: "observer",
+    readOnly: true,
+    boardId: null,
+    rateLimitPerMinute: null,
+  });
+  const { user, patches } = start(existing);
+  await user.click(await screen.findByTestId("desktop-key-edit"));
+  expect(byId("desktop-key-preset")).toHaveTextContent("Observer");
+  expect(screen.queryByTestId("desktop-key-expiry")).toBeNull();
+  expect(byId("desktop-key-submit")).toBeDisabled();
+  await user.type(byId("desktop-key-name"), " II");
+  await user.click(byId("desktop-key-submit"));
+  await noDialog();
+  expect(patches).toEqual([{ name: "Assistant II" }]);
+  expect(await screen.findByText("Assistant II")).toBeInTheDocument();
+});
+
+it.each([
+  [
+    "preset",
+    "observer",
+    { scopePreset: "observer", readOnly: true, trustedCi: false },
+  ],
+  ["board", "home", { boardId: "home", trustedCi: false }],
+] as const)(
+  "removes trusted access when changing the %s",
+  async (field, value, expected) => {
+    const { user, patches } = start(token({ trustedCi: true }));
+    expect(await screen.findByText("Trusted CI")).toBeInTheDocument();
+    await user.click(byId("desktop-key-edit"));
+    expect(screen.getByText(/can skip approval/)).toBeInTheDocument();
+    await user.click(byId(`desktop-key-${field}`));
+    await user.click(
+      await screen.findByTestId(`desktop-key-${field}-option-${value}`),
+    );
+    expect(screen.getByText(/will remove Trusted CI/)).toBeInTheDocument();
+    await user.click(byId("desktop-key-submit"));
+    await noDialog();
+    expect(patches).toEqual([expected]);
+    expect(screen.queryByText("Trusted CI")).toBeNull();
+  },
+);
+
+it("preserves trust on a budget-only change and limits the keyboard picker to the displayed options", async () => {
+  const { user, patches } = start(token({ trustedCi: true }));
+  await user.click(await screen.findByTestId("desktop-key-edit"));
+  expect(byId("desktop-key-name")).toHaveFocus();
+  await user.tab();
+  await user.tab();
+  expect(byId("desktop-key-preset")).toHaveFocus();
+  await user.keyboard("{ArrowDown}{Home}{Escape}");
+  expect(byId("desktop-key-preset")).toHaveTextContent("Worker");
+  fireEvent.change(byId("desktop-key-rate"), { target: { value: "600" } });
+  await user.click(byId("desktop-key-submit"));
+  await noDialog();
+  expect(patches).toEqual([{ rateLimitPerMinute: 600 }]);
+  expect(screen.getByText("Trusted CI")).toBeInTheDocument();
+});
+
+it("distinguishes individual and group pauses and warns that a new key starts active", async () => {
+  const { user, server } = start(token());
+  await user.click(await screen.findByTestId("desktop-key-pause"));
+  await screen.findByText("Individual pause");
+  await user.click(byId("desktop-keys-pause"));
+  await screen.findByText("Group pause");
+  expect(screen.getByText("Individual pause")).toBeInTheDocument();
+  await user.click(byId("desktop-key-create"));
+  expect(screen.getByRole("note")).toHaveTextContent("active immediately");
+  await user.type(byId("desktop-key-name"), "Reader");
+  await user.click(byId("desktop-key-submit"));
+  await user.click(await screen.findByTestId("token-done"));
+  await noDialog();
+  expect(byId("desktop-keys-pause")).toBeEnabled();
+  await user.click(byId("desktop-keys-resume"));
+  await waitFor(() => expect(screen.queryByText("Group pause")).toBeNull());
+  const row = screen.getByText("Assistant").closest("li")!;
+  expect(row).toHaveTextContent("Individual pause");
+  await user.click(within(row).getByTestId("desktop-key-pause"));
+  await waitFor(() => expect(row).toHaveTextContent("Active"));
+  expect(server.apiTokens.every((entry) => !entry.paused)).toBe(true);
+});
+
+it("confirms replacement and revocation and keeps inactive rows inert", async () => {
+  const { server, user } = start(
+    token(),
+    token({ id: "old", name: "Old key", expiresAt: 1 }),
+  );
+  expect(await screen.findByText("Expired")).toBeInTheDocument();
+  await user.click(byId("desktop-key-replace"));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await noDialog();
+  await waitFor(() => expect(byId("desktop-key-replace")).toHaveFocus());
+  expect(server.apiTokens).toHaveLength(2);
+  await user.click(byId("desktop-key-replace"));
+  await user.click(byId("desktop-key-confirm"));
+  expect(await screen.findByTestId("token-reveal")).toHaveTextContent(
+    "jnk_fake-token-3",
+  );
+  await user.click(byId("token-done"));
+  await noDialog();
+  expect(screen.getByText("Revoked")).toBeInTheDocument();
+  await user.click(byId("desktop-key-revoke"));
+  expect(server.apiTokens[0].revokedAt).toBeNull();
+  await user.click(byId("desktop-key-confirm"));
+  await noDialog();
+  await waitFor(() => expect(screen.getAllByText("Revoked")).toHaveLength(2));
+  expect(screen.queryByTestId("desktop-key-revoke")).toBeNull();
+  expect(screen.queryByTestId("desktop-key-replace")).toBeNull();
+});
+
+it("recovers from list failure and keeps raw write errors out of the dialog", async () => {
+  vi.spyOn(api, "listTokens").mockRejectedValueOnce(
+    new Error("private diagnostic"),
+  );
+  const { user } = start();
+  await user.click(await screen.findByRole("button", { name: "Retry" }));
+  await screen.findByText("No API keys yet");
+  vi.spyOn(api, "createToken").mockRejectedValueOnce(
+    new Error("private diagnostic"),
+  );
+  await user.click(byId("desktop-key-create"));
+  await user.type(byId("desktop-key-name"), "Client");
+  await user.click(byId("desktop-key-submit"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Check the key list",
+  );
+  expect(document.body).not.toHaveTextContent("private diagnostic");
+  expect(byId("desktop-key-name")).toHaveValue("Client");
+});

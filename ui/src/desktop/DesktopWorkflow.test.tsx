@@ -21,8 +21,8 @@ vi.mock("@/utils/client-transport", () => import("./transport"));
 vi.mock("@/utils/browser-diagnostics", () => import("./local-errors"));
 vi.mock("@/utils/failure-diagnostics", () => import("./local-errors"));
 vi.mock("@/pwa/register-sw", () => import("./local-errors"));
-vi.mock("@/components/agents/AgentsPage", () => ({
-  AgentsPage: () => <div>Agent list</div>,
+vi.mock("./keys/DesktopKeys", () => ({
+  DesktopKeys: () => <div>Agent list</div>,
 }));
 
 afterAll(() => {

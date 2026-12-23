@@ -22,37 +22,8 @@ enum Family {
     Restore,
 }
 
-fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
-    if cmd.if_match_versions.len() > super::MAX_VERSIONS
-        || cmd.command_id.is_empty()
-        || cmd.command_id.encode_utf16().count() > 64
-        || cmd
-            .if_match
-            .is_some_and(|seq| !(0..=MAX_SAFE_INT).contains(&seq))
-    {
-        return Err(WriteError::Invalid);
-    }
-    let at = cmd.action["at"].as_i64().ok_or(WriteError::Invalid)?;
-    if at.unsigned_abs() > 8_640_000_000_000_000 {
-        return Err(WriteError::Invalid);
-    }
-    let at = if now.abs_diff(at) > 300_000 { now } else { at };
-    // Only public actions are dispatched. Never trust a client-supplied
-    // "inverse" flag to authorize an internal restore or bypass limits.
-    // A redo of an add or a copy must validate the original parameters,
-    // then revive the retained rows instead of allocating new identities.
-    let redo = cmd.action["redo"] == true
-        && matches!(
-            cmd.action["type"].as_str(),
-            Some("ADD_CARD" | "ADD_COLUMN" | "DUPLICATE_COLUMN" | "DUPLICATE_CARD")
-        );
-    if redo {
-        cmd.action
-            .as_object_mut()
-            .ok_or(WriteError::Invalid)?
-            .remove("redo");
-    }
-    let family = match cmd.action["type"].as_str().ok_or(WriteError::Invalid)? {
+fn family(name: &str) -> Result<Family, WriteError> {
+    Ok(match name {
         "RESTORE_CARD" | "RESTORE_COLUMN" | "RESTORE_COLUMN_CARDS" => Family::Restore,
         "ADD_CARD" => Family::Create,
         "RENAME_BOARD" => Family::Rename,
@@ -87,7 +58,46 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
         "ADD_CARD_LINK" | "REMOVE_CARD_LINK" => Family::Link,
         "SET_COLUMN_WIP_LIMIT" | "SET_BOARD_WORKFLOW" => Family::Workflow,
         _ => return Err(WriteError::Unsupported),
-    };
+    })
+}
+
+pub(crate) fn known_action(action: &Value) -> bool {
+    action["type"]
+        .as_str()
+        .is_some_and(|name| family(name).is_ok())
+}
+
+fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
+    if cmd.if_match_versions.len() > super::MAX_VERSIONS
+        || cmd.command_id.is_empty()
+        || cmd.command_id.encode_utf16().count() > 64
+        || cmd
+            .if_match
+            .is_some_and(|seq| !(0..=MAX_SAFE_INT).contains(&seq))
+    {
+        return Err(WriteError::Invalid);
+    }
+    let at = cmd.action["at"].as_i64().ok_or(WriteError::Invalid)?;
+    if at.unsigned_abs() > 8_640_000_000_000_000 {
+        return Err(WriteError::Invalid);
+    }
+    let at = if now.abs_diff(at) > 300_000 { now } else { at };
+    // Only public actions are dispatched. Never trust a client-supplied
+    // "inverse" flag to authorize an internal restore or bypass limits.
+    // A redo of an add or a copy must validate the original parameters,
+    // then revive the retained rows instead of allocating new identities.
+    let redo = cmd.action["redo"] == true
+        && matches!(
+            cmd.action["type"].as_str(),
+            Some("ADD_CARD" | "ADD_COLUMN" | "DUPLICATE_COLUMN" | "DUPLICATE_CARD")
+        );
+    if redo {
+        cmd.action
+            .as_object_mut()
+            .ok_or(WriteError::Invalid)?
+            .remove("redo");
+    }
+    let family = family(cmd.action["type"].as_str().ok_or(WriteError::Invalid)?)?;
     match family {
         Family::Restore => super::restore::prepare(cmd, at)?,
         Family::Create => super::create::prepare(cmd, at)?,

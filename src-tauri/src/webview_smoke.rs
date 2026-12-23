@@ -76,6 +76,6 @@ pub fn run(path: std::path::PathBuf) {
         "WebView verification failed"
     );
     println!(
-        "WebView OK: CORS headers, board, attachments, command replay, SSE resync and live UI"
+        "WebView OK: CORS headers, board, attachments, command replay, SSE resync, live UI, key issuance and revocation"
     );
 }

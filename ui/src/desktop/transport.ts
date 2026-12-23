@@ -27,6 +27,11 @@ export function parseBootstrap(value: unknown): Bootstrap {
 
 let session: (Bootstrap & { lifetime: AbortController }) | undefined;
 
+/** Only the address may be shared with a chat client. */
+export function desktopMcpUrl(): string | null {
+  return session ? "http://127.0.0.1:" + session.port + "/mcp" : null;
+}
+
 /** Never persist a bearer or try a different port after a failure. */
 export function bindSession(bootstrap: Bootstrap) {
   const next = {
@@ -95,6 +100,19 @@ function validPage(params: URLSearchParams, feed: Feed) {
 // alongside each implemented endpoint. All web-only features fail locally.
 function permitted(method: string, url: URL, hasQuery: boolean) {
   const path = url.pathname;
+  if (path === "/api/v1/users/me/tokens")
+    return !hasQuery && (method === "GET" || method === "POST");
+  if (/^\/api\/v1\/agents\/(?:pause|resume)-all$/u.test(path))
+    return !hasQuery && method === "POST";
+  const key =
+    /^\/api\/v1\/users\/me\/tokens\/[A-Za-z0-9_-]{1,128}(\/(?:replace|pause|resume))?$/u.exec(
+      path,
+    );
+  if (key)
+    return (
+      !hasQuery &&
+      (key[1] ? method === "POST" : method === "PATCH" || method === "DELETE")
+    );
   if (
     method === "POST" &&
     !hasQuery &&

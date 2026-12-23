@@ -1,6 +1,7 @@
 use super::{access::Principal, problem, AppState};
 use crate::db::writer::{
-    batch::Batch, valid_client_run_id, Command, Receipt, WriteError, MAX_BATCH, MAX_VERSIONS,
+    batch::Batch, known_action, valid_client_run_id, Command, Receipt, WriteError, MAX_BATCH,
+    MAX_VERSIONS,
 };
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
@@ -214,6 +215,18 @@ pub(super) async fn batch(
     body: Result<Json<BatchInput>, JsonRejection>,
 ) -> Result<Response, WriteError> {
     let input = read(&principal, &board, body)?;
+    // Authentication already charged one unit. Match the server's cost for
+    // recognized batches before binding individual fields or queueing writes.
+    if input.commands.len() > 1
+        && input
+            .commands
+            .iter()
+            .all(|row| !row.command_id.is_empty() && known_action(&row.action))
+    {
+        if let Some(rejection) = principal.charge_batch(input.commands.len()) {
+            return Ok(rejection);
+        }
+    }
     let commands = input
         .commands
         .into_iter()

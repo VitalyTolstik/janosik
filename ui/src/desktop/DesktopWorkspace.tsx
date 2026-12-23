@@ -36,8 +36,8 @@ import { DesktopStart } from "./DesktopStart";
 import { DesktopWorkflow } from "./DesktopWorkflow";
 
 const Agents = lazy(() =>
-  import("@/components/agents/AgentsPage").then(({ AgentsPage }) => ({
-    default: AgentsPage,
+  import("./keys/DesktopKeys").then(({ DesktopKeys }) => ({
+    default: DesktopKeys,
   })),
 );
 
@@ -170,6 +170,7 @@ function Workspace() {
           )}
           <NotificationsBell />
           <Link
+            data-testid="desktop-agents-toggle"
             className="text-sm font-medium hover:underline"
             to={agents ? routes.home : routes.agents}
           >

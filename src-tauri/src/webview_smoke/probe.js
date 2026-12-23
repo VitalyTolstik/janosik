@@ -111,6 +111,73 @@
       ),
     );
     check(window.__jdSmoke.stream === 2);
+    // Exercise the real key form in a disposable profile. A secret may only
+    // exist in the one-time view and in this test's local request header.
+    step = 41;
+    const find = (id) => document.querySelector('[data-testid="' + id + '"]');
+    const click = async (id) => {
+      await rendered(() => {
+        const el = find(id);
+        return el && !el.disabled && el.getClientRects().length > 0;
+      });
+      find(id).click();
+    };
+    await click("desktop-agents-toggle");
+    await click("desktop-key-create");
+    step = 42;
+    await rendered(() => find("desktop-key-name"));
+    const input = find("desktop-key-name");
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, "WebView client");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await click("desktop-key-submit");
+    step = 43;
+    await rendered(() => find("token-reveal"));
+    const secret = find("token-reveal").textContent;
+    check(/^jnk_[A-Za-z0-9_-]{43}$/u.test(secret));
+    const read = async () => {
+      const result = await fetch(
+        "http://127.0.0.1:" + port + "/api/v1/boards",
+        {
+          mode: "cors",
+          redirect: "error",
+          credentials: "omit",
+          cache: "no-store",
+          headers: { Authorization: "Bearer " + secret },
+        },
+      );
+      const data = await result.json();
+      return { status: result.status, data };
+    };
+    const allowed = await read();
+    check(
+      allowed.status === 200 &&
+        allowed.data.length === 1 &&
+        allowed.data[0].id === board.id,
+    );
+    step = 44;
+    await click("token-done");
+    await rendered(() => !find("token-reveal") && find("desktop-key-row"));
+    check(
+      !document.body.textContent.includes(secret) &&
+        !location.href.includes(secret),
+    );
+    const keys = await (await api("users/me/tokens")).json();
+    check(
+      keys.length === 1 &&
+        keys[0].effectiveTokenScope === "observer" &&
+        keys[0].boardId === board.id &&
+        !JSON.stringify(keys).includes(secret),
+    );
+    step = 45;
+    await click("desktop-key-revoke");
+    await click("desktop-key-confirm");
+    await rendered(
+      () => !find("desktop-key-confirm") && !find("desktop-key-revoke"),
+    );
+    check((await read()).status === 401);
     step = 0;
   } finally {
     document.title = "JD-probe-" + step + "-" + status;

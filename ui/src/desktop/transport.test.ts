@@ -4,7 +4,12 @@ import {
   isTransportReady,
   subscribeToTransport,
 } from "@/utils/transport-readiness";
-import { bindSession, clientFetch, parseBootstrap } from "./transport";
+import {
+  bindSession,
+  clientFetch,
+  desktopMcpUrl,
+  parseBootstrap,
+} from "./transport";
 
 const session = { port: 3848, accessToken: "a".repeat(43) } as const;
 afterEach(() => {
@@ -466,4 +471,70 @@ it("releases local subscriptions across ten window lifecycles", () => {
     profile.setReady(false);
   }
   expect(update).toHaveBeenCalledTimes(10);
+});
+
+it("shares only the active loopback MCP URL and clears it on unbind", () => {
+  expect(desktopMcpUrl()).toBeNull();
+  const closeFirst = bindSession(session);
+  expect(desktopMcpUrl()).toBe("http://127.0.0.1:3848/mcp");
+  const closeSecond = bindSession({ ...session, port: 3849 });
+  closeFirst();
+  expect(desktopMcpUrl()).toBe("http://127.0.0.1:3849/mcp");
+  closeSecond();
+  expect(desktopMcpUrl()).toBeNull();
+});
+
+it("limits owner key management to supported methods with no query or cross-client credential", async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", send);
+  const close = bindSession(session);
+  const root = "/api/v1/users/me/tokens";
+  const active = root + "/key_1-2";
+  try {
+    for (const [method, path] of [
+      ["GET", root],
+      ["POST", root],
+      ["DELETE", active],
+      ["PATCH", active],
+      ["POST", active + "/replace"],
+      ["POST", active + "/pause"],
+      ["POST", active + "/resume"],
+      ["POST", "/api/v1/agents/pause-all"],
+      ["POST", "/api/v1/agents/resume-all"],
+    ]) {
+      await clientFetch(path, {
+        method,
+        headers: { Authorization: "Bearer agent" },
+        cache: "force-cache",
+      });
+      const [url, init] = send.mock.calls.at(-1)!;
+      expect(url).toBe("http://127.0.0.1:3848" + path);
+      expect(init?.cache).toBe("no-store");
+      expect(new Headers(init?.headers).get("Authorization")).toBe(
+        "Bearer " + session.accessToken,
+      );
+      await expect(
+        clientFetch(path + "?token=hidden", { method }),
+      ).rejects.toThrow();
+    }
+    send.mockClear();
+    for (const [method, path] of [
+      ["POST", "/mcp"],
+      ["POST", "/api/v1/mcp"],
+      ["GET", active],
+      ["GET", active + "/replace"],
+      ["DELETE", root],
+      ["POST", active],
+      ["DELETE", active + "/permanent"],
+      ["POST", root + "/a%2Fb/pause"],
+      ["PATCH", root + "/" + "a".repeat(129)],
+      ["GET", "/api/v1/agents/pause-all"],
+      ["GET", "/api/v1/boards/board/members"],
+      ["DELETE", active + "?"],
+    ])
+      await expect(clientFetch(path, { method })).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    close();
+  }
 });

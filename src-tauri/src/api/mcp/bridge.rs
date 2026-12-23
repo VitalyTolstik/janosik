@@ -86,7 +86,7 @@ pub(super) fn failure(status: StatusCode, value: Value) -> Value {
         404 => "not_found",
         409 => "conflict",
         413 => "payload_too_large",
-        429 => "rate_limit_exceeded",
+        429 => "rate_limited",
         503 => "service_unavailable",
         _ => "internal_error",
     };
@@ -118,6 +118,8 @@ pub(super) fn failure(status: StatusCode, value: Value) -> Value {
         "conflict",
         "columnId",
         "retryable",
+        "retryAfter",
+        "scope",
         "limit",
         "current",
         "expected",

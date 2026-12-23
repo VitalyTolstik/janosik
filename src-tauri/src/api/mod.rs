@@ -23,6 +23,9 @@ mod rules_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod token_tests;
+mod tokens;
+#[cfg(test)]
 mod undo_tests;
 
 use crate::{
@@ -143,6 +146,7 @@ fn rest_routes() -> Router<Arc<AppState>> {
         .merge(attachments::routes())
         .merge(comments::routes())
         .merge(inbox::routes())
+        .merge(tokens::routes())
         .route(
             "/api/v1/boards/{board_id}/commands",
             post(commands::apply).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),

@@ -1,5 +1,7 @@
 //! Validate the destination and webview origin before reading credentials.
 //! No cookies, proxy headers, URL tokens or browser-controlled identity.
+mod budget;
+
 use super::{problem, AppState};
 use crate::{db::writer::Actor, profile::Profile, window::DesktopSession};
 use axum::{
@@ -10,11 +12,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
 pub(super) const EXPOSED: &str = concat!(
@@ -24,8 +22,6 @@ pub(super) const EXPOSED: &str = concat!(
 );
 const METHODS: &str = "GET, HEAD, POST, PUT, PATCH, DELETE";
 const HEADERS:&str="Authorization, Content-Type, Idempotency-Key, If-Match, If-None-Match, Range, X-Request-Id, X-Janosik-Read-Model, X-Agent-Session, X-Approval-Id, Last-Event-ID";
-const MINUTE: Duration = Duration::from_secs(60);
-const TOKEN_CEILING: u32 = 600;
 
 #[derive(Clone)]
 pub(crate) enum Principal {
@@ -38,10 +34,25 @@ pub(crate) enum Principal {
         token_hash: String,
         board: Option<String>,
         session_id: Option<String>,
+        budget: Option<budget::Budget>,
     },
 }
 
 impl Principal {
+    fn budget(&self) -> Option<&budget::Budget> {
+        match self {
+            Self::Pat { budget, .. } => budget.as_ref(),
+            Self::Owner { .. } => None,
+        }
+    }
+
+    pub(super) fn charge_batch(&self, commands: usize) -> Option<Response> {
+        self.budget()?
+            .consume(commands.saturating_sub(1) as u64)
+            .err()
+            .map(IntoResponse::into_response)
+    }
+
     // Long-lived streams are bound to the exact credential that opened
     // them, even if a key is replaced in place and retains its row ID.
     pub(crate) async fn check_credential(
@@ -113,7 +124,7 @@ pub(super) struct Access {
     authority: String,
     owner_hash: [u8; 32],
     // Only IDs authenticated against this profile can allocate a bucket.
-    usage: Mutex<HashMap<String, (Instant, u32)>>,
+    usage: budget::Budgets,
 }
 
 #[derive(sqlx::FromRow)]
@@ -128,7 +139,7 @@ enum Denial {
     Unauthorized,
     Forbidden,
     InvalidSession,
-    Rate(u64),
+    Rate { limit: u32, seconds: u64 },
     Storage,
 }
 
@@ -138,21 +149,13 @@ impl IntoResponse for Denial {
             Self::Unauthorized => problem(StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::Forbidden => problem(StatusCode::FORBIDDEN, "forbidden"),
             Self::InvalidSession => problem(StatusCode::FORBIDDEN, "agent_session_invalid"),
-            Self::Rate(_) => problem(StatusCode::TOO_MANY_REQUESTS, "rate_limit_exceeded"),
+            Self::Rate { limit, seconds } => return budget::rejected(limit, seconds),
             Self::Storage => problem(StatusCode::INTERNAL_SERVER_ERROR, "storage_error"),
         };
-        match self {
-            Self::Unauthorized => {
-                response
-                    .headers_mut()
-                    .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-            }
-            Self::Rate(secs) => {
-                response
-                    .headers_mut()
-                    .insert(RETRY_AFTER, HeaderValue::from(secs));
-            }
-            _ => {}
+        if matches!(self, Self::Unauthorized) {
+            response
+                .headers_mut()
+                .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         }
         response
     }
@@ -185,7 +188,7 @@ impl Access {
         Self {
             authority: format!("127.0.0.1:{}", session.port),
             owner_hash: Sha256::digest(session.access_token.as_bytes()).into(),
-            usage: Mutex::default(),
+            usage: budget::Budgets::default(),
         }
     }
 
@@ -200,32 +203,6 @@ impl Access {
             Some(value) if value == origin() => Ok(true),
             _ => Err(Denial::Forbidden),
         }
-    }
-
-    fn charge(&self, key: &Key) -> Result<(), Denial> {
-        let limit = match key.limit {
-            None => TOKEN_CEILING,
-            Some(n @ 1..=100_000) => (n as u32).min(TOKEN_CEILING),
-            _ => return Err(Denial::Forbidden),
-        };
-        let mut usage = self.usage.lock().map_err(|_| Denial::Storage)?;
-        let now = Instant::now();
-        if usage.len() >= 1024 && !usage.contains_key(&key.id) {
-            usage.retain(|_, (start, _)| now.duration_since(*start) < MINUTE);
-            if usage.len() >= 1024 {
-                return Err(Denial::Rate(1));
-            }
-        }
-        let entry = usage.entry(key.id.clone()).or_insert((now, 0));
-        let elapsed = now.duration_since(entry.0);
-        if elapsed >= MINUTE {
-            *entry = (now, 0);
-        }
-        if entry.1 >= limit {
-            return Err(Denial::Rate(60 - elapsed.as_secs()));
-        }
-        entry.1 += 1;
-        Ok(())
     }
 
     async fn authenticate(
@@ -277,7 +254,7 @@ impl Access {
         .await
         .map_err(|_| Denial::Storage)?
         .ok_or(Denial::Unauthorized)?;
-        self.charge(&key)?;
+        let (budget, record) = self.usage.begin(&key)?;
         let session = single(headers, "x-agent-session")?
             .map(str::trim)
             .filter(|s| !s.is_empty());
@@ -289,13 +266,18 @@ impl Access {
         }) {
             return Err(Denial::InvalidSession);
         }
-        Ok(Principal::Pat {
+        let principal = Principal::Pat {
             user_id,
             token_id: key.id,
             token_hash,
             board: key.board,
             session_id: session.map(str::to_owned),
-        })
+            budget: Some(budget),
+        };
+        if record {
+            profile.writer().record_token_use(principal.actor());
+        }
+        Ok(principal)
     }
 }
 
@@ -352,8 +334,15 @@ pub(super) async fn guard(
         {
             Ok(principal) => {
                 req.headers_mut().remove(AUTHORIZATION);
+                let budget = principal.budget().cloned();
                 req.extensions_mut().insert(principal);
-                next.run(req).await
+                let mut reply = next.run(req).await;
+                if let Some(budget) = budget {
+                    if !reply.headers().contains_key("x-ratelimit-scope") {
+                        budget.report(reply.headers_mut());
+                    }
+                }
+                reply
             }
             Err(e) => e.into_response(),
         }

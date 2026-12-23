@@ -95,6 +95,7 @@ impl Registry {
                 token_id: stale.token_id.clone(),
                 token_hash: stale.token_hash.clone(),
                 session_id: None,
+                budget: None,
             };
             match old.check_credential(&mut tx).await {
                 Ok(()) => {}
@@ -334,6 +335,7 @@ fn typed_request_ids_cancel_independently_and_idle_sessions_expire() {
         token_hash: "digest".into(),
         board: None,
         session_id: None,
+        budget: None,
     };
     let sid = registry.open(&principal, "2025-03-26").unwrap();
     let lookup = || registry.lookup(sid.to_str().unwrap(), &principal, None);
