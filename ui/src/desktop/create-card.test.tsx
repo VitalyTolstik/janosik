@@ -1,5 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
+import type { BoardReadSummaryDto } from "@janosik/shared";
 
 import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
@@ -27,11 +36,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openDesktop({ loseReplies = false } = {}) {
-  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+async function mountWorkspace() {
   const session = { port: 3848, accessToken: "a".repeat(43) } as const;
   onTestFinished(bindSession(session));
   api.setAccessToken(session.accessToken);
+  const owner = await api.me();
+  render(
+    <I18nProvider>
+      <ThemeProvider>
+        <DesktopWorkspace owner={owner} />
+      </ThemeProvider>
+    </I18nProvider>,
+  );
+  await screen.findByText("Todo");
+}
+
+async function openDesktop({ loseReplies = false } = {}) {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   const board = emptyBoard("b-1", "Board");
   board.columns.push({
     id: "todo",
@@ -42,27 +63,32 @@ async function openDesktop({ loseReplies = false } = {}) {
   board.labels.push({ id: "design", name: "Design", color: "brand" });
   const server = new FakeServer([board]);
 
+  // FakeServer applies the shared reducer but does not allocate or project
+  // issue keys. Save the key on the committed card for both read models.
   const request: typeof fetch = async (input, init) => {
     const response = await server.handle(input, init);
-    if (!response.ok || init?.method !== "POST") return response;
+    if (!response.ok) return response;
+    const saved = server.boards.get(board.id)!;
+    if (new URL(String(input)).pathname.endsWith("/summary")) {
+      const summary: BoardReadSummaryDto = await response.json();
+      for (const column of summary.columns)
+        for (const card of column.cards) {
+          const key = saved.cards[card.id].issueKey;
+          if (key) card.issueKey = key;
+        }
+      return Response.json(summary, { headers: response.headers });
+    }
+    if (init?.method !== "POST") return response;
+    const [id] = saved.columns[0].cardIds;
+    saved.cards[id].issueKey ??= "JAN-001";
     if (loseReplies) throw new TypeError("Connection lost after commit");
-    // FakeServer applies the shared reducer but does not allocate issue keys.
-    const [id] = server.boards.get(board.id)!.columns[0].cardIds;
     return Response.json({
       ...(await response.json()),
-      issueKeys: { [id]: "JAN-001" },
+      issueKeys: { [id]: saved.cards[id].issueKey },
     });
   };
   vi.stubGlobal("fetch", request);
-  const owner = await api.me();
-  render(
-    <I18nProvider>
-      <ThemeProvider>
-        <DesktopWorkspace owner={owner} />
-      </ThemeProvider>
-    </I18nProvider>,
-  );
-  await screen.findByText("Todo");
+  await mountWorkspace();
   return server;
 }
 
@@ -177,4 +203,88 @@ it("warns and reloads a single committed card when both POST replies are lost", 
       path: "/api/v1/boards/b-1/summary",
     }),
   );
+});
+
+it("keeps a draft while the local API is down and saves it once on manual retry", async () => {
+  const user = userEvent.setup();
+  const server = await openDesktop();
+  const connected = globalThis.fetch;
+  const outage = vi
+    .fn<typeof fetch>()
+    .mockRejectedValue(new TypeError("Connection refused"));
+  vi.stubGlobal("fetch", outage);
+
+  const input = submitDraft(true);
+  const notice = await screen.findByTestId("board-recovery-notice");
+  expect(input).toHaveFocus();
+  await user.click(within(notice).getByRole("button", { name: "Close" }));
+  expect(notice).not.toBeInTheDocument();
+  expect(input).toBeVisible();
+  expect(input).toHaveValue("First task");
+  expect(screen.getByRole("button", { name: "Design" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.queryByTestId("card-title")).toBeNull();
+  expect(
+    outage.mock.calls.filter(([, init]) => init?.method === "POST"),
+  ).toHaveLength(2);
+  expect(server.requests.some(({ method }) => method === "POST")).toBe(false);
+  expect(server.seqOf("b-1")).toBe(0);
+
+  vi.stubGlobal("fetch", connected);
+  await user.click(screen.getByRole("button", { name: "Add card" }));
+  expect(await screen.findByText("JAN-001")).toBeVisible();
+  expect(screen.getByTestId("card-title")).toHaveTextContent("First task");
+  expect(screen.getByTestId("card-labels")).toHaveAccessibleName("Design");
+  await waitFor(() => expect(input).toHaveValue(""));
+  expect(
+    server.requests.filter(({ method }) => method === "POST"),
+  ).toHaveLength(1);
+  expect(server.seqOf("b-1")).toBe(1);
+});
+
+it("opens the saved card in a fresh desktop workspace offline without replaying the POST", async () => {
+  const server = await openDesktop();
+  submitDraft(true);
+  await screen.findByText("JAN-001");
+  cleanup();
+  api.clearAccessToken();
+
+  const before = server.requests.length;
+  await mountWorkspace();
+  expect(screen.getByText("JAN-001")).toBeVisible();
+  expect(screen.getByTestId("card-title")).toHaveTextContent("First task");
+  expect(screen.getByTestId("card-labels")).toHaveAccessibleName("Design");
+  const user = userEvent.setup();
+  await user.click(screen.getByTestId("card-title"));
+  const dialog = within(await screen.findByRole("dialog"));
+  const title = await dialog.findByLabelText("Title");
+  expect(title).toBeVisible();
+  expect(title).toHaveValue("First task");
+  expect(dialog.getByText("JAN-001")).toBeVisible();
+  await user.click(title);
+  expect(title).toHaveFocus();
+  await user.keyboard("unsupported edit");
+  expect(title).toHaveValue("First task");
+  expect(
+    document.querySelector('[data-testid="toast"][data-variant="error"]'),
+  ).toBeNull();
+
+  const [id] = server.boards.get("b-1")!.columns[0].cardIds;
+  const reads = server.requests.slice(before);
+  expect(reads).toContainEqual(
+    expect.objectContaining({
+      method: "GET",
+      path: `/api/v1/boards/b-1/cards/${id}`,
+    }),
+  );
+  expect(reads).toContainEqual(
+    expect.objectContaining({
+      method: "GET",
+      path: "/api/v1/boards/b-1/summary",
+    }),
+  );
+  expect(reads.some(({ method }) => method === "POST")).toBe(false);
+  expect(server.seqOf("b-1")).toBe(1);
 });

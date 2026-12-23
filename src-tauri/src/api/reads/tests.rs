@@ -110,7 +110,9 @@ async fn scoped_identity_and_board_reads_never_return_foreign_rows_or_secrets() 
     sqlx::raw_sql(
         "INSERT INTO Board(id,title,updatedAt) VALUES('other','Other',2),('gone','Gone',1);
          UPDATE Board SET deletedAt=1 WHERE id='gone';
-         INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('outside','other','Outside',0,1)"
+         INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('outside','other','Outside',0,1);
+         INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
+           VALUES('foreign','outside','Other card',0,1,'[]','[]')"
     ).execute(&site.profile.pool).await?;
     let who = value(site.send(get(site.agent(), "auth/me")).await).await;
     assert_eq!(who["token"]["effectiveTokenScope"], "observer");
@@ -143,6 +145,17 @@ async fn scoped_identity_and_board_reads_never_return_foreign_rows_or_secrets() 
     );
     let foreign = format!("boards/{}/cards?columnId=outside", site.board);
     assert_eq!(site.send(get(site.agent(), &foreign)).await.status(), 404);
+    let foreign_card = format!("boards/{}/cards/foreign", site.board);
+    assert_eq!(
+        site.send(get(site.agent(), &foreign_card)).await.status(),
+        404
+    );
+    assert_eq!(
+        site.send(get(site.agent(), "boards/other/cards/foreign"))
+            .await
+            .status(),
+        403
+    );
     site.close().await;
     Ok(())
 }
@@ -182,6 +195,35 @@ async fn visible_cards_have_bounded_pages_and_scoped_cursors_with_ties() -> Test
     assert_eq!(first["labelIds"], json!(["lbl"]));
     assert_eq!(first["linkCount"], 1);
     assert_eq!(first["blocked"], true);
+    let detail_path = format!("{root}/cards/k01");
+    let full = site.send(get(site.agent(), &detail_path)).await;
+    assert_eq!(full.status(), 200);
+    let tag = full.headers()[ETAG].clone();
+    let detail = value(full).await;
+    assert_eq!(detail["card"]["description"], "private body");
+    assert_eq!(detail["card"]["labelIds"], json!(["lbl"]));
+    assert_eq!(detail["card"]["checklists"][0]["items"][0]["done"], true);
+    assert_eq!(detail["columnId"], col["id"]);
+    assert_eq!(detail["seq"], data["seq"]);
+    assert_eq!(detail["version"], first["version"]);
+    assert_eq!(detail["blocked"], true);
+    assert_eq!(detail["incomingLinks"][0]["fromCardId"], "k02");
+    assert_eq!(detail["incomingLinks"][0]["fromArchived"], false);
+    let mut cached = get(site.owner(), &detail_path);
+    cached.headers_mut().insert(IF_NONE_MATCH, tag);
+    assert_eq!(site.send(cached).await.status(), 304);
+    let source = value(
+        site.send(get(site.owner(), &format!("{root}/cards/k02")))
+            .await,
+    )
+    .await;
+    assert_eq!(source["card"]["links"][0]["targetCardId"], "k01");
+    assert_eq!(
+        site.send(get(site.owner(), &format!("{root}/cards/k14")))
+            .await
+            .status(),
+        404
+    );
     assert_eq!(data["archivedCards"][0]["id"], "k12");
     let next = col["nextCursor"].as_str().unwrap();
     let archived = data["archivedNextCursor"].as_str().unwrap();
@@ -210,6 +252,48 @@ async fn visible_cards_have_bounded_pages_and_scoped_cursors_with_ties() -> Test
             400
         );
     }
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_and_detail_agree_on_hidden_links_and_default_done_column() -> Test {
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    sqlx::raw_sql(
+        "UPDATE Board SET workflow=NULL;
+         INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
+           SELECT CASE position WHEN 0 THEN 'focus' WHEN 1 THEN 'deleted' ELSE 'done' END,
+           id,'Card',0,1,'[]','[]' FROM [Column];
+         UPDATE Card SET deletedAt=1 WHERE id='deleted';
+         INSERT INTO Board(id,title,updatedAt) VALUES('outside','Other',2);
+         INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('away','outside','Other',0,1);
+         INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
+           VALUES('foreign','away','Other card',0,1,'[]','[]');
+         INSERT INTO CardLink(id,boardId,fromCardId,toCardId,type,position)
+           SELECT 'a',id,'done','focus','blocks',0 FROM Board WHERE id<>'outside'
+           UNION ALL SELECT 'b',id,'focus','deleted','relates_to',1 FROM Board WHERE id<>'outside'
+           UNION ALL SELECT 'c',id,'foreign','focus','blocks',2 FROM Board WHERE id<>'outside';"
+    ).execute(&site.profile.pool).await?;
+    let root = format!("boards/{}", site.board);
+    let list = value(
+        site.send(get(site.agent(), &format!("{root}/summary")))
+            .await,
+    )
+    .await;
+    let summary = &list["columns"][0]["cards"][0];
+    let detail = value(
+        site.send(get(site.agent(), &format!("{root}/cards/focus")))
+            .await,
+    )
+    .await;
+    for record in [summary, &detail] {
+        assert_eq!(record["blocked"], false);
+        assert_eq!(record["linkCount"], 1);
+    }
+    assert_eq!(detail["incomingLinks"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["incomingLinks"][0]["fromDone"], true);
+    assert!(!detail.to_string().contains("foreign"));
     site.close().await;
     Ok(())
 }
